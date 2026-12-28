@@ -147,19 +147,19 @@ describe("Weavero — Researchers: the item pane's buttons are the References ca
         let menu = null;
         try {
             A.canFindFileForItem = () => true;   // the paper has a PDF: the entry is asked for all the same
-            menu = await wvT.menuOpen(win, () => doc.getElementById("wv-refs-menu"),
+            menu = await wvT.menuOpen(win, () => doc.getElementById("wv-row-menu"),
                 () => row.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, view: win, screenX: 300, screenY: 300 })));
             assert.isOk(menu, "the row's menu: " + wvT.menuSaid);
-            assert.isOk(menu.querySelector(".wv-refs-card[data-wv-refs-card='" + P.id + "']"), "the reference's card");
-            const buttons = Array.from(menu.querySelectorAll("menugroup.wv-refs-btn-row > *")).map((b) => b.getAttribute("data-wv-refs-act"));
-            assert.includeMembers(buttons, ["library", "tab", "window", "online", "viewer", "copy-as"], "its buttons");
+            assert.isNull(menu.querySelector(".wv-refs-card"), "no card: a plain menu (MJT 2026-12-26)");
+            const entries = Array.from(menu.children).map((b) => b.getAttribute("data-wv-refs-act"));
+            assert.includeMembers(entries, ["library", "tab", "window", "online", "viewer", "copy-as"], "its actions");
             const kids = Array.from(menu.querySelectorAll("[data-wv-refs-act='child']")).map((e) => Number(e.getAttribute("data-wv-refs-child")));
             assert.sameMembers(kids, [pdf.id, snap.id, txtFile.id, note.id], "its attachments and its note");
             assert.isOk(menu.querySelector("[data-wv-pp-wkmenu='find']"), "Find Full Text");
         }
         finally {
             A.canFindFileForItem = can;
-            if (menu) { try { menu.hidePopup(); } catch (e) {} await wvT.waitFor(() => !doc.getElementById("wv-refs-menu") || null, 3000, 30); }
+            if (menu) { try { menu.hidePopup(); } catch (e) {} await wvT.waitFor(() => !doc.getElementById("wv-row-menu") || null, 3000, 30); }
         }
     });
 

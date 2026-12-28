@@ -42,6 +42,9 @@ describe("session-keep: what a change of session keeps", () => {
             expect(wvKeepNothing([win([], { splits: [pair("lib", "people")] })], [])).to.equal(false);
             expect(wvKeepNothing([win([], { libraryTabs: [], splits: [] })], []), "empty lists").to.equal(true);
         });
+        it("a further window is something, with only its library tab too (Zotero 11)", () => {
+            expect(wvKeepNothing([win([]), win([])], [])).to.equal(false);
+        });
         it("an empty window and no group", () => expect(wvKeepNothing([win([], { collection: "L1", bmPane: {} })], [])).to.equal(true));
         it("a document, a group, or something set on the window is something", () => {
             expect(wvKeepNothing([win(["A"])], [])).to.equal(false);
@@ -96,6 +99,12 @@ describe("session-keep: what a change of session keeps", () => {
         it("a session of before, with none of the two, is still the same as a window with none", () => {
             const s = { id: "s", windows: [win(["A"])] };
             expect(wvKeepSame([win(["A"], { splits: [], libraryTabs: [] })], [], [s])).to.equal(s);
+        });
+        it("further windows with only a library tab: how many", () => {
+            const s = { id: "s", windows: [win(["A"]), win([]), win([])] };
+            const found = (...w: WvSessionWindowRecord[]) => wvKeepSame(w, [], [s]);
+            expect(found(win([]), win(["A"]), win([])), "whatever their order").to.equal(s);
+            expect(found(win(["A"]), win([]), win([]), win([])), "one more").to.equal(null);
         });
         it("malformed lists do not throw", () => {
             const s = { id: "s", windows: [win(["A"], { libraryTabs: [null, {}], splits: "x" })] };

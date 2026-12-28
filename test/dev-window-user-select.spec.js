@@ -20,10 +20,10 @@ describe("Weavero — a new Zotero 10 main window keeps the user's first click",
     const lib = () => Zotero.Libraries.userLibraryID;
     const shownRow = (w) => { try { const r = w.ZoteroPane.getCollectionTreeRows(); return r && r[0] ? r[0].id : null; } catch (e) { return null; } };
     const open = async () => {
-        const w = await wvT.openMainWindow();
+        const w = await wvT.openMainWindow(undefined, { early: true });   // The landing on My Library is what is tested here.
         assert.ok(w, "fixture: a new main window");
         opened.push(w);
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         return w;
     };
     const closeAll = async () => {

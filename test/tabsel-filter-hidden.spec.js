@@ -178,6 +178,28 @@ describe("Weavero — tabs selected together: never one the tab bar's filter hid
         assert.strictEqual(stamped(), "ace");
     });
 
+    // The entry was put in place once more a tick after the menu opened, though it was there: chosen before that tick,
+    // on a slow machine, its command never came (2026-12-25).
+    it("Group Tabs chosen before the menu's last tick groups the tabs all the same", async function () {
+        ZT.select(tabs[0]);
+        await wvT.waitFor(() => ZT.selectedID === tabs[0], 5000, 20);
+        click("c", { shift: true });
+        const later = win.setTimeout, ticks = [];
+        win.setTimeout = function (f, ms, ...a) { if (ms || typeof f !== "function") return later.call(win, f, ms, ...a); ticks.push(f); return 0; };
+        let entry;
+        try {
+            const pop = await menu("c");
+            entry = pop.querySelector(":scope > .wv-grouptabs");
+            pop.activateItem(entry);
+        }
+        finally { win.setTimeout = later; }
+        assert.isNotEmpty(ticks, "fixture: a tick was still to come");
+        for (const f of ticks) f();
+        const stamped = () => names(tabs.filter((id) => wv._wvTabGroupStamp(ZT._tabs.find((t) => t.id === id))));
+        await wvT.waitFor(() => stamped().includes("c"), 5000, 20);
+        assert.strictEqual(stamped(), "abc");
+    });
+
     // On purpose as before: a folded group's chip stands in the bar for its tabs, so a range across it takes them.
     it("a folded group between the two ends: its tabs are taken with the range, as before; one the filter hides is not", async function () {
         wv._wvGroupTabsIntoNewGroup(win, [tabs[1], tabs[2]]);

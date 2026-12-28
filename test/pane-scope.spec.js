@@ -414,7 +414,9 @@ describe("Weavero — item-pane sections widen to the children and annotations",
             const zbox = await wvT.waitFor(() => { const s = sec("related-box"); return (s && [...s.querySelectorAll(".body .row .box")].find((b) => b.getAttribute("aria-label") === Y.getDisplayTitle())) || null; }, 5000);
             assert.isOk(zbox, "Zotero's row for the annotation");
             wv._processRelatedBoxes(doc);
-            zbox.focus();
+            // As by the keyboard, which is what opens the card (:focus-visible): a plain focus() counts as that or not by what the
+            // specs before this one last did (red after net-sources-off, 2026-12-27).
+            zbox.focus({ focusVisible: true });
             let c = await wvT.waitFor(card, 3000);
             assert.isOk(c, "Zotero's row: focus opens the card");
             assert.deepEqual(side(c, "source"), ["WVSC paper"], "the item the relation is on");
@@ -512,7 +514,7 @@ describe("Weavero — item-pane sections widen to the children and annotations",
             // The widened block: R1 under X's heading.
             const b = await wvT.waitFor(() => block("related-box"), 5000);
             const brow = [...b.querySelectorAll(".wv-count-row")].find((r) => r.textContent.includes(R1.getDisplayTitle()));
-            brow.focus();
+            brow.focus({ focusVisible: true });
             c = await wvT.waitFor(card, 3000);
             assert.isOk(c, "a widened row: focus opens the card");
             assert.deepEqual(side(c, "source"), ["WVSC paper", A.getDisplayTitle(), "Page 2"], "the part under whose heading the row sits");
@@ -525,7 +527,7 @@ describe("Weavero — item-pane sections widen to the children and annotations",
             try {
                 const prow = [...panel.querySelectorAll(".wv-count-row")].find((r) => r.textContent.includes(Y.getDisplayTitle()));
                 assert.isOk(prow, "the popup lists Y");
-                prow.focus();
+                prow.focus({ focusVisible: true });
                 c = await wvT.waitFor(card, 3000);
                 assert.isOk(c, "a popup row: focus opens the card");
                 assert.deepEqual(side(c, "target"), ["WVSC far paper", A3.getDisplayTitle(), "Page 5"]);
@@ -552,7 +554,7 @@ describe("Weavero — item-pane sections widen to the children and annotations",
                 const rrow = [...doc.getElementById("weavero-panel").querySelectorAll(".wv-rel-row")].find((r) => r.textContent.includes(R1.getDisplayTitle()));
                 assert.isOk(rrow, "the relations popup lists R1");
                 assert.strictEqual(rrow.title, "", "no tooltip over the card");
-                rrow.focus();
+                rrow.focus({ focusVisible: true });
                 c = await wvT.waitFor(card, 3000);
                 assert.isOk(c, "its row: focus opens the card");
                 assert.deepEqual(side(c, "source"), ["WVSC paper", A.getDisplayTitle(), "Page 2"], "X under its file and paper");

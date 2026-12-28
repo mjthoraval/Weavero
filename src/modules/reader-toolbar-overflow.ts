@@ -217,15 +217,18 @@ class _ToolbarOverflowMixin {
         const g = this._wvTbOverflowGroups(idoc);
         if (!g || !g.start || !g.end) return true;
         const iwin = idoc.defaultView;
-        const tr = g.tb.getBoundingClientRect();
         const cs = iwin.getComputedStyle(g.tb);
+        // Zotero in Hebrew, Arabic or Persian lays the toolbar out from the right: the boxes are read mirrored there.
+        const rtl = cs.direction === "rtl";
+        const box = (el: Element) => { const r = el.getBoundingClientRect(); return rtl ? { left: -r.right, right: -r.left, width: r.width } : r; };
+        const tr = box(g.tb);
         const padEnd = parseFloat(cs.paddingInlineEnd) || 0;
-        const sr = g.start.getBoundingClientRect();
-        const er = g.end.getBoundingClientRect();
-        const cr = g.center ? g.center.getBoundingClientRect() : null;
+        const sr = box(g.start);
+        const er = box(g.end);
+        const cr = g.center ? box(g.center) : null;
         // Zotero draws the page count's "/ N" past the start group (position: absolute).
         const np = g.start.querySelector("#numPages div");
-        const sEnd = Math.max(sr.right, np ? np.getBoundingClientRect().right : 0);
+        const sEnd = np ? Math.max(sr.right, box(np).right) : sr.right;
         if (er.right > tr.right - padEnd + 0.5) return false;
         if (cr && cr.width >= 1) {
             if (sEnd + GAP > cr.left + 0.5) return false;

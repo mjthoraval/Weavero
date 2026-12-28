@@ -179,6 +179,7 @@ interface TlState {
     real: Map<any, { key: string; lines: number }>;
     keys: string[];
     ids: any[];
+    /** The geometry the list's heights were set for, "" when they were given up. */
     sig: string;
     geo: string;
     gen: number;
@@ -553,15 +554,32 @@ class _TitleLinesMixin {
      *  the new ones land. On the timer alone the whole list jumped on every filter,
      *  sort, quick search and expand (44 to 67 ms, MJT 2026-11-06). Redone in the
      *  task that moved them, no frame shows it. Only the screen counts: an invalidate
-     *  that moved nothing in view stays on the timer, which is what coalesces them. */
+     *  that moved nothing in view stays on the timer, which is what coalesces them.
+     *  None drawn though the list has rows: out of step too (_wvTlBlank). */
     _wvTlStale(st: TlState): boolean {
-        const iv = st.iv;
+        const iv = st.iv, jsw = st.tree._jsWindow;
         const rp = iv.rowProvider || iv;
-        for (const i of st.tree._jsWindow._renderedRows.keys()) {
+        if (!jsw._renderedRows.size) return jsw.getItemCount() > 0;
+        for (const i of jsw._renderedRows.keys()) {
             const row = rp.getRow(i);
             if ((row && row.id) !== st.ids[i]) return true;
         }
         return false;
+    }
+
+    /** Rows in the list and none drawn: a search or a tag from far down a long list left a
+     *  few, under heights that go by row number, so the list kept its old height and the
+     *  view stayed past its last row. The heights are given up, which brings the view back
+     *  inside the list, as in Zotero alone. True when rows are drawn again. A list with no
+     *  height on screen is hidden, not blank: left as it is. */
+    _wvTlBlank(st: TlState): boolean {
+        const { tree } = st, jsw = tree._jsWindow;
+        if (jsw._renderedRows.size || !jsw.customRowHeights.length || !jsw.getItemCount() || !(jsw.getWindowHeight() > 0)) return false;
+        st.sig = "";
+        st.pushing = true;
+        try { pushHeights(tree, []); }
+        finally { st.pushing = false; }
+        return jsw._renderedRows.size > 0;
     }
 
     /** A row redrawn: only a changed title costs anything. */
@@ -688,7 +706,7 @@ class _TitleLinesMixin {
             }
             return;
         }
-        if (!this._wvTlGeometry(st, rp)) return;
+        if (!this._wvTlGeometry(st, rp) && !(this._wvTlBlank(st) && this._wvTlGeometry(st, rp))) return;
         const gen = ++st.gen;
         if (st.pump) { win.clearTimeout(st.pump); st.pump = null; }
         const max = this._wvTitleLinesCount();
@@ -705,13 +723,14 @@ class _TitleLinesMixin {
         const keys: string[] = new Array(n), ids: any[] = new Array(n);
         const need: TlNeed[] = [];
         const near: TlNeed[] = [];
-        let h = 0;
+        // The ids themselves: a collection's or a search's in the Trash is text ("C7").
+        let moved = n !== st.ids.length;
         for (let i = 0; i < n; i++) {
             const row = rp.getRow(i);
             const text = rowText(row);
             const id = row && row.id;
             ids[i] = id;
-            h = (Math.imul(h, 31) + (id || 0)) | 0;
+            if (id !== st.ids[i]) moved = true;
             // An empty key takes no height and is never learned from: one line.
             if (text === null || (row && row.level)) { keys[i] = ""; continue; }
             const width = this._wvTlWidth(st, 0);
@@ -724,12 +743,11 @@ class _TitleLinesMixin {
                 st.est.set(key, Math.ceil((text.length * st.charW) / width));
             }
         }
-        const sig = geo + "|" + n + "|" + h;
-        if (!force && !near.length && !need.length && sig === st.sig) {
+        if (!force && !moved && !near.length && !need.length && geo === st.sig) {
             this._wvTlLearn(st);
             return;
         }
-        st.sig = sig;
+        st.sig = geo;
         st.keys = keys;
         st.ids = ids;
         this._wvTlMeasure(st, near);

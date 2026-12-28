@@ -38,6 +38,7 @@ describe("Weavero — Researchers: the page filtered by its sources of data", fu
         authors: ["Isolde Quarrendon", "Wystan Harcombe"], nAuthors: 2, type: "journalArticle", volume: "", issue: "", pages: "", cited: n }));
 
     before(async function () {
+        made.length = notes.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleSrcfOf", "_wvPeopleSrcfSet", "_wvPeopleSrcfOnly", "_wvPeopleSrcfClose", "_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleCreate", "_wvPeopleSave", "_wvPeopleCacheWrite",
             "_wvPeopleWtProbe", "_wvPeopleUtabSet", "_wvPeopleLibIndexBuild", "_wvPeoplePageEdit", "_wvPeopleGet", "_wvPeopleGetText", "_wvOaGet"]) wvT.method(m);

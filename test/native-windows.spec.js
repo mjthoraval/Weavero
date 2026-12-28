@@ -130,8 +130,8 @@ describe("Weavero — native windows (zotero#6035)", () => {
         // advsearch-new-window is wired there too since 1.0.1-dev.2 (the port,
         // test/native-advsearch-window.spec.js): Shift+click is Zotero's, the
         // rest of its routes Weavero's.
-        assert.deepEqual(off, ["context-pane-guard", "itemdetails-tabselect", "items-cross-window-drop",
-            "managed-window", "new-tab-shortcut", "new-window-shortcut", "tag-selector-class", "window-pane-prefs"]);
+        assert.deepEqual(off, ["collection-select-guard", "context-pane-guard", "itemdetails-tabselect", "items-cross-window-drop",
+            "managed-window", "new-tab-shortcut", "new-window-shortcut", "tag-selector-class", "window-closing", "window-pane-prefs"]);
         const wires = wv._wvMainWires();
         const saved = wires.map(e => e.wire);
         const ran = new Set();
@@ -161,6 +161,16 @@ describe("Weavero — native windows (zotero#6035)", () => {
         const tgt = { Zotero_Tabs: { _tabs: [] } };
         await withNative(() => wv._wvMoveTabToTarget(src, "tab-a", { win: tgt, isReader: false, groupId: null }));
         assert.deepEqual(moved, ["tab-a", tgt]);
+    });
+
+    it("the move takes the place of the drop, in the group too", async function () {
+        let at = null, filed = null;
+        const src = { Zotero_Tabs: { _tabs: [], moveToWindow: async (_id, _w, index) => { at = index; return "new-id"; } } };
+        const tgt = { Zotero_Tabs: { _tabs: [] } };
+        await withStub(wv, "_wvTabGroupAddTab", (_w, id, g, index) => { filed = [id, g, index]; }, () =>
+            withNative(() => wv._wvMoveTabToTarget(src, "tab-a", { win: tgt, isReader: false, groupId: "g1", index: 2 })));
+        assert.strictEqual(at, 2);
+        assert.deepEqual(filed, ["new-id", "g1", 2]);
     });
 
     it("no new-window buttons in the move rows", async () => {
@@ -213,10 +223,15 @@ describe("Weavero — native windows (zotero#6035)", () => {
                 // File -> Citing My Work (pane.ts citingEntry, branch citing): no window
                 // entry either; it follows Researchers' switch as Researchers does.
                 const isCiting = (m) => m.l10nID === "weavero-menu-file-citing";
+                // File -> Suggested Papers (pane.ts suggestedEntry): a tab too, with its own switch.
+                const isSuggested = (m) => m.l10nID === "weavero-menu-file-suggested";
                 // New Tab, New Reader Window, New Main Window and their separator.
-                const windowEntries = wv._wvMenubarMenus.file.filter((m) => !isPeople(m) && !isCiting(m));
+                const windowEntries = wv._wvMenubarMenus.file.filter((m) => !isPeople(m) && !isCiting(m) && !isSuggested(m));
                 assert.isAtLeast(windowEntries.length, 4, "the window entries");
                 for (const m of windowEntries) assert.isFalse(show(m), "File entry shown: " + (m.l10nID || m.menuType));
+                const suggested = wv._wvMenubarMenus.file.find(isSuggested);
+                assert.ok(suggested, "File -> Suggested Papers");
+                for (const on of [true, false]) await wvT.withPref("weavero.suggestedTab", on, async () => { assert.strictEqual(show(suggested), on, "Suggested Papers follows its switch"); });
                 const people = wv._wvMenubarMenus.file.find(isPeople);
                 assert.ok(people, "File -> Researchers");
                 const citing = wv._wvMenubarMenus.file.find(isCiting);
@@ -324,6 +339,71 @@ describe("Weavero — native windows (zotero#6035)", () => {
             }
         });
 
+        it("a tab dropped into another window's list lands at its place, and the first window keeps the front", async function () {
+            this.timeout(45000);
+            // How long each window is waited for is written down, and when one comes forward after a move begins. At most 121 ms in
+            // five runs (2026-12-27, Zotero 11, openbox, a load of 20 to 30); 2 s, so that a slow return is still caught.
+            let began = Date.now();
+            const came = (e) => globalThis.debug("[wv-test] front: the " + (e.currentTarget === win ? "first" : "other") + " window came forward " + (Date.now() - began) + " ms after the last move began");
+            const inFront = async (x, what) => {
+                const t0 = Date.now(), ok = await wvT.waitFor(() => Services.focus.activeWindow === x, 2000, 10);
+                globalThis.debug("[wv-test] front: waited " + (Date.now() - t0) + " ms, " + what + (ok ? "" : ": NOT"));
+                assert.isOk(ok, what);
+            };
+            // The reader first: Zotero opens it in the window used last.
+            const r = await wvT.openReaderTab(att.id);
+            assert.isTrue(r._window === win, "fixture: the reader is in the first window");
+            const w = await Promise.resolve(win.ZoteroPane.newWindow()) || await wvT.waitFor(() => Zotero.getMainWindows().find(x => x !== win), 15000);
+            assert.isTrue(!!(await wvT.waitFor(() => w.ZoteroPane && w.ZoteroPane.libraryView && w.Zotero_Tabs._tabs.length === 1, 15000)), "one library tab there");
+            // A tab in each window for the place not to be the end.
+            const note = new Zotero.Item("note");
+            note.libraryID = Zotero.Libraries.userLibraryID;
+            note.setNote("<p>WV-TEST drop place</p>");
+            await note.saveTx();
+            const last = [win, w].map(x => x.Zotero_Tabs.add({ type: "note-unloaded", title: "WV-TEST drop place", data: { itemID: note.id }, select: false }).id);
+            for (const x of [win, w]) x.addEventListener("activate", came);
+            try {
+                const drop = async (noFocus) => {
+                    const src = r._window, tgt = src === win ? w : win;
+                    src.focus();
+                    await inFront(src, "fixture: its window is in front");
+                    // Zotero pins the first library tab, which keeps the start.
+                    const index = tgt.Zotero_Tabs._getFirstUnpinnedIndex();
+                    assert.isBelow(index, tgt.Zotero_Tabs._tabs.length, "fixture: a tab after that place");
+                    began = Date.now();
+                    await wv._wvMoveTabToTarget(src, r.tabID, { win: tgt, isReader: false, index, noFocus });
+                    assert.isOk(await wvT.waitFor(() => r._window === tgt, 15000), "moved");
+                    assert.strictEqual(tgt.Zotero_Tabs._tabs.findIndex(t => t.id === r.tabID), index, "at the place of the drop, not at the end");
+                    await wvT.sleep(1000); // fixed-wait: the other window comes to the front late, under a window manager
+                    return { src, tgt };
+                };
+                const a = await drop(true);
+                await inFront(a.src, "the first window is still in front");
+                const b = await drop(false);
+                await inFront(b.tgt, "a move that asks for nothing brings the other window, as Zotero does");
+                // A whole group, moved in the background too.
+                const from = r._window, to = from === win ? w : win, g = wv._tabGroupCreate("WV-TEST front", "blue");
+                wv._wvTabGroupSetStamp(from.Zotero_Tabs._tabs.find(t => t.id === r.tabID), g.id);
+                from.focus();
+                await inFront(from, "fixture: the group's window is in front");
+                began = Date.now();
+                await wv._wvTabGroupMoveNative(from, to, g.id, null, { noFocus: true });
+                assert.isOk(await wvT.waitFor(() => r._window === to, 15000), "the group moved");
+                await wvT.sleep(1000); // fixed-wait: as above
+                await inFront(from, "a group: its first window is still in front");
+            }
+            finally {
+                win.Zotero_Tabs.close([last[0]]);
+                await closeExtras();
+                for (const g of wv._tabGroupsGet().filter(x => x.name === "WV-TEST front")) wv._tabGroupDelete(g.id);
+                await wvT.erase(note);
+                // The window in front closed, a window manager may leave none there.
+                win.focus();
+                await inFront(win, "after the case: the first window").catch(() => {});   // ignored: written down, not asked for
+                win.removeEventListener("activate", came);
+            }
+        });
+
         it("a second library tab is a library tab, and the library is still reached with the first one closed", async function () {
             this.timeout(45000);
             const w = await wvT.openMainWindow();
@@ -354,8 +434,7 @@ describe("Weavero — native windows (zotero#6035)", () => {
             await Zotero.Reader.open(att.id, null, /** @type {any} */ ({ window: w }));
             const r = await wvT.waitFor(() => Zotero.Reader._readers.find(x => x.itemID === att.id), 10000);
             await wvT.waitFor(() => T.selectedID === r.tabID, 8000);
-            w.focus();
-            await wvT.waitFor(() => Zotero.getMainWindow() === w, 5000);
+            await wvT.waitFor(() => Zotero.getMainWindow() === w || (w.focus(), null), 5000, 100);
             const shown = /** @type {any} */ (Zotero.getMainWindow());
             wv._navigateToItem(att);
             assert.isOk(await wvT.waitFor(() => shown.Zotero_Tabs.isLibraryTab(shown.Zotero_Tabs.selectedID), 8000), "on the library");

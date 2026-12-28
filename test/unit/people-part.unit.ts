@@ -134,4 +134,21 @@ describe("lib/people-part: Europe PMC's publications", () => {
         const a = wvPpEpmcFirst(answer(9000, 0, 1000), null, WHO)!;
         expect(wvPpEpmcCut({ ...a, works: times(WV_PP_EPMC_MAX, (i) => ({ ...a.works[0], id: String(i) })) })!.max).to.equal(true);
     });
+    it("a work Europe PMC no longer has goes; a whole list is never said cut; how far back the rest went", () => {
+        const all = wvPpEpmcFirst(answer(30, 0, 30), null, WHO)!, less = wvPpEpmcFirst(answer(29, 0, 29), all, WHO)!;
+        expect([less.works.length, less.total, less.from]).to.deep.equal([29, 29, 0]);
+        expect([wvPpEpmcCut(null), wvPpEpmcCut({ ...all, works: all.works.slice(1) })]).to.deep.equal([null, null]);
+        const a = wvPpEpmcFirst(answer(1400, 0, 1000), null, WHO)!;
+        expect(wvPpEpmcMore(a, answer(4000, 920, 1300))!.from).to.equal(1994);
+        const j = answer(1400, 0, 1000);
+        j.resultList.result.splice(3, 1);
+        const next = wvPpEpmcFirst(j, wvPpEpmcMore(a, answer(480, 920, 1400)), WHO)!;
+        expect([next.works.length, next.works.some((w) => w.id === "1003")]).to.deep.equal([1399, false]);
+    });
+    it("the numbers kept: of an answer without its count, of a list read whole before, of two whole ones", () => {
+        expect(wvPpAwardsJoin([{ results: grants(0, 0, 3).results }])!.meta.count).to.equal(3);
+        const next = wvPpAwardsNext(read([grants(320, 0, 200), grants(320, 200, 320)], null), read([grants(320, 0, 200)], null));
+        expect([next.read, next.total]).to.deep.equal([320, 320]);
+        expect(read([grants(30, 0, 30)], [grants(50, 0, 50)]).total).to.equal(50);
+    });
 });

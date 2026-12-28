@@ -234,7 +234,7 @@ class _DocLayerMixin {
         if (!u8) { try { u8 = await IOUtils.read(packPath); } catch (e) { return null; } }
         if (P._wvDestroyed) return null;
         const w = await this._wvDlWorkerRun(u8, input);
-        if (w.ok) return { parts: w.out, how: "worker" };
+        if (w.ok && w.out) return { parts: w.out, how: "worker" };
         if (!w.unavailable) {
             Zotero.debug("[Weavero] doc layer: the worker could not compute " + packPath + ": " + w.error);
             return w.timeout ? null : { parts: { unusable: String(w.error || "worker error") }, how: "worker" };

@@ -14,6 +14,7 @@
 // Guard: test/prefs-observer.spec.js (for every pref name, the plugin
 // methods one change calls, in order, recorded on 0.22.2-prefs.2).
 
+import { wvTagsAutoRedraw } from "../lib/tags-auto";
 import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvScopePrefKeys } from "../lib/pane-scope-defaults";
 import { wvCommentCellText } from "../lib/comment-cell";
@@ -460,8 +461,7 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                     // Only the focused one redrew before.
                     for (const mw of wvMainWins()) {
                         try {
-                            const miv: any = mw && mw.ZoteroPane && mw.ZoteroPane.itemsView;
-                            if (miv && miv.tree && miv.tree.invalidate) miv.tree.invalidate();
+                            wvTagsAutoRedraw(mw);
                         } catch (e) {}
                     }
                 } catch(e) {
@@ -836,6 +836,21 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
         },
     },
     {
+        // One section for the four or the four (connections.ts).
+        keys: ["extensions.zotero.weavero.itemPaneConnections"],
+        run(p: { _wvConnSecApply(): void }, data: string) { if (data === "extensions.zotero.weavero.itemPaneConnections") p._wvConnSecApply(); },
+    },
+    {
+        // The Connections window's switch: an open one closes, the one section's button comes or goes.
+        keys: ["extensions.zotero.weavero.connectionsWindow"],
+        run(p: { _wvConnSwitch(): void }, data: string) { if (data === "extensions.zotero.weavero.connectionsWindow") p._wvConnSwitch(); },
+    },
+    {
+        // The Connections tab of a researcher's page (people-mapwin.ts).
+        keys: ["extensions.zotero.weavero.peopleMap"],
+        run(p: { _wvPpMapSwitch(): void }, data: string) { if (data === "extensions.zotero.weavero.peopleMap") p._wvPpMapSwitch(); },
+    },
+    {
         keys: ["extensions.zotero.weavero.enableLinks", "extensions.zotero.weavero.enableRelations", "extensions.zotero.weavero.enableLinksAndRelations"],
         run(p: any, data: string) {
             // Links section (the mirror of Backlinks, 2026-10-27): registered
@@ -939,7 +954,8 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                 // The funnel gone, its choices go too: they went on narrowing the
                 // list with no button left to clear them (review 2026-12-18; guard
                 // tabs-bar-filter-follows.spec.js).
-                if (data === "extensions.zotero.weavero.enableTabsFileTypeFilter" && !p._getEnableTabsFileTypeFilter()) p._wvTabsFunnelClear();
+                // Gone by its own switch or by the tabs menu's (heard as enableFilters).
+                if (!p._getEnableTabsFileTypeFilter()) p._wvTabsFunnelClear();
                 for (const w of wvMainWins()) {
                     try {
                         p._teardownTabsMenuLibrarySort(w);
@@ -1120,6 +1136,11 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                 try { p._wvApplyItemPaneStickyHeadsAll(); } catch (e) {}
             }
         },
+    },
+    // The Abstract section's four lines (abstract-lines.ts): the separate reader windows; the main ones follow the gate.
+    {
+        keys: ["extensions.zotero.weavero.abstractFourLines"],
+        run(p: { _wvAbs4PrefChanged(): void }, data: string) { if (data === "extensions.zotero.weavero.abstractFourLines") p._wvAbs4PrefChanged(); },
     },
     // Merging duplicates, newest first (merge-order.ts, WV-TEMP-3884): every open
     // merge pane takes the new order and master at once; the next merge reads it anyway.

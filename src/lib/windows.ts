@@ -10,12 +10,17 @@ import { wvSleep } from "./timers";
 
 let mainOpening = false;
 /** A main window whose items list is there. With none open (macOS keeps Zotero open without one) one is opened, once for
- *  all who wait. Null when none came in 20 s. */
+ *  all who wait. Null when it cannot be opened, or none came in 20 s. */
 export async function wvMainWindowOpened(): Promise<Window | null> {
     const main = () => Zotero.getMainWindow() as unknown as (Window & { ZoteroPane?: { itemsView?: unknown } }) | null;
     if (!main() && !mainOpening) {
         mainOpening = true;
-        (Zotero as unknown as { openMainWindow(): void }).openMainWindow();
+        try { (Zotero as unknown as { openMainWindow(): void }).openMainWindow(); }
+        catch (e) {
+            mainOpening = false;
+            Zotero.logError(e as Error);
+            return null;
+        }
     }
     try {
         for (let i = 0; i < 200; i++) {
@@ -26,6 +31,12 @@ export async function wvMainWindowOpened(): Promise<Window | null> {
         return null;
     }
     finally { mainOpening = false; }
+}
+
+/** `go` with a main window, opened first where there is none: a document sent to it was closed and opened nowhere
+ *  (macOS; review of dev.349, G47). Guard: test/reader-window-tab-moves.spec.js. */
+export function wvWithMainWindow(go: (w: Window) => void): void {
+    wvMainWindowOpened().then((w) => { if (w) go(w); }).catch((e: unknown) => { Zotero.logError(e as Error); });
 }
 
 /** Every open main window (`Zotero.getMainWindows()`), nulls dropped; the
@@ -46,6 +57,13 @@ export function wvMainWins(): any[] {
  *  open on it is answered (sessions.ts _wvTabSessionLeftClose): what is recorded meanwhile leaves it out. */
 export function wvWindowPutAway(w: unknown): boolean {
     return !!(w && (w as { _wvNoClosedPush?: boolean })._wvNoClosedPush);
+}
+
+/** Zotero 10 has not begun to put its tabs back into `w`, a main window it opened itself: `progressWindow`, false until
+ *  then, is set in the run of code that ends with that call (zoteroPane.js _loadPane, 10.0.11). */
+export function wvTabsToCome(w: unknown): boolean {
+    const x = w as { _wvSpawned?: boolean; ZoteroPane?: { progressWindow?: unknown } } | null;
+    return !!(x && !x._wvSpawned && x.ZoteroPane && x.ZoteroPane.progressWindow === false);
 }
 
 /** `w` is on its way out: put away as above, or saved by Save and Close Window (in the records until it has
@@ -599,6 +617,14 @@ export function wvViewEls(doc: any, id: string): any[] {
     return out;
 }
 
+/** A window's side-pane splitters: each library tab's own (Zotero 11 suffixes their ids after the first tab's,
+ *  zotero#6035), and the reader tabs' context pane's, which is in no library view and has its own sidenav toggle.
+ *  Guard: test/collections-pane-toggle.spec.js. */
+export function wvSidePaneSplitters(doc: Document): Element[] {
+    return [...wvViewEls(doc, "zotero-collections-splitter"), ...wvViewEls(doc, "zotero-items-splitter"),
+        doc.getElementById("zotero-context-splitter")].filter((x): x is Element => !!x);
+}
+
 /** Where the tabs that take part in the tab behaviours (order, pins, groups)
  *  start: past the library tab, which an older Zotero always has at 0. On a
  *  Zotero with its own windows every tab takes part, the library tabs included
@@ -627,6 +653,11 @@ export async function wvOpenLibraryView(win: any) {
     wvSelectLibraryTab(win);
     const zp = win && win.ZoteroPane, Z = win && win.Zotero_Tabs;
     if (zp && Z && typeof zp.waitForLibraryView === "function") await zp.waitForLibraryView(Z.selectedID);
+}
+
+/** The items open in the main windows' tabs. */
+export function wvMainItemsOpen(): Set<number | undefined> {
+    return new Set(wvMainWins().flatMap((w) => (w.Zotero_Tabs._tabs as Array<{ data?: { itemID?: number } }>).map((t) => t.data && t.data.itemID)));
 }
 
 /** The `windowtype` of a window or of a document -- "navigator:browser" a
@@ -696,14 +727,19 @@ export interface WvWindowStoreHold {
     _wvWindowStoreOwed?: boolean;
     /** It could not be read: its windows are not open, and it is not written over. */
     _wvWindowStoreUnread?: boolean;
+    /** The tab groups no open tab was in at that start: theirs are in the windows not open
+     *  (modules/tab-groups.ts _wvTabGroupNotBack). */
+    _wvWindowStoreUnreadGroups?: Set<string> | null;
     /** This start has taken up the anchor's part, and has queued the other windows to open. */
     _wvAnchorTabsRestored?: boolean;
     _wvWindowStoreQueued?: boolean;
     /** The document last read or written. */
     _wvWindowStoreLast?: WvWindowStoreDoc;
+    /** The last main window's part, as it closed (modules/window-closing.ts); null while one is open. */
+    _wvWindowStoreGone?: WvWindowStoreDoc | null;
 }
 
-/** An entry of windows.json, as far as it is recognised by its items (modules/tabs.ts wvStoreEntryItems). */
+/** An entry of windows.json, as far as it is recognised by its items (lib/closed-windows.ts wvStoreEntryItems). */
 export interface WvWindowStoreEntry {
     kind?: string;
     wvWinId?: string | null;

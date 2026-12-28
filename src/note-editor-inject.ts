@@ -17,6 +17,7 @@
 // colours `.wv-note-linkified` via CSS and launches `[data-wv-href]` on click.
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
+import type { Node as PmNode } from "prosemirror-model";
 import { buildUrlRegex, joinSchemeAlt, WV_NOTE_SCAN_MAX } from "./lib/links";
 import { wvTrimTrailing } from "./lib/text";
 import { wvPaKept } from "./lib/plain-addrs";
@@ -48,7 +49,9 @@ import { wvPaKept } from "./lib/plain-addrs";
     // MJT 2026-11-20) -- past 14, so a page running the bundle without them
     // takes this one. 16: addresses kept as plain text (issue #90, links140,
     // 2026-12-17): `__wvPlainAddrs` and `__wvPlainAddrsJSON`.
-    const INJECT_V = 16;
+    // 17: no citation in a monospaced block or a formula (2026-12-27).
+    // 18: the folds stay by the text of their heading; none hides anything with folding off (2026-12-27).
+    const INJECT_V = 18;
 
     /** CROSS-BUNDLE DecorationSet interop (issue #37 -- "Search in notes
      *  does not find anything", root-caused 2026-08-27).
@@ -566,9 +569,14 @@ import { wvPaKept } from "./lib/plain-addrs";
                 init: () => ({ folded: [], lists: [], flash: null }),
                 apply(tr: any, was: any, _old: any, next: any) {
                     const prev = foldShape(was);   // an older bundle's state, read whole
+                    // By the place after its start: an id or a level given to a heading
+                    // (setNodeMarkup) puts a new node around the same text, and the
+                    // place before it counts as removed. Gone only when what is removed
+                    // goes on both sides of that place: not with its first letter. One
+                    // joined to the text before it is no heading any more: validFolds.
                     const remap = (ps: number[]) => ps.map((p) => {
-                        const r = tr.mapping.mapResult(p, 1);
-                        return r.deleted ? -1 : r.pos;
+                        const r = tr.mapping.mapResult(p + 1, -1);   // before what is typed at its start
+                        return r.deletedAcross ? -1 : r.pos - 1;
                     }).filter((p) => p >= 0);
                     let folded: number[] = prev.folded;
                     let lists: number[] = prev.lists;
@@ -675,7 +683,8 @@ import { wvPaKept } from "./lib/plain-addrs";
                 foldable: h.top && foldable.has(ti as number),
                 folded: h.top && folded.indexOf(h.pos) >= 0,
                 // A heading inside a folded list item is out of sight too.
-                hidden: owners.has(ti as number) || listOwners(items, lists, h.pos).length > 0,
+                // With folding off nothing is, though the folds are kept.
+                hidden: foldOn() && (owners.has(ti as number) || listOwners(items, lists, h.pos).length > 0),
             };
         }));
     }
@@ -905,12 +914,20 @@ import { wvPaKept } from "./lib/plain-addrs";
     const ZLINK_RE = /zotero:\/\/(?:select|open|open-pdf|note)\/[^\s<>"'`]+/g;
     const QUOTE_NODES = ["highlight", "underline_annotation"];
 
+    /** Whether a citation can stand in `node`. A monospaced block and a formula
+     *  take text only: ProseMirror cuts them in two to make room for one. */
+    const takesCitation = (node: PmNode): boolean => {
+        const cite = node.type.schema.nodes.citation;
+        return !!cite && !!node.type.contentMatch.matchType(cite);
+    };
+
     /** Every Zotero link in `doc`: a link mark whose href is zotero://, and a
      *  bare zotero:// address in text with no link mark. `insertAt` is right
      *  after the link -- after the quote node holding it, whose content
-     *  takes text only. `cites` / `quoted`: the citation URIs and quoted
-     *  annotation keys already right after it (past spaces), so a link is
-     *  never given the same citation twice. */
+     *  takes text only; a block with no place for a citation has none.
+     *  `cites` / `quoted`: the citation URIs and quoted annotation keys already
+     *  right after it (past spaces), so a link is never given the same
+     *  citation twice. */
     function zoteroLinksOf(state: any): any[] {
         const doc = state.doc;
         const linkType = state.schema.marks.link;
@@ -938,6 +955,7 @@ import { wvPaKept } from "./lib/plain-addrs";
         };
         doc.descendants((node: any, pos: number) => {
             if (!node.inlineContent || QUOTE_NODES.indexOf(node.type.name) >= 0) return true;
+            if (!takesCitation(node)) return false;
             node.forEach((child: any, offset: number) => {
                 const at = pos + 1 + offset;
                 if (QUOTE_NODES.indexOf(child.type.name) >= 0) {
@@ -979,7 +997,8 @@ import { wvPaKept } from "./lib/plain-addrs";
     }
 
     /** The Zotero links chrome asks for, as JSON: `{mode: "at", x, y}` (the
-     *  link under a right-click, viewport coordinates), `{mode: "sel"}` (the
+     *  link under a right-click, viewport coordinates; with `href`, only a link
+     *  to that address: two links can touch), `{mode: "sel"}` (the
      *  links the selection touches), `{mode: "all"}`. With the facts chrome
      *  needs: whether the note can be edited, whether this editor knows
      *  underline quotes (schema 10). */
@@ -992,7 +1011,7 @@ import { wvPaKept } from "./lib/plain-addrs";
         if (scope.mode === "at") {
             let pos = -1;
             try { const r = view.posAtCoords({ left: Number(scope.x), top: Number(scope.y) }); if (r) pos = r.pos; } catch (e) {}
-            links = pos < 0 ? [] : links.filter((l: any) => pos >= l.from && pos <= l.to).slice(0, 1);
+            links = pos < 0 ? [] : links.filter((l: any) => pos >= l.from && pos <= l.to && (scope.href == null || l.href === scope.href)).slice(0, 1);
         }
         else if (scope.mode === "sel") {
             const { from, to } = view.state.selection;
@@ -1103,7 +1122,7 @@ import { wvPaKept } from "./lib/plain-addrs";
                 if (nd.isText && !nd.text.trim()) continue;
                 parts.push(schema.text(" "), nd);
             }
-            if (!parts.length) continue;
+            if (!parts.length || !takesCitation(tr.doc.resolve(p.insertAt).parent)) continue;
             tr = tr.insert(p.insertAt, parts);
             n++;
         }

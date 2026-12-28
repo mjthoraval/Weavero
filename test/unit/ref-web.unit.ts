@@ -41,6 +41,10 @@ describe("lib/ref-web -- the entry's text", () => {
         ["12. J. Smith", "Smith"],
         ["[1] 2001.", ""],
     ];
+    first.push(
+        ["Le, A. B. (2014). Invented sentences for tests.", "Le"], ["Du, L. and Vane, B. (2014). Invented sentences.", "Du"], ["El G, Vane B. Invented sentences. 2014", "El"],
+        ["A. B. Le, C. Vane, J. Tests 3, 4 (2014).", "Le"], ["de A. 2014 Invented sentences.", ""], ["de la Cruz, J. 2010 B", "de la Cruz"],
+    );
     for (const [t, want] of first) it("wvRefWebFirstAuthor(" + JSON.stringify(t) + ") = " + JSON.stringify(want), () => expect(wvRefWebFirstAuthor(t)).to.equal(want));
 
     const title: Array<[string, string]> = [
@@ -54,6 +58,7 @@ describe("lib/ref-web -- the entry's text", () => {
         // No title shown (APS without titles), or under three words.
         ["[7] D. Bartolo, C. Josserand, and D. Bonn, Phys. Rev. Lett. 96, 124501 (2006).", ""],
         ["Smith J. (2001). Nature. 400:12.", ""],
+        ["Smith J. (2001). Annals Testkunde 400:12.", ""],
     ];
     for (const [t, want] of title) it("wvRefWebTitle(" + JSON.stringify(t.slice(0, 40)) + "...)", () => expect(wvRefWebTitle(t)).to.equal(want));
 });
@@ -107,7 +112,24 @@ describe("lib/ref-web -- wvRefWebOwnLink()", () => {
         ["the PDF's link before a written URL", "Data at https://example.org/data/set1.", "https://pubs.example.org/abs/1", [], { url: "https://pubs.example.org/abs/1", how: "pdf" }],
         ["the PDF's link the citing paper's: the written DOI", "Smith J. doi:10.5555/other.2", "https://doi.org/10.1234/self.1", ["10.1234/self.1"], doi("10.5555/other.2")],
         ["a PDF link that is no web address: the written DOI", "Smith J. doi:10.5555/other.2", "file:///C:/x.pdf", [], doi("10.5555/other.2")],
+        ["a word after a DOI cut at its \"/\"", "Smith J., 2016, MNRAS. doi:10.1093/mnras/ Oxford Press.", null, [], doi("10.1093/mnras/")],
+        ["pages after a DOI with no full stop", "Doe J. 2019 J. Tests. doi:10.5555/wv.paper 12-15.", null, [], doi("10.5555/wv.paper")],
+        ["an unlabelled number after a DOI with no full stop", "Doe J. 2019 J. Tests. doi:10.5555/wv.paper 20069535", null, [], doi("10.5555/wv.paper")],
+        ["a year after a DOI that is a short number", "Doe J. A paper. doi:10.5555/12. 2019 J. Tests.", null, [], doi("10.5555/12")],
     ];
+    read4.push(
+        ["a DOI ending in letters, an address after it", "Doe J. Replication data. https://doi.org/10.5555/DVN/ABCDEF. https://example.org/data/2", null, [], doi("10.5555/dvn/abcdef")],
+        ["a DOI ending in letters, a site after it", "Doe J. Replication data. doi:10.5555/DVN/ABCDEF. www.example.org/data2", null, [], doi("10.5555/dvn/abcdef")],
+        ["a DOI ending in letters, a date after it", "Doe J. Replication data. https://doi.org/10.5555/DVN/ABCDEF. 2019-05-12", null, [], doi("10.5555/dvn/abcdef")],
+        ["a DOI ending in letters, a date with full stops after it", "Doe J. Replication data. https://doi.org/10.5555/DVN/ABCDEF. 12.05.2019.", null, [], doi("10.5555/dvn/abcdef")],
+    );
+    read4.push(
+        ["a SICI DOI cut before its check character", "Vale A. Int. J. Tests 29, 1 (1999). doi:10.1002/(SICI)1097-0363(19990115)29:1<1::AID-FLD777>3.0.CO;2- C.", null, [], { url: "https://doi.org/10.1002/" + encodeURIComponent("(sici)1097-0363(19990115)29:1<1::aid-fld777>3.0.co;2-c"), how: "doi" }],
+    );
+    read4.push(
+        ["an address cut after www.", "Doe J. A page. Available from: https://www. example.org/page", null, [], { url: "https://www.example.org/page", how: "url" }],
+        ["an address of which only www. is left", "Doe J. A page. Available from: https://www. Accessed in May.", null, [], null],
+    );
     for (const [name, t, pdf, self, want] of read4) it("refs-read-4: " + name, () => expect(wvRefWebOwnLink(t, pdf, self)).to.deep.equal(want));
 
     // refweb (2026-12-11, the README shots of v1.3.2): the PDF's link on the entry, as Zotero's
@@ -217,6 +239,11 @@ describe("lib/ref-web -- wvRefWebOwnLink()", () => {
         ["a URL cut before a dated file name", "Report at https://example.org/reports/ 2019-01-15.pdf", null, [], { url: "https://example.org/reports/2019-01-15.pdf", how: "url" }],
         // ... and a host without a dot is a host.
         ["the PDF's link to a host without a dot: kept", "Smith J. A report. 2010.", "http://repository/handle/1", [], { url: "http://repository/handle/1", how: "pdf" }],
+        ["an entry without its number, digits glued on its URL", "Beck K, Beedle M. Manifesto for invented software; 2001. Available from: https://example.org/.", "https://example.org/.15", [], { url: "https://example.org/", how: "url" }],
+        ["the previous DOI with this number glued on, label \"[3]\"", "[3] Vale M (2010) Drops have only two sides. Invented Commun. 53: 5.", "https://doi.org/10.5555/2063348.2063374.3", [], null, "[2] Doe J (2011) Invented proceedings. doi:10.5555/2063348.2063374."],
+        ["a link the entry prints whole, ending in its own number: kept", "2. Doe J. An invented dataset. doi:10.5555/wv.1. https://example.org/data/2", "https://example.org/data/2", [], { url: "https://example.org/data/2", how: "pdf" }, "1. Roe K. All the datasets. https://example.org/data/."],
+        ["the entry's second DOI, cut by the line: the first one written", "Doe J. A paper. doi:10.5555/first.1. Erratum: doi:10.5555/gr. 361602", "https://doi.org/10.5555/gr", [], doi("10.5555/first.1")],
+        ["the start of a longer address, a hyphen lost in the text: none", "Doe J. A title. example.org/workinggroup/report-2.pdf", "https://example.org/working-group/report", [], null],
     ];
     for (const [name, t, pdf, self, want, prev] of refweb) it("refweb: " + name, () => expect(wvRefWebOwnLink(t, pdf, self, prev)).to.deep.equal(want));
 
@@ -243,6 +270,7 @@ describe("lib/ref-web -- wvRefWebPick(): Crossref's confident answer", () => {
         ["no author", { author: [] }, "10.1017/jfm.2021.489: first author none"],
         ["another year", { issued: { "date-parts": [[2019]] } }, "10.1017/jfm.2021.489: year 2019"],
         ["no DOI", { DOI: "" }, "no DOI"],
+        ["another year, given twice", { issued: { "date-parts": [[2019]] }, published: { "date-parts": [[2019]] } }, "10.1017/jfm.2021.489: year 2019"],
     ];
     for (const [name, o, why] of refused) {
         it("refuses " + name + ", and says why", () => {
@@ -255,6 +283,10 @@ describe("lib/ref-web -- wvRefWebPick(): Crossref's confident answer", () => {
         expect(wvRefWebPick(ans(work({ score: 1 }), work({ score: 1 }), work({})), entry)).to.equal(null);
         expect(wvRefWebPick(null, entry)).to.equal(null);
         expect(wvRefWebPick({ message: {} }, entry)).to.equal(null);
+    });
+    it("the first author is the one marked first, wherever it stands", () => {
+        const w = work({ author: [{ family: "Lohse", sequence: "additional" }, { family: "Sanjay", sequence: "first" }] });
+        expect(wvRefWebPick(ans(w), entry)).to.not.equal(null);
     });
 });
 
@@ -314,6 +346,8 @@ describe("lib/ref-web -- the grey ring's card (MJT 2026-12-03, ring card)", () =
         ["Harvey, E. N. 1945 War Med. 8, 91.", undefined, "", "Harvey, E. N. 1945 War Med. 8, 91."],
         // A bracket that is part of the reference stays.
         ["[4] Smith, J. 2001 Drops [in Russian].", "[4]", "[4]", "Smith, J. 2001 Drops [in Russian]."],
+        // Small capitals and old-style figures in Adobe's own codes, as old JFM PDFs have them: shown as letters and digits.
+        ["\uf731\uf732. T. D. A\uf764\uf765\uf772 & J. B\uf76f\uf77a\uf761 \uf731\uf739\uf736\uf739 Kinetics", "\uf731\uf732.", "12.", "T. D. Ader & J. Boza 1969 Kinetics"],
     ];
     for (const [text, label, num, body] of cases) {
         it("wvRefWebCardText(" + JSON.stringify(text.slice(0, 24)) + "...)", () => expect(wvRefWebCardText(text, label)).to.deep.equal({ num, body }));
@@ -343,6 +377,11 @@ describe("lib/ref-web -- an entry without a title, for an Add: where the work wa
         ["no page known: volume and journal", aps, prl, true],
         ["no page known: another journal", aps, { ...prl, "container-title": ["Journal of Colloid and Interface Science"] }, false],
         ["nothing known", aps, {}, false],
+        ["a short page of a work without a volume, a volume in the entry", "[7] A. Tester, J. Fluid Mech. 5, 124 (2012).", { page: "5-12" }, false],
+        ["a short page alone, no volume", "[7] A. Tester, J. Fluid Mech. 5, 124 (2012).", { page: "5" }, false],
+        ["the short pages of a work without a volume, printed whole", "A. Tester, in Proc. Invented Conf., pp. 5\u201312 (2012).", { page: "5-12" }, true],
+        ["no page known: another volume of the journal", aps, { ...prl, volume: "97" }, false],
+        ["no page known: a journal's name too short to compare", aps, { volume: "96", "container-title": ["力学"] }, false],
     ];
     for (const [name, entry, w, want] of cases) it(name + ": " + (want ? "agrees" : "refused"), () => expect(wvRefWebPlaceAgrees(entry, w)).to.equal(want));
     it("a page number after letters, alone or inside an entry; a long run of letters is read once", () => {
@@ -381,6 +420,9 @@ describe("lib/ref-web -- an entry whose title is not read, for an Add: the work'
         ["too short to tell", "A. Tester. Slow drops. In Proc. Invented Conf., 2012.", { title: ["Slow drops"] }, false],
         ["the book's title, not the paper's", "A. Tester. Annals of Invented Physics 5, 3 (2012).", { title: ["Annals of Invented Physics"], "container-title": ["Annals of Invented Physics"] }, false],
         ["no title known", entry, { title: [] }, false],
+        ["a title that is read, a little reworded", "Tester, A. (2012). Slow drops on a tilted plate. J. Tests 5, 3-9.", { title: ["Slow drops on tilted plates"], volume: "5", page: "3-9" }, true],
+        ["two long words are too few to tell", "A. Tester. Superhydrophobic surfaces. In Proc. Invented Conf., 2012.", { title: ["Superhydrophobic surfaces"] }, false],
+        ["the journal's title with a mark after it", "A. Tester. Annals of Invented Physics, 5, 3 (2012).", { title: ["Annals of Invented Physics"], "container-title": ["Annals of Invented Physics"] }, false],
     ];
     for (const [name, text, over, want] of cases) it(name + ": " + (want ? "taken" : "refused"), () => expect(!!pick(text, over)).to.equal(want));
 });
@@ -408,7 +450,7 @@ describe("lib/ref-web -- a long address, a long text", () => {
         expect(wvRefWebOwnLink("Doe J. A title. example.org/a--b-c/d-more.", u)).to.equal(null);
     });
     it("an address longer than any printed one is kept as the PDF's", () => {
-        const u = "https://example.org/" + "x".repeat(5000);
+        const u = "https://example.org/" + "x".repeat(100000);
         expect(wvRefWebOwnLink("Doe J. A title. 2020.", u)).to.deep.equal({ url: u, how: "pdf" });
     });
 });

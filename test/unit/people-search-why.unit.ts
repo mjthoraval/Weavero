@@ -7,7 +7,7 @@
 // facts, the links, the identifiers, the other names nor the tags.
 import { assert } from "chai";
 import {
-    WV_PP_SEARCH_MODES, wvPpHayHas, wvPpHitLineOf, wvPpHitSourcesOf, wvPpListFilter, wvPpInfos, wvPpSearchHay, wvPpSearchSources, wvPpSearchWords,
+    WV_PP_SEARCH_MODES, wvPpHayHas, wvPpHitLineOf, wvPpHitSourcesOf, wvPpListFilter, wvPpInfos, wvPpSearchHay, wvPpSearchSources, wvPpSearchWords, wvPpHitFit, wvPpSearchModeOf,
 } from "../../src/lib/people-list";
 import {
     WV_PP_CONTACT_KINDS, WV_PP_FACTS_LIVE, WV_PP_NAME_FACT, WvPpLine, WvPpRecord, wvPpCountryName, wvPpFold, wvPpNameForms, wvPpNewRecord, wvPpShown,
@@ -186,5 +186,54 @@ describe("lib/people-list -- why the search lists a researcher", () => {
         const r = full, infos = wvPpInfos([r]);
         for (const q of ["wombat", "soap", "ristretto"]) assert.lengthOf(wvPpListFilter([r], infos, { show: "all", q, filters: {}, mode: "all", cname }, null), 1, q);
         assert.deepEqual(why(r, ""), []);
+    });
+    it("a run of letters inside a word is found; a field added since is found; an unknown stored mode is All", () => {
+        assert.isTrue(wvPpHayHas("bruno marlow", "arlow"));
+        assert.isTrue(wvPpHayHas("bruno marlow", "uno mar"));
+        const r = person();
+        assert.notInclude(wvPpSearchHay(r, "all", cname), "ristretto");
+        r.custom = [{ id: "f", label: "Coffee", value: "ristretto" }];
+        r.modified = "2030-01-01T00:00:00.000Z";
+        assert.include(wvPpSearchHay(r, "all", cname), "ristretto");
+        assert.deepEqual(["name", "all", "bogus", undefined].map(wvPpSearchModeOf), ["name", "all", "all", "all"]);
+    });
+    it("one word in a fact and in the user's own field: the user's field is the reason", () => {
+        const r = person({ lines: [line("link.advisor", "Bruno Marlow")], custom: [{ id: "f", label: "Lab mate", value: "Marlow" }] });
+        assert.deepEqual(said(r, "marlow"), ["custom||Marlow|marlow"]);
+    });
+    describe("wvPpHitLineOf()", () => {
+        const of = (text: string, q: string, max?: number, label = "", field = "Note:") => wvPpHitLineOf({ kind: label ? "custom" : "note", label, text }, field, wvPpSearchWords(q), max);
+        const rest = (l: ReturnType<typeof of>) => l.rest.map((p) => p.text).join("");
+        it("a closing bracket knows the piece of its opening one, and goes with it when that one is not drawn", () => {
+            const l = of("Soap (Marlow) films", "marlow");
+            assert.deepEqual(l.pre, ["Soap", " ("]);
+            assert.deepEqual(l.rest, [{ text: "Marlow" }, { text: ")", open: 1 }, { text: " films" }]);
+            assert.strictEqual(rest(of("Marlow on wet foams (see Bruno) here", "marlow bruno")), "Marlow … Bruno here");
+        });
+        it("two words side by side are one; far apart, only the dots stay between them", () => {
+            assert.strictEqual(of("On wet jet paper folds", "jet paper").hit, "jet paper");
+            assert.strictEqual(rest(of("Asked about foam in the winter of 2024 and about soap", "foam soap")), "foam … soap");
+        });
+        it("a long text is cut on a word's edge, before and after; a short one is not", () => {
+            const l = of("Asked about wet foams and soap films by Marlow", "marlow", 20);
+            assert.deepEqual([l.pre.join(""), l.more], [" and soap films by ", true]);
+            assert.strictEqual(rest(of("Marlow writes about soap films and wet foams", "marlow", 20)), "Marlow writes about soap…");
+            const s = of("Dr Bruno Marlow", "marlow");
+            assert.deepEqual([s.pre.join(""), s.more, rest(s)], ["Dr Bruno ", false, "Marlow"]);
+        });
+        it("the word is in the field's own name: the line starts with it", () => {
+            const l = of("ristretto", "marlow", undefined, "Marlow desk", "Marlow desk:");
+            assert.deepEqual([l.named, l.field, l.hit, rest(l)], [true, "", "Marlow", "Marlow desk: ristretto"]);
+        });
+    });
+    it("wvPpHitFit: the words found first, then the field's name, then the words before", () => {
+        const r2 = (x: number) => Math.round(x * 100) / 100;
+        const fit = (h: Partial<Parameters<typeof wvPpHitFit>[0]>) => {
+            const f = wvPpHitFit({ field: "", pre: [], more: false, named: false, hit: "Marlow", rest: [{ text: "Marlow" }], ...h }, (t) => t.length);
+            return [r2(f.name), f.pre.map(r2), f.dots.map(r2)];
+        };
+        assert.deepEqual(fit({ field: "Note:", pre: ["Soap", " "], rest: [{ text: "Marlow films" }] }), [15.6, [18.66, 15.6], [15.6, 18.66]]);
+        assert.deepEqual(fit({}), [6.42, [], [1, 0]]);
+        assert.deepEqual(fit({ named: true, pre: ["Lab of "], rest: [{ text: "Marlow: x" }] }), [0, [14.58], [1, 0]]);
     });
 });

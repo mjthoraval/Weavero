@@ -184,11 +184,14 @@ const DASH_QUOTE_PRE: Array<[RegExp, string]> = [
 ];
 /** Zotero's parseSearchString split (searchConditions.js:965-990). */
 const ZOTERO_SPLIT = /\s*("[^"]*")\s*|"\s|\s"|^"|"$|'\s|\s'|^'|'$|\s/m;
-const HAS_WORD = /[\p{L}\p{N}]/u;
+/** A part that asks for nothing: only punctuation, spaces, characters without a shape (a joiner, a mark alone) and the ASCII signs, which people
+ *  type as punctuation -- what the title formats and a typed list put between words. Any other symbol (an emoji, a star, an arrow) is a word: it
+ *  can be a whole tag (rolling review of 2026-12-27, I1). */
+const NO_WORD = /^[\p{P}\p{Z}\p{M}\p{Cc}\p{Cf}$+<=>^`|~]*$/u;
 
 /** The query: Zotero's words and "double-quoted phrases" (Q4), after the
  *  quotes and dashes are folded (a pasted “drop impact” is one phrase), each
- *  part folded; parts without a letter or digit leave the word rule, trailing
+ *  part folded; parts of punctuation alone (NO_WORD) leave the word rule, trailing
  *  , ; : are stripped (F9). */
 export function wvTmParse(text: string): WvTmQuery {
     const raw = text == null ? "" : String(text);
@@ -200,7 +203,7 @@ export function wvTmParse(text: string): WvTmQuery {
         const quoted = piece.length >= 2 && piece[0] === "\"" && piece[piece.length - 1] === "\"";
         const body = quoted ? piece.slice(1, -1) : piece;
         const folded = wvTmFold(body).trim().replace(/[,;:]+$/, "");
-        if (!folded || !HAS_WORD.test(folded)) continue;
+        if (NO_WORD.test(folded)) continue;
         q.parts.push({ text: folded, quoted });
     }
     return q;
@@ -461,7 +464,7 @@ export function wvTmBoldRanges(rowText: string, words: string[], folds?: WvTmFol
     const m = folds ? folds.map(s) : tmMapped(s);
     const ranges: Array<[number, number]> = [];
     for (const w of words) {
-        if (!w || !HAS_WORD.test(w)) continue;
+        if (!w || NO_WORD.test(w)) continue;
         for (const k of tmOccurrences(m.folded, w)) ranges.push([k, k + w.length]);
     }
     return wvFoldRawRanges(m, ranges);

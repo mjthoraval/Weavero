@@ -131,6 +131,10 @@ reads, R1) and adds to the page what Zotero misses
 - an author-year citation whose authors and year are an entry's, across a line break too;
 - a citation of Zotero's that is not one (an exponent, a variable's index) is hidden from the page;
 - a candidate that crosses one of Zotero's citations is left out, and Zotero's is kept;
+- except where Zotero links the year alone and to a work the names before it are plainly not
+  ("Orbel et al. 2015" sent to another author's work of 2015, or to Orbel's own thesis): Weavero's
+  link takes its place, on the names and the year. In doubt Zotero's stays
+  ([src/lib/cite-year.ts](../src/lib/cite-year.ts), [test/unit/cite-year.unit.ts](../test/unit/cite-year.unit.ts));
 - "Figure 4(a)", "Eq. (2)", "§5.2" with the PDF's link on the number only: the link is stretched
   over the whole reference; with no link at all, Weavero points the reference at what it finds
   in the paper: a caption starting a line ("Figure 3.", "FIG. 3.", "Table 1"), an equation's

@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT */
+/* global describe, it, before, after, assert, IOUtils, Zotero, wvT */
 
 // Opening a note in a deck window bootstraps a reader window on a throwaway
 // ANCHOR attachment, mounts the note, then closes the anchor's tab. The anchor
@@ -34,6 +34,29 @@ describe("Weavero — a note's deck anchor is never a document open in a reader 
 	it("with no reader open, the parent's attachment is the anchor (the preference holds)", async function () {
 		const id = await wv._wvPickNoteDeckAnchor(note);
 		assert.equal(id, pdf.id);
+	});
+
+	// A document whose file is not here never shows, so its window never came up: the saved window of the note was
+	// dropped at the start (review of dev.341, 2026-12-26).
+	it("a document whose file is not on this computer is not the anchor", async function () {
+		this.timeout(20000);
+		const other = await wvT.createTestPDFItem("wv-deck-anchor-other");
+		const path = await pdf.getFilePathAsync();
+		await IOUtils.move(path, path + ".away");
+		try {
+			const id = await wv._wvPickNoteDeckAnchor(note);
+			assert.isNumber(id, "there is another one");
+			assert.notEqual(id, pdf.id);
+			assert.isOk(await /** @type {any} */ (await Zotero.Items.getAsync(id)).getFilePathAsync(), "its file is here");
+		}
+		finally { await IOUtils.move(path + ".away", path); await wvT.erase(other); }
+	});
+
+	it("nor one whose own saved window is still to come at a start", async function () {
+		const was = wv._wvWTRestoreMap;
+		wv._wvWTRestoreMap = { [pdf.id]: { extras: [] } };
+		try { assert.notEqual(await wv._wvPickNoteDeckAnchor(note), pdf.id); }
+		finally { wv._wvWTRestoreMap = was; }
 	});
 
 	it("right after Reader.open(openInWindow) resolves, that document is not taken as the anchor", async function () {

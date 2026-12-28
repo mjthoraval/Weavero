@@ -29,6 +29,7 @@ import { wvAccelAny } from "../lib/keys";
 import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvDoiUrl } from "../lib/text";
 import { wvPpEpmcPage } from "../lib/people-epmc";
+import { WV_PP_MARK, wvPpMark, wvPpMarkCSS } from "../lib/people-mark";
 import { WV_PP_SOURCES, WvPpRecord, wvPpDisplayName, wvPpIds, wvPpLastKey, wvPpNameForms, wvPpNameMatch, wvPpSplitName } from "../lib/people-record";
 import { WvPpWork, wvPpWorkAuthors } from "../lib/people-sources";
 import { wvScLastShared } from "../lib/people-scope";
@@ -41,7 +42,8 @@ import { WV_IP_HEAD_CSS, wvIpHeadDraw } from "./people-iphead";
 import { wvPpPopOf } from "./people-popwin";
 import { wvPpFromTip } from "./people-srctip";
 import { WV_REFS_ABS_LINES, refsCardActIcon, refsCardActs, refsLibs, wvRefsAbsCSS, wvRefsAbsMoreWord, wvRefsBtnOff, wvRefsExternal, wvRefsMarkExternal, wvRefsMarkMissing } from "./refs";
-import { WV_PP_BESIDE, WvPpWorkRowLike, WvZItem, wvPpMatchHow } from "./people-ipane";
+import { WV_PP_BESIDE, WvPpWorkRowLike, WvZItem, wvPpMatchHow, wvPpRtOf } from "./people-ipane";
+import { wvRtCardLine } from "./retraction";
 
 /** What this pane's folds are kept in: "info:0,abstract:1", a section at a time as the user turned it. */
 const WV_PP_IPFOLDS_PREF = "weavero.people.ipaneFolds";
@@ -153,9 +155,15 @@ export const WV_PP_IPF_CSS = `
 .wv-pp-ip:is([data-wv-pp-ip="none"], [data-wv-pp-ip="multi"]) > .wv-pp-ip-main { justify-content: center; }
 .wv-pp-ip-main { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .wv-pp-ip-head { flex: none; display: flex; flex-direction: column; padding: 8px; border-bottom: 1px solid var(--fill-quinary); line-height: 1.3333; }
-.wv-pp-ip-au[data-wv-person] { color: var(--accent-blue); }
-.wv-pp-ip-au[role="link"], .wv-pp-ip-aumore { cursor: pointer; }
-.wv-pp-ip-au[role="link"]:hover, .wv-pp-ip-aumore:hover { text-decoration: underline; }
+.wv-pp-ip-aumore { cursor: pointer; }
+.wv-pp-ip-aumore:hover { text-decoration: underline; }
+/* An author who has a page: the library's mark (lib/people-mark.ts), 4 px before the name, at the end of the labels'
+   column and out of the text, so that the names stay under one another and a label is where it is on every other row; the
+   first author's label ends before the mark. */
+${wvPpMarkCSS(".wv-pp-ip-val ." + WV_PP_MARK)}
+.wv-pp-ip-val > div:has(> .${WV_PP_MARK}) { position: relative; }
+.wv-pp-ip-val .${WV_PP_MARK} { position: absolute; inset-inline-end: calc(100% + 4px); top: calc((1lh - 18px) / 2); user-select: none; }
+.wv-pp-ip-row:has(> .wv-pp-ip-val > div:first-child > .${WV_PP_MARK}) > .wv-pp-ip-lab { padding-inline-end: 18px; }
 .wv-pp-ip-au[data-wv-self] { font-weight: 600; }
 /* What the head says, whole, as in Zotero's item pane header (scss/elements/_itemPaneHeader.scss): no room kept for what a
    paper does not have, nothing cut; past a quarter of the pane's height (_wvPpIfFit) it scrolls. Zotero's buttons scroll
@@ -213,7 +221,7 @@ ${WV_IP_HEAD_CSS}
 .wv-pp-ip-navb[data-wv-pinned]::after { content: ""; position: absolute; top: 1px; inset-inline-end: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent-blue) url("chrome://zotero/skin/8/universal/pin.svg") center / 8px no-repeat; -moz-context-properties: fill; fill: #fff; }
 .wv-pp-ip-navb:hover { background-color: var(--fill-quinary); }
 .wv-pp-ip-navb:active { background-color: var(--fill-quarternary); }
-:is(.wv-pp-ip-navb, .wv-pp-ip-au, .wv-pp-ip-aumore, .wv-pp-ip-sec .wv-refs-card-more):focus-visible { outline: 2px solid var(--color-focus-border, Highlight); outline-offset: -1px; border-radius: 3px; }
+:is(.wv-pp-ip-navb, .wv-pp-ip-val .${WV_PP_MARK}, .wv-pp-ip-aumore, .wv-pp-ip-sec .wv-refs-card-more):focus-visible { outline: 2px solid var(--color-focus-border, Highlight); outline-offset: -1px; border-radius: 3px; }
 /* The abstract: the card's rule (refs.ts), and whole in the pane, whose sections scroll. */
 ${wvRefsAbsCSS(".wv-pp-ip-sec")}
 .wv-pp-ip-sec .wv-pp-ip-abstext[data-wv-whole] { display: block; -webkit-line-clamp: none; }
@@ -224,7 +232,11 @@ ${wvRefsAbsCSS(".wv-pp-ip-sec")}
 .wv-pp-ip-row > .wv-pp-ip-lab { color: var(--fill-secondary); text-align: end; padding-block: 2px; overflow-wrap: anywhere; max-width: 9em; }
 .wv-pp-ip-row > .wv-pp-ip-val { padding-block: 2px; min-width: 0; overflow-wrap: anywhere; user-select: text; cursor: text; }
 /* Very large text in a narrow pane: a field's name over its value. */
-@container wvip (max-width: 14em) { .wv-pp-ip-meta { grid-template-columns: minmax(0, 1fr); } .wv-pp-ip-row > .wv-pp-ip-lab { text-align: start; max-width: none; padding-bottom: 0; } }
+@container wvip (max-width: 14em) { .wv-pp-ip-meta { grid-template-columns: minmax(0, 1fr); } .wv-pp-ip-row > .wv-pp-ip-lab { text-align: start; max-width: none; padding-bottom: 0; }
+  /* No column before the names: they all leave the marks their room. */
+  .wv-pp-ip-row:has(.${WV_PP_MARK}) > .wv-pp-ip-lab { padding-inline-end: 0; }
+  .wv-pp-ip-val:has(.${WV_PP_MARK}) > div { padding-inline-start: 22px; }
+  .wv-pp-ip-val .${WV_PP_MARK} { inset-inline: 0 auto; } }
 .wv-pp-ip-row[data-wv-wide] > .wv-pp-ip-val { grid-column: 1 / -1; color: var(--fill-secondary); }
 .wv-pp-ip-val > div { width: fit-content; max-width: 100%; }
 .wv-pp-ip-sec .wv-refs-card-ga img { max-width: 100%; }
@@ -391,6 +403,7 @@ class _PeopleIpFormMixin {
         const title = titleOf(st);
         wvIpHeadDraw(head, st.r, st.item, st.authors.map((a) => ({ last: a.last || a.name, first: a.first })), (el) => wvTitleInto(el, title),
             () => { const lp = live(); if (lp && !st.gone) lp._wvPpIfHead(st); });
+        wvRtCardLine(head, wvPpRtOf(st.r));
     }
 
     /** View As was changed: the head of every pane shown, drawn again. */
@@ -418,21 +431,22 @@ class _PeopleIpFormMixin {
         if (acts) this._wvPpIfBtnFit(acts);
     }
 
-    /** One author's name in `box`; a researcher of yours opens their page, the page's own person is only marked. */
+    /** One author's name in `box`, before it the mark of a researcher of yours, which opens their page (lib/people-mark.ts):
+     *  as in the library's Info, the page's own person has it too, their name in bold. */
     _wvPpIfAuthor(st: IpState, a: IpAuthor, box: HTMLElement, text: string): HTMLElement {
-        const el: HTMLElement = wvHtmlEl(box.ownerDocument, "span", "wv-pp-ip-au", text, box);
+        const doc = box.ownerDocument, rec = a.rec;
+        if (rec) {
+            const m = wvPpMark(doc, rec, a.maybe ? "initials" : "exact");
+            m.setAttribute("tabindex", "0");
+            box.appendChild(m);
+            press(m as HTMLElement, () => {
+                const lp = live();
+                if (lp) lp._wvPeopleTableOpen((lp._wvOpenHostWin && lp._wvOpenHostWin(st.win)) || st.win, rec.id, false);
+            });
+        }
+        const el: HTMLElement = wvHtmlEl(doc, "span", "wv-pp-ip-au", text, box);
         el.setAttribute("title", a.name);
-        if (a.self) { el.setAttribute("data-wv-self", "true"); return el; }
-        const rec = a.rec;
-        if (!rec) return el;
-        el.setAttribute("data-wv-person", rec.id);
-        el.setAttribute("role", "link");
-        el.setAttribute("tabindex", "0");
-        el.setAttribute("title", wvStr(a.maybe ? "weavero-people-cmark-tip-maybe" : "weavero-people-cmark-tip", { name: wvPpDisplayName(rec) }));
-        press(el, () => {
-            const lp = live();
-            if (lp) lp._wvPeopleTableOpen((lp._wvOpenHostWin && lp._wvOpenHostWin(st.win)) || st.win, rec.id, false);
-        });
+        if (a.self) el.setAttribute("data-wv-self", "true");
         return el;
     }
 

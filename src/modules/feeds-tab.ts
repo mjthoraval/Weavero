@@ -162,6 +162,7 @@ interface WvFtHost {
     _wvFtLibsShown(win: WvFtWin): boolean;
     _wvFtTrees(win: WvFtWin): WvFtTree[];
     _wvFtSync(win: WvFtWin, opts?: { skip?: WvFtTree | null }): Promise<void>;
+    _wvFtPending(win: WvFtWin): Promise<void> | null;
     _wvFtSyncNow(win: WvFtWin): Promise<void>;
     _wvFtSyncRun(win: WvFtWin): Promise<void>;
     _wvFtReload(cv: WvFtTree, win: WvFtWin, want: WvFtKey): Promise<void>;
@@ -189,10 +190,10 @@ const wvFtSelWait = { waits: 0, bound: 0 };
 /** The view that owns collections tree `cv` -- its collection select and its items view: the
  *  library view (one per library tab on zotero#6035), else the window's ZoteroPane (Zotero 9/10). */
 interface WvFtItemsView { waitForLoad?(): Promise<unknown> }
-interface WvFtViewOwner { collectionsView?: unknown; itemsView?: WvFtItemsView; onCollectionSelected?(): Promise<unknown> }
-function ftViewOwnerOf(win: WvFtWin, cv: WvFtTree): WvFtViewOwner | null {
+interface WvFtViewOwner { collectionsView?: unknown; itemsView?: WvFtItemsView | null; onCollectionSelected?(): Promise<unknown> }
+export function ftViewOwnerOf(win: object, cv: object): WvFtViewOwner | null {
     try {
-        for (const lv of wvLibraryViews(win) as WvFtViewOwner[]) {
+        for (const lv of wvLibraryViews(win as WvFtWin) as WvFtViewOwner[]) {
             if (lv && lv.collectionsView === cv) return lv;
         }
         const zp = (win as unknown as { ZoteroPane?: WvFtViewOwner }).ZoteroPane;
@@ -224,7 +225,51 @@ const WV_FT_SKIP: WeakMap<object, WvFtTree> = new WeakMap();
  *  jump (`_wvFtBeforeSelectID`). Syncs of one window run one after the other (WV_FT_JOB). */
 const WV_FT_IN_SYNC: WeakSet<object> = new WeakSet();
 
+/** The trees whose rows are being rebuilt now, up to the row the rebuild selects (`_wvFtReload`):
+ *  what the user presses there is a row on its way out. */
+const WV_FT_BUILDING: WeakSet<object> = new WeakSet();
+/** Per tree: the target of the connector save under way that the user's own press replaced
+ *  (`_wvFtConnShowTarget`): the select of that id Zotero's update makes next is left out. */
+const WV_FT_CONN_KEEP: WeakMap<object, string> = new WeakMap();
+
 const live = (): WvFtHost | null => wvLivePlugin();
+
+/** `cv`'s rows are not yet those its rule asks for, or its window's rebuild has not ended. */
+function ftUnderWay(win: WvFtWin, cv: WvFtTree): boolean {
+    const rule = WV_FT_RULE.get(cv);
+    return WV_FT_IN_SYNC.has(win) || (rule !== undefined && rule !== (WV_FT_KEY.get(cv) || "off"));
+}
+
+/** The user's hand on `cv` from now on: `took()` is true once a row of its new rows was pressed
+ *  (a twisty only opens a row) or a key was pressed in it (Shift, Ctrl, Alt, Meta alone are none).
+ *  Zotero's tree selects at mousedown and mouseup on the row and at keydown
+ *  (virtualized-table.jsx). `done()` always, at the end of the wait. */
+function ftHandOn(cv: WvFtTree): { took(): boolean; done(): void } {
+    const el = cv.domEl || null;
+    let took = false;
+    const on = (ev: Event) => {
+        try {
+            if (WV_FT_BUILDING.has(cv) || WV_FT_RULE.get(cv) !== WV_FT_KEY.get(cv)) return;
+            if (ev.type === "keydown") {
+                if (["Shift", "Control", "Alt", "Meta"].includes((ev as KeyboardEvent).key)) return;
+            }
+            else {
+                const t = ev.target as Element | null;
+                if (!t || !t.closest || !t.closest(".row") || t.closest(".twisty")) return;
+            }
+            took = true;
+        } catch (e) { Zotero.debug("[Weavero] feeds tab: press not read: " + wvTabSessionErrText(e)); }
+    };
+    if (el) for (const n of ["mousedown", "keydown"]) el.addEventListener(n, on, true);
+    return {
+        took: () => took,
+        done: () => {
+            if (el) for (const n of ["mousedown", "keydown"]) {
+                try { el.removeEventListener(n, on, true); } catch (e) {}   // ignored: the tree's window closed, its listeners went with it
+            }
+        },
+    };
+}
 
 /** The library view a connector save session holds: its own view (Zotero 11 `_getView`), else
  *  its pane, else the active pane (Zotero 9/10 sessions may have neither method). */
@@ -247,7 +292,7 @@ function ftSessionView(s: WvFtSession | null): WvFtViewLike | null {
  *  `waitForLoad`. Its `waitForLoad` alone is not enough: setCollectionTreeRows names the new row
  *  before it makes the new load promise (collectionViewItemTree.jsx 303 vs 334, an await
  *  between), and in that window `waitForLoad` hands back the last load's, resolved. */
-async function ftItemsSettled(view: WvFtViewLike): Promise<void> {
+export async function ftItemsSettled(view: WvFtViewOwner): Promise<void> {
     try { if (typeof view.onCollectionSelected === "function") await view.onCollectionSelected(); } catch (e) {}
     try { const iv = view.itemsView; if (iv && typeof iv.waitForLoad === "function") await iv.waitForLoad(); } catch (e) {}
 }
@@ -485,6 +530,7 @@ class _FeedsTabMixin {
             const fr = cv.getRow(cv.selection.focused);
             const cur = fr && fr !== cv._hiddenFocusedRow ? fr.id : null;
             const mem = WV_FT_ROWS.get(cv) || {};
+            WV_FT_BUILDING.add(cv);
             WV_FT_KEY.set(cv, want);
             await cv.refresh();
             // TRIAL (feeds tab, 1.3.0-lefttabs.4): the Feeds row forced open in the Feeds tab
@@ -512,6 +558,7 @@ class _FeedsTabMixin {
             if (cv.tree) cv.tree.invalidate();
         }
         catch (e) { Zotero.debug("[Weavero] feeds tab: reload err: " + wvTabSessionErrText(e)); }
+        finally { WV_FT_BUILDING.delete(cv); }
         // Released, then the select it fires waited for (group-fold.ts _wvGfReleaseSelectWait): the
         // items view's load of the row selected here ends before this reload does. Until 2026-12-07
         // it returned with that load in flight; the feed it showed, erased at once, crashed Zotero.
@@ -574,20 +621,31 @@ class _FeedsTabMixin {
      *  there would undo the switch and wait on itself), nor during a browser-connector save
      *  (saveSession.js update selects its target by id: Zotero's follow-up, not the user's jump).
      *  Zotero's bare selectLibrary is left alone: the fallbacks probe with it. Guard:
-     *  test/feeds-tab-select.spec.js. */
-    async _wvFtBeforeSelectID(this: WvFtHost, cv: WvFtTree, rowID: unknown): Promise<void> {
+     *  test/feeds-tab-select.spec.js.
+     *  Answers true when the select must be left out: the switch takes up to seconds (the items
+     *  view's load), and what the user chose meanwhile -- a row pressed, a key in the tree, another
+     *  tab -- is newer than the jump (feedsave142, 2026-12-25: the jump of a connector save's
+     *  getSaveTarget took the row back from under the hand, 62 to 2325 ms after the save). */
+    async _wvFtBeforeSelectID(this: WvFtHost, cv: WvFtTree, rowID: unknown): Promise<boolean> {
+        let hand: { took(): boolean; done(): void } | null = null;
         try {
-            if (!this._wvFtOn() || !cv || typeof rowID !== "string" || !rowID) return;
-            if ((this._wvFtConnDepth || 0) > 0) return;
+            if (!this._wvFtOn() || !cv || typeof rowID !== "string" || !rowID) return false;
+            if ((this._wvFtConnDepth || 0) > 0) {
+                if (WV_FT_CONN_KEEP.get(cv) !== rowID) return false;
+                WV_FT_CONN_KEEP.delete(cv);
+                return true;
+            }
             const node = cv.domEl;
             const win: WvFtWin | null = node ? winOf(node) : null;
-            if (!win || win.closed || WV_FT_IN_SYNC.has(win)) return;
+            if (!win || win.closed || WV_FT_IN_SYNC.has(win)) return false;
             const k = WV_FT_RULE.get(cv) || this._wvFtWant(win, cv);
             const t = this._wvFtTabForRowID(rowID);
             const hidden = k === "feeds" ? t === "collections"
                 : k === "coll" ? t === "feeds" && this._wvFtLibsShown(win)
                 : false;
-            if (!hidden) return;
+            if (!hidden) return false;
+            hand = ftHandOn(cv);
+            const other = () => { const now = this._wvLtTabOf(win, node); return now !== t && now !== "bookmarks"; };
             // Zotero's selectByID returns once the items view shows the row: selectWait awaits the
             // tree's 'select', which libraryTree.js _onSelectionChange runs after onSelectionChange
             // (the items view's load). The switch's rebuild (_wvFtReload) selects the row with the
@@ -607,7 +665,7 @@ class _FeedsTabMixin {
             const before = WV_FT_KEY.get(cv);
             const sel = typeof cv.waitForSelect === "function" ? cv.waitForSelect() : null;
             await this._wvFtEnsureTab(cv, t);
-            if (sel === null || WV_FT_KEY.get(cv) === before) return;
+            if (sel === null || WV_FT_KEY.get(cv) === before) return hand.took() || other();
             wvFtSelWait.waits++;
             // Then the view's collection select and its items view's load, as Zotero does after a
             // selection it did not await (libraryView.js 1127-1129, 11 and 10.0.10's zoteroPane.js:
@@ -635,7 +693,9 @@ class _FeedsTabMixin {
                 wvFtSelWait.bound++;
                 Zotero.debug("[Weavero] feeds tab: no select event or items-view load within " + WV_FT_SEL_WAIT_MS + " ms after the switch to " + t);
             }
-        } catch (e) {}
+            return hand.took() || other();
+        } catch (e) { return false; }
+        finally { if (hand) hand.done(); }
     }
 
     /** How many selects _wvFtBeforeSelectID waited for after a switch, and how many of those
@@ -807,37 +867,51 @@ class _FeedsTabMixin {
      *  MJT 2026-12-07, "Switch to Collections (Recommended)": a browser-Connector save on the Feeds
      *  tab shows the target as plain Zotero does. Until 1.3.0-citetab.4 the tab stayed (the 5 Dec
      *  trial's L7): the Feeds tab has no library row, both selections missed without a word, and MJT
-     *  saved the same paper three times (2026-12-06 ~23:01, D:/tmp/feeds-verdict.txt). The view is
+     *  saved the same paper three times (2026-12-06 ~23:01, <tmp>/feeds-verdict.txt). The view is
      *  the session's (`_getView`, else its pane's, else the active pane's: Zotero 9/10 sessions may
      *  have neither), so another library tab or window is left alone (per library tab, 2026-12-05).
      *  The switch is raced against FT_CONN_WAIT_MS: a rebuild that never settles must never hold up
-     *  a save. Guard: test/feeds-tab.spec.js "a connector save ...". */
+     *  a save. Guard: test/feeds-tab.spec.js "a connector save ...".
+     *  The view may name the target's tab already while its rows are still the Feeds tab's: with a
+     *  feed selected, getSaveTarget's unawaited jump to My Library (server_connector.js) has just
+     *  switched it. That rebuild is waited for too, under the same cap: until 1.4.0-beta.2 the
+     *  update went on at once, its select missed, and the save ended on the row the rebuild chose
+     *  (feedsave142, 2026-12-25). A row the user presses during the wait stays: the update's own
+     *  select of the target is then left out (`_wvFtBeforeSelectID`). */
     async _wvFtConnShowTarget(this: WvFtHost, session: unknown, targetID: unknown): Promise<void> {
         let timer: unknown = null;
+        let hand: { took(): boolean; done(): void } | null = null;
         try {
             if (!this._wvFtOn() || typeof targetID !== "string" || !targetID) return;
             const s = session as WvFtSession | null;
             const view = ftSessionView(s);
             const cv = view ? view.collectionsView || null : null;
             if (!view || !cv || !cv.domEl) return;
+            WV_FT_CONN_KEEP.delete(cv);
             const win: WvFtWin | null = winOf(cv.domEl);
             if (!win || win.closed) return;
             const tab = this._wvFtTabForRowID(targetID);
             const cur = this._wvLtTabOf(win, cv.domEl);
             // On the tab already, its tree under that tab's rule: nothing to do. (On the Bookmarks
             // tab _wvFtEnsureTab checks the hidden tree's rule itself.)
-            if (cur === tab) return;
+            if (cur === tab && !ftUnderWay(win, cv)) return;
+            hand = ftHandOn(cv);
             const cap = new Promise<void>((res) => { timer = wvTimeout(() => { Zotero.debug("[Weavero] feeds tab: connector save -- tab switch past " + FT_CONN_WAIT_MS + " ms, the save goes on"); res(); }, FT_CONN_WAIT_MS); });
             // Then the items list loaded on the row the switch selected: Zotero's selectByID
             // returns at once for a row already selected (collectionTree.jsx selectWait), and
             // its selectItems then searched an items list still empty -- the one saved item was
             // never selected (2026-12-07, both Zoteros; a probe saw the list name My Library
             // with 0 rows, its rows ~500 ms later).
-            const show = async () => { await this._wvFtEnsureTab(cv, tab); await ftItemsSettled(view); };
+            const show = async () => {
+                await this._wvFtEnsureTab(cv, tab);
+                if (ftUnderWay(win, cv)) await this._wvFtPending(win);
+                await ftItemsSettled(view);
+            };
             await Promise.race([show(), cap]);
+            if (hand.took()) WV_FT_CONN_KEEP.set(cv, targetID);
         }
         catch (e) { Zotero.debug("[Weavero] feeds tab: connector show-target err: " + wvTabSessionErrText(e)); }
-        finally { if (timer) { try { wvClearTimeout(timer); } catch (e) {} } }
+        finally { if (hand) hand.done(); if (timer) { try { wvClearTimeout(timer); } catch (e) {} } }
     }
 
     /** destroy(): the rule off, every tree it filtered rebuilt, the marks and the empty state

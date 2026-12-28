@@ -111,6 +111,13 @@ describe("the ANR's open data", () => {
             assert.deepEqual(await wvAnrRead({ last: "Fewcombe", first: "R.", orcids: [] }, known, [], none.get), []);
             assert.deepEqual(none.asked, []);
         });
+        it("found by the name with another iD of theirs: theirs, without one more request; somebody else's iD: not", async () => {
+            const by = (orcids: string[]) => { const s = site((u) => (u.includes(OLD.leads) && u.includes("Nom__contains") ? answer(row("ANR-12-BS09-0004", "FEWCOMBE", "Rae Lou", OTHER, { lead: true }), row("ANR-24-CE99-0001", "FEWCOMBE", "Rae Lou", ME)) : undefined)); return { s, ls: wvAnrRead({ ...who, orcids }, known, [], s.get) }; };
+            const two = by([ME, OTHER]), one = by([ME]);
+            assert.deepEqual((await two.ls)!.map((l) => [l.grant!.no, l.grant!.sign, l.of]), [["ANR-24-CE99-0001", undefined, ["https://orcid.org/" + ME]], ["ANR-12-BS09-0004", undefined, ["https://orcid.org/" + OTHER]]]);
+            assert.lengthOf(two.s.asked, 6);
+            assert.deepEqual((await one.ls)!.map((l) => l.grant!.no), ["ANR-24-CE99-0001"]);
+        });
         it("one answer missing: nothing at all, and no more asked", async () => {
             for (const part of ["ORCID__exact", "Nom__contains", "Projet.Titre"]) {
                 const s = site((u) => (u.includes(part) ? null : undefined));
@@ -122,6 +129,12 @@ describe("the ANR's open data", () => {
             const ls = await wvAnrRead(who, known, [{ fact: "grant", value: "Gouttes", source: "anr", status: "chosen", grant: { no: "ANR-24-CE99-0001" } }], site().get);
             assert.strictEqual(ls![0].value, "Gouttes");
         });
+        it("the record's other lines are not the ANR's; only the projects without a sign are asked about", async () => {
+            const held = [{ fact: "position", value: "Reader", source: "orcid", status: "confirmed" }, { fact: "grant", value: "Gouttes", source: "orcid", status: "confirmed", grant: { no: "ANR-24-CE99-0001" } }] as never[];
+            const s = site(), ls = await wvAnrRead(who, { ...known, coauthors: ["Tom Marlow"] }, held, s.get);
+            assert.strictEqual(ls![0].value, "Drops");
+            assert.deepEqual(s.asked.filter((u) => u.includes("__in=") && u.includes(OLD.leads)).map((u) => new URL(u).searchParams.get("Projet.Code_Decision__in")), ["ANR-08-BLAN-0099"]);
+        });
     });
 
     it("the national bodies thousands work for are no sign", () => {
@@ -132,5 +145,21 @@ describe("the ANR's open data", () => {
     it("their co-authors: every other author of their works, once", () => {
         const w = (...n: string[]) => ({ results: [{ authorships: n.map((x) => ({ author: { id: "https://openalex.org/" + (x === "Me" ? "A1" : "A" + x.length + "9"), display_name: x } })) }] });
         assert.deepEqual(wvAnrCoauthors([w("Me", "Tom Marlow"), w("Tom Marlow", "Ada Quill"), null, {}], ["A1"]), ["Tom Marlow", "Ada Quill"]);
+    });
+    it("the laboratory's column, short names, and signs that are none", () => {
+        const cols = (i: number) => new URL(wvAnrByOrcid(WV_ANR_FILES[i], ME)).searchParams.get("columns")!;
+        assert.include(cols(0), "Code_RNSR"); assert.notInclude(cols(1), "Code_RNSR");
+        const n = new URL(wvAnrByName(WV_ANR_FILES[0], "Öz", "Éa")).searchParams;
+        assert.deepEqual([n.get(R + "Nom__contains"), n.get(R + "Prenom__contains")], ["Öz", null]);
+        const two = { ...who, orcids: [ME, OTHER] }, C = "ANR-07-JCJC-0046", L = "200012345X";
+        const mine = (...r: object[]) => wvAnrMine(wvAnrRows(answer(...r))!, two);
+        assert.strictEqual(mine(row("ANR-24-CE99-0001", "McBarvel", "Tom", ME))[0].under, "Tom McBarvel");
+        assert.deepEqual(mine(...[ME, OTHER, ME].map((x) => row("ANR-24-CE99-0001", "FEWCOMBE", "Rae Lou", x)))[0].orcids, [ME, OTHER]);
+        const got = (o: { org?: string; lab?: string }, k: object) => wvAnrNamed(wvAnrRows(answer(row(C, "FEWCOMBE", "Rae Lou", null, o)))!, two, { mine: [], places: [], numbers: [], coauthors: [], teams: [], ...k });
+        assert.deepEqual(got({ org: "UNIV X NORD" }, { places: ["Univ. X"] }), []);
+        assert.deepEqual(got({ lab: L }, { mine: mine(row("ANR-24-CE99-0001", "MARLOW", "Tom", ME, { lab: L })) }), []);
+        assert.deepEqual(got({}, { coauthors: ["T. Marlow"], teams: wvAnrRows(answer(row(C, "MARLOW", "T", null)))! }), []);
+        const [g] = got({ lab: L }, { mine: mine(row("ANR-24-CE99-0001", "FEWCOMBE", "Rae Lou", ME, { lab: L }), row("ANR-23-CE99-0002", "FEWCOMBE", "Rae Lou", OTHER, { lab: "other" })) });
+        assert.deepEqual([g.sign, g.orcids], ["lab", [ME]]); assert.notProperty(g, "org");
     });
 });

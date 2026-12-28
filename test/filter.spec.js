@@ -885,9 +885,11 @@ describe("Weavero — items-tree filter", () => {
             mine.addRelation("owl:sameAs", Zotero.URI.getItemURI(theirs));
             await mine.saveTx();
             const map = await wv._wvCollectLinkedLibraries(uid);
-            wv._cachedLinkedLibraries = { libraryID: uid, map };
+            const mapsBefore = wv._linkedLibMaps;
+                wv._linkedLibMaps = new Map([[uid, map]]);
             try {
-                expect(wv._wvLinkedLibCacheWarm()).to.equal(true);
+                expect(wv._wvLinkedLibCacheWarm(uid)).to.equal(true);
+                expect(wv._wvLinkedLibCacheWarm(groupLibID), "another library is not known by it").to.equal(false);
                 // Per-library membership, read off the cache map (the
                 // per-library predicate had no caller outside this spec).
                 const inLib = (it, lid) => {
@@ -903,7 +905,7 @@ describe("Weavero — items-tree filter", () => {
                 expect(wv._wvItemInAnyOtherLib(mine)).to.equal(true);
                 expect(wv._wvItemInAnyOtherLib(other)).to.equal(false);
             }
-            finally { wv._cachedLinkedLibraries = null; }
+            finally { wv._linkedLibMaps = mapsBefore; }
         });
     });
 });

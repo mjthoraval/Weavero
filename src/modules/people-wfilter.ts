@@ -23,6 +23,7 @@ import { wvMenuItem } from "../lib/menu";
 import { wvFilterStateRules } from "../lib/style";
 import { WvRichTip, wvRichTipAt, wvRichTipHide, wvRichTipOf, wvRichTipText, wvRichTipWire } from "../lib/rich-tip";
 import { wvPpPopOf } from "./people-popwin";
+import { wvPpWorksChartPicks } from "./works-chart";
 
 interface WvZotero {
     debug(s: string): void; isMac?: boolean;
@@ -33,7 +34,7 @@ declare const Zotero: WvZotero;
 
 /** The funnel's state of a researcher's publications (people.ts WvPpWorksView). */
 interface WfWorks { q: string; inc: Record<string, string[]>; exc: Record<string, string[]> }
-interface WfView { wk?: WfWorks; wfAnchor?: string | null }
+interface WfView { wheld?: { rec: string; el: Element } | null; wk?: WfWorks; wfAnchor?: string | null }
 
 /** What this file calls on the plugin. */
 interface WfHost {
@@ -98,8 +99,7 @@ export function wvPpWfNext(cur: { inc: string[]; exc: string[] }, values: string
  *  tiles' hover. At rest a part that filters shows the pointer and a hover fill (the chips' old link hover, now
  *  buttons, and the journal / collection rows). A transparent border (its room taken back by the margin) carries
  *  the states' outline, as the tiles' border. A row takes it back under it alone: a margin above is dropped at the
- *  head of a column, and the second column stood 1 px lower than the first. The chart: the chosen years' bars as they
- *  are, the others faded; a hidden year's bar faded red. */
+ *  head of a column, and the second column stood 1 px lower than the first. The chart's are works-chart.ts's. */
 const WF_PART = ":is(.wv-pp-cochip, .wv-pp-wkrow)";
 const WF_STATE = wvFilterStateRules(WF_PART + "[data-wv-pp-fstate=\"in\"]", WF_PART + "[data-wv-pp-fstate=\"out\"]", "class");
 export const WV_PP_WF_CSS = `
@@ -108,11 +108,6 @@ ${WF_PART}[data-wv-pp-wf]:not([data-wv-pp-fstate]):hover { background: var(--fil
 ${WF_STATE.light.join("\n")}
 ${WF_STATE.dark.join("\n")}
 .wv-pp-wkrow[data-wv-pp-wf] { border-radius: 4px; margin-top: 0; }
-.wv-pp-wkchart[data-wv-pp-wfok] .wv-pp-wkslot { cursor: pointer; }
-.wv-pp-wkchart[data-wv-pp-fon] .wv-pp-wkslot:not([data-wv-pp-fstate="in"]) .wv-pp-wbar { opacity: 0.3; }
-.wv-pp-wkchart .wv-pp-wkslot[data-wv-pp-fstate="out"] .wv-pp-wbar { fill: rgba(220,72,72,0.55); opacity: 0.6; }
-.wv-pp-wkchart[data-wv-pp-fon] .wv-pp-wkslot:not([data-wv-pp-fstate="in"]):hover .wv-pp-wbar { opacity: 0.7; }
-.wv-pp-wkchart .wv-pp-wkslot[data-wv-pp-fstate="out"]:hover .wv-pp-wbar { fill: rgba(220,72,72,0.85); opacity: 0.9; }
 `;
 
 /** The online guide's section on the researcher page's filters (docs/features/researchers.md, {#page-filters}). */
@@ -146,6 +141,9 @@ class _PeopleWfilterMixin {
             // The list in its own window (people-popwin.ts): the same researcher's there.
             const pw = wvPpPopOf(win);
             const rec = page.getAttribute("data-wv-pp-record") || "";
+            // The page drawn again, its list being read: the one before is still there (people.ts _wvPeopleWorksHold).
+            const v = (this as unknown as WfLive)._wvPeopleViewOf(win), held = v && v.wheld;
+            if (held && held.rec === rec && held.el.querySelector("[data-wv-pp-works='openalex']")) return true;
             const there = pw ? pw.document.querySelector("[data-wv-pp-record] [data-wv-pp-works='openalex']") : null;
             const pmain = there ? there.closest("[data-wv-pp-record]") : null;
             return !!(pmain && pmain.getAttribute("data-wv-pp-record") === rec);
@@ -179,6 +177,23 @@ class _PeopleWfilterMixin {
         const v = (this as unknown as WfLive)._wvPeopleViewOf(win);
         if (!v || !v.wk) return;
         for (const key of keys) { if (v.wk.inc) delete v.wk.inc[key]; if (v.wk.exc) delete v.wk.exc[key]; }
+        this._wvPeopleWfDrawn(win);
+    }
+
+    /** No filter chosen, of the overview's or of the funnel's, and no words in the list's search: all their papers. */
+    _wvPeopleWfNone(win: Window) {
+        const P = this as unknown as WfLive, v = P._wvPeopleViewOf(win);
+        if (!v || !v.wk) return;
+        const wk = v.wk, pop = wvPpPopOf(win);
+        wk.inc = {};
+        wk.exc = {};
+        v.wfAnchor = null;
+        // As its clear icon does (people.ts _wvPeopleWorksTools): the search under the works ends too.
+        for (const root of [P._wvPeopleRootOf(win), pop && pop.document]) {
+            const field = root ? root.querySelector<HTMLInputElement>("[data-wv-pp-wsearch]") : null;
+            if (field && wk.q) { field.value = ""; field.dispatchEvent(new (field.ownerDocument.defaultView as unknown as { Event: typeof Event }).Event("command")); }
+        }
+        wk.q = "";
         this._wvPeopleWfDrawn(win);
     }
 
@@ -239,6 +254,7 @@ class _PeopleWfilterMixin {
                     const s = stateOf("year", wvPpWfYears(from, to));
                     if (s) slot.setAttribute("data-wv-pp-fstate", s); else slot.removeAttribute("data-wv-pp-fstate");
                 }
+                wvPpWorksChartPicks(host, ((wk.inc && wk.inc.year) || []).map(Number).filter((y) => y > 0).map((y): [number, number] => [y, y]));
             }
             // The gestures, in the Overview tab's tooltip, where the parts filter.
             const tab = root.querySelector<HTMLElement>(".wv-pp-upane > .wv-pp-uhead .wv-pp-ptab[data-wv-pp-ptabof='overview']");

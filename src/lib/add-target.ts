@@ -82,6 +82,8 @@ export interface WvAtIds {
     ref?: string | null;
     /** The citing paper's own DOIs: never the DOI an Add finds for one of its references. */
     selfDois?: readonly string[] | null;
+    /** The preprint `ref` cites is added itself, not its published version (modules/pubver.ts wvPvForAdd). */
+    cited?: boolean;
 }
 
 /** Words of two letters or more in `s`. */
@@ -92,8 +94,12 @@ function wordCount(s: string): number {
 /** The reference text an Add looks up on Crossref (WvAtIds.ref): only for a reference without an
  *  identifier, and only text that can name a paper -- three words at least. "" otherwise. */
 export function wvAtLookupText(ids: WvAtIds | null | undefined): string {
-    if (!ids || wvAtIdentifier(ids)) return "";
-    const t = str(ids.ref).replace(/\s+/g, " ").trim();
+    return wvAtIdentifier(ids) ? "" : wvAtRefText(ids);
+}
+
+/** A reference's text, when it can name a paper: also looked up when its printed DOI gives nothing, and compared with what it gives. */
+export function wvAtRefText(ids: WvAtIds | null | undefined): string {
+    const t = str(ids && ids.ref).replace(/\s+/g, " ").trim();
     return wordCount(t) >= 3 ? t : "";
 }
 

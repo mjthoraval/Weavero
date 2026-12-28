@@ -12,16 +12,18 @@
 //   windows, cold, back  two windows more, tabs, pins, hidden collections: Zotero closed 0 to 2.5 s after its window came, then
 //          started again: nothing lost. Zotero 10 also: killed during a write (killed), windows closed by their user before
 //          the quit, the last window closed on a Mac, windows.json put back by hand from the day's backup (backup);
+//   docs   Zotero 10, ended by its last window's X: a tab closed before stays closed, two windows closed one after the other
+//          both come back, once each, and a window closed while it still fills loses nothing;
 //   limit  the chains held 25 s: the quit goes on at the limit (10 s), each file whole, its name in the log.
 //
-// usage: node test/quit/run.mjs [--xpi <xpi>] [--zotero <binary>]... [--idle <n>] [--skip-limit]
-//   --xpi default .scaffold/build/weavero.xpi; --zotero default ZOTERO_PLUGIN_ZOTERO_BIN_PATH. No window unless
+// usage: node test/quit/run.mjs [--xpi <xpi>] [--zotero <binary>]... [--idle <n>] [--skip-limit] [--closed-only]
+//   --closed-only: the "docs" part alone. --xpi default .scaffold/build/weavero.xpi; --zotero default ZOTERO_PLUGIN_ZOTERO_BIN_PATH. No window unless
 //   WV_TEST_HEADED=1. Exit 0 when all passed. NEVER point it at a real profile: it makes its own.
 import { spawn } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { noNet, prefsJs } from "../upgrade/run.mjs";
+import { noNet, ownHome, prefsJs } from "../upgrade/run.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url)), repo = path.resolve(here, "..", "..");
 /** The files, and what each holds of the new state. windows.json: the hidden collections, on Zotero 10 only (11 keeps its windows itself). */
@@ -45,9 +47,9 @@ let bad = 0;
 /** @param {string} name @param {boolean} ok @param {unknown} [detail] */
 const check = (name, ok, detail) => { if (!ok) bad++; console.log("    " + (ok ? "ok    " : "FAIL  ") + name + (ok || detail === undefined ? "" : "  " + JSON.stringify(detail).slice(0, 500))); };
 
-/** @param {string} exe @param {string} xpi @param {number} proxyPort */
-async function zotero(exe, xpi, proxyPort) {
-    const dir = path.join(repo, ".scaffold", "quit", path.basename(path.dirname(exe)).replace(/[^\w.-]/g, "_"));
+/** @param {string} exe @param {string} xpi @param {number} proxyPort @param {boolean} [closedOnly] the "docs" part, in a profile of its own */
+async function zotero(exe, xpi, proxyPort, closedOnly = process.argv.includes("--closed-only")) {
+    const dir = path.join(repo, ".scaffold", "quit", path.basename(path.dirname(exe)).replace(/[^\w.-]/g, "_") + (closedOnly ? "-docs" : ""));
     rmSync(dir, { recursive: true, force: true });
     const profile = path.join(dir, "profile"), data = path.join(dir, "data"), store = path.join(data, "weavero"), plan = path.join(dir, "plan.json");
     for (const d of [path.join(profile, "extensions"), data]) mkdirSync(d, { recursive: true });
@@ -62,7 +64,7 @@ async function zotero(exe, xpi, proxyPort) {
         appendFileSync(path.join(profile, "prefs.js"), "user_pref(\"extensions.zotero.debug.log\", true);\n");
         const chunks = /** @type {Buffer[]} */ ([]);
         const p = spawn(exe, ["-profile", profile, "-no-remote", "--dataDir", data], {
-            env: { ...process.env, MOZ_CRASHREPORTER_DISABLE: "1", ...(process.env.WV_TEST_HEADED === "1" ? {} : { MOZ_HEADLESS: "1" }) }, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32",
+            env: { ...ownHome(dir), MOZ_CRASHREPORTER_DISABLE: "1", ...(process.env.WV_TEST_HEADED === "1" ? {} : { MOZ_HEADLESS: "1" }) }, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32",
         });
         const leave = () => { endAll(p.pid); };
         process.once("exit", leave);
@@ -163,6 +165,40 @@ async function zotero(exe, xpi, proxyPort) {
         check("windows.json copied back from the backup, Zotero closed: all of it is there again", look(r) === look(rich) && kinds() === had, [look(rich), look(r), had, kinds()]);
     };
 
+    /** Zotero 10 ended by the X of its last window: it says that it quits once no window is listed any more, and the file got
+     *  an old document (28 Dec 2026). */
+    const lastX = async () => {
+        const files = [path.join(store, "windows.json"), path.join(profile, "session.json")], X = "last window";
+        const d = await start("docs", { pdf: PDF, end: "menu" }), [a, b, c] = /** @type {number[]} */ (d.items || []);
+        if (!/^10\./.test(d.zotero)) return;
+        const full = files.map((f) => readFileSync(f)), again = () => { files.forEach((f, i) => { writeFileSync(f, full[i]); }); };
+        const mains = (/** @type {any} */ r) => JSON.stringify((r.mains || []).map(String).sort());
+        const all = String([a, b, c]), is = (/** @type {string[]} */ ...l) => JSON.stringify(l.sort());
+        const first = await start("back", { end: "menu" });
+        check("fixture: three documents in the main window", mains(first) === is(all), first.mains);
+        /** @param {string} what @param {object} plan @param {string} want @param {number[]} [readers] */
+        const one = async (what, plan, want, readers = []) => {
+            again();
+            const did = await start("back", plan), r = await start("back", { end: "menu" });
+            check(what, mains(r) === want && String(r.readers) === String(readers) && did.loading !== false, { want, readers, got: mains(r), windows: r.readers, before: did.then, loading: did.loading });
+        };
+        await one("two tabs closed, then the window by its X: they stay closed", { load: [a, b, c], shut: [b, c], end: X }, is(String(a)));
+        await one("the same with File > Quit", { load: [a, b, c], shut: [b, c], end: "menu" }, is(String(a)));
+        await one("all tabs closed, then the X: none comes back", { shut: [a, b, c], end: X }, is(""));
+        await one("the main window closed, the second one 3 s later: both come back, once each, though they share a document", { load: [a], second: c, close: "main", wait: 3000, end: X }, is(all, String(c)));
+        await one("the second closed, the main window 3 s later: both come back, once each", { load: [a], second: c, close: "second", wait: 3000, end: X }, is(all, String(c)));
+        await one("the main window closed, then File > Quit 3 s later in the second: that one alone", { second: c, close: "main", wait: 3000, end: "menu" }, is(String(c)));
+        await one("the main window closed, opened again beside a reader window and closed before its tabs were back", { shut: [c], reader: c, close: "again", wait: 1500, end: "menu" }, is(String([a, b])), [c]);
+        await one("a reader window closed, its document a tab again, then the X: no window of its own comes back", { shut: [c], reader: c, tab: true, end: X }, is(all));
+        await one("a reader window closed, its document in the main window too, then the X: both come back", { twice: true, reader: c, close: "reader", wait: 1500, end: X }, is(all), [c]);
+        for (const delay of [0, 300, 700, 1000, 1300, 2500]) {
+            again();
+            const cold = await start("cold", { delay, end: X }), r = await start("back", { end: "menu" });
+            check("closed by its X " + delay + " ms after it came (Weavero ready: " + cold.ready + "): nothing is lost", mains(r) === is(all), r.mains);
+        }
+    };
+    if (closedOnly) { await lastX(); return; }
+
     const idle = [];
     for (let i = 0; i < Number(args("--idle")[0] || 1); i++) idle.push((await start("idle")).s);
     console.log("    a quit with nothing pending: " + idle.map((s) => s.toFixed(1)).join(", ") + " s");
@@ -185,6 +221,7 @@ async function zotero(exe, xpi, proxyPort) {
     const c = (await start("after", { ids: h.ids })).said || {};
     check("the next start reads that state", c.hidden === "start" && c.session === "WVQ session start" && c.note === "WVQ note start" && c.outlines === "wvq-start", c);
     await windowsKept(/^10\./.test(b.zotero));
+    if (/^10\./.test(b.zotero)) await zotero(exe, xpi, proxyPort, true);
     if (process.argv.includes("--skip-limit")) return;
     const l = await start("held", { ids: h.ids, holdMs: 25000 });
     console.log("    a quit with writes held 25 s: " + l.s.toFixed(1) + " s");

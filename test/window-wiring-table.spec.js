@@ -26,7 +26,7 @@ const UNDO_NOT_MIGRATED = [
     "advsearch-new-window", "collections-pane-toggle", "feeds-sort", "feeds-graphical", "title-lines",
     "tag-selector-handle", "tag-selector-class", "tag-scope-rows", "tag-reshow", "collection-drop-lib",
     "pane-jump", "feed-abstract", "feed-abstract-load", "feed-head", "intro-crash",
-    "adv-search-seed", "adv-search-feed", "sidenav-feed", "ext-ann-delete", "page-count",
+    "adv-search-feed", "sidenav-feed", "ext-ann-delete", "page-count",
     "sidenav-place", "backlinks-ftl", "tree-scroll-anchor", "pin-defer", "item-pane-creep",
     "preview-fit", "stale-preview", "pin-anchor", "sticky-heads", "pane-lock",
     "window-pane-prefs", "stuck-drop-row", "pane-drag-no-collapse", "collections-tree-aids", "hidden-collections",
@@ -121,6 +121,9 @@ describe("Weavero — main-window wiring table", function () {
         assert.isAbove(strip, at);
         const teardown = String(wv._wvMainWindowTeardown).replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
         assert.include(teardown, "_wvUnwireMainWindow(", "a closing window is unwired through the table");
+        // Zotero 10 calls the teardown before the window's own unload: its tabs are noted first (28 Dec 2026).
+        const noted = teardown.indexOf("_wvWindowClosing(");
+        assert.isTrue(noted > -1 && noted < teardown.indexOf("_wvUnwireMainWindow("), "noted before it is unwired");
     });
 
     // Zotero 11.0-beta.7 (zotero#6101) calls onMainWindowUnload inside ZoteroPane.destroy(),

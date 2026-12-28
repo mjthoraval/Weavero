@@ -166,7 +166,8 @@ export async function wvAnrRead(who: WvAnrWho, known: Omit<WvAnrKnown, "mine" | 
                 if (!teams) return null;
                 named = wvAnrNamed(rows, who, { ...known, mine, teams });
             }
-            found[i].push(...named);
+            // Under another iD of theirs than the one asked for.
+            found[i].push(...wvAnrMine(rows, who).filter((g) => !mine.some((h) => h.code === g.code)), ...named);
         }
     }
     for (const [i, f] of WV_ANR_FILES.entries()) {

@@ -57,6 +57,7 @@ export const WV_PR_KEEP_STATE: Record<string, string> = {
     "people.sideW": "the Researchers tab's left pane width",
     "people.columns": "the Researchers table's columns (widths, order, sort)",
     "people.pubsWindow": "the Publications window's size and place",
+    "people.mapWindow": "the window's size and place of a researcher's Connections",
     "people.noteWindow": "a researcher's note window's size and place",
     "appLinkHandlersSkipped": "the app-link handlers Weavero changed, so only those are given back",
     "defaultChildLegacyChoice": "the answer to the PikaPei import question",

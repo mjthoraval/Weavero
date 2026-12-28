@@ -48,9 +48,10 @@ import {
 } from "../lib/left-tab-lock";
 import type { WvLtLockPos, WvLtLocks } from "../lib/left-tab-lock";
 import { WV_LOCK_ICON_DARK, WV_LOCK_ICON_LIGHT } from "./tab-split-dock";
+import { WV_BMSEC_DEF_H } from "./bm-section";
 
 declare const Zotero: {
-    debug(s: string): void;
+    debug(s: string): void; logError(e: unknown): void;
     Prefs: { get(k: string): unknown; set(k: string, v: string): void; clear(k: string): void };
 };
 
@@ -81,6 +82,9 @@ interface WvLtkHost {
     _wvBmpHostOf(colPane: Element): Element | null;
     _wvBmpTreeBox(colPane: Element): Element | null;
     _wvBmpRender(win: WvLtkWin, force?: boolean, forceTools?: boolean): void;
+    _wvBmpDragOver(row: Element | null, e: Event, list: Element | null): boolean;
+    _wvBmpDrop(row: Element | null, e: Event, list: Element | null): Promise<boolean>;
+    _wvBmpClearDrop(list: Element | null): void;
     _wvLtTools(colPane: Element): Element | null;
     _wvLtSearchBox(colPane: Element): Element | null;
     _bmAppendAddBookmarkSubmenu(doc: Document, menu: Element, win: WvLtkWin): void;
@@ -122,7 +126,7 @@ const LTK_FOLDED = "wv-ltk-folded";
 const LTK_FLASH = "wv-ltk-flash";
 const LTK_MENU_ID = "wv-ltk-menu";
 /** A part's height until the user drags its divider (px): the dock's default. */
-const LTK_DEF_H = 180;
+const LTK_DEF_H = WV_BMSEC_DEF_H;
 /** The least height of an open part (the dock's DK_MIN_H): below it, the part folds. */
 const LTK_FLOOR = 72;
 /** The room kept for the tree: two rows (the dock's DK_TREE_MIN). */
@@ -150,13 +154,16 @@ ${COL}[${LTK_ATTR}="top"] > .wv-bmpane.${LTK_PART}.${LTK_TOP} { display: flex !i
 ${PART} { flex: none; display: flex; flex-direction: column; min-height: 0; overflow: clip; box-sizing: border-box; }
 ${COL}[${LTK_ATTR}="bottom"] .wv-bmpane.${LTK_PART} { margin-bottom: var(--wv-ltk-band); }
 ${COL}[${LTK_ATTR}] :is(#zotero-collections-tree, .zotero-collections-tree) { min-height: ${LTK_ROOM}px; }
+/* The head carries the name: the list's own label row goes (the maintainer on dev.338: "Why bookmarks is repeated
+   twice?"). It stays in the Bookmarks tab, where it tells the list from "Current". */
+${PART} > .wv-bmp-list .wv-bm-reader-grouphead { display: none; }
 ${PART} > .wv-ltk-band { flex: none; height: 4px; cursor: ns-resize;
     background: linear-gradient(var(--fill-tertiary), var(--fill-tertiary)) center / 24px 2px no-repeat; }
 ${PART}:not(.${LTK_TOP}) > .wv-ltk-band { border-top: 1px solid var(--color-panedivider, var(--fill-quinary)); }
 ${PART}.${LTK_TOP} > .wv-ltk-band { border-bottom: 1px solid var(--color-panedivider, var(--fill-quinary)); }
 ${PART} > .wv-ltk-head { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; min-height: 28px; box-sizing: border-box;
     padding-inline: 8px 4px; contain: inline-size; }
-${PART} > .wv-ltk-head > .wv-ltk-icon { flex: none; width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity;
+${PART} > .wv-ltk-head > .wv-ltk-icon { flex: none; width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity, stroke;
     fill: var(--fill-secondary); }
 ${PART} > .wv-ltk-head > .wv-ltk-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-weight: 600; }
@@ -180,6 +187,9 @@ ${LTK_BADGED}[${LTK_ATTR}] { position: relative; }
 ${LTK_BADGED} > .wv-ltk-badge { position: absolute; inset-inline-end: 1px;
     width: 12px; height: 12px; pointer-events: none; border-radius: 50%;
     background: var(--material-sidepane) url("${WV_LOCK_ICON_LIGHT}") center / 12px 12px no-repeat; }
+/* A button with a ▾ after its icon: the padlock at the same place on the ICON as in the strip (its 28-px box, 1 px from the
+   end: 15 px from the start), never on the ▾ (the maintainer on dev.338: "The lock should be on the icon, not the down arrow"). */
+.wv-lt-bar > toolbarbutton.wv-bm-tb-button.wv-bm-tb-row1 > .wv-ltk-badge { inset-inline: 15px auto; }
 ${LTK_BADGED}[${LTK_ATTR}="top"] > .wv-ltk-badge { top: 1px; }
 ${LTK_BADGED}[${LTK_ATTR}="bottom"] > .wv-ltk-badge { bottom: 1px; }
 :is(#wv-lt-menu, #${LTK_MENU_ID}) > menuitem.wv-ltk-mi-padlock { list-style-image: url("${WV_LOCK_ICON_LIGHT}"); --menuitem-icon: url("${WV_LOCK_ICON_LIGHT}"); }
@@ -312,6 +322,15 @@ class _LeftTabsLockMixin {
                 h.addEventListener("contextmenu", (ev: Event) => {
                     try { const p = live(); if (p) p._wvLtkHeadMenu(win, colPane, ev as MouseEvent); } catch (e) {}
                 });
+                // A drop on the head goes to the list's end, as on the label row it replaces: with rows down to
+                // the bottom, the list has no other empty part to drop on.
+                const listOf = () => h.parentElement ? h.parentElement.querySelector(":scope > .wv-bmp-list") : null;
+                h.addEventListener("dragover", (ev: Event) => { const p = live(); if (p) p._wvBmpDragOver(null, ev, listOf()); });
+                h.addEventListener("drop", (ev: Event) => { const p = live(); if (p) p._wvBmpDrop(null, ev, listOf()).catch((e: unknown) => { Zotero.logError(e); }); });
+                h.addEventListener("dragleave", (ev: Event) => {
+                    const p = live(), to = (ev as DragEvent).relatedTarget as Node | null;
+                    if (p && !(to && h.contains(to))) p._wvBmpClearDrop(listOf());
+                });
                 head = h;
             }
             let band = host.querySelector(":scope > .wv-ltk-band");
@@ -376,7 +395,7 @@ class _LeftTabsLockMixin {
                         continue;
                     }
                     if (b.getAttribute(LTK_ATTR) !== at) b.setAttribute(LTK_ATTR, at);
-                    if (!badge) { badge = wvHtmlEl(win.document, "div", "wv-ltk-badge", undefined, b); badge.setAttribute("aria-hidden", "true"); }
+                    if (!badge) { badge = wvHtmlEl(win.document, "div", "wv-ltk-badge", undefined, b) as Element; badge.setAttribute("aria-hidden", "true"); }
                 }
             }
             // The section: the one padlock at the Bookmarks ▾ button's top or bottom end, as a locked
@@ -391,7 +410,7 @@ class _LeftTabsLockMixin {
                 }
                 else {
                     if (bmb.getAttribute(LTK_ATTR) !== at) bmb.setAttribute(LTK_ATTR, at);
-                    if (!badge) { badge = wvHtmlEl(win.document, "div", "wv-ltk-badge", undefined, bmb); badge.setAttribute("aria-hidden", "true"); }
+                    if (!badge) { badge = wvHtmlEl(win.document, "div", "wv-ltk-badge", undefined, bmb) as Element; badge.setAttribute("aria-hidden", "true"); }
                 }
             }
             const tb = this._wvBmpTreeBox(colPane);

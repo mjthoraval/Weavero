@@ -4,7 +4,7 @@ import { expect } from "chai";
 import { wvHanName, wvHanSplits, wvNamesIn } from "../../src/lib/people-han";
 import {
     WV_PP_NAME_FACT, WvPpLine, WvPpRecord, wvPpAct, wvPpDisplayName, wvPpEdit, wvPpFormKey, wvPpMerge, wvPpNameAs, wvPpNameForms, wvPpNameMatch, wvPpNameTextAs,
-    wvPpNewRecord, wvPpNormalizeRecord, wvPpRejectedForms, wvPpSplitName,
+    wvPpNewRecord, wvPpNormalizeRecord, wvPpRejectedForms, wvPpRename, wvPpSplitName,
 } from "../../src/lib/people-record";
 import { wvPpDuplicates, wvPpFindLinked, wvPpInfos, wvPpLibFormsOf, wvPpLibIndexBuild, wvPpLibStatOf } from "../../src/lib/people-list";
 import { wvPwPeople } from "../../src/lib/people-works";
@@ -45,6 +45,7 @@ describe("lib/people-han -- names in characters", () => {
 
     const cuts: Array<[string, string[]]> = [
         ["奎艾", ["奎+艾"]],
+        ["欧阳", ["欧+阳"]],
         ["奎艾达", ["奎+艾达"]],
         ["欧阳艾达", ["欧阳+艾达"]],
         ["歐陽艾達", ["歐陽+艾達"]],
@@ -54,7 +55,33 @@ describe("lib/people-han -- names in characters", () => {
         // A space tells; the given name first, too.
         ["奎林 艾达", ["奎林+艾达"]],
         ["奎 艾达", ["奎+艾达"]],
-        ["艾达 奎", ["奎+艾达"]],
+        // Two characters, then one (review 12271328-1, I2): turned round for a common Chinese family name alone. 奎, the
+        // invented name of these cases, is none: 薛 stands for them here.
+        ["艾达 薛", ["薛+艾达"]],
+        ["艾達 陳", ["陳+艾達"]],
+        ["艾达 奎", ["艾达+奎"]],
+        ["艾达 肖", ["肖+艾达"]],
+        ["艾达 闫", ["闫+艾达"]],
+        ["艾达 付", ["付+艾达"]],
+        ["艾達 連", ["連+艾達"]],
+        ["艾达 武", ["武+艾达"]],
+        ["山田 恵", ["山田+恵"]],
+        // A Japanese given name that is a Chinese family name too.
+        ["山田 武", ["山田+武"]],
+        ["石川 梅", ["石川+梅"]],
+        ["高橋 康", ["高橋+康"]],
+        ["小山 李", ["李+小山"]],
+        ["田中 武", ["田中+武"]],
+        ["井上 康", ["井上+康"]],
+        ["渡邊 武", ["渡邊+武"]],
+        // A comma: the family name first, whatever it is.
+        ["艾达，薛", ["艾达+薛"]],
+        ["欧阳 薛", ["欧阳+薛"]],
+        ["纳兰 艾", ["纳兰+艾"]],
+        ["納蘭艾達", ["納蘭+艾達"]],
+        ["纳兰艾", ["纳兰+艾", "纳+兰艾"]],
+        ["完颜艾达", ["完颜+艾达"]],
+        ["杨子艾", ["杨+子艾"]],
         ["欧阳 艾", ["欧阳+艾"]],
         ["Ada Quillfeather", []],
     ];
@@ -108,12 +135,25 @@ describe("lib/people-record -- a name in characters is a name of its own", () =>
     it("compared whole: where a source cuts it makes no difference; never by initials", () => {
         expect(wvPpSplitName("奎艾达")).to.deep.equal({ last: "奎", first: "艾达" });
         expect(wvPpSplitName("欧阳艾达")).to.deep.equal({ last: "欧阳", first: "艾达" });
-        for (const s of ["奎 艾达", "奎, 艾达", "艾达 奎"]) expect(wvPpFormKey(s), s).to.equal(wvPpFormKey("奎艾达"));
+        for (const s of ["奎 艾达", "奎, 艾达"]) expect(wvPpFormKey(s), s).to.equal(wvPpFormKey("奎艾达"));
+        expect(wvPpFormKey("艾达 薛")).to.equal(wvPpFormKey("薛艾达"));
+        expect(wvPpFormKey("山田 恵")).to.equal(wvPpFormKey("山田恵"));
         expect(wvPpNameMatch("奎", "艾达", "奎艾达", "")).to.equal("exact");
         expect(wvPpNameMatch("奎艾", "达", "奎", "艾达")).to.equal("exact");
         expect(wvPpNameMatch("奎", "艾", "奎", "艾达")).to.equal(null);
         expect(wvPpNameMatch("奎", "", "奎", "艾达")).to.equal(null);
         expect(wvPpNameMatch("Quillfeather", "Ada", "奎", "艾达")).to.equal(null);
+    });
+
+    it("a record saved turned round (review 12271328-1, I2) stays as it is, and the user can put it right", () => {
+        const r = wvPpNormalizeRecord(JSON.parse(JSON.stringify(wvPpNewRecord("p2", "恵", "山田", NOW))))!;
+        expect([r.last, r.first]).to.deep.equal(["恵", "山田"]);
+        wvPpMerge(r, [L("山田 恵", "openalex", "suggested")], "2026-12-27");
+        expect([r.last, r.first], "an update does not touch it either").to.deep.equal(["恵", "山田"]);
+        expect(wvPpRename(r, "山田", "恵", "me")).to.equal("ok");
+        const back = wvPpNormalizeRecord(JSON.parse(JSON.stringify(r)))!;
+        expect([back.last, back.first, wvPpDisplayName(back)]).to.deep.equal(["山田", "恵", "山田恵"]);
+        expect(wvPpRename(back, "恵", "山田", "orcid"), "theirs from then on").to.equal("kept");
     });
 
     it("written as such: no comma, the family name first", () => {
@@ -176,5 +216,35 @@ describe("a name in characters, wherever names are used", () => {
         const rows = [...Array.from({ length: 40 }, (_x, i) => row("Ada " + String.fromCharCode(65 + (i % 26), 97 + i % 7) + "x Quillfeather", "en")), row("奎艾达", "zh-hans")];
         const wd = wvPpFromWikidata({ results: { bindings: rows } })!;
         expect(wd.lines.filter((l) => l.fact === WV_PP_NAME_FACT).map((l) => l.value)).to.include("奎艾达");
+    });
+    it("an institution in two scripts is one; a form already there, or their own name, is not added; the one edited goes", () => {
+        const r = ada();
+        wvPpMerge(r, [{ fact: "institution", value: "Fjord University (奎海大学)", source: "orcid", status: "confirmed" }], "2026-12-22");
+        expect(r.lines.map((l) => l.value)).to.deep.equal(["Fjord University (奎海大学)"]);
+        const saved = wvPpNormalizeRecord(JSON.parse(JSON.stringify({ ...ada(), lines: [L("奎艾达"), L("Quillfeather, A. (奎艾达)")] })))!;
+        expect(names(saved)).to.deep.equal(["奎艾达|orcid|confirmed", "Quillfeather, A.|orcid|confirmed"]);
+        const own = ada();
+        wvPpEdit(own, WV_PP_NAME_FACT, both, "2026-12-22");
+        expect(names(own)).to.deep.equal(["奎艾达|me|chosen"]);
+        const e = ada();
+        e.lines.push(L("A. Bramblewood"));
+        wvPpEdit(e, WV_PP_NAME_FACT, "Ada Bramblewood (奎艾达)", "2026-12-22", { replace: "A. Bramblewood" });
+        expect(names(e)).to.deep.equal(["A. Bramblewood|orcid|rejected", "Ada Bramblewood|me|chosen", "奎艾达|me|chosen"]);
+    });
+    it("the strip, names in Latin letters: whole, begun, by an initial; a short last name with its first name only", () => {
+        const people = [{ key: "f", last: "Fewcombe", first: "Rae", forms: [{ last: "Fewcomber", first: "Rae" }] }, { key: "l", last: "Li", first: "Wei" }, { key: "k", last: "奎", first: "明" }];
+        const hit = (q: string, of = people as Parameters<typeof wvPsMatch>[1]) => wvPsMatch(wvPsQueryWords(q), of).map((h) => h.key + ":" + h.level);
+        for (const q of ["fewcombe", "rae fewcombe", "Fewcombe, R."]) expect(hit(q), q).to.deep.equal(["f:exact"]);
+        expect(hit("rae fewc")).to.deep.equal(["f:likely"]);
+        expect([hit("rae"), hit("li"), hit("wei li")]).to.deep.equal([[], [], ["l:exact"]]);
+        const tho = ["Thorn", "Thorsen", "Thorpe", "Thoreau"].map((last) => ({ key: last, last, first: "Cy" }));
+        expect([hit("tho", tho).length, hit("tho", tho.slice(1)).length]).to.deep.equal([0, 3]);
+    });
+    it("a search's conditions: the words of by:, creator: and author:, never another's", () => {
+        expect(wvPsQueryWords("tag:quarrel by:\"Rae Fewcombe\" drops")).to.deep.equal(["rae", "fewcombe", "drops"]);
+    });
+    it("a co-author in one field, then in two: the two parts are kept", () => {
+        const people = wvPwPeople([[{ last: "林小满", first: "" }], [{ last: "林", first: "小满" }]], []);
+        expect(people.map((p) => [p.last, p.first, p.works.size])).to.deep.equal([["林", "小满", 2]]);
     });
 });

@@ -33,6 +33,7 @@
 
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
+import { wvTabSessionErrText } from "../lib/tab-session";
 import { WvSfSel, wvSfPass } from "../lib/people-srcfilter";
 import { wvHtmlEl } from "../lib/dom";
 import { wvSplitHold } from "../lib/split-handle";
@@ -44,7 +45,8 @@ import { wvMainWins, wvViewerBrowserAway } from "../lib/windows";
 import { wvTimeout } from "../lib/timers";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvUIRoot, wvUIRootsPrune } from "../lib/ui-roots";
-import { WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, wvPpFold, wvPpIds, wvPpNameAs, wvPpNameMatch, wvPpNameTextAs, wvPpShown, wvPpSplitName } from "../lib/people-record";
+import { WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, wvPpFold, wvPpIds, wvPpNameAs, wvPpNameMatch, wvPpNameTextAs, wvPpSame, wvPpShown, wvPpSplitName } from "../lib/people-record";
+import type { WvPpWhichLink } from "./people-which";
 import { WvLtEdge, WvLtGraph, WvLtHistory, WvLtLayout, WvLtNode, WvLtType, WvSlBand, WvSlOpts, wvLtCsv, wvLtHistGo, wvLtHistGone, wvLtHistMove, wvLtHistNew, wvLtLayout, wvLtBounds, wvLtBranches, wvLtLastYear, wvLtLatest, wvLtWhen, WvLtLabel, WvLtLabelSpot, wvLtLabelEnds, wvLtPlaceLabels, wvLtSuggestLayout, wvLtYearAbove } from "../lib/people-tree";
 import { wvHanInitials } from "../lib/people-han";
 import { wvLtFitBoth, wvLtFitPlace } from "../lib/people-tree-fit";
@@ -60,6 +62,7 @@ import { wvPpFromLines, wvPpLinesOf } from "../lib/people-srctip";
 import type { WvPpFrom } from "../lib/people-srctip";
 import { WV_LT_AFT, wvLtCardFroms, wvLtCreditLines, wvLtFromsMerge } from "../lib/people-tree-src";
 import { WV_LTP_CSS, wvLtPaneDraw, wvLtPaneOpen, wvLtPaneToggle } from "./people-lt-pane";
+import { wvPpToolsDrop, wvPpToolsPlace } from "./people-ptools";
 import { WV_LT_SRC_CSS, wvLtFromTip, wvLtPages, wvLtSourceCell, wvLtSourceRead, wvLtSourcesLine, wvLtSourcesText } from "./people-tree-src";
 
 declare const Zotero: any;
@@ -359,6 +362,7 @@ interface WvLtLive {
     _wvPeopleMenuAt(win: Window, id: string, anchor: Element | null, x: number, y: number, fill: (pop: Element) => void): Element | null;
 }
 const liveLt = () => live() as unknown as WvLtLive | null;
+interface WvLtWhich { _wvPeopleNamed(name: string, ref?: WvPpRef): WvPpRecord[]; _wvPeopleWhich(win: Window, anchor: Element, link: WvPpWhichLink): void; _wvPeopleWhichMark(win: Window, el: HTMLElement, link: WvPpWhichLink, count: number): void }
 
 /** The tree's window of main window `win`, open; null for none. */
 export function wvLtWinOf(win: Window | null): Window | null {
@@ -374,6 +378,9 @@ export function wvLtWinDrop(win: Window) {
 }
 /** A known researcher's chip's right-click menu (the summary's mentors and trainees). */
 const MENU_LT_CHIP = "wv-pp-lt-chipmenu";
+
+/** Cards being followed, by their key. */
+const following = new Map<string, Promise<WvPpRecord | null>>();
 
 /** The edge labels as drawn, at the baseline 0 (item M, 2026-12-02): each one's width, and the most any reaches above
  *  (`top`) and below (`bottom`) it -- read with getBBox, in the SVG's own units, so the tree's zoom does not enter. null
@@ -869,6 +876,9 @@ class _PeopleLineageMixin {
                 }
                 wvHtmlEl(doc, "span", "wv-pp-coname", inf.name, chip);
                 if (kind) wvHtmlEl(doc, "span", "wv-pp-lt-chiprole", kind, chip);
+                // A name several researchers have: which one, asked here (people-which.ts).
+                const can = inf.kind === "name" ? (this as unknown as WvLtWhich)._wvPeopleNamed(inf.value || "", inf.ref) : [];
+                if (can.length > 1) (this as unknown as WvLtWhich)._wvPeopleWhichMark(win, chip, { name: inf.value || "", ref: inf.ref, lines: inf.link, rec: recID, facts: ["link.advisor", "link.coadvisor", "link.postdoc", "link.student"].filter((f) => wvPpShown(rec, f).some((s) => wvPpSame(f, s.value, inf.value || "", s.ref, inf.ref))) }, can.length);
                 if (srcs.length) chip.setAttribute("data-wv-lt-from", srcs.join(" "));
                 const fromLine = wvLtFromTip(from, ctx.src ? ctx.src.info : null);
                 chip.setAttribute("title", [inf.name + (kind ? " — " + kind : ""), inf.inst, fromLine, wvStr("weavero-people-lt-chip-tree-tip", null, null)].filter(Boolean).join("\n"));
@@ -1096,12 +1106,16 @@ class _PeopleLineageMixin {
         const focus = st.hist.list[st.hist.at];
         const { lay, plan, start } = this._wvLtPicture(win, ctx, home, focus, st.open);
         (P as any)._wvLtLastLayout = lay;
+        // The buttons are on the line of the tabs, or of the window's title (people-ptools.ts): the section with that line.
+        const at: HTMLElement = sec.classList.contains("wv-pp-treepane") ? sec.parentElement : sec;
+        const last = doc.activeElement && doc.activeElement.closest(".wv-pp-lt-bar") ? doc.activeElement.getAttribute("data-wv-lt-act") : null;
+        wvPpToolsDrop(at, "tree");
         if (lay.nodes.length === 1 && st.hist.list.length === 1) {
             wvHtmlEl(doc, "div", "wv-pp-muted", wvStr("weavero-people-tree-empty", null, null), sec);
             return;
         }
         // ---- the toolbar
-        const bar = wvHtmlEl(doc, "div", "wv-pp-lt-bar", undefined, sec);
+        const bar = wvHtmlEl(doc, "div", "wv-pp-lt-bar", undefined, sec) as HTMLElement;
         const homeName = ctx.info(home).name;
         wvLtPaneToggle(win, bar);
         const btn = (act: string, text: string, tipID: string, args: any, fn: (b: any) => void, disabled?: boolean) => {
@@ -1127,6 +1141,9 @@ class _PeopleLineageMixin {
             const lp: any = live(); if (lp) lp._wvLtExportMenu(win, b);
         });
         ex.setAttribute("aria-haspopup", "menu");
+        wvPpToolsPlace(at, sec, "tree", bar);
+        const back = last ? bar.querySelector<HTMLElement>("[data-wv-lt-act='" + last + "']:not([disabled])") : null;
+        if (back) back.focus();
         // ---- the pane, the view and its canvas
         const branches = wvLtBranches(lay, focus);
         const row = wvHtmlEl(doc, "div", "wv-pp-lt-row", undefined, sec) as HTMLElement;
@@ -1456,6 +1473,7 @@ class _PeopleLineageMixin {
         else if (inf.kind !== "rec") {
             this._wvLtCardAct(head, "wv-pp-lt-follow", wvStr("weavero-people-lt-follow-tip", null, null), (b) => { b.appendChild(wvStarGlyphEl(doc, false)); }, () => {
                 const lp = liveLt();
+                if (lp && inf.kind === "name" && (lp as unknown as WvLtWhich)._wvPeopleNamed(inf.value || "", inf.ref).length > 1) { (lp as unknown as WvLtWhich)._wvPeopleWhich(win, card, { name: inf.value || "", ref: inf.ref, lines: inf.link }); return; }
                 // The card drawn again as theirs: here at once (the page redraws the
                 // window too, but only while the People tab is open).
                 if (lp) lp._wvLtFollow(win, n.key).then(() => { const lp2 = liveLt(); if (lp2 && lp2._wvLtSec(win)) lp2._wvLtDraw(win); })
@@ -1795,9 +1813,16 @@ class _PeopleLineageMixin {
      *  check), followed; a tree person's record remembers which one it is, a
      *  link's name keeps the link's ids. Nothing is fetched until Refresh. */
     async _wvLtFollow(win: any, key: string): Promise<WvPpRecord | null> {
+        // Pressed twice: the same record for both (review 12271334-1).
+        let job = following.get(key);
+        if (job === undefined) { job = this._wvLtFollowNow(win, key); following.set(key, job); }
+        try { return await job; } finally { following.delete(key); }
+    }
+    async _wvLtFollowNow(win: Window, key: string): Promise<WvPpRecord | null> {
         await this._wvPeopleLoad();
-        const st = views.get(win);
-        const inf = (st && st.infos && st.infos.get(key)) || this._wvLtContext(key).info(key);
+        const st = views.get(win), ctx = this._wvLtContext(key), now = ctx.info(ctx.canon(key));
+        // The tree as it was drawn may not know yet that they have a record.
+        const inf = (now.kind !== "rec" && st && st.infos && st.infos.get(key)) || now;
         if (inf.kind === "rec") return inf.rec;
         if (inf.kind === "aft" && inf.pid) {
             const p = (this._wvAftNow() as WvAftSource).person(inf.pid);
@@ -1806,6 +1831,8 @@ class _PeopleLineageMixin {
         }
         const n = wvPpSplitName(inf.value || "");
         if (!n.last) return null;
+        const had: WvPpRecord | null = this._wvPeopleFindByRef(inf.value, inf.ref);
+        if (had) return had;
         const rec: WvPpRecord | null = await this._wvPeopleCreate(n.last, n.first, { ref: inf.ref, link: inf.link || [], followed: true });
         // Where the history stands on the name, it stands on their record now.
         if (st && rec) st.hist = { list: st.hist.list.map((k: string) => (k === key ? "r:" + rec.id : k)), at: st.hist.at };
@@ -1841,7 +1868,18 @@ class _PeopleLineageMixin {
         fp.defaultString = (wvPpFold(name).replace(/ /g, "-") || "lineage") + "." + kind;
         const rv = await fp.show();
         if (rv !== fp.returnOK && rv !== fp.returnReplace) return false;
-        return this._wvLtExportTo(win, kind, String(fp.file));
+        return this._wvLtExportOrSay(win, kind, String(fp.file));
+    }
+
+    /** _wvLtExportTo; a write refused (the file open in a spreadsheet, a read-only folder) is said:
+     *  until 2026-12-26 it was a line in the log only. */
+    async _wvLtExportOrSay(win: Window, kind: string, path: string): Promise<boolean> {
+        try { return await this._wvLtExportTo(win, kind, path); }
+        catch (e) {
+            Zotero.logError(e as Error);
+            Zotero.alert(win, "Weavero", wvStr("weavero-feeds-alerts-export-failed", { path, reason: wvTabSessionErrText(e) }, null));
+            return false;
+        }
     }
 
     /** Write the tree on screen to `path`: "svg" (light colours, whatever the
@@ -1875,7 +1913,7 @@ class _PeopleLineageMixin {
         const g = canvas.getContext("2d");
         g.drawImage(img, 0, 0, canvas.width, canvas.height);
         const blob: any = await new Promise((res) => canvas.toBlob(res, "image/png"));
-        if (!blob) return false;
+        if (!blob) throw new Error("no picture");
         await IOUtils.write(path, new Uint8Array(await blob.arrayBuffer()));
         return true;
     }

@@ -56,6 +56,13 @@
 //
 // Mixed onto WeaveroPlugin.prototype (index.ts).
 
+import type { WvCrFailed, WvCrGroup, WvCrState } from "../lib/crossref-gate";
+import type { WvRecord } from "../lib/record-fit";
+import { wvAmInsteadEnd } from "./add-instead";
+import { wvAmSaveRecord } from "./add-record";
+import { wvAmFindLike, type WvAmLike } from "./add-like";
+import { wvAmAskedLine, wvAmAxOffer, wvAmNext, type WvAmAx } from "./add-arxiv";
+import { WV_AM_CR_CSS, type WvAddCrossref, type WvAmHow } from "./add-crossref";
 import { wvLivePlugin } from "../lib/live";
 import { wvAccelAny } from "../lib/keys";
 import { wvStr } from "../lib/l10n";
@@ -63,9 +70,11 @@ import { wvHtmlEl, wvPopupHost, wvTitleInto, wvTitlePlain } from "../lib/dom";
 import { wvSvgEl } from "../lib/svg";
 import { WvAddIconKind, wvAddIconShapes, wvAddIconUrl } from "../lib/add-icon";
 import { wvMenuImage, wvMenuItem, wvMenuSeparator } from "../lib/menu";
+import { wvTargetIcon, wvTargetIcons } from "../lib/target-icons";
 import { wvSearchInWork } from "../lib/search-in";
 import { wvSearchInMenu } from "../lib/search-in-menu";
 import { wvInjectStyle } from "../lib/style";
+import { wvRefDraw, wvRefOfItem } from "./ref-line";
 import { wvClearTimeout, wvSleep, wvTimeout } from "../lib/timers";
 import { wvMainWins } from "../lib/windows";
 import { wvListen, wvUnlisten } from "../lib/listen";
@@ -74,15 +83,17 @@ import { wvPwDoi } from "../lib/people-works";
 import { wvRefDOIs, wvRefArxivIds } from "../lib/ref-match";
 import { WV_AP_WATCH_MS, WvApPdf, WvApWatch, wvApWatchEntry, wvApPrune, wvApMatch, wvApBrowserUrl, wvApSqlUtcMs } from "../lib/add-pdf";
 import {
-    WvAtIds, WvAtIdentifier, WvAtTarget, WvAtRow, wvAtDefaultTarget, wvAtIdentifier, wvAtAddable, wvAtLookupText, wvAtParseTags, wvAtTagEdit, WvAtTyped,
+    WvAtIds, WvAtIdentifier, WvAtTarget, WvAtRow, wvAtDefaultTarget, wvAtIdentifier, wvAtAddable, wvAtLookupText, wvAtRefText, wvAtParseTags, wvAtTagEdit, WvAtTyped,
     wvAtRecents, wvAtParseRecents, wvAtTargetId, wvAtParseTargetId,
 } from "../lib/add-target";
+import { WvPvPub } from "../lib/pubver";
+import { wvPvForAdd } from "./pubver";
 import { WV_AM_LIST_MAX_H, WV_AM_TREE_CSS, wvAmTakes, wvAmTreeClose, wvAmTreeDrop, wvAmTreeFlush, wvAmTreeIsOpen, wvAmTreeLetGo, wvAmTreeOpen, wvAmTreeSync } from "./add-tree";
 
 // ---- what is read of Zotero ------------------------------------------------------------
 
 interface WvAmTag { tag: string; type?: number }
-interface WvAmItem {
+export interface WvAmItem {
     id: number;
     key: string;
     libraryID: number;
@@ -129,10 +140,11 @@ interface WvAmCollection {
     objectType: string;
 }
 interface WvAmTranslate {
+    setHandler?(type: string, fn: () => void): void;
     setIdentifier(id: { [key: string]: string }): void;
     getTranslators(): Promise<unknown[]>;
     setTranslator(t: unknown[]): void;
-    translate(opts: { libraryID: number; collections: number[] | false; saveAttachments: boolean }): Promise<WvAmItem[]>;
+    translate(opts: { libraryID: number | false; collections: number[] | false; saveAttachments: boolean }): Promise<unknown[]>;
 }
 interface WvAmSearch {
     libraryID: number;
@@ -196,7 +208,7 @@ interface WvAmWin extends Window {
 }
 
 /** The plugin's members this module calls. */
-interface WvAmHost {
+export interface WvAmHost extends WvAddCrossref, AddMissingMixin {
     _wvDestroyed?: boolean;
     _wvWireTag(): string;
     _wvSelectedLibraryID?(win?: Window): number | null;
@@ -206,7 +218,7 @@ interface WvAmHost {
     _wvPeopleRenderAll?(): void;
     _wvRefsSelfDOIs?(reader: unknown): string[];
     _wvRefsItemLoad?(id: number): Promise<WvAmItem | null>;
-    _wvRefsCrossrefDoi?(text: string, not?: readonly string[] | null): Promise<{ doi: string; error: boolean }>;
+    _wvRefsCrossrefDoi?(text: string, not?: readonly string[] | null, how?: WvAmHow): Promise<{ doi: string; error: boolean; failed?: WvCrFailed; said?: string; doubt?: boolean }>;
     _launchURL?(url: string): void;
     _wvToast?(title: string, messages: string | string[], opts?: { win?: Window; id?: string; accent?: string; autoCloseMs?: number; actions?: Array<{ label: string; onClick(): void }> }): Element | null;
 }
@@ -225,7 +237,7 @@ function viewKey(win: WvAmWin): string | null {
 // ---- the popup's state -----------------------------------------------------------------
 
 /** One Add, from the click to the popup's close. */
-interface WvAmJob {
+export interface WvAmJob {
     win: WvAmWin;
     /** The library tab the Add was made in (viewKey): the paper is selected there alone. */
     view?: string | null;
@@ -251,8 +263,25 @@ interface WvAmJob {
     /** Zotero is looking for this item's file: it is not moved to another library meanwhile. */
     finding?: Promise<unknown> | null;
     /** "nomatch": Crossref found no paper for `ref` that agrees with it (or did not answer:
-     *  `error` says which), so nothing was added. */
-    state: "saving" | "saved" | "failed" | "duplicate" | "nomatch";
+     *  `error` says which), so nothing was added. "cancelled": the user did, before it was looked up.
+     *  "asked": the library may have it without its DOI (`like`), Crossref's may be another paper (`maybe`, what it is), or it is on arXiv alone (`onArxiv`), and the user is asked; `anyway`: added all the same. */
+    state: "saving" | "saved" | "failed" | "duplicate" | "nomatch" | "cancelled" | "asked";
+    /** Where it is at Crossref, and the service it waits for (add-crossref.ts); Zotero's lookup under way (`busy`); Try Again
+     *  asks for it again (`retry`). Of the whole Add: Cancel was pressed; how its batch fares there. */
+    cr?: WvCrState | null;
+    who?: string;
+    busy?: boolean;
+    retry?: boolean;
+    cancel?: boolean;
+    crGroup?: WvCrGroup;
+    /** The reference whose DOI is looked up, as printed: what the DOI gives is compared with it (`other`: the title of another
+     *  paper it gave), and it is looked up itself when the DOI gives nothing. */
+    printed?: string;
+    text?: string;
+    like?: WvAmLike;
+    maybe?: string; onArxiv?: WvAmAx;
+    anyway?: boolean;
+    other?: string;
     item: WvAmItem | null;
     /** A change of target found the paper already in the new library: the item this job saved,
      *  kept where it was (job.item is then the one already there). */
@@ -275,6 +304,15 @@ interface WvAmJob {
     twice?: number;
     /** A batch's paper: the batch whose popup draws it. */
     owner?: WvAmJob;
+    /** The published version of the preprint `cites` names is what is added; the popup says so, with a link to add the
+     *  preprint instead (_wvAmInstead). `kept`: the published version stays all the same. `instead`: the Add this one takes the
+     *  place of, and what its paper was like when this one failed. */
+    pub?: WvPvPub;
+    cites?: { ids: WvAtIds; hint: string };
+    kept?: boolean;
+    instead?: { job: WvAmJob; was?: string };
+    /** The end of its save, before the PDF step. */
+    ran?: Promise<void>;
     /** The PDF step after the save (addpdf140): its state, the PDF attached, the page the browser
      *  button opens when Zotero found none, and the step's end (awaited by _wvAmAdd / _wvAmAddMany). */
     pdf?: WvApPdf;
@@ -288,18 +326,18 @@ const identKey = (i: WvAtIdentifier): string => i.key + ":" + i.value.toLowerCas
 
 /** A new job's first fields for `ids`: the identifier, else the text Crossref is asked about.
  *  Null: nothing to add by. */
-function jobStart(ids: WvAtIds | null | undefined): { ident: WvAtIdentifier | null; ref: string; selfDois: readonly string[] | null } | null {
+function jobStart(ids: WvAtIds | null | undefined, hint: string): Pick<WvAmJob, "ident" | "ref" | "selfDois" | "hint" | "pub" | "cites" | "printed" | "text"> | null {
+    const words = String(hint || ""), pub = wvPvForAdd(ids);
+    if (pub && ids) return { ident: { key: "DOI", value: pub.doi }, ref: "", selfDois: ids.selfDois || null, hint: pub.title, pub, cites: { ids: { ...ids, cited: true }, hint: words } };
     const ident = wvAtIdentifier(ids);
     const ref = ident ? "" : wvAtLookupText(ids);
     if (!ident && !ref) return null;
-    return { ident, ref, selfDois: ids && ids.selfDois ? ids.selfDois : null };
+    return { ident, ref, selfDois: ids && ids.selfDois ? ids.selfDois : null, hint: words, text: wvAtRefText(ids), printed: ident && ident.key === "DOI" ? wvAtRefText(ids) : "" };
 }
 
 /** One paper of a batch: its identifiers and the words the user saw. */
 export interface WvAmPart { ids: WvAtIds | null; hint: string }
 
-/** At most this many lookups at once in a batch: Crossref and doi.org are asked politely. */
-const BATCH_AT_ONCE = 3;
 let amClipSeq = 0;
 
 // ---- the PDF step and the fold (addpdf140) ------------------------------------------------
@@ -321,6 +359,8 @@ let going: WvAmGoing[] = [];
 const moving = new Map<string, Promise<void>>();
 /** The single Adds still at work, by what was pressed and its target, and their end: the same press shows its popup. */
 const pressed = new Map<string, { job: WvAmJob; end: Promise<WvAmJob> }>();
+/** The job each popup shows, once it is another than the one it was opened for (_wvAmInstead). */
+const shown = new WeakMap<Element, WvAmJob>();
 /** The Adds that ended without a PDF, watched for the browser's copy (lib/add-pdf.ts), and their jobs
  *  (the popup to update, the window for the notice). In memory only: items added in this session. */
 let foldWatch: WvApWatch[] = [];
@@ -332,6 +372,8 @@ const folded = new Map<number, { masterID: number; until: number }>();
 /** A copy seen -> when it last got an item or attachment; the copies whose fold is pending. */
 const foldSeen = new Map<number, number>();
 const foldRunning = new Set<number>();
+/** The files of such copies whose save has ended: Zotero has told of them ("add"), after its transaction. */
+const foldTold = new Set<number>();
 /** The papers now twice in the library, by the browser copy's id: nothing is merged before the user says Merge (MJT 2026-12-23
  *  21:23, on the notice "Merged with the copy saved from your browser", "Why is merging done automatically?", then "Ask
  *  first"). `box`: the notice, one at a time (_wvAmTwiceShow). Guard: test/add-pdf.spec.js. */
@@ -417,8 +459,11 @@ const CSS = `
 #${PANEL_ID} .wv-am-item[data-state="failed"] { color: var(--accent-red, #db2c3a); }
 #${PANEL_ID} .wv-am-icon { width: 16px; height: 16px; flex: none; margin-top: 1px; display: inline-flex; }
 #${PANEL_ID} .wv-am-icon > img { width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity, stroke; fill: currentColor; }
-#${PANEL_ID} .wv-am-title { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+#${PANEL_ID} .wv-am-title:not([data-wv-ref]) { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 #${PANEL_ID} .wv-am-note { color: var(--fill-secondary, GrayText); overflow-wrap: anywhere; }
+#${PANEL_ID} .wv-am-instead { color: var(--accent-blue, LinkText); cursor: pointer; white-space: nowrap; }
+#${PANEL_ID} .wv-am-instead:hover { text-decoration: underline; }
+#${PANEL_ID} .wv-am-instead:focus-visible { outline: 2px solid var(--color-focus-border, Highlight); outline-offset: 1px; border-radius: 3px; }
 #${PANEL_ID} .wv-am-items { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
 #${PANEL_ID} .wv-am-report { font-variant-numeric: tabular-nums; }
 #${PANEL_ID} .wv-am-tagsrow { display: flex; align-items: center; gap: 6px; }
@@ -569,7 +614,7 @@ class AddMissingMixin {
                 const lp = live();
                 if (!lp) return;
                 lp._wvAmBtnIcon(doc, btn, win);
-                const t = lp._wvAmEntryLabel(win);
+                const t = lp._wvAmEntryLabel(win) + (wvPvForAdd(ids) ? "\n" + wvStr("weavero-addmiss-pub-line", null, null) : "");
                 if (btn.getAttribute("title") !== t) btn.setAttribute("title", t);
             }
             catch (e) {}
@@ -581,17 +626,23 @@ class AddMissingMixin {
     }
 
     /** Append the Add entry to the menu `pop` when `ids` hold an identifier or a reference's text
-     *  to look up on Crossref (cut 4; neither: no entry). True when it was added. */
-    _wvAmMenuEntry(this: WvAmHost & AddMissingMixin, doc: Document, pop: Element, win: WvAmWin, ids: WvAtIds | null, hint: string): boolean {
+     *  to look up on Crossref (cut 4; neither: no entry). True when it was added. A preprint with a published version:
+     *  two entries, that one first; `only` "pub", when you have the preprint, that one alone (pubver146). */
+    _wvAmMenuEntry(this: WvAmHost & AddMissingMixin, doc: Document, pop: Element, win: WvAmWin, ids: WvAtIds | null, hint: string, only?: "pub"): boolean {
         try {
             if (!wvAtAddable(ids)) return false;
             const image = this._wvAmEntryImage(win);
-            wvMenuItem(doc, {
-                label: this._wvAmEntryLabel(win),
+            const pub = wvPvForAdd(ids);
+            const put = (label: string, id: string, what: WvAtIds | null) => wvMenuItem(doc, {
+                label,
                 image: image || undefined,
-                attrs: { "data-wv-am": "add", id: "wv-am-entry" },
-                onCommand: () => { const lp = live(); return lp ? lp._wvAmAdd(win, ids, hint) : null; },
+                attrs: { "data-wv-am": "add", id },
+                onCommand: () => { const lp = live(); return lp ? lp._wvAmAdd(win, what, hint) : null; },
             }, pop);
+            if (!pub) { if (!only) put(this._wvAmEntryLabel(win), "wv-am-entry", ids); return !only; }
+            const target = this._wvAmTargetName(this._wvAmTarget(win));
+            put(wvStr("weavero-addmiss-entry-pub", { target }, "label"), "wv-am-entry", ids);
+            if (!only) put(wvStr("weavero-addmiss-entry-cited", { target }, "label"), "wv-am-entry-cited", { ...ids, cited: true });
             return true;
         }
         catch (e) {
@@ -660,21 +711,25 @@ class AddMissingMixin {
         return null;
     }
 
-    /** Zotero's Add Item by Identifier for one identifier (lookup.js): the items saved. */
-    async _wvAmLookup(ident: WvAtIdentifier, t: WvAtTarget): Promise<WvAmItem[]> {
+    /** Zotero's Add Item by Identifier for one identifier (lookup.js), the record first, then its save (add-record.ts): the
+     *  items saved. `found`: told once the record is there. `fits`: asked of it before the save. */
+    async _wvAmLookup(ident: WvAtIdentifier, t: WvAtTarget, found?: () => void, fits?: (r: WvRecord) => boolean): Promise<WvAmItem[]> {
         const tr = new Zotero.Translate.Search();
         tr.setIdentifier({ [ident.key]: ident.value });
         // Lenient about translators, as lookup.js is.
         const translators = await tr.getTranslators();
         if (!translators || !translators.length) return [];
         tr.setTranslator(translators);
-        return await tr.translate({ libraryID: t.libraryID, collections: t.collectionID != null ? [t.collectionID] : false, saveAttachments: true });
+        const [r] = ((await tr.translate({ libraryID: false, collections: false, saveAttachments: false })) || []) as WvRecord[];
+        if (!r || (fits && !fits(r))) return [];
+        if (found) found();
+        return await wvAmSaveRecord(r, t);
     }
 
     /** The click on an Add entry or button: the popup at once, then the duplicate check and
      *  Zotero's lookup into the default target. The job, for the suite. */
     async _wvAmAdd(this: WvAmHost & AddMissingMixin, win: WvAmWin, ids: WvAtIds | null, hint: string, to?: WvAtTarget): Promise<WvAmJob | null> {
-        const start = jobStart(ids);
+        const start = jobStart(ids, hint);
         if (!start || !win || win.closed) return null;
         const target = to || this._wvAmTarget(win);
         const what = wvAtTargetId(target) + "|" + (start.ident ? identKey(start.ident) : "ref:" + start.ref);
@@ -687,13 +742,13 @@ class AddMissingMixin {
             return on.end;
         }
         const job: WvAmJob = {
-            win, ident: start.ident, ref: start.ref, selfDois: start.selfDois, hint: String(hint || ""), target, tags: [], state: "saving",
+            win, ...start, target, tags: [], state: "saving",
             item: null, error: "", panel: null, chain: Promise.resolve(),
         };
         job.view = viewKey(win);
         const run = async () => {
             this._wvAmOpen(job);
-            await this._wvAmRun(job, true);
+            await (job.ran = this._wvAmRun(job, true));
             await job.pdfDone;
             return job;
         };
@@ -703,13 +758,43 @@ class AddMissingMixin {
         return end;
     }
 
+    /** "Add the Preprint Instead" in the popup of `job`, which adds the published version of a cited preprint: the same
+     *  popup, target and tags, now for the preprint, with its own check for a copy. What `job` saved goes to the trash
+     *  once the preprint is there, never before; a paper that was in the library already is not touched. */
+    async _wvAmInstead(this: WvAmHost & AddMissingMixin, job: WvAmJob): Promise<WvAmJob | null> {
+        const panel = job.panel, start = job.cites ? jobStart(job.cites.ids, job.cites.hint) : null;
+        if (!panel || !start) return null;
+        const typed = panel.querySelector(".wv-am-tags") as HTMLInputElement | null;
+        const next: WvAmJob = {
+            win: job.win, ...start, target: job.target, tags: typed ? wvAtParseTags(typed.value) : job.tags.slice(), state: "saving",
+            item: null, error: "", panel, chain: Promise.resolve(), view: job.view, instead: { job },
+        };
+        // `job` ends unseen: nothing drawn, nothing selected, and the row's button starts anew.
+        wvAmTreeClose(panel, true);
+        job.panel = null;
+        job.view = null;
+        for (const [k, p] of pressed) if (p.job === job) pressed.delete(k);
+        shown.set(panel, next);
+        panel.querySelector(".wv-am-box")?.remove();
+        this._wvAmRender(next);
+        await (next.ran = this._wvAmRun(next, true));
+        await this._wvAmInsteadEnd(next);
+        await next.pdfDone;
+        return next;
+    }
+
+    /** After a try of `next` (add-instead.ts). */
+    _wvAmInsteadEnd(this: WvAmHost & AddMissingMixin, next: WvAmJob): Promise<void> {
+        return wvAmInsteadEnd(next, { gone: () => !!this._wvDestroyed, draw: () => this._wvAmRender(next), unwatch: (id) => { foldWatch = foldWatch.filter((w) => w.itemID !== id); foldJobs.delete(id); } });
+    }
+
     /** The multi-selection's "Add N to “<target>”" (refmulti140; MJT 2026-12-20 21:33): every paper of
      *  `list` that writes an identifier, into the window's default target, through the single Add's
-     *  own steps (_wvAmRun: the duplicate check, Zotero's lookup, the target and tags) -- at most
-     *  BATCH_AT_ONCE at once. One popup for the batch (the connector's, a line per paper), a report
+     *  own steps (_wvAmRun: the duplicate check, Zotero's lookup, the target and tags), a few at once
+     *  (add-crossref.ts _wvAmWork). One popup for the batch (the connector's, a line per paper), a report
      *  line under them: added, already there, failed, skipped (no identifier). The same identifier
-     *  twice in the selection is added once. The added and found papers are then selected in the
-     *  library view, as the single Add selects its one. */
+     *  twice in the selection is added once. The papers added, not those found, are then selected
+     *  in the library view, as the single Add selects its one. */
     async _wvAmAddMany(this: WvAmHost & AddMissingMixin, win: WvAmWin, list: WvAmPart[]): Promise<WvAmJob | null> {
         if (!win || win.closed) return null;
         const target = this._wvAmTarget(win);
@@ -717,13 +802,13 @@ class AddMissingMixin {
         const parts: WvAmJob[] = [];
         let skipped = 0;
         for (const p of list || []) {
-            const start = jobStart(p && p.ids);
+            const start = jobStart(p && p.ids, p && p.hint);
             if (!start) { skipped++; continue; }
             // A reference without an identifier is looked up on Crossref in its turn (cut 4).
             const k = start.ident ? identKey(start.ident) : "ref:" + start.ref;
             if (seen.has(k)) continue;
             seen.add(k);
-            parts.push({ win, ident: start.ident, ref: start.ref, selfDois: start.selfDois, hint: String((p && p.hint) || ""), target, tags: [], state: "saving", item: null, error: "", panel: null, chain: Promise.resolve() });
+            parts.push({ win, ...start, target, tags: [], state: "saving", item: null, error: "", panel: null, chain: Promise.resolve() });
         }
         if (!parts.length) return null;
         const job: WvAmJob = {
@@ -733,43 +818,21 @@ class AddMissingMixin {
         job.view = viewKey(win);
         for (const p of parts) { p.owner = job; p.view = job.view; }
         this._wvAmOpen(job);
-        let next = 0;
-        const worker = async () => {
-            // Turned off or replaced meanwhile: the paper under way ends, no other starts (refrev141d). Guard: test/add-pdf.spec.js.
-            while (next < parts.length && !this._wvDestroyed) {
-                const part = parts[next++];
-                // The batch's target and tags as they are now (the user may change them meanwhile).
-                part.target = job.target;
-                part.tags = job.tags.slice();
-                await this._wvAmRun(part, false);
-                const lp = live();
-                if (lp && !lp._wvDestroyed) lp._wvAmRender(job);
-            }
-        };
-        const runners: Promise<void>[] = [];
-        for (let i = 0; i < Math.min(BATCH_AT_ONCE, parts.length); i++) runners.push(worker());
-        await Promise.all(runners);
-        // The headline: "Saved to" when one was added; "Already in" only when every paper was there
-        // already; a failure among the rest is not "Already in" ("Saving to", plain, as the single
-        // Add's failure) -- the report line counts each.
-        job.state = parts.some((p) => p.state === "saved") ? "saved" : parts.every((p) => p.state === "duplicate") ? "duplicate" : "failed";
-        const ids = parts.filter((p) => (p.state === "saved" || p.state === "duplicate") && p.item).map((p) => (p.item as WvAmItem).id);
-        if (ids.length) await this._wvAmSelectMany(job, ids);
-        if (!this._wvDestroyed) this._wvAmRender(job);
-        // The PDFs, one at a time over the whole batch (_wvAmPdfStep's queue), after the papers.
-        await Promise.all(parts.map((p) => p.pdfDone ?? Promise.resolve()));
+        await this._wvAmWork(job, parts);
         return job;
     }
 
     /** The batch's counts for its report: added, already there, failed, still saving. */
-    _wvAmBatchCounts(job: WvAmJob): { added: number; already: number; failed: number; saving: number; skipped: number; nomatch: number } {
-        const c = { added: 0, already: 0, failed: 0, saving: 0, skipped: job.skipped || 0, nomatch: 0 };
+    _wvAmBatchCounts(job: WvAmJob): { added: number; pub: number; already: number; failed: number; saving: number; skipped: number; nomatch: number; cancelled: number; asked: number } {
+        const c = { added: 0, pub: 0, already: 0, failed: 0, saving: 0, skipped: job.skipped || 0, nomatch: 0, cancelled: 0, asked: 0 };
         for (const p of job.parts || []) {
-            if (p.state === "saved") c.added++;
+            if (p.state === "saved") { c.added++; if (p.pub) c.pub++; }
             else if (p.state === "duplicate") c.already++;
             else if (p.state === "failed") c.failed++;
             // Crossref did not answer: that says nothing of the paper (safe141).
-            else if (p.state === "nomatch" && p.error === wvStr("weavero-addmiss-crossref-down", null, null)) c.failed++;
+            else if (p.state === "nomatch" && p.retry) c.failed++;
+            else if (p.state === "cancelled") c.cancelled++;
+            else if (p.state === "asked") c.asked++;
             else if (p.state === "nomatch") c.nomatch++;
             else c.saving++;
         }
@@ -785,16 +848,18 @@ class AddMissingMixin {
         // -- first author, year, and title when it shows one (refs.ts _wvRefsCrossrefDoi). No paper
         // that agrees: nothing added, "No match found on Crossref"; Open in Browser stays.
         if (!job.ident) {
-            const found = job.ref && typeof this._wvRefsCrossrefDoi === "function" ? await this._wvRefsCrossrefDoi(job.ref, job.selfDois) : { doi: "", error: true };
+            const found = job.ref && typeof this._wvRefsCrossrefDoi === "function" ? await this._wvRefsCrossrefDoi(job.ref, job.selfDois, this._wvAmHow(job)) : { doi: "", error: true, said: "", doubt: false };
+            if (found.error) { this._wvAmFail(job, found.failed || { ok: false, why: "silent", until: 0, e: null }); return; }
             const doi = wvPwDoi(String(found.doi || ""));
             if (!doi) {
+                if (await wvAmAxOffer(this, job)) return;
                 job.state = "nomatch";
-                job.error = wvStr(found.error ? "weavero-addmiss-crossref-down" : "weavero-addmiss-nomatch", null, null);
+                job.error = wvStr("weavero-addmiss-nomatch", null, null);
                 if (!this._wvDestroyed) this._wvAmRender(job);
                 return;
             }
             job.ident = { key: "DOI", value: doi };
-            if (!this._wvDestroyed) this._wvAmRender(job);
+            if (this._wvAmUnsure(job, doi, found)) return;
         }
         const ident = job.ident, key = this._wvAmJobDoi(job).toLowerCase() || identKey(ident);
         for (let again = true; again;) {
@@ -831,6 +896,21 @@ class AddMissingMixin {
                 added(item);
             }
         }
+        // The printed DOI gave nothing: the reference is looked up as one that writes none (addsure149, 2026-12-26).
+        // Guard: test/add-crossref.spec.js.
+        if (job.state !== "saving" || !job.printed) return;
+        Object.assign(job, wvAmNext(job, ident));
+        if (!this._wvDestroyed) this._wvAmRender(job);
+        await this._wvAmRun(job, select);
+        if ((job as WvAmJob).state === "nomatch" && !job.retry) this._wvAmLost(job, ident);
+    }
+
+    /** No record of `ident`. */
+    _wvAmLost(this: WvAmHost & AddMissingMixin, job: WvAmJob, ident: WvAtIdentifier) {
+        job.ident = ident;
+        job.state = "failed";
+        job.error = wvStr("weavero-addmiss-notfound", { kind: ident.key, id: ident.value }, null);
+        if (!this._wvDestroyed) this._wvAmRender(job);
     }
 
     /** _wvAmRun's second half, for a paper no other Add is at: the duplicate check, the lookup, what was chosen meanwhile.
@@ -848,14 +928,22 @@ class AddMissingMixin {
                 if (select) await this._wvAmSelect(job, dup, true);
                 return false;
             }
+            // Not by its DOI: by what the reference says of it, when the item has none (add-like.ts).
+            const like = job.anyway || !job.text || !this._wvRefsIndexEnsure ? null
+                : await wvAmFindLike(this._wvRefsIndexEnsure(), async (id) => await this._wvRefsItemLoad?.(id) || null, lib, job.text, [ident.value, ...(job.selfDois || [])]);
+            if (job.target.libraryID !== lib) return true;
+            if (like) { Object.assign(job, { state: "asked", like }); this._wvAmRender(job.owner || job); return false; }
             const asked = job.target;
-            const items = await this._wvAmLookup(ident, asked);
+            const { items, failed } = await this._wvAmAsk(job, ident, asked);
             const item = (items || []).find((x) => x && typeof x.isRegularItem === "function" && x.isRegularItem()) || (items || [])[0] || null;
             job.going?.land(item);
-            if (!item) {
+            if (!item && failed) this._wvAmFail(job, failed);
+            else if (!item && job.other) {
                 job.state = "failed";
-                job.error = wvStr("weavero-addmiss-notfound", { kind: ident.key, id: ident.value }, null);
+                job.error = wvStr("weavero-addmiss-other", { title: wvTitlePlain(job.other) }, null);
             }
+            // With a text to look up, _wvAmRun goes on with that.
+            else if (!item) { if (!job.printed) this._wvAmLost(job, ident); }
             else {
                 job.state = "saved";
                 job.item = item;
@@ -874,6 +962,7 @@ class AddMissingMixin {
         catch (e) {
             Zotero.logError(e);
             job.state = "failed";
+            job.retry = true;
             job.error = wvStr("weavero-addmiss-failed", { kind: ident.key, id: ident.value }, null);
         }
         if (!this._wvDestroyed) this._wvAmRender(job);
@@ -1121,7 +1210,7 @@ class AddMissingMixin {
             const doc = win.document;
             const old = doc.getElementById(PANEL_ID) as (Element & { hidePopup?(): void }) | null;
             if (old) { try { if (old.hidePopup) old.hidePopup(); } catch (e) {} old.remove(); }
-            wvInjectStyle(doc, STYLE_ID, CSS + WV_AM_TREE_CSS);
+            wvInjectStyle(doc, STYLE_ID, CSS + WV_AM_TREE_CSS + WV_AM_CR_CSS);
             const panel = (doc as Document & { createXULElement(n: string): Element }).createXULElement("panel");
             panel.id = PANEL_ID;
             panel.setAttribute("data-wv-tag", this._wvWireTag());
@@ -1134,10 +1223,11 @@ class AddMissingMixin {
             panel.addEventListener("popuphidden", (ev: Event) => {
                 if (ev.target !== panel) return;
                 // Closing keeps what was saved; tags typed and not yet applied go on now.
-                try { const lp = live(); if (lp) void lp._wvAmTagsCommit(job); } catch (e) {}
+                const on = shown.get(panel) || job;
+                try { const lp = live(); if (lp) void lp._wvAmTagsCommit(on); } catch (e) {}
                 try { wvAmTreeClose(panel); } catch (e) {}
                 try { panel.remove(); } catch (e) {}
-                if (job.panel === panel) job.panel = null;
+                if (on.panel === panel) on.panel = null;
             });
             this._wvAmRender(job);
             const p = panel as Element & { openPopupAtScreen(x: number, y: number, ctx: boolean): void };
@@ -1162,7 +1252,7 @@ class AddMissingMixin {
             panel.setAttribute("data-wv-am-state", job.state);
             let box = panel.querySelector(".wv-am-box");
             if (!box) {
-                box = wvHtmlEl(doc, "div", "wv-am-box", undefined, panel);
+                box = wvHtmlEl(doc, "div", "wv-am-box", undefined, panel) as Element;
                 const h = wvHtmlEl(doc, "div", "wv-am-head", undefined, box);
                 wvHtmlEl(doc, "span", "wv-am-headtext", "", h);
                 wvHtmlEl(doc, "div", "wv-am-item", undefined, box);
@@ -1210,13 +1300,29 @@ class AddMissingMixin {
                 wvAmTreeClose(panel, true);
                 head.querySelector(".wv-am-more")?.remove();
                 if (!place) {
-                    place = wvHtmlEl(doc, "span", "wv-am-place", undefined, head);
+                    place = wvHtmlEl(doc, "span", "wv-am-place", undefined, head) as Element;
                     wvHtmlEl(doc, "img", undefined, undefined, place).setAttribute("alt", "");
                     wvHtmlEl(doc, "span", undefined, "", place);
                 }
                 const lib = job.state === "duplicate" && job.item ? Zotero.Libraries.get(job.item.libraryID) : null;
                 (place.querySelector("img") as Element).setAttribute("src", lib ? lib.treeViewImage : r ? (r.collection ? r.collection.treeViewImage : r.library.treeViewImage) : "");
                 (place.querySelector("span") as Element).textContent = lib ? lib.name : r ? (r.collection ? r.collection.name : r.library.name) : "";
+            }
+
+            // Under it, when the paper is not the one cited: which it is, and the way to the other (master 2026-12-26 07:08).
+            const said = box.querySelector(".wv-am-pub");
+            if (!job.pub || job.parts) said?.remove();
+            else if (!said) {
+                const ln = wvHtmlEl(doc, "div", "wv-am-pub wv-am-note", undefined);
+                ln.append(wvStr("weavero-addmiss-pub-line", null, null) + " ");
+                const a = wvHtmlEl(doc, "span", "wv-am-instead", wvStr("weavero-addmiss-pub-instead", null, null), ln);
+                a.setAttribute("role", "button");
+                a.setAttribute("tabindex", "0");
+                a.setAttribute("data-wv-am", "instead");
+                const go = () => { const lp = live(); if (lp) lp._wvAmInstead(job).catch((e: unknown) => Zotero.logError(e)); };
+                a.addEventListener("click", go);
+                a.addEventListener("keydown", (ev) => { const k = (ev as KeyboardEvent).key; if (k === "Enter" || k === " ") { ev.preventDefault(); go(); } });
+                head.after(ln);
             }
 
             // The item's line: its type icon and title once it exists, the identifier meanwhile. A
@@ -1233,24 +1339,31 @@ class AddMissingMixin {
                     rep.setAttribute("role", "status");
                     list.after(rep);
                 }
+                const y = list.scrollTop;
                 list.textContent = "";
-                for (const p of job.parts) {
+                // Those the user is asked about: last.
+                for (const p of job.parts.filter((x) => x.state !== "asked").concat(job.parts.filter((x) => x.state === "asked"))) {
                     const ln = wvHtmlEl(doc, "div", "wv-am-item", undefined, list);
                     this._wvAmLine(doc, ln, p);
                 }
+                list.scrollTop = y;
                 const c = this._wvAmBatchCounts(job);
                 const bits: string[] = [];
-                if (c.saving) bits.push(wvStr("weavero-addmiss-batch-saving", { count: c.saving }, null));
+                if (c.saving) bits.push(wvStr("weavero-addmiss-batch-progress", { done: job.parts.length - c.saving, total: job.parts.length }, null));
                 if (c.added) bits.push(wvStr("weavero-addmiss-batch-added", { count: c.added }, null));
+                if (c.pub) bits.push(wvStr("weavero-addmiss-batch-pub", { count: c.pub }, null));
                 if (c.already) bits.push(wvStr("weavero-addmiss-batch-already", { count: c.already }, null));
                 if (c.failed) bits.push(wvStr("weavero-addmiss-batch-failed", { count: c.failed }, null));
                 if (c.nomatch) bits.push(wvStr("weavero-addmiss-batch-nomatch", { count: c.nomatch }, null));
+                if (c.asked) bits.push(wvStr("weavero-addmiss-batch-asked", { count: c.asked }, null));
+                if (c.cancelled) bits.push(wvStr("weavero-addmiss-batch-cancelled", { count: c.cancelled }, null));
                 if (c.skipped) bits.push(wvStr("weavero-addmiss-batch-skipped", { count: c.skipped }, null));
                 const rep = box.querySelector(".wv-am-report") as Element;
                 rep.textContent = bits.join(" · ");
                 rep.setAttribute("data-wv-am-counts", [c.added, c.already, c.failed, c.skipped, c.saving, c.nomatch].join(","));
             }
             else this._wvAmLine(doc, first, job);
+            this._wvAmActs(doc, box, job);
             this._wvAmTagsRow(doc, box, job, editable);
             wvAmTreeSync(panel);
         }
@@ -1319,16 +1432,21 @@ class AddMissingMixin {
             }
             const text = wvHtmlEl(doc, "div", undefined, undefined, line);
             text.style.minWidth = "0";
-            const title = job.item ? job.item.getDisplayTitle() : (job.hint || (job.ident ? job.ident.key + " " + job.ident.value : job.ref || ""));
-            wvTitleInto(wvHtmlEl(doc, "div", "wv-am-title", undefined, text) as HTMLElement, title);
+            const name = wvHtmlEl(doc, "div", "wv-am-title", undefined, text) as HTMLElement;
+            // Once it is an item, as every list draws one.
+            if (job.item) wvRefDraw(name, wvRefOfItem(job.item as unknown as Zotero.Item), "full");
+            else wvTitleInto(name, job.hint || (job.ident ? job.ident.key + " " + job.ident.value : job.ref || ""));
             if (job.state === "saving") {
                 // A reference without an identifier: Crossref first, then Zotero's lookup of the DOI found.
-                const words = job.ident ? wvStr("weavero-addmiss-looking-up", { kind: job.ident.key, id: job.ident.value }, null) : wvStr("weavero-addmiss-finding", null, null);
+                const words = this._wvAmCrWords(job) || (job.ident ? wvStr("weavero-addmiss-looking-up", { kind: job.ident.key, id: job.ident.value }, null) : wvStr("weavero-addmiss-finding", null, null));
                 wvHtmlEl(doc, "div", "wv-am-note", words, text);
             }
             // Crossref found no paper that agrees: one muted line, no red cross -- nothing went wrong,
             // nothing was added (cut 4).
-            else if (job.state === "failed" || job.state === "nomatch") wvHtmlEl(doc, "div", "wv-am-note", job.error, text);
+            else if (job.state === "failed" || job.state === "nomatch" || job.state === "cancelled") {
+                wvHtmlEl(doc, "div", "wv-am-note", job.error, text);
+            }
+            else if (job.state === "asked") wvAmAskedLine(doc, text, job);
             else if (job.state === "duplicate" && job.saved) {
                 const s0 = job.saved;
                 const cols = (() => { try { return s0.getCollections(); } catch (e) { return [] as number[]; } })();
@@ -1341,6 +1459,7 @@ class AddMissingMixin {
             }
             if (job.state === "saved" && job.twice) this._wvAmTwiceLine(doc, text, job.twice);
             else if (job.state === "saved" && job.pdf) this._wvAmPdfLine(doc, text, job);
+            if (job.kept && job.state !== "saving") wvHtmlEl(doc, "div", "wv-am-note", wvStr("weavero-addmiss-pub-kept", null, null), text);
         }
     }
 
@@ -1462,7 +1581,8 @@ class AddMissingMixin {
             }
             else {
                 job.pdf = "none";
-                lp._wvAmWatch(job);
+                // In the trash meanwhile (_wvAmInstead): no copy is awaited.
+                if (job.item && !job.item.deleted) lp._wvAmWatch(job);
             }
             redraw();
         };
@@ -1557,7 +1677,7 @@ class AddMissingMixin {
         foldWatch = wvApPrune(foldWatch, now);
         for (const id of Array.from(foldJobs.keys())) if (!foldWatch.some((w) => w.itemID === id)) foldJobs.delete(id);
         for (const [id, f] of Array.from(folded)) if (!(now < f.until)) folded.delete(id);
-        if (!foldWatch.length && !folded.size && !twice.size) this._wvAmFoldUnwire();
+        if (!foldWatch.length && !folded.size && !twice.size) { foldTold.clear(); this._wvAmFoldUnwire(); }
         return foldJobs.size;
     }
 
@@ -1591,6 +1711,7 @@ class AddMissingMixin {
                 if (!parent.deleted) folded.delete(parent.id);
                 const late = folded.get(parent.id);
                 if (late && parent !== it) { void this._wvAmFoldLate(it, late.masterID); continue; }
+                if (parent !== it) foldTold.add(it.id);
                 const w = twice.get(parent.id)?.w || wvApMatch(foldWatch, { id: parent.id, libraryID: parent.libraryID, doi: String(parent.getField("DOI") || ""), addedMs: wvApSqlUtcMs(String(parent.dateAdded || "")) }, now);
                 if (!w) continue;
                 foldSeen.set(parent.id, now);
@@ -1602,14 +1723,26 @@ class AddMissingMixin {
         }
     }
 
-    /** Wait until the Connector has stopped adding to `otherID`, then ask. */
+    /** Whether Zotero is still saving a file to `otherID`: the item lists it from inside the transaction that copies it, and
+     *  "add" comes once that has ended -- seconds later on a slow disk. */
+    _wvAmFoldWriting(otherID: number): boolean {
+        try {
+            const it = Zotero.Items.get(otherID);
+            return !!it && !it.deleted && !!it.getAttachments && it.getAttachments(false).some((id) => !foldTold.has(id));
+        }
+        catch (e) { return false; }
+    }
+
+    /** Wait until the Connector has stopped adding to `otherID`, then ask. Not while a file is still being saved: Merge would
+     *  be answered "Nothing was merged yet" (mergeclick142, 2026-12-25). Guard: test/add-pdf.spec.js. */
     async _wvAmFoldSettle(this: WvAmHost & AddMissingMixin, w: WvApWatch, otherID: number): Promise<void> {
         foldRunning.add(otherID);
         try {
             for (let i = 0; i < 40; i++) {
                 const left = FOLD_SETTLE_MS - (Date.now() - (foldSeen.get(otherID) || 0));
-                if (left <= 0) break;
-                await wvSleep(Math.min(left, FOLD_SETTLE_MS));
+                // The watch over (the plugin off, Keep Both): nothing to wait for.
+                if (left <= 0 && !(foldWatch.includes(w) && this._wvAmFoldWriting(otherID))) break;
+                await wvSleep(left > 0 ? Math.min(left, FOLD_SETTLE_MS) : 1000);
             }
             const lp = live();
             if (lp && !lp._wvDestroyed) await lp._wvAmFold(w, otherID);
@@ -1885,6 +2018,7 @@ class AddMissingMixin {
         foldJobs.clear();
         folded.clear();
         foldSeen.clear();
+        foldTold.clear();
         for (const a of Array.from(twice.values())) { twiceOff(a); if (a.job) a.job.twice = undefined; }
         twice.clear();
         if (twiceTimer != null) wvClearTimeout(twiceTimer);
@@ -1972,7 +2106,7 @@ class AddMissingMixin {
                 const target = r.collection || r.library;
                 wvMenuItem(doc, {
                     label: target.name,
-                    image: target.treeViewImage,
+                    image: wvTargetIcon(doc, id, target.treeViewImage),
                     attrs: { "data-wv-am-recent": id },
                     onCommand: () => pick(target),
                 }, menu);
@@ -1987,6 +2121,7 @@ class AddMissingMixin {
                     pick(t);
                 });
             }
+            wvTargetIcons(menu);
         }
         catch (e) {
             Zotero.debug("[Weavero] add-missing target menu err: " + errText(e));
@@ -2067,7 +2202,7 @@ class AddMissingMixin {
 
     /** The Publications list's right-click on a paper in none of your libraries: the Add entry and
      *  Open in Browser (until now such a row had no menu, people-ipane.ts _wvPeopleWorkMenu). */
-    _wvAmWorkMenu(this: WvAmHost & AddMissingMixin & { _wvPeopleMenuAt?(win: Window, id: string, anchor: Element | null, x: number, y: number, fill: (pop: Element) => void): Element | null },
+    _wvAmWorkMenu(this: WvAmHost & AddMissingMixin & { _wvRowAddTo(doc: Document, pop: Element, win: unknown, ids: WvAtIds | null, hint: string): unknown; _wvPeopleMenuAt?(win: Window, id: string, anchor: Element | null, x: number, y: number, fill: (pop: Element) => void): Element | null },
         win: WvAmWin, row: Element, at: number[] | null, w: { doi?: string; title?: string }, url: string): boolean {
         try {
             const ids: WvAtIds = { doi: w.doi || "" };
@@ -2079,6 +2214,7 @@ class AddMissingMixin {
             const doc = win.document;
             this._wvPeopleMenuAt(win, "wv-am-work-menu", at ? null : row, at ? at[0] : 0, at ? at[1] : 0, (pop: Element) => {
                 if (has) this._wvAmMenuEntry(doc, pop, win, ids, String(w.title || ""));
+                if (has) { this._wvRowAddTo(doc, pop, win, ids, String(w.title || "")); if (url || sites.length) wvMenuSeparator(doc, pop); }
                 if (url) wvMenuItem(doc, {
                     label: wvStr("weavero-menu-refs-web", null, "label"),
                     iconClass: "zotero-menuitem-view-online",

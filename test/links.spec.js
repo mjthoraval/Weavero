@@ -829,7 +829,9 @@ describe("Weavero — Links (outgoing references)", function () {
         const h = host();
         wv._wvLkRenderBody(h, N, doc);
         const [lnk, , quo] = rows(h);
-        quo.focus();
+        // As by the keyboard: a card opens on a focus that shows (:focus-visible), and after a focus without its ring Gecko shows
+        // none that code gives, until a key is pressed (a spec that opened a PDF before left it so).
+        quo.focus({ focusVisible: true });
         const c = await wvT.waitFor(() => { const x = card(); return x && !x.hidden ? x : null; }, 3000);
         // Opaque: Zotero's --material-menu is translucent on the dark theme
         // and the rows showed through (MJT 2026-10-27, "The hover card is
@@ -874,7 +876,7 @@ describe("Weavero — Links (outgoing references)", function () {
         assert.isOk(refOf().querySelector(".wv-bl-hit"), "the reference highlighted in its excerpt");
         quo.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         assert.isTrue(card().hidden, "Esc closes it");
-        lnk.focus();
+        lnk.focus({ focusVisible: true });
         await wvT.waitFor(() => !card().hidden, 3000);
         assert.deepEqual(texts("target"), ["WVLK target two"], "a paper alone");
         assert.match(refOf().textContent, /^Zotero link — Show in library/);
@@ -886,7 +888,7 @@ describe("Weavero — Links (outgoing references)", function () {
         // The broken row, shown (the default).
         await withBroken(0, () => wv._wvLkRenderBody(hx, X, doc));
         const broken = hx.querySelector(".wv-bl-row.wv-lk-broken");
-        broken.focus();
+        broken.focus({ focusVisible: true });
         await wvT.waitFor(() => !card().hidden, 3000);
         const tcol = card().querySelector('[data-side="target"]');
         assert.include(tcol.textContent, "Item not found");
@@ -935,7 +937,7 @@ describe("Weavero — Links (outgoing references)", function () {
         for (let i = 0; i < 30 && Services.focus.activeWindow !== win; i++) { win.focus(); await new Promise((r) => win.setTimeout(r, 100)); }
         const texts = (side) => [...card().querySelectorAll('[data-side="' + side + '"] .wv-bl-card-node-main')].map((e) => e.textContent);
         const shared = () => [...card().querySelectorAll(".wv-bl-card-shared .wv-bl-card-node-main")].map((e) => e.textContent);
-        const open = async (row) => { row.focus(); return wvT.waitFor(() => (card() && !card().hidden) || null, 3000); };
+        const open = async (row) => { row.focus({ focusVisible: true }); return wvT.waitFor(() => (card() && !card().hidden) || null, 3000); };
         const M = await note("WVLK same paper", "To zotero://open/library/items/" + A.key + "?annotation=" + X.key + " and back to zotero://select/library/items/" + P.key + " here.", P.id);
         try {
             await wvT.waitFor(() => wv._wvLkOut(M).filter((r) => r.target).length === 2, 10000);

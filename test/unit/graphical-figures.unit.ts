@@ -11,6 +11,7 @@ describe("gaformula141 -- a formula's address (wvGaFormulaURL)", () => {
         "https://media.example.com/MediaObjects/10000_2026_1_Equ2_HTML.gif",
         "https://a.example/cms/asset/abc-math-0004.png",
         "https://a.example/tex_7.svg",
+        "https://static.example.org/x%3Ainline1.png",
     ];
     const no = [
         "http://static.example.org/content/S0000000000000001_figAb.png?pub-status=live",

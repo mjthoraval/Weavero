@@ -2,15 +2,16 @@ import { wvSetBoolAttr } from "../lib/dom";
 import { wvNativeWindows } from "../lib/windows";
 import { wvStr } from "../lib/l10n";
 import { wvLivePlugin } from "../lib/live";
-import { WV_KEY_NAMES, WvKeyAnswer, WvKeyService, WvKeyVerdict } from "../lib/key-check";
-import { WV_OA_KEY_PREF, wvOaKeyClean } from "../lib/openalex";
-import { WV_S2_KEY_PREF } from "../lib/s2-key";
+import { WvKeyAnswer, WvKeyVerdict } from "../lib/key-check";
+import { WV_KEY_SERVICES, WV_KEY_SERVICE_IDS, WvKeyService } from "../lib/key-services";
+import { wvOaKeyClean } from "../lib/openalex";
 import { wvPrErrText } from "../lib/prefs-reset";
 import { wvFdMoveCanUndo, wvFdRefusalOf } from "../lib/feeds-follow";
 import type { WvFdYou } from "../lib/feeds-follow";
 import { wvHanShown } from "../lib/people-han";
 import { WV_NET_TODAY_PREF, wvNetCounts } from "../lib/net-gate";
 import { wvNetName } from "../lib/net-sources";
+import { WV_CR_MAIL_PREF, wvCrMailClean } from "../lib/crossref-mail";
 
 /** The plugin members bindPrefChoices calls (prefs-table.ts). */
 interface WvPrefChoiceHost {
@@ -20,11 +21,19 @@ interface WvPrefChoiceHost {
 
 /** What Settings -> Updates calls on the plugin (modules/updates.ts). */
 interface WvUpdEntryLike { version: string }
-/** The user's own keys (key-check.ts), as their fields call them. */
+/** The user's own keys (key-check.ts, service-keys.ts), as their fields call them. */
 interface WvKeyPrefsHost {
     _wvKeyCheck(service: WvKeyService, onWait?: (ms: number) => void, stopped?: () => boolean): Promise<WvKeyAnswer>;
     _wvKeyLast(service: WvKeyService): { at: number; state: WvKeyVerdict } | null;
     _wvBkDateText(ms: number): string;
+    _wvKeyText(service: WvKeyService): string;
+    _wvKeyState(service: WvKeyService): string;
+    _wvKeyHas(service: WvKeyService): boolean;
+    _wvKeyKeptText(service: WvKeyService): string;
+    _wvKeyPut(service: WvKeyService, text: string): Promise<void>;
+    _wvKeyUnlock(service: WvKeyService, again?: boolean): Promise<void>;
+    _wvKeyWatch(fn: (s: string) => void): () => void;
+    _wvAdsNow(): { there: boolean; left: number | null };
 }
 interface WvUpdPrefsHost {
     _wvUpdStatus(): {
@@ -296,34 +305,74 @@ type WvInfoPanel = Element & {
         inp.addEventListener("change", write);
     }
 
-    /** A service's key field <-> pref `KEY` (OpenAlex's, oakey140; Semantic Scholar's, srcauto140): masked
-     *  (type="password", as Zotero's own file-sync password), written trimmed on change; never logged -- a failed write
-     *  logs the pref's name alone. Under it, what the service said of the key (keycheck140; key-check.ts _wvKeyCheck): asked
-     *  once a key was put or changed (on leaving the field, or Enter) and by the button beside it, Stop meanwhile; when
-     *  Settings opens nothing is asked, the last answer is shown with its date. The key's page opens in the browser
-     *  (Zotero.launchURL): a plain click would navigate the Settings window. */
-    function bindServiceKey(doc: Document, service: WvKeyService, KEY: string) {
-        const id = service === "s2" ? "wv-s2-key" : "wv-oa-key";
+    /** A service's key field (OpenAlex's, oakey140; Semantic Scholar's, srcauto140; the table: lib/key-services.ts):
+     *  masked (type="password", as Zotero's own file-sync password), handed over trimmed on change, and when Settings
+     *  closes with a key typed and the field not left; never logged. Zotero's key store keeps it (service-keys.ts,
+     *  keystore141), asked for it when the field is shown; the "-kept" line says when it could not. The field is empty
+     *  then, so an empty field is no word of the user's: the button after that line removes such a key. Under the field, what
+     *  the service said of the key (keycheck140; key-check.ts _wvKeyCheck): asked once a key was put or changed (on leaving
+     *  the field, or Enter) and by the button beside it, Stop meanwhile; when Settings opens nothing is asked, the last
+     *  answer is shown with its date. The key's page opens in the browser (Zotero.launchURL): a plain click would navigate
+     *  the Settings window. */
+    /** The user's address for Crossref: kept when it is one, or empty; anything else is said under the field and not kept, nor
+     *  the address before it. */
+    function bindCrossrefMail(doc: Document) {
+        const inp = doc.getElementById("wv-cr-mail") as (HTMLInputElement & { _wvBound?: boolean }) | null, line = doc.getElementById("wv-cr-mail-state");
+        if (!inp || !line || inp._wvBound) return;
+        inp._wvBound = true;
+        const kept = (): string => wvCrMailClean(Zotero.Prefs.get(WV_CR_MAIL_PREF));
+        const say = (bad: boolean) => {
+            line.setAttribute("data-state", bad ? "refused" : "");
+            line.textContent = bad ? wvStr("weavero-pref-crossref-mail-bad", null, null) : "";
+            if (bad) inp.setAttribute("aria-invalid", "true"); else inp.removeAttribute("aria-invalid");
+        };
+        const read = () => { inp.value = kept(); say(false); };
+        const write = () => {
+            const typed = inp.value.trim(), v = wvCrMailClean(typed);
+            inp.value = typed;
+            if (v !== kept()) Zotero.Prefs.set(WV_CR_MAIL_PREF, v);
+            say(!!typed && !v);
+        };
+        read();
+        resyncs.push(read);
+        inp.addEventListener("change", write);
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") write(); });
+    }
+
+    function bindServiceKey(doc: Document, service: WvKeyService) {
+        const id = WV_KEY_SERVICES[service].field;
         const inp = doc.getElementById(id) as (HTMLInputElement & { _wvBound?: boolean }) | null;
         const btn = doc.getElementById(id + "-check") as HTMLButtonElement | null;
-        const line = doc.getElementById(id + "-state"), desc = doc.getElementById(id + "-desc");
-        if (!inp || !btn || !line || inp._wvBound) return;
+        const drop = doc.getElementById(id + "-remove") as HTMLButtonElement | null;
+        const line = doc.getElementById(id + "-state"), kept = doc.getElementById(id + "-kept"), desc = doc.getElementById(id + "-desc");
+        if (!inp || !btn || !line || !kept || inp._wvBound) return;
         inp._wvBound = true;
         const P = () => wvLivePlugin() as WvKeyPrefsHost | null;
-        const stored = (): string => { try { const p: unknown = Zotero.Prefs.get(KEY); return typeof p === "string" ? p : ""; } catch (e) { return ""; } };
-        const name = WV_KEY_NAMES[service];
+        const stored = (): string => { const p = P(); return p ? p._wvKeyText(service) : ""; };
+        const shut = (): boolean => { const p = P(); return !!p && p._wvKeyState(service) === "shut"; };
+        /** Kept, and not to be opened: nothing of it in the field. */
+        const unopened = (): boolean => { const p = P(); return !!p && !inp.value.trim() && ["lost", "shut"].includes(p._wvKeyState(service)); };
+        const name = WV_KEY_SERVICES[service].name;
         /** The check under way. */
         let run: { stop: boolean } | null = null;
         const say = (text: string, state = "") => { line.setAttribute("data-state", state); if (line.textContent !== text) line.textContent = text; };
         const words = (a: WvKeyAnswer): string => (a.state === "refused" ? wvStr("weavero-key-refused", { service: name }, null)
             : wvStr("weavero-pref-key-state", { state: a.state === "ok" && a.left !== null ? "left" : a.state, service: name, left: a.left || 0 }, null));
         const button = () => {
-            btn.hidden = !inp.value.trim() && !run;
+            btn.hidden = !inp.value.trim() && !run && !shut();
             setL10n(btn, run ? "weavero-people-build-stop" : "weavero-pref-key-check", null);
+            if (drop) drop.hidden = !unopened();
+        };
+        /** The key the answer line speaks of: the store being done with that key changes nothing the service said. */
+        let told: string | null = null;
+        /** How the key is kept, when it is not as it should be: at once, also while the service is being asked. */
+        const keeping = () => {
+            const p = P(), how = p ? p._wvKeyKeptText(service) : "";
+            if (kept.textContent !== how) kept.textContent = how;
         };
         /** The last answer to this key, with its date; nothing for a key never answered, or none. */
         const last = () => {
-            const p = P(), v = stored(), l = p && v ? p._wvKeyLast(service) : null;
+            const p = P(), v = told = stored(), l = p && v ? p._wvKeyLast(service) : null;
             if (v && !wvOaKeyClean(v)) say(wvStr("weavero-pref-key-state", { state: "shape", service: name, left: 0 }, null), "refused");
             else if (p && l) say(wvStr("weavero-pref-key-checked", { said: words({ state: l.state, left: null }), date: p._wvBkDateText(l.at) }, null), l.state);
             else say("");
@@ -332,6 +381,11 @@ type WvInfoPanel = Element & {
             const p = P();
             if (run) run.stop = true;
             run = null;
+            // Kept, and the store did not answer: it is asked again, then the key is checked.
+            if (p && shut() && !inp.value.trim()) {
+                p._wvKeyUnlock(service, true).then(() => { read(); if (stored()) check(); }, () => { dbg("key unlock err"); });
+                return;
+            }
             if (!p || !wvOaKeyClean(stored())) { last(); button(); return; }
             const me = { stop: false };
             run = me;
@@ -344,24 +398,33 @@ type WvInfoPanel = Element & {
                 if (run && run !== me) return;
                 run = null;
                 if (a.state === "stopped") last();
-                else say(words(a), a.state);
+                else { told = stored(); say(words(a), a.state); }
                 button();
             }).catch(() => { dbg("key check err"); });
         };
+        /** What the field held when it was last filled: another text in it is the user's own, typed. */
+        let shown = "";
         const read = () => {
             const v = stored();
             if (inp.value !== v) inp.value = v;
-            if (!run) last();
-            button();
+            shown = v;
+            follow();
         };
+        const follow = () => { keeping(); if (!run && told !== stored()) last(); button(); };
         read();
-        resyncs.push(read);
+        resyncs.push(() => { told = null; read(); });
+        // Opened or stored since: shown, unless the user is typing another one.
+        const p0 = P();
+        const unwatch = p0 ? p0._wvKeyWatch((s) => { if (s !== service) return; if (inp.value === shown) read(); else follow(); }) : null;
+        if (p0) p0._wvKeyUnlock(service).catch(() => { dbg("key unlock err"); });
         /** The field's key written, and asked about, when it is another one. */
         const write = (): boolean => {
             const v = String(inp.value || "").trim();
             inp.value = v;
-            if (v === stored()) { button(); return false; }
-            try { Zotero.Prefs.set(KEY, v); } catch (e) { dbg(KEY + " write failed"); return false; }
+            const p = P();
+            if (!p || v === stored()) { button(); return false; }
+            shown = v;
+            p._wvKeyPut(service, v).catch(() => { dbg("key write failed"); });
             check();
             return true;
         };
@@ -383,8 +446,20 @@ type WvInfoPanel = Element & {
             last();
             button();
         });
+        if (drop) drop.addEventListener("click", () => {
+            const p = P();
+            if (!p || !unopened()) return;
+            p._wvKeyPut(service, "").catch(() => { dbg("key write failed"); });
+            // The button goes: the keyboard stays where a key is typed.
+            inp.focus();
+        });
         const out = paneUnloadTarget(doc) || doc.defaultView;
-        if (out) out.addEventListener("unload", () => { if (run) run.stop = true; }, { once: true });
+        if (out) out.addEventListener("unload", () => {
+            if (unwatch) unwatch();
+            if (run) run.stop = true;
+            const v = inp.value.trim(), p = P();
+            if (p && v && inp.value !== shown && v !== stored()) p._wvKeyPut(service, v).catch(() => { dbg("key write failed"); });
+        }, { once: true });
         // The line under the field hears its link's click: Fluent puts a copy of the link in the line each time it
         // translates it, without the link's own listeners.
         if (desc) desc.addEventListener("click", (e: Event) => {
@@ -664,7 +739,7 @@ type WvInfoPanel = Element & {
         // Scroll-sync: highlight the tab of the topmost group in view, under
         // the strip: watched again when the strip's height changes.
         let io: { observe(target: unknown): void; disconnect(): void } | null = null;
-        let ro: typeof io = null;
+        let ro: { observe(target: unknown): void; disconnect(): void } | null = null;
         let watched = -1;
         const watch = () => {
             const h = navHeight();
@@ -679,7 +754,7 @@ type WvInfoPanel = Element & {
                 for (const gb of groupboxes) {
                     if (visible.has(gb)) { setActive(gb._wvGroup); break; }
                 }
-            }, { root: scroller, rootMargin: `-${h}px 0px -60% 0px`, threshold: 0 });
+            }, { root: scroller, rootMargin: `-${h}px 0px -60% 0px`, threshold: 0 }) as { observe(target: unknown): void; disconnect(): void };
             for (const gb of groupboxes) io.observe(gb);
         };
         try {
@@ -687,7 +762,7 @@ type WvInfoPanel = Element & {
             if (view0 && view0.ResizeObserver) {
                 ro = new view0.ResizeObserver(() => {
                     try { syncNavHeight(); watch(); } catch (e) { dbg("section nav resize err: " + wvPrErrText(e)); }
-                });
+                }) as { observe(target: unknown): void; disconnect(): void };
                 ro.observe(nav);
             }
         } catch (e) { dbg("section nav observer err: " + wvPrErrText(e)); }
@@ -1267,14 +1342,20 @@ type WvInfoPanel = Element & {
         const names = Array.from(doc.querySelectorAll(".wv-src-name[data-wv-src]")) as WvInfoBtn[];
         const head = doc.getElementById("wv-src-pop-name"), about = doc.getElementById("wv-src-pop-about"), list = doc.getElementById("wv-src-pop-lines");
         if (!pop || !head || !about || !list || !names.length || names[0]._wvInfoBound) return;
-        const S2KEY = WV_S2_KEY_PREF;
+        for (const el of Array.from(doc.querySelectorAll("[data-wv-ads]"))) wvSetBoolAttr(el, "hidden", !(wvLivePlugin() as WvKeyPrefsHost | null)?._wvAdsNow().there);
         const idOf = (b: Element) => b.getAttribute("data-wv-src") || "";
         const read = () => {
-            const n = wvNetCounts(), key: unknown = Zotero.Prefs.get(S2KEY);
+            const n = wvNetCounts(), p = wvLivePlugin() as WvKeyPrefsHost | null;
             for (const b of names) {
                 const id = idOf(b), row = b.parentElement as Element;
-                setL10n(row.querySelector(".wv-src-today"), "weavero-pref-source-today", { n: n[id] || 0 });
-                if (id === "s2") setL10n(row.querySelector(".wv-src-gives"), "weavero-pref-source-gives", { source: typeof key === "string" && key.trim() ? "s2key" : "s2" });
+                const left = id === "ads" && p && p._wvKeyHas("ads") ? p._wvAdsNow().left : null;
+                setL10n(row.querySelector(".wv-src-today"), left === null ? "weavero-pref-source-today" : "weavero-pref-source-left", left === null ? { n: n[id] || 0 } : { n: n[id] || 0, left });
+                if (id === "ads") {
+                    const keyed = !!p && p._wvKeyHas("ads"), tick = doc.getElementById("wv-src-c-ads");
+                    if (tick) wvSetBoolAttr(tick, "disabled", !keyed);
+                    setL10n(row.querySelector(".wv-src-gives"), "weavero-pref-source-gives", { source: keyed ? "adskey" : "ads" });
+                }
+                if (id === "s2") setL10n(row.querySelector(".wv-src-gives"), "weavero-pref-source-gives", { source: p && p._wvKeyHas("s2") ? "s2key" : "s2" });
             }
         };
         let of: WvInfoBtn | null = null;
@@ -1316,10 +1397,11 @@ type WvInfoPanel = Element & {
         });
         read();
         const obs = { observe: () => { try { read(); } catch (e) { dbg("sources err: " + wvPrErrText(e)); } } };
-        const watched = [WV_NET_TODAY_PREF, S2KEY].map((k) => "extensions.zotero." + k);
-        for (const k of watched) Services.prefs.addObserver(k, obs, false);
+        const today = "extensions.zotero." + WV_NET_TODAY_PREF, host = wvLivePlugin() as WvKeyPrefsHost | null;
+        Services.prefs.addObserver(today, obs, false);
+        const unwatch = host ? host._wvKeyWatch(() => { obs.observe(); }) : null;
         const out = paneUnloadTarget(doc) || doc.defaultView;
-        if (out) out.addEventListener("unload", () => { for (const k of watched) try { Services.prefs.removeObserver(k, obs); } catch (e) {} }, { once: true });
+        if (out) out.addEventListener("unload", () => { if (unwatch) unwatch(); try { Services.prefs.removeObserver(today, obs); } catch (e) {} }, { once: true });
     }
 
     /** Each band's "Learn more" (MJT 2026-12-20 16:45: "Any explanation should not be longer than one line.
@@ -1506,6 +1588,11 @@ type WvInfoPanel = Element & {
                 clear.disabled = !s;
             };
             const say = (t: string, bad: boolean) => { msg.textContent = t; msg.classList.toggle("wv-okey-bad", !!bad); };
+            /** The shortcut set; refused, it is said here, where "Saved." or "Removed." was. */
+            const keep = (v: string): boolean => {
+                try { Zotero.Prefs.set("weavero.outlineKey." + id, v); return true; }
+                catch (er) { Zotero.logError(er as Error); say(wvStr("weavero-unsaved-setting"), true); return false; }
+            };
             show();
             resyncs.push(show);
             input.addEventListener("focus", () => { input.value = ""; input.placeholder = wvStr("weavero-pref-outline-key-press"); say(wvStr("weavero-pref-outline-key-esc-hint"), false); });
@@ -1520,14 +1607,13 @@ type WvInfoPanel = Element & {
                     if (!s) return;   // a modifier alone: wait for the key
                     const owner = p._wvOutlineKeyConflict(s, id);
                     if (owner) { say(wvStr("weavero-pref-outline-key-taken", { keys: p._wvOutlineKeyLabel(s), owner }), true); return; }
-                    Zotero.Prefs.set("weavero.outlineKey." + id, JSON.stringify(s));
+                    if (!keep(JSON.stringify(s))) return;
                     say(wvStr("weavero-pref-outline-key-saved"), false);
                     input.blur();
                 } catch (er) { dbg("outline key record err: " + er); }
             });
             clear.addEventListener("click", () => {
-                try { Zotero.Prefs.set("weavero.outlineKey." + id, ""); } catch (er) {}
-                say(wvStr("weavero-pref-outline-key-removed"), false);
+                if (keep("")) say(wvStr("weavero-pref-outline-key-removed"), false);
                 show();
             });
         }
@@ -1697,7 +1783,7 @@ type WvInfoPanel = Element & {
             if (win && win.IntersectionObserver) {
                 io = new win.IntersectionObserver((entries) => {
                     for (const e of entries) if (e.isIntersecting) { count(); break; }
-                }, { threshold: 0 });
+                }, { threshold: 0 }) as { observe(target: unknown): void; disconnect(): void };
                 io.observe(block);
             }
         } catch (e) { io = null; }
@@ -1775,7 +1861,7 @@ type WvInfoPanel = Element & {
             if (win && win.IntersectionObserver) {
                 io = new win.IntersectionObserver((entries) => {
                     for (const e of entries) if (e.isIntersecting) { measure(); break; }
-                }, { threshold: 0 });
+                }, { threshold: 0 }) as { observe(target: unknown): void; disconnect(): void };
                 io.observe(block);
             }
         } catch (e) { io = null; }
@@ -2346,7 +2432,7 @@ type WvInfoPanel = Element & {
             if (answer === 0) p._wvBkRestartNow();
         });
         run("wv-bk-pending-restart", async () => { const p: any = P(); if (p) p._wvBkRestartNow(); });
-        run("wv-bk-pending-cancel", async () => { const p: any = P(); if (!p) return; await p._wvBkCancelPending(); await refresh(); say(""); });
+        run("wv-bk-pending-cancel", async () => { const p: any = P(); if (!p) return; const gone = await p._wvBkCancelPending(); await refresh(); say(gone ? "" : str("weavero-pref-backups-cancel-failed")); });
         // C8 (station check 2026-12-13): Escape closes the open panel as its Cancel does.
         // Zotero's dialogs take Escape as Cancel (<dialog>, preferences/librariesToSync.xhtml);
         // this panel is inline in Settings, so only a key coming from the Backups block is
@@ -2477,6 +2563,7 @@ type WvInfoPanel = Element & {
         try { bindSplit(doc.getElementById("wv-ctrlsplit")); } catch (e) { dbg("bindSplit err: " + e); }
         try { bindCharRadio(doc.getElementById("wv-wintitle-name"), "weavero.windowTitleNameMode", ["off", "prefix", "replace"], "off"); } catch (e) { dbg("bindWinTitleName err: " + e); }
         try { bindCharRadio(doc.getElementById("wv-bm-colscroll"), "weavero.bookmarkCollectionScroll", ["top", "native"], "top"); } catch (e) { dbg("bindBmColScroll err: " + e); }
+        try { bindCharRadio(doc.getElementById("wv-conn-design"), "weavero.itemPaneConnections", ["one", "four"], "four"); } catch (e) { Zotero.logError(e as Error); }
         // Researchers: how each place of the tab writes a name (people3).
         for (const place of ["list", "title", "links", "tree"]) {
             try { bindCharRadio(doc.getElementById("wv-pp-names-" + place), "weavero.people.names." + place, ["last", "first"], "last"); } catch (e) { dbg("bindPeopleNames err: " + e); }
@@ -2509,7 +2596,8 @@ type WvInfoPanel = Element & {
         try { bindSdtBuild(doc); } catch (e) { dbg("bindSdtBuild err: " + e); }
         try { bindSdtClean(doc); } catch (e) { dbg("bindSdtClean err: " + e); }
         try { bindFeeds(doc); } catch (e) { dbg("bindFeeds err: " + e); }
-        try { bindServiceKey(doc, "openalex", WV_OA_KEY_PREF); bindServiceKey(doc, "s2", WV_S2_KEY_PREF); } catch (e) { dbg("bindServiceKey err"); }
+        try { for (const s of WV_KEY_SERVICE_IDS) bindServiceKey(doc, s); } catch (e) { dbg("bindServiceKey err"); }
+        try { bindCrossrefMail(doc); } catch (e) { dbg("bindCrossrefMail err"); }
         try { bindIntInput(doc.getElementById("wv-bk-keep"), "weavero.backup.keepDaily", 1, 60, 7, doc.getElementById("wv-bk-keep-unit")); } catch (e) { dbg("bindBkKeep err: " + e); }
         try { bindBackups(doc); } catch (e) { dbg("bindBackups err: " + e); }
         try { bindUpdates(doc); } catch (e) { dbg("bindUpdates err: " + wvPrErrText(e)); }

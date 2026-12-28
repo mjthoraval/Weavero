@@ -31,4 +31,9 @@ describe("outline-match: the entry a panel row stands for", () => {
         assert.strictEqual(wvOlFindEntry([e("A", 0), e("B", 1)], { title: "B" }, 0), 1);
         assert.strictEqual(wvOlFindEntry([e("A", 0)], null, 0), -1);
     });
+    it("alike but for the address, or but for the title: the right one", () => {
+        const links = [{ title: "Site", url: "https://a.example" }, { title: "Site", url: "https://b.example" }];
+        assert.strictEqual(wvOlFindEntry(links, { ...links[1] }, 0), 1);
+        assert.strictEqual(wvOlFindEntry([e("A", 3, 5), e("B", 3, 5)], e("B", 3, 5), 0), 1);
+    });
 });

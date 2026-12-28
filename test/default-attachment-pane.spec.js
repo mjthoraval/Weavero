@@ -440,7 +440,7 @@ describe("Weavero — the default attachment in the item pane", function () {
         const sleep = (ms) => new Promise(r => win.setTimeout(r, ms));
         const w2 = await wvT.openMainWindow(30000);
         assert.isOk(w2, "second window opened");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         try {
             for (let i = 0; i < 120 && !(w2.ZoteroPane && w2.ZoteroPane.itemsView && w2.ZoteroPane.collectionsView && w2.document.readyState === "complete" && proto(w2)); i++) await sleep(150);
             assert.isOk(await wvT.waitFor(() => wired(w2) || null, 15000), "the second window too");

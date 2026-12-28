@@ -37,6 +37,7 @@ describe("Weavero \u2014 Researchers: your copies marked as in References", func
     const settled = () => wvT.waitFor(() => (!wv._wvPpLibT && !wv._wvPpLibBuilding && !wv._wvPpLibStale ? true : null), 20000, 50);
 
     before(async function () {
+        made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleRootOf", "_wvPeopleCacheWrite", "_wvPeopleWtProbe", "_wvPeoplePaneFill", "_wvPeopleLibStats", "_wvCitingRow", "_wvPeopleViewOf"]) wvT.method(m);
         win = Zotero.getMainWindow();
@@ -173,7 +174,9 @@ describe("Weavero \u2014 Researchers: your copies marked as in References", func
         const sel = lat().querySelector(".wv-pp-wklatest");
         sel.focus();
         assert.isOk(await wvT.waitFor(() => (sel.matches("[aria-selected='true']:focus") ? true : null), 5000, 50), "selected by its focus (the window " + front + ", the row in the page: " + sel.isConnected + ")");
-        for (const c of [".wv-pp-wkyear", ".wv-pp-wkauth"]) assert.strictEqual(win.getComputedStyle(sel.querySelector(c)).color, win.getComputedStyle(sel).color, "selected, in the row's ink: " + c);
+        for (const e of sel.querySelectorAll(".wv-ref-who, .wv-ref-title, .wv-ref-where")) assert.strictEqual(win.getComputedStyle(e).color, win.getComputedStyle(sel).color, "selected, in the row's ink: " + e.className);
+        const cut = sel.querySelector(".wv-ref-what");
+        assert.strictEqual(win.getComputedStyle(cut).webkitTextFillColor, win.getComputedStyle(sel).color, "and the \u2026 of its title");
         await pictures("latest", () => q(".wv-pp-pane [data-wv-pp-sec='latest']"), [["narrow", 240], ["normal", 380]]);
     });
 

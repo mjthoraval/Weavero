@@ -69,6 +69,43 @@ describe("Weavero — Feeds: Watch for Citations on an item (DEC-48 Q12)", funct
         });
     });
 
+    it("in the open menu: its icon while it is not ticked, the tick in the icon's place while it is", async function () {
+        const win = Zotero.getMainWindow(), popup = doc.getElementById("zotero-itemmenu");
+        await win.ZoteroPane.selectItem(art.id);
+        const open = async () => {
+            await win.ZoteroPane.buildItemContextMenu();
+            popup.openPopupAtScreen(win.screenX + 200, win.screenY + 200, true);
+            await wvT.waitFor(() => popup.state === "open", 10000, 50);
+            const mi = doc.getElementById("wv-fd-mi-watch"), pic = mi.querySelector(".menu-icon"), cs = win.getComputedStyle(pic);
+            return { mi, w: pic.getBoundingClientRect().width, shown: cs.visibility + " " + cs.display, look: cs.appearance, art: cs.content + " " + cs.listStyleImage };
+        };
+        const close = async () => { popup.hidePopup(); await wvT.waitFor(() => popup.state === "closed", 10000, 50); };
+        await wvT.withPref("weavero.enableFeeds", true, async () => {
+            try {
+                await wv._wvFdSettingsSet({ watched: [] });
+                const off = await open();
+                assert.isTrue(off.mi.classList.contains("menuitem-iconic"), "an entry with an icon");
+                assert.equal(Math.round(off.w), 16);
+                assert.match(off.shown, /^visible /);
+                assert.include(off.art, "data:image/svg+xml", "its own icon");
+                if (Zotero.isLinux) assert.equal(off.look, "none", "no empty box under the icon");
+                await close();
+                await wv._wvFdSettingsSet({ watched: ["10.1234/WVFDW.1 Wvfdw a paper to watch"] });
+                const on = await open();
+                assert.isTrue(wvT.lib().wvBoolAttrOn(on.mi, "checked"), "ticked");
+                assert.match(on.shown, /^visible /);
+                if (!Zotero.isMac) assert.match(on.art, /check\.svg/, "the tick is drawn");
+                await close();
+            }
+            finally {
+                if (popup.state !== "closed") popup.hidePopup();
+                await wv._wvFdSettingsSet({ watched: ["Another paper"] });
+                // The entry remembers what it showed last, until it is chosen: shown again on the list as it is now.
+                show([art]);
+            }
+        });
+    });
+
     it("choosing it adds the item's line, ticked at the next opening; choosing it again takes the line out", async function () {
         await wvT.withPref("weavero.enableFeeds", true, async () => {
             await entry().onCommand(null, ctxFor([art]));

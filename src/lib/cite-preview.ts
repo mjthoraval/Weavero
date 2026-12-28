@@ -355,8 +355,12 @@ const MIN_W = 240;
 /** Where a picture of `size` goes: inside `view`, beside one of `avoid` and never over it, at the
  *  height of `focus`. The boxes of `avoid` in turn (the pane, then the row): the first side with
  *  room for the whole picture -- the end side, the start side, below, above. With none, the side
- *  with the most room, the picture cut at its sides. Null when not even MIN_W fits. */
-export function wvCpPlace(size: { w: number; h: number }, avoid: WvCpBox[], focus: [number, number], view: WvCpBox, rtl: boolean): WvCpPlaceAt | null {
+ *  with the most room, the picture cut at its sides. Null when not even MIN_W fits. `never`: boxes
+ *  it covers no part of, whatever it stands beside -- a menu's popups, which the system draws over
+ *  the window: a picture there would be behind them (MJT 2026-12-26 23:01); just past one of them
+ *  is tried before the picture is cut. */
+export function wvCpPlace(size: { w: number; h: number }, avoid: WvCpBox[], focus: [number, number], view: WvCpBox, rtl: boolean, never: WvCpBox[] = []): WvCpPlaceAt | null {
+    const free = (p: WvCpPlaceAt | null) => (p && never.every((b) => p.x >= b[2] || p.x + p.w <= b[0] || p.y >= b[3] || p.y + p.h <= b[1]) ? p : null);
     const ph = Math.min(size.h, h(view));
     const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
     const sides: Array<WvCpPlaceAt["side"]> = rtl ? ["left", "right", "below", "above"] : ["right", "left", "below", "above"];
@@ -372,14 +376,23 @@ export function wvCpPlace(size: { w: number; h: number }, avoid: WvCpBox[], focu
         return { side, w: pw, h: ph, x: clamp(focus[0] - pw / 2, view[0], view[2] - pw),
             y: side === "below" ? Math.max(view[1], a[3] + GAP) : Math.min(view[3], a[1] - GAP) - ph };
     };
-    for (const a of avoid) for (const side of sides) { const p = tryAt(a, side, size.w); if (p) return p; }
+    /** `p` moved along its side, just past one of `never`: the nearest place to where it was. */
+    const past = (p: WvCpPlaceAt | null): WvCpPlaceAt | null => {
+        if (!p) return null;
+        const flank = p.side === "right" || p.side === "left";
+        const moved = never.flatMap((b) => (flank ? [{ ...p, y: b[3] + GAP }, { ...p, y: b[1] - GAP - p.h }] : [{ ...p, x: b[2] + GAP }, { ...p, x: b[0] - GAP - p.w }]))
+            .filter((q) => q.x >= view[0] && q.y >= view[1] && q.x + q.w <= view[2] && q.y + q.h <= view[3] && free(q));
+        const far = (q: WvCpPlaceAt) => Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+        return moved.sort((q, r) => far(q) - far(r))[0] || null;
+    };
+    for (const fit of [free, past]) for (const a of avoid) for (const side of sides) { const p = fit(tryAt(a, side, size.w)); if (p) return p; }
     let best: WvCpPlaceAt | null = null;
     for (const a of avoid) {
         for (const side of sides) {
             const room = side === "right" ? view[2] - a[2] - GAP : side === "left" ? a[0] - GAP - view[0] : w(view);
             const pw = Math.floor(Math.min(size.w, room));
             if (pw < Math.min(MIN_W, size.w)) continue;
-            const p = tryAt(a, side, pw);
+            const at = tryAt(a, side, pw), p = free(at) || past(at);
             if (p && (!best || p.w > best.w)) best = p;
         }
     }

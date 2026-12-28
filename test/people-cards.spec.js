@@ -127,6 +127,20 @@ describe("Weavero — Researchers: the Contact card and the custom fields", func
         await settle();
     });
 
+    it("a mobile phone made an email in the form is saved with the label the form shows, Other", async function () {
+        q("[data-wv-pp-act='contact-add']").click();
+        await settle();
+        type("kind", "phone"); await settle();
+        type("label", "mobile"); await settle();
+        type("kind", "email"); await settle();
+        assert.strictEqual(field("label").value, "other", "what the form shows");
+        type("value", "sigmar@example.org");
+        await save();
+        assert.deepEqual((await stored("contact")).map((x) => [x.kind, x.label]), [["email", "other"]]);
+        await wv._wvPeopleCardRemove(rec.id, "contact", (await stored("contact"))[0].id);
+        await settle();
+    });
+
     it("an email, a mobile phone, an address on two lines, a website with a label of one's own: stored and shown by kind", async function () {
         // A retry starts from no line, not from the last try's four (CI retries: 3, 8, 12 lines,
         // 2026-12-14).

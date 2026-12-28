@@ -251,7 +251,7 @@ describe("References: report a problem with a reference", function () {
         // The right-clicks (the rows' contextmenu listeners).
         const secRow = String(wvT.method("_wvRefsSecRow"));
         assert.match(secRow, /report:\s*"references"/, "a References row's right-click, a reference you have");
-        assert.match(secRow, /_wvRefsWebMenu\([^)]*,\s*true\)/, "a References row's right-click, a reference you do not have");
+        assert.match(secRow, /_wvRowWebMenu\([^)]*report:\s*(true|!0)/, "a References row's right-click, a reference you do not have");
         assert.match(String(wvT.method("_wvCbSecRow")), /report:\s*"cited-by"/, "a Cited by row's right-click");
         // The clicks: a margin mark or the grey ring, a row's or the popup's ⋯, a Cited by row's ⋯.
         assert.notMatch(String(wvT.method("_wvRefsMarksDrawIn")), /report\s*:/, "a margin mark's card");
@@ -260,6 +260,8 @@ describe("References: report a problem with a reference", function () {
         // Where the entry is built (the menu's fill since option R, refs.ts _wvRefsMenuFill).
         assert.include(String(wvT.method("_wvRefsMenuFill")), "_wvRefsReportItem", "_wvRefsMenu's fill adds the entry when asked");
         assert.include(String(wvT.method("_wvRefsWebMenu")), "_wvRefsReportItem", "_wvRefsWebMenu adds the entry when asked");
+        assert.include(String(wvT.method("_wvRowReport")), "_wvRefsReportItem", "the right-click menu of a paper you have (row-menu.ts)");
+        assert.include(String(wvT.method("_wvRowWebMenu")), "_wvRefsReportItem", "and of one you do not have");
     });
 
     describe("the reader's menu on a citation", function () {

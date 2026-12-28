@@ -36,6 +36,7 @@ describe("Weavero — Researchers: an icon before each heading of the works' lis
     };
 
     before(async function () {
+        colls.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleRootOf", "_wvPeopleLibIndexBuild", "_wvPeoplePaneWkFill", "_wvPeoplePaneWorksSec"]) wvT.method(m);
         win = Zotero.getMainWindow();
@@ -84,20 +85,20 @@ describe("Weavero — Researchers: an icon before each heading of the works' lis
     const holds = (host, where, dark) => {
         for (const k of KINDS) {
             const h = head(host, k), what = where + " " + k;
-            const ic = h.querySelector(".wv-pp-wkic"), text = h.lastElementChild;
+            const ic = h.querySelector(".wv-pp-wkic"), text = ic && ic.nextElementSibling, twisty = h.querySelector(":scope > .wv-pp-ptwisty");
             assert.isOk(ic, what + ": an icon");
-            assert.strictEqual(h.firstElementChild, ic, what + ": before the text");
+            // On the page the chevron of its fold is first (rhead142).
+            assert.strictEqual(ic.previousElementSibling, twisty, what + ": before the text");
+            assert.strictEqual(!!twisty, where === "page", what + ": it folds on the page alone");
             assert.strictEqual(ic.getAttribute("aria-hidden"), "true", what + ": decoration");
             const cs = win.getComputedStyle(ic), r = ic.getBoundingClientRect(), t = text.getBoundingClientRect();
             assert.strictEqual(cs.backgroundImage, 'url("chrome://zotero/skin/' + FILE[k].replace("THEME", dark ? "dark" : "light") + '")', what);
             assert.deepEqual([r.width, r.height, cs.backgroundSize], [16, 16, "16px 16px"], what + ": as drawn");
             assert.isAtMost(Math.abs(mid(ic) - mid(text)), 0.5, what + ": on the text's centre line");
             assert.approximately(t.left - r.right, 4, 0.1, what + ": Zotero's gap");
-            // The heading as it was, its text alone.
-            const old = win.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
-            old.className = "wv-pp-wksub";
-            old.style.display = "block";
-            old.textContent = text.textContent;
+            // The same heading without it.
+            const old = /** @type {HTMLElement} */ (h.cloneNode(true));
+            old.querySelector(".wv-pp-wkic").remove();
             h.parentElement.appendChild(old);
             const grown = h.getBoundingClientRect().height - old.getBoundingClientRect().height;
             old.remove();

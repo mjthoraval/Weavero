@@ -103,7 +103,7 @@ interface GfTreeRow { type?: string; level?: number; ref?: { libraryID?: number 
  *  left that library's rows in what it assigns. Drawn, a row reads the erased library (library.js
  *  Proxy, "Library (N) has been disabled"), the refresh's catch calls
  *  ZoteroPane.displayErrorMessage() -> Zotero.crash(), and every later window says "Please restart
- *  Zotero" (probe f1403p4, tournesol, 2026-12-20). The rows are those Zotero's own notify drops for
+ *  Zotero" (probe f1403p4, linux-c, 2026-12-20). The rows are those Zotero's own notify drops for
  *  a deleted group or feed (lib/dead-rows.ts). No dead library (every refresh but that one): one
  *  pass over the rows' types, nothing changed. Guard: test/tree-erase-race.spec.js. */
 function gfDropDeadRows(cv: { _rows?: GfTreeRow[] }): void {
@@ -897,7 +897,7 @@ class _GroupFoldMixin {
         // "selectEventsSuppressed = true"; its callers let them go), so a reload that found them
         // held by another one, and let that one let them go, left them held if it refreshed after
         // the other had ended -- the likely cause of "the last group leaving ... the tree hears
-        // selections" (4 runs of 8 on 2704abb7, ★ Weavero 2's mjt runs; not seen at the source).
+        // selections" (4 runs of 8 on 2704abb7, ★ Weavero 2's linux-a runs; not seen at the source).
         GF_RELOADS.set(sel, (GF_RELOADS.get(sel) || 0) + 1);
         // Registered as a reload of Weavero's while it runs (gatefix123, review of 3c774b32, S3): a
         // release held for an earlier reload is not paid under it -- its own is the one given.
@@ -1221,8 +1221,10 @@ class _GroupFoldMixin {
         // the view to the tab that shows it first (feeds-tab.ts _wvFtBeforeSelectID; MJT 2026-12-06,
         // "Selecting a hidden row switches tab"). One layer of the set, stacked with the saved-search
         // folders' on the same member (search-folders.ts SF_LAYER) through wvWrap.
+        // The user chose another row while the switch was made: the late select is left out, and
+        // answered true, so that no caller falls back to a select of its own.
         wvWrap(proto, "selectByID", GF_LAYER, tag, (orig: any) => async function (this: any, id: any) {
-            try { const p0 = wvLivePlugin(); if (p0 && typeof p0._wvFtBeforeSelectID === "function") await p0._wvFtBeforeSelectID(this, id); } catch (e) {}
+            try { const p0 = wvLivePlugin(); if (p0 && typeof p0._wvFtBeforeSelectID === "function" && await p0._wvFtBeforeSelectID(this, id)) return true; } catch (e) {}
             return orig.apply(this, arguments);
         });
         // The notifications a row out of the tree would break (see the header).

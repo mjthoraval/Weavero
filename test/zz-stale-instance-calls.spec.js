@@ -5,7 +5,7 @@
 // a plugin's scope is nuked 10 s after unload: an observer, a listener, a timer chain
 // or a wrap left behind then throws "TypeError: can't access dead object" with no
 // source -- 177 of them after one reload and the gestures below on the canary
-// 40b5f3a1 (D:/tmp/wv-test-deadobj-probe-c6080-base.log). On a Zotero without the
+// 40b5f3a1 (<tmp>/wv-test-deadobj-probe-c6080-base.log). On a Zotero without the
 // nuke the same leftover keeps running stale code.
 //
 // How: a Debugger (in a fresh-compartment sandbox) watches the previous instance's

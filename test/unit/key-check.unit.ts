@@ -2,7 +2,8 @@
 // telling me that the key I have put was correct or not"): what an answer says about a key, and the last answer kept. The
 // keys here are made-up strings. The request and Settings' lines: test/key-check.spec.js.
 import { expect } from "chai";
-import { WV_KEY_URLS, wvKeyAnswer, wvKeyKeep, wvKeyKept } from "../../src/lib/key-check";
+import { wvKeyAnswer, wvKeyKeep, wvKeyKept } from "../../src/lib/key-check";
+import { WV_KEY_SERVICES } from "../../src/lib/key-services";
 import { wvOaIsApi } from "../../src/lib/openalex";
 import { wvS2IsApi } from "../../src/lib/s2-key";
 
@@ -10,7 +11,7 @@ const FAKE = "wvFAKEkey0000";
 
 describe("lib/key-check -- is the key right?", () => {
     it("each key is tried on its own service only", () => {
-        expect([wvOaIsApi(WV_KEY_URLS.openalex), wvS2IsApi(WV_KEY_URLS.s2)]).to.deep.equal([true, true]);
+        expect([wvOaIsApi(WV_KEY_SERVICES.openalex.url), wvS2IsApi(WV_KEY_SERVICES.s2.url)]).to.deep.equal([true, true]);
     });
     it("Semantic Scholar: an answer or an unknown paper, the key is good; 403, refused; 429 says nothing of it", () => {
         const s = (n: number) => wvKeyAnswer("s2", n, { message: "Forbidden" }, null, null).state;
@@ -41,4 +42,5 @@ describe("lib/key-check -- is the key right?", () => {
     it("a pref that is not what it should be: nothing kept", () => {
         for (const j of ["", "x", "[]", "null", "{\"s2\":null}", "{\"s2\":{\"tag\":\"\",\"at\":1,\"state\":\"ok\"}}", "{\"s2\":{\"tag\":\"a\",\"at\":\"1\",\"state\":\"ok\"}}", 5, undefined]) expect(wvKeyKept(j, "s2", FAKE), String(j)).to.equal(null);
     });
+    it("a key kept as not active is still the last word on it", () => { expect(wvKeyKept(wvKeyKeep("{}", "openalex", FAKE, "inactive", 5), "openalex", FAKE)).to.deep.equal({ at: 5, state: "inactive" }); });
 });

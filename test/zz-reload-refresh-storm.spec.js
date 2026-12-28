@@ -10,7 +10,7 @@
 // `refresh` / `itempane` (every item pane re-renders). Weavero took its eight columns off one by one at shutdown
 // and put them back one by one at startup: on MJT's Zotero (42,538 items, two library views) a reload ran 16
 // `itemtree` refreshes x 2 views = 32 full refreshes of the library, 0.6-3 s of frozen main thread each, ~60 s
-// in all (probes of 2026-12-07, D:/tmp/wv-reload-probe-2026-12-07.json: every refresh logged is one of them).
+// in all (probes of 2026-12-07, <tmp>/wv-reload-probe-2026-12-07.json: every refresh logged is one of them).
 // Since loadfx.1 the registrations and removals of init and destroy go through `wvPluginApiBatch`
 // (lib/plugin-api-batch.ts): one notification per manager.
 //

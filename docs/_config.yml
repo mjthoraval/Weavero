@@ -39,5 +39,7 @@ defaults:
     values: { nav_parent: /features/development }
   - scope: { path: "default-attachment.md" }
     values: { nav_parent: /features/default-attachment }
+  - scope: { path: "relations.md" }
+    values: { nav_parent: /features/links }
   - scope: { path: "filter-rules.md" }
     values: { nav_parent: /features/filters }

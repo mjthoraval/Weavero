@@ -49,10 +49,13 @@ describe("Weavero — Researchers: the overview's lists show as many as the page
         await settle();
     };
     const widthTo = async (w) => {
-        const m = page();
-        m.style.flex = w ? "0 0 " + w + "px" : "";
-        m.style.minWidth = m.style.maxWidth = w ? w + "px" : "";
-        await settle();
+        for (let i = 0; i < 6; i++) {
+            const m = page();
+            m.style.flex = w ? "0 0 " + w + "px" : "";
+            m.style.minWidth = m.style.maxWidth = w ? w + "px" : "";
+            await settle();
+            if (page() === m) return;
+        }
     };
     async function png(name) {
         const dir = outDir();
@@ -70,6 +73,7 @@ describe("Weavero — Researchers: the overview's lists show as many as the page
     }
 
     before(async function () {
+        colls.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleRootOf", "_wvPeopleTabRender", "_wvPeoplePsplitSet", "_wvPeopleSplitFoldSet",
             "_wvPeopleLibIndexBuild", "_wvPeoplePaneWkShow", "_wvPeopleCacheWrite", "_wvPeopleWtProbe"]) wvT.method(m);

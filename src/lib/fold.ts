@@ -35,6 +35,9 @@ const WV_FOLD_BIDI_RX = /[‎‏‪-‮⁦-⁩]/g;
 const WV_FOLD_BIDI_ONE = /^[‎‏‪-‮⁦-⁩]$/;
 /** A combining mark: belongs to the character before it in the offset map. */
 const WV_FOLD_MARK_ONE = /^\p{M}$/u;
+/** Letters for Unicode that NFC joins to the one before all the same: the vowels and finals of decomposed
+ *  Korean (the half-width vowels too), the voicing marks of half-width katakana. */
+const WV_FOLD_JOINS_ONE = /^[\u1161-\u1175\u11A8-\u11C2\uFF9E\uFF9F\uFFC2-\uFFDC]$/;
 
 /** `s` folded as Zotero 11's quick search folds it, bidi controls removed. */
 export function wvFoldForSearch(s: string): string {
@@ -81,10 +84,12 @@ export function wvFoldMap(s: string): WvFoldMapped {
         const ch = raw.slice(i, j);
         if (WV_FOLD_BIDI_ONE.test(ch)) { i = j; continue; }
         while (j < raw.length) {
-            const nc = raw.codePointAt(j) as number;
-            const nlen = nc > 0xffff ? 2 : 1;
-            if (!WV_FOLD_MARK_ONE.test(raw.slice(j, j + nlen))) break;
-            j += nlen;
+            // Over a bidi control between the two: it is dropped before they join.
+            let k = j;
+            while (WV_FOLD_BIDI_ONE.test(raw.charAt(k))) k++;
+            const next = k < raw.length ? String.fromCodePoint(raw.codePointAt(k) as number) : "";
+            if (!WV_FOLD_MARK_ONE.test(next) && !WV_FOLD_JOINS_ONE.test(next)) break;
+            j = k + next.length;
         }
         let piece: string;
         const code = raw.charCodeAt(i);

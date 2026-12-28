@@ -31,7 +31,7 @@ describe("modules/sdt-build -- Settings names the Cited by index only when it ha
 
     before(async () => {
         for (const k of STUBS) saved[k] = G[k];
-        G.PathUtils = { join: (...a: string[]) => a.join("/"), parent: (p: string) => p.replace(/\/[^/]*$/, "") };
+        G.PathUtils = { join: (...a: string[]) => a.join("/"), parent: (p: string) => p.replace(/\/[^/]*$/, ""), filename: (p: string) => p.replace(/^.*\//, "") };
         G.IOUtils = {
             getChildren: async (d: string) => {
                 if (!isDir(d)) throw new Error("nf");
@@ -74,5 +74,15 @@ describe("modules/sdt-build -- Settings names the Cited by index only when it ha
         const m = await mk()._wvSbCleanMeasure(true);
         expect(m.bytes).to.equal(5700);
         expect(m.index).to.equal(true);
+    });
+
+    // A file store's unreadable copies lie beside it, not in a folder that goes whole (2026-12-26).
+    it("the unreadable copies of sdt-build.json are counted with it, the user's are not", async () => {
+        files.clear();
+        files.set("D/weavero/sdt-build.json", 10);
+        files.set("D/weavero/sdt-build.json.corrupt-1790000000000", 200);
+        files.set("D/weavero/bookmarks.json.corrupt-1790000000000", 4000);
+        const m = await mk()._wvSbCleanMeasure(true);
+        expect([m.storeFiles, m.storeBytes]).to.deep.equal([2, 210]);
     });
 });

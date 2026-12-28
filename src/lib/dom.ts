@@ -32,6 +32,25 @@ export function winOf(node: any): any {
     }
 }
 
+/** `target` (an event's) is inside a popup, a panel or a menu: Weavero's, Zotero's or another plugin's. Out of a shadow
+ *  tree and of the frames a panel may hold as well: a frame's press reaches its window's listeners with its own target. */
+export function wvInPopup(target: EventTarget | null): boolean {
+    try {
+        let node = target as Node | null;
+        for (let i = 0; node && i < 10; i++) {
+            const el = node as Element;
+            if (typeof el.closest === "function" && el.closest("panel, menupopup")) return true;
+            const root = typeof node.getRootNode === "function" ? node.getRootNode() as ShadowRoot | Document : null;
+            if (!root) return false;   // a window
+            if ("host" in root && root.host) { node = root.host; continue; }
+            const view = (root as Document).defaultView as (Window & { browsingContext?: { embedderElement?: Element | null } }) | null;
+            node = view && (view.frameElement || (view.browsingContext && view.browsingContext.embedderElement)) || null;
+        }
+    }
+    catch (e) {}   // ignored: a node already gone (a dead object) is in no open popup
+    return false;
+}
+
 /** Container for dynamically created XUL popups (panels, menupopups).
  *  Zotero 10's main window has NO #mainPopupSet -- the real container is
  *  the anonymous top-level <popupset> under <window> (verified live
@@ -165,6 +184,10 @@ export function wvPlaceOnPages(boxes: Map<number, any>, pages: any) {
 export function wvWithin(container: any, node: any): boolean {
     try {
         if (!container || !node) return false;
+        // A page's element held through waived Xrays is never `===` the same element read
+        // from an event: the pin of a web page took a press on itself for one elsewhere,
+        // and a drag of it saved nothing (2026-12-26). contains() compares the elements.
+        if (typeof container.contains === "function" && container.contains(node)) return true;
         for (let n = node; n; n = n.parentNode || (n.nodeType === 11 ? n.host : null)) {
             if (n === container) return true;
         }
@@ -257,6 +280,15 @@ export function wvIsTextEntry(el: any): boolean {
     catch (e) {
         return false;
     }
+}
+
+/** True when a key was typed in a field: it belongs to the field. By the event's path, since a field in a shadow root
+ *  gives its host as the target to a listener outside it. */
+export function wvKeyInField(ev: Event): boolean {
+    let el: EventTarget | null = ev.target;
+    try { el = ev.composedPath()[0] || el; }
+    catch (e) {}   // ignored: a page already gone; its target is enough
+    return wvIsTextEntry(el);
 }
 
 /** Read a value for its side effect only: a layout property that forces a

@@ -1,4 +1,4 @@
-/* global describe, it, before, after, afterEach, assert, Zotero, Components, PathUtils, IOUtils, Services */
+/* global describe, it, before, after, afterEach, assert, Zotero, Components, PathUtils, IOUtils, Services, InspectorUtils */
 
 // The picture of the place where the paper cites a reference (branch citeprev, MJT 2026-12-02,
 // design B; src/modules/cite-preview.ts, geometry lib/cite-preview.ts and its unit tests):
@@ -121,7 +121,7 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         anchor.remove();
         const menu = await wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
         assert.ok(menu, "the menu opened");
-        const places = Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col > menuitem[data-wv-refs-act='cited-at']"));
+        const places = Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col menuitem[data-wv-refs-act='cited-at']"));
         assert.deepEqual(places.map(p => p.getAttribute("label")), ["p. 1", "p. 1 (2)", "p. 1 (3)", "p. 2"], "its places");
         const pages = [places[0], places[3]];
         return { menu, pages, places };
@@ -186,6 +186,7 @@ describe("Weavero — the picture of the place a reference is cited at", functio
     }
 
     before(async function () {
+        made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvCpEnter", "_wvCpLeave", "_wvCpShow", "_wvCpPicture", "_wvCpForget", "_wvCpDestroy", "_wvRefsWebMenu"]) wvT.method(m);
@@ -484,7 +485,7 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         assert.ok(menu, "the menu opened");
         const col = menu.querySelector("menugroup.wv-refs-cites-col");
         assert.ok(col, "the column beside the card");
-        const places = Array.from(col.querySelectorAll(":scope > menuitem[data-wv-refs-act='cited-at']"));
+        const places = Array.from(col.querySelectorAll("menuitem[data-wv-refs-act='cited-at']"));
         assert.deepEqual(places.map(p => p.getAttribute("label")), ["p. 1", "p. 1 (2)", "p. 1 (3)", "p. 2"], "one line per place");
         const size0 = boxOf(menu);
         await pointAt(places[0]);
@@ -714,6 +715,94 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         assert.isAtMost(aOn, aOff + 34, "the pre-render costs the opening nothing: popupshown to first frame with " + Math.round(aOn) + " ms, without " + Math.round(aOff) + " ms");
     });
 
+    // MJT 2026-12-26 23:01: "I would prefer a scroll bar instead of the 4 more".
+    it("the column scrolls: the picture goes with the first step, and comes back for the place then under the pointer, never another's; the places come into sight have theirs ready, no more pictures kept than before", async function () {
+        const long = entry();
+        long.cites = [];
+        for (let k = 0; k < 30; k++) long.cites.push(cite(0, 2 + k, 10 + (k % 20)));
+        const anchor = win.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        win.document.documentElement.appendChild(anchor);
+        wv._wvRefsWebMenu(reader, long, anchor, [win.mozInnerScreenX + 60, win.mozInnerScreenY + 160]);
+        anchor.remove();
+        const menu = await wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
+        const pls = Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col menuitem[data-wv-refs-act='cited-at']"));
+        assert.equal(pls.length, 30, "every place in the column");
+        const list = pls[0].parentNode, seen = (p) => { const r = p.getBoundingClientRect(), b = list.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; };
+        const lock = (el, on) => InspectorUtils[on ? "addPseudoClassLock" : "removePseudoClassLock"](el, ":hover");
+        const make = wv._wvCpMake, made = [];
+        wv._wvCpMake = function (job) { made.push(job.index); return make.apply(this, arguments); };
+        let held = null;
+        try {
+            lock(held = pls[1], true);
+            await pointAt(pls[1]);
+            assert.ok(await shownPic(), "the second place's picture");
+            // Ten lines on: the pointer, where it was, is on another place.
+            const step = pls[10].getBoundingClientRect().top - pls[0].getBoundingClientRect().top;
+            list.dispatchEvent(new win.WheelEvent("wheel", { bubbles: true, deltaY: 1 }));
+            assert.ok(host(), "a wheel that moves nothing (the list at its end) takes nothing away");
+            lock(pls[1], false);
+            lock(held = pls[11], true);
+            list.scrollTop += step;
+            assert.ok(await gone(), "gone as the list scrolls");
+            assert.ok(await wvT.waitFor(() => pls[11].hasAttribute("_moz-menuactive"), 3000, 20), "the highlight on the place under the pointer");
+            const h = await shownPic();
+            assert.equal(h && h.querySelector("img").alt, "Before [1] after, line 13.", "its picture, not the second place's");
+            assert.isTrue(seen(pls[11]), "in sight");
+            // Off the lines (the pointer on the header, say): nothing comes back.
+            lock(pls[11], false);
+            held = null;
+            list.scrollTop += step;
+            assert.ok(await gone(), "gone as it scrolls");
+            await wvT.sleep(600);   // fixed-wait: a picture that must not come back
+            assert.isNull(host(), "no place under the pointer: no picture");
+            const now = pls.filter(seen).map((p) => pls.indexOf(p)).slice(0, 5);
+            assert.ok(await wvT.waitFor(() => now.every((k) => made.includes(k)), 15000, 30), "those in sight made ahead: " + now + " / " + made);
+            assert.equal(menu.state, "open");
+        }
+        finally { if (held) lock(held, false); delete wv._wvCpMake; }
+    });
+
+    // MJT 2026-12-26 23:01: "The preview goes to the back of the first popup".
+    it("a list opened from a menu: the picture is clear of the menu and of the list, at the window's end edge and at its start edge", async function () {
+        if (Zotero.isMac) this.skip();   // macOS draws the right-click menu itself: no picture beside it
+        wvT.method("_wvRowWebMenu");
+        const got = [];
+        for (const edge of ["end", "start"]) {
+            const anchor = win.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+            win.document.documentElement.appendChild(anchor);
+            const open = async (x) => {
+                wv._wvRowWebMenu(Object.assign(Object.create(reader), { _window: win }), entry(), anchor, { at: [Math.round(win.mozInnerScreenX + x), Math.round(win.mozInnerScreenY + 160)] });
+                const pop = await wvT.waitFor(() => { const m = win.document.getElementById("wv-row-menu"); return m && m.state === "open" ? m : null; }, 5000, 30);
+                assert.ok(pop, "the right-click menu");
+                const m = pop.querySelector("menu[data-wv-refs-act='cites']"), sub = m.querySelector("menupopup");
+                m.openMenu(true);
+                assert.ok(await wvT.waitFor(() => sub.state === "open", 5000, 30), "its list");
+                return { pop, sub };
+            };
+            const close = async (pop) => { pop.hidePopup(); await wvT.waitFor(() => !win.document.getElementById("wv-row-menu"), 3000, 30); };
+            try {
+                let o = await open(20);
+                if (edge === "end") {
+                    // Menu and list against the window's end edge: the room is before the menu, where the list alone would put it over the menu.
+                    const wide = Math.max(boxOf(o.sub).x2, boxOf(o.pop).x2) - boxOf(o.pop).x1;
+                    await close(o.pop);
+                    o = await open(win.innerWidth - wide - 30);
+                }
+                await pointAt(o.sub.querySelectorAll("menuitem")[1]);
+                const h = await shownPic();
+                assert.ok(h, edge + ": the picture (window " + win.innerWidth + " px)");
+                const b = boxOf(h);
+                assert.isTrue(inWindow(b), edge + ": inside the window: " + say(b));
+                assert.isFalse(meet(b, boxOf(o.sub)), edge + ": clear of the list: " + say(b) + " / " + say(boxOf(o.sub)));
+                assert.isFalse(meet(b, boxOf(o.pop)), edge + ": clear of the menu it opened from: " + say(b) + " / " + say(boxOf(o.pop)));
+                got.push(edge + " " + h.getAttribute("data-wv-side"));
+                await close(o.pop);
+            }
+            finally { anchor.remove(); const m = win.document.getElementById("wv-row-menu"); if (m) m.hidePopup(); }
+        }
+        this.test.title += " [" + got.join(", ") + "]";
+    });
+
     it("the menu closed: the picture goes with it", async function () {
         const { menu, pages } = await openMenu();
         await pointAt(pages[0]);
@@ -814,6 +903,34 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         assert.strictEqual(Services.focus.focusedElement, active, "the focus where it was");
         await closeMenu();
         assert.isFalse(wv._wvCpLibOn(), "the menu closed: the worker ended");
+    });
+
+    // The page is drawn twice for a place (its corner, then the lines): a menu closed between the two
+    // had its worker ended, and the second drawing started another one that nothing ended.
+    it("from the library: the menu closed between the two drawings of a place starts no worker again", async function () {
+        const proto = /** @type {any} */ (Zotero).PDFWorker.constructor.prototype, init = proto._init, bitmap = win.createImageBitmap;
+        /** @type {any[]} */ const started = [];
+        let closed = 0;
+        const { menu, places: pls } = await openMenu({ wvLib: true, itemID: made[0].id, _window: win });
+        try {
+            proto._init = function () { const had = this._worker; init.call(this); if (!had && this._worker) started.push(this); };
+            win.createImageBitmap = async (/** @type {any[]} */ ...a) => {
+                const b = await bitmap.apply(win, a);
+                if (!closed++) { menu.hidePopup(); await wvT.waitFor(() => !wv._wvCpLibOn(), 3000, 10); }
+                return b;
+            };
+            await pointAt(pls[0]);
+            assert.isOk(await wvT.waitFor(() => closed || null, 15000, 20), "the first drawing is there");
+            await wvT.sleep(800);   // fixed-wait: what must not come
+            assert.isFalse(wv._wvCpLibOn(), "the menu closed: the worker ended");
+            assert.strictEqual(started.length, 1, "one worker started in all");
+            assert.deepEqual(started.map((w) => !!w._worker), [false], "and none left running");
+        } finally {
+            proto._init = init;
+            win.createImageBitmap = bitmap;
+            for (const w of started) if (w._worker) { w._worker.terminate(); w._worker = null; }
+            await closeMenu();
+        }
     });
 
     // Master 2026-12-23 14:24: "it follows the theme the user's READER would show its pages in".

@@ -47,6 +47,8 @@ export const WV_API_ENTRIES: { [name: string]: number } = {
     withdrawCommentRenderer: 1,
     getBacklinks: 1,
     getLinksFrom: 1,
+    getReferences: 1,
+    getCitedBy: 1,
 };
 
 /** The live plugin's answer to a call; `idle` when Weavero is not running,
@@ -64,6 +66,17 @@ function delegate<T>(name: string, idle: T, failed: T, run: (p: any) => T): T {
 /** A part-2 error as data. */
 function apiErr(error: string, extra?: object): object {
     return Object.assign({ ok: false }, extra || {}, { error });
+}
+
+/** An asynchronous call that answers a list, `list` in its answer: an error's is empty. */
+async function listCall(name: string, list: string, run: (p: Record<string, (args: unknown) => Promise<object>>) => Promise<object>): Promise<object> {
+    const p = wvLivePlugin();
+    if (!p) return apiErr("not-running", { [list]: [] });
+    try { return await run(p); }
+    catch (e) {
+        Zotero.debug("[Weavero] api." + name + " error: " + e);
+        return apiErr("failed", { [list]: [] });
+    }
 }
 
 /** The links Weavero opens itself: select, open, open-pdf, note. */
@@ -205,26 +218,30 @@ export function wvMakePublicApi(version: string) {
          *  or `{ok: false, error, backlinks: []}`. Asynchronous: Weavero's
          *  links index is built on first use. */
         async getBacklinks(args: unknown): Promise<object> {
-            const p = wvLivePlugin();
-            if (!p) return apiErr("not-running", { backlinks: [] });
-            try { return await p._wvApiBacklinks(args); }
-            catch (e) {
-                try { Zotero.debug("[Weavero] api.getBacklinks error: " + e); } catch (_) {}
-                return apiErr("failed", { backlinks: [] });
-            }
+            return listCall("getBacklinks", "backlinks", (p) => p._wvApiBacklinks(args));
         },
 
         /** What an item's notes and annotations link: `args` as getBacklinks.
          *  Resolves `{ok, total, truncated, links}` or `{ok: false, error,
          *  links: []}`. */
         async getLinksFrom(args: unknown): Promise<object> {
-            const p = wvLivePlugin();
-            if (!p) return apiErr("not-running", { links: [] });
-            try { return await p._wvApiLinksFrom(args); }
-            catch (e) {
-                try { Zotero.debug("[Weavero] api.getLinksFrom error: " + e); } catch (_) {}
-                return apiErr("failed", { links: [] });
-            }
+            return listCall("getLinksFrom", "links", (p) => p._wvApiLinksFrom(args));
+        },
+
+        /** The references of a paper as Weavero knows them: `args` `{item:
+         *  {groupID, key}, limit?, offset?}`, a regular item or a PDF. Resolves
+         *  `{ok, state, source, attachment, asOf, total, truncated,
+         *  references}` or `{ok: false, error, references: []}`. Only from what
+         *  is kept: nothing is asked online, no PDF is read. */
+        async getReferences(args: unknown): Promise<object> {
+            return listCall("getReferences", "references", (p) => p._wvApiReferences(args));
+        },
+
+        /** The papers citing a paper: `args` as getReferences, a regular item.
+         *  Resolves `{ok, state, libraries, online, total, truncated, citing}`
+         *  or `{ok: false, error, citing: []}`. Only from what is kept, too. */
+        async getCitedBy(args: unknown): Promise<object> {
+            return listCall("getCitedBy", "citing", (p) => p._wvApiCitedBy(args));
         },
     };
     return Object.freeze(api);

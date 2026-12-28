@@ -41,8 +41,9 @@ export function wvPsKindOf(fact: string): WvPsKind {
  *  a library; `s2No`: Semantic Scholar was asked for its abstract and has none. `talk`: its own link is a page of the APS
  *  meeting sites (aps140); `talkAbs`: its abstract is from there; `talkNo`: that page has none. `id`: OpenAlex's. `epmc`:
  *  where Europe PMC can be asked for its abstract ("MED/100", srcmore140); `epmcAbs`, `epmcNo`: the same two words for it;
+ *  `epmcOld`: its abstract is from there and may lack a part (people-epmc.ts wvPpEpmcAbsOld): asked for again;
  *  `epmcOwn`: a work of its own, that OpenAlex does not list; `pre`: how many preprints of it Europe PMC lists. */
-export interface WvPsWork { oa: boolean; doi: boolean; abs: boolean; itemAbs: boolean; inLib: boolean; s2?: boolean; s2No?: boolean; id?: string; talk?: boolean; talkAbs?: boolean; talkNo?: boolean; epmc?: string; epmcOwn?: boolean; epmcAbs?: boolean; epmcNo?: boolean; pre?: number }
+export interface WvPsWork { oa: boolean; doi: boolean; abs: boolean; itemAbs: boolean; inLib: boolean; s2?: boolean; s2No?: boolean; id?: string; talk?: boolean; talkAbs?: boolean; talkNo?: boolean; epmc?: string; epmcOwn?: boolean; epmcOld?: boolean; epmcAbs?: boolean; epmcNo?: boolean; pre?: number }
 
 /** What a source answered the last time it was asked about this researcher: the day, and whether it gave anything. A
  *  source not in the table was never asked (no identifier to ask it by), or never answered. */
@@ -159,25 +160,43 @@ export function wvPsAsked(rec: WvPpRecord, cache: { date?: unknown; asked?: unkn
     return out;
 }
 
+/** What a source was asked for in vain, as a researcher's cache keeps it: the works (`none`), the day of the last asking
+ *  (`date`), and the day of each work asked before that one (`days`; none in a cache of before 2026-12-27). */
+export interface WvPsNone { date?: unknown; none?: unknown; days?: unknown }
+/** The works of `a` not to ask for again yet, each with the day it was asked for. */
+function noneNow(a: WvPsNone | null | undefined, today: string): Map<string, string> {
+    const out = new Map<string, string>(), days = (a && a.days && typeof a.days === "object" ? a.days : {}) as Record<string, unknown>;
+    for (const x of a && Array.isArray(a.none) ? a.none : []) {
+        const k = String(x), d = day(days[k]) || day(a!.date);
+        if (d && wvPsDays(d, today) <= WV_PS_OLD_DAYS) out.set(k, d);
+    }
+    return out;
+}
+/** `was` after another asking, today: `none` asked in vain now, `got` found now. The others keep their own day: with one
+ *  day for all, somebody looked up every few months was never asked about again (G42, 2026-12-27). */
+export function wvPsNoneKeep(was: WvPsNone | null | undefined, none: Iterable<string>, got: { has(k: string): boolean }, today: string): { date: string; none: string[]; days?: Record<string, string> } {
+    const all = noneNow(was, today);
+    for (const k of all.keys()) if (got.has(k)) all.delete(k);
+    for (const k of none) all.set(k, today);
+    const old = [...all].filter(([, d]) => d !== today);
+    return { date: today, none: [...all.keys()], ...(old.length ? { days: Object.fromEntries(old) } : {}) };
+}
+
 /** The DOIs (lower case) Semantic Scholar has no abstract for: asked, none given, and not so long ago that it is worth
  *  asking again. */
-export function wvPsS2None(cache: { s2abs?: { date?: unknown; none?: unknown } | null } | null, today: string): string[] {
-    const a = cache && cache.s2abs;
-    if (!a || !Array.isArray(a.none) || !day(a.date) || wvPsDays(day(a.date), today) > WV_PS_OLD_DAYS) return [];
-    return a.none.map((d) => String(d).toLowerCase());
+export function wvPsS2None(cache: { s2abs?: WvPsNone | null } | null, today: string): string[] {
+    return [...noneNow(cache && cache.s2abs, today).keys()].map((d) => d.toLowerCase());
 }
 
 /** The works (OpenAlex ids) whose talk page has no abstract, the same way (aps140). */
-export function wvPsTalksNone(cache: { aps?: { date?: unknown; none?: unknown } | null } | null, today: string): string[] {
-    const a = cache && cache.aps;
-    if (!a || !Array.isArray(a.none) || !day(a.date) || wvPsDays(day(a.date), today) > WV_PS_OLD_DAYS) return [];
-    return a.none.map(String);
+export function wvPsTalksNone(cache: { aps?: WvPsNone | null } | null, today: string): string[] {
+    return [...noneNow(cache && cache.aps, today).keys()];
 }
 /** The works ("MED/100") Europe PMC has no abstract of, the same way (srcmore140). */
-export function wvPsEpmcNone(cache: { epmcabs?: { date?: unknown; none?: unknown } | null } | null, today: string): string[] {
+export function wvPsEpmcNone(cache: { epmcabs?: WvPsNone | null } | null, today: string): string[] {
     return wvPsTalksNone(cache && { aps: cache.epmcabs }, today);
 }
-const epmcToAsk = (w: WvPsWork): boolean => !w.abs && !w.itemAbs && !!w.epmc && !w.epmcNo;
+const epmcToAsk = (w: WvPsWork): boolean => (!w.abs || !!w.epmcOld) && !w.itemAbs && !!w.epmc && !w.epmcNo;
 /** The works Look Up What Is Missing asks Europe PMC the abstracts of. */
 export const wvPsEpmc = (works: readonly WvPsWork[]): string[] => works.filter(epmcToAsk).map((w) => String(w.epmc));
 /** Without an abstract anywhere, with a talk page not read yet. */
@@ -186,14 +205,14 @@ const talkToRead = (w: WvPsWork): boolean => !w.abs && !w.itemAbs && !!w.talk &&
 export const wvPsTalks = (works: readonly WvPsWork[]): string[] => works.filter((w) => talkToRead(w) && w.id).map((w) => String(w.id));
 
 /** What one click on Look Up What Is Missing asks for the gaps shown, in order: the lookup when one of its sources
- *  could fill a gap (a Google Scholar profile too: ORCID and Wikidata may link one), the check of such a profile, Europe PMC's abstracts, Semantic Scholar's figures and
+ *  could fill a gap (a Google Scholar profile too: ORCID and Wikidata may link one; the abstracts have their own requests, `relook` aside), the check of such a profile, Europe PMC's abstracts, Semantic Scholar's figures and
  *  abstracts, the APS meeting pages of the talks without one, the Google Scholar profile the user gave. Empty: nothing
  *  that can be asked is missing. */
 export type WvPsStep = "lookup" | "rest" | "scholarCheck" | "epmcAbs" | "s2" | "s2abs" | "talks" | "scholarRead";
 export function wvPsPlan(gaps: readonly WvPsGap[], off: readonly string[] = []): WvPsStep[] {
     const has = (a: WvPsAct) => gaps.some((g) => g.act === a);
     const out: WvPsStep[] = [];
-    if (WV_PS_LOOKUP.some((k) => !off.includes(k)) && gaps.some((g) => g.act === "lookup" || (g.act === "scholar" && !(off.includes("orcid") && off.includes("wikidata"))) || g.relook || g.act !== "rest" && g.sources.some((s) => (WV_PS_LOOKUP as readonly string[]).includes(s)))) out.push("lookup");
+    if (WV_PS_LOOKUP.some((k) => !off.includes(k)) && gaps.some((g) => g.act === "lookup" || (g.act === "scholar" && !(off.includes("orcid") && off.includes("wikidata"))) || g.relook || g.act !== "rest" && g.key !== "abstracts" && g.sources.some((s) => (WV_PS_LOOKUP as readonly string[]).includes(s)))) out.push("lookup");
     // The older works of a list read in part: a lookup reads them after its own.
     if (!off.includes("openalex") && !out.length && has("rest")) out.push("rest");
     // A profile to ask about whose page was not read yet: read, and compared with their publications (gscheck140).
@@ -319,12 +338,12 @@ export function wvPsStats(inp: WvPsInput): WvPsStats {
     // vain: no gap to fill, a source that has nothing (`empty`).
     const s2No = inp.asked.s2 && !inp.asked.s2.found && wvPsDays(inp.asked.s2.date, inp.today) <= WV_PS_OLD_DAYS;
     if (!inp.figures.some((f) => f.source === "s2") && !s2No && !isOff("s2") && oa.some((w) => w.doi)) gaps.push({ key: "s2Figures", sources: ["s2"], act: "s2" });
-    const noAbs = inp.works.filter((w) => !w.abs && !w.itemAbs);
-    const ask = isOff("s2") ? 0 : noAbs.filter((w) => w.oa && w.doi && !w.s2No).length;
+    const noAbs = inp.works.filter((w) => (!w.abs || !isOff("epmc") && epmcToAsk(w)) && !w.itemAbs);
+    const ask = isOff("s2") ? 0 : noAbs.filter((w) => !w.abs && w.oa && w.doi && !w.s2No).length;
     const talks = noAbs.filter(talkToRead).length, noTalk = noAbs.filter((w) => w.talkNo).length;
     const epmc = isOff("epmc") ? 0 : noAbs.filter(epmcToAsk).length, noEpmc = noAbs.filter((w) => w.epmcNo).length;
     if (noAbs.length) {
-        const more = (inp.epmcUnread && !isOff("epmc")) || (inp.linksUnread && !isOff("openalex") && noAbs.some((w) => w.oa && !w.doi)) ? { relook: true as const } : {};
+        const more = (inp.epmcUnread && !isOff("epmc")) || (inp.linksUnread && !isOff("openalex") && noAbs.some((w) => !w.abs && w.oa && !w.doi)) ? { relook: true as const } : {};
         gaps.push(ask || talks || epmc ? { key: "abstracts", sources: [...(epmc ? ["epmc"] : []), ...(ask ? ["s2"] : []), ...(talks ? ["aps"] : [])], act: ask ? "s2abs" : "talks", n: noAbs.length, ...(ask ? { ask } : {}), ...(talks ? { talks } : {}), ...(epmc ? { epmc } : {}), ...more }
             : { key: "abstracts", sources: [], act: "none", n: noAbs.length, no: noAbs.filter((w) => w.s2No || w.talkNo || w.epmcNo).length, date: noAbs.some((w) => w.s2No) ? day(inp.absAsked) : "", ...(noTalk ? { noTalk, talkDate: day(inp.talksAsked) } : {}), ...(noEpmc ? { noEpmc, epmcDate: day(inp.epmcAsked) } : {}), ...more });
     }

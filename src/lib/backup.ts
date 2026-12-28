@@ -50,12 +50,14 @@
 //     hidden-collections.json the window-keyed legacy hidden collections
 //                             (pane.ts, migrated once)
 //     people-tabs.json        the People tab of each window (people.ts)
+//     suggested-tabs.json     the Suggested tab of each window (suggested.ts)
+//     people-map-places.json  where the people of the map of all stand (people-map-net.ts)
 //     recently-closed.json    the windows and groups closed last, their
 //                             documents by this computer's item numbers
 //                             (recently-closed.ts)
 //   cache -- never copied: Weavero builds it again
 //     cited-by/               the Cited by index, tens of MB, and online/, OpenAlex's
-//                             answers kept 30 days (cited-by.ts)
+//                             answers kept 30 days (cited-by.ts); ads/, SciX's (NASA ADS), as long (ads.ts)
 //     people-cache/           People's raw source records and publication
 //                             lists, fetched again by a Refresh (people.ts)
 //     feeds/scores.json       feed relevance scores (feeds.ts)
@@ -76,8 +78,9 @@
 //     reader-tab-windows.json the pre-0.14 reader-window store, unread
 //     bookmarks.json.groupid-<time>.bak   the bookmarks as read before their
 //                             groups were keyed anew (bookmarks.ts)
-//     *.tmp, *.corrupt-*, *.migrated   an atomic write in flight, a corrupt
-//                             file set aside (lib/store.ts), a migrated file
+//     *.tmp, *.corrupt-*, *.replaced-*, *.migrated   an atomic write in flight, a
+//                             corrupt file or one another program changed, set
+//                             aside (lib/store.ts), a migrated file
 //
 // A BACKUP is a folder `backups/<YYYY-MM-DD>_<HHMMSS>[-n]_<reason>` (local
 // time): `data/<path>` for each file, `settings.json` (the user-set
@@ -117,6 +120,8 @@ const DIRS: Record<string, WvBkClass> = {
     "refs-online": "cache",
     "win-icons": "cache",
     "people-cache": "cache",
+    // OpenAlex's similar papers (modules/suggested-view.ts); what the user is not interested in is suggested.json, data.
+    "suggested": "cache",
     "restart-test": "transient",
     // A bench harness's copy of weavero/ before a run (2026-10-13 in MJT's
     // data dir): tooling output, never restored over live data.
@@ -129,6 +134,8 @@ const FILES: Record<string, WvBkClass> = {
     "colstore.json": "session",
     "hidden-collections.json": "session",
     "people-tabs.json": "session",
+    "suggested-tabs.json": "session",
+    "people-map-places.json": "session",
     "recently-closed.json": "session",
     "feeds/scores.json": "cache",
     "sdt-build.json": "cache",
@@ -148,6 +155,20 @@ const FILES: Record<string, WvBkClass> = {
     "reader-tab-windows.json": "transient",
 };
 
+/** The caches Weavero builds, or asks for, again by itself: the ONE list of the stores whose set-aside copies
+ *  (`*.corrupt-<time>`, lib/store.ts) are removed once the file is good again (lib/store-aside.ts). A folder (its
+ *  whole tree) or a file. A store not here keeps its copies for good: the user's own data, and two caches of the
+ *  table above -- `aft-subset.json`, put there by hand, and `feeds/scores.json`, kept with the feeds. */
+export const WV_BK_REBUILT: readonly string[] = ["cited-by", "doc-layer", "refs-online", "people-cache", "suggested", "sdt-build.json"];
+
+/** Whether `rel` (a path under weavero/, "/"-separated) is a file of WV_BK_REBUILT -- and, should the two ever
+ *  disagree, a cache of the table too. */
+export function wvBkRebuilt(rel: string): boolean {
+    const top = rel.split("/")[0];
+    if (!WV_BK_REBUILT.includes(top) || rel.includes("/") !== wvBkSkipDir(top)) return false;
+    return wvBkClassify(rel) === "cache";
+}
+
 /** A folder under weavero/ that is never walked (its whole content is one class). */
 export function wvBkSkipDir(rel: string): boolean {
     return !rel.includes("/") && Object.prototype.hasOwnProperty.call(DIRS, rel);
@@ -162,7 +183,7 @@ export function wvBkClassify(rel: string): WvBkClass {
     const base = r.slice(r.lastIndexOf("/") + 1);
     // bookmarks.ts _bmGroupKeysLoad's copies: bookmarks.json itself is in every backup.
     if (/^bookmarks\.json\.groupid-\d+\.bak$/i.test(base)) return "transient";
-    if (/\.tmp$/i.test(base) || /\.corrupt-/i.test(base) || /\.migrated$/i.test(base)) return "transient";
+    if (/\.tmp$/i.test(base) || /\.(corrupt|replaced)-/i.test(base) || /\.migrated$/i.test(base)) return "transient";
     if (/^trace-.*\.json$/i.test(base)) return "transient";
     // lib/trace-file.ts's persistent traces, `<name>.json` + `<name>.prev.json`
     // (the filter's `filter-trace`, citations 2026-11-22; boot-groups-trace
@@ -240,6 +261,13 @@ export function wvBkIsUpdate(reason: unknown): boolean {
     return reason === "update" || (typeof reason === "string" && /^before-\d+-\d+$/.test(reason));
 }
 
+/** The order of backups, the newest first: by time, then by the number their names carry when several were made in one
+ *  second, then by name. */
+export function wvBkNewer(a: { name: string; created: number }, b: { name: string; created: number }): number {
+    const n = (e: { name: string }) => wvBkParseName(e.name)?.n || 0;
+    return (b.created - a.created) || (n(b) - n(a)) || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0);
+}
+
 /** The backups to remove: per reason, all but the newest `keepDaily` daily
  *  ones and the newest WV_BK_KEEP_OTHER of every other reason. `keep` names
  *  one that stays whatever its rank (the backup just written). Beside the update
@@ -251,7 +279,7 @@ export function wvBkRetention(entries: Array<{ name: string; reason: string; cre
     const out: string[] = [];
     for (const reason of Object.keys(by)) {
         const k = reason === "daily" ? wvBkKeepDaily(keepDaily) : WV_BK_KEEP_OTHER;
-        const list = by[reason].slice().sort((a, b) => (b.created - a.created) || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+        const list = by[reason].slice().sort(wvBkNewer);
         let kept = 0;
         const mains = new Set<string>();
         for (const e of list) {
@@ -272,7 +300,7 @@ export function wvBkRetention(entries: Array<{ name: string; reason: string; cre
  *  lib/openalex.ts WV_OA_KEY_PREF), and what was said of the keys (lib/key-check.ts): in no file Weavero writes from the
  *  settings -- a backup, an export, a copy of them (lib/prefs-reset.ts wvPrDoc) -- and never put back from one. A reset
  *  keeps them. A new pref of this kind goes here, and nowhere else. */
-export const WV_BK_KEY_PREFS: readonly string[] = ["openalexApiKey", "semanticScholarApiKey", "keyChecks"];
+export const WV_BK_KEY_PREFS: readonly string[] = ["openalexApiKey", "semanticScholarApiKey", "adsApiKey", "keyChecks"];
 
 /** Prefs that are this installation's state, not a choice: never in a
  *  backup, never restored -- a migration's done-marker (restored unset, the
@@ -456,10 +484,13 @@ export function wvBkFromBase64(s: string): Uint8Array | null {
 }
 
 /** What an IOUtils failure was, for the message: the disk full, a file
- *  another program holds, or anything else. */
+ *  another program holds, or anything else. The path is no part of it: Gecko quotes it
+ *  ("Could not write to `D:\workspace\...': ..."), and a folder's name is anybody's. */
 export function wvBkErrorKind(e: any): "disk-full" | "locked" | "error" {
-    const t = String((e && (e.name + " " + e.message)) || e || "");
-    if (/space|disk.?full|ENOSPC|NO_DEVICE_SPACE|quota/i.test(t)) return "disk-full";
+    const t = String((e && (e.name + " " + e.message)) || e || "")
+        .replace(/`.*'/g, "")
+        .replace(/(?:\b[A-Za-z]:[\\/]|(?<!\S)\/)(?:(?! \(NS_)[^:])*/g, "");
+    if (/\bspace\b|disk.?(?:is.)?full|ENOSPC|NO_DEVICE_SPACE|quota/i.test(t)) return "disk-full";
     if (/lock|in use|sharing|access.?denied|NotAllowedError|EBUSY|EACCES|EPERM|permission/i.test(t)) return "locked";
     return "error";
 }

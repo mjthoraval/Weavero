@@ -29,17 +29,17 @@ export function wvHoldHost(url: string): string {
 /** A Wikidata query, to the query service or to its mirror: one at a time over both. */
 export function wvIsWikidata(url: string): boolean { return [WIKIDATA, MIRROR].includes(hostOf(url)); }
 
-/** A Retry-After (RFC 9110, 10.2.3: seconds, or a date) in ms from `now`; null when it says nothing. */
+/** The longest a host is left alone, whatever its answer asks for (safe140, 2026-12-22). */
+export const WV_HOLD_MOST_MS = 86400000;
+
+/** A Retry-After (RFC 9110, 10.2.3: seconds, or a date) in ms from `now`, a day at the most; null when it says nothing. */
 export function wvRetryAfterMs(v: string | null | undefined, now: number): number | null {
     const t = String(v === null || v === undefined ? "" : v).trim();
-    if (/^\d+$/.test(t)) return Number(t) * 1000;
+    if (/^\d+$/.test(t)) return Math.min(WV_HOLD_MOST_MS, Number(t) * 1000);
     if (!/^[A-Za-z]{3,9}, /.test(t)) return null;
     const at = Date.parse(t);
-    return Number.isFinite(at) ? Math.max(0, at - now) : null;
+    return Number.isFinite(at) ? Math.min(WV_HOLD_MOST_MS, Math.max(0, at - now)) : null;
 }
-
-/** The longest a host is left alone, whatever its answer asks for (safe140, 2026-12-22). */
-const MOST_MS = 86400000;
 
 /** The shortest time a host that refused is left alone: INSPIRE-HEP asks for 5 s (github.com/inspirehep/rest-api-doc, Rate
  *  limiting), whatever its answer says. */
@@ -50,8 +50,12 @@ export function wvHoldLeast(url: string): number { return hostOf(url) === INSPIR
 export function wvHoldUntil(status: number, retryAfter: string | null | undefined, now: number, least = 1000): number {
     if (status !== 429 && status !== 503) return 0;
     const ms = wvRetryAfterMs(retryAfter, now);
-    return now + (ms === null ? NO_TIME_MS : Math.min(MOST_MS, Math.max(least, ms)));
+    return now + (ms === null ? NO_TIME_MS : Math.max(least, ms));
 }
+
+/** The refusal that stands when one more comes: the one that lasts longer. Two requests to a host can be under way at once; the second, refused
+ *  without a time, made an hour a minute, and the host was asked again too early (rolling review of 2026-12-27). */
+export function wvHoldKept(had: WvHostHold | undefined, now: WvHostHold): WvHostHold { return had && had.until > now.until ? had : now; }
 
 /** That time as the user reads it: the whole minute after it (never too early), with the date when it is another day. */
 export function wvHoldTime(until: number, now: number, locale?: string, timeZone?: string): string {

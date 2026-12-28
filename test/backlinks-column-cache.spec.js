@@ -54,3 +54,86 @@ describe("Weavero — the Backlinks column never keeps a stale cached count", fu
         assert.isTrue(await wvT.waitFor(() => cached() === 2, 3000), "the second link counted: " + cached());
     });
 });
+
+// Review of 26 Dec 2026, J17: the count was kept until a link changed, and a file put in the bin or given to another
+// paper changes none.
+describe("Weavero — a paper's Backlinks count follows its files and notes", function () {
+    this.timeout(60000);
+    let wv, P, P2, A, X, C, S, plain;
+    const lib = () => Zotero.Libraries.userLibraryID;
+    const fresh = (it) => wv._wvBlTargetsUnder(it).reduce((n, t) => n + wv._wvBlDirect(t).length, 0);
+    const counts = () => [wv._wvBlCount(P), wv._wvBlCount(P2)];
+    /** Both papers' kept counts are `want`, and so is a count made now. */
+    const become = async (want, what) => {
+        await wvT.waitFor(() => (String(counts()) === String(want) ? true : null), 5000);
+        assert.deepEqual([fresh(P), fresh(P2)], want, what + ": counted now");
+        assert.deepEqual(counts(), want, what + ": the count kept");
+    };
+
+    before(async function () {
+        wv = wvT.plugin();
+        for (const m of ["_wvBlEnsure", "_wvBlCount", "_wvBlDirect", "_wvBlTargetsUnder"]) wvT.method(m);
+        P = await wvT.createItem("journalArticle", { title: "WVBLM first" });
+        P2 = await wvT.createItem("journalArticle", { title: "WVBLM second" });
+        A = await wvT.createTestPDFItem("wvblm-a", { parentItemID: P.id });
+        plain = await wvT.createTestPDFItem("wvblm-plain", { parentItemID: P.id });
+        X = /** @type {any} */ (new Zotero.Item("annotation"));
+        X.libraryID = lib(); X.parentID = A.id; X.annotationType = "highlight"; X.annotationText = "WVBLM text"; X.annotationColor = "#ffd400";
+        X.annotationSortIndex = "00000|000001|00000"; X.annotationPosition = JSON.stringify({ pageIndex: 0, rects: [[10, 30, 60, 40]] });
+        await X.saveTx();
+        C = new Zotero.Item("note"); C.libraryID = lib(); C.parentID = P.id; C.setNote("<p>WVBLM child</p>"); await C.saveTx();
+        S = new Zotero.Item("note"); S.libraryID = lib();
+        S.setNote("<p>zotero://open-pdf/library/items/" + A.key + "?annotation=" + X.key + " and zotero://select/library/items/" + C.key + "</p>");
+        await S.saveTx();
+        await wv._wvBlEnsure();
+    });
+    after(async function () { await wvT.erase(S, P, P2); });
+    // Each case starts from the same places, whatever the one before left.
+    beforeEach(async function () {
+        for (const [it, parent] of /** @type {any[]} */ ([[A, P], [X, null], [C, P], [plain, P]])) {
+            if (!it.deleted && (!parent || it.parentID === parent.id)) continue;
+            it.deleted = false;
+            if (parent) it.parentID = parent.id;
+            await it.saveTx();
+        }
+    });
+
+    it("a file with a linked highlight in the bin, put back, given to another paper", async function () {
+        await become([2, 0], "at first");
+        A.deleted = true; await A.saveTx();
+        await become([1, 0], "the file in the bin");
+        A.deleted = false; await A.saveTx();
+        await become([2, 0], "put back");
+        await Zotero.Items.trashTx([A.id]);
+        await become([1, 0], "in the bin from the list");
+        A.deleted = false; await A.saveTx();
+        await become([2, 0], "put back again");
+        A.parentID = P2.id; await A.saveTx();
+        await become([1, 1], "given to the second paper");
+        A.parentID = P.id; await A.saveTx();
+        await become([2, 0], "given back");
+    });
+
+    it("the highlight alone in the bin, and a linked note given to another paper", async function () {
+        await become([2, 0], "at first");
+        X.deleted = true; await X.saveTx();
+        await become([1, 0], "the highlight in the bin");
+        X.deleted = false; await X.saveTx();
+        await become([2, 0], "put back");
+        C.parentID = P2.id; await C.saveTx();
+        await become([1, 1], "the note given to the second paper");
+        C.parentID = P.id; await C.saveTx();
+        await become([2, 0], "given back");
+    });
+
+    it("what no link knows, and a save that moves nothing, leave the counts as they are", async function () {
+        await become([2, 0], "at first");
+        A.setField("title", "WVBLM title 1"); await A.saveTx();
+        const seq = wv._wvBl().seq;
+        A.setField("title", "WVBLM title 2"); await A.saveTx();
+        plain.deleted = true; await plain.saveTx();
+        plain.deleted = false; await plain.saveTx();
+        P2.setField("title", "WVBLM second, again"); await P2.saveTx();
+        assert.strictEqual(wv._wvBl().seq, seq);
+    });
+});

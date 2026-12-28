@@ -272,14 +272,14 @@ describe("Weavero — a box's section master switches its feature off", () => {
     });
 
     it("collapse-to-quick-search is its own Sort and Filters option, not the items-tree filter pane's", async () => {
-        const ZP = win.ZoteroPane;
+        const host = win.ZoteroPane.libraryView || win.ZoteroPane;   // Zotero 11: the library view on screen
         if (!win.document.getElementById("zotero-advanced-search-pane-deck")) wvT.absent("no in-window Advanced Search");
         await wvT.withPref("weavero.enableItemsTreeFilter", false, async () => {
             wv._setupItemsListFilter(win);
-            assert.isOk(ZP._wvOrigToggleAdvancedSearchState, "the collapse wrapper stays with the pane off");
+            assert.isOk(host._wvOrigToggleAdvancedSearchState, "the collapse wrapper stays with the pane off");
         });
         wv._setupItemsListFilter(win);
-        assert.isOk(ZP._wvOrigToggleAdvancedSearchState);
+        assert.isOk(host._wvOrigToggleAdvancedSearchState);
     });
 
     it("the tabs menu keeps its Sessions / Tab Groups / other-windows sections with the per-library filter off", async () => {

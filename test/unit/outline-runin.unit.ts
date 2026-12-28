@@ -10,7 +10,7 @@
 // indexes, pages, block types, the leads' style runs and the leads' own words;
 // the paragraphs' bodies are filler.
 import { expect } from "chai";
-import { wvOlLead, wvOlRunIns, wvOlSectionLabel, wvOlRunInChain, wvOutlineBuild, wvOlGlyphWidths } from "../../src/lib/outline-build";
+import { wvOlLead, wvOlRunIns, wvOlSectionLabel, wvOlRunInChain, wvOutlineBuild, wvOlGlyphWidths, wvOlCharBoxes, wvOlItems, wvOlNorm } from "../../src/lib/outline-build";
 import type { WvOlBlock, WvOlNode } from "../../src/lib/outline-build";
 import { wvOutlineFromSdt } from "../../src/lib/outline-sdt";
 
@@ -116,6 +116,12 @@ describe("lib/outline-build -- rule 2.15: which leads wvOlRunIns takes (b, c)", 
         ["1. lower case start.", false, null, "the capital test runs after the label"],
         ["2.1. 12 34 56 78.", false, null, "the letter-ratio test runs after the label"],
         ["1.", false, null, "a label and nothing after it"],
+        ["Samples.", false, null, "unlabelled, one word"],
+        ["the drop fell slowly.", false, null, "unlabelled, no capital"],
+        ["Re 120 We 340.", false, null, "too few letters"],
+        ["How the small drops of the second tank move when the pump is off all day.", false, null, "16 words"],
+        ["2. How the small drops of the second tank move when the pump is off all day.", false, null, "a label and 16 words"],
+        ["A. Proof.", true, ["A"], "a letter label keeps the unlabelled tests"],
     ];
     for (const [lead, taken, num, why] of leads) {
         it(JSON.stringify(lead) + " -> " + (taken ? "taken" : "refused") + " (" + why + ")", () => {
@@ -126,6 +132,20 @@ describe("lib/outline-build -- rule 2.15: which leads wvOlRunIns takes (b, c)", 
     }
     it("the body after a labelled lead still needs 40 characters", () => {
         expect(wvOlRunIns([runInBlock(5, 0, "1. Introduction.", "b", "Too short.")], undefined, undefined, pagesOf(3))).to.have.length(0);
+    });
+    it("captions, front matter, a lone em dash, a running header, the reference list, bold-italic: none", () => {
+        const dash = (i: number, head: string, type = "paragraph"): WvOlBlock => ({ i, type, text: head + "\u2014The drops fall and " + BODY, pageRects: [[0, 72, 400, 540, 440]] });
+        const of = (bs: WvOlBlock[], running?: Set<string>, before?: number) => wvOlRunIns(bs, running, before, pagesOf(3)).map((r) => r.title);
+        const LONG = "How the small drops of the second tank move when the pump is off all day";
+        expect(of([dash(5, "Slow drops"), dash(9, "Fast drops")]), "control").to.deep.equal(["Slow drops", "Fast drops"]);
+        expect(of([dash(5, "Slow drops", "caption"), dash(9, "Fast drops", "caption")])).to.deep.equal([]);
+        expect(of([dash(5, "Abstract"), dash(9, "Keywords")])).to.deep.equal([]);
+        expect(of([dash(5, LONG), dash(9, LONG + " long")])).to.deep.equal([]);
+        expect(of([dash(5, "Acknowledgments")])).to.deep.equal([]);
+        const a = runInBlock(5, 0, "Sample preparation."), b = runInBlock(9, 1, "Image analysis.");
+        expect(of([a, b], new Set([wvOlNorm(b.text)]))).to.deep.equal(["Sample preparation"]);
+        expect(of([a, b], undefined, 7)).to.deep.equal(["Sample preparation"]);
+        expect(of([runInBlock(5, 0, "Key idea.", "bi")])).to.deep.equal([]);
     });
 });
 
@@ -378,6 +398,14 @@ describe("lib/outline-build -- rule 7: a sub-heading in a smaller font stays und
         expect(out.find((r) => r[0] === "Data source")).to.deep.equal(["Data source", 1]);
         expect(out.find((r) => r[0] === "Methods")).to.deep.equal(["Methods", 0]);
     });
+    it("letters not shared, too few shared, a label, a parent without a box", () => {
+        const pair = (a: WvOlBlock, b: WvOlBlock) => flat(wvOutlineBuild([{ title: a.text, ref: [10], children: [{ title: b.text, ref: [12] }] }], doc(30, { 10: a, 12: b }), pagesOf(3), {}));
+        expect(pair(hb(10, 1, "Methods", 6.1), hb(12, 1, "Growth in invented dishes", 4.9))).to.deep.equal([["Methods", 0], ["Growth in invented dishes", 1]]);
+        expect(pair(hb(10, 1, "DROPS", 6.1), hb(12, 1, "FILMS", 4.9))).to.deep.equal([["DROPS", 0], ["FILMS", 0]]);
+        expect(pair(hb(10, 1, "Rigid surfaces", 6.1), hb(12, 1, "(a) The slow case", 6.1))).to.deep.equal([["Rigid surfaces", 0], ["(a) The slow case", 1]]);
+        const bs = doc(30, { 10: hb(10, 1, "Round drops", 6.1), 12: hb(12, 1, "Slow drops", 6.1) }).map((b) => (b.i === 10 ? { ...b, pageRects: null } : b));
+        expect(flat(wvOutlineBuild([{ title: "Round drops", ref: [10], children: [{ title: "Slow drops", ref: [12] }] }], bs, pagesOf(3), {})), "a parent without a box").to.deep.equal([["Round drops", 0], ["Slow drops", 1]]);
+    });
 });
 
 describe("lib/outline-build -- a CRediT statement and a publisher's badge are no headings (xloop)", () => {
@@ -434,5 +462,63 @@ describe("lib/outline-build -- rule 4b's reach: the PDF's own bookmarks, and wha
             { title: "3 Conclusions", ref: [12], children: [] },
         ];
         expect(flat(wvOutlineBuild(cat, doc(20, known), pagesOf(3), {}))).to.deep.equal([["2 Main results", 0], ["Consequences for the flow", 1], ["3 Conclusions", 0]]);
+    });
+});
+
+describe("lib/outline-build -- rule 2.15: the chain with headings, short sections, back matter", () => {
+    const c = (i: number, n: string) => ({ i, num: n.split(".") });
+    const build = (known: Record<number, WvOlBlock>, cat: any[] = []) => wvOutlineBuild(cat, doc(60, known), pagesOf(6), {});
+    it("a stray number changes nothing; two numbered headings are no chain", () => {
+        expect([...wvOlRunInChain([c(25, "2.1")], [c(10, "1"), c(20, "2"), c(22, "7"), c(30, "3")])]).to.deep.equal([25]);
+        expect([...wvOlRunInChain([c(10, "1"), c(20, "2"), c(30, "3"), c(40, "7")], [])]).to.deep.equal([10, 20, 30]);
+        expect([...wvOlRunInChain([c(25, "2.1")], [c(10, "1"), c(20, "2")])]).to.deep.equal([]);
+    });
+    it("a numbered run-in under numbered headings", () => {
+        expect(flat(build({ 2: headingBlock(2, 0, "1 Introduction"), 10: headingBlock(10, 1, "2 Methods"), 15: runInBlock(15, 1, "2.1. Sample preparation."),
+            20: headingBlock(20, 2, "3 Results") }))).to.deep.equal([["1 Introduction", 0], ["2 Methods", 0], ["2.1. Sample preparation", 1], ["3 Results", 0]]);
+    });
+    it("sections of one paragraph are no list", () => {
+        expect(flat(build({ 10: runInBlock(10, 0, "1. Introduction."), 12: runInBlock(12, 0, "2. Methods."), 14: runInBlock(14, 0, "3. Results.") })))
+            .to.deep.equal([["1. Introduction", 0], ["2. Methods", 0], ["3. Results", 0]]);
+    });
+    it("a lettered appendix parents A.1 and the run-ins after it", () => {
+        const four = { 10: runInBlock(10, 0, "1. Introduction."), 20: runInBlock(20, 1, "2. Methods."), 30: runInBlock(30, 2, "3. Results."), 40: runInBlock(40, 3, "4. Conclusions.") };
+        const A = { 45: runInBlock(45, 4, "A. Derivation of the inner solution.") };
+        expect(flat(build({ ...four, ...A, 50: runInBlock(50, 4, "A.1. Drops.") })).slice(4)).to.deep.equal([["A. Derivation of the inner solution", 0], ["A.1. Drops", 1]]);
+        expect(flat(build({ ...four, 42: runInBlock(42, 3, "4.1. Long runs."), ...A, 48: runInBlock(48, 4, "Matching conditions."), 50: runInBlock(50, 4, "Scaling of time.") })).slice(4))
+            .to.deep.equal([["4.1. Long runs", 1], ["A. Derivation of the inner solution", 0], ["Matching conditions", 1], ["Scaling of time", 1]]);
+    });
+    it("back matter at the top; nothing from the reference list; no entry twice", () => {
+        expect(flat(build({ 2: headingBlock(2, 0, "1 Introduction"), 10: headingBlock(10, 1, "2 Conclusions"), 15: runInBlock(15, 1, "Author contributions."),
+            20: headingBlock(20, 2, "References"), 25: runInBlock(25, 2, "Winter and Summers.") })))
+            .to.deep.equal([["1 Introduction", 0], ["2 Conclusions", 0], ["Author contributions", 0], ["References", 0]]);
+        expect(flat(build({ 2: headingBlock(2, 0, "Introduction"), 15: runInBlock(15, 1, "Sample preparation.") },
+            [{ title: "Introduction", ref: [2] }, { title: "Sample preparation", ref: [15] }]))).to.deep.equal([["Introduction", 0], ["Sample preparation", 0]]);
+    });
+    it("a lead that runs onto the next page is lit on its first page only", () => {
+        const b = { ...runInBlock(15, 1, "Sample preparation."), leadBox: [[1, 72, 60, 200, 69], [2, 72, 700, 120, 709]] };
+        const t = build({ 2: headingBlock(2, 0, "Methods"), 15: b });
+        expect(t[0].items[0].position).to.deep.equal({ pageIndex: 1, rects: [[72, 60, 200, 69]] });
+    });
+});
+
+describe("lib/outline-build -- the block readers", () => {
+    const run = (text: string, tm?: unknown) => (tm ? { text, anchor: { textMap: tm } } : { text });
+    const anchor = { pageRects: [[1, 72, 490, 300, 509]] };
+    const FLOW = [0, 1, 72, 500, 88, 509, 4, 4, 4, 4];
+    it("wvOlLead: no lead in plain text; an italic lead stops at bold-italic; the first line's box", () => {
+        expect(wvOlLead(para([["", "Plain text of a paragraph."]])).lead).to.equal("");
+        expect(wvOlLead(para([["i", "Motion of"], ["", " "], ["bi", "x"], ["i", " drops."]])).lead).to.equal("Motion of");
+        expect(wvOlLead({ anchor: { pageRects: [[1, 266, 370, 504, 409]] }, content: [run("Drops.", [[0, 1, 275, 399.5, 419, 408.5, 4, 4, 4, 4, 4, 4]])] }).line)
+            .to.deep.equal([1, 266, 399.5, 504, 408.5]);
+    });
+    it("wvOlCharBoxes: over a blank run, past an empty line, null without a box", () => {
+        expect(wvOlCharBoxes({ anchor, content: [run("Flow", [FLOW]), run(" "), run("x", [[0, 1, 90, 500, 94, 509, 4]])] }, 5)).to.deep.equal([[1, 72, 500, 88, 509], [1, 90, 500, 94, 509]]);
+        expect(wvOlCharBoxes({ anchor, content: [run("Flow", [[0, 1, 72, 512, 72, 521], FLOW])] }, 4)).to.deep.equal([[1, 72, 500, 88, 509]]);
+        expect(wvOlCharBoxes({ content: [run("Flow", [FLOW])] }, 4)).to.equal(null);
+    });
+    it("wvOlGlyphWidths: letters only, and only with a width; wvOlItems: a paragraph is one line", () => {
+        expect(wvOlGlyphWidths({ content: [run("Drop 2", [[0, 1, 1, 2, 3, 4, 5, 5, 5, 0, 3]])] })).to.deep.equal({ D: 5, r: 5, o: 5 });
+        expect(wvOlItems({ type: "paragraph", content: [run("1"), run(" Drops and films 5")] })).to.deep.equal(["1 Drops and films 5"]);
     });
 });

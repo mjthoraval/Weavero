@@ -6,9 +6,7 @@
 // value clamped while it moves), the release keeps it, a double-click puts the default back -- or, for a handle with a
 // `fold` (colfold140), folds its part and brings it back, as Zotero's item-pane splitter. The handle
 // costs no room of its own (design skill 1.3): it IS the gap between the two parts, a grid column of the
-// gap's width, transparent at rest as Zotero's own splitters (scss/components/_splitter.scss: `background:
-// transparent`, the line being the panes' borders), the Researchers splitter's --fill-quinary band under the
-// pointer and while dragged.
+// gap's width, with a thin line and a pill in it (WV_SPLIT_GRIP_CSS below).
 //
 // Its listeners are plain ones on the handle itself: the handle is the page's own node, rebuilt with every
 // draw of the page and gone with it (as the Researchers splitter's), never a long-lived target (src-ts-core.md,
@@ -35,31 +33,46 @@ export interface WvSplitDriver {
     slop?: number;
 }
 
-/** Which lines move (MJT 2026-12-20 22:53: "It should be more clear which lines can be moved to resize the panes"),
- *  for every splitter of the Researchers tab, one rule: this file's `.wv-split` (the page's row split, its two
- *  column splits), the left pane's `.wv-pp-sidesplit` (people-table.ts) and the details pane's `.wv-pp-splitter`
- *  (people-pane.ts). At rest Zotero's 1-px line stays, and a grip sits at its middle: two 1-px bars 16 px long, one
- *  each side of the line, --fill-tertiary (`::after`, never under the pointer's events). Under the pointer and while
- *  dragged, the line is 2 px of Zotero's accent (--color-accent; `::before`). A departure from Zotero, whose
- *  splitters have no grip, on MJT's word above. A column `.wv-split` (a gap between two parts, no border) draws its
- *  1-px line itself, the same colour as the others' (--fill-quarternary). The collapsed details pane's splitter
- *  (a line at the tab's end) has neither. */
+/** The pill on a line that moves, its colours: opaque, so that nothing behind it shows through. */
+export const WV_SPLIT_PILL = "border-radius: 2px; background: linear-gradient(var(--fill-tertiary) 0 0), var(--material-background, Canvas);";
+/** The same with the pointer on the line, or dragged. */
+export const WV_SPLIT_PILL_LIT = "background: linear-gradient(var(--fill-secondary) 0 0), var(--material-background, Canvas);";
+
+/** Which lines move (MJT 2026-12-20 22:53: "It should be more clear which lines can be moved to resize the panes";
+ *  2026-12-25 18:55, of the first grip, two 1-px bars 16 px long: "How to show better the dominant lines that can be
+ *  dragged?"): every splitter of the Researchers tab has the same pill, and no other line has one: this file's
+ *  `.wv-split`, the left pane's `.wv-pp-sidesplit` (people-table.ts), the details pane's `.wv-pp-splitter`
+ *  (people-pane.ts), collapsed too, for it is dragged open. The pill is 4 x 32 px (32 x 4 on a line dragged up and down),
+ *  at the line's middle, always seen; the line itself stays Zotero's 1 px. Under the pointer and while dragged the line is
+ *  3 px of Zotero's blue (--accent-blue: --color-accent is the desktop's, orange on an Ubuntu) and the pill more marked. A STATED DEPARTURE from Zotero, whose splitters have no grip, on MJT's
+ *  words above: "should look and behave as Zotero's own splitters" (2026-12-20 22:17) is for their size and their ways.
+ *
+ *  The pill is part of what is dragged (it takes the pointer) and covers nothing: between two parts with a gap it is in
+ *  the gap (the item pane's is on the pane's own edge: one line there, not two); the left pane's is on the centre's side of its line and the details pane's on the pane's side, in their
+ *  paddings, for the part on the other side has its scroll bar there. A gap's line may be longer than what is seen of it
+ *  (the cards scroll): the pill is then at the middle of what is seen (sticky; people.ts for the cards' columns). */
 const WV_SPLIT_GRIP_CSS = `
+.wv-split { display: flex; align-items: center; justify-content: center; }
 .wv-split::before, .wv-split::after, .wv-pp-sidesplit::before, .wv-pp-sidesplit::after, .wv-pp-splitter::before, .wv-pp-splitter::after {
-  content: ""; position: absolute; pointer-events: none; box-sizing: border-box; }
+  content: ""; position: absolute; box-sizing: border-box; }
+.wv-split::after, .wv-pp-sidesplit::after, .wv-pp-splitter::after { width: 4px; height: 32px; ${WV_SPLIT_PILL} }
 .wv-split:not([data-wv-split-dir="row"])::before { top: 0; bottom: 0; inset-inline-start: calc(50% - 1px); width: 1px; background: var(--fill-quarternary, rgba(127,127,127,.3)); }
-.wv-pp-sidesplit::before { top: 0; bottom: 0; inset-inline-start: -1px; width: 2px; }
-.wv-pp-splitter::before { top: 0; bottom: 0; inset-inline-end: -1px; width: 2px; }
-.wv-split[data-wv-split-dir="row"]::before { inset-inline: 0; top: -1px; height: 2px; }
-.wv-split:not([data-wv-split-dir="row"])::after, .wv-pp-sidesplit::after, .wv-pp-splitter::after {
-  top: calc(50% - 8px); height: 16px; width: 3px; border-inline: 1px solid var(--fill-tertiary, rgba(127,127,127,.55)); }
-.wv-split:not([data-wv-split-dir="row"])::after { inset-inline-start: calc(50% - 2px); }
-.wv-pp-sidesplit::after { inset-inline-start: -2px; }
-.wv-pp-splitter::after { inset-inline-end: -2px; }
-.wv-split[data-wv-split-dir="row"]::after { inset-inline-start: calc(50% - 8px); width: 16px; top: -2px; height: 3px; border-block: 1px solid var(--fill-tertiary, rgba(127,127,127,.55)); }
-.wv-split:not([data-wv-split-dir="row"]):is(:hover, [data-wv-split-drag])::before { width: 2px; }
-:is(.wv-split, .wv-pp-sidesplit, .wv-pp-splitter):is(:hover, [data-wv-split-drag], [data-wv-pp-drag])::before { background: var(--color-accent, AccentColor); }
-.wv-pp-root[data-wv-pp-pane-collapsed="true"] > .wv-pp-splitter::before, .wv-pp-root[data-wv-pp-pane-collapsed="true"] > .wv-pp-splitter::after { content: none; }
+.wv-split:not([data-wv-split-dir="row"])::after { position: sticky; top: 24px; bottom: 24px; flex: none; }
+.wv-split[data-wv-split="ipane"] { justify-content: flex-end; }
+.wv-split[data-wv-split="ipane"]:not([data-wv-split-dir="row"])::before { inset-inline: auto -1px; background: none; }
+.wv-split[data-wv-split="ipane"]:not([data-wv-split-dir="row"])::after { margin-inline-end: -2px; }
+.wv-pp-sidesplit::before { top: 0; bottom: 0; inset-inline-start: -1px; width: 3px; }
+.wv-pp-sidesplit::after { top: calc(50% - 16px); inset-inline-start: -1px; }
+.wv-pp-splitter::before { top: 0; bottom: 0; inset-inline-end: -3px; width: 3px; }
+.wv-pp-splitter::after { top: calc(50% - 16px); inset-inline-end: -4px; }
+.wv-pp-root[data-wv-pp-pane-collapsed="true"] > .wv-pp-splitter::before { inset-inline: -1px auto; }
+.wv-pp-root[data-wv-pp-pane-collapsed="true"] > .wv-pp-splitter::after { inset-inline: 0 auto; }
+.wv-split[data-wv-split-dir="row"]::before { inset-inline: 0; top: -2px; height: 3px; }
+.wv-split[data-wv-split-dir="row"]::after { inset-inline-start: calc(50% - 16px); top: -2px; width: 32px; height: 4px; }
+.wv-split:not([data-wv-split-dir="row"]):is(:hover, [data-wv-split-drag])::before { inset-inline-start: calc(50% - 2px); width: 3px; }
+.wv-split[data-wv-split="ipane"]:not([data-wv-split-dir="row"]):is(:hover, [data-wv-split-drag])::before { inset-inline: auto -2px; background: var(--accent-blue, AccentColor); }
+:is(.wv-split, .wv-pp-sidesplit, .wv-pp-splitter):is(:hover, [data-wv-split-drag], [data-wv-pp-drag])::before { background: var(--accent-blue, AccentColor); }
+:is(.wv-split, .wv-pp-sidesplit, .wv-pp-splitter):is(:hover, [data-wv-split-drag], [data-wv-pp-drag])::after { ${WV_SPLIT_PILL_LIT} }
 `;
 
 /** A splitter's tooltip, one line (DEC-41): what a drag does, and a double-click's when it has one (`dbl`: "reset" puts

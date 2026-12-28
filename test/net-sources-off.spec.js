@@ -104,7 +104,7 @@ describe("Weavero — Researchers: a source turned off is not asked, what it gav
         for (const k of ["orcid", "thesesfr", "wikidata", "openalex"]) set(k, false);
         const got = await lookUp();
         assert.sameMembers(got, LOOK.filter((k) => !["orcid", "thesesfr", "wikidata", "openalex"].includes(k)));
-        await until(() => String(q(".wv-pp-head [data-wv-pp-act='lookup']").getAttribute("title")).endsWith("\nHAL, zbMATH Open, IdRef, Europe PMC, INSPIRE-HEP, ANR"), "the tooltip: " + q(".wv-pp-head [data-wv-pp-act='lookup']").getAttribute("title"));
+        await until(() => String(q(".wv-pp-head [data-wv-pp-act='lookup']").getAttribute("title")).endsWith("\nHAL, zbMATH Open, IdRef, Europe PMC, INSPIRE-HEP, ANR, Google Scholar, Semantic Scholar"), "the tooltip: " + q(".wv-pp-head [data-wv-pp-act='lookup']").getAttribute("title"));
         for (const k of LOOK) set(k, false);
         assert.deepEqual(await lookUp(), []);
         for (const k of LOOK) set(k, true);
@@ -180,26 +180,29 @@ describe("Weavero — Researchers: a source turned off is not asked, what it gav
     });
 
     // The last case: it gives the researcher a paper with a DOI and a Google Scholar profile, without which neither is asked.
-    it("Semantic Scholar and Google Scholar: on, both have their button and are asked; off, the buttons go and a direct call asks neither", async function () {
+    it("Semantic Scholar and Google Scholar: on, Look Up Online on their page asks both; off, neither, and a direct call neither", async function () {
         const r = wv._wvPeopleGetRec(rec.id);
         r.lines.push(L("scholar", "wvTestAAAAAJ", "me", "chosen"));
         await wv._wvPeopleSave([r]);
         await wv._wvPeopleCacheWrite(rec.id, { v: 1, date: "2026-12-22", raw: {}, worksCount: 1, works: [{ id: "W99990003", doi: "10.5555/wv-srcoff.1", title: "A made-up paper", year: 2020, venue: "", authors: ["Ines Marlow"], nAuthors: 1, volume: "", issue: "", pages: "" }] });
         wv._wvPeopleTabClose(win);
         wv._wvPeopleTabOpen(win, { personID: rec.id });
-        const s2 = () => q("[data-wv-pp-act='s2']"), gs = () => q("[data-wv-pp-act='gs-read']");
+        const named = () => ["Google Scholar", "Semantic Scholar"].filter((n) => String(q(".wv-pp-head [data-wv-pp-act='lookup']").title).split("\n").pop().split(", ").includes(n));
+        const look = async () => { asked = []; await wv._wvPeopleLookUp(win, rec.id); return [...new Set(asked)].filter((k) => k === "s2" || k === "scholar"); };
         const both = async () => {
             asked = [];
             await wv._wvPeopleS2FromTab(rec.id).catch(() => null);
             await Promise.resolve(wv._wvPeopleScholarRead(rec.id)).catch(() => null);
             return [...new Set(asked)];
         };
-        await until(() => s2() && gs(), "on: both buttons: " + !!s2() + ", " + !!gs());
+        await until(() => named().length === 2, "on: both named by the button: " + named());
+        assert.deepEqual(await look(), ["scholar", "s2"], "on: both are asked, one after the other");
         assert.sameMembers(await both(), ["s2", "scholar"], "on: both are asked");
         set("s2", false); set("scholar", false);
-        await until(() => !s2() && !gs(), "off: no button to ask them");
+        await until(() => !named().length, "off: not named");
+        assert.deepEqual(await look(), [], "off: Look Up Online asks neither");
         assert.deepEqual(await both(), [], "off: neither is asked");
         set("s2", true); set("scholar", true);
-        await until(() => s2() && gs(), "on again");
+        await until(() => named().length === 2, "on again");
     });
 });

@@ -30,7 +30,9 @@
 describe("Weavero — translations: every locale file matches en-US", function () {
     this.timeout(120000);
     const LOCALES = ["fr-FR", "de", "es-ES", "zh-CN", "it-IT"];
-    const HEADER = "Machine-assisted translation (Claude)";
+    // Any tool may do the first pass (CONTRIBUTING.md, translations); the
+    // header says so and asks native speakers for corrections.
+    const HEADER = "Machine-assisted translation; corrections by native speakers welcome.";
 
     // What a translation may leave as en-US writes it. SAME: codes and names,
     // by message (or `id.attr` part), in every locale. WORDS: per locale, the
@@ -94,7 +96,7 @@ describe("Weavero — translations: every locale file matches en-US", function (
             "URLs": "Zotero de itemFields.url (URL)", "Reader:": "Zotero de preferences-reader-title",
             "Editor": "Zotero de zotero.dtd (Editor)", "Text": "Zotero de reader-text-annotation-short",
             "Name": "Zotero de new-collection-name", "Name:": "Zotero de new-collection-name",
-            "Tag": "Zotero de general-tag", "Tags": "Zotero de pane-tags", "+ Filter": "the same word in German",
+            "Tag": "Zotero de general-tag", "Tags": "Zotero de pane-tags", "Tags…": "Zotero de pane-tags (Suggested's Based On menu)", "+ Filter": "the same word in German",
             "Tag: { $tag }": "Zotero de general-tag (the annotation filter's tag tooltip, psplit140 cut 8)",
             "Magenta": "Zotero de general-magenta", "Orange": "Zotero de general-orange",
             "Snapshot": "Zotero de preferences-reader-open-snapshots-using", "Video": "Zotero de file-type-video",
@@ -111,9 +113,11 @@ describe("Weavero — translations: every locale file matches en-US", function (
             "Ctrl": "Spanish Firefox and Zotero es-ES write Ctrl",
             "Extras": "the same word in Spanish (RAE: extra)", "p. { $page }": "the Spanish page abbreviation",
             "Magenta": "Zotero es-ES general-magenta", "S": "the initial of Sesión",
+            "similar": "the same word in Spanish (the kind of a similar paper in the Connections window)",
         },
         "zh-CN": {
             "Ctrl": "Chinese Firefox writes Ctrl", "Shift": "Chinese Firefox writes Shift",
+            "Page Up": "the key's name on Chinese keyboards", "Page Down": "the key's name on Chinese keyboards",
         },
         "it-IT": {
             "Ctrl": "Italian Firefox and Zotero it-IT write Ctrl",
@@ -134,6 +138,9 @@ describe("Weavero — translations: every locale file matches en-US", function (
             "weavero-rpanel-dialog-page": "Page: Zotero fr-FR reader-page",
             "weavero-people-pane-wk-count": "publication(s): the same word in French",
             "weavero-people-scope-least": "publications: the same word in French",
+        },
+        "es-ES": {
+            "weavero-conn-similar-word": "similar: the same word in Spanish",
         },
     };
 
@@ -284,7 +291,7 @@ describe("Weavero — translations: every locale file matches en-US", function (
 
             it("starts with the machine-assisted translation notice", () => {
                 const head = file().src.split("\n").slice(0, 8).join("\n");
-                assert.include(head, HEADER, "the header says it awaits a native speaker's review");
+                assert.include(head, HEADER, "the header says it is machine-assisted and welcomes native speakers' corrections");
             });
 
             it("has exactly en-US's messages and, per message, the same parts", () => {

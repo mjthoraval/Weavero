@@ -698,7 +698,7 @@ describe("Weavero — default attachment: Default Attachment 1.1.0's tag picks",
         // (window-wiring.ts "legacy-prompt") finds nothing to ask.
         const w2 = await wvT.openMainWindow(30000);
         assert.isOk(w2, "fixture: a second main window");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         try {
             // Never closed before it has loaded (tests.md).
             assert.isOk(await wvT.waitFor(() => w2.document.readyState === "complete", 15000), "fixture: the second window has loaded");

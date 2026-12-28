@@ -4,7 +4,7 @@
 // 11 beta.10 gave for an AIP Physics of Fluids paper (MJT 2026-12-11) -- no
 // publisher text or PDF here.
 import { expect } from "chai";
-import { wvSdtRunText } from "../../src/lib/sdt-run-text";
+import { wvIsSpace, wvSdtRunAligned, wvSdtRunText } from "../../src/lib/sdt-run-text";
 import { wvRefList } from "../../src/lib/ref-list";
 
 /** One text-map line: its text, where it starts, each character `w` wide;
@@ -90,5 +90,38 @@ describe("sdt-run-text: what the PDF's text layer lost, put back from the text m
             "Varghese, N. and J. R. Castrejón-Pita, Sci. Rep. 15, 6496 (2025).",
             "Álvarez-Novoa, F. and D. Quéré, Nat. Commun. 13, 1703 (2022).",
         ]);
+    });
+});
+
+describe("sdt-run-text: the hyphen at the end of a run, in a DOI or an address (refslearn147)", () => {
+    const linked = (url: string, ...segs: Seg[]) => ({ ...run(...segs), target: { url } });
+    it("a DOI printed over two lines, a run a line, keeps it", () => {
+        expect(wvSdtRunText(run({ s: "https://doi.org/10.5555/t12889", hy: true }))).to.equal("https://doi.org/10.5555/t12889-");
+        const e = "Alder, M. 2019 Rain on roads. J. Drops 12, 105. ";
+        const block = { type: "listitem", reference: true, anchor: { pageRects: [[8, 50, 600, 400, 607]] },
+            content: [run({ s: e }), run({ s: "https://doi.org/10.5555/annurev", hy: true }), run({ s: "soc-0197500-z", x: 50 })] };
+        expect(wvRefList({ content: [{ type: "list", content: [block] }] } as never).entries[0].text).to.contain("10.5555/annurev-soc-0197500-z");
+    });
+    it("an address whose link has it, at the run's end or before a small letter", () => {
+        const url = "https://example.org/rain/param-db/on-the-roads";
+        expect(wvSdtRunText(linked(url, { s: "https://example.org/rain/param", hy: true }))).to.equal("https://example.org/rain/param-");
+        expect(wvSdtRunText(linked(url, { s: "example.org/rain/param", hy: true }, { s: "db/on", x: 50 }))).to.equal("example.org/rain/param-db/on");
+    });
+    it("no link, or a link without it: a word cut at the line's end", () => {
+        expect(wvSdtRunText(run({ s: "https://example.org/imperm", hy: true }))).to.equal("https://example.org/imperm");
+        expect(wvSdtRunText(linked("https://example.org/a-b/impermeable", { s: "example.org/a-b/imperm", hy: true }, { s: "eable", x: 50 }))).to.equal("example.org/a-b/impermeable");
+        expect(wvSdtRunText(run({ s: "imperm", hy: true }))).to.equal("imperm");
+    });
+    it("each character keeps its glyph, the hyphen its own", () => {
+        const a = wvSdtRunAligned(run({ s: "10.5555/t12", hy: true }));
+        expect(a.glyphs!.length).to.equal(a.text.length);
+    });
+});
+
+describe("a space of a run (wvIsSpace)", () => {
+    it("is what \\s has as one, for every code unit", () => {
+        const wrong: number[] = [];
+        for (let c = 0; c <= 0xffff; c++) if (wvIsSpace(c) !== /\s/u.test(String.fromCharCode(c))) wrong.push(c);
+        expect(wrong).to.deep.equal([]);
     });
 });

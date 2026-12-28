@@ -113,16 +113,17 @@ describe("Weavero — Why relevant at a glance: a line per reason (whyrel140)", 
             const check = (where) => {
                 const text = (it) => body.querySelector(".wv-fd-row[data-wv-fd-item='" + it.id + "'] .wv-fd-text");
                 const m = text(marked), p = text(plain);
-                assert.isTrue(m.textContent.startsWith("WV-TEST why: rings, rims and H2O splashes 2020"), where + ": " + m.textContent);
+                assert.equal(m.querySelector(".wv-ref-who").textContent, "2020", where + ": as every list draws a paper (modules/ref-line.ts)");
+                assert.equal(m.querySelector(".wv-ref-title").textContent, "WV-TEST why: rings, rims and H2O splashes", where);
                 assert.equal(m.querySelector("i").textContent, "rims", where);
                 assert.equal(m.querySelector("sub").textContent, "2", where);
                 assert.equal(win.getComputedStyle(m.querySelector("i")).fontStyle, "italic", where);
-                assert.isTrue(p.textContent.startsWith(PLAIN), where + ": " + p.textContent);
+                assert.equal(p.querySelector(".wv-ref-title").textContent, PLAIN, where);
                 assert.isNull(p.querySelector("i, sub"), where);
                 assert.include(row("lib").title, "WV-TEST why: rings, rims and H2O splashes", where + ": the reason's tooltip");
                 for (const el of body.querySelectorAll("*")) for (const at of ["title", "aria-label"]) assert.notMatch(el.getAttribute(at) || "", /<\/?(i|sub)>/, where + ": " + at);
                 // Two lines at the most, cut by the width.
-                assert.isAtMost(m.getBoundingClientRect().height, 2 * parseFloat(win.getComputedStyle(m).lineHeight || "20") + 4, where);
+                assert.isAtMost(m.querySelector(".wv-ref-what").getBoundingClientRect().height, 2 * parseFloat(win.getComputedStyle(m).lineHeight || "20") + 4, where);
             };
             draw(reasons, 200, more);
             check("the feeds' pane");
@@ -379,6 +380,31 @@ describe("Weavero — Why relevant at a glance: a line per reason (whyrel140)", 
         assert.deepEqual(out.map((e) => e.className), [], "nothing past the pane's edge");
         pane.style.width = "min-content";
         assert.isAtMost(body.querySelector(".wv-fd-sec").getBoundingClientRect().width, 1, "no width of its own");
+    });
+
+    // Review of 26 Dec 2026, J20: the names come from an index of every library, and one paper not loaded stopped the click.
+    it("an author's papers, one of them in a group not opened yet: My Library's are selected, else the group's", async function () {
+        const I = /** @type {any} */ (Zotero.Items), had = ["get", "getLibraryAndKeyFromID"].map((k) => [k, Object.prototype.hasOwnProperty.call(I, k), I[k]]);
+        const FAR = 987654321, LIB = 987654, calls = [];
+        let ids = [NEAR.id, FAR];
+        stub("_wvPeopleItemsByName", async () => ids);
+        stub("_wvPeopleWtShowInLib", async (_w, list) => { calls.push(list); return true; });
+        I.get = function (x) {
+            if (Number(x) === FAR) throw new (/** @type {any} */ (Zotero).Exception.UnloadedDataException)("Item " + FAR + " not yet loaded");
+            return had[0][2].apply(this, arguments);
+        };
+        I.getLibraryAndKeyFromID = function (x) { return Number(x) === FAR ? { libraryID: LIB, key: "WVFARAWY" } : had[1][2].apply(this, arguments); };
+        try {
+            draw([{ k: "author", w: 30, names: ["Min Si Wvwhyauthor"] }], 306);
+            click(row("author").querySelector(".wv-fd-go"));
+            assert.ok(await wvT.waitFor(() => calls.length === 1, 5000, 30), "the click selects");
+            assert.deepEqual(calls[0], [NEAR.id]);
+            ids = [FAR];
+            click(row("author").querySelector(".wv-fd-go"));
+            assert.ok(await wvT.waitFor(() => calls.length === 2, 5000, 30), "only in the group: selected there");
+            assert.deepEqual(calls[1], [FAR]);
+        }
+        finally { for (const [k, own, was] of had) { if (own) I[k] = was; else delete I[k]; } }
     });
 
     it("what a reason names leads to it: the page, the papers, the related row, the alerts; a journal is plain text", async function () {

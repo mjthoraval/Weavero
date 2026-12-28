@@ -9,6 +9,7 @@
 //   2. works?filter=doi:A,doi:B,... for the titles, and all the authors (the list names the first alone), of the entries with a
 //      DOI that are not given as printed, and to check the DOIs Crossref found: several values of one filter are any of them
 //      (200 asked, 200 given; the same day).
+// Many papers, by a press in the Connections window (2026-12-27): the same two questions, of up to 100 DOIs each, never one a paper.
 // A DOI the publisher did not give is Crossref's own finding ("doi-asserted-by": "crossref"), and can be another work's: the
 // second answer is compared with the entry (wvRoSame), and one that contradicts it changes nothing of it (refsonline141b). A
 // printed entry's too (all 37 DOIs of the Nature list), and one that was not checked is written nowhere (refsonline141d).
@@ -18,6 +19,7 @@
 import { wvRefApproxDistance, wvRefCleanDOI, wvRefCompact } from "./ref-match";
 import { wvRefWebPlaceAgrees, wvRefWebTitleStands } from "./ref-web";
 import { wvCkFresh } from "./cited-keep";
+import { WV_ANY_TAG } from "./tag-re";
 
 const API = "https://api.crossref.org/works";
 /** DOIs in the second request, at most: an address of 5.6 kB. The entries beyond keep what the first one gave. */
@@ -32,8 +34,10 @@ const V = 4;
 
 /** One entry of Crossref's list; "" for what it does not give. `raw`: the reference as printed; `label`: its
  *  number there ("[12]", "12."). An entry's `key` often ends with a number too, which nothing says is the paper's: not used.
- *  `guess`: its DOI is Crossref's finding, not the publisher's, and no record of that DOI has been compared with the entry. */
-export interface WvRoRef { doi: string; author: string; year: string; title: string; journal: string; volume: string; page: string; raw: string; label: string; guess: boolean }
+ *  `guess`: its DOI is Crossref's finding, not the publisher's, and no record of that DOI has been compared with the entry.
+ *  `names`: the authors of `author` one by one, "J. Adams", when it was written here from the paper's own record; without it `author` is the
+ *  publisher's text, in any form ("Adams, John"), which nothing splits (apinames359). A last "et al.": there are others. A list kept before has none. */
+export interface WvRoRef { doi: string; author: string; year: string; title: string; journal: string; volume: string; page: string; raw: string; label: string; guess: boolean; names?: string[] }
 
 /** What Crossref answered for the paper `doi`. `at`: when it was asked (ms); `date`: that day; `unknown`: it does not have the
  *  paper; `short`: titles are missing that the second request was to bring: it failed, or its answer lacks their works; `unsure`: DOIs
@@ -51,7 +55,7 @@ const apart = (s: string): string => s.replace(/(\p{L}{2})(?=<(?:mml:)?math\b)/g
 function plain(x: unknown): string {
     if (typeof x !== "string" && typeof x !== "number") return "";
     const ent = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
-    const bare = (s: string) => apart(s).replace(/<\/?[a-z][^<>]*>/gi, "");
+    const bare = (s: string) => apart(s).replace(WV_ANY_TAG, "");
     // Twice: "&amp;amp;" and "&lt;i&gt;" are met.
     return bare(ent(ent(bare(String(x))))).normalize("NFC").replace(/\s+/g, " ").trim().slice(0, TEXT_MAX);
 }
@@ -87,7 +91,8 @@ export function wvRoRefs(json: unknown): WvRoRef[] | null {
         const ref: WvRoRef = {
             doi: wvRefCleanDOI(plain(r.DOI)) || "",
             author: plain(r.author).replace(/[\s,;]+$/, ""),
-            year: (/\b(?:1[5-9]|20)\d\d\b/.exec(plain(r.year)) || [""])[0],
+            // "2015a" too.
+            year: (/\b(?:1[5-9]|20)\d\d(?!\d)/.exec(plain(r.year)) || [""])[0],
             title: plain(r["article-title"]),
             journal: plain(r["journal-title"]) || plain(r["volume-title"]) || plain(r["series-title"]),
             volume: plain(r.volume), page: plain(r["first-page"]),
@@ -119,20 +124,27 @@ export function wvRoWants(refs: WvRoRef[]): string[] {
     return Array.from(new Set(by.filter((r) => r.doi.indexOf(",") < 0).map((r) => r.doi))).slice(0, WV_RO_NAMES_MAX);
 }
 
-/** An author of Crossref's record: "Adams, J. K."; a name in Chinese characters whole, a group by its name. */
-function person(x: unknown): string {
+/** An author of Crossref's record, as a reference list prints them, "Adams, J. K.", and with the initials first; a name in Chinese characters
+ *  whole, a group by its name. */
+function person(x: unknown): { text: string; name: string } {
+    const one = (s: string) => ({ text: s, name: s });
     const a = rec(x), family = plain(a?.family), given = plain(a?.given);
-    if (!family) return plain(a?.name) || given;
-    if (!given) return family;
-    if (/^\p{Script=Han}/u.test(family)) return family + given;
-    return family + ", " + given.split(" ").map((w) => w.split("-").filter((p) => p).map((p) => Array.from(p)[0].toUpperCase() + ".").join("-")).filter((w) => w).join(" ");
+    if (!family) return one(plain(a?.name) || given);
+    if (!given) return one(family);
+    if (/^\p{Script=Han}/u.test(family)) return one(family + given);
+    const initials = given.split(" ").map((w) => w.split("-").filter((p) => p).map((p) => Array.from(p)[0].toUpperCase() + ".").join("-")).filter((w) => w).join(" ");
+    return { text: family + ", " + initials, name: (initials + " " + family).trim() };
 }
 
-/** The authors as a reference list prints them: "Adams, J., Brown, K. & Clark, L.". */
-function people(xs: unknown): string {
-    const all = (Array.isArray(xs) ? xs as unknown[] : []).map(person).filter((a) => a);
-    if (all.length > WV_RO_AUTHORS_MAX) return all.slice(0, WV_RO_AUTHORS_MAX).join(", ") + " et al.";
-    return all.length > 1 ? all.slice(0, -1).join(", ") + " & " + all[all.length - 1] : all.join("");
+/** The authors as a reference list prints them, "Adams, J., Brown, K. & Clark, L.", and the names one by one, with "et al." last when there
+ *  are more than are written or one that the record does not name. */
+function people(xs: unknown): { text: string; names: string[] } {
+    const given = Array.isArray(xs) ? xs as unknown[] : [], who = given.map(person).filter((a) => a.text), all = who.map((a) => a.text);
+    const names = who.slice(0, WV_RO_AUTHORS_MAX).map((a) => a.name);
+    if (names.length < given.length) names.push("et al.");
+    if (all.length > WV_RO_AUTHORS_MAX) return { text: all.slice(0, WV_RO_AUTHORS_MAX).join(", ") + " et al.", names };
+    const text = all.length > 1 ? all.slice(0, -1).join(", ") + " & " + all[all.length - 1] : all.join("");
+    return { text, names };
 }
 
 /** The second request's address. The volume, page and journal are what an entry is compared with (wvRoSame). */
@@ -146,6 +158,17 @@ export function wvRoNamesUrl(dois: string[]): string {
 const nameWords = (s: string): string[] => s.split(/[^\p{L}\p{M}'’]+/u).map((w) => wvRefCompact(w).replace(/([aou])e/g, "$1").replace(/aa/g, "a")).filter((w) => w);
 const GROUP = /\b(?:collaborations?|consorti(?:um|a)|groups?|teams?|committee|network|society|association|organi[sz]ation|institute|council|project|investigators)\b/i;
 const latin = (w: string): boolean => /^\p{Script=Latin}+$/u.test(w);
+
+/** Particles, one or more, glued to a name ("VanderMeld"). */
+const GLUED = /^(?:van|von|der|den|del|della|de|di|du|da|la|le|mac|mc|al|el|o|d|l)+$/;
+/** Is `p` a part of the name of these `words`? One of three or four letters is a word of it, or words side by side, or one with
+ *  particles before it or an initial after it: "Lin" is no part of "Collins". */
+function isPart(p: string, words: string[]): boolean {
+    if (p.length < 3) return false;
+    if (p.length > 4) return words.join("").includes(p);
+    return words.some((m, i) => (m.endsWith(p) && (m === p || GLUED.test(m.slice(0, -p.length)))) || (m.startsWith(p) && m.length === p.length + 1)
+        || words.slice(i).some((_x, k) => words.slice(i, i + k + 1).join("") === p));
+}
 
 /** Is one of the record's authors `xs` the entry's `author`? "?" when they cannot be compared: one is missing or a group, or
  *  the two are not in the same letters. */
@@ -161,12 +184,12 @@ function sameAuthor(author: string, xs: unknown): "same" | "other" | "?" {
             const w = ws.join("");
             if (!w) continue;
             // Two letters are a name of their own ("Li"), never a part of one.
-            if (mine.includes(w) || w === whole || (w.length >= 3 && whole.includes(w))) return "same";
-            if (mine.some((m) => m.length >= 3 && (w.includes(m) || (m.length >= 6 && w.length >= 6 && wvRefApproxDistance(m, w, 1) <= 1)))) return "same";
+            if (mine.includes(w) || w === whole || isPart(w, mine)) return "same";
+            if (mine.some((m) => isPart(m, ws) || (m.length >= 6 && w.length >= 6 && wvRefApproxDistance(m, w, 1) <= 1))) return "same";
             if (!/[^\p{Script=Latin}]/u.test(w) && !group) read = true;
         }
         // A Chinese name: whole in the entry, in two parts in the record.
-        if (names[0].concat(names[1]).join("") === whole) return "same";
+        if (names[0].concat(names[1]).join("") === whole || names[1].concat(names[0]).join("") === whole) return "same";
     }
     return read && mine.every(latin) && !GROUP.test(author) && !/^[A-Z]{2,6}$/.test(author) ? "other" : "?";
 }
@@ -264,20 +287,19 @@ function printed(r: WvRoRef, w: Rec): boolean {
  *  another work's keeps the publisher's words alone, and loses that DOI when Crossref found it; a printed one keeps its words
  *  whatever comes. Null when it is no list. */
 export function wvRoNamed(refs: WvRoRef[], json: unknown): WvRoRef[] | null {
-    const items = rec(rec(json)?.message)?.items;
-    if (!Array.isArray(items)) return null;
-    const by = new Map<string, Rec>();
-    for (const x of items as unknown[]) { const w = rec(x), d = w && wvRefCleanDOI(plain(w.DOI)); if (w && d) by.set(d, w); }
+    const by = wvRoRecords(json);
+    if (!by) return null;
     return refs.map((r) => {
-        const w = asks(r) ? by.get(r.doi) : undefined;
+        const w = asks(r) ? by.get(r.doi) as Rec | undefined : undefined;
         if (!w) return r;
         if (r.raw) return { ...r, doi: printed(r, w) ? r.doi : "", guess: false };
         if (r.guess && says(r)) { if (!found(r, w)) return { ...r, doi: "", guess: false }; }
         else if (wvRoSame(r, w) === "other") return r;
         const year = (/^\d{4}/.exec(plain((rec(w.issued)?.["date-parts"] as unknown[][] | undefined)?.[0]?.[0])) || [""])[0];
+        const who = people(w.author), names = who.text ? who.names : r.names;
         return {
             doi: r.doi, title: r.title || first(w.title), raw: "", label: r.label, guess: false,
-            author: people(w.author) || r.author,
+            author: who.text || r.author, ...(names ? { names } : {}),
             year: r.year || year,
             journal: r.journal || first(w["short-container-title"]) || first(w["container-title"]),
             volume: r.volume || plain(w.volume),
@@ -295,6 +317,35 @@ export function wvRoLeft(refs: WvRoRef[], dois: string[], json: unknown): boolea
 
 /** Has a row of `refs` lost its DOI because the check did not come: one of the `dois` asked, and no record of it? */
 export const wvRoUnsure = (refs: WvRoRef[], dois: string[]): boolean => refs.some((r) => r.guess && says(r) && dois.includes(r.doi));
+
+/** Many papers by a press (modules/refs-online.ts _wvRefsOnlineMany): DOIs in one request, at most, and the length of its address. */
+export const WV_RO_MANY = 100;
+const MANY_LONG = 6000;
+/** Can `doi` stand in a filter? One that is no DOI has the whole request refused (400, seen 2026-12-27), and a comma splits it. */
+export const wvRoAskable = (doi: string): boolean => /^10\.\d{4,9}\/[^\s,]+$/.test(doi);
+/** How many of `dois`, from the first, go in one request. */
+export function wvRoGroup(dois: string[]): number {
+    let n = 0;
+    for (let long = 0; n < dois.length && n < WV_RO_MANY; n++) { long += encodeURIComponent(dois[n]).length + 5; if (n && long > MANY_LONG) break; }
+    return n;
+}
+/** The address of the lists of several papers. */
+export const wvRoListsUrl = (dois: string[]): string => API + "?filter=" + dois.map((d) => "doi:" + d.split("/").map(encodeURIComponent).join("/")).join(",") + "&select=DOI,reference&rows=" + WV_RO_MANY;
+/** The records of the answer `json`, by DOI; null when it is no list. */
+export function wvRoRecords(json: unknown): Map<string, object> | null {
+    const items = rec(rec(json)?.message)?.items, out = new Map<string, object>();
+    if (!Array.isArray(items)) return null;
+    for (const x of items as unknown[]) { const w = rec(x), d = w && wvRefCleanDOI(plain(w.DOI)); if (w && d) out.set(d, w); }
+    return out;
+}
+/** The entries of each of the papers `dois` in the answer `json`; null for one that Crossref does not have. One that is announced and was not sent
+ *  is left out: nothing is known of it. Null when it is no list. */
+export function wvRoLists(json: unknown, dois: string[]): Map<string, WvRoRef[] | null> | null {
+    const by = wvRoRecords(json), all = Number(rec(rec(json)?.message)?.["total-results"]), out = new Map<string, WvRoRef[] | null>();
+    if (!by) return null;
+    for (const d of dois) { const w = by.get(d); if (w) out.set(d, wvRoRefs({ message: w })); else if (all <= by.size) out.set(d, null); }
+    return out;
+}
 
 /** The entry as a reference list prints it: as the paper does, else "Author (year). Title. Journal 12, 345. doi:10...", its number before it where it has one, or
  *  without a title "Author, Journal 12, 345 (year). doi:10..." -- after "(year). " the matcher reads a title. A DOI that Crossref found and that is
@@ -328,7 +379,8 @@ export function wvRoRead(doc: unknown, doi: string, now: number): WvRoAnswer | n
         const r = rec(x);
         if (!r) return null;
         const s = (k: string) => (typeof r[k] === "string" ? r[k] as string : "");
-        refs.push({ doi: s("doi"), author: s("author"), year: s("year"), title: s("title"), journal: s("journal"), volume: s("volume"), page: s("page"), raw: s("raw"), label: s("label"), guess: r.guess === true });
+        const ns = Array.isArray(r.names) ? r.names as unknown[] : [], names = ns.filter((n): n is string => typeof n === "string" && !!n.trim());
+        refs.push({ doi: s("doi"), author: s("author"), year: s("year"), title: s("title"), journal: s("journal"), volume: s("volume"), page: s("page"), raw: s("raw"), label: s("label"), guess: r.guess === true, ...(names.length && names.length === ns.length ? { names } : {}) });
     }
     const a: WvRoAnswer = { doi, at: d.at, date: d.date, unknown: d.unknown === true, short: d.short === true, unsure: d.unsure === true, refs };
     return wvRoFresh(a, now) ? a : null;

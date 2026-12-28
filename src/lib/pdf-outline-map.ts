@@ -75,7 +75,7 @@ export interface WvPdfOutlineOptions {
 }
 
 /** A pin is the middle of its text line, 5-7 pt below the line's top (measured,
- *  reader-panels.ts _wvOutlineScrollToRect): written as is, the reader's window
+ *  reader-land.ts _wvOutlineScrollToRect): written as is, the reader's window
  *  would cut the line in half. */
 const PIN_RISE = 8;
 /** A page's bottom at the top of the window would show the NEXT page: the last

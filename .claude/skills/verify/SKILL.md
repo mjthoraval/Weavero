@@ -51,7 +51,7 @@ none does.**
 - Bump in `src/manifest.json` AND `package.json` (and `package-lock.json` if
   present) — versions must match. Zotero won't reinstall an identical version.
 - Build BEFORE committing a fix and its bump: `npm run typecheck` alone
-  misses the prebuild ratchets (§2: `check:any`, `check:lint`; a new
+  misses the prebuild ratchets (§2: `check:any`, `check:ignored`, `check:lint`; a new
   `src/lib` file trips them most often), and a commit made first is left
   with no build, or with a fix-up commit and a second `-N` after it.
 - Publish ≠ release: squash-pushing dev commits does NOT reset the cycle —
@@ -65,7 +65,8 @@ npm run build
 ```
 
 `prebuild` runs typecheck — 0 errors is non-negotiable — then `check:features`,
-`check:any` (explicit `any` may not go up) and `check:lint` (the Oxlint
+`check:any` (explicit `any` may not go up), `check:ignored` (nor errors
+ignored without a word: handle it, or `// ignored: <why>`) and `check:lint` (the Oxlint
 ratchet: a file's count for a rule, or of
 disable directives, may not go up; `npm run lint` shows the new finding:
 fix it). Lower the baseline with `node scripts/check-lint.mjs --update`;

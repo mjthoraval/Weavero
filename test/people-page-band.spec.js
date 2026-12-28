@@ -34,7 +34,7 @@ describe("Weavero — Researchers: the page's top -- the right column under row 
         await wvT.sleep(300); // fixed-wait: the theme's repaint (variables re-resolved)
     };
     /** The page at exactly `width` px (null: the tab's own), laid out again. The runner's window can be narrower
-     *  than a width asked (749 px of tab on mjt, 2026-12-22): the window is widened in `before`, and the page is
+     *  than a width asked (749 px of tab on linux-a, 2026-12-22): the window is widened in `before`, and the page is
      *  held at the width (flex basis, min and max), so the container queries see it whatever the tab gives. */
     const widthTo = async (width) => {
         const px = width ? width + "px" : "";

@@ -73,7 +73,10 @@
 //     renderMessage:feedSidenav` on itemPane and #zotero-item-pane, 1.2.1-
 //     sidenavfeed.1, upstream-fixes.ts): it sits on the window's item-pane
 //     class, and the pane shows it through the class's wrap table, which it
-//     inherits; it goes when that workaround retires. And with the Group
+//     inherits; it goes when that workaround retires. With it, on the same class,
+//     the lists of a collection or several items (`wrap render:set-lists`,
+//     their sheet `wv-sl-style`, and their entries' handlers in the window's `_wvSlMenus`; 1.4.0-threelists.1,
+//     set-lists.ts). And with the Group
 //     Libraries line's fold (`wrap toggleOpenState:grpfold` on collectionsView,
 //     `grpfold:down` / `grpfold:up` on #zotero-collections-tree, 1.2.1-grpfold.1,
 //     group-fold.ts), with the collection select guard a layer of notify since
@@ -96,7 +99,7 @@
 //     Researchers button in the collections toolbar (`wv-pp-tb-button` and its
 //     sheet `wv-pp-tb-style`, 1.3.0-rsbtn, people-toolbar.ts; its listeners sit on the
 //     button itself), there only while the Researchers feature is on -- see
-//     `researchersGate` below. And with the funnel above the collections pane
+//     `trialsGate` below. And with the funnel above the collections pane
 //     (`wv-cf-tb-button` and its panel `wv-cf-popup` in the collections toolbar, its
 //     sheet `wv-cf-style`; 1.3.0-collfunnel, coll-funnel.ts, on in pre-release builds:
 //     its row rule runs inside the hidden collections' `wv-hid` layers, no layer of its
@@ -105,16 +108,24 @@
 //     strip's [Feeds] button (`wv-lt-tab-feeds`), the tab's "No feeds yet" line, its
 //     New Feed button and menu, and its sheet (`wv-ft-empty`, `wv-ft-newfeed`,
 //     `wv-ft-newfeed-menu`, `wv-ft-style`); edited by hand from the Zotero 10 run's
-//     received object on mjt (fdZ10, 2026-12-06), checked by a plain run. And
+//     received object on linux-a (fdZ10, 2026-12-06), checked by a plain run. And
 //     with the pane stub's sheet (`wv-pane-stub-style`, 1.4.0-togglestub.1,
 //     pane-stub.ts: the band behind a parked pane toggle; its state is an
 //     attribute and a variable on the toolbar, neither a recorded host), edited
-//     by hand from the Zotero 10 run's received object on tournesol (tsl1,
+//     by hand from the Zotero 10 run's received object on linux-c (tsl1,
 //     2026-12-15). And with the focus guard of List All Tabs
 //     (`lazy:tabsMenu:btnPress` / `:tagFieldBlur` on its panel, tabs.ts
 //     _wvTabsTagFieldGuard): there from the start since 1.4.0-keyrev141.1, for Tab
 //     to reach the funnel and the gear, before that from the funnel's first
-//     opening (received object of frv-k6, Zotero 10, 2026-12-23). Set
+//     opening (received object of frv-k6, Zotero 10, 2026-12-23). And with the
+//     Suggested tab's entry in the tag selector's menu (`wv-sg-tag-item`,
+//     suggested.ts _wvSgTagMenu: that menu takes no plugin entries; `trialsGate`),
+//     edited by hand from the Zotero 10 run's received object (sgn1, 2026-12-26). And
+//     with the shortcuts in the tooltips of the reader's toolbar (`readerTipKeys` on
+//     the document, lib/tip-keys.ts; the same way, tk358a, 2026-12-27). And with
+//     what notes a main window as it closes (`wv-window-closing`, window-closing.ts) and
+//     the mark of one Weavero opened (`_wvSpawned`, window-wiring.ts), the same way
+//     (wo359a, 2026-12-28). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -346,16 +357,19 @@ describe("Weavero — per-main-window wiring, characterized", function () {
         // The Researchers button (people-toolbar.ts, 1.3.0-rsbtn) is drawn only with the
         // Researchers feature on, which is in testing: on by default in a pre-release
         // build only (prefs-table.ts `devOnly`), so a release build's CI has none.
-        // people-toolbar-button.spec.js holds the button itself.
-        const researchersGate = (rec) => {
-            if (wv._wvPpTbOn && wv._wvPpTbOn()) return rec;
+        // people-toolbar-button.spec.js holds the button itself. The same for the Suggested tab's
+        // entry in the tag menu and its button (suggested.spec.js, suggested-toolbar.spec.js hold them).
+        const trialsGate = (rec) => {
+            const off = [];
+            if (!(wv._wvPpTbOn && wv._wvPpTbOn())) off.push("wv-pp-tb-button", "wv-pp-tb-style");
+            if (!(wv._wvSgOn && wv._wvSgOn())) off.push("wv-sg-tag-item", "wv-sg-tb-button", "wv-sg-tb-style");
             const out = JSON.parse(JSON.stringify(rec));
             for (const k of ["mainAtStart", "loaded"]) {
-                if (out[k] && Array.isArray(out[k].ids)) out[k].ids = out[k].ids.filter(x => x !== "wv-pp-tb-button" && x !== "wv-pp-tb-style");
+                if (out[k] && Array.isArray(out[k].ids)) out[k].ids = out[k].ids.filter(x => !off.includes(x));
             }
             return out;
         };
-        assert.deepEqual(wvT.wiringNormalize(buildNeutral(firstApplyOff(got))), wvT.wiringNormalize(buildNeutral(firstApplyOff(researchersGate(WIRING_EXPECTED)))));
+        assert.deepEqual(wvT.wiringNormalize(buildNeutral(firstApplyOff(got))), wvT.wiringNormalize(buildNeutral(firstApplyOff(trialsGate(WIRING_EXPECTED)))));
     });
 
     // The other side of FIRST_APPLY's "present or absent": when the first window's
@@ -421,7 +435,7 @@ const WIRING_EXPECTED = {
             "_wvLibrariesBoxMo:object", "_wvMainNewTabKeyH:function", "_wvObsReload:object", "_wvObsXpi:object", "_wvOvActivateHandler:function",
             "_wvOvBirthMon:string", "_wvOvFollowWired:number", "_wvOvMoveHandler:function",
             "_wvOvPollId:number", "_wvOvPosKey:string", "_wvOvSettled:boolean", "_wvPaneObs:object",
-            "_wvPinnedTabIDs:object", "_wvRedoKeyH:function", "_wvStrayObs:object", "_wvStrayObsVer:string",
+            "_wvPinnedTabIDs:object", "_wvRedoKeyH:function", "_wvSlMenus:object", "_wvStrayObs:object", "_wvStrayObsVer:string",
             // Split view (tab-split.ts, 1.0.5).
             "_wvTSplitRestoreArmed:boolean", "_wvTSplitSyncing:boolean", "_wvTSplits:object", "_wvTabBarDecoMo:object",
             "_wvTabExtRepositioner:object", "_wvTabGroupWinDnDOff:function", "_wvTabMultiSelOff:function",
@@ -433,7 +447,7 @@ const WIRING_EXPECTED = {
             "listen maxSpan:contextmenu", "listen maxSpan:rbup", "listen menuIconsEager", "listen newWindowKey", "listen openBesideKey", "listen ovFollow:unload",
             "listen reopenClosedKey", "listen stuckDropRow:dragend", "listen stuckDropRow:dragenter", "listen stuckDropRow:dragexit", "listen stuckDropRow:dragleave",
             "listen stuckDropRow:dragover", "listen stuckDropRow:drop", "listen tabGroupDnD:escKey", "listen tabGroupWinDnD:dragover",
-            "listen tabGroupWinDnD:drop", "listen xwinDrop:dragover", "listen xwinDrop:drop",
+            "listen tabGroupWinDnD:drop", "listen wv-window-closing", "listen xwinDrop:dragover", "listen xwinDrop:drop",
             // Zotero's progress window with minimize and maximize (progress-window.ts, 2026-11-26).
             "wrap openDialog:progressWindow",
         ],
@@ -453,7 +467,7 @@ const WIRING_EXPECTED = {
         ],
         Zotero_Tabs: [
             "_wvOrigCanUnloadTS", "wrap close:trace+lastView", "wrap getState:normalize", "wrap markAsLoaded:trace",
-            "wrap restoreState:trace", "wrap select:trace", "wrap updateSidebarLayout:splitSidebar",
+            "wrap rename:splitFooter", "wrap restoreState:trace", "wrap select:trace", "wrap updateSidebarLayout:splitSidebar",
         ],
         itemsView: [
             "_wvCacheStateWired", "_wvCollChangeWrapped", "_wvIsSelectableOrig", "_wvOrigResetColumns",
@@ -489,7 +503,7 @@ const WIRING_EXPECTED = {
         ],
         itemPane: [
             "_wvCountWired", "_wvOrigRenderBatchPrompt", "_wvOrigSetItemPaneMessage",
-            "wrap renderMessage:feedSidenav",
+            "wrap render:set-lists", "wrap renderMessage:feedSidenav",
             // WV-TEMP-FEEDHEAD: on the window's item-pane prototype, seen through it.
             "wrap setReadLabel:feedHead", "wrap setTranslateButton:feedHead",
         ],
@@ -498,8 +512,8 @@ const WIRING_EXPECTED = {
             "_wvAdvSearchWinHandler", "_wvAdvSearchWinWire", "_wvCollSearchKeyHandler", "_wvCollSearchUnwire",
             "_wvCollSearchWired", "_wvCollTreeGestures", "_wvCollTreeUnwire", "_wvCollTreeWired",
             "_wvMenuGhostFix", "_wvMenuGhostUnwire", "_wvReaderFindKeyHandler", "_wvReaderFindRoute",
-            "_wvReaderFindUnwire", "listen colPickMark:popupshowing", "listen defpane:contextmenu", "listen filterPanel:keys",
-            "listen lazy:ppCmark:click", "listen lazy:ppCmark:mousedown", "listen xwinDrop:dragstart",
+            "_wvReaderFindUnwire", "listen abs4:focusin", "listen abs4:mousedown", "listen colPickMark:popupshowing", "listen defpane:contextmenu", "listen filterPanel:keys",
+            "listen lazy:ppCmark:click", "listen lazy:ppCmark:mousedown", "listen readerTipKeys", "listen xwinDrop:dragstart",
         ],
         documentElement: [],
         "#zotero-itemmenu": [
@@ -531,7 +545,7 @@ const WIRING_EXPECTED = {
         ],
         "#zotero-item-pane": [
             "_wvCountWired", "_wvOrigRenderBatchPrompt", "_wvOrigSetItemPaneMessage",
-            "wrap renderMessage:feedSidenav",
+            "wrap render:set-lists", "wrap renderMessage:feedSidenav",
             "wrap setReadLabel:feedHead", "wrap setTranslateButton:feedHead",
         ],
         "#zotero-context-pane": [
@@ -559,7 +573,7 @@ const WIRING_EXPECTED = {
             "listen hamburgerPromo:menu_fileQuitItemWin:showing",
         ],
         ids: [
-            "wv-anchor-indicator-style",
+            "wv-abs4-style", "wv-anchor-indicator-style",
             // The bookmarks layouts (bm-layouts.ts): the shared pane sheet and the dropdown's. The
             // default since 2026-12-07, "Button and Section" (bm-layout-button.ts, DEC-21), has no
             // sheet of its own, its Bookmarks button at row 1's end, and its section hidden on a new
@@ -595,7 +609,7 @@ const WIRING_EXPECTED = {
             // researchersGate): at row 1's end since citetab.13 (MJT 2026-12-07 ~17:5x, "Row 1 end, trial
             // ends (Recommended)"; until then the trial's "none" left no button there).
             "wv-pp-tb-button", "wv-pp-tb-style",
-            "wv-selected-tab-ring", "wv-sf-styles", "wv-sticky-heads-styles", "wv-tab-group-styles", "wv-tab-library-tooltip", "wv-tabs-menu-clear-btn",
+            "wv-selected-tab-ring", "wv-sf-styles", "wv-sg-tag-item", "wv-sg-tb-button", "wv-sg-tb-style", "wv-sl-style", "wv-sticky-heads-styles", "wv-tab-group-styles", "wv-tab-library-tooltip", "wv-tabs-menu-clear-btn",
             "wv-tabs-menu-filetype-btn", "wv-tabs-menu-settings-btn", "wv-tb-toggle-collections-pane",
             "wv-tsplit-layer", "wv-tsplit-style",
             "wv-view-menuitem-outline", "wv-view-menuitem-pane", "wv-view-menuitem-selector",
@@ -617,7 +631,7 @@ const WIRING_EXPECTED = {
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean", "_wvPQListeners:object", "_wvPaneObs:object", "_wvPaneOpen:object", "_wvPinnedTabIDs:object",
             "_wvPrefObsIDs:object",
-            "_wvRedoKeyH:function", "_wvStrayObs:object", "_wvStrayObsVer:string",
+            "_wvRedoKeyH:function", "_wvSlMenus:object", "_wvSpawned:boolean", "_wvStrayObs:object", "_wvStrayObsVer:string",
             "_wvTSplitRestoreArmed:boolean", "_wvTSplitSyncing:boolean", "_wvTSplits:object", "_wvTabBarDecoMo:object",
             "_wvTabExtRepositioner:object", "_wvTabGroupWinDnDOff:function", "_wvTabMultiSelOff:function",
             "_wvThemeMQ:object", "_wvTitleGlyphIdx:number", "_wvTreeDelegate:object", "_wvWinIconName:string",
@@ -627,7 +641,7 @@ const WIRING_EXPECTED = {
             "listen menuIconsEager", "listen newWindowKey", "listen openBesideKey", "listen ovFollow:unload", "listen reopenClosedKey",
             "listen stuckDropRow:dragend", "listen stuckDropRow:dragenter", "listen stuckDropRow:dragexit", "listen stuckDropRow:dragleave", "listen stuckDropRow:dragover",
             "listen stuckDropRow:drop", "listen tabGroupDnD:escKey", "listen tabGroupWinDnD:dragover", "listen tabGroupWinDnD:drop",
-            "listen xwinDrop:dragover", "listen xwinDrop:drop",
+            "listen wv-window-closing", "listen xwinDrop:dragover", "listen xwinDrop:drop",
             "wrap openDialog:progressWindow",
         ],
         ZoteroPane: [
@@ -641,7 +655,8 @@ const WIRING_EXPECTED = {
         ],
         Zotero_Tabs: [
             "_wvOrigCanUnloadTS", "_wvSidebarIsolated", "_wvSidebarKey", "wrap close:trace+lastView", "wrap getState:normalize",
-            "wrap markAsLoaded:trace", "wrap restoreState:trace", "wrap select:trace", "wrap updateSidebarLayout:splitSidebar",
+            "wrap markAsLoaded:trace", "wrap rename:splitFooter", "wrap restoreState:trace", "wrap select:trace",
+            "wrap updateSidebarLayout:splitSidebar",
         ],
         itemsView: [
             "_wvColIsolated", "_wvColKey", "_wvCollChangeWrapped", "_wvIsSelectableOrig",
@@ -667,7 +682,7 @@ const WIRING_EXPECTED = {
         ],
         itemPane: [
             "_wvCountWired", "_wvOrigRenderBatchPrompt", "_wvOrigSetItemPaneMessage",
-            "wrap renderMessage:feedSidenav",
+            "wrap render:set-lists", "wrap renderMessage:feedSidenav",
             // WV-TEMP-FEEDHEAD: on the window's item-pane prototype, seen through it.
             "wrap setReadLabel:feedHead", "wrap setTranslateButton:feedHead",
         ],
@@ -676,8 +691,8 @@ const WIRING_EXPECTED = {
             "_wvAdvSearchWinHandler", "_wvAdvSearchWinWire", "_wvCollSearchKeyHandler", "_wvCollSearchUnwire",
             "_wvCollSearchWired", "_wvCollTreeGestures", "_wvCollTreeUnwire", "_wvCollTreeWired",
             "_wvMenuGhostFix", "_wvMenuGhostUnwire", "_wvReaderFindKeyHandler", "_wvReaderFindRoute",
-            "_wvReaderFindUnwire", "listen colPickMark:popupshowing", "listen defpane:contextmenu", "listen filterPanel:keys",
-            "listen lazy:ppCmark:click", "listen lazy:ppCmark:mousedown", "listen xwinDrop:dragstart",
+            "_wvReaderFindUnwire", "listen abs4:focusin", "listen abs4:mousedown", "listen colPickMark:popupshowing", "listen defpane:contextmenu", "listen filterPanel:keys",
+            "listen lazy:ppCmark:click", "listen lazy:ppCmark:mousedown", "listen readerTipKeys", "listen xwinDrop:dragstart",
         ],
         documentElement: [],
         "#zotero-itemmenu": [
@@ -708,7 +723,7 @@ const WIRING_EXPECTED = {
         ],
         "#zotero-item-pane": [
             "_wvCountWired", "_wvOrigRenderBatchPrompt", "_wvOrigSetItemPaneMessage",
-            "wrap renderMessage:feedSidenav",
+            "wrap render:set-lists", "wrap renderMessage:feedSidenav",
             "wrap setReadLabel:feedHead", "wrap setTranslateButton:feedHead",
         ],
         "#zotero-context-pane": [
@@ -736,7 +751,7 @@ const WIRING_EXPECTED = {
             "listen hamburgerPromo:menu_fileQuitItemWin:showing",
         ],
         ids: [
-            "wv-anchor-indicator-style",
+            "wv-abs4-style", "wv-anchor-indicator-style",
             "wv-bmpane-style", "wv-bookmarks-style",
             "wv-bookmarks-toolbar-button", "wv-cf-popup", "wv-cf-style", "wv-cf-tb-button", "wv-coll-aids-sheet",
             "wv-compact-titlebar-styles", "wv-early-compact-css", "wv-filter-bar", "wv-filter-popup",
@@ -750,7 +765,7 @@ const WIRING_EXPECTED = {
             "wv-pane-stub-style",   // the pane stub's sheet (pane-stub.ts)
             "wv-panelock-style", "wv-pinned-tab-style", "wv-pp-cmark-style",
             "wv-pp-tb-button", "wv-pp-tb-style",   // the Researchers button, row 1's end since citetab.13
-            "wv-selected-tab-ring", "wv-sf-styles", "wv-sticky-heads-styles", "wv-tab-group-styles", "wv-tab-library-tooltip", "wv-tabs-menu-clear-btn",
+            "wv-selected-tab-ring", "wv-sf-styles", "wv-sg-tag-item", "wv-sg-tb-button", "wv-sg-tb-style", "wv-sl-style", "wv-sticky-heads-styles", "wv-tab-group-styles", "wv-tab-library-tooltip", "wv-tabs-menu-clear-btn",
             "wv-tabs-menu-filetype-btn", "wv-tabs-menu-settings-btn", "wv-tb-toggle-collections-pane",
             "wv-tsplit-layer", "wv-tsplit-style",
             "wv-view-menuitem-outline", "wv-view-menuitem-pane", "wv-view-menuitem-selector",

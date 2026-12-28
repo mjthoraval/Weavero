@@ -19,7 +19,7 @@ describe("Weavero — plugin compat: Saved Search Folders installed for this run
         addon = await AddonManager.getAddonByID(SSF_ID);
         if (!addon) {
             // pathToFile refuses a forward-slash path on Windows ("Unexpected path value").
-            const install = await AddonManager.getInstallForFile(Zotero.File.pathToFile(xpi.replace(/\//g, "\\")));
+            const install = await AddonManager.getInstallForFile(Zotero.File.pathToFile(Zotero.isWin ? xpi.replace(/\//g, "\\") : xpi));
             await install.install();
             addon = await AddonManager.getAddonByID(SSF_ID);
         }

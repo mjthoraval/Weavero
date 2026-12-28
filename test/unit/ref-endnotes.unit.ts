@@ -1,7 +1,7 @@
 // Node-tier unit tests for src/lib/ref-endnotes.ts (the works an endnote cites, read from its text) --
 // plain Node via `npm run test:unit`, no Zotero. Every name and title here is made up.
 import { expect } from "chai";
-import { wvEndnoteFind, wvEndnoteFindDated, wvEndnoteFindPrinted, wvEndnoteLabel, wvEndnoteParts, WvEndnoteShelf, wvEndnotesIsTitle, wvEndnoteWorkOfEntry, wvEndnoteWorkOfPart } from "../../src/lib/ref-endnotes";
+import { wvEndnoteFind, wvEndnoteFindDated, wvEndnoteFindPrinted, wvEndnoteLabel, wvEndnotePoints, wvEndnoteParts, WvEndnoteShelf, wvEndnotesIsTitle, wvEndnoteWorkOfEntry, wvEndnoteWorkOfPart } from "../../src/lib/ref-endnotes";
 
 const parts = (t: string) => wvEndnoteParts(t).map((p) => p.kind + ": " + p.text);
 const BIB = [
@@ -174,5 +174,249 @@ describe("lib/ref-endnotes -- wvEndnoteFindPrinted(): the same title, city, pres
     it("an entry whose title the PDF lost, or two entries that fit: none", () => {
         expect(at("Jacobs, J=, revised edition (London and New York: Hogan, 2015), 141.")).to.equal(-1);
         expect(at("Pictures (New York: River Books, 2007), 72.", ["Other, Ann. Pictures. New York: River Books, 2007."])).to.equal(-1);
+    });
+});
+
+describe("lib/ref-endnotes -- a title of two whole pairs of words (refslearn147)", () => {
+    it("is no pair of authors", () => {
+        expect(wvEndnoteParts("Ann Cole, Old Rivers and New Roads (London: Reed, 1987), 4.")[0].title).to.deep.equal(["old", "rivers", "new", "roads"]);
+        const s = new WvEndnoteShelf([wvEndnoteWorkOfEntry("Cole, Ann. Old Rivers and New Roads. London: Reed, 1987.")]);
+        expect(wvEndnoteFind(wvEndnoteParts("Ann Cole, Old Rivers and New Roads, 12.")[0], s, [])).to.equal(0);
+    });
+    it("two authors, or three, are still authors", () => {
+        const s = new WvEndnoteShelf([wvEndnoteWorkOfEntry("Cole, Ann, and Tom Birch. Glass Houses of the North. London: Reed, 1987.")]);
+        expect(wvEndnoteFind(wvEndnoteParts("Ann Cole and Tom Birch, Glass Houses of the North, 12.")[0], s, [])).to.equal(0);
+        expect(wvEndnoteParts("Ann Cole, Tom Birch and Dan Elm, Glass Houses (London: Reed, 1987), 4.")[0].title).to.deep.equal(["glass", "houses"]);
+    });
+});
+
+describe("lib/ref-endnotes -- an abbreviation that ends no sentence (refslearn147)", () => {
+    it("a journal's name", () => {
+        for (const j of ["J. Comput. Phys. 12, 101 (1998)", "Environ. Sci. Technol. 40, 7 (1998)", "Philos. Trans. R. Soc. London 12, 101 (1998)"]) {
+            const t = "A. Alder and B. Birch, Rain on flat roads, " + j + ".";
+            expect(parts(t), t).to.deep.equal(["full: " + t]);
+        }
+    });
+    it("\"comp.\" before who compiled it", () =>
+        expect(parts("Samuel Hirsh, The Collected Writings of the School, comp. Ann Cole (London: Quay, 1988), 4.")).to.have.length(1));
+    it("two works, or a remark and a work, are still apart", () => {
+        expect(parts("Samuel Hirsh, The Collected Writings of the School (London: Quay, 1988), 4. Ann Cole, Glass Houses (London: Reed, 1987), 12.")).to.have.length(2);
+        expect(parts("The school kept its own books for a long time. Ann Cole, Glass Houses (London: Reed, 1987), 12.")).to.deep.equal(["full: Ann Cole, Glass Houses (London: Reed, 1987), 12."]);
+    });
+});
+
+describe("lib/ref-endnotes -- a book printed without brackets (refslearn147)", () => {
+    it("the press is no author: the work is the author's", () => {
+        for (const t of ["Tom Birch, Towns, Leeds, Quay, 2003.", "Tom Birch, Towns, Leeds, Quay, 2003, p. 12."]) {
+            const p = wvEndnoteParts(t)[0];
+            expect([p.kind, p.surname, p.title, p.pairs], t).to.deep.equal(["full", "birch", ["towns"], []]);
+        }
+    });
+    it("a letter's month is no press, and an author with a year is still one", () => {
+        expect(wvEndnoteParts("Tom Birch, Towns, Leeds, May, 2003.").every((p) => p.kind !== "full")).to.equal(true);
+        expect(wvEndnoteParts("On this, Quay, 2003.")[0].pairs).to.deep.equal([{ surname: "quay", year: "2003" }]);
+    });
+});
+
+// "Author, A. (Year). Title. Journal ...": the bracket holds the year alone and only names stand before it (review 12271347-2, I1).
+describe("lib/ref-endnotes -- the author, the year in brackets, then the title", () => {
+    const one = (t: string) => { const p = wvEndnoteParts(t); expect(p.map((x) => x.text), t).to.deep.equal([t]); return p[0]; };
+    const SAND = "Sand in moving water. Annals of Water, 9, 1–12.";
+    const whole: Array<[string, string, string]> = [
+        ["Holm, G. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., & Fox, E. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G. and Fox, E. B. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., Fox, E., & Birch-Cole, T. A. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G.; Fox, E. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., et al. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., Fox, E., et al. (2003). " + SAND, "holm", "2003"],
+        ["Holm et al. (2003). " + SAND, "holm", "2003"],
+        ["Holm and Fox (2003). " + SAND, "holm", "2003"],
+        ["G. Holm (2003). " + SAND, "holm", "2003"],
+        ["G. Holm and E. Fox (2003). " + SAND, "holm", "2003"],
+        ["Holm, Greta (2003). " + SAND, "holm", "2003"],
+        ["Greta Holm (2003). " + SAND, "holm", "2003"],
+        ["Holm G, Fox E (2003). " + SAND, "holm", "2003"],
+        ["van der Holm, G. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G. (Ed.). (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., & Fox, E. (Eds.) (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., ed. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G. (2003a). " + SAND, "holm", "2003"],
+        ["Holm, G. (2003, May 4). " + SAND, "holm", "2003"],
+        ["Holm, G. (n.d.). " + SAND, "holm", ""],
+        ["Holm, G. (in press). " + SAND, "holm", ""],
+        ["Holm, G. (2003) " + SAND, "holm", "2003"],
+        ["Holm, G. (2003): " + SAND, "holm", "2003"],
+        ["Holm, G. (2003). “Sand in moving water.” Annals of Water, 9, 1–12.", "holm", "2003"],
+        ["Holm, G. (2003), »Sand in moving water«, in: Annals of Water 9, S. 1–12.", "holm", "2003"],
+        ["Holm, G. (2003): „Sand in moving water“, in: Annals of Water 9, S. 1–12.", "holm", "2003"],
+        ["Holm, G. (2003). ‘Sand in moving water’, Annals of Water, 9, 1–12.", "holm", "2003"],
+        ["Holm, G. (2003). [Sand in moving water]. Annals of Water, 9, 1–12.", "holm", "2003"],
+        ["Holm, G. (2003). sand in moving water. Annals of Water, 9, 1–12.", "holm", "2003"],
+        ["Holm, G. (2003) , " + SAND, "holm", "2003"],
+        ["Holm, G. u.a. (2003): " + SAND, "holm", "2003"],
+        ["Holm, G. (Hg.) (2003): " + SAND, "holm", "2003"],
+        ["Holm, G. (2003) (ed.): " + SAND, "holm", "2003"],
+        ["Holm, G. (4. Mai 2003). " + SAND, "holm", "2003"],
+        ["Holm, G. (4 de mayo de 2003). " + SAND, "holm", "2003"],
+        ["Holm, G. (2003, 4 mai). " + SAND, "holm", "2003"],
+        ["Holm, G., Fox, E., ... Birch, T. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., Fox, E.,... Birch, T. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., Fox, E., … & Birch, T. (2003). " + SAND, "holm", "2003"],
+        ["Holm G. B. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G., & In, E. (2003). " + SAND, "holm", "2003"],
+        ["Holm, G. B (2003). " + SAND, "holm", "2003"],
+        ["Holm (n.d.). " + SAND, "holm", ""],
+        ["Holm G., & Fox E. (2003). " + SAND, "holm", "2003"],
+        ["Holm G.B., Fox E. (2003). " + SAND, "holm", "2003"],
+    ];
+    for (const [t, who, year] of whole) it("whole: " + t.slice(0, t.indexOf("Sand")), () => {
+        const p = one(t);
+        expect([p.kind, p.surname, p.year, p.title, p.pairs]).to.deep.equal(["full", who, year, ["sand", "moving", "water"], []]);
+    });
+    it("a title that starts with a word in quotation marks, or ends with one, is read to its end", () => {
+        for (const [t, title] of [["Holm, G. (2003): „Sand“ in moving water. Annals of Water, 9, 1–12.", "sand moving water"], ["Holm, G. (2003). “Sand” and water. Annals of Water, 9, 1–12.", "sand water"],
+            ["Holm, G. (2003). Notes on ‘What is sand?’ In E. Fox (Ed.), Cold places (pp. 3–9). London: Reed.", "notes what sand"], ["Holm, G. (2003). @ is for sand. London: Reed.", "sand"]])
+            expect(one(t).title.join(" "), t).to.equal(title);
+    });
+    it("a journal's own year in brackets is no head", () => {
+        expect(wvEndnoteParts("Ann Assoc North Water (1992) 2008;54(3): 249–255").filter((p) => p.kind === "full")).to.deep.equal([]);
+    });
+    it("authors before semicolons and no year in brackets: the journal's part stays a work, without a title of initials", () => {
+        const p = wvEndnoteParts("Alder, V. S.; Birch, G. F. Water of the north and all its rivers. Cold Water Annals, [S.l.], v. 4, n. 1, p. 61-67, 2002.").filter((x) => x.kind === "full");
+        expect(p.map((x) => [x.year, x.title])).to.deep.equal([["2002", []]]);
+    });
+    it("\"Ebenda\" and \"Ebd.\" send to the note before, as \"Ibid.\" does; \"a. a. O.\" to a work named before, as \"op. cit.\" does", () => {
+        for (const t of ["Ibid., 6.", "Ibid.", "Ebenda, S. 6.", "Ebenda.", "Ebd., S. 6.", "Ebd. S. 6.", "Ebenda, Kapitel 3."]) expect(wvEndnotePoints(t), t).to.equal(false);
+        for (const t of ["Alder, op. cit., 6.", "Alder, a. a. O., S. 6.", "Alder, a.a.O., S. 6."]) {
+            expect(wvEndnotePoints(t), t).to.equal(true);
+            expect(wvEndnoteParts(t).map((x) => [x.kind, x.surname]), t).to.deep.equal([["short", "alder"]]);
+        }
+    });
+    it("an office is an author", () => {
+        const p = one("Water Office of the North. (2003). Sand in moving water. Oslo: Author.");
+        expect([p.kind, p.title]).to.deep.equal(["full", ["sand", "moving", "water"]]);
+    });
+    it("a chapter, an edition, an address, a title of a question or a year: no cut inside", () => {
+        for (const t of ["Holm, G. (2003). Sand in moving water. In E. Fox (Ed.), Cold places (pp. 3–9). London: Reed.", "Holm, G. (2003). Sand in moving water (2nd ed.). London: Reed.",
+            "Holm, G. (2003). Sand in moving water [Doctoral thesis]. University of Quay.", "Holm, G. (2003). Sand in moving water. The Annals, 9(2), 1–12. https://example.org/sand",
+            "Holm, G. (2003). Who moves the sand? The Annals, 9, 1–12.", "Holm, G. (2003). Sand and ice in 1994. Annals of Water, 9, 1–12."]) one(t);
+    });
+    it("two of them in one note are two, with a semicolon or without; after a remark, and after \"see\"", () => {
+        const a = "Holm, G. (2003). " + SAND, b = "Fox, E. (2001). Glass under rain. London: Reed.";
+        expect(parts(a + " " + b)).to.deep.equal(["full: " + a, "full: " + b]);
+        expect(parts(b + " " + a)).to.deep.equal(["full: " + b, "full: " + a]);
+        expect(parts(a.slice(0, -1) + "; " + b)).to.deep.equal(["full: " + a.slice(0, -1), "full: " + b]);
+        expect(parts("On salt, see " + a)).to.deep.equal(["full: " + a]);
+        expect(parts("The school kept its own books for a long time. " + a)).to.deep.equal(["full: " + a]);
+        expect(parts("Mary Alder, Rivers and Roads (Oxford: Hill Press, 1998), 3; " + a)).to.deep.equal(["full: Mary Alder, Rivers and Roads (Oxford: Hill Press, 1998), 3", "full: " + a]);
+    });
+    it("the bibliography's entry of that title, never another work of that author and year", () => {
+        const s = new WvEndnoteShelf(["Holm, G. (2003). Glass under rain. London: Reed.", "Holm, G. (2003). Sand in moving water. Annals of Water, 9, 1–12."].map((b) => wvEndnoteWorkOfEntry(b)));
+        const at = (t: string) => wvEndnoteFind(wvEndnoteParts(t)[0], s, []);
+        for (const w of ["Holm, G.", "G. Holm", "Holm, Greta", "Holm, G., & Fox, E."]) {
+            expect(at(w + " (2003). " + SAND), w).to.equal(1);
+            expect(at(w + " (2003). Drops on hot plates. Annals of Water, 9, 13–20."), w).to.equal(-1);
+        }
+    });
+    it("a work only a note has: the next note's short form finds it", () => {
+        const p = one("Holm, G. (2003). " + SAND);
+        expect(p.names[p.names.length - 1]).to.equal("holm");
+        expect(wvEndnoteFind(wvEndnoteParts("Holm, Sand in Moving Water, 7.")[0], new WvEndnoteShelf([wvEndnoteWorkOfPart(p, [])]), [])).to.equal(0);
+    });
+    it("a year alone, or a sentence after it, still names an author and a year", () => {
+        for (const t of ["Dunn (2016).", "Dunn, J. (2016).", "Dunn, J. (2016, p. 6).", "See Dunn (2016). This was shown again later.", "Dunn (2016). The claim is an old one.", "J. Dunn (2016). The claim is an old one."]) {
+            const p = wvEndnoteParts(t)[0];
+            expect([p.kind, p.pairs], t).to.deep.equal(["dated", [{ surname: "dunn", year: "2016" }]]);
+        }
+    });
+    it("initials alone are no title", () => {
+        for (const t of ["Alder, M., 12.", "Dunn, J. (2016, p. 6).", "Dunn, J. B. (2016)."]) expect(wvEndnoteParts(t).filter((p) => p.title.length), t).to.deep.equal([]);
+        expect(wvEndnoteParts("Mary Alder, V. (London: Reed, 1963), 4.")[0].kind).to.equal("full");
+    });
+    it("a title before the year in brackets is still the title", () => {
+        for (const t of ["Alder, Harbours (2007).", "Mary Alder, Harbours (2007), 3."]) expect(wvEndnoteParts(t)[0].title, t).to.deep.equal(["harbours"]);
+        expect(wvEndnoteParts("Alder, Harbours (2007). This is told again later.")[0].title).to.deep.equal(["harbours"]);
+    });
+});
+
+describe("lib/ref-endnotes -- the year alone in brackets: what is no title after it (second reading, 2026-12-27)", () => {
+    const read = (t: string) => wvEndnoteParts(t).map((p) => [p.kind, p.surname, p.year, p.kind === "full" ? p.title.join(" ") : ""].join("|"));
+    const HOLM = "Karl Holm, Glass Under Rain (Oslo: Reed, 1968), 45–47.", RAIN = "Karl Holm, “Glass under Rain,” Annals of Water 11 (1942): 3–5.";
+    it("another work after it, with its own year: two parts, as before", () => {
+        for (const cue of ["Cf. ", "See ", "See also ", "On this, see ", "For an older view, see "]) {
+            expect(read("Dunn (2016). " + cue + HOLM), cue).to.deep.equal(["dated|dunn|2016|", "full|holm|1968|glass under rain"]);
+            expect(read("Dunn (2016). " + cue + RAIN), cue).to.deep.equal(["dated|dunn|2016|", "full|holm|1942|glass under rain"]);
+            expect(read("Dunn, J. (2016). " + cue + HOLM), cue).to.deep.equal(["dated|dunn|2016|", "full|holm|1968|glass under rain"]);
+        }
+        expect(read("Ann Alder, Harbours (1952), 3. See also " + RAIN)).to.deep.equal(["full|alder|1952|harbours", "full|holm|1942|glass under rain"]);
+    });
+    it("pages after the year are no title", () => {
+        for (const p of ["3", "3–5", "101n4", "3, 7, and 9", "pp. 12–20"]) {
+            expect(read("Ann Alder, Harbours (1952), " + p + ". Holm, K., “Glass under Rain,” Annals of Water 9 (1963): 12–20."), p).to.deep.equal(["full|alder|1952|harbours", "full|holm|1963|glass under rain"]);
+        }
+    });
+    it("a sentence that says where the data are is no title, with the address after it too; a title that states is one", () => {
+        for (const p of ["The data are at the archive.", "All data and code are available.", "Our scripts were written in May."]) {
+            expect(read("Dunn, J. (2016). " + p + " https://example.org/sand"), p).to.deep.equal(["full|dunn|2016|"]);
+        }
+        expect(read("Dunn, J. (2016). The harbour is a cold place. https://example.org/sand")).to.deep.equal(["full|dunn|2016|harbour cold place"]);
+    });
+    it("a list of authors with their years: each one names its own work", () => {
+        expect(read("Dunn, J. (2016). Birch, T. (1987). Alder, M. (2004).")).to.deep.equal(["dated|dunn|2016|", "dated|birch|1987|", "dated|alder|2004|"]);
+    });
+    for (const t of ["Dunn, J. (2016). My translation.", "Dunn, J. (2016). The claim is an old one.", "Dunn, J. (2016), Chapter 3.", "Dunn, J. (2016). On this point the author is right.",
+        "Dunn, J. (2016). Personal communication.", "Dunn, J. (2016), Kapitel 3.", "Dunn, J. (2016). Author’s translation.", "Dunn, J. (2016). Italics mine.",
+        "Dunn (2016). Our own count differs. Leeds: Twelve, Oslo nine.", "Dunn (2016). The claim is discussed at length in chapter 4, 101–120.", "Dunn (2016). The claim is old; others differ."]) {
+        it("a sentence, no work of its own: " + t, () => { expect(wvEndnoteParts(t).filter((p) => p.kind === "full")).to.deep.equal([]); });
+    }
+    it("a row of authors and years, then a work: the work stays", () => {
+        for (const t of ["Alder (1998), Birch (1933), and van der Fox (1912).", "Alder (1998); Birch (1933).", "Dunn (2016)."]) {
+            const p = read(t + " Cf. Ann Holm, Annals of Water 9, 12 (1911).");
+            expect(p[p.length - 1], t).to.equal("full|holm|1911|annals water");
+            expect(p.filter((x) => x.startsWith("full")), t).to.have.length(1);
+        }
+    });
+    it("a title that is a sentence, and where it can be read: a work", () => {
+        expect(read("Holm, G. (2020). The great winter is beginning. Northern News. Report. Available at: https://example.org/winter")[0]).to.equal("full|holm|2020|great winter beginning");
+    });
+    it("a sentence after \"(n.d.)\" makes no work, and points to none", () => {
+        expect(read("Holm (n.d.). The claim is an old one.").filter((x) => x.startsWith("full"))).to.deep.equal([]);
+        expect(wvEndnotePoints("Holm (n.d.). The claim is an old one.")).to.equal(false);
+        expect(read("Holm, G. (n.d.). Sand in moving water. London: Reed.")).to.deep.equal(["full|holm||sand moving water"]);
+    });
+    it("a sentence, then an address: the author's work is named, the address stands for itself", () => {
+        expect(read("Dunn (2016). The data are at the archive. https://example.org/sand")[0]).to.equal("dated|dunn|2016|");
+    });
+    it("other dates in the bracket", () => {
+        for (const y of ["c. 1850", "ca. 1850", "1er mai 1850", "04.05.1850", "1850-05-04", "1850, May 4–6", "1850, May–June", "1850, 1er mai", "1850 [1820]", "1820, 1850", "1850, 2nd ed.", "1850, in press"]) {
+            const p = wvEndnoteParts("Holm, G. (" + y + "). Sand in moving water. London: Reed.");
+            expect(p.map((x) => [x.kind, x.surname, x.title.join(" ")]), y).to.deep.equal([["full", "holm", "sand moving water"]]);
+        }
+        expect(read("Holm, G. (Trans.) (2003). Sand in moving water. London: Reed.")).to.deep.equal(["full|holm|2003|sand moving water"]);
+    });
+    it("a word that sends to the work is none of its author's", () => {
+        for (const cue of ["Cf. ", "Vgl. ", "Vgl. auch ", "Compare ", "Voir ", "Siehe ", "Siehe auch ", "E.g. ", "See "]) {
+            const p = wvEndnoteParts(cue + "Holm, G. (2003). Sand in moving water. Annals of Water, 9, 1–12.");
+            expect(p.map((x) => [x.kind, x.names.join(" "), x.text.slice(0, 4)]), cue).to.deep.equal([["full", "g holm", "Holm"]]);
+        }
+        const two = wvEndnoteParts("Holm, G. (2003). Sand in moving water. Annals of Water, 9, 1–12; and Fox, E. (2001). Glass under rain. London: Reed.");
+        expect(two.map((x) => [x.kind, x.names.join(" "), x.text.slice(0, 3)])).to.deep.equal([["full", "g holm", "Hol"], ["full", "e fox", "Fox"]]);
+    });
+    it("a semicolon inside the title, a small letter after it", () => {
+        expect(read("Holm, G. (2003). Sand; a study. London: Reed.")).to.deep.equal(["full|holm|2003|sand study"]);
+        expect(read("Holm, G. (2003). Sand; see also " + HOLM)).to.deep.equal(["full|holm|2003|sand", "full|holm|1968|glass under rain"]);
+    });
+    it("a second work in the same form after a word that sends to it", () => {
+        for (const cue of ["", "See ", "See also ", "Vgl. auch ", "Cf. "]) {
+            expect(read("Holm, G. (2003). Sand in moving water. London: Reed. " + cue + "Fox, E. (2001). Glass under rain. London: Reed."), cue)
+                .to.deep.equal(["full|holm|2003|sand moving water", "full|fox|2001|glass under rain"]);
+        }
+    });
+    it("a whole first name: a press alone, an article's number, a journal and its address tell a work too", () => {
+        for (const v of ["Quay University Press.", "Annals of Water, 9, e1012.", "Annals of Water. https://doi.org/10.5555/wv-test"]) {
+            expect(read("Greta Holm (2003). Sand in moving water. " + v), v).to.deep.equal(["full|holm|2003|sand moving water"]);
+        }
+        expect(read("Dunn (2016) Water for all, Policy Review 4: 1–9.")[0].split("|").slice(0, 3)).to.deep.equal(["full", "dunn", "2016"]);
     });
 });

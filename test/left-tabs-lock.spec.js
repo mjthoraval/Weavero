@@ -15,7 +15,7 @@
 // - nothing locked by default; one setting for every window (`weavero.leftTabLock`).
 // The pure logic: test/unit/left-tab-lock.unit.ts. Phase 2 (Collections and Feeds locked): left-tabs-twin.spec.js.
 //
-// Written UNRUN (6 Dec, ★ Weavero 3: no Zotero runner on this PC): run it on mjt with
+// Written UNRUN (6 Dec, ★ Weavero 3: no Zotero runner on this PC): run it on linux-a with
 // `WV_TEST_ENTRIES=test/left-tabs-lock.spec.js` (Z11, then Z10) before relying on it.
 
 describe("Weavero — the left-pane tabs' lock (Bookmarks)", function () {

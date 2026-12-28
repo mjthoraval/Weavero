@@ -14,7 +14,7 @@
 // characters) or a library first author's surname (compact). Every rule needs
 // one of these, so the dropped texts (335 of 627) cannot be marked whatever
 // the rules decide, rightly or wrongly. A new rule that needs none of them
-// regenerates the fixture with every text (D:/tmp/wv-scripts/refs-fixture-gen.py
+// regenerates the fixture with every text (<tmp>/wv-scripts/refs-fixture-gen.py
 // --all-texts).
 //
 // Done-when (plan): no false marks, and at least 75% of the in-library
@@ -440,7 +440,7 @@ describe("Weavero — references in your library: the matcher", function () {
 
     // Paper 02 (Physical Review Fluids) of the same library, as Zotero 11.0-beta.4's
     // structure data has it (its cached pack of 2026-11-18, read with Zotero's own
-    // structured-document-text reader: D:/tmp/wv-scripts/refs4-fixture02.js): the last
+    // structured-document-text reader: <tmp>/wv-scripts/refs4-fixture02.js): the last
     // heading, the end of the body and the whole reference list -- three `list` blocks
     // of `[n]` items with the page furniture between them, no block flagged
     // `reference: true` and no "References" heading (APS prints none). Zotero keeps
@@ -594,10 +594,14 @@ describe("Weavero — references in your library: the matcher", function () {
         L.wvRefIndexPut(ix, { id: 10, lib: 1, title: "Dimple drainage before the coalescence of a droplet", DOI: "10.1073/pnas.1", first: "Chubynsky", date: "2020" });
         L.wvRefIndexPut(ix, { id: 11, lib: 5, title: "Dimple drainage before the coalescence of a droplet", first: "Chubynsky", date: "2020" });
         L.wvRefIndexPut(ix, { id: 12, lib: 6, title: "Dimple drainage before the coalescence of a droplet", first: "Other", date: "1999" });
-        L.wvRefIndexPut(ix, { id: 13, lib: 8, title: "Something else entirely, by DOI", DOI: "https://doi.org/10.1073/PNAS.1", first: "Chubynsky", date: "2020" });
+        L.wvRefIndexPut(ix, { id: 13, lib: 8, title: "Drainage of the dimple before a droplet coalesces, by DOI", DOI: "https://doi.org/10.1073/PNAS.1", first: "Chubynsky", date: "2020" });
+        // Another year's paper given that DOI by mistake (citedworks142: it was named as a copy before).
+        L.wvRefIndexPut(ix, { id: 14, lib: 8, title: "Something else entirely", DOI: "10.1073/pnas.1", first: "Chubynsky", date: "2016" });
+        // The same year's: the paper under another title, as in two languages.
+        L.wvRefIndexPut(ix, { id: 15, lib: 8, title: "Un film mince avant la fusion des gouttes", DOI: "10.1073/pnas.1", first: "Chubynsky", date: "2020" });
         const m = L.wvRefMatch(ix, "Chubynsky, M. V. et al. 2020 Dimple drainage before the coalescence of a droplet. PNAS 117, 18041.");
         assert.equal(m.how, "title");
-        assert.deepEqual(m.ids.slice().sort((a, b) => a - b), [10, 11, 13], "not the same title by another author");
+        assert.deepEqual(m.ids.slice().sort((a, b) => a - b), [10, 11, 13, 15], "not the same title by another author, nor another year's title under the DOI");
     });
 
     it("an entry without a title: volume and first page, with the first author at the start", function () {
@@ -1185,6 +1189,38 @@ describe("Weavero — references in your library: the matcher", function () {
             list(3, 1, 6, "B. Own", all), B("paragraph", 4, "The end.")] }), [3, 6]);
     });
 
+    it("refhole142: a reference at the end of the row above, its number not read, is a row of its own", function () {
+        refListFns();
+        const LI = (t) => ({ type: "listitem", reference: true, anchor: { pageRects: [[7, 50, 600, 400, 610]] }, content: [{ text: t }] });
+        const own = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => LI((a + i) + "A. Author, J. Test " + (a + i) + ", 101 (2001)."));
+        const read = (t) => L.wvRefList({ content: [{ type: "list", content: [...own(1, 3), LI(t), ...own(6, 9)] }] }).entries;
+        const es = read("4S. Marsh, Made-up Data (Reed Press, 1980). 5M. V. Gale and H. Gold, J. Test 83, 32 (2020).");
+        assert.equal(es.length, 9);
+        assert.equal(es[4].label, "5");
+        assert.match(es[4].text, /^5 M\. V\. Gale/);
+        assert.equal(read("4S. Marsh, Made-up Data (Reed Press, 1980). 5D Analysis, B. Hill, J. Test 3, 101 (1981).").length, 8, "5D is no number");
+    });
+
+    it("refhole142: a reference cut in two at a page's end is one row, with its number", function () {
+        refListFns();
+        const B = (type, page, t, extra) => Object.assign({ type, anchor: { pageRects: [[page, 50, 600, 400, 610]] }, content: [{ text: t }] }, extra || {});
+        const list = (page, a, b) => Array.from({ length: b - a + 1 }, (_, i) => B("listitem", page, "[" + (a + i) + "] A. Author, J. Test " + (a + i) + ", 101 (2001).", { reference: true }));
+        const es = L.wvRefList({ content: [{ type: "list", content: list(6, 1, 3) }, B("paragraph", 6, "[4]Made-up Collaboration and Other Collaboration,", { flowClass: "excluded" }),
+            B("paragraph", 6, "84", { flowClass: "excluded" }), { type: "list", content: [B("listitem", 7, "Circ. 256 (2019).", { reference: true }), ...list(7, 5, 8)] }] }).entries;
+        assert.deepEqual(es.map((e) => e.label), ["[1]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]", "[8]"]);
+        assert.equal(es[3].text, "[4] Made-up Collaboration and Other Collaboration, Circ. 256 (2019).");
+        assert.deepEqual(es[3].rects.map((r) => r[0]), [6, 7], "its boxes on both pages");
+    });
+
+    it("refhole142: a row whose number is misprinted or lost has the one its place gives", function () {
+        refListFns();
+        const LI = (t) => ({ type: "listitem", reference: true, anchor: { pageRects: [[7, 50, 600, 400, 610]] }, content: [{ text: t }] });
+        const own = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => LI("[" + (a + i) + "] A. Author, J. Test " + (a + i) + ", 101 (2001)."));
+        const labels = (...mid) => L.wvRefList({ content: [{ type: "list", content: [...own(1, 3), ...mid.map(LI), ...own(6, 9)] }] }).entries.map((e) => e.label);
+        assert.deepEqual(labels("[4) Darrow, J. W., Made-up Gradients, J. Test 4, 10 (1967).", "Hale, M. J., Made-up Waves, J. Test 5, 13 (1989)."), ["[1]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]", "[8]", "[9]"]);
+        assert.equal(labels("Hale, M. J., Made-up Waves, J. Test 5, 13 (1989).")[3], undefined, "one row for two numbers: not known which");
+    });
+
     it("1.2.1-refs.8 F2: a numbered list's missing numbers are looked for -- side-note blocks, page-foot notes, merged entries, a block taken for page furniture", function () {
         refListFns();
         const B = (type, page, t, extra) => Object.assign({ type, anchor: { pageRects: [[page, 50, 600, 400, 610]] }, content: [{ text: t }] }, extra || {});
@@ -1295,10 +1331,10 @@ describe("Weavero — references in your library: the matcher", function () {
         s = { content: [{ type: "list", content: [acs(1), LI("(2) (a) Flint, E. B.; Suslick, K. S. Science 1991, 253, 1397–1399. (b) McNamara, W. B., III; Didenko, Y.; Suslick, K. S. Nature 1999, 401, 772–775."), acs(3), acs(4), acs(5)] }] };
         es = L.wvRefList(s).entries;
         assert.deepEqual(es.map((e) => e.text.slice(0, 22)), ["(1) Author1, A. B.; Ot", "(2) (a) Flint, E. B.; ", "(2) (b) McNamara, W. B", "(3) Author3, A. B.; Ot", "(4) Author4, A. B.; Ot", "(5) Author5, A. B.; Ot"]);
-        // One entry still: one author's two papers, a journal after the semicolon, one ACS work.
+        // One author's two papers, a journal after the semicolon: an entry per work since refslearn147.
         for (const t of ["[9] D. B. Bogy, Phys. Fluids 22, 224 (1979); 23, 421 (1980).", "[9] T. H. Virtanen and E. V. Thuneberg, AIP Conf. Proc. 850, 113 (2006); J. Phys. Conf. Ser. 150, 032115 (2009)."]) {
             s = { content: [{ type: "list", content: [aps(7), aps(8), LI(t), aps(10), aps(11)] }] };
-            assert.equal(L.wvRefList(s).entries.length, 5, t);
+            assert.equal(L.wvRefList(s).entries.length, 6, t);
         }
     });
 
@@ -1655,7 +1691,7 @@ describe("Weavero — references in your library: the matcher", function () {
         const r = L.wvRefList({ content: [{ type: "list", content: [e("[1]", 1), e("[2]", 2), e("[3]", 3), e("[4]", 4), e("[S]", 5), e("[6]", 6), e("[7]", 7)] }] });
         assert.deepEqual(r.entries.map((x) => x.label), ["[1]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]"]);
         const r2 = L.wvRefList({ content: [{ type: "list", content: [e("[1]", 1), e("[2]", 2), e("[S]", 3), ...[4, 5, 6, 7, 8, 9, 10].map((n) => e("[" + n + "]", n))] }] });
-        assert.deepEqual(r2.entries.map((x) => x.label), ["[1]", "[2]", "[4]", "[5]", "[6]", "[7]", "[8]", "[9]", "[10]"], "an [S] where 3 is due is no label: its line joins [2]");
+        assert.deepEqual(r2.entries.map((x) => x.label), ["[1]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]", "[8]", "[9]", "[10]"], "an [S] where 3 is due is never 5: the hole between [2] and [4] makes it [3] (refhole142)");
     });
 
     it("1.2.1-citd.1: volume and page after the year (\"Proc. R. Soc. 1879 29 71\")", function () {
@@ -2042,7 +2078,7 @@ describe("Weavero — references in your library: the matcher", function () {
 
     it("refkeys: ambiguous in the approximate step -- within a fifth of its tolerance (0.02), not beyond", function () {
         const text = "Rami Al-Rfou, Dokook Choe, Noah Constant, Mandy Guo, and Llion Jones. 2018. Character-level lan- guage modling with deeper self-attention. arXiv preprint.";
-        // Compact lengths and distances (D:/tmp/wv-scripts/refkeys-approx-check.py): 53 chars, 1 off
+        // Compact lengths and distances (<tmp>/wv-scripts/refkeys-approx-check.py): 53 chars, 1 off
         // (0.0189); 54, 2 off (0.0370 - 0.0189 = 0.0181, under 0.02); 51, 3 off (0.0588 - 0.0189 = 0.0399).
         const a = { id: 1, title: "Character-level language modeling with deeper self-attention", first: "Al-Rfou", date: "2018" };
         const near = { id: 2, title: "Character-level language modelling with deeper self-attention", first: "Al-Rfou", date: "2018" };

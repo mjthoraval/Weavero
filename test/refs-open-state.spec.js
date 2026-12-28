@@ -313,14 +313,61 @@ describe("Weavero — references: a button whose document is open says so, and g
         await wvT.waitFor(() => ZT.selectedID === t.id, 3000, 20);
         assert.equal(ZT.selectedID, t.id, "the open tab selected");
         assert.equal(ZT._tabs.length, n, "no tab added");
-        // Window, open only here: the click goes here too (question 1), no window opened.
-        ZT.select(libTab().id);
-        const nw = Zotero.getMainWindows().length;
-        await wv._wvRefsAct(libCtx(), "window", [paper.id], "none", null);
-        await wvT.waitFor(() => ZT.selectedID === t.id, 3000, 20);
-        assert.equal(Zotero.getMainWindows().length, nw, "no window opened");
-        assert.equal(ZT._tabs.length, n, "no tab added");
     });
+
+    const SPOT = () => ({ pageIndex: 0, rects: [[72, 600, 200, 614]] });
+    // MJT 2026-12-26, at New Window of a References row whose paper was open in a tab: "This
+    // should open in a new window. Why is it opening in a tab?" On Zotero 11 a reader window is
+    // a main window with the reader's tab; on Zotero 10 a ReaderWindow.
+    for (const { name, act } of [
+        { name: "a References row", act: () => wv._wvRefsAct(libCtx(), "window", [paper.id], "none", null) },
+        { name: "a Citing Papers row", act: () => wv._wvCbAct(libCtx(), "window", paper.id, pdf.id, null, [paper.id]) },
+        // The master, 2026-12-26: "New Window" means one thing everywhere in Weavero.
+        { name: "a link or a Shift+click", act: () => wv._wvOpenSpecWhere(win, { kind: "reader", item: pdf, location: { pageIndex: 0 } }, "window") },
+        { name: "a Backlinks or Links row", act: () => wv._wvOpenItemInNewWindow(pdf) },
+        { name: "a bookmark", act: () => wv._bmOpenInReader({ type: "position", srcLibraryID: pdf.libraryID, srcItemKey: pdf.key, position: SPOT() }, true).then(() => true) },
+        { name: "an outline entry", act: () => wv._wvOutlineOpenInWindow(Zotero.Reader.getByTabID(tabOf(pdf).id), { title: "Drops", position: SPOT() }).then(() => true) },
+    ]) {
+        it("New Window of " + name + ", the document open in a tab here: a new window with it, the tab stays; again, that window is reached", async function () {
+            const t = await openTab(pdf);
+            ZT.select(libTab().id);
+            const mains = new Set(Zotero.getMainWindows());
+            const tabs = ZT._tabs.map(x => x.id).join();
+            /** The windows other than this one showing the PDF. A Zotero 10 reader window is known by not being
+             *  a main one: Weavero gives it a Zotero_Tabs of its own once loaded (reader.ts). */
+            const others = () => {
+                const main = Zotero.getMainWindows(), out = main.filter(w => w !== win && w.Zotero_Tabs && w.Zotero_Tabs._tabs.some(x => x.data && x.data.itemID === pdf.id));
+                for (const r of /** @type {any[]} */ (Zotero.Reader._readers)) if (r.itemID === pdf.id && r._window && !r._window.closed && !main.includes(r._window)) out.push(r._window);
+                return out;
+            };
+            assert.equal(others().length, 0, "fixture: open in this window only");
+            try {
+                assert.isTrue(!!(await act()), "acted");
+                const w = await wvT.waitFor(() => others()[0] || null, 20000, 100);
+                assert.ok(w, "a new window holds the document");
+                assert.isFalse(mains.has(w), "a window that was not there");
+                assert.equal(ZT._tabs.map(x => x.id).join(), tabs, "this window's tabs as they were");
+                assert.ok(tabOf(pdf) && tabOf(pdf).id === t.id, "the open tab stays where it is");
+                assert.equal(ZT.selectedID, libTab().id, "and is not selected");
+                // Its reader up, so that the window can be closed cleanly.
+                await wvT.waitFor(() => /** @type {any[]} */ (Zotero.Reader._readers).some(r => r.itemID === pdf.id && r._window === w && r._internalReader) || null, 30000, 100);
+                const b = host();
+                b.className = "wv-refs-btn wv-test-refs-openstate";
+                wv._wvOpenMark(b, "window", pdf.id, null);
+                assert.equal(b.getAttribute("data-wv-open"), "window", "open in another window: New Window marked");
+                assert.notEqual(b.getAttribute("title"), ownWords("window"), "its words name that window");
+                assert.isTrue(!!(await act()), "acted again");
+                // fixed-wait: a second window would open now; there is nothing to wait for when none does.
+                await wvT.sleep(1000);
+                assert.equal(others().length, 1, "again: that window reached, none added");
+            }
+            finally {
+                for (const w of others()) { try { w.close(); } catch (e) {} await wvT.waitFor(() => w.closed || null, 10000, 100); }
+                wvT.purgeDeadReaders();
+                win.focus();
+            }
+        });
+    }
 
     it("a citation popup row: its Tab marked while the document is open", async function () {
         await openTab(pdf);

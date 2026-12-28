@@ -11,8 +11,8 @@
 // at Bottom": several stack at the bottom in the side navigation's order,
 // shrunk in proportion when they do not fit, and Weavero's standalone reader
 // window's pane is covered too, "Also cover"). Zotero's sections are not
-// moved: CSS keeps the locked ones at the bottom of the scroller (order last,
-// sticky, fixed heights, their bodies scrolling). Written before the code.
+// moved: CSS keeps the locked ones at the bottom of the pane (since 2026-12-27 beside
+// the scroller, which gives up their heights; fixed heights, their bodies scrolling). Written before the code.
 // Then (branch locktop, MJT 2026-11-22): "Also provide an option to lock at the
 // top. Top or bottom should be distinguished by the position of the lock in the
 // sidenav: top right or bottom right" -- Lock at Top in both menus, the stack at
@@ -25,6 +25,8 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
     let wv, win, doc, ZP, P, A, A2, feed = null, F1 = null;
     const KEYS = ["weavero.paneLock.library", "weavero.paneLock.feed", "weavero.paneLock.reader", "weavero.paneLock.heights"];
     const saved = {};
+    const ABS = "weavero.abstractFourLines";
+    /** @type {any} */ let absWas;
     const LONG = Array.from({ length: 80 }, (_, i) => "WVLOCK abstract line " + (i + 1) + " with enough words to wrap in a narrow item pane.").join(" ");
 
     const iv = () => ZP.itemsView;
@@ -61,7 +63,15 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.isFalse(mi.hidden, id + ": " + act + " shown");
         mi.dispatchEvent(new w.Event("command"));
     };
-    const offBottom = (det, el) => el.getBoundingClientRect().bottom - pp(det).getBoundingClientRect().bottom;
+    /** What the pane gives its sections, the locked ones included: the scroller with its margins. */
+    const view = (det) => {
+        const b = pp(det).getBoundingClientRect(), cs = pp(det).ownerDocument.defaultView.getComputedStyle(pp(det));
+        const top = b.top - parseFloat(cs.marginTop), bottom = b.bottom + parseFloat(cs.marginBottom);
+        return { top, bottom, height: bottom - top };
+    };
+    /** What the scroller gives up to the sections locked at the top. */
+    const given = (det) => pp(det).getBoundingClientRect().top - view(det).top;
+    const offBottom = (det, el) => el.getBoundingClientRect().bottom - view(det).bottom;
     const atBottom = (det, el) => Math.abs(offBottom(det, el)) <= 1.5;
     /** Each section locked at the bottom ends where the next begins; the last at the scroller's bottom. */
     const stacked = (det) => {
@@ -107,7 +117,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
     /** The sections locked at the top, in their order in the scroller. */
     const lockedTop = (det) => Array.from(pp(det).querySelectorAll(":scope > .wv-panelock-locked.wv-panelock-top"));
     const lockedBottom = (det) => lockedAll(det).filter((p) => !p.classList.contains("wv-panelock-top"));
-    const offTop = (det, el) => el.getBoundingClientRect().top - pp(det).getBoundingClientRect().top;
+    const offTop = (det, el) => el.getBoundingClientRect().top - view(det).top;
     const atTop = (det, el) => Math.abs(offTop(det, el)) <= 1.5;
     /** The top stack's height: its bottom edge, from the scroller's top. */
     const topStackH = (det) => lockedTop(det).reduce((s, p) => s + p.getBoundingClientRect().height, 0);
@@ -227,6 +237,9 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         const B = Services.prefs.getBranch("extensions.zotero.");
         for (const k of KEYS) saved[k] = B.prefHasUserValue(k) ? Zotero.Prefs.get(k) : undefined;
         clearPrefs();
+        // The long abstract is this spec's tall section: whole, not its first four lines (abstract-lines.ts).
+        absWas = B.prefHasUserValue(ABS) ? Zotero.Prefs.get(ABS) : undefined;
+        Zotero.Prefs.set(ABS, false);
         P = await wvT.createItem("journalArticle", { title: "WVLOCK paper", abstractNote: LONG });
         A = await wvT.createTestPDFItem("wvlock-pdf", { parentItemID: P.id });
         A2 = await wvT.createTestPDFItem("wvlock-pdf-window", { parentItemID: P.id });
@@ -259,6 +272,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
 
     after(async function () {
         clearPrefs();
+        if (absWas === undefined) Zotero.Prefs.clear(ABS); else Zotero.Prefs.set(ABS, absWas);
         for (const k of KEYS) { if (saved[k] !== undefined) { try { Zotero.Prefs.set(k, saved[k]); } catch (e) {} } }
         try { wv._wvPaneLockApplyAll(); } catch (e) {}
         try { await ZP.collectionsView.selectByID("L" + Zotero.Libraries.userLibraryID); } catch (e) {}
@@ -332,7 +346,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.deepEqual(wv._wvPaneLockLockedIDs(det), ["abstract"]);
         await frames(3);
         const cs = win.getComputedStyle(abs);
-        assert.strictEqual(cs.position, "sticky");
+        assert.strictEqual(cs.position, "absolute");
         assert.approximately(abs.getBoundingClientRect().height, 200, 1.5, "the default height");
         assert.strictEqual(btnOf(det, "abstract").getAttribute("data-l10n-id"), "weavero-panelock-button-unlock", "its padlock now says Unlock");
         const max = sc.scrollHeight - sc.clientHeight;
@@ -500,7 +514,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.deepEqual(wv._wvPaneLockLockedIDs(det), ["abstract", "attachments"]);
         assert.sameMembers(lockPref("library"), ["abstract", "attachments"], "both in the view's list");
         assert.ok(stacked(det), "stacked, the last at the bottom: " + lockedAll(det).map((p) => p.dataset.pane + " " + Math.round(p.getBoundingClientRect().top) + "-" + Math.round(p.getBoundingClientRect().bottom)).join(", "));
-        const ch = pp(det).getBoundingClientRect().height;
+        const ch = view(det).height;
         const room = ch - 40;
         if (400 <= room) {
             // (Attachments draws its rows a moment after the item: until then Zotero
@@ -572,7 +586,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
             wv._wvPaneLockToggle(det, "abstract");
             assert.ok(await wvT.waitFor(() => lockedAll(det).length === 2, 3000, 30), "Abstract and Tags locked");
             // A click on its sidenav icon: Zotero's scrollToPane, which would
-            // scroll a sticky section into blank space.
+            // scroll the pane into blank space.
             pp(det).scrollTop = 0;
             await frames(2);
             const min0 = pp(det).style.getPropertyValue("--min-scroll-height");
@@ -651,7 +665,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         doc.documentElement.dispatchEvent(new win.MouseEvent("mousemove", { bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: x, clientY: r3.top - 5000 }));
         doc.documentElement.dispatchEvent(new win.MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: r3.top - 5000 }));
         await frames(2);
-        assert.isBelow(abs.getBoundingClientRect().height, pp(det).getBoundingClientRect().height, "clamped below the pane's height");
+        assert.isBelow(abs.getBoundingClientRect().height, view(det).height, "clamped below the pane's height");
         assert.ok(atBottom(det, abs), "and still at the bottom: " + offBottom(det, abs));
         Zotero.Prefs.set("weavero.paneLock.heights", JSON.stringify({ abstract: 150 }));
         // Unlocked and locked again: the remembered height; another section its own.
@@ -667,7 +681,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         const info = det.getEnabledPane("info");
         assert.ok(await wvT.waitFor(() => lockedAll(det).length === 2, 3000, 30));
         await frames(2);
-        const room = pp(det).getBoundingClientRect().height - 40;
+        const room = view(det).height - 40;
         if (350 <= room) assert.approximately(info.getBoundingClientRect().height, 200, 1.5, "Info at the default height");
         assert.ok(stacked(det), "Info stacked on Abstract");
         const absTop = abs.getBoundingClientRect().top;
@@ -707,15 +721,15 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
             sec.open = true;
             assert.ok(await wvT.waitFor(() => Math.abs(abs.getBoundingClientRect().height - 200) <= 1.5 && atBottom(det, abs), 3000, 50),
                 "open again: its height, at the bottom: " + abs.getBoundingClientRect().height + " / " + offBottom(det, abs));
-            // At the top the same: its header alone there, the scroll padding its height.
+            // At the top the same: its header alone there, the scroller right under it.
             wv._wvPaneLockSet(det, "abstract", "top");
             assert.ok(await wvT.waitFor(() => abs.classList.contains("wv-panelock-top"), 3000, 30), "moved to the top");
             sec.open = false;
             const okTop = await wvT.waitFor(() => {
                 const h = abs.getBoundingClientRect().height, hh = sec.querySelector(":scope > .head").getBoundingClientRect().height;
-                return h < hh + 20 && atTop(det, abs) && Math.abs(parseFloat(pp(det).style.getPropertyValue("--wv-panelock-inset")) - h) <= 1.5;
+                return h < hh + 20 && atTop(det, abs) && Math.abs(given(det) - h) <= 1.5;
             }, 3000, 50);
-            assert.ok(okTop, "the header alone, at the top: " + abs.getBoundingClientRect().height + " / " + offTop(det, abs) + " / " + pp(det).style.getPropertyValue("--wv-panelock-inset"));
+            assert.ok(okTop, "the header alone, at the top: " + abs.getBoundingClientRect().height + " / " + offTop(det, abs) + " / " + given(det));
             sec.open = true;
             assert.ok(await wvT.waitFor(() => Math.abs(abs.getBoundingClientRect().height - 200) <= 1.5 && atTop(det, abs), 3000, 50),
                 "open again: its height, at the top: " + abs.getBoundingClientRect().height + " / " + offTop(det, abs));
@@ -734,7 +748,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         const det = await showLibraryItem(P);
         const sc = pp(det);
         const abs = det.getEnabledPane("abstract"), info = det.getEnabledPane("info");
-        const before = { pos: win.getComputedStyle(abs).position, order: win.getComputedStyle(abs).order, sp: win.getComputedStyle(sc).scrollPaddingTop };
+        const before = { pos: win.getComputedStyle(abs).position, order: win.getComputedStyle(abs).order };
         headAct(det, "abstract", "lock-top");
         assert.ok(await wvT.waitFor(() => lockedOf(det) === abs && btnOf(det, "abstract"), 3000, 30), "Abstract locked from its header menu, its padlock drawn");
         assert.isTrue(abs.classList.contains("wv-panelock-top"), "locked at the top");
@@ -744,8 +758,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.strictEqual(btnOf(det, "abstract").getAttribute("data-l10n-id"), "weavero-panelock-button-unlock", "the same padlock, saying Unlock");
         await frames(3);
         const cs = win.getComputedStyle(abs);
-        assert.strictEqual(cs.position, "sticky");
-        assert.strictEqual(cs.order, "-1", "first in the scroller's column");
+        assert.strictEqual(cs.position, "absolute");
         assert.approximately(abs.getBoundingClientRect().height, 200, 1.5, "the default height");
         // Its divider is its bottom edge: the border and the band there.
         assert.strictEqual(cs.borderBottomWidth, "1px", "the divider's line at the bottom");
@@ -753,9 +766,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.strictEqual(cs.paddingBottom, "4px", "the band at the bottom");
         assert.strictEqual(cs.paddingTop, "0px");
         assert.strictEqual(cs.cursor, "ns-resize");
-        // The stack's height on the scroller: Zotero's scroll stops under it.
-        assert.strictEqual(sc.style.getPropertyValue("--wv-panelock-inset"), "200px", "the stack's height on the scroller");
-        assert.strictEqual(win.getComputedStyle(sc).scrollPaddingTop, "200px", "its scroll padding");
+        assert.approximately(given(det), 200, 1.5, "the scroller begins under it");
         sc.scrollTop = 0;
         await frames(2);
         assert.ok(atTop(det, abs), "at the top at scrollTop 0: " + offTop(det, abs));
@@ -798,8 +809,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.strictEqual(win.getComputedStyle(abs).order, before.order, "Zotero's order");
         assert.isFalse(abs.classList.contains("wv-panelock-top"), "no top mark left");
         for (const v of ["--wv-panelock-h", "--wv-panelock-top", "--wv-panelock-bottom"]) assert.strictEqual(abs.style.getPropertyValue(v), "", "no " + v + " left");
-        assert.strictEqual(sc.style.getPropertyValue("--wv-panelock-inset"), "", "no stack height left on the scroller");
-        assert.strictEqual(win.getComputedStyle(sc).scrollPaddingTop, before.sp, "Zotero's scroll padding");
+        assert.strictEqual(given(det), 0, "no stack height left on the scroller");
         assert.isFalse(w.classList.contains("wv-panelock-sn-top"), "the mark gone");
         assert.isBelow(info.getBoundingClientRect().top, abs.getBoundingClientRect().top, "Abstract back under Info");
     });
@@ -871,7 +881,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.deepEqual(lockPref("library"), ["abstract"]);
         assert.approximately(abs.getBoundingClientRect().height, 160, 1.5, "the height it had at the top");
         assert.ok(atBottom(det, abs), "at the bottom: " + offBottom(det, abs));
-        assert.strictEqual(pp(det).style.getPropertyValue("--wv-panelock-inset"), "", "no stack at the top left");
+        assert.strictEqual(given(det), 0, "no stack at the top left");
         headAct(det, "abstract", "unlock");
         assert.ok(await wvT.waitFor(() => !lockedOf(det), 3000, 30), "unlocked from its header menu");
         Zotero.Prefs.clear("weavero.paneLock.heights");
@@ -890,13 +900,13 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.deepEqual(lockedTop(det), [info, lc], "in the side navigation's order");
         assert.sameMembers(lockPref("library"), ["top:info", "top:libraries-collections"]);
         assert.ok(stackedTop(det), "stacked from the top: " + geo(det));
-        const ch = sc.getBoundingClientRect().height;
+        const ch = view(det).height;
         const room = ch - 40;
         if (400 <= room) {
             const at200 = (el) => Math.abs(el.getBoundingClientRect().height - 200) <= 1.5;
             assert.ok(await wvT.waitFor(() => at200(info) && at200(lc) && stackedTop(det), 3000, 50), "both at their height: " + geo(det));
         }
-        assert.approximately(parseFloat(sc.style.getPropertyValue("--wv-panelock-inset")), topStackH(det), 1.5, "the stack's height on the scroller");
+        assert.approximately(given(det), topStackH(det), 1.5, "the stack's height on the scroller");
         for (const st of [0, Math.round((sc.scrollHeight - sc.clientHeight) / 2), sc.scrollHeight]) {
             sc.scrollTop = st;
             await frames(2);
@@ -914,7 +924,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         const ls = lockedAll(det);
         const total = ls.reduce((s, p) => s + p.getBoundingClientRect().height, 0);
         assert.isAtMost(total, room + 2, "together within the pane less the room kept (" + total + " of " + ch + ")");
-        const middle = abs.getBoundingClientRect().top - (sc.getBoundingClientRect().top + topStackH(det));
+        const middle = abs.getBoundingClientRect().top - (view(det).top + topStackH(det));
         assert.isAtLeast(middle, 40 - 2, "the room between the stacks: " + middle);
         if (600 > room) {
             const hs = ls.map((p) => p.getBoundingClientRect().height);
@@ -946,7 +956,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         assert.ok(await wvT.waitFor(() => !lockedOf(det), 3000, 30), "all unlocked");
         assert.deepEqual(lockPref("library"), []);
         assert.deepEqual(snMarked(det).concat(snMarkedTop(det)), [], "no mark left");
-        assert.strictEqual(sc.style.getPropertyValue("--wv-panelock-inset"), "", "no stack height left");
+        assert.strictEqual(given(det), 0, "no stack height left");
     });
 
     it("Zotero's scroll to a section (a side-navigation click, a pin) lands it under the top stack, not beneath it; WV-TEMP-134569's anchor holds the pinned one there; pin and top lock exclude each other", async function () {
@@ -1058,13 +1068,12 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
             if (typeof wv._wvStickyHeadsMark === "function") wv._wvStickyHeadsMark(sc);
             assert.isBelow(offTop(det, abs), ins - 100, "the section's top passed under the stack");
             assert.approximately(offTop(det, head), ins, 1.5, "its head stuck right under the stack");
-            assert.approximately(parseFloat(win.getComputedStyle(head).top), ins, 1.5, "its sticky offset is the stack's height");
             assert.isTrue(head.hasAttribute("data-wv-stuck"), "marked stuck there");
             // The locked section's own head: at its section's top, never marked stuck.
             const ih = info.querySelector(":scope > collapsible-section > .head");
             // (Zotero draws a head 4 px inside its section.)
             assert.isAtMost(offTop(det, ih), 8, "the locked section's head at its top, not pushed under the stack: " + offTop(det, ih));
-            assert.strictEqual(win.getComputedStyle(ih).top, "0px", "0 inside a locked section");
+            assert.strictEqual(win.getComputedStyle(ih).top, "0px", "as in any section");
             assert.isFalse(ih.hasAttribute("data-wv-stuck"), "not marked stuck");
             // The stack is what a point in it hits: drawn over what scrolls beneath.
             assert.strictEqual(win.getComputedStyle(info).zIndex, "4");
@@ -1310,7 +1319,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
             assert.sameMembers(lockPref("reader"), ["top:info", "abstract"]);
             assert.deepEqual(snMarkedTop(det), ["info"], "the window's side navigation marks Info at the top end");
             assert.deepEqual(snMarked(det), ["abstract"], "and Abstract at the bottom end");
-            assert.approximately(parseFloat(pp(det).style.getPropertyValue("--wv-panelock-inset")), topStackH(det), 1.5, "the stack's height on the window's scroller");
+            assert.approximately(given(det), topStackH(det), 1.5, "the stack's height on the window's scroller");
             for (const st of [0, pp(det).scrollHeight]) {
                 pp(det).scrollTop = st;
                 await rframes(2);
@@ -1321,7 +1330,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
             wv._wvPaneLockMenuAct(sn, "unlock");
             assert.ok(await wvT.waitFor(() => lockedAll(det).length === 1, 3000, 30), "Info unlocked from the menu");
             assert.deepEqual(lockPref("reader"), ["abstract"], "Abstract stays");
-            assert.strictEqual(pp(det).style.getPropertyValue("--wv-panelock-inset"), "", "no stack at the top left");
+            assert.strictEqual(given(det), 0, "no stack at the top left");
             // Pin Section on the locked section: unlocked, pinned.
             sn.pinnedPane = "abstract";
             assert.ok(await wvT.waitFor(() => !lockedOf(det), 3000, 30), "pinning unlocked it");
@@ -1343,8 +1352,8 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
                 assert.strictEqual(rdoc.querySelectorAll(".wv-panelock-btn, [data-wv-owned='panelock']").length, 0, "no padlock, no menu entry");
                 assert.strictEqual(rdoc.querySelectorAll("[class*='wv-panelock']").length, 0, "no class");
                 assert.isNull(rdoc.getElementById("wv-panelock-style"), "no sheet");
-                assert.strictEqual(pp(det).style.getPropertyValue("--wv-panelock-inset"), "", "no stack height on the scroller");
-                for (const m of ["render", "scrollToPane"]) assert.deepEqual(L.wvWrapLayers(det, m).filter((l) => l.layer === "paneLock"), [], m + ": no layer");
+                assert.strictEqual(given(det), 0, "no stack height on the scroller");
+                for (const m of ["render", "scrollToPane", "isPaneVisible"]) assert.deepEqual(L.wvWrapLayers(det, m).filter((l) => l.layer === "paneLock"), [], m + ": no layer");
                 for (const p of det.getPanes()) {
                     for (const v of ["--wv-panelock-h", "--wv-panelock-top", "--wv-panelock-bottom"]) assert.strictEqual(p.style.getPropertyValue(v), "", p.dataset.pane + ": no " + v);
                 }
@@ -1372,6 +1381,195 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         }
     });
 
+    // MJT 2026-12-27: "When locked, the scroll bar of the main part should not overlap with the scrollbar of the locked
+    // part, so that the scrollbar in the locked part does not overlap with the content."
+    it("two scroll bars, none over the other nor over a row: the pane's own runs beside the part that scrolls alone, a locked section's stands at the pane's edge; bars drawn over and bars that take room", async function () {
+        const OV = "ui.useOverlayScrollbars", had = Services.prefs.prefHasUserValue(OV) ? Services.prefs.getIntPref(OV) : null;
+        const bodyOf = (p) => p.querySelector(":scope > collapsible-section > :not(.head)");
+        const barOf = (el) => el.offsetWidth - el.clientWidth;
+        /** Where the rows of a section stand: its body's content box, its last header button. */
+        const rows = (p) => {
+            const b = bodyOf(p), r = b.getBoundingClientRect(), cs = win.getComputedStyle(b);
+            return [r.left + b.clientLeft + parseFloat(cs.paddingLeft), r.left + b.clientLeft + b.clientWidth - parseFloat(cs.paddingRight),
+                p.querySelector(":scope > collapsible-section > .head > .twisty").getBoundingClientRect().right].map((v) => Math.round(v * 10) / 10);
+        };
+        try {
+            for (const overlay of [1, 0]) {
+                Services.prefs.setIntPref(OV, overlay);
+                Zotero.Prefs.set("weavero.paneLock.heights", JSON.stringify({ abstract: 120, info: 90, "libraries-collections": 150 }));
+                const det = await showLibraryItem(P), sc = pp(det), kind = overlay ? "drawn over" : "taking room";
+                assert.ok(await wvT.waitFor(() => (barOf(sc) > 0) === !overlay, 5000, 50), "the bars " + kind + ": " + barOf(sc));
+                await frames(3);
+                const abs = det.getEnabledPane("abstract"), info = det.getEnabledPane("info"), lc = det.getEnabledPane("libraries-collections");
+                const all = view(det), edge = sc.getBoundingClientRect().right;
+                const was = new Map([abs, info, lc].map((p) => [p, rows(p)]));
+                sc.scrollTop = 40;
+                await frames(2);
+                wv._wvPaneLockSet(det, "abstract", "bottom");
+                wv._wvPaneLockSet(det, "libraries-collections", "bottom");
+                wv._wvPaneLockSet(det, "info", "top");
+                assert.ok(await wvT.waitFor(() => lockedAll(det).length === 3 && stacked(det) && stackedTop(det), 3000, 30), kind + ", three locked: " + geo(det));
+                await frames(3);
+                const m = sc.getBoundingClientRect();
+                assert.approximately(m.top, info.getBoundingClientRect().bottom, 1, kind + ": the pane's bar begins where the section locked at the top ends");
+                assert.approximately(m.bottom, abs.getBoundingClientRect().top, 1, kind + ": and ends where those locked at the bottom begin");
+                assert.approximately(m.right, edge, 0.5, kind + ": in the column it had");
+                assert.approximately(info.getBoundingClientRect().top, all.top, 1, "the first at the pane's top");
+                assert.approximately(lc.getBoundingClientRect().bottom, all.bottom, 1, "the last at its bottom");
+                assert.isAbove(bodyOf(abs).scrollHeight, bodyOf(abs).clientHeight + 20, "Abstract scrolls");
+                for (const p of [abs, info, lc]) {
+                    const id = kind + ", " + p.dataset.pane;
+                    assert.approximately(bodyOf(p).getBoundingClientRect().right, edge, 0.5, id + ": its body, its bar with it, reaches the pane's edge");
+                    assert.deepEqual(rows(p), was.get(p), id + ": its rows and its header's button where they were (a bar: " + (bodyOf(p).scrollHeight > bodyOf(p).clientHeight) + ")");
+                    assert.isTrue(det.isPaneVisible(p.dataset.pane), id + ": seen, for Zotero");
+                }
+                // Nothing of Zotero's or Weavero's in the scroller was placed by it, not positioned now.
+                const lost = Array.from(sc.querySelectorAll("*")).filter((e) => e.offsetParent === sc.parentElement && win.getComputedStyle(e).position === "absolute" && !e.classList.contains("wv-panelock-locked"));
+                assert.deepEqual(lost.map((e) => e.localName + "." + e.className), [], "no box of a section left without the scroller");
+                // A pane too low for them all: every one inside it, the part that scrolls too.
+                const main = sc.parentElement, h0 = main.style.maxHeight;
+                main.style.maxHeight = Math.round(sc.getBoundingClientRect().top - given(det) - main.getBoundingClientRect().top + 170) + "px";
+                try {
+                    assert.ok(await wvT.waitFor(() => Math.abs(view(det).height - 170) <= 1.5 && stacked(det) && stackedTop(det), 3000, 50), "170 px: " + geo(det) + " of " + view(det).height);
+                    assert.isAtLeast(sc.getBoundingClientRect().height, 25, "the part that scrolls keeps some room (40 px, less what the floors of the three take over)");
+                }
+                finally { main.style.maxHeight = h0; }
+                assert.ok(await wvT.waitFor(() => Math.abs(view(det).height - all.height) <= 1.5 && stacked(det) && stackedTop(det) && Math.abs(abs.getBoundingClientRect().height - 120) <= 1.5, 3000, 50), "and back: " + geo(det));
+                for (const id of ["abstract", "libraries-collections", "info"]) wv._wvPaneLockSet(det, id, "");
+                assert.ok(await wvT.waitFor(() => !lockedOf(det), 3000, 30));
+                await frames(2);
+                for (const p of [abs, info, lc]) assert.deepEqual(rows(p), was.get(p), kind + ", " + p.dataset.pane + " unlocked: as before");
+                assert.strictEqual(view(det).height, sc.getBoundingClientRect().height, "the scroller whole again");
+            }
+        }
+        finally {
+            if (had === null) Services.prefs.clearUserPref(OV); else Services.prefs.setIntPref(OV, had);
+            Zotero.Prefs.clear("weavero.paneLock.heights");
+        }
+    });
+
+    // The part that scrolls with nothing left to scroll, then with something again: a bar that takes room keeps it either way.
+    it("the pane made higher and lower, with sections folded so that nothing scrolls, and back: a locked section's rows and header button keep their places, with both kinds of bars", async function () {
+        const OV = "ui.useOverlayScrollbars", had = Services.prefs.prefHasUserValue(OV) ? Services.prefs.getIntPref(OV) : null;
+        const folded = [];
+        const det = await showLibraryItem(P), sc = pp(det), main = sc.parentElement, h0 = main.style.maxHeight;
+        /** A locked section's content box and its last header button, from the pane's own edges. */
+        const rows = (p) => {
+            const b = p.querySelector(":scope > collapsible-section > :not(.head)"), r = b.getBoundingClientRect(), cs = win.getComputedStyle(b);
+            return [r.left + parseFloat(cs.paddingLeft), r.left + b.clientLeft + b.clientWidth - parseFloat(cs.paddingRight),
+                p.querySelector(":scope > collapsible-section > .head > .twisty").getBoundingClientRect().right].map((v) => Math.round(v * 10) / 10);
+        };
+        try {
+            Zotero.Prefs.set("weavero.paneLock.heights", JSON.stringify({ abstract: 90, info: 70 }));
+            wv._wvPaneLockSet(det, "abstract", "bottom");
+            wv._wvPaneLockSet(det, "info", "top");
+            assert.ok(await wvT.waitFor(() => lockedAll(det).length === 2 && stacked(det) && stackedTop(det), 3000, 30), "locked: " + geo(det));
+            for (const p of det.getEnabledPanes()) {
+                const sec = p.querySelector(":scope > collapsible-section");
+                if (sec && sec.open && !p.classList.contains("wv-panelock-locked")) { sec.open = false; folded.push(sec); }
+            }
+            const ls = lockedAll(det);
+            for (const overlay of [1, 0]) {
+                Services.prefs.setIntPref(OV, overlay);
+                assert.ok(await wvT.waitFor(() => (sc.offsetWidth - sc.clientWidth > 0) === !overlay, 5000, 50), "fixture: the bars");
+                main.style.maxHeight = h0;
+                await wvT.waitFor(() => stacked(det) && stackedTop(det), 3000, 50);
+                await frames(3);
+                const was = ls.map(rows), seen = new Set(), H = main.getBoundingClientRect().height;
+                for (const h of [H, 420, 340, 300, 260, 230, 260, 300, 340, 420, H]) {
+                    main.style.maxHeight = h + "px";
+                    assert.ok(await wvT.waitFor(() => Math.abs(main.getBoundingClientRect().height - Math.min(h, H)) <= 1.5 && stacked(det) && stackedTop(det), 3000, 30), h + " px: " + geo(det));
+                    await frames(3);
+                    seen.add(sc.scrollHeight > sc.clientHeight);
+                    assert.deepEqual(ls.map(rows), was, (overlay ? "drawn over, " : "taking room, ") + h + " px high, " + (sc.scrollHeight > sc.clientHeight ? "scrolls" : "nothing to scroll"));
+                }
+                assert.strictEqual(seen.size, 2, "fixture: both with and without something to scroll");
+            }
+        }
+        finally {
+            main.style.maxHeight = h0;
+            for (const sec of folded) sec.open = true;
+            if (had === null) Services.prefs.clearUserPref(OV); else Services.prefs.setIntPref(OV, had);
+            Zotero.Prefs.clear("weavero.paneLock.heights");
+        }
+    });
+
+    it("the keyboard, with a section locked at each end: Tab goes through the header, the locked ones and the part that scrolls in their order, and back, each stop in sight; the side navigation's click puts a section between the two", async function () {
+        const Q = await wvT.createItem("journalArticle", { title: "WVLOCK keys", abstractNote: LONG });
+        try {
+            Zotero.Prefs.set("weavero.paneLock.heights", JSON.stringify({ abstract: 110, info: 100 }));
+            const det = await showLibraryItem(Q), sc = pp(det);
+            wv._wvPaneLockSet(det, "abstract", "bottom");
+            wv._wvPaneLockSet(det, "info", "top");
+            assert.ok(await wvT.waitFor(() => lockedAll(det).length === 2 && stacked(det) && stackedTop(det), 3000, 30), "locked: " + geo(det));
+            await frames(3);
+            const paneOf = (e) => e && e.closest && e.closest("[data-pane]") && sc.contains(e) ? e.closest(".zotero-view-item > [data-pane]") : null;
+            /** Tab (or Shift+Tab) from `from` until the focus is in `to`: the sections met, each once, and every stop out of sight. */
+            const walk = async (from, to, shift) => {
+                const met = [], out = [];
+                from.focus();
+                for (let i = 0; i < 90; i++) {
+                    wvT.realKey(win, "Tab", { shift });
+                    await frames(2);
+                    const e = doc.activeElement, p = paneOf(e);
+                    if (!p) continue;
+                    const id = p.dataset.pane;
+                    if (met[met.length - 1] !== id) met.push(id);
+                    const head = p.querySelector(":scope > collapsible-section > .head"), r = e.getBoundingClientRect(), v = (p.classList.contains("wv-panelock-locked") ? p : sc).getBoundingClientRect();
+                    const top = Math.max(r.top, v.top), bottom = Math.min(r.bottom, v.bottom);
+                    if (bottom - top < Math.min(r.height, 14) - 1.5) out.push(id + (head.contains(e) ? " head" : "") + " " + e.localName + "." + e.className + " " + Math.round(r.top) + "+" + Math.round(r.height) + " in " + Math.round(v.top) + "+" + Math.round(v.height));
+                    if (id === to) break;
+                }
+                return { met, out };
+            };
+            const headOf = (id) => det.getEnabledPane(id).querySelector(":scope > collapsible-section > .head");
+            const ids = det.getEnabledPanes().map((p) => p.dataset.pane), order = (a) => a.map((id) => ids.indexOf(id));
+            const there = await walk(headOf("info"), "tags", false);
+            assert.deepEqual(there.out, [], "Tab: every stop in sight");
+            assert.includeMembers(there.met, ["info", "abstract", "attachments", "tags"], "Tab: from the one locked at the top, through the one at the bottom, into the part that scrolls");
+            assert.deepEqual(order(there.met), order(there.met).slice().sort((a, b) => a - b), "in Zotero's order: " + there.met.join(" "));
+            const back = await walk(headOf("tags"), "info", true);
+            assert.deepEqual(back.out, [], "Shift+Tab: every stop in sight");
+            assert.includeMembers(back.met, ["attachments", "abstract", "info"], "and back");
+            assert.deepEqual(order(back.met), order(back.met).slice().sort((a, b) => b - a), "in the same order: " + back.met.join(" "));
+            assert.ok(stacked(det) && stackedTop(det), "the locked ones did not move: " + geo(det));
+            for (const id of ["related", "attachments", "tags"]) {
+                det.sidenav.querySelector('.btn[data-pane="' + id + '"]').dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+                const off = () => det.getEnabledPane(id).getBoundingClientRect().top - sc.getBoundingClientRect().top;
+                assert.ok(await wvT.waitFor(() => Math.abs(off()) <= 1.5 && !det._disableScrollHandler, 5000, 50), id + " clicked in the side navigation: at the top of the part that scrolls: " + off());
+                await frames(3);
+                const h = headOf(id).getBoundingClientRect(), hit = doc.elementFromPoint(h.left + 60, h.top + h.height / 2);
+                assert.ok(hit && headOf(id).contains(hit), id + ": its header seen, not a locked section over it");
+                assert.ok(stacked(det) && stackedTop(det), id + ": the locked ones in place: " + geo(det));
+            }
+        }
+        finally {
+            Zotero.Prefs.clear("weavero.paneLock.heights");
+            for (const v of ["abstract", "info"]) { try { wv._wvPaneLockSet(libDet(), v, ""); } catch (e) {} }
+            await wvT.erase(Q);
+        }
+    });
+
+    it("Attachments locked: the picture Zotero draws for a drag is placed by the section, out of sight", async function () {
+        const det = await showLibraryItem(P), att = det.getEnabledPane("attachments");
+        for (const pos of ["bottom", "top"]) {
+            wv._wvPaneLockSet(det, "attachments", pos);
+            assert.ok(await wvT.waitFor(() => lockedOf(det) === att && (pos === "top" ? atTop(det, att) : atBottom(det, att)) && att.querySelector("attachment-preview .drag-container"), 8000, 50), "locked at the " + pos);
+            await frames(3);
+            const d = att.querySelector("attachment-preview .drag-container"), body = att.querySelector(":scope > collapsible-section > :not(.head)"), n = body.scrollHeight;
+            const pic = doc.createElement("div");
+            pic.style.cssText = "width:64px;height:64px";
+            d.append(pic);
+            try {
+                assert.ok(att.contains(d.offsetParent), pos + ": placed by something of the section's own");
+                assert.isBelow(d.getBoundingClientRect().bottom, 0, pos + ": out of sight");
+                assert.strictEqual(body.scrollHeight, n, pos + ": it adds nothing to scroll");
+            }
+            finally { pic.remove(); }
+        }
+        wv._wvPaneLockSet(det, "attachments", "");
+    });
+
     it("the teardown (disable, reload) leaves nothing of it; the wiring brings it back", async function () {
         const det = await showLibraryItem(P);
         Zotero.Prefs.set("weavero.paneLock.library", JSON.stringify(["tags", "abstract", "top:info"]));
@@ -1379,7 +1577,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
         const tags = det.getEnabledPane("tags");
         assert.ok(await wvT.waitFor(() => lockedAll(det).length === 3, 3000, 30), "Abstract and Tags locked at the bottom, Info at the top");
         await frames(2);
-        assert.isAbove(parseFloat(pp(det).style.getPropertyValue("--wv-panelock-inset")), 0, "the stack's height on the scroller");
+        assert.isAbove(given(det), 0, "the stack's height on the scroller");
         assert.deepEqual(snMarkedTop(det), ["info"], "Info marked at the top end");
         const L = wvT.lib();
         try {
@@ -1395,7 +1593,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
                 if (hm) assert.deepEqual(L.wvListenKeys(hm).filter((k) => /^paneLock/.test(k.key)), [], p.dataset.pane + "'s header menu: no listener");
             }
             for (const d of doc.querySelectorAll("item-details")) {
-                for (const m of ["render", "scrollToPane"]) assert.deepEqual(L.wvWrapLayers(d, m).filter((l) => l.layer === "paneLock"), [], m + ": no layer");
+                for (const m of ["render", "scrollToPane", "isPaneVisible"]) assert.deepEqual(L.wvWrapLayers(d, m).filter((l) => l.layer === "paneLock"), [], m + ": no layer");
             }
             for (const sn of doc.querySelectorAll("item-pane-sidenav")) {
                 assert.deepEqual(L.wvListenKeys(sn).filter((k) => /^paneLock/.test(k.key)), [], "sidenav: no listener");
@@ -1404,7 +1602,9 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
             }
             assert.strictEqual(win.getComputedStyle(tags).position, win.getComputedStyle(det.getEnabledPane("related")).position, "Tags laid out as Zotero has it");
             assert.strictEqual(win.getComputedStyle(det.getEnabledPane("info")).order, win.getComputedStyle(det.getEnabledPane("related")).order, "Info in Zotero's order");
-            for (const sc of doc.querySelectorAll(".zotero-view-item")) assert.strictEqual(sc.style.getPropertyValue("--wv-panelock-inset"), "", "no stack height on a scroller");
+            for (const sc of doc.querySelectorAll(".zotero-view-item, .zotero-view-item-main")) assert.notInclude(sc.getAttribute("style") || "", "panelock", "nothing of it on a scroller or its column");
+            assert.strictEqual(win.getComputedStyle(pp(det)).position, "relative", "the scroller as Zotero has it");
+            assert.strictEqual(view(det).height, pp(det).getBoundingClientRect().height, "and whole");
             assert.deepEqual(lockPref("library"), ["tags", "abstract", "top:info"], "the setting stays for the next start");
         }
         finally {

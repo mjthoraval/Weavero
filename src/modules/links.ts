@@ -27,6 +27,7 @@ import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvParseCollectionLink, wvCollChain, wvCollPathText, wvCollTrashed } from "../lib/coll-link";
 import { WvSectionDesc, WvLkRow, WvBlEnd, wvBlCardFoot, wvBlBodyRegister, wvBlBodyForget, wvBlCardHide, wvBlCardHost, wvBlAnnText, wvBlTargetHl, wvBlModelRefAt, wvBlRowOfModelRef } from "./backlinks";
 import { wvStr, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvItemsLock, wvItemsLockedTip } from "../lib/unsaved";
 import type { WvOpenWhere } from "../lib/keys";
 
 /** A note citation node and a quoted annotation node, as the note editor
@@ -61,7 +62,7 @@ const LK_SECTION: WvSectionDesc = {
     sidenav: { l10nID: "weavero-links-sidenav", icon: LK_SIDE_LIGHT, darkIcon: LK_SIDE_DARK },
     bodyXHTML: '<html:div class="wv-lk-body"></html:div>',
     hooks: { init: "_wvLkHookInit", destroy: "_wvLkHookDestroy", itemChange: "_wvLkHookItemChange", render: "_wvLkHookRender", asyncRender: "_wvLkHookAsyncRender" },
-    enabled: (p) => { try { return !!p._getEnableLinks(); } catch (e) { return false; } },
+    enabled: (p) => { try { return !!p._getEnableLinks() && !p._wvConnSecDesignOne(); } catch (e) { return false; } },
 };
 
 const isAnn = (it: any) => !!(it && it.isAnnotation && it.isAnnotation());
@@ -79,11 +80,18 @@ class _LinksMixin {
         }
     }
 
+    /** The section registered or not: its pref, and the design chosen (connections.ts). */
+    _wvLkSectionSync() {
+        const P = this as unknown as { _wvBlRegisterSectionFor(d: WvSectionDesc): boolean; _wvBlUnregisterSectionFor(d: WvSectionDesc): void };
+        if (LK_SECTION.enabled(this)) P._wvBlRegisterSectionFor(LK_SECTION);
+        else P._wvBlUnregisterSectionFor(LK_SECTION);
+    }
+
     /** Register or unregister the section after the pref it follows. */
     _wvLkApplySectionPref() {
         const self: any = this;
-        if (LK_SECTION.enabled(self)) self._wvBlRegisterSectionFor(LK_SECTION);
-        else self._wvBlUnregisterSectionFor(LK_SECTION);
+        this._wvLkSectionSync();
+        self._wvConnSecSync();
         // The reader cards' Links buttons follow the switch (2026-10-28).
         try { self._wvBlRefreshReaders(); } catch (e) {}
         // A Has Item Links chip follows the switch (dormant while it is
@@ -671,7 +679,8 @@ class _LinksMixin {
             }, menu);
             const owner = self._wvBlOwnerOf(r.src) || r.src;
             wvMenuSeparator(doc, menu);
-            wvMenuItem(doc, { l10n: { id: "weavero-menu-ref-add-related" }, disabled: !self._wvBlCanRelate(owner, t), onCommand: () => self._wvBlAddRelated(owner, t) }, menu);
+            wvItemsLock(wvMenuItem(doc, { l10n: { id: "weavero-menu-ref-add-related" }, disabled: !self._wvBlCanRelate(owner, t), onCommand: () => self._wvBlAddRelated(owner, t, doc.defaultView) }, menu),
+                wvItemsLockedTip([owner, t]));
             menu.openPopupAtScreen(ev.screenX, ev.screenY, true);
         } catch (e) { Zotero.debug("[Weavero] links menu err: " + e); }
     }
@@ -764,3 +773,5 @@ function wvLkCollItemCount(coll: Zotero.Collection): number | null {
 const _linksDescriptors = Object.getOwnPropertyDescriptors(_LinksMixin.prototype);
 delete (_linksDescriptors as any).constructor;
 export const linksMethods = _linksDescriptors;
+// The section, for the list of the Connections window (connections-window.ts).
+export { LK_SECTION as WV_LK_SECTION };

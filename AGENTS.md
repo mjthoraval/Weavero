@@ -19,10 +19,12 @@ This file is the one instruction file for every coding agent; [CLAUDE.md](CLAUDE
 
 ## Commands
 
-- Build: `npm run build` (prebuild runs `tsc --noEmit` and `check:features` — 0 errors required)
-- Typecheck alone: `npm run typecheck`
+- Build: `npm run build` (prebuild runs `npm run typecheck`, `check:features` and the ratchets — 0 errors required)
+- Typecheck alone: `npm run typecheck` (`tsc --noEmit`, then `check:nulls`: `src/` again with `strictNullChecks`)
 - Unit tests: `npm run test:unit` (Mocha in Node, no Zotero, seconds)
+- Mutation testing: `npm run test:mutation -- --files <list>` lists the rules of `src/lib/` that no unit test checks (optional, installed apart, never a gate: [tools/mutation/README.md](tools/mutation/README.md))
 - Feature registry check: `npm run check:features`
+- Size limit: `npm run check:size` (a file of `src/` stays under 1,000 lines, a bigger one does not grow; up to 40 lines pass)
 - Tests: `npm test -- --exit-on-finish` (Mocha+Chai inside a temp-profile Zotero; the flag is required)
 - Companion-plugin tier: `npm run test:compat` (the whole suite with pinned companion plugins installed)
 - Live verification: via the [MCP bridge](https://github.com/introfini/mcp-server-zotero-dev) against a running DEV-profile Zotero — never a real library
@@ -30,7 +32,7 @@ This file is the one instruction file for every coding agent; [CLAUDE.md](CLAUDE
 ### Healthy output (the last lines; `<...>` are counts and times that vary)
 
 - build: `✔ Build finished in <t> s.`
-- typecheck: nothing after the `> tsc --noEmit` header, exit code 0
+- typecheck: `check:nulls: ok, <N> files not ready yet, <N> errors in them (<t> ms).` and nothing else after the header, exit code 0
 - test:unit: `<N> passing (<t>)` (a failure adds `<M> failing`)
 - check:features: `[features] ok` (every other `[features] ...` line is a note, except `[features] ERROR ...`; a failure ends with `[features] <N> error(s)`)
 - npm test: `[wv-test] pending: <P>, allowlisted: <P>, unlisted: 0, retried: <R>` then `✔ Test run completed - <N> passed` (`unlisted` must be 0; a failure reads `✖ Test run completed - <N> passed, <M> failed`)

@@ -28,10 +28,15 @@ describe("Weavero — Researchers: IdRef by the ORCID iD", function () {
         calls.push(url);
         if (url.startsWith("https://www.idref.fr/services/")) return known ? { sudoc: { query: { identifiant: ORCID, result: { ppn: PPN } } } } : { sudoc: null };
         if (url.startsWith("https://www.idref.fr/")) { if (!notice) throw Object.assign(new Error("HTTP 404"), { status: 404 }); const n = JSON.parse(JSON.stringify(RECORD)); if (says !== ORCID) n.record.datafield.splice(0, 1, ...(says ? [field("035", ["a", says], [2, "ORCID"])] : [])); return n; }
+        // A profile without works, and lists without anything.
+        if (url.startsWith("https://api.openalex.org/")) return { id: "https://openalex.org/A5000000001", display_name: "Ute Ondarra", orcid: "https://orcid.org/" + ORCID, works_count: 0, meta: { count: 0 }, results: [] };
         if (url.startsWith("https://inspirehep.net/api/authors?")) return { hits: { total: 0, hits: [] } };
         if (url.startsWith("https://www.ebi.ac.uk/europepmc/")) return { hitCount: 0, resultList: { result: [] } };
         if (url.startsWith("https://theses.fr/")) return { personnes: [{ id: "09999999X", has_idref: true, nom: "Ondarra", prenom: "Ute" }], theses: {} };
         if (url.startsWith("https://query.wikidata.org/")) return { results: { bindings: [] } };
+        // Nothing there, as each of the two says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (url.startsWith("https://pub.orcid.org/")) return { person: {}, "activities-summary": {} };
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const shot = async (state, el) => {

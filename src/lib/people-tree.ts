@@ -72,15 +72,22 @@ export function wvLtDate(s: any): string {
     return m[1];
 }
 
+/** The year `yy` ("95") ends, begun at `from` ("1993"): the next one with these two figures; "" when that is a life away, or
+ *  more than ten years for what can be a month ("2013–10", review350 M3). */
+const endYear = (from: string, yy: string): string => {
+    const y = Number(from.slice(0, 4)), e = y - (y % 100) + Number(yy), end = e < y ? e + 100 : e;
+    return end - y > (Number(yy) <= 12 ? 10 : 60) ? "" : String(end);
+};
+
 export function wvLtWhen(e: { type: WvLtType; years?: string; end?: boolean }): WvLtWhen {
     const s = String((e && e.years) || "").trim();
     const none: WvLtWhen = { kind: "none", from: "", to: "" };
     if (!s) return none;
     // A range: "A–B" (an en or em dash, "A–" or "–B" for one end), "1993-1995",
     // "A - B". A date's own hyphens ("2013-10-24") are no range.
-    const m = /^(\S*)\s*[–—]\s*(\S*)$/.exec(s) || /^(\d{4})-(\d{4})$/.exec(s) || /^(\S+)\s+-\s+(\S+)$/.exec(s);
+    const m = /^(\S*)\s*[–—]\s*(\S*)$/.exec(s) || /^(\d{4})-(\d{4}|1[3-9]|[2-9]\d)$/.exec(s) || /^(\S+)\s+-\s+(\S+)$/.exec(s);
     if (m) {
-        const a = wvLtDate(m[1]), b = wvLtDate(m[2]);
+        const a = wvLtDate(m[1]), b = wvLtDate(a && /^\d\d$/.test(m[2]) ? endYear(a, m[2]) : m[2]);
         if (a && b) return a === b ? { kind: "end", from: "", to: b } : { kind: "range", from: a, to: b };
         if (a) return { kind: "from", from: a, to: "" };
         if (b) return { kind: e.type === "phd" ? "end" : "until", from: "", to: b };
@@ -297,13 +304,13 @@ const firstYear = (y?: string): number => { const m = /\d{4}/.exec(String(y || "
 
 /** One edge per (other person, kind): a co-advisor link and the same
  *  person's PhD edge from the tree are one; a PhD (or a co-advisor link) and a
- *  postdoc with the same person are two. The first keeps its place; a later one fills what it lacks. */
+ *  postdoc, or work supervised before or after, with the same person are two. The first keeps its place; a later one fills what it lacks. */
 export function wvLtDedupe(edges: WvLtEdge[], side: "mentor" | "trainee"): WvLtEdge[] {
     const out: WvLtEdge[] = [];
-    const postdoc = (e: WvLtEdge) => e.type === "postdoc";
+    const apart = (e: WvLtEdge) => e.type === "postdoc" || e.type === "ra" || e.type === "research";
     for (const e of edges || []) {
         if (!e || !e[side]) continue;
-        const twin = out.find((o) => o[side] === e[side] && (o.type === e.type || ((o.co || e.co) && !postdoc(o) && !postdoc(e))));
+        const twin = out.find((o) => o[side] === e[side] && (o.type === e.type || ((o.co || e.co) && !apart(o) && !apart(e))));
         if (!twin) { out.push(Object.assign({}, e)); continue; }
         if (e.froms) twin.froms = wvLtFromsMerge(twin.froms, e.froms);
         // The dates that say more: a range over one end; one end with what it is.

@@ -24,6 +24,7 @@ describe("Weavero — Researchers' authors marked in the Info section", function
     const markOf = (nb) => { const row = nb && nb.closest(".meta-row"); return row ? row.querySelector(":scope > .meta-label > .wv-pp-cmark") : null; };
 
     before(async function () {
+        made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvPeopleCreate", "_wvPeopleRemove", "_wvPeopleTabOpen", "_wvPpCmarkBox", "_wvPpCmarkAll"]) wvT.method(m);

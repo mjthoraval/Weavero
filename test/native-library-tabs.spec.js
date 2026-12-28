@@ -131,6 +131,27 @@ describe("Weavero — the filter in every library tab (zotero#6035)", () => {
         assert.isOk(await wvT.waitFor(() => (rows(w) < all ? true : null), 5000), "and its rows");
     });
 
+    // 2026-12-26: the setup named no tab, so the first tab change took the window's filter for nobody's and emptied it.
+    it("a filter set before any tab change stays with its tab", async function () {
+        this.timeout(45000);
+        const { w, T, first, second } = await twoTabs();
+        T.select(first);
+        await wvT.waitFor(() => w._wvFilterViewTab === first, 5000);
+        // As in a window whose tab was on screen before Weavero started.
+        wv._teardownItemsListFilter(w);
+        delete w._wvFilterViewTab; delete w._wvFilterViewStates;
+        wv._setupItemsListFilter(w);
+        const all = await filterOn(w);
+        assert.isOk(all, "the first tab filtered");
+        T.select(second.id);
+        await wvT.waitFor(() => w._wvFilterViewTab === second.id, 5000);
+        assert.isFalse(await bound(w, () => wv._wvUserFilterActive(wv._filterState)), "the second tab has no filter");
+        T.select(first);
+        await wvT.waitFor(() => w._wvFilterViewTab === first, 5000);
+        assert.isTrue(await bound(w, () => wv._wvUserFilterActive(wv._filterState)), "the first keeps its filter");
+        assert.isOk(await wvT.waitFor(() => (rows(w) < all ? true : null), 5000), "and its rows");
+    });
+
     it("with the first library tab closed the bar stays, and the filter works", async function () {
         this.timeout(45000);
         const { w, T, first, second } = await twoTabs();

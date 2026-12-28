@@ -1,6 +1,6 @@
 /* global describe, it, before, assert, Zotero, wvT */
 
-// GUI exploration A2 (mjt station, 2026-12-13): the hamburger's "New Tab
+// GUI exploration A2 (linux-a station, 2026-12-13): the hamburger's "New Tab
 // Ctrl+T" opened Weavero's Select Items picker while Ctrl+T, on a Zotero with
 // its own windows (zotero#6035), is Zotero's New Tab (zoteroPane.xhtml
 // key_newTab -> cmd_zotero_newTab -> ZoteroPane.newLibraryTab; Weavero's

@@ -167,7 +167,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
     /** Record _wvRefsShowEntry's calls instead of moving the PDF (put back in `after`). */
     function recordShows() {
         shown.length = 0;
-        wv._wvRefsShowEntry = function (r, entry) { shown.push({ r, rects: JSON.stringify(entry && entry.rects) }); return true; };
+        wv._wvRefsShowEntry = function (r, entry) { shown.push({ r, text: entry && entry.text, rects: JSON.stringify(entry && entry.rects) }); return true; };
     }
     function realShows() { try { delete wv._wvRefsShowEntry; } catch (e) {} }
 
@@ -567,7 +567,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
     // Removed (MJT 2026-12-20 16:11): "in the narrowest pane a long sentence keeps its citation in
     // view" -- the section's places box is gone; the card's column cases hold the menus' places.
 
-    it("the menu: \"Cited on p. 776, 777, 779\", each page an entry that shows its first place; 12 pages at most, then \"N more…\", a submenu of every place", async function () {
+    it("the menu: \"Cited on p. 776, 777, 779\", every place an entry that shows it, a second one on its page \"(2)\"; past three rows it scrolls, no \"N more…\"", async function () {
         const es = wv._wvRefsWalk(builtPaper().s);
         recordShows();
         const doc = win.document;
@@ -586,7 +586,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
                 // The page alone is the entry, the comma the row's, between them (review 2026-12-02:
                 // "776," was one underlined label).
                 assert.deepEqual(items.map(m => m.getAttribute("label")), ["776", "777", "779"]);
-                assert.deepEqual(Array.from(row.children).slice(1).map(n => n.localName === "menuitem" ? n.getAttribute("label") : n.textContent),
+                assert.deepEqual(Array.from(row.children).slice(1).filter(n => !n.classList.contains("wv-cites-bar")).map(n => n.localName === "menuitem" ? n.getAttribute("label") : n.textContent),
                     ["776", ",", "777", ",", "779"], "page, comma, page, comma, page");
                 assert.deepEqual(items.map(m => m.getAttribute("tooltiptext")), ["Show p. 776 in the PDF", "Show p. 777 in the PDF", "Show p. 779 in the PDF"], "the tooltip names the action");
                 while (pop.firstChild) pop.firstChild.remove();
@@ -594,23 +594,15 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
                 assert.equal(pop.querySelector(".wv-refs-cites-lead").textContent, "Cited on p.", "\"p.\" before one page");
                 while (pop.firstChild) pop.firstChild.remove();
                 wv._wvRefsMenuCites(doc, pop, reader, es[4]);
+                // CHANGED ON PURPOSE (MJT 2026-12-26 23:01, "I would prefer a scroll bar instead of the 4 more"):
+                // until then twelve pages, then "2 more…", a submenu.
                 const many = Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-row > menuitem"));
-                assert.equal(many.length, 12, "12 pages at most");
-                assert.equal(many[11].getAttribute("label"), "796");
-                const tail = Array.from(pop.querySelector("menugroup.wv-refs-cites-row").children).slice(-3);
-                assert.deepEqual([tail[0].localName, tail[1].className, tail[2].localName], ["menuitem", "wv-refs-cites-sep", "menu"], "the last page, a comma, then a submenu");
-                const rest = tail[2];
-                assert.isTrue(rest.classList.contains("wv-refs-cites-more"), "the \"more\" submenu");
-                assert.equal(rest.getAttribute("data-wv-refs-act"), "cites-more");
-                assert.equal(rest.getAttribute("label"), "2 more…", "two pages left out: pp. 797 and 798");
-                const sub = rest.querySelector(":scope > menupopup.wv-refs-cites-more-pop");
-                assert.ok(sub, "its popup");
-                const left = Array.from(sub.querySelectorAll(":scope > menuitem[data-wv-refs-act='cited-at']"));
-                // EVERY place, each its page and its sentence (MJT 2026-12-20 16:35, "Submenu in the ⋯
-                // menu (Recommended)").
-                assert.deepEqual(left.map(m => [pageOf(m), m.getAttribute("data-wv-refs-place")]), es[4].cites.map((c, i) => ["p. " + c.label, String(i)]), "every place, in the paper's order");
-                left.forEach((m, i) => assert.include(String(m.getAttribute("label")), " · ", "page, then sentence (" + i + ")"));
-                left.forEach((m, i) => assert.include(String(m.getAttribute("label")).split(" · ")[1], es[4].cites[i].cite, "the sentence holds its citation (" + i + ")"));
+                assert.deepEqual(many.map(m => m.getAttribute("label")), es[4].cites.map(c => c.label), "all fourteen");
+                assert.isNull(pop.querySelector("menu, menupopup"), "no submenu");
+                const c5 = es[4].cites;
+                while (pop.firstChild) pop.firstChild.remove();
+                assert.isTrue(wv._wvRefsMenuCites(doc, pop, reader, { text: es[4].text, rects: [], cites: [c5[0], c5[1], c5[1], c5[2]] }));
+                assert.deepEqual(Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-row > menuitem")).map(m => m.getAttribute("label")), ["785", "786", "786 (2)", "787"], "a second place on its page");
             }
             finally { pop.remove(); }
             // In a real menu (a reference in none of your libraries: the grey ring's card), opened.
@@ -624,7 +616,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
                 const menu = await wvT.waitFor(() => { const m = doc.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
                 assert.ok(menu, "the menu opened");
                 assert.notOk(menu.querySelector("menugroup.wv-refs-cites-row"), "no line: the column");
-                const places = Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col > menuitem[data-wv-refs-act='cited-at']"));
+                const places = Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col menuitem[data-wv-refs-act='cited-at']"));
                 assert.deepEqual(places.map(p => p.getAttribute("label")), ["p. 776", "p. 777", "p. 779"], "its places");
                 assert.equal(menu.getAttribute("nonnative"), "true", "Gecko draws it (HTML inside), never macOS");
                 const txt = places[0].querySelector(".menu-text, .menu-highlightable-text") || places[0];
@@ -685,9 +677,9 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         if (m) { try { m.hidePopup(); } catch (e) {} await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 30); }
     }
     const colOf = (menu) => menu.querySelector(":scope > menugroup.wv-refs-top > menugroup.wv-refs-cites-col");
-    /** A place's page in "N more…"'s submenu, its label's first part ("p. 790 (2) · <sentence>"). */
+    /** A place's page in the right-click menu's "Cited on", its label's first part ("p. 790 (2) · <sentence>"). */
     const pageOf = (m) => String(m.getAttribute("label")).split(" · ")[0];
-    const placeItems = (menu) => Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col > menuitem[data-wv-refs-act='cited-at']"));
+    const placeItems = (menu) => Array.from(menu.querySelectorAll("menugroup.wv-refs-cites-col menuitem[data-wv-refs-act='cited-at']"));
     /** A trusted key in the main window (the popup manager takes no scripted key). */
     function press(k) {
         const Cc = Components.classes, Ci = Components.interfaces;
@@ -785,7 +777,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
             assert.deepEqual(pls.map(p => p.getAttribute("label")), ["p. 776", "p. 777", "p. 779"], "one line per place");
             assert.deepEqual(pls.map(p => p.getAttribute("tooltiptext")), ["Show p. 776 in the PDF", "Show p. 777 in the PDF", "Show p. 779 in the PDF"], "each tooltip names the action");
             assert.isBelow(pls[1].getBoundingClientRect().top - pls[0].getBoundingClientRect().top, 30, "under each other");
-            assert.isNull(col.querySelector("[data-wv-refs-act='cites-more']"), "three places: no \"more\"");
+            assert.isAtMost(pls[0].parentNode.scrollHeight, pls[0].parentNode.clientHeight + 1, "three places: nothing to scroll");
             // A click on a place goes there (an open menu's command arrives after it closes).
             pls[1].doCommand();
             assert.ok(await wvT.waitFor(() => shown.length === 1, 3000, 30), "the place is shown");
@@ -794,23 +786,48 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         finally { await closeCardMenu(); realShows(); }
     });
 
-    it("the card's column: six places, then \"N more…\", a submenu of every place; the second place on a page is \"(2)\"; no place, no column", async function () {
-        // Until MJT 2026-12-20 16:11 "N more…" opened the places in the References section
-        // (_wvRefsGoToCites); the section draws none now, and the rest are a submenu.
-        for (const m of ["_wvRefsMenu", "_wvRefsCardCites", "_wvRefsCitesMoreMenu"]) wvT.method(m);
+    it("the card's column: every place, as tall as seven, the rest by its scroll bar -- always seen, no number under it --, no \"N more…\"; the second place on a page is \"(2)\"; no place, no column", async function () {
+        for (const m of ["_wvRefsMenu", "_wvRefsCardCites"]) wvT.method(m);
         const es = wv._wvRefsWalk(builtPaper().s);
         try {
             let menu = await openCardMenu(es[4]);
-            const pls = placeItems(menu);
-            assert.deepEqual(pls.map(p => p.getAttribute("label")), ["p. 785", "p. 786", "p. 787", "p. 788", "p. 789", "p. 790"], "the first six of fourteen");
-            const more = colOf(menu).querySelector(":scope > menu[data-wv-refs-act='cites-more']");
-            assert.ok(more, "then a submenu for the rest");
-            assert.isTrue(more.classList.contains("wv-refs-cites-more"));
-            assert.equal(more.getAttribute("label"), "8 more…");
-            assert.equal(colOf(menu).lastElementChild, more, "last in the column");
-            const left = Array.from(more.querySelectorAll(":scope > menupopup.wv-refs-cites-more-pop > menuitem[data-wv-refs-act='cited-at']"));
-            assert.deepEqual(left.map(pageOf), ["p. 785", "p. 786", "p. 787", "p. 788", "p. 789", "p. 790", "p. 791", "p. 792", "p. 793", "p. 794", "p. 795", "p. 796", "p. 797", "p. 798"], "every place, the column's six too, in the paper's order (MJT 16:35)");
-            assert.deepEqual(left.map(m => m.getAttribute("data-wv-refs-place")), es[4].cites.map((_c, i) => String(i)), "each the entry's own place");
+            // CHANGED ON PURPOSE (MJT 2026-12-26 23:01, "I would prefer a scroll bar instead of the 4 more"):
+            // until then six places, then "8 more…", a submenu of the others.
+            let pls = placeItems(menu);
+            assert.deepEqual(pls.map(p => p.getAttribute("label")), es[4].cites.map(c => "p. " + c.label), "all fourteen, in the paper's order");
+            assert.isNull(colOf(menu).querySelector("menu, menupopup"), "no \"N more…\"");
+            const list = pls[0].parentNode, head = colOf(menu).querySelector(".wv-refs-cites-head");
+            const line = pls[1].getBoundingClientRect().top - pls[0].getBoundingClientRect().top;
+            const seen = list.clientHeight / line;
+            assert.isAbove(list.scrollHeight, list.clientHeight + line, "it scrolls");
+            assert.isAtLeast(seen, 6.9, "seven lines in sight, as the six and \"N more…\" were (" + seen.toFixed(2) + ")");
+            // Its bar, seen with the pointer elsewhere: the system's own, or the drawn one where the system hides an idle bar.
+            const overlay = win.matchMedia("(-moz-overlay-scrollbars)").matches, bar = list.querySelector(".wv-cites-bar");
+            const barLeft = overlay ? bar.getBoundingClientRect().left : list.getBoundingClientRect().left + list.clientWidth;
+            if (overlay) {
+                assert.isTrue(await wvT.waitFor(() => bar.getBoundingClientRect().height >= 18, 2000, 20), "the drawn bar");
+                assert.notInclude(["rgba(0, 0, 0, 0)", "transparent"], win.getComputedStyle(bar).backgroundColor, "in Zotero's colour");
+            }
+            else assert.isAbove(list.getBoundingClientRect().width - list.clientWidth, 3, "the system's bar takes its place");
+            for (const p of pls) {
+                const t = p.querySelector(".menu-text, .menu-highlightable-text");
+                assert.isAtMost(t.getBoundingClientRect().right, barLeft + 0.5, p.getAttribute("label") + " is not under the bar");
+                assert.isAtMost(t.scrollWidth, t.clientWidth + 1, p.getAttribute("label") + " is whole");
+            }
+            const headAt = head.getBoundingClientRect().top, size = () => { const r = menu.getBoundingClientRect(); return [r.width, r.height].map(Math.round).join(" x "); }, tall = size();
+            list.scrollTop = 1e4;
+            await wvT.waitFor(() => pls[13].getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1, 2000, 20);
+            assert.isAtMost(pls[13].getBoundingClientRect().bottom, list.getBoundingClientRect().bottom + 1, "the last one in sight");
+            assert.equal(head.getBoundingClientRect().top, headAt, "the header stays");
+            assert.equal(size(), tall, "the menu's size too");
+            this.test.title += " [" + (overlay ? "drawn bar" : "system bar") + ", " + seen.toFixed(2) + " lines, menu " + tall + "]";
+            await closeCardMenu();
+            // Seven places: all in sight, no bar; the card as large as with fourteen.
+            menu = await openCardMenu(Object.assign({}, es[4], { cites: es[4].cites.slice(0, 7) }));
+            pls = placeItems(menu);
+            assert.equal(pls.length, 7);
+            assert.isAtMost(pls[0].parentNode.scrollHeight, pls[0].parentNode.clientHeight + 1, "seven places: nothing to scroll");
+            assert.approximately(menu.getBoundingClientRect().height, Number(tall.split(" x ")[1]), 2, "the menu's height is that of seven places");
             await closeCardMenu();
             // No place: the card alone at the menu's top, as before the column.
             menu = await openCardMenu(es[2]);
@@ -832,20 +849,8 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
             pop.append(card, row);
             const c = es[0].cites;
             assert.isTrue(wv._wvRefsCardCites(doc, pop, reader, { text: es[0].text, rects: [], cites: [c[0], c[0], c[1], c[0]] }, card, row));
-            assert.deepEqual(Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-col > menuitem")).map(m => m.getAttribute("label")),
+            assert.deepEqual(Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-col menuitem")).map(m => m.getAttribute("label")),
                 ["p. 776", "p. 776 (2)", "p. 777", "p. 776 (3)"], "each place of a page counted in the paper's order");
-            assert.isNull(pop.querySelector("menu.wv-refs-cites-more"), "four places: no submenu");
-            while (pop.firstChild) pop.firstChild.remove();
-            // Eight places on two pages: the submenu's places counted on from the column's.
-            const cardM = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
-            const rowM = doc.createXULElement("menugroup");
-            pop.append(cardM, rowM);
-            assert.isTrue(wv._wvRefsCardCites(doc, pop, reader, { text: es[0].text, rects: [], cites: [c[0], c[1], c[0], c[1], c[0], c[1], c[0], c[1]] }, cardM, rowM));
-            assert.deepEqual(Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-col > menuitem")).map(m => m.getAttribute("label")),
-                ["p. 776", "p. 777", "p. 776 (2)", "p. 777 (2)", "p. 776 (3)", "p. 777 (3)"], "the column's six");
-            const moreM = pop.querySelector("menugroup.wv-refs-cites-col > menu.wv-refs-cites-more");
-            assert.equal(moreM && moreM.getAttribute("label"), "2 more…");
-            assert.deepEqual(Array.from(moreM.querySelectorAll("menupopup > menuitem")).map(pageOf), ["p. 776", "p. 777", "p. 776 (2)", "p. 777 (2)", "p. 776 (3)", "p. 777 (3)", "p. 776 (4)", "p. 777 (4)"], "every place, each page's count in the paper's order");
             while (pop.firstChild) pop.firstChild.remove();
             const card2 = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
             const row2 = doc.createXULElement("menugroup");
@@ -859,8 +864,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
     it("the card's column by the keys (trusted): Down reaches its places after the buttons, Enter goes to the place", async function () {
         wvT.method("_wvRefsMenu");
         const es = wv._wvRefsWalk(builtPaper().s);
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         recordShows();
         try {
             const menu = await openCardMenu(es[0]);
@@ -887,8 +891,32 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         finally { await closeCardMenu(); realShows(); }
     });
 
+    it("the card's column by the keys: Down brings each of fourteen places into sight, Up back to the first; the line under a still pointer does not take the highlight back", async function () {
+        const es = wv._wvRefsWalk(builtPaper().s);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
+        try {
+            const menu = await openCardMenu(es[4]), pls = placeItems(menu), list = pls[0].parentNode;
+            const on = (p) => p.hasAttribute("_moz-menuactive");
+            const inSight = (p) => { const r = p.getBoundingClientRect(), b = list.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; };
+            assert.ok(await wvT.waitFor(() => { if (on(pls[0])) return true; press("ArrowDown"); return false; }, 6000, 150), "Down reaches the first place");
+            for (let k = 1; k < pls.length; k++) {
+                press("ArrowDown");
+                assert.ok(await wvT.waitFor(() => on(pls[k]), 3000, 20), "Down to " + pls[k].getAttribute("label"));
+                assert.isTrue(inSight(pls[k]), pls[k].getAttribute("label") + " in sight");
+            }
+            await wvT.sleep(400);   // fixed-wait: a highlight that must not move once the list stands still
+            assert.isTrue(on(pls[13]), "still on the last one");
+            for (let k = 12; k >= 0; k--) {
+                press("ArrowUp");
+                assert.ok(await wvT.waitFor(() => on(pls[k]), 3000, 20), "Up to " + pls[k].getAttribute("label"));
+                assert.isTrue(inSight(pls[k]), pls[k].getAttribute("label") + " in sight");
+            }
+        }
+        finally { await closeCardMenu(); }
+    });
+
     // Converted (MJT 2026-12-20 16:11): "\"N more…\" in the References section: the entry's places
-    // opened under its row" -- the section draws no places; "N more…" is a submenu of every place
+    // opened under its row" -- the section draws no places; "N more…" is a submenu of the places left out
     // with its sentence; each entry goes to the place and shows its picture as the column's do.
     // MJT 2026-12-20 20:13: "No cited on option when the reference is not in the library?" A row the
     // References section draws for a reference in none of your libraries: the globe and ⋯, which
@@ -927,15 +955,17 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
             await closeCardMenu();
             // The row's right-click keeps the report entry.
             row.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: win.screenX + 200, screenY: win.screenY + 200 }));
-            const rc = await wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
+            const rc = await wvT.waitFor(() => { const m = win.document.getElementById("wv-row-menu"); return m && m.state === "open" ? m : null; }, 5000, 50);
             assert.ok(rc, "the right-click menu");
             assert.ok(rc.querySelector("menuitem[data-wv-refs-act='report']"), "right-click: Report a Problem kept");
+            assert.lengthOf(rc.querySelectorAll("menu[data-wv-refs-act='cites'] menuitem[data-wv-refs-act='cited-at']"), es[0].cites.length, "every place, in Cited on");
+            rc.hidePopup();
         }
         finally { await closeCardMenu(); dropSection(body); }
     });
 
-    it("\"N more…\"'s places: each goes to its place in the PDF; its highlight shows the place's picture beside the submenu, at the menu's quick pace", async function () {
-        wvT.method("_wvRefsCitesMoreMenu");
+    it("the right-click menu's \"Cited on\": every place, each goes to its place in the PDF; its highlight shows the place's picture beside the submenu, at the menu's quick pace", async function () {
+        wvT.method("_wvRefsCitesPlaces");
         const es = wv._wvRefsWalk(builtPaper().s);
         const doc = win.document;
         const pop = doc.createXULElement("menupopup");
@@ -945,28 +975,54 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         const enter = wv._wvCpEnter, ownEnter = Object.prototype.hasOwnProperty.call(wv, "_wvCpEnter");
         wv._wvCpEnter = function (anchor, r, cites, k, menu, pace) { entered.push({ anchor, r, cites, k, menu, pace }); };
         try {
-            const more = wv._wvRefsCitesMoreMenu(doc, pop, reader, es[4].cites, 8);
+            const c5 = es[4].cites;
+            const more = wv._wvRefsCitesPlaces(doc, pop, reader, c5);
             assert.equal(more.parentNode, pop, "put into its parent");
-            assert.equal(more.getAttribute("label"), "8 more…");
-            const sub = more.querySelector(":scope > menupopup.wv-refs-cites-more-pop");
-            const left = Array.from(sub.querySelectorAll(":scope > menuitem[data-wv-refs-act='cited-at']"));
-            assert.equal(left.length, 14, "every place");
-            assert.deepEqual(left.map(m => m.getAttribute("tooltiptext")).slice(0, 2), ["Show p. 785 in the PDF", "Show p. 786 in the PDF"], "each tooltip names the action");
+            assert.equal(more.getAttribute("label"), "Cited on · 14");
+            const sub = more.querySelector(":scope > menupopup");
+            const all = Array.from(sub.querySelectorAll("menuitem[data-wv-refs-act='cited-at']")), left = all.slice(6);
+            assert.equal(all.length, 14, "every place");
+            assert.equal(pageOf(all[0]), "p. 785");
+            assert.isTrue(Zotero.isMac || !!all[0].closest(".wv-cites-long"), "past twelve it scrolls");
+            assert.deepEqual(left.map(m => m.getAttribute("tooltiptext")).slice(0, 2), ["Show p. 791 in the PDF", "Show p. 792 in the PDF"], "each tooltip names the action");
             // A menu entry's command arrives after doCommand returns (as the column's, above).
             left[2].doCommand();
             assert.ok(await wvT.waitFor(() => shown.length === 1, 3000, 30), "the place's command shows it (" + shown.length + ")");
             assert.equal(shown[0].r, reader, "in this reader");
-            assert.equal(shown[0].rects, JSON.stringify(es[4].cites[2].rects), "the 3rd place, p. 787");
+            assert.equal(shown[0].rects, JSON.stringify(c5[8].rects), "the 9th place, p. 793");
             left[1].dispatchEvent(new win.Event("DOMMenuItemActive", { bubbles: true }));
             assert.equal(entered.length, 1, "its highlight asks for the picture");
             assert.equal(entered[0].anchor, left[1]);
             assert.equal(entered[0].r, reader);
             assert.equal(entered[0].cites, es[4].cites, "the entry's places");
-            assert.equal(entered[0].k, 1, "its own place");
+            assert.equal(entered[0].k, 7, "its own place in the entry's list, not in the submenu's");
             assert.equal(entered[0].menu, sub, "beside the submenu");
             assert.equal(entered[0].pace, "quick", "the menus' ~100 ms (DEC-51)");
         }
         finally { if (ownEnter) wv._wvCpEnter = enter; else delete wv._wvCpEnter; realShows(); pop.remove(); }
+    });
+
+    it("the right-click menu's \"Cited on\", its sentences, for reading only: a superscript number glued to its word set apart, a character the PDF does not name left out; what is shown in the PDF keeps the text as read", async function () {
+        // MJT's menu of 2026-12-25 16:30: "Williamson24", "experimental22,24,31,32", "C=<?>".
+        wvT.method("_wvRefsCitesPlaces");
+        const doc = win.document;
+        const pop = doc.createXULElement("menupopup");
+        doc.documentElement.appendChild(pop);
+        recordShows();
+        const place = (page, pre, cite, post) => ({ page, label: String(page + 1), rects: [[page, 1, 2, 3, 4]], pre, cite, post, form: "raised" });
+        const cites = [place(5, "as measured by Thoranel", "24", " in air."), place(6, "in numerical and experimental22,", "24", ",31 studies."), place(7, "with C=\uFFFD, Thoranel et al. ", "[2\uFFFD4]", " agree.")];
+        const before = JSON.stringify(cites);
+        try {
+            wv._wvRefsCitesPlaces(doc, pop, reader, cites);
+            const items = Array.from(pop.querySelectorAll("menuitem"));
+            assert.deepEqual(items.map(m => m.getAttribute("label")), ["p. 6 · as measured by Thoranel\u200924 in air.",
+                "p. 7 · in numerical and experimental\u200922,24,31 studies.", "p. 8 · with C=, Thoranel et al. [24] agree."]);
+            assert.equal(JSON.stringify(cites), before, "the places themselves unchanged");
+            items[2].doCommand();
+            assert.ok(await wvT.waitFor(() => shown.length === 1, 3000, 30), "the place is shown");
+            assert.equal(shown[0].text, "[2\uFFFD4]", "by the citation as read, never the repaired text");
+        }
+        finally { realShows(); pop.remove(); }
     });
 
     // The study's Zotero 10 question (section 3): Zotero 10's document-worker has the same Phase 2,

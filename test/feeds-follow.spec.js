@@ -132,6 +132,23 @@ describe("Weavero — Feeds: the followed researchers move to Researchers (DEC-4
         await wv._wvFdSettingsSet({ alerts: TYPED.alerts });
     });
 
+    it("feeds/settings.json changed from outside while Zotero runs: copied aside before a save goes over it, once", async function () {
+        const made = async () => (await IOUtils.getChildren(PathUtils.parent(settingsPath()))).filter((x) => x.startsWith(settingsPath() + ".replaced-"));
+        const had = await made(), added = async () => (await made()).filter((x) => !had.includes(x));
+        try {
+            await wv._wvFdSettingsSet({ alerts: TYPED.alerts });
+            assert.lengthOf(await added(), 0, "Weavero's own save makes none");
+            const put = JSON.stringify(Object.assign(await readJSON(settingsPath()), { alerts: ["wvf put back by hand"] }));
+            await IOUtils.writeUTF8(settingsPath(), put);
+            for (const alerts of [["wvf alert", "wvf other"], TYPED.alerts]) await wv._wvFdSettingsSet({ alerts });
+            const copies = await added();
+            assert.lengthOf(copies, 1, "one copy");
+            assert.strictEqual(await IOUtils.readUTF8(copies[0]), put, "the file as it was put there");
+            assert.deepEqual((await readJSON(settingsPath())).alerts, TYPED.alerts, "and the lists open in Zotero are saved");
+        }
+        finally { for (const x of await added()) await IOUtils.remove(x); }
+    });
+
     it("a read-only people.json (a newer Weavero's) is never written: the move and its Undo refuse", async function () {
         const db = wv._wvPeopleDB;
         const before = await IOUtils.readUTF8(peoplePath());

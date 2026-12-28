@@ -28,6 +28,7 @@ describe("lib/people-gscheck -- the profile's first page", () => {
     it("a robot check, a sign-in page, nothing: no page", () => {
         for (const h of ["", "<html>unusual traffic</html>", "<form>Please show you're not a robot</form>", "<style>#gsc_prf_in{x:y}</style>"]) expect(wvPpScholarPage(h), h).to.equal(null);
     });
+    it("a character number past the last one: the page is read all the same", () => { expect(wvPpScholarPage(page("Rae Fewcombe", ["Drops &#9999999; on sand"]))!.titles).to.deep.equal(["Drops &#9999999; on sand"]); });
 });
 
 describe("lib/people-gscheck -- the name on it", () => {
@@ -44,12 +45,20 @@ describe("lib/people-gscheck -- the name on it", () => {
             ["Xiaoming Quill", "Quill", "Xiao Ming"], ["Anne-Lise Quill", "Quill", "Annelise"], ["甲乙丙", "甲", "乙丙"], ["甲乙丙 (Ming Quill)", "Quill", "Ming"], ["Ming Quill (甲乙丙)", "甲", "乙丙"],
         ]) expect(fits(name, last, first), name + " / " + last + ", " + first).to.equal(true);
         expect(fits("Rae Marlow", "Fewcombe", "Rae", ["Marlow, Rae"]), "another form of the name").to.equal(true);
+        for (const [name, last, first] of [["Md Fewcombe", "Fewcombe", "Md"], ["Dr. Md Fewcombe, PhD", "Fewcombe", "Md"], ["Md Rafiq Fewcombe", "Fewcombe", "Md Rafiq"], ["Rafiq Fewcombe, MD", "Fewcombe", "Rafiq"], ["Rae Ing", "Ing", "Rae"], ["Ing Rae", "Ing", "Rae"]])
+            expect(fits(name, last, first), name + " / " + last + ", " + first).to.equal(true);
+        expect([fits("Dr Fewcombe", "Fewcombe", "D."), fits("Dr Fewcombe", "Fewcombe", "Dorvin")], "a title is no first name").to.deep.equal([false, false]);
     });
     it("another person", () => {
         for (const [name, last, first] of [
             ["Ray Fewcombe", "Fewcombe", "Rae"], ["Tom Fewcombe", "Fewcombe", "Rae"], ["Rae Marlow", "Fewcombe", "Rae"], ["Fewcombe", "Fewcombe", "Rae"], ["Rae Fewcombe", "Fewcombe", ""],
             ["Fewcombe Research Group", "Fewcombe", "Rae"], ["", "Fewcombe", "Rae"], ["S. Fewcombe", "Fewcombe", "Rae"], ["甲丁", "甲", "乙丙"],
         ]) expect(fits(name, last, first), name + " / " + last + ", " + first).to.equal(false);
+    });
+    it("the institution after the name; a name that only begins or ends like theirs; a record without a first or a last name", () => {
+        expect(fits("Rae Fewcombe, Wold University", "Fewcombe", "Rae")).to.equal(true);
+        for (const [name, last, first] of [["Tom Rae", "Fewcombe", "Rae"], ["Rae Fewcombes", "Fewcombe", "Rae"], ["Fewcombe", "Fewcombe", ""], ["Rae", "", "Rae"], ["RaeFewcombe", "Fewcombe", "Rae"]])
+            expect(fits(name, last, first), name + " / " + last + ", " + first).to.equal(false);
     });
 });
 
@@ -142,6 +151,21 @@ describe("lib/people-gscheck -- what is asked, what is kept", () => {
         fromWd(p, A);
         expect(wvPpShown(p, "scholar")[0]).to.include({ value: B, why: "chosen" });
         expect(p.lines.filter((l) => l.value === A).every((l) => l.status === "rejected")).to.equal(true);
+    });
+    it("only the profile's own lines count; each confirmed one once with its sources; the user's word is not changed", () => {
+        const bad = (r: WvPpRecord) => check(r, "Tom Marlow", T.slice(0, 20), T);
+        const r = rec(); fromOrcid(r, A); wvPpEdit(r, "position", "Reader", D);
+        expect(users(r, { [A]: bad(r) })).to.deep.equal([A]);
+        const two = rec(); fromWd(two, B); fromWd(two, A); wvPpScholarSettle(two, sure(two));
+        expect(users(two, { [A]: sure(two), [B]: bad(two) })).to.deep.equal([]);
+        const m = rec(), l = (value: string, source: "orcid" | "wikidata") => ({ fact: "scholar", value, source, status: "confirmed" as const });
+        m.lines.push(l(A, "orcid"), l(A, "wikidata"), l(B, "orcid"));
+        expect(wvPpScholarAsks(m, { [A]: bad(m), [B]: bad(m) }).map((q) => [q.user, q.sources])).to.deep.equal([[A, ["orcid", "wikidata"]], [B, ["orcid"]]]);
+        const mine = rec(); wvPpEdit(mine, "scholar", A, D);
+        expect(wvPpScholarSettle(mine, sure(mine))).to.equal(true);
+        expect(mine.lines.find((x) => x.fact === "scholar")!.status).to.equal("chosen");
+        const no = rec(); fromWd(no, A); wvPpScholarNot(no, A, D);
+        expect(wvPpScholarSettle(no, sure(no))).to.equal(false);
     });
 });
 

@@ -27,16 +27,16 @@ The Node toolchain (optional but recommended) provides:
 
 ```bash
 npm install              # one-time setup
-npm run typecheck        # tsc --noEmit, hard-gated to 0 errors
+npm run typecheck        # tsc --noEmit, then check:nulls; hard-gated to 0 errors
+npm run test:unit        # Mocha in plain Node, no Zotero, about a minute
 npm test                 # Mocha + Chai inside a temp-profile Zotero
 npm run build            # build the XPI to .scaffold/build/
 npm start                # hot-reload dev loop (auto-reload on src/ changes)
-npm run release          # interactive: bump → tag → push (CI then publishes)
 ```
 
-Tests run inside a separate Zotero instance against a temp profile — your primary library is unaffected. CI runs the same suite headlessly on every PR and on every push to `main`.
+Tests run inside a separate Zotero instance against a temp profile — your primary library is unaffected. The full suite is long: to run one file, set `WV_TEST_ENTRIES=test/<name>.spec.js`. CI runs the suite on Ubuntu, Windows and macOS for every pull request to `main` and every push to `main`, except changes to documentation alone. [TESTING.md](https://github.com/mjthoraval/Weavero/blob/main/TESTING.md) says which test to run for which change.
 
-Build/test tooling is all `devDependencies` (nothing from npm ships in the XPI): `typescript` (the `typecheck` gate), `zotero-plugin-scaffold` (the esbuild-based bundler + XPI packer + temp-profile test runner behind `npm run build` / `test` / `start` / `release`), `zotero-types` (Zotero's TypeScript definitions), and `mocha` + `chai` (+ their `@types`).
+Build and test tooling is all `devDependencies` (the only npm packages in the XPI are ProseMirror's, for the note editor): `typescript` (the `typecheck` gate), `zotero-plugin-scaffold` (the esbuild-based bundler + XPI packer + temp-profile test runner behind `npm run build` / `test` / `start`), `zotero-types` (Zotero's TypeScript definitions), and `mocha` + `chai` (+ their `@types`).
 
 ## Compatibility
 

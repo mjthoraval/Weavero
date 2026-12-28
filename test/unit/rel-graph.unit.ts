@@ -83,6 +83,11 @@ describe("lib/rel-graph — the cycle check", () => {
         const e: WvTrEdge[] = [{ type: "advisorOf", from: "p1", to: "p2" }];
         expect(wvTrWouldCycle(e, "advisorOf", "p2", "p1")).to.equal(true);
     });
+    it("parts of one type only; a cycle already in the file ends the check", () => {
+        const e: WvTrEdge[] = [part("CH", "BOOK"), { type: "related", from: "X", to: "BOOK" }];
+        expect(wvTrDescendants(e, "partOf", "BOOK").map((x) => x.id)).to.deep.equal(["CH"]);
+        expect(wvTrWouldCycle([part("A", "B"), part("B", "A")], "partOf", "D", "A")).to.equal(false);
+    });
 });
 
 describe("lib/rel-graph — the order of a whole's parts", () => {
@@ -140,5 +145,28 @@ describe("lib/rel-graph — the order of a whole's parts", () => {
         const out = wvTrOrderParts(parts);
         expect(out).to.not.equal(parts);
         expect(parts.map((p) => p.id)).to.deep.equal(["b", "a"]);
+    });
+    it("each key decides against the ids and the order given", () => {
+        const ids = (...parts: Array<{ id: string; pages?: string; date?: string; title?: string }>) => wvTrOrderParts(parts).map((p) => p.id);
+        expect(ids({ id: "a" }, { id: "b", pages: "5" }), "page").to.deep.equal(["b", "a"]);
+        expect(ids({ id: "b", pages: "5-9" }, { id: "a", pages: "5" }), "same page").to.deep.equal(["a", "b"]);
+        expect(ids({ id: "a", date: "2021-03-00 2021 March" }, { id: "b", date: "2019-00-00 2019" }), "date").to.deep.equal(["b", "a"]);
+        expect(ids({ id: "b", date: "2019-00-00 2019" }, { id: "a", date: "2021-03-00 2021 March" }), "date, given in order").to.deep.equal(["b", "a"]);
+        expect(ids({ id: "2", title: "Alpha" }, { id: "1", title: "Beta" }), "title").to.deep.equal(["2", "1"]);
+        expect(ids({ id: "a" }, { id: "b" }), "id").to.deep.equal(["a", "b"]);
+    });
+});
+
+describe("lib/rel-graph -- a volume in Roman numerals after its word", () => {
+    it("\"Vol. II\" is 2", () => {
+        for (const [v, n] of [["Vol. II", 2], ["vol II", 2], ["Volume IV", 4], ["Band II", 2], ["Tome XII", 12], ["vol. 3", 3], ["II", 2]] as Array<[string, number]>) expect(wvTrVolumeNumber(v), v).to.equal(n);
+        expect(wvTrVolumeNumber("Series C")).to.deep.equal(NaN);
+    });
+});
+
+describe("lib/rel-graph -- pages printed with their volume", () => {
+    it("\"II-1013\u2013II-1016\" starts at 1013; front matter stays front matter", () => {
+        for (const p of ["II-1013\u2013II-1016", "II-1013-II-1016", "ii-1013 - ii-1016", "II-1013--II-1016"]) expect(wvTrFirstPage(p), p).to.deep.equal({ roman: false, n: 1013 });
+        for (const [p, n] of [["i-12", 1], ["xii-xx", 12], ["II-1013\u2013III-2", 2]] as Array<[string, number]>) expect(wvTrFirstPage(p), p).to.deep.equal({ roman: true, n });
     });
 });

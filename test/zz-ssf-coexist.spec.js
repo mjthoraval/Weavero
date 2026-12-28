@@ -34,7 +34,7 @@ describe("Weavero — plugin compat: Saved Search Folders coexistence (real XPI)
     const rid = (path, lib) => "HSF" + (lib == null ? LIB() : lib) + ":" + JSON.stringify(path);
     const env = (k) => { try { return Services.env.exists(k) ? Services.env.get(k) : ""; } catch (e) { return ""; } };
     // IOUtils on Windows writes nothing to a forward-slash path (test rules).
-    const winPath = (p) => String(p).replace(/\//g, "\\");
+    const winPath = (p) => Zotero.isWin ? String(p).replace(/\//g, "\\") : String(p);
     const safe = (fn, d) => { try { return fn(); } catch (e) { return d === undefined ? "throws: " + e : d; } };
     const sleep = (ms) => wvT.sleep(ms);
     const race = (p, ms) => Promise.race([p, sleep(ms)]);

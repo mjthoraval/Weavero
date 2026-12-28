@@ -115,4 +115,10 @@ describe("Weavero — outline2.10: References placeholder, lost spaces, bookmark
             { title: "Results", source: "native", target: { position: { pageIndex: 4, rect: [0, 779.528, 0, 779.528] } }, children: [] }];
         assert.deepEqual(flat((await lib.wvOutlineFromSdt(reader(own, blocks, pagesOf(8)), {})).embedded), [["Introduction", 0], ["Results", 0]]);
     });
+    it("rule 17: a strong lost space in a paragraph does not open a heading's weak one", async function () {
+        const head = raw("heading", 3, 500, [["DROPSIZE MODEL", [W, W, W, W, [-1.2, W], W, W, W, [4, W], W, W, W, W]]]);
+        const para = Object.assign({}, discussion, { type: "paragraph" });
+        const d = await lib.wvOutlineFromSdt(reader([], [raw("heading", 0, 500, [["Introduction"]]), body(0), head, body(3), para], pagesOf(10)), {});
+        assert.include(flat(d.extracted).map((e) => e[0]), "DROPSIZE MODEL");
+    });
 });

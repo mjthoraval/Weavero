@@ -124,7 +124,7 @@ class _PlainAddrsMixin {
         if (this._wvPa) return this._wvPa;
         if (this._wvPaLoading == null) {
             this._wvPaLoading = (async () => {
-                const r = await wvStoreRead(wvStorePath(PA_FILE));
+                const r = await wvStoreRead(wvStorePath(PA_FILE), { guard: true });
                 // An unreadable file (a lock, antivirus) or a newer Weavero's
                 // is kept and never overwritten this session.
                 const { doc, readOnly, newer } = wvPaStoreFromRead(r);
@@ -472,5 +472,5 @@ class _PlainAddrsMixin {
 }
 
 const _plainAddrsDescriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(_PlainAddrsMixin.prototype);
-delete _plainAddrsDescriptors.constructor;
+delete (_plainAddrsDescriptors as { constructor?: unknown }).constructor;
 export const plainAddrsMethods = _plainAddrsDescriptors;

@@ -171,5 +171,10 @@ describe("Weavero — outline2.13: good bookmarks are Extracted's skeleton", fun
             assert.deepEqual(await paper({ 0: [at(LEFT, "heading", 0, 500, "1 Introduction"), at(CENTRED, "heading", 0, 760, "Invented Letters on Drops")] }),
                 [[0, "1 Introduction"], [0, "2 Methods"], [0, "3 Results"], [0, "4 Conclusions"]]);
         });
+        it("body text of each column between the two headings, and the title again as a line of the page", async function () {
+            assert.deepEqual(await paper({ 3: [at(LEFT, "heading", 3, 150, "2 Methods"), at(LEFT, "paragraph", 3, 100, "The tank was filled with still water."),
+                at(RIGHT, "paragraph", 3, 720, "The pump was then turned off for a day."), at(RIGHT, "heading", 3, 600, "2.1 Samples"), at(CENTRED, "paragraph", 3, 760, "2 Methods")] }),
+                [[0, "1 Introduction"], [0, "2 Methods"], [1, "2.1 Samples"], [0, "3 Results"], [0, "4 Conclusions"]]);
+        });
     });
 });

@@ -184,7 +184,7 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 ### Related Items and Item Links {#settings-related}
 
 - **“Add Related…” in the items-list menu**: Opens the select-items dialog and links the chosen items as related peers (multi-annotation aware).
-- **Chain badge on annotation rows with related items**: A chain icon next to annotations that have related items; click it for the list.
+- **Chain badge on annotation rows with related items**: In the items list, a chain icon next to annotations that have related items; click it for the list.
 - **“Backlinks” section in the item pane**: What links here: the annotation comments and notes that carry a Zotero link (zotero://) or a note citation of the selected item, grouped by their item, with the text around the link. Also in the reader’s and note tabs’ context pane, and the “Has Backlinks” filter.
 - **“Item Links” section in the item pane**: Where the selected item links out: the Zotero links (zotero://) and note citations (the citations and annotations Zotero’s note editor adds to a note) written in its notes and annotation comments, grouped by the note or annotation that carries them, with the text around each. A link whose item is gone, or whose group library is not in this profile, is listed grayed and not counted. Also in the reader’s and note tabs’ context pane, and the card shown when the pointer rests on a Zotero link or a note citation in a note, an annotation comment or the items list.
 - **“Open Related Item” submenu in the reader**: Open in Reader / In New Window entries for each related item, in the annotation context menu.

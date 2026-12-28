@@ -120,7 +120,7 @@ describe("Weavero — Researchers: the edit mode without the publications pane",
 
     it("the tab shown before is the tab shown after", async function () {
         await open();
-        for (const t of ["tree", "notes", "works"]) {
+        for (const t of ["tree", ...(wv._wvPpMapOn() ? ["map"] : []), "grants", "works"]) {
             wv._wvPeoplePtabSet(win, t);
             await edit();
             noPane(t);

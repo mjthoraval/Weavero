@@ -11,6 +11,9 @@
 //  - the bookmark editor compared its comment field with the comment as it is
 //    at Save, not as it was shown: an untouched field put an old comment back
 //    over a newer one (a sync, an edit in the reader).
+// And one of 2026-12-27: a move is one undo step in each list, linked. When one half
+// left the history (a new action in its list, the limit), the other could still be
+// redone or undone alone, and the bookmark was then in no list.
 // Throw-away records in the runner's own store, removed again.
 
 describe("Weavero — bookmark folders keep their references and places in a move; the editor writes only what was edited", () => {
@@ -150,6 +153,64 @@ describe("Weavero — bookmark folders keep their references and places in a mov
         await libToDoc(await putInLibrary({ id: "wv-trE", type: "folder", name: "WV Transfer E", children: [] }));
         const d = wv._bmReaderStore()[storeKey()];
         assert.deepEqual([shape(d.local), shape(d.global)], [[{ "WV Transfer E": [] }], []]);
+    });
+
+    describe("one half of a move left the history: the other list does not run its half alone", () => {
+        const NAME = "WV Transfer U";
+        const docScope = () => wv._wvBmUndoScope("rb:" + storeKey()), libScope = () => wv._wvBmUndoScope("lib");
+        /** How many folders of that name each list holds: [library, document]. */
+        const where = () => {
+            const d = wv._bmReaderStore()[storeKey()] || { local: [], global: [] };
+            return [root(), [...d.local, ...d.global]].map(l => l.filter(n => n.name === NAME).length);
+        };
+        const actInLibrary = async (label) => { const r = url(label); root().push(r); made.push(r.id); await wv._bmPersist(); };
+        const actInDocument = (label) => wv._bmReaderAdd(att.libraryID, att.itemKey, url(label), { allowDuplicate: false });
+        const clear = () => { wv._wvUndoClear(docScope()); wv._wvUndoClear(libScope()); };
+        const ways = [
+            ["library to document", [1, 0], [0, 1], async () => {
+                await libToDoc(await putInLibrary({ id: "wv-trU", type: "folder", name: NAME, children: [url("u6")] }));
+            }],
+            ["document to library", [0, 1], [1, 0], async () => {
+                wv._bmReaderStore()[storeKey()] = { local: [{ id: "wv-trV", type: "folder", name: NAME, _section: "local", children: [page("p6")] }], global: [] };
+                await wv._bmPersistSilent();
+                await wv._wvBmTransferDocToLib({ id: "wv-trV", libraryID: att.libraryID, itemKey: att.itemKey }, true, null, null);
+            }],
+        ];
+        const lists = [["library", actInLibrary, libScope, docScope], ["document", actInDocument, docScope, libScope]];
+
+        afterEach(clear);
+
+        for (const [way, before, after, move] of /** @type {any[]} */ (ways)) {
+            for (const [list, act, own, other] of /** @type {any[]} */ (lists)) {
+                it(way + ", undone, then a new action in the " + list + ": the other list has nothing to redo", async () => {
+                    clear();
+                    await move();
+                    assert.deepEqual(where(), after, "moved");
+                    assert.isString(await wv._wvUndo(own()));
+                    assert.deepEqual(where(), before, "undone in both lists");
+                    await act("n1");
+                    assert.isNull(wv._wvUndoPeek(other()).redo, "no half on offer");
+                    await wv._wvRedo(other());
+                    assert.deepEqual(where(), before, "the folder is still in one list");
+                });
+
+                it(way + ", then the limit of the history reached in the " + list + ": the other list does not undo its half", async () => {
+                    const steps = Zotero.Prefs.get("undoHistory.steps");
+                    try {
+                        Zotero.Prefs.set("undoHistory.steps", 2);
+                        clear();
+                        await move();
+                        await act("n1");
+                        assert.isString(wv._wvUndoPeek(other()).undo, "whole at the limit");
+                        await act("n2");
+                        assert.isNull(wv._wvUndoPeek(other()).undo, "no half on offer");
+                        await wv._wvUndo(other());
+                        assert.deepEqual(where(), after, "the folder is still in one list");
+                    }
+                    finally { Zotero.Prefs.set("undoHistory.steps", Number.isInteger(steps) ? steps : 100); }
+                });
+            }
+        }
     });
 
     describe("the bookmark editor", () => {

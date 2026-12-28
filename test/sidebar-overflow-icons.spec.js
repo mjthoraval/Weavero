@@ -59,4 +59,32 @@ describe("Weavero — sidebar overflow icons: skipped previews are not measured"
 		row.insertBefore(cmt, rel);
 		assert.strictEqual(wv._wvSidebarCommentBtn(row), cmt);
 	});
+
+	it("the selected card, whose whole comment is shown, has no overflow icon (review of dev.349, G55)", async function () {
+		this.timeout(60000);
+		wvT.method("_ensureReaderOuterStyles");
+		const pdf = await wvT.createTestPDFItem("wv-overflow-selected");
+		const reader = await wvT.openReaderTab(pdf.id);
+		try {
+			const d = reader._iframeWindow.document;
+			wv._ensureReaderOuterStyles(d);
+			const card = d.createElement("div"), btn = d.createElement("button"), other = d.createElement("button");
+			card.className = "annotation";
+			btn.className = "wv-btn wv-btn-sidebar";
+			btn.setAttribute("data-wv-icon-reason", "overflow");
+			other.className = "wv-btn wv-btn-sidebar wv-btn-relations";
+			card.append(btn, other);
+			d.body.appendChild(card);
+			const shown = () => [btn, other].map((b) => reader._iframeWindow.getComputedStyle(b).display !== "none");
+			const before = shown();
+			card.classList.add("selected");
+			const selected = shown();
+			card.remove();
+			assert.deepEqual([before, selected], [[true, true], [false, true]], "[overflow, Related] shown: on a card, on the selected card");
+		}
+		finally {
+			await wvT.closeReaderTab(reader);
+			await wvT.erase(pdf);
+		}
+	});
 });

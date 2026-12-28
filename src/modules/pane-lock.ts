@@ -22,12 +22,9 @@
 // locked at the bottom Lock at Top (it moves) and Unlock, one locked at the
 // top Lock at Bottom and Unlock. Stored in the same per-view list as the entry
 // "top:<paneID>" (bottom locks stay bare ids: a build before locktop ignores a
-// top entry -- it matches no section). The stack's height is written on the
-// scroller (`--wv-panelock-inset`): its `scroll-padding-top`, so Zotero's
-// scrollToPane (scrollIntoView, itemPaneContainerBase.mjs) lands a section
-// BELOW the stack, not under it; Weavero's sticky section heads stick under
-// it (pane.ts); WV-TEMP-134569's pin anchor holds the pinned section at the
-// stack's bottom edge (pane.ts `_wvFixPinAnchor`, wvPaneLockInset).
+// top entry -- it matches no section). The part that scrolls begins under the
+// stack (see below), so Zotero's scrollToPane, a pin, WV-TEMP-134569's anchor
+// and Weavero's sticky section heads all find its own top edge there.
 //
 // His picks:
 //   - "Lock at Bottom" / "Unlock" in every section's own right-click menu --
@@ -60,19 +57,22 @@
 //     others with nothing. Local prefs, never synced. panelock.1 stored ONE id
 //     as a plain string: read as a list of one, rewritten (_wvPaneLockMigrate).
 //
-// Zotero's sections are NOT moved in the DOM (approach agreed with MJT): CSS
-// keeps the locked ones at the bottom of the scroller -- last in its flex
-// column (`order`), `position: sticky` at its visible bottom, fixed heights,
-// an opaque background above the pinned headers -- so Zotero's own section
-// code, Pin Section, the side navigation and its order keep working. Each
-// locked section's `bottom` is the height of the locked ones below it; `top`
-// is the scroller's height minus that and its own, so a section also stays
-// in place past the last section, in the spacer Zotero adds so a pinned or
-// clicked section can reach the top (`--min-scroll-height`,
-// itemPaneContainerBase.mjs _makeSpaceForPane -- with `bottom` alone it would
-// float above blank space; Gecko's sticky limits for a child of the scrolled
-// frame take its scrollable overflow). Both written on every size change of
-// the scroller or a locked section (`_wvPaneLockPlace`).
+// Zotero's sections are NOT moved in the DOM (approach agreed with MJT): a
+// locked one is `position: absolute` in the pane's own column
+// (`.zotero-view-item-main`, positioned while something is locked), the
+// scroller NOT positioned then: it neither clips nor scrolls a locked section,
+// and gives its place up by a margin of the stacks' heights. So the main bar is
+// the scrolling part's alone, and a locked section's own bar stands at the
+// pane's edge, in the same column, over none of its rows (MJT 2026-12-27: "the
+// scroll bar of the main part should not overlap with the scrollbar of the
+// locked part, so that the scrollbar in the locked part does not overlap with
+// the content"; until then they were sticky inside the scroller, whose bar ran
+// beside them). Zotero's section code, Pin Section, the side navigation and its
+// order keep working; its spacer (`--min-scroll-height`, an absolute ::before
+// that needs the scroller positioned) stands in the flow meanwhile, taking no
+// room; its isPaneVisible, which asks the scroller's box, is answered for a
+// locked section. Places and margins are written on every size change of the
+// column, the scroller or a locked section (`_wvPaneLockPlace`).
 //
 // Pin and lock exclude each other: Pin Section on a locked section unlocks
 // that one (and scrolls it to the top, as Zotero's pin does -- Zotero's own
@@ -125,8 +125,15 @@ const PL_VIEWS: WvPlView[] = ["library", "feed", "reader"];
 export const WV_PL_LOCKED = "wv-panelock-locked";
 /** With WV_PL_LOCKED: the section is locked at the TOP (none: at the bottom). */
 const PL_TOP = "wv-panelock-top";
-/** The scroller's variable: the height of its sections locked at the top. */
+/** Never written since 2026-12-27 (the part that scrolls begins under the sections locked at the top): connections.ts
+ *  still reads it, 0. */
 export const WV_PL_INSET = "--wv-panelock-inset";
+/** On the scroller and on its column while a section is locked. */
+const PL_ON = "wv-panelock-on";
+/** The scroller's variables: the heights locked above and below it, the width of its bar (0: one drawn over). */
+const PL_ABOVE = "--wv-panelock-above", PL_BELOW = "--wv-panelock-below", PL_BAR = "--wv-panelock-bar";
+/** The column's: what stands over the scroller in it (Zotero's header). */
+const PL_HEAD = "--wv-panelock-head";
 const PL_CLOSED = "wv-panelock-closed";
 const PL_DRAGGING = "wv-panelock-dragging";
 const PL_BTN = "wv-panelock-btn";
@@ -142,7 +149,7 @@ const PL_HMI_UNLOCK = "wv-panelock-hmi-unlock";
 const PL_HMI_SEP = "wv-panelock-hmi-sep";
 const PL_OWNED = "panelock";
 const PL_STYLE_ID = "wv-panelock-style";
-const PL_VARS = ["--wv-panelock-h", "--wv-panelock-top", "--wv-panelock-bottom"];
+const PL_VARS = ["--wv-panelock-h", "--wv-panelock-top", "--wv-panelock-bottom", "--wv-panelock-pad"];
 /** A stored entry for a section locked at the top: "top:<paneID>". */
 const PL_TOP_PREFIX = "top:";
 
@@ -198,18 +205,13 @@ function plEntryTop(s: string): boolean {
     return s.startsWith(PL_TOP_PREFIX);
 }
 
-/** The height of the sections locked at the top of scroller `pp` (px), from
- *  the layout: the bottom edge of the stack -- where a section is "at the
- *  top" now (Zotero's scrollToPane lands it there through the scroller's
- *  scroll-padding; WV-TEMP-134569's anchor holds the pinned one there, pane.ts
- *  `_wvFixPinAnchor`). 0 without one. The stack is contiguous from the
- *  scroller's top edge (_wvPaneLockPlace). */
-export function wvPaneLockInset(pp: any): number {
-    let h = 0;
-    try {
-        for (const p of Array.from(pp.querySelectorAll(":scope > ." + WV_PL_LOCKED + "." + PL_TOP + ":not([hidden])")) as any[]) h += p.getBoundingClientRect().height;
-    } catch (e) {}
-    return h;
+/** The scroller `pp` and its column as they are while a section is locked, or Zotero's own again. */
+function plFrame(pp: HTMLElement, on: boolean) {
+    const main = pp.parentElement;
+    for (const el of [pp, main]) if (el && el.classList.contains(PL_ON) !== on) el.classList.toggle(PL_ON, on);
+    if (on) return;
+    for (const v of [PL_ABOVE, PL_BELOW, PL_BAR]) pp.style.removeProperty(v);
+    if (main) main.style.removeProperty(PL_HEAD);
 }
 
 /** The padlock: the locked tab's (tab-split-dock.ts WV_LOCK_ICON_LIGHT / _DARK, an
@@ -231,28 +233,27 @@ const PL_SN = "wv-panelock-sn";
 const PL_SN_TOP = "wv-panelock-sn-top";
 
 const PL_CSS = [
-    // A locked section: stuck at its place (see the header for `top` and
-    // `bottom`: both written, so the box sits at its slot whatever its place
-    // in the flow -- the scroller's 1-px flex gap included), its own opaque
-    // background over the 8-px gutters of the scroller's padding, above the
-    // pinned section headers (pane.ts, z-index 3; they read the stack's height
-    // from the scroller's --wv-panelock-inset, 0 inside a locked section).
-    ".zotero-view-item > ." + WV_PL_LOCKED + ":not([hidden]) { position: sticky; bottom: var(--wv-panelock-bottom, 0px); top: var(--wv-panelock-top, auto); z-index: 4;"
+    // The column and the scroller (see the header). The spacer's margin takes back its height and the column's 1-px gap.
+    ".zotero-view-item-main." + PL_ON + " { position: relative; }",
+    ".zotero-view-item." + PL_ON + " { position: static; margin-block: var(" + PL_ABOVE + ", 0px) var(" + PL_BELOW + ", 0px); }",
+    // What a section places by itself (Zotero's drag picture, attachmentPreview.js) keeps scrolling with it.
+    ".zotero-view-item." + PL_ON + " > :not(." + WV_PL_LOCKED + ") { position: relative; }",
+    ".zotero-view-item." + PL_ON + "::before { position: static; flex: none; order: -2; height: var(--min-scroll-height, 0px); margin-bottom: calc(-1px - var(--min-scroll-height, 0px)); }",
+    // A locked section: at its place in the column, over the pane's whole
+    // width, its own opaque background, above the pinned section headers
+    // (pane.ts, z-index 3). Its end padding: the scroller's own, and its bar's width.
+    ".zotero-view-item > ." + WV_PL_LOCKED + ":not([hidden]) { position: absolute; inset-inline: 0; width: auto; margin: 0; z-index: 4;"
         + " flex: none; display: flex; flex-direction: column; box-sizing: border-box; height: var(--wv-panelock-h, " + PL_DEF_H + "px); min-height: 0;"
-        + " margin-inline: -8px; width: calc(100% + 16px); background-color: var(--material-sidepane); " + WV_PL_INSET + ": 0px;"
+        + " padding-inline: 8px calc(8px + var(" + PL_BAR + ", 0px)); background-color: var(--material-sidepane);"
         // The divider: an edge resizes (the cursor on the section's own edge
         // alone: its children keep theirs), a short grip drawn in it.
         + " cursor: ns-resize; background-image: linear-gradient(var(--fill-tertiary), var(--fill-tertiary)); background-repeat: no-repeat; background-size: 24px 2px; }",
-    // At the bottom: last in the scroller's column (the locked ones in their
-    // own order), the divider its top edge.
-    ".zotero-view-item > ." + WV_PL_LOCKED + ":not(." + PL_TOP + "):not([hidden]) { order: 1; padding: 4px 8px 0;"
+    // At the bottom: the divider its top edge.
+    ".zotero-view-item > ." + WV_PL_LOCKED + ":not(." + PL_TOP + "):not([hidden]) { bottom: var(--wv-panelock-bottom, 0px); padding-block: 4px 0;"
         + " border-top: 1px solid var(--color-panedivider, var(--fill-quinary)); background-position: center 1px; }",
-    // At the top: first in the column, the divider its bottom edge.
-    ".zotero-view-item > ." + WV_PL_LOCKED + "." + PL_TOP + ":not([hidden]) { order: -1; padding: 0 8px 4px;"
+    // At the top, under the pane's header: the divider its bottom edge.
+    ".zotero-view-item > ." + WV_PL_LOCKED + "." + PL_TOP + ":not([hidden]) { top: calc(var(" + PL_HEAD + ", 0px) + var(--wv-panelock-top, 0px)); padding-block: 0 4px;"
         + " border-bottom: 1px solid var(--color-panedivider, var(--fill-quinary)); background-position: center calc(100% - 1px); }",
-    // Zotero's scrollToPane (scrollIntoView, block start) and a focus scroll
-    // stop under the sections locked at the top.
-    ".zotero-view-item { scroll-padding-top: var(" + WV_PL_INSET + ", 0px); }",
     ".zotero-view-item > ." + WV_PL_LOCKED + " > * { cursor: auto; }",
     // Collapsed (or empty): its header alone, nothing to resize.
     ".zotero-view-item > ." + WV_PL_LOCKED + "." + PL_CLOSED + ":not([hidden]) { height: auto; cursor: auto; background-image: none; }",
@@ -261,6 +262,9 @@ const PL_CSS = [
     // each locked one has its divider above it.
     ".zotero-view-item > ." + WV_PL_LOCKED + " > collapsible-section { flex: 1 1 auto; min-height: 0; border-bottom: none; }",
     ".zotero-view-item > ." + WV_PL_LOCKED + " > collapsible-section[open]:not([empty]) > :not(.head) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }",
+    // The body reaches the pane's edge, its bar there; the pane's 8 px (and the body's own end padding) are inside it, and
+    // a bar that takes room has it kept, drawn or not: the rows keep their places and widths.
+    ".zotero-view-item > ." + WV_PL_LOCKED + " > collapsible-section > :not(.head) { margin-inline-end: calc(-8px - var(" + PL_BAR + ", 0px)); padding-inline-end: calc(8px + var(--wv-panelock-pad, 0px)); scrollbar-gutter: stable; }",
     // Its header is outside that scroller: a group's heading (pane.ts) sticks at the scroller's own top, not a header lower,
     // over its first row.
     ".zotero-view-item > ." + WV_PL_LOCKED + " > collapsible-section > :not(.head) { --wv-head-h: 0px; }",
@@ -581,8 +585,9 @@ class _PaneLockMixin {
      *  locked sections' sizes, a layer on its render (applied after Zotero's
      *  sync part, where the pin is restored and the sections' hooks have said
      *  whether they show), a layer on its scrollToPane (a locked section is
-     *  never scrolled to: it is in view, and a sticky box scrolled "to the
-     *  top" would only add Zotero's spacer and move the pane into it).
+     *  never scrolled to: it is in view, outside the scroller),
+     *  a layer on its isPaneVisible (the same: Zotero compares boxes with
+     *  the scroller's).
      *  Idempotent per instance. */
     _wvPaneLockWireDet(det: any) {
         try {
@@ -609,6 +614,7 @@ class _PaneLockMixin {
                 if (lp && typeof lp._wvPaneLockPlace === "function") lp._wvPaneLockPlace(det);
             });
             st.ro.observe(pp);
+            if (pp.parentElement) st.ro.observe(pp.parentElement);   // the scroller at 0 px says nothing of a lower pane
             wvWrap(det, "render", "paneLock", tag, (orig: any) => function (this: any, ...args: any[]) {
                 const r = orig.apply(this, args);
                 const after = () => {
@@ -625,32 +631,19 @@ class _PaneLockMixin {
                 try {
                     const lp: any = wvLivePlugin();
                     if (lp && typeof lp._wvPaneLockHolds === "function" && lp._wvPaneLockHolds(det, args[0])) return Promise.resolve(true);
-                    // Under a stack locked at the top, Zotero's "already at the
-                    // top" test (less than 1 px from the scroller's top edge,
-                    // itemPaneContainerBase.mjs) never holds, and a smooth
-                    // scroll that does not move waits 3 s for a scroll that
-                    // never starts (_waitForScroll), the pane's lazy renders
-                    // with it: already in place under the stack, instant.
-                    if (lp && (args[1] === undefined || args[1] === "smooth") && typeof lp._wvPaneLockAtInset === "function" && lp._wvPaneLockAtInset(det, args[0])) {
-                        args = [args[0], "instant", ...args.slice(2)];
-                    }
                 } catch (e) {}
+                return orig.apply(this, args);
+            });
+            wvWrap(det, "isPaneVisible", "paneLock", tag, (orig: any) => function (this: any, ...args: any[]) {
+                const lp: any = wvLivePlugin();
+                if (lp && typeof lp._wvPaneLockHolds === "function" && lp._wvPaneLockHolds(det, args[0])) {
+                    const p = plEnabled(pp, String(args[0]));
+                    return !!p && p.getBoundingClientRect().height > 0;
+                }
                 return orig.apply(this, args);
             });
             this._wvPaneLockApplyDet(det, "");
         } catch (e) { Zotero.debug("[Weavero] pane lock det wire err: " + e); }
-    }
-
-    /** Section `paneID` of `det` sits right under the stack locked at the top
-     *  (within Zotero's 1 px), with such a stack. */
-    _wvPaneLockAtInset(det: any, paneID: any): boolean {
-        try {
-            const pp = det && det._paneParent;
-            const p = pp && paneID ? plEnabled(pp, String(paneID)) : null;
-            if (!p) return false;
-            const inset = wvPaneLockInset(pp);
-            return inset > 0 && Math.abs(p.getBoundingClientRect().top - pp.getBoundingClientRect().top - inset) < 1;
-        } catch (e) { return false; }
     }
 
     _wvPaneLockObservePane(st: PlDet, p: any) {
@@ -772,15 +765,18 @@ class _PaneLockMixin {
             // Moved between the ends: placed afresh (its old stack's offsets
             // would pin it at the wrong end until the place).
             p.classList.toggle(PL_TOP, top);
-            for (const v of PL_VARS) if (v !== "--wv-panelock-h") p.style.removeProperty(v);
+            for (const v of ["--wv-panelock-top", "--wv-panelock-bottom"]) p.style.removeProperty(v);
         }
+        const sec = p.querySelector(":scope > collapsible-section");
         if (!p.classList.contains(WV_PL_LOCKED)) {
+            const body = sec && sec.querySelector(":scope > :not(.head)");
+            const pad = body ? parseFloat(win.getComputedStyle(body).paddingInlineEnd) || 0 : 0;
+            if (pad) p.style.setProperty("--wv-panelock-pad", pad + "px");
             p.classList.add(WV_PL_LOCKED);
             // Its height before the first place (a pane in a tab not shown
             // has no height to clamp against yet).
             p.style.setProperty("--wv-panelock-h", Math.round(this._wvPaneLockHeight(win, String(p.dataset.pane || ""))) + "px");
         }
-        const sec = p.querySelector(":scope > collapsible-section");
         const closed = !!sec && !plOpen(sec);
         if (p.classList.contains(PL_CLOSED) !== closed) p.classList.toggle(PL_CLOSED, closed);
         if (!st.observed.has(p)) {
@@ -808,24 +804,27 @@ class _PaneLockMixin {
 
     /** The locked sections' heights and places. Each open one takes its
      *  remembered height (the drag's, for the one being dragged); when they do
-     *  not fit in the scroller less PL_ROOM -- the collapsed ones' headers
+     *  not fit in the column under Zotero's header less PL_ROOM -- the collapsed ones' headers
      *  counted first, the top and bottom ones together -- they shrink in
      *  proportion, each to PL_MIN_H at least while there is room for that.
      *  The one being dragged follows the pointer and the others share what it
      *  leaves. The bottom ones stacked from the bottom: each one's `bottom` is
-     *  the heights below it, its `top` the scroller's height less those and
-     *  its own; the top ones from the top, mirrored, and their total written
-     *  on the scroller (WV_PL_INSET). Reads first, writes last. */
+     *  the heights below it; the top ones from the top, mirrored; the two
+     *  totals are the scroller's margins. Reads first, writes last. */
     _wvPaneLockPlace(det: any) {
         try {
             const st = PL_DETS.get(det);
             const pp = det && det._paneParent;
             if (!st || !pp) return;
             const panes = st.panes.filter((p: any) => p.isConnected && p.classList.contains(WV_PL_LOCKED) && !p.hasAttribute("hidden"));
-            const noInset = () => { if (pp.style.getPropertyValue(WV_PL_INSET)) pp.style.removeProperty(WV_PL_INSET); };
-            if (!panes.length) { noInset(); return; }
-            const ch = pp.getBoundingClientRect().height;
-            if (!(ch > 0)) return;   // a tab not shown: placed when it is (the observer)
+            const main = pp.parentElement;
+            plFrame(pp, panes.length > 0);
+            if (!panes.length || !main) return;
+            const pr = pp.getBoundingClientRect(), mr = main.getBoundingClientRect();
+            const head = Math.max(0, pr.top - (parseFloat(pp.style.getPropertyValue(PL_ABOVE)) || 0) - mr.top);
+            const ch = mr.height - head;
+            if (!(mr.height > 0 && ch > 0)) return;   // a tab not shown: placed when it is (the observer)
+            const bar = Math.max(0, pp.offsetWidth - pp.clientWidth);
             const win = winOf(det);
             // The fit is lib/lock-fit.ts's, shared with the collections column's locked tabs
             // (left-tabs lock plan 2026-12-06, step 1). Reads first (the closed headers, the
@@ -835,15 +834,17 @@ class _PaneLockMixin {
                 ? { want: 0, closed: p.getBoundingClientRect().height }
                 : { want: this._wvPaneLockHeight(win, String(p.dataset.pane || "")) });
             const hs = wvLockFit({ container: ch, room: PL_ROOM, floor: PL_MIN_H, parts, dragged: dragIdx >= 0 ? dragIdx : null, dragH: st.dragH });
-            const { places, above } = wvLockPlace(ch, panes.map((p: any, i: number) => ({ h: hs[i], top: p.classList.contains(PL_TOP) })));
+            const { places, above, below } = wvLockPlace(ch, panes.map((p: any, i: number) => ({ h: hs[i], top: p.classList.contains(PL_TOP) })));
             const r2 = (v: number) => Math.round(v * 100) / 100 + "px";
             panes.forEach((p: any, i: number) => {
                 if (!p.classList.contains(PL_CLOSED)) plSetVar(p, "--wv-panelock-h", hs[i] + "px");
                 plSetVar(p, "--wv-panelock-top", r2(places[i].top));
                 plSetVar(p, "--wv-panelock-bottom", r2(places[i].bottom));
             });
-            if (above > 0) plSetVar(pp, WV_PL_INSET, r2(above));
-            else noInset();
+            plSetVar(main, PL_HEAD, r2(head));
+            plSetVar(pp, PL_ABOVE, r2(above));
+            plSetVar(pp, PL_BELOW, r2(below));
+            plSetVar(pp, PL_BAR, bar + "px");
         } catch (e) {}
     }
 
@@ -1178,6 +1179,7 @@ class _PaneLockMixin {
         this._wvPaneLockMarkSidenav(det, true);
         try { wvUnwrap(det, "render", "paneLock"); } catch (e) {}
         try { wvUnwrap(det, "scrollToPane", "paneLock"); } catch (e) {}
+        try { wvUnwrap(det, "isPaneVisible", "paneLock"); } catch (e) {}
         if (st) {
             try { if (st.mo) st.mo.disconnect(); } catch (e) {}
             try { if (st.ro) st.ro.disconnect(); } catch (e) {}
@@ -1198,7 +1200,7 @@ class _PaneLockMixin {
                 } catch (e) {}
             }
             try { pp.classList.remove(PL_DRAGGING); } catch (e) {}
-            try { pp.style.removeProperty(WV_PL_INSET); } catch (e) {}
+            try { plFrame(pp, false); } catch (e) {}
         }
         PL_DETS.delete(det);
     }
@@ -1225,7 +1227,7 @@ class _PaneLockMixin {
                     } catch (e) {}
                 }
                 for (const el of Array.from(doc.querySelectorAll("." + PL_DRAGGING + ", ." + PL_SN + ", ." + PL_SN_TOP)) as any[]) { try { el.classList.remove(PL_DRAGGING, PL_SN, PL_SN_TOP); } catch (e) {} }
-                for (const sc of Array.from(doc.querySelectorAll(".zotero-view-item")) as any[]) { try { sc.style.removeProperty(WV_PL_INSET); } catch (e) {} }
+                for (const sc of Array.from(doc.querySelectorAll(".zotero-view-item")) as any[]) { try { plFrame(sc, false); } catch (e) {} }
                 try { wvUnlisten(w, "paneLock:dragMove"); wvUnlisten(w, "paneLock:dragUp"); } catch (e) {}
                 wvRemoveStyle(doc, PL_STYLE_ID);
             } catch (e) {}

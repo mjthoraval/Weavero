@@ -182,6 +182,22 @@ export function wvSpanByRect(spans: WvSpan[], rect: WvRect | null | undefined): 
     return spans.find((s) => s.rect.every((v, i) => Math.abs(v - rect[i]) <= TOUCH)) || null;
 }
 
+/** The top of a window by which it can be taken: so much of its height, and of its width. */
+const TITLE_H = 32, TITLE_SEEN_H = 16, TITLE_SEEN_W = 120;
+
+/** `rect` as it is while its title bar can be reached on one of the free areas `avails`; else the same
+ *  window on the nearest of them, whole, no larger than it. None to read: `rect`. */
+export function wvRectInReach(rect: WvRect, avails: WvRect[]): WvRect {
+    if (!avails.length) return rect;
+    const [x, y, w, h] = rect;
+    const seen = (a: WvRect) => overlap(x, x + w, a[0], right(a)) >= Math.min(TITLE_SEEN_W, w) && overlap(y, y + TITLE_H, a[1], bottom(a)) >= TITLE_SEEN_H;
+    if (avails.some(seen)) return rect;
+    const far = (a: WvRect) => Math.hypot(Math.max(0, -overlap(x, x + w, a[0], right(a))), Math.max(0, -overlap(y, y + h, a[1], bottom(a))));
+    const a = avails.reduce((best, b) => (far(b) < far(best) ? b : best));
+    const W = Math.min(w, a[2]), H = Math.min(h, a[3]);
+    return [Math.min(Math.max(x, a[0]), right(a) - W), Math.min(Math.max(y, a[1]), bottom(a) - H), W, H];
+}
+
 /** Every monitor, from Gecko's screen manager (see the top of this file).
  *  Empty when there is none to read. */
 export function wvScreensFromGecko(): WvScreen[] {

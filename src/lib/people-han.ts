@@ -14,10 +14,24 @@ export function wvHanName(s: string): string {
     return /^\p{Script=Han}+$/u.test(t) ? t : "";
 }
 
-/** The family names of two characters, simplified and traditional. */
+/** The family names of two characters, simplified and traditional; those of the last line from the list of
+ *  https://en.wikipedia.org/wiki/Chinese_compound_surname (read 2026-12-27), without the ones that begin with a common family
+ *  name (杨子, 贺兰, 左人...): three characters that begin so are far more often that family name with a given name of two. */
 const DOUBLE = new Set(("欧阳 歐陽 司马 司馬 上官 诸葛 諸葛 东方 東方 皇甫 尉迟 尉遲 公孙 公孫 慕容 令狐 夏侯 司徒 司空 轩辕 軒轅 端木 南宫 南宮 "
     + "长孙 長孫 宇文 鲜于 鮮于 闻人 聞人 申屠 太史 独孤 獨孤 钟离 鍾離 濮阳 濮陽 淳于 单于 單于 公羊 澹台 澹臺 赫连 赫連 拓跋 百里 呼延 万俟 "
-    + "东郭 東郭 西门 西門 左丘 梁丘 闾丘 閭丘").split(" "));
+    + "东郭 東郭 西门 西門 左丘 梁丘 闾丘 閭丘 "
+    + "纳兰 納蘭 完颜 完顏 耶律 尔朱 爾朱 沙吒 第五 东阁 東閣 东门 東門 公冶 公西 毌丘 谷梁 穀梁 甪里 司寇 巫马 巫馬 乐正 樂正 子车 子車").split(" "));
+
+/** The common family names of one character, simplified and traditional: https://en.wikipedia.org/wiki/List_of_common_Chinese_surnames
+ *  (read 2026-12-27), the Ministry of Public Security's list for 2019 (112) and the first 232 of the Fuxi Institution's of 2013
+ *  (last line: from its 156th on, with their traditional forms, and 肖 闫 付 丘, other ways to write 萧 阎 傅 邱). */
+const SINGLE = new Set(("王李張张劉刘陳陈楊杨黃黄趙赵吳吴周徐孫孙馬马朱胡郭何林高羅罗鄭郑梁謝谢宋唐許许鄧邓韓韩馮冯曹彭曾蕭萧田董潘袁蔡蔣蒋余于杜葉叶程魏蘇苏呂吕丁任盧卢姚沈鍾钟姜崔譚谭陸陆范汪廖石金韋韦賈贾夏傅方鄒邹熊白孟秦"
+    + "邱侯江尹薛閻阎段雷龍龙黎史陶賀贺毛郝顧顾龔龚邵萬万錢钱戴嚴严歐欧莫孔向常湯汤康易喬乔賴赖文施洪辛柯莊庄覃武溫温牛樊葛邢安齊齐伍龐庞顏颜倪聶聂章魯鲁岳翟殷詹申耿關关蘭兰焦俞左柳甘祝包寧宁尚符舒阮紀纪梅童凌畢毕單单季裴霍涂"
+    + "成苗谷盛曲冉路游柴鲍鮑祁房滕饶饒艾尤卓简簡车車项項连連麦麥娄婁岑卜应應闵閔邬鄔边邊仇桂佘强強塗鐘肖闫閆付丘"));
+/** Those of them that are Japanese given names too, and the characters a Japanese family name of two ends with (those of the
+ *  most common ones): "山田 武" is family name first, "艾达 武" is not. */
+const GIVEN_JA = new Set("武龍章康文尚岳温溫凌史洪寧梅蘭紀向舒夏任喬齊董梁季安柳耿成強卓桂連應簡盛葉苗");
+const FAMILY_JA = /[田村川山野井口崎島藤橋塚原本木谷沢澤辺邊部林水石浦中上下子内葉保尾地西岡宅]$/u;
 
 export interface WvHanParts { last: string; first: string }
 
@@ -29,8 +43,9 @@ export function wvHanSplits(name: string): WvHanParts[] {
     if (!t) return [];
     const ps = String(name).normalize("NFKC").trim().split(/[\s·・•,]+/u).filter(Boolean).map((p) => Array.from(p));
     if (ps.length === 2) {
-        // "艾达 奎": the given name first, as some sources turn it round.
-        const turned = !DOUBLE.has(ps[0].join("")) && ps[0].length === 2 && ps[1].length === 1;
+        // "艾达 薛": the given name first, as some sources turn it round. Only for a common Chinese family name: "山田 恵" is
+        // Japanese, the family name first, and any other is read as it is written (review 12271328-1, I2).
+        const two = ps[0].join(""), turned = !/[,，]/.test(name) && !DOUBLE.has(two) && ps[0].length === 2 && ps[1].length === 1 && SINGLE.has(ps[1][0]) && !(GIVEN_JA.has(ps[1][0]) && FAMILY_JA.test(two));
         const [l, f] = turned ? [ps[1], ps[0]] : ps;
         return [{ last: l.join(""), first: f.join("") }];
     }

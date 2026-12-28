@@ -104,6 +104,7 @@ describe("Weavero — the tab tooltip shows the item type's icon in front of the
     }
 
     before(async function () {
+        readers.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         wvT.method("_populateTabTooltip");

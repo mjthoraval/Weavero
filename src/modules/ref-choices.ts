@@ -29,9 +29,11 @@ import { wvStorePath, wvStoreRead, wvStoreWrite } from "../lib/store";
 import { wvStr } from "../lib/l10n";
 import { wvUnsavedNotice, wvUnsavedOver } from "../lib/unsaved";
 import { wvNdLibKey, wvNdLibraryIDOf } from "./nondup";
+import { wvRefDittoTexts, wvRefMatch, wvRefSelfOf, WvRefIndex } from "../lib/ref-match";
+import type { WvRefEntry } from "../lib/ref-list";
 import {
     WvRcChoice, WvRcLive, WvRcRef, WvRcStore, WvRcWho,
-    wvRcEmpty, wvRcFind, wvRcFollow, wvRcForget, wvRcFromRead, wvRcPut, wvRcSig,
+    wvRcEmpty, wvRcFind, wvRcFollow, wvRcForget, wvRcFromRead, wvRcHash, wvRcMove, wvRcPut, wvRcSig, wvRcWorkOf,
 } from "../lib/ref-choices";
 
 interface WvRcItem { id: number; key: string; libraryID: number; deleted?: boolean; parentItemID?: number | false }
@@ -57,6 +59,8 @@ interface WvRcHost {
     _wvDestroyed?: boolean;
     _wvRefsIx?: { seq: number } | null;
     _wvRefsRefreshAll(): Promise<void>;
+    _wvRefsIndexEnsure(): Promise<WvRefIndex | null>;
+    _wvRcTake(then?: () => void): Promise<void>;
     _wvCbSecRefreshAll?(): void;
     _wvCbChoicesMoved?(ids: number[]): Promise<void>;
     _wvUndoPush(scope: string, step: { label: string; type: string; data: unknown }): void;
@@ -89,7 +93,7 @@ class _RefChoicesMixin {
         if (STORE) return STORE;
         if (LOADING === null) {
             LOADING = (async () => {
-                const r = await wvStoreRead(wvStorePath(FILE), { onParseError: "move-aside" });
+                const r = await wvStoreRead(wvStorePath(FILE), { onParseError: "move-aside", guard: true });
                 const got = wvRcFromRead(r);
                 if (got.readOnly) {
                     READ_ONLY = true;
@@ -267,6 +271,11 @@ class _RefChoicesMixin {
         const store = await this._wvRcStoreGet();
         wvRcForget(store, who, h);
         if (c) wvRcPut(store, c, c.i, h, c.to, c.others, c.t);
+        await this._wvRcTake(then);
+    }
+
+    /** The store as it is now: written, resolved, every open list drawn again, the Cited by records it changes matched again. */
+    async _wvRcTake(this: WvRcHost, then?: () => void): Promise<void> {
         void this._wvRcSave().then((ok) => { if (ok) wvUnsavedOver(this, "rc"); else this._wvRcNotSaved(); }).catch((e: unknown) => Zotero.debug("[Weavero] reference choices write err: " + ((e as Error | null)?.message ?? "?")));
         const moved = this._wvRcSwap(await this._wvRcResolve());
         // Every answer is cached on the index's state (_wvRefsMatchText, _wvRefsDocRows).
@@ -274,6 +283,42 @@ class _RefChoicesMixin {
         try { if (then) then(); } catch (e) { Zotero.debug("[Weavero] reference choice card err: " + ((e as Error | null)?.message ?? "?")); }
         void this._wvRefsRefreshAll();
         if (this._wvCbChoicesMoved) void this._wvCbChoicesMoved(moved).catch((e: unknown) => Zotero.debug("[Weavero] reference choice, cited by err: " + ((e as Error | null)?.message ?? "?")));
+    }
+
+    /** `entries`, the list of PDF `att` as read now, has entries cut in several works (WvRefEntry.whole): a choice made
+     *  while such an entry was one goes to the work that names the item chosen (refslearn147, 2026-12-26). */
+    async _wvRcWorks(this: WvRcHost, att: number, entries: readonly WvRefEntry[]): Promise<void> {
+        if (!entries.some((e) => e.whole)) return;
+        const store = await this._wvRcStoreGet();
+        const who = store.choices.length ? await this._wvRcWhoOf(att) : null;
+        if (!who || !store.choices.some((c) => c.lib === who.lib && (c.att === who.att || !!who.item && c.item === who.item))) return;
+        // The list as it was: each such entry once, whole.
+        const was: { text: string; from: number; n: number }[] = [];
+        entries.forEach((e, i) => {
+            const last = was[was.length - 1];
+            if (e.whole && e.part && last && entries[last.from].whole === e.whole) last.n++;
+            else was.push({ text: e.whole || e.text, from: i, n: 1 });
+        });
+        const old = wvRefDittoTexts(was.map((w) => w.text)), now = wvRefDittoTexts(entries.map((e) => e.text));
+        const moves = was.flatMap((w, i) => { const c = w.n > 1 ? wvRcFind(store, who, wvRcHash(old[i])) : null; return c ? [{ w, c }] : []; });
+        if (!moves.length) return;
+        const ix = await this._wvRefsIndexEnsure();
+        if (!ix || this._wvDestroyed) return;
+        const a = await Zotero.Items.getAsync(att);
+        const self = wvRefSelfOf(ix, a && a.parentItemID ? [att, a.parentItemID] : [att]);
+        const live = (await this._wvRcResolve()).by.get(att);
+        // From here to the write nothing waits: two readings of one list at once (the reader's, the background's) move a
+        // choice once. One whose work is not sure, or whose item is not here now, stays as it is, on no row, and is
+        // asked again at the list's next reading (the master's review, 2026-12-26).
+        let moved = 0;
+        for (const { w, c } of moves) {
+            const texts = now.slice(w.from, w.from + w.n);
+            const k = wvRcWorkOf(live && live.get(c.h), texts.map((t) => wvRefMatch(ix, t, self)));
+            if (k >= 0 && wvRcMove(store, who, c, w.from + k, wvRcHash(texts[k]))) moved++;
+        }
+        if (!moved) return;
+        Zotero.debug("[Weavero] reference choices: " + moved + " made on an entry of several works, kept on the work each is about");
+        await this._wvRcTake();
     }
 
     // ---- undo

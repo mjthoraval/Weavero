@@ -129,6 +129,61 @@ describe("test-diff — findings()", () => {
     });
 });
 
+describe("test-diff — a weakened test that hides from a line-by-line reading", () => {
+    const one = (...lines: string[]) => kinds(diff("test/a.spec.js", [[10, 10, lines]]));
+
+    it("sees a skip behind a closed comment, a lone CR or U+2028, or a line that starts with ++", () => {
+        expect(one(`+  /* flaky */ it.skip("a", () => {`)).to.deep.equal(["skip/only added"]);
+        expect(one(`+   */ it.skip("a", () => {`)).to.deep.equal(["comment opened/closed", "skip/only added"]);
+        expect(one(`+  // a note\r  it.skip("a", () => {`)).to.deep.equal(["skip/only added"]);
+        expect(one(`+  // a note\u2028  it.skip("a", () => {`)).to.deep.equal(["skip/only added"]);
+        expect(one(`+++ n; it.skip("a", () => {`)).to.deep.equal(["skip/only added"]);
+    });
+
+    it("sees the other spellings of a skip, and an early return of undefined", () => {
+        for (const l of [`describe["skip"]("a", () => {`, `const t = it.skip;`, `it . only("a", () => {`, `ctx.skip();`, `if (false) {`]) {
+            expect(one("+" + l), l).to.deep.equal(["skip/only added"]);
+        }
+        expect(one(`+    return undefined;`)).to.deep.equal(["early return added"]);
+        expect(one(`+    log("a // b"); return;`)).to.deep.equal(["early return added"]);
+    });
+
+    it("sees a skip that a quote in a regex hides, by the test it switches off", () => {
+        expect(one(`-  it("keeps the pin", () => {`, `+  /"/.test(x); it.skip("keeps the pin", () => {`)).to.contain("skip/only added");
+    });
+
+    it("lists an opener that no longer opens the test's body, not one made async", () => {
+        for (const l of [`it("a"); (() => {`, `it("a", () => {}); (() => {`, `it("a", null && (() => {`]) {
+            expect(one(`-  it("a", () => {`, "+  " + l), l).to.deep.equal(["test opener changed"]);
+        }
+        expect(one(`-  it("a", () => {`, `+  it("a", async function () {`)).to.deep.equal([]);
+        expect(one(`-  it("a", () => { expect(1).to.equal(1); });`, `+  it("a", () => { expect(1).to.equal(1); }); // one`)).to.deep.equal([]);
+    });
+
+    it("lists a comment opened or closed around lines that stay, not an edited comment", () => {
+        expect(one(`+  /*`)).to.deep.equal(["comment opened/closed"]);
+        expect(one(`-   */`)).to.deep.equal(["comment opened/closed"]);
+        expect(one(`-  /** The pin,`, `+  /** The pin (kept),`)).to.deep.equal([]);
+        expect(one(`+  /* a note`, `+   * in two lines */`)).to.deep.equal([]);
+        expect(one(`+  const g = "test/**";`)).to.deep.equal([]);
+    });
+
+    it("lists a test file that ends the whole run: mocha then reports a success", () => {
+        const text = (path: string) => diff(path, [[0, 1, [`+process.exit(0);`]]], "new file mode 100644");
+        expect(kinds(text("test/unit/a.unit.ts"))).to.deep.equal(["ends the run"]);
+        expect(kinds(text("test/upgrade/run.mjs"))).to.deep.equal([]);
+    });
+
+    it("lists a test moved to a file that no run picks up", () => {
+        const text = (to: string) => [
+            diff("test/a.spec.js", [[10, 10, [`-  it("keeps the pin", () => {`]]]),
+            diff(to, [[5, 5, [`+    it("keeps the pin", () => {`]]]),
+        ].join("\n");
+        expect(kinds(text("test/live/a.js"))).to.deep.equal(["test removed"]);
+        expect(kinds(text("test/unit/a.unit.ts"))).to.deep.equal([]);
+    });
+});
+
 describe("test-diff — report()", () => {
     it("says so when nothing is listed", () => {
         expect(report("devline...HEAD", [], 2)).to.equal("test-diff devline...HEAD: 2 test files touched; no removed or weakened tests.");

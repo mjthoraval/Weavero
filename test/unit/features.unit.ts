@@ -8,7 +8,7 @@ import { expect } from "chai";
 import { execFileSync } from "node:child_process";
 // @ts-ignore
 import { fileURLToPath } from "node:url";
-import { checkFeatures, readmeNames, pageNames } from "../../scripts/check-features-lib.mjs";
+import { checkFeatures, checkGuide, pageAnchors, readmeNames, pageNames, siteLinks, navPages, featuresPage } from "../../scripts/check-features-lib.mjs";
 
 declare const process: any;
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -109,6 +109,57 @@ describe("check-features — the rules", () => {
         const reg = input().registry;
         const trial = input({ registry: { ...reg, features: [feature({ status: "trial" }), reg.features[1]] } });
         expect(checkFeatures(trial).errors).to.deep.equal(['feature "one": status "trial" without a devOnly pref (or a partOf in trial)']);
+    });
+});
+
+describe("check-features — the guide", () => {
+    const PAGE = ["# One {#top}", "## Some *words*, the reader's", "```", "# not a heading", "```", "## Twice", "## Twice", "### 3 things [here](x.md)"].join("\n");
+    const guide = (over: Record<string, any> = {}) => ({
+        features: [feature({ docs: "one.md#twice-1" })], links: [], services: [],
+        anchors: (p: string) => (p === "one.md" ? pageAnchors(PAGE) : null), ...over,
+    });
+    it("a heading's anchor is the site's: its own {#id}, else its words; the second one of the same words has -1; a code block has none", () => {
+        expect([...pageAnchors(PAGE)]).to.deep.equal(["top", "some-words-the-readers", "twice", "twice-1", "things-here"]);
+    });
+    it("each feature has its section, or the reason why not; a trial has no public page", () => {
+        expect(checkGuide(guide())).to.deep.equal([]);
+        const one = (over: Record<string, any>) => checkGuide(guide({ features: [feature(over)] }));
+        expect(one({ docs: "one.md" })).to.deep.equal([]);
+        expect(one({ docs: null, noDocs: "x" })).to.deep.equal([]);
+        expect(one({ docs: null, kind: "infrastructure" })).to.deep.equal([]);
+        expect(one({ docs: null, status: "trial" })).to.deep.equal([]);
+        expect(one({ docs: null }).join()).to.match(/the guide does not explain it/);
+        expect(one({ docs: "one.md#gone" })).to.deep.equal(['feature "one": docs/one.md has no section "#gone"']);
+        expect(one({ status: "trial" }).join()).to.match(/a trial has no public page/);
+        expect(one({ docs: "one.md", noDocs: "x" }).join()).to.match(/one only/);
+        expect(one({ docs: "index.md" }).join()).to.match(/landing page/);
+    });
+    it("an address of the site in the code leads to a page and a section that exist", () => {
+        const at = siteLinks('href="https://mjthoraval.github.io/Weavero/one#twice" `https://mjthoraval.github.io/Weavero/one#gone` "https://mjthoraval.github.io/Weavero/two" `https://mjthoraval.github.io/Weavero/${p}`').map((l: any) => ({ ...l, file: "src/a.ts" }));
+        expect(at.map((l: any) => l.page + "#" + l.anchor)).to.deep.equal(["one#twice", "one#gone", "two#"]);
+        expect(checkGuide(guide({ links: at }))).to.deep.equal(["src/a.ts links to one#gone: docs/one.md has no such section", "src/a.ts links to the page two, which docs/ does not have"]);
+    });
+    it("a service the code asks is named where the guide says what goes online; one on trial is not", () => {
+        const s = (asked: boolean, text: string) => checkGuide(guide({ services: [{ name: "Kumquat", words: /Kumquat/, asked, texts: { "p.md": text } }] }));
+        expect(s(true, "asks Kumquat")).to.deep.equal([]);
+        expect(s(true, "asks nobody")).to.deep.equal(["Weavero asks Kumquat (net-sources.ts) and p.md does not name it"]);
+        expect(s(false, "asks Kumquat")).to.deep.equal(["p.md names Kumquat, which only a development build asks"]);
+        expect(s(false, "asks nobody")).to.deep.equal([]);
+    });
+});
+
+describe("check-features — the list of every feature", () => {
+    const nav = navPages("# c\n- group: Start\n  pages:\n    - title: Home\n      url: /\n- group: Read\n  pages:\n    - title: Links\n      url: /features/links\n    - title: Notes\n      url: /features/notes\n");
+    const list = (features: any[]) => featuresPage({ features, nav, offByDefault: (k: string) => k === "off" });
+    it("the site's pages, in its order; a page with no feature has no heading", () => {
+        expect(nav).to.deep.equal([{ group: "Read", title: "Links", page: "features/links.md" }, { group: "Read", title: "Notes", page: "features/notes.md" }]);
+        const { text, errors } = list([feature({ name: "B (what it does)", docs: "features/links.md#b" }), feature({ name: "C", title: "The C", docs: "relations.md", master: "off" }), feature({ docs: null, status: "trial" })]);
+        expect(errors).to.deep.equal([]);
+        expect(text).to.include("The 2 features").and.to.include("## Links\n\n- [B](links.md#b)\n- [The C](../relations.md): off until you turn it on\n").and.to.not.include("## Notes");
+    });
+    it("a page outside the navigation, and a name with a developer's mark, are errors", () => {
+        expect(list([feature({ docs: "features/gone.md" })]).errors.join()).to.match(/not in the site's navigation/);
+        expect(list([feature({ name: "D WV-TEMP-1", docs: "features/links.md" })]).errors.join()).to.match(/give it a title/);
     });
 });
 

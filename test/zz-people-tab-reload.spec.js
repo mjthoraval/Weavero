@@ -1,7 +1,7 @@
 /* global describe, it, before, after, assert, Zotero, IOUtils, PathUtils, ChromeUtils, wvT */
 // The Researchers tab ("wvpeople", people.ts) across a plugin reload (MJT 2026-12-20 22:42: "The
 // Researchers tab is taking some time to appear after a reload of the plugin. Can this be
-// improved?"). Measured on mjt before the change (ptab140), from the new instance's start: the
+// improved?"). Measured on linux-a before the change (ptab140), from the new instance's start: the
 // tab's record read waited for the startup gate (~200 ms, 1.6 s when the update backup is
 // taken, as at the install of a new version), and on Zotero 10 the START's guard held it ~4 s
 // at a reload too. Now: the record is read beside the gate, a reload waits for no start guard,
@@ -9,7 +9,7 @@
 // the plugin for every spec after it.
 describe("Weavero — the Researchers tab across a plugin reload", function () {
     this.timeout(180000);
-    // From the new instance's start to the tab back, drawn, measured on mjt (ptab140, 2026-12-20,
+    // From the new instance's start to the tab back, drawn, measured on linux-a (ptab140, 2026-12-20,
     // 5 reloads each): after the change 280-420 ms on Zotero 11 and 10, plain or install -- right
     // after the windows' wiring; before it 300 ms (Zotero 11 plain), 1.7 s (Zotero 11 install, the
     // update backup), 4.3 s (Zotero 10, the start's guard). A limit of 600 ms was the check until

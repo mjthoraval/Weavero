@@ -18,11 +18,11 @@
 /** Where a user gets a key (the docs' Settings > API key page; the 401's own message names it too). */
 export const WV_OA_KEY_PAGE = "https://openalex.org/settings/api-key";
 
-/** The pref the key lives in (Settings > Weavero > Researchers; "" = none). Beside Weavero's own branch, not in it: 1.3.x
+/** The pref the key lived in as text until keystore141 (now encrypted, in this name + ".sealed": lib/key-services.ts; "" = none). Beside Weavero's own branch, not in it: 1.3.x
  *  copies every pref of `weavero.` into its backups, exports and Reset Settings copies and does not know the key, so after
  *  a return to it the key would be written there (upgrev141c). */
 export const WV_OA_KEY_PREF = "weaveroKeys.openalex";
-/** Its name in the first test builds of 1.4.0 (key-check.ts _wvKeyPlaces moves the value). */
+/** Its name in the first test builds of 1.4.0 (service-keys.ts _wvKeyPlaces moves the value). */
 export const WV_OA_KEY_PREF_FIRST = "weavero.openalexApiKey";
 
 /** `url` is a call to OpenAlex's API (the only host the key is ever sent to). */
@@ -85,6 +85,15 @@ export function wvOaRefusal(status: number, body: unknown, retryAfter?: number |
 export function wvOaHoldMs(retryAfter: number | null | undefined): number {
     const s = typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 3600;
     return Math.min(s, 86400) * 1000;
+}
+
+/** The pages of a work's `biblio`: one number when the two ends are the same (an article number, "105944"), else
+ *  "first–last"; "" for none. */
+export function wvOaPages(biblio: unknown): string {
+    const b = (biblio || {}) as { first_page?: unknown; last_page?: unknown };
+    const at = (u: unknown): string => (typeof u === "string" || typeof u === "number" ? String(u).trim() : "");
+    const f = at(b.first_page), l = at(b.last_page);
+    return f && l && l !== f ? f + "–" + l : f;
 }
 
 /** An authorship of a work, as OpenAlex gives it: the profile it was filed under, and the name printed on the paper. */

@@ -39,15 +39,8 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
         async translate(opts) {
             asked.push(this.id.DOI);
             await saveGate;
-            const it = /** @type {any} */ (new Zotero.Item("journalArticle"));
-            it.libraryID = opts.libraryID;
-            it.setField("title", "WV-TEST pdf " + (this.id.DOI || ""));
-            if (this.id.DOI) it.setField("DOI", this.id.DOI);
-            await it.saveTx();
-            made.push(it);
-            // Zotero's own open-access PDF, saved with the item (translate_item.js saveOpenAccessAttachment).
-            if (saveWithPdf) await wvT.createTestPDFItem("wv-ap-oa", { parentItemID: it.id, title: "Open-Access PDF" });
-            return [it];
+            assert.isFalse(opts.libraryID, "the record alone, which Weavero then saves (add-record.ts)");
+            return [{ itemType: "journalArticle", title: "WV-TEST pdf " + (this.id.DOI || ""), DOI: this.id.DOI, creators: [], tags: [], notes: [], attachments: [] }];
         }
     }
 
@@ -74,6 +67,13 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
         Zotero.Prefs.set(PREF, true);
         origSearch = Zotero.Translate.Search;
         Zotero.Translate.Search = FakeSearch;
+        wv._wvAmLookup = async function (...a) {
+            const r = await Object.getPrototypeOf(wv)._wvAmLookup.apply(this, a);
+            made.push(...r);
+            // The PDF a record brings with it (arXiv's).
+            if (saveWithPdf && r[0]) await wvT.createTestPDFItem("wv-ap-oa", { parentItemID: r[0].id, title: "Open-Access PDF" });
+            return r;
+        };
         origFind = Zotero.Attachments.addAvailableFile;
         Zotero.Attachments.addAvailableFile = fakeFind;
         await win.ZoteroPane.collectionsView.selectLibrary(MY);
@@ -83,6 +83,7 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
         try { const p = panel(); if (p) { p.hidePopup(); p.remove(); } } catch (e) {}
         try { const t = win.document.getElementById("wv-am-fold-toast"); if (t) t.remove(); } catch (e) {}
         Zotero.Translate.Search = origSearch;
+        delete wv._wvAmLookup;
         Zotero.Attachments.addAvailableFile = origFind;
         Zotero.Prefs.set(PREF, prefBefore === undefined ? true : prefBefore);
         try { wv._wvAmFoldReset(); } catch (e) {}
@@ -127,23 +128,34 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
     const TWICE = "This paper is now twice in your library";
     /** The notice that asks, or null after `ms`. */
     const question = (ms = 15000) => wvT.waitFor(() => { const t = notice(); return t && txt(t).includes(TWICE) ? t : null; }, ms, 50);
-    /** The question answered with Merge, and the copy merged; its notice taken away. */
+    /** The question answered with Merge, and the copy merged; its notice taken away. On a slow disk the question can come
+     *  while Zotero is still writing the copy's PDF, 3 s after the copy itself: Merge is then answered "a file is still
+     *  being saved to the copy. You will be asked again", and the question that comes back is the one to answer (red of
+     *  2026-12-25, the disk held for seconds; mergeclick142). Any other answer, or none, stays a red. What was said. */
     async function merged(copy, why) {
-        // Its PDF saved slowly is announced after the question: Merge then says that a file is still being saved and asks again
-        // once it has settled. Clicked once, nothing was merged, and that second question met the next case (2026-12-26).
-        for (let k = 1, waits = true; waits; k++) {
-            const q = await question(k === 1 ? 15000 : 30000);
-            assert.ok(q, "asked: " + why);
+        const said = [];   // what is shown after the click: a red says whether it was refused, and how
+        let done = null;
+        for (let i = 0; i < 3 && !done; i++) {
+            const q = await question();
+            assert.ok(q, "asked: " + why + (i ? "; again, after: " + JSON.stringify(said) : ""));
             assert.isFalse(!!get(copy.id).deleted, "nothing before the click: " + why);
             button(q, "Merge").click();
-            const got = await wvT.waitFor(() => (get(copy.id).deleted ? "merged" : k < 3 && notice() && txt(notice()).includes("Nothing was merged yet") ? "wait" : null), 15000, 50);
-            assert.ok(got, why);
-            waits = got === "wait";
+            let later = false;
+            done = await wvT.waitFor(() => {
+                const n = notice(), x = n ? txt(n) : "";
+                if (x && x !== said[said.length - 1]) said.push(x);
+                later = x.includes("a file is still being saved to the copy");
+                return get(copy.id).deleted || later ? true : null;
+            }, 15000, 50);
+            if (later) done = null;
+            else break;
         }
+        assert.ok(done, why + "; shown after the click: " + JSON.stringify(said));
         // The copy is in the trash inside Zotero's merge; the notice comes once the merge has returned.
         const t = await wvT.waitFor(() => { const x = notice(); return x && txt(x).includes("Merged with the copy saved from your browser") ? x : null; }, 8000, 50);
         assert.ok(t, "the notice");
         t.remove();
+        return said;
     }
 
     it("no PDF from the save: Zotero's Find Full Text on the item, the popup says so, then the PDF's title", async function () {
@@ -228,7 +240,8 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
         asked.length = finds.length = 0;
         try {
             saveGate = new Promise((r) => { open = r; });
-            const p = off._wvAmAddMany(win, [1, 2, 3, 4, 5, 6].map((n) => ({ ids: { doi: "10.5555/wv-ap-off-" + n }, hint: "" })));
+            const p = off._wvAmAddMany(win, // DOIs of DataCite's: Crossref is asked for one paper at a time (add-crossref.spec.js).
+                [1, 2, 3, 4, 5, 6].map((n) => ({ ids: { doi: "10.5281/wv-ap-off-" + n }, hint: "" })));
             assert.ok(await wvT.waitFor(() => asked.length === 3, 8000, 20), "fixture: three at once");
             off._wvDestroyed = true;
             open();
@@ -426,7 +439,7 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
 
         // addpanel141: the tree is a second place to choose from, not a second way to do it.
         it("another library, clicked in the tree while this paper's file is searched for: moved after the search, with its file", async function () {
-            await wvT.front(win);   // as it is for the user who clicked Add in it
+            await wvT.front(win);   // as it is for the user who clicked Add in it; the next case has it behind
             const g = await group(true);
             const h = await held("10.5555/wv-ap-tree");
             try {
@@ -444,6 +457,34 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
                 wv._wvAmDone(job);
             }
             finally { h.free(); wv._wvAmFoldReset(); }
+        });
+
+        // While Weavero's windows come back after a start (Windows, Zotero 10), a press raises the window it falls in: one
+        // that was not in front lost its popup under the press, and the place was not chosen (addfocus145).
+        it("the window not in front while the windows come back: a place clicked in the tree is chosen, and the popup stays", async function () {
+            const others = Array.from(Services.wm.getEnumerator(null)).filter((w) => w !== win && !w.closed);
+            const g = await group(true);
+            wv._wvBgRestoreStart({ holdMs: 20000, targetWin: win, anyOs: true });   // nothing on Zotero 11, which brings its windows back itself
+            if (others.length) await wvT.front(others[0]);   // before the popup opens: Windows closes one that is open
+            const h = await held("10.5555/wv-ap-behind");
+            try {
+                const mine = panel();
+                mine.querySelector("[data-wv-am='more']").doCommand();
+                const place = await placeOf(g.libraryID);
+                assert.ok(place, "the group is listed");
+                const front = Services.focus.activeWindow === win ? "in front" : "behind";
+                assert.isTrue(panel() === mine, "fixture: the popup is open");
+                place.dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+                assert.isTrue(panel() === mine, "the popup is still there after the press (the window was " + front + ")");
+                assert.equal(mine.querySelector("[data-wv-am='target']").getAttribute("label"), g.name, "chosen");
+                await wvT.sleep(300);   // fixed-wait: a popup closed later would show
+                assert.isTrue(panel() === mine, "and stays");
+                h.free();
+                const job = await h.end;
+                assert.ok(await wvT.waitFor(() => (job.item.libraryID === g.libraryID ? true : null), 5000, 30), "moved");
+                wv._wvAmDone(job);
+            }
+            finally { wv._wvBgRestoreStop(); h.free(); wv._wvAmFoldReset(); await wvT.front(win); }
         });
 
         it("a group that keeps no files: the popup does not go on saying a file is attached", async function () {
@@ -694,6 +735,32 @@ describe("Weavero — Add to My Library brings the PDF (Find Full Text, browser,
                 wv._wvAmDone(job);
                 wv._wvAmFoldReset();
             }
+        });
+
+        // mergeclick142 (2026-12-25): the 3 s ran from the copy itself when its PDF was still being written on a slow disk;
+        // the question came, and Merge was answered "Nothing was merged yet".
+        it("the copy's file still being written when the 3 s are over: the question waits for it, and the first Merge merges", async function () {
+            findMode = "none";
+            const doi = "10.5555/wv-ap-slowdisk", D = /** @type {any} */ (Zotero.DB), real = D.executeTransaction;
+            const own = Object.prototype.hasOwnProperty.call(D, "executeTransaction");
+            const job = await wv._wvAmAdd(win, { doi }, "");
+            const { it: copy } = await connectorCopy(MY, doi, false, false);
+            let early = false, listed = false;
+            const watch = setInterval(() => { if (notice()) early = true; if (get(copy.id).getAttachments().length) listed = true; }, 20);
+            try {
+                D.executeTransaction = (f, o) => real.call(D, async () => {
+                    const r = await f();
+                    await wvT.sleep(4500);   // fixed-wait: a write as long as a slow disk's, past the 3 s
+                    return r;
+                }, o);
+                await wvT.createTestPDFItem("wv-ap-slowdisk", { parentItemID: copy.id, title: "Full Text PDF" });
+            }
+            finally { clearInterval(watch); if (own) D.executeTransaction = real; else delete D.executeTransaction; }
+            assert.isTrue(listed, "fixture: the copy lists its file while it is written");
+            assert.isFalse(early, "not asked while the file is being written");
+            const said = await merged(copy, "after the file");
+            assert.notInclude(said.join(" "), "Nothing was merged", "at the first click");
+            wv._wvAmDone(job);
         });
 
         it("two papers: one notice at a time, the second after the first is answered", async function () {

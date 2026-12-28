@@ -158,6 +158,26 @@ describe("Weavero — split view in the tab strip", function () {
         finally { wv._wvTabSplitSeparate(win, s.id); }
     });
 
+    it("Split View off in Settings: the pair is two ordinary tabs, each moves alone; on again, a pair again", async function () {
+        separateAll();
+        const t1 = tabOfItem(pdf1), t2 = tabOfItem(pdf2);
+        const s = wv._wvTabSplitCreate(win, t1.id, t2.id, { select: "left" });
+        const at = (t) => ZT._tabs.findIndex(x => x.id === t.id);
+        const had = Zotero.Prefs.get("weavero.enableSplitView");
+        try {
+            await waitFor(() => pillOf(s) && tabEl(t1.id).hasAttribute("data-wv-tsplit"), 5000, "fixture: drawn as one");
+            Zotero.Prefs.set("weavero.enableSplitView", false);
+            await waitFor(() => !doc.querySelector("#tab-bar-container .tab[data-wv-tsplit]") && !doc.getElementById("wv-tsplit-pills"), 5000, "off: no tab drawn as a half, nor a frame around the two");
+            ZT.move(t1.id, ZT._tabs.length);
+            await sleep(900); // fixed-wait: a pass of the strip that would bring the other tab beside it has had its time
+            assert.strictEqual(at(t1), ZT._tabs.length - 1, "moved alone");
+            assert.notStrictEqual(Math.abs(at(t1) - at(t2)), 1, "the other one stayed: " + ZT._tabs.map(t => t.id).join(","));
+            Zotero.Prefs.set("weavero.enableSplitView", true);
+            await waitFor(() => at(t2) === at(t1) + 1 && pillOf(s) && tabEl(t1.id).hasAttribute("data-wv-tsplit"), 5000, "on again: side by side, drawn as one");
+        }
+        finally { Zotero.Prefs.set("weavero.enableSplitView", had); wv._wvTabSplitSeparate(win, s.id); }
+    });
+
     // ---- 7. A pinned tab leaves the pins while it is a side ---------------------------
 
     async function pin(t, on) {
@@ -208,6 +228,40 @@ describe("Weavero — split view in the tab strip", function () {
         }
         await pin(L, false);
         await pin(t3, false);
+    });
+
+    // The review of dev.349, G36: given back in the order they were taken, the second pin went before the first.
+    it("7. two pinned tabs side by side in the pins, split together: each goes back to its own place, whether the split ends or does not come back after a restart", async function () {
+        separateAll();
+        wv._wvTSplitPending = [];
+        const t1 = tabOfItem(pdf1), t2 = tabOfItem(pdf2), t3 = tabOfItem(pdf3);
+        for (const t of [t1, t2, t3]) await pin(t, true);
+        const orig = pinnedIDs();
+        assert.lengthOf(orig, 3, "fixture: the pins");
+        try {
+            for (const [a, b] of [[0, 1], [1, 2], [0, 2]]) {
+                for (const how of ["separate", "reverse, then separate", "not re-formed"]) {
+                    const what = "pins " + a + " and " + b + ", " + how, s = wv._wvTabSplitCreate(win, orig[a], orig[b], { select: "left" });
+                    assert.ok(s, what + ": fixture: the split");
+                    await waitFor(() => pinnedIDs().length === 1, 5000, what + ": both left the pins");
+                    if (how === "not re-formed") {
+                        wv._wvTabSplitPersist();
+                        const recs = JSON.parse(String(Zotero.Prefs.get("weavero.tabSplits"))).filter(r => r.pin);
+                        assert.lengthOf(recs, 1, what + ": its record");
+                        win._wvTSplits = [];
+                        wv._wvTabSplitSync(win);
+                        wv._wvTabSplitExpire(recs);
+                    }
+                    else {
+                        if (how !== "separate") wv._wvTabSplitReverse(win, s.id);
+                        wv._wvTabSplitSeparate(win, s.id);
+                    }
+                    await waitFor(() => pinnedIDs().length === 3, 5000, what + ": pinned again");
+                    assert.deepEqual(pinnedIDs().map(id => orig.indexOf(id)), [0, 1, 2], what + ": the pins as before");
+                }
+            }
+        }
+        finally { separateAll(); for (const t of [t1, t2, t3]) await pin(t, false); }
     });
 
     // ---- 16. A split keeps its two tabs' order -------------------------------------

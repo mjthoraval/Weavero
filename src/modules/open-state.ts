@@ -13,6 +13,9 @@
 //                   focused -- an unloaded tab loads as it is selected
 //   _wvOpenReachFor the place a button's click reaches, reached; null when the
 //                   document is not open (the caller's own open then)
+//   _wvOpenOtherWindow  New Window's click, one for every surface: the document's
+//                   other window reached, else a new window, always
+//   _wvOpenReaderWindow  the same, open or not, for who needs the reader it gives
 //   _wvOpenMark     a button marked: `data-wv-open` ("here" / "beside" /
 //                   "window"), Zotero's "selected" look in each surface's CSS,
 //                   its tooltip and accessible name saying where the click goes
@@ -28,9 +31,10 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvOpenPick, wvOpenSplitPick, wvOpenMarkOf, wvOpenMarkAttr, wvOpenTipArgs, wvOpenPlaceName, wvOpenRenameNext, wvOpenScheduleReplaces, WvOpenAct, WvOpenPlace } from "../lib/open-state";
-import { wvMainWins, wvNativeWindows, wvWinType } from "../lib/windows";
+import { wvMainWins, wvNativeWindows, wvWindowDocs, wvWindowPutAway, wvWinType } from "../lib/windows";
 import { wvLivePlugin } from "../lib/live";
-import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvOpenedInstance } from "../lib/compat";
+import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvStr } from "../lib/l10n";
 import { wvBoolAttrOn, wvWhenWindowLoaded } from "../lib/dom";
 
@@ -57,6 +61,7 @@ interface OsSplit { left: string; right?: string | null; picker?: boolean }
 /** An item, the members read here. */
 interface OsItem {
     id: number;
+    libraryID?: number;
     parentItemID?: number | false;
     itemType?: string;
     attachmentFilename?: string;
@@ -77,6 +82,9 @@ interface OsPlugin {
     _wvWindowCustomTitle?(w: OsWin): string | null;
     _wvWindowDefaultName?(w: OsWin): string;
     _wvWTSwitch?(w: OsWin, id: string): void;
+    _wvOpenDupReader(reader: { itemID: number }, location: unknown): Promise<unknown>;
+    _wvAnnForwardKey(lib: number, key: string): Promise<string | null>;
+    _wvLandMs: number;
     _wvOpenSeveralUsable?(item: unknown): { id: number } | null;
     _wvOpenStateTimer?: unknown;
     _wvOpenStateTimerSoft?: boolean;
@@ -89,13 +97,17 @@ interface OsPlugin {
     _wvOpenStateSchedule(ms?: number, soft?: boolean): void;
 }
 
+/** What another module calls for a New Window that needs its reader. */
+export interface WvOpenWindows { _wvOpenReaderWindow(host: unknown, itemID: number, location?: unknown): Promise<unknown> }
+
 declare const Zotero: {
     debug(s: string): void;
     getString(name: string): string;
     locale?: string;
-    Items: { get(id: number): OsItem | false | null };
+    getMainWindow(): OsWin | null;
+    Items: { get(id: number): OsItem | false | null; getByLibraryAndKey(lib: number, key: string): OsItem | false | null };
     ItemTypes: { getLocalizedString(type: string | number): string };
-    Reader: { getByTabID(id: string): OsReader | null; _readers?: OsReader[] };
+    Reader: { open(id: number, loc: unknown, o: { openInWindow: boolean }): Promise<unknown>; getByTabID(id: string): OsReader | null; _readers?: OsReader[] };
     Utilities?: { Internal?: { renderItemTitle?(title: string): string } };
     Notifier: {
         registerObserver(o: { notify: (event: string, type: string, ids: unknown[], extra?: unknown) => void }, types: string[], id: string, priority?: number): string;
@@ -106,7 +118,7 @@ declare const Services: {
     focus: { activeWindow: unknown };
     wm: {
         getMostRecentWindow(type: string | null): unknown;
-        getEnumerator(type: string): { hasMoreElements(): boolean; getNext(): unknown };
+        getEnumerator(type: string | null): { hasMoreElements(): boolean; getNext(): unknown };
         addListener(l: OsWmListener): void;
         removeListener(l: OsWmListener): void;
     };
@@ -150,6 +162,58 @@ function stripTabOf(w: OsWin, itemID: number): OsStripTab | null {
 
 function errText(e: unknown): string {
     return e instanceof Error ? e.message : String(e as string);
+}
+
+/** Every open window, those put away left out. */
+function openWins(): OsWin[] {
+    const wins: OsWin[] = [];
+    for (const en = Services.wm.getEnumerator(null); en.hasMoreElements();) {
+        const w = en.getNext() as OsWin | null;
+        if (isOpen(w)) wins.push(w);
+    }
+    return wins;
+}
+
+function isOpen(w: OsWin | null | undefined): w is OsWin {
+    try { return !!w && !w.closed && !wvWindowPutAway(w); }
+    catch (e) { return false; }   // ignored: a dead object, the window has gone
+}
+
+/** Whether a window shows document `itemID` now, as a tab, a reader or a note window. */
+function shownNow(): (itemID: number) => boolean {
+    const wins = openWins(), shown = new Set<unknown>();
+    for (const w of wins) for (const id of wvWindowDocs(w)) shown.add(id);
+    for (const r of Zotero.Reader._readers || []) if (r && isOpen(r._window as OsWin)) shown.add(r.itemID);
+    return (itemID) => shown.has(itemID) || wins.some((w) => (w as { name?: string }).name === "zotero-note-" + itemID);
+}
+
+/** The second half of a move that closes here and opens there: `docs` left reader window `win`, their tabs closed without a
+ *  trace (reader.ts _wvWTCloseTab, `noHistory`). `opening` runs after `ms`, for what the closing writes to land first. Those
+ *  that no window shows once it is over are closed ones after all: in `win`'s Reopen Closed Tab, or, when it went with its
+ *  last tab, a closed window of them. On the plugin's clock: the target may close meanwhile.
+ *  Resolves when the opening is over, or after 30 s. Guard: test/reader-window-tab-moves.spec.js. */
+export async function wvMoveOpened(plugin: object, win: unknown, docs: Array<{ itemID: number; isNote: boolean }>, opening: () => unknown, ms = 150): Promise<void> {
+    type Win = OsWin & { _wvWTClosed?: Array<{ itemID: number }> };
+    const p = plugin as { _wvDestroyed?: boolean; _wvQuitting?: boolean; _wvClosedPush(entry: object): void };
+    const after = async () => {
+        await wvSleep(1000);   // a window that opens says a moment later what it holds
+        if (p._wvDestroyed || p._wvQuitting) return;
+        const shown = shownNow(), lost = docs.filter((d) => !shown(d.itemID) && Zotero.Items.get(d.itemID));
+        if (!lost.length) return;
+        Zotero.debug("[Weavero] a move opened nothing for " + lost.map((d) => d.itemID).join() + ": listed as closed");
+        const from = win as Win;
+        if (isOpen(from) && from._wvWT) (from._wvWTClosed || (from._wvWTClosed = [])).push(...lost.map((d) => ({ itemID: d.itemID })));
+        else p._wvClosedPush({ kind: "readerWindow", tabs: lost.map((d) => ({ itemID: d.itemID, isNote: d.isNote, id: null, grp: null })), groupIds: [], name: "" });
+    };
+    await wvSleep(ms);
+    try { await Promise.race([opening(), wvSleep(30000)]); }   // one that never ends, or a main window that never comes
+    catch (e) { Zotero.debug("[Weavero] a move's opening err: " + errText(e)); }
+    after().catch((e: unknown) => { Zotero.debug("[Weavero] wvMoveOpened err: " + errText(e)); });
+}
+
+/** The same, not waited for. */
+export function wvMoveOpen(...a: Parameters<typeof wvMoveOpened>): void {
+    wvMoveOpened(...a).catch((e: unknown) => { Zotero.debug("[Weavero] wvMoveOpen err: " + errText(e)); });
 }
 
 /** A window's key: its outer window id; a reader window's or a main window's
@@ -439,6 +503,50 @@ class _OpenStateMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvOpenReachFor err: " + errText(e)); return null; }
     }
 
+    /** New Window on document `itemID`, already open, from `host`: ONE path for every New Window button, entry and
+     *  Shift+click of Weavero (open-where.ts _wvOpenSpecWhere, _wvOpenReaderWindow). Open in another window: that window
+     *  reached, as a button's mark and words say. Open in this window only: a second window with it, at the place asked,
+     *  the tab left as it is (MJT 2026-12-26: "This should open in a new window. Why is it opening in a tab?") -- through
+     *  _wvOpenDupReader, since Zotero 11's `openInWindow` hands back any open tab of the item (src-ts-windows.md). Null:
+     *  open nowhere, the caller's own open. `reader()`: its reader, once it is there. */
+    async _wvOpenOtherWindow(host: OsWin | null, itemID: number, location?: unknown): Promise<{ reader(): Promise<OsReader | null> } | null> {
+        const P = this as unknown as OsPlugin;
+        const places = this._wvOpenPlaces(host || Zotero.getMainWindow(), itemID);
+        if (!places.length) return null;
+        const loc = await this._wvOpenLocNow(itemID, location), pick = wvOpenPick(places, "window");
+        if (pick && await this._wvOpenReach(pick, loc)) {
+            const now = () => (pick.tabID ? Zotero.Reader.getByTabID(pick.tabID) : this._wvOpenReaderAt(pick));
+            const reader = async (): Promise<OsReader | null> => {
+                for (const end = Date.now() + P._wvLandMs; ; await wvSleep(100)) {
+                    const r = now();
+                    if (r || P._wvDestroyed || Date.now() >= end) return r;
+                }
+            };
+            // A Zotero 10 reader window is raised where it was: taken to the place asked.
+            if (loc && !pick.tabID) void reader().then((r) => { if (r && r.navigate) r.navigate(loc); }).catch((e) => Zotero.debug("[Weavero] _wvOpenOtherWindow err: " + errText(e)));
+            return { reader };
+        }
+        const dup = wvOpenedInstance(await P._wvOpenDupReader({ itemID }, loc || null)) as OsReader | null;
+        return dup ? { reader: () => Promise.resolve(dup) } : null;
+    }
+
+    /** Document `itemID` in a window that is not `host`, at `location`: its reader, null when none came. */
+    async _wvOpenReaderWindow(host: OsWin | null, itemID: number, location?: unknown): Promise<OsReader | null> {
+        const other = await this._wvOpenOtherWindow(host, itemID, location);
+        if (other) return other.reader();
+        return wvOpenedInstance(await Zotero.Reader.open(itemID, location || null, { openInWindow: true })) as OsReader | null;
+    }
+
+    /** `location`, an annotation a conversion replaced named by its new key, as index.ts's Reader.open does (issue #64). */
+    async _wvOpenLocNow(itemID: number, location: unknown): Promise<unknown> {
+        const loc = location as { annotationID?: string } | null | undefined, key = loc && loc.annotationID;
+        if (!key) return location;
+        const it = Zotero.Items.get(itemID), lib = it && it.libraryID;
+        if (!lib || Zotero.Items.getByLibraryAndKey(lib, key)) return location;
+        const k = await (this as unknown as OsPlugin)._wvAnnForwardKey(lib, key);
+        return k ? { ...loc, annotationID: k } : location;
+    }
+
     /** The tab of `win` Split's click lays beside tab `fromTab` for document
      *  `itemID` (open-where.ts _wvOpenBeside), or null (none: a tab is opened) --
      *  the one its tooltip names (lib/open-state.ts wvOpenSplitPick, both). */
@@ -470,8 +578,9 @@ class _OpenStateMixin {
      *  watched and marked for the document item `itemID` opens (a regular item
      *  stands for its document, `_wvOpenTargetOf`), seen from tab `fromTab` (the
      *  tab of the paper the button belongs to; the host's selected tab when not
-     *  given). Every pass of the observer marks it again. */
-    _wvOpenMark(el: Element | null, act: WvOpenAct, itemID: number, fromTab?: string | null) {
+     *  given). `cache`: one Map for the buttons of a row, whose document is then looked up once. Every pass of the
+     *  observer marks it again. */
+    _wvOpenMark(el: Element | null, act: WvOpenAct, itemID: number, fromTab?: string | null, cache?: Map<string, WvOpenPlace[]>) {
         try {
             if (!el || !itemID) return;
             el.setAttribute(A_WATCH, "");
@@ -479,7 +588,7 @@ class _OpenStateMixin {
             el.setAttribute(A_ACT, act);
             if (fromTab) el.setAttribute(A_FROM, fromTab);
             else el.removeAttribute(A_FROM);
-            (this as unknown as OsPlugin)._wvOpenMarkEl(el);
+            (this as unknown as OsPlugin)._wvOpenMarkEl(el, cache);
         } catch (e) { Zotero.debug("[Weavero] _wvOpenMark err: " + errText(e)); }
     }
 

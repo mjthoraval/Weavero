@@ -29,6 +29,10 @@ export const WV_SH_TIGHT = "data-wv-sh-tight";
 export const WV_SH_CUT = "data-wv-sh-cut";
 const HEIGHT = "--wv-sh-h";
 const TILES = "wv-refs-chips", SORT = "wv-lf-sortbox", INFO = "wv-sh-info", CARET = "wv-lf-sortcaret", FIND = "wv-lf-toggle", DROP = "wv-lf-sortdrop", DIR = "wv-lf-sortdir";
+/** "Show Less" in a head (wvShLess), and on `.head`, "true": what is on its line fits, the button at the sort's side. */
+const LESS = "wv-sh-less", LESS_FITS = "data-wv-sh-less";
+/** On the button, "true": its icon, its words in the tooltip. The width it takes then. */
+const LESS_ICON = "data-wv-icon", LESS_PX = 16;
 /** What a tight head saves (its rules in WV_SH_CSS): the sort's caret with its gap (list-filter.ts LF_CSS) and the
  *  margins around and in the sort, those at its arrow, a tile's inner margins (each tile), the gap between two
  *  tiles, the magnifier's margins, and the gap before the ⓘ. */
@@ -36,6 +40,8 @@ const CARET_PX = 11, SORT_PX = 7, DIR_PX = 3, TILE_PX = 2, TILE_GAP_PX = 2, FIND
 const BACK_PX = 2;
 /** The tiles' margin at their start, on one line and on two (WV_SH_CSS). */
 const TILES_PX = [2, 16];
+/** The margins of "Show Less", at the least. */
+const LESS_GAP_PX = 10;
 
 export type WvShLines = 1 | 2;
 
@@ -85,6 +91,20 @@ collapsible-section > .head[${WV_SH_TIGHT}] > toolbarbutton.${FIND} { width: 18p
 .head[${WV_SH_ATTR}="2"]::after { content: ""; order: 1; flex: 0 0 100%; height: 0; }
 .head[${WV_SH_ATTR}="2"] > .${TILES} { order: 2; margin-block-start: 2px; margin-inline-start: ${TILES_PX[1]}px; }
 .head[${WV_SH_ATTR}="2"] > .${SORT} { order: 3; margin-block-start: 2px; flex: 1 1 0; justify-content: flex-end; }
+/* "Show Less", as the one at the list's end (connections.ts .wv-conn-all): after the tiles. Its words stay
+   measurable while the icon -- Zotero's own of Collapse Other Sections -- is there for them. */
+.head > .${LESS} { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; margin-inline: 6px 4px; line-height: 16px; border-radius: 3px; font-weight: normal; white-space: nowrap; color: var(--fill-secondary, GrayText); text-decoration: underline; cursor: default; }
+.head > .${LESS}:hover { color: var(--fill-primary, CanvasText); }
+.head > .${LESS}:focus-visible { outline: 2px solid var(--color-focus-outer, Highlight); outline-offset: 0; }
+.head > .${LESS}[${LESS_ICON}] { width: ${LESS_PX}px; height: 16px; }
+.head > .${LESS}[${LESS_ICON}] > span { position: absolute; visibility: hidden; }
+.head > .${LESS}[${LESS_ICON}]::before { content: ""; width: 16px; height: 16px; background: url("chrome://zotero/skin/16/universal/collapse-others.svg") center no-repeat; -moz-context-properties: fill, fill-opacity; fill: currentColor; }
+.head[${WV_SH_ATTR}="2"] > .${LESS} { order: 3; margin-block-start: 2px; margin-inline-start: auto; }
+.head[${WV_SH_ATTR}="2"][${LESS_FITS}] > .${SORT} { flex: 0 1 auto; }
+/* A line of the Connections section: the sort first there too, under the title's words, then the tiles. */
+.wv-conn .head[${WV_SH_ATTR}="2"] > .${SORT} { order: 2; flex: 0 1 auto; margin-inline-start: ${TILES_PX[1] - TILES_PX[0]}px; }
+.wv-conn .head[${WV_SH_ATTR}="2"]:has(> .${LESS}):not([${LESS_FITS}]) > .${SORT} { flex: 1 1 0; margin-inline-start: 2px; }
+.wv-conn .head[${WV_SH_ATTR}="2"] > .${TILES} { margin-inline-start: ${TILES_PX[0]}px; }
 .${INFO} { flex: none; display: inline-flex; align-items: center; width: 12px; height: 16px; border-radius: 3px; color: var(--fill-secondary, GrayText); opacity: 0.75; }
 .${INFO} > svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1; }
 .${INFO} > svg > .wv-fill { fill: currentColor; stroke: none; }
@@ -144,6 +164,8 @@ export function wvShDispose(): void {
         if (head) {
             for (const a of [WV_SH_CUT, WV_SH_TIGHT]) head.removeAttribute(a);
             wvShTip(body, null);
+            for (const el of Array.from(head.querySelectorAll(":scope > ." + LESS))) el.remove();
+            head.removeAttribute(LESS_FITS);
             head.removeAttribute(WV_SH_ATTR);
             head.style.removeProperty(HEIGHT);
         }
@@ -162,7 +184,7 @@ function needOf(head: Element, win: Window, lines: WvShLines): { now: [number, n
     for (const el of Array.from(head.children)) {
         if (el.localName === "popupset") continue;
         const has = (c: string): boolean => el.classList.contains(c);
-        const at = lines === 2 && (has(TILES) || has(SORT)) ? 1 : 0;
+        const at = lines === 2 && (has(TILES) || has(SORT) || has(LESS)) ? 1 : 0;
         const cs = win.getComputedStyle(el);
         if (has("title-box")) {
             const w = Array.from(el.children).filter((c) => !c.classList.contains("summary")).map((c) => (c.classList.contains("title") ? Math.max(wide(c), c.scrollWidth) : wide(c))).filter((x) => x > 0);
@@ -171,6 +193,8 @@ function needOf(head: Element, win: Window, lines: WvShLines): { now: [number, n
             continue;
         }
         if (!wide(el)) continue;
+        // Its icon at least, whichever it shows; what is left decides (lessFit).
+        if (has(LESS)) { now[at] += LESS_PX + LESS_GAP_PX; continue; }
         if (has(SORT)) {
             // On two lines its box takes the line's end: its buttons' widths, a cut word at its whole one.
             for (const b of Array.from(el.children)) now[at] += wide(b);
@@ -186,7 +210,7 @@ function needOf(head: Element, win: Window, lines: WvShLines): { now: [number, n
         }
         if (has(FIND)) spare[at] += FIND_PX;
         // The tiles' margin in that shape, whatever it is now.
-        now[at] += has(TILES) ? TILES_PX[lines - 1] : num(cs.marginInlineStart) + num(cs.marginInlineEnd);
+        now[at] += has(TILES) ? TILES_PX[lines - 1] : (at && has(SORT) && !sortOf(head) ? 0 : num(cs.marginInlineStart)) + num(cs.marginInlineEnd);
     }
     const back = head.hasAttribute(WV_SH_TIGHT) ? 1 : 0;
     return { now, need: [now[0] + back * spare[0], now[1] + back * spare[1]], spare };
@@ -251,11 +275,12 @@ export function wvShFit(body: Element): void {
     try {
         const mine = headOf(body), win = body.ownerDocument.defaultView;
         if (!mine || !win) return;
+        const room = (h: Element): number => { const cs = win.getComputedStyle(h); return h.clientWidth - num(cs.paddingInlineStart) - num(cs.paddingInlineEnd); };
+        if (!mine.hasAttribute(WV_SH_ATTR)) lessFit(mine, room(mine) - needOf(mine, win, 1).now[0]);
         const pane = paneOf(mine);
         const heads = Array.from(pane.querySelectorAll<HTMLElement>(".head[" + WV_SH_ATTR + "]")).filter((h) => h.clientWidth > 0);
         if (!heads.length) return;
         const usual = usualOf(heads[0], win);
-        const room = (h: Element): number => { const cs = win.getComputedStyle(h); return h.clientWidth - num(cs.paddingInlineStart) - num(cs.paddingInlineEnd); };
         const avail = Math.min(...heads.map(room)), lines = wvShLines(avail, usual.line), loose = usual.loose[lines - 1];
         const needs = heads.map((h) => needOf(h, win, lines));
         // The usual heads by the width alone, whatever the pane's was before; one fuller than they are, by its own need.
@@ -271,9 +296,74 @@ export function wvShFit(body: Element): void {
             // A cut title's width is a whole number of px, an uncut one's is not: a px between the two.
             const over = needs[i].need[0] - needs[i].spare[0] - avail;
             flag(h, WV_SH_CUT, tight && over > (h.hasAttribute(WV_SH_CUT) ? -1 : 0.5));
+            lessFit(h, room(h) - needs[i].need[lines - 1] + (tight ? needs[i].spare[lines - 1] : 0));
             say(h);
         });
     } catch (e) {}
+}
+
+/** The sort of a line of the Connections section (list-filter.ts): what of it gives way so that the line's title, count and
+ *  note are whole: its word (an icon in its place), then its arrow. */
+export function wvShSortFit(head: Element): void {
+    const box = head.querySelector(":scope > ." + SORT);
+    if (!box || !head.clientWidth) return;
+    const cut = (): boolean => Array.from(head.querySelectorAll(":scope > .title-box > .wv-conn-count, :scope > .title-box > .wv-conn-note")).some((el) => el.scrollWidth > el.clientWidth);
+    for (const s of ["", "word", "arrow"]) {
+        if (s) box.setAttribute("data-wv-short", s); else box.removeAttribute("data-wv-short");
+        if (!cut()) return;
+    }
+}
+
+/** "Show Less" in `head`: its words where they fit in the `free` px that its icon leaves on its line, else the icon. */
+function lessFit(head: Element, free: number): void {
+    const el = head.querySelector(":scope > ." + LESS), word = el && el.firstElementChild;
+    if (!el || !word) return;
+    const icon = !fitsIn(free + LESS_PX, word.getBoundingClientRect().width);
+    wvSetBoolAttr(el, LESS_ICON, icon);
+    if (icon) el.setAttribute("title", word.textContent || ""); else el.removeAttribute("title");
+    wvSetBoolAttr(head, LESS_FITS, fitsIn(free, 0));
+}
+
+/** The sort in `head`, what comes before it to be put there: none in a line of the Connections section, which has it first. */
+const sortOf = (head: Element): Element | null => (head.closest(".wv-conn") ? null : head.querySelector(":scope > ." + SORT));
+
+/** The way back from a list opened past its first rows, in the head of `body`'s section, for it stays in view over the list
+ *  (MJT 2026-12-25 23:11): `go` is what `words`, the button at the list's end, does. Null: the list is short, no button; the
+ *  keyboard, when it was on it, goes to the head. */
+export function wvShLess(body: Element, words: string, go: (() => void) | null): void {
+    const head = headOf(body) as HTMLElement | null, doc = body.ownerDocument;
+    if (!head) return;
+    const old = head.querySelector(":scope > ." + LESS);
+    if (old && go) { acts.set(old, go); return; }
+    if (!old && !go) return;
+    if (old) {
+        if (old === doc.activeElement) head.focus({ preventScroll: true, focusVisible: old.matches(":focus-visible") } as FocusOptions);
+        old.remove();
+        head.removeAttribute(LESS_FITS);
+    }
+    else if (go) {
+        const el = wvHtmlEl(doc, "span", LESS) as Element;
+        wvHtmlEl(doc, "span", undefined, words, el);
+        el.setAttribute("role", "button");
+        el.setAttribute("tabindex", "0");
+        el.setAttribute("aria-label", words);
+        acts.set(el, go);
+        pressable(el);
+        head.insertBefore(el, sortOf(head) || head.querySelector(":scope > .section-custom-button") || head.querySelector(":scope > .twisty"));
+    }
+    wvShFit(body);
+}
+
+/** A click, Enter or Space on `el`, which is in a head, does its act. The head folds its section on a click, and on Enter,
+ *  Space and the arrows (collapsibleSection.js): `el` keeps its own. */
+function pressable(el: Element): void {
+    const press = (e: Event) => { e.preventDefault(); e.stopPropagation(); const act = acts.get(el); if (act) act(); };
+    el.addEventListener("click", (e: Event) => { if ((e as MouseEvent).button === 0) press(e); });
+    el.addEventListener("keydown", (e: Event) => {
+        const k = (e as KeyboardEvent).key;
+        if (k === "Enter" || k === " ") press(e);
+        else if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); e.stopPropagation(); }
+    });
 }
 
 /** The tooltip of `head`'s title: its words when they are cut, then what the section explains, or else what its head says. */
@@ -295,7 +385,7 @@ export function wvShTiles(body: Element, el: Element | null): void {
     if (!head) return;
     for (const old of Array.from(head.querySelectorAll(":scope > ." + TILES))) if (old !== el) old.remove();
     if (!el) return;
-    const at = head.querySelector(":scope > ." + SORT) || head.querySelector(":scope > .section-custom-button") || head.querySelector(":scope > .twisty");
+    const at = head.querySelector(":scope > ." + LESS) || sortOf(head) || head.querySelector(":scope > .section-custom-button") || head.querySelector(":scope > .twisty");
     if (at ? el.nextElementSibling !== at : el.parentNode !== head) head.insertBefore(el, at);
 }
 
@@ -315,15 +405,7 @@ export function wvShTip(body: Element, tip: WvShTip | null): void {
         wvSvgEl(body.ownerDocument, "circle", { cx: 6, cy: 6, r: 5 }, svg);
         wvSvgEl(body.ownerDocument, "rect", { class: "wv-fill", x: 5.5, y: 5, width: 1, height: 4 }, svg);
         wvSvgEl(body.ownerDocument, "rect", { class: "wv-fill", x: 5.5, y: 3, width: 1, height: 1 }, svg);
-        // The head folds its section on a click, and on Enter, Space and the arrows (collapsibleSection.js):
-        // the mark keeps its own.
-        const press = (e: Event) => { e.preventDefault(); e.stopPropagation(); const act = acts.get(el); if (act) act(); };
-        el.addEventListener("click", (e: Event) => { if ((e as MouseEvent).button === 0) press(e); });
-        el.addEventListener("keydown", (e: Event) => {
-            const k = (e as KeyboardEvent).key;
-            if (k === "Enter" || k === " ") press(e);
-            else if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); e.stopPropagation(); }
-        });
+        pressable(el);
         title.after(el);
         mark = el;
     }

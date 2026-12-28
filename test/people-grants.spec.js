@@ -44,7 +44,7 @@ describe("Weavero — Researchers: the grants looked up", function () {
         primary_location: null, biblio: {}, cited_by_count: 0, abstract_inverted_index: null, awards: list.map(named) });
     const answer = async (url) => {
         calls.push(url);
-        if (url.startsWith("https://pub.orcid.org/")) return held ? JSON.parse(JSON.stringify(FUNDINGS)) : {};
+        if (url.startsWith("https://pub.orcid.org/")) return held ? JSON.parse(JSON.stringify(FUNDINGS)) : { person: {}, "activities-summary": {} };
         // By their iD: the grants it leads, none here.
         if (url.startsWith("https://api.openalex.org/awards?filter=lead_investigator.orcid:")) return { results: [] };
         if (url.startsWith("https://api.openalex.org/awards?")) {
@@ -57,6 +57,8 @@ describe("Weavero — Researchers: the grants looked up", function () {
         if (url.startsWith("https://www.ebi.ac.uk/europepmc/")) return { hitCount: 0, resultList: { result: [] } };
         if (url.startsWith("https://theses.fr/")) return { personnes: [] };
         if (url.startsWith("https://query.wikidata.org/")) return { results: { bindings: [] } };
+        // Nothing there, as the ANR says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const shot = async (state, el) => {

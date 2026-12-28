@@ -486,6 +486,133 @@ describe("Weavero — the collections column's Feeds tab (TRIAL)", function () {
         }
     });
 
+    // The switch getSaveTarget starts itself (feedsave142, 2026-12-25): with a feed selected its jump to My Library is
+    // not awaited (server_connector.js), so the session's update found the view on Collections already while its rows
+    // were still the Feeds tab's. The update went on, its select missed, and the save ended on the row the rebuild had
+    // chosen, the last one of the Collections tab; the jump took the selection to My Library 62 to 2325 ms later, from
+    // under the user's hand too. The rebuild, or the items list's load, is held here, so the order is the same each time.
+    describe("a save while the tab switch is under way", function () {
+        let P1, P2;
+        const rowEl = (id) => {
+            for (let i = 0; i < cv().rowCount; i++) if (cv().getRow(i).id === id) return doc.getElementById("collection-tree-row-" + i);
+            return null;
+        };
+        // A press on a row, as Zotero's tree takes it (virtualized-table.jsx: selected at mousedown).
+        const press = async (id) => {
+            const el = await wvT.waitFor(() => rowEl(id), 5000, 20);
+            assert.ok(el, "fixture: the row " + id + " drawn");
+            for (const n of ["mousedown", "mouseup"]) el.dispatchEvent(new win.MouseEvent(n, { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+        };
+        const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
+        // `obj[name]` waits for the gate before doing its work; put back by the function returned.
+        const hold = (obj, name, g) => {
+            const own = Object.prototype.hasOwnProperty.call(obj, name), was = obj[name];
+            obj[name] = async function () { g.calls = (g.calls || 0) + 1; await g.p; return was.apply(this, arguments); };
+            return () => { if (own) obj[name] = was; else delete obj[name]; };
+        };
+        const save = () => {
+            const Conn = /** @type {any} */ (Zotero).Server.Connector;
+            const sessionID = "wv-feeds-tab-held-" + Zotero.Utilities.randomString();
+            const title = "wv-feeds-tab held " + Zotero.Utilities.randomString();
+            const done = new Conn.SaveItems().init({
+                headers: {},
+                data: { sessionID, uri: "https://wv-feeds-tab-test.invalid/paper", items: [{ id: "wvk1", itemType: "book", title }] },
+            });
+            const saved = async () => {
+                const s = new Zotero.Search({ libraryID: Zotero.Libraries.userLibraryID });
+                s.addCondition("title", "is", title);
+                return s.search();
+            };
+            const clean = async () => {
+                try { await done; } catch (e) {}
+                try { const ss = Conn.SessionManager.get(sessionID); if (ss) ss.remove(); } catch (e) {}
+                for (const id of await saved()) { try { const it = Zotero.Items.get(id); if (it) await it.eraseTx(); } catch (e) {} }
+            };
+            return { done, saved, clean };
+        };
+        const jumps = [];   // every selectByID the test's save makes, waited for before the next test
+        const watchJumps = () => {
+            const t = cv(), own = Object.prototype.hasOwnProperty.call(t, "selectByID"), was = t.selectByID;
+            t.selectByID = function () { const r = was.apply(this, arguments); jumps.push(Promise.resolve(r).catch(() => {})); return r; };
+            return () => { if (own) t.selectByID = was; else delete t.selectByID; };
+        };
+        const allJumps = async () => { for (let i = 0; i < jumps.length; i++) await jumps[i]; jumps.length = 0; };
+
+        before(async function () {
+            prefOn();
+            if (!made[0]) await makeFeed("one");
+            P1 = new Zotero.Collection({ name: "wv-feeds-tab P1", libraryID: Zotero.Libraries.userLibraryID });
+            await P1.saveTx({ skipSelect: true });
+            P2 = new Zotero.Collection({ name: "wv-feeds-tab P2", libraryID: Zotero.Libraries.userLibraryID });
+            await P2.saveTx({ skipSelect: true });
+        });
+        after(async function () {
+            for (const c of [P1, P2]) { try { if (c) await c.eraseTx(); } catch (e) {} }
+        });
+        // P1 is the Collections tab's last row, a feed is selected on the Feeds tab.
+        beforeEach(async function () {
+            await toTab("collections");
+            await cv().selectByID("C" + P1.id);
+            assert.equal(focusedID(cv()), "C" + P1.id, "fixture: P1 selected on the Collections tab");
+            await toTab("feeds");
+            assert.isTrue(!!(await cv().selectByID("L" + made[0].libraryID)), "fixture: the feed selected");
+        });
+
+        it("the rebuild held: the save waits for it and shows My Library", async () => {
+            const g = gate(), back = hold(cv(), "refresh", g), unwatch = watchJumps(), s = save();
+            try {
+                await settle(() => g.calls > 0, "fixture: the rebuild under way and held");
+                assert.equal(wv._wvLtTabOf(win), "collections", "fixture: the view on the Collections tab already");
+                assert.notInclude(rowIDs(), userLib(), "fixture: its rows still the Feeds tab's");
+                await wvT.sleep(300);   // fixed-wait: a save that does not wait goes past its update here
+                g.open();
+                const res = await s.done;
+                assert.equal(Array.isArray(res) ? res[0] : res, 201, "the endpoint saved: " + JSON.stringify(res));
+                assert.equal(focusedID(cv()), userLib(), "My Library selected when the save ends");
+                assert.lengthOf(await s.saved(), 1, "the item is in My Library");
+                await allJumps();
+                assert.equal(focusedID(cv()), userLib(), "and still after getSaveTarget's own jump");
+            }
+            finally { g.open(); back(); await s.clean(); await allJumps(); unwatch(); }
+        });
+
+        it("a row the user presses once the new rows are there stays selected; the item is saved", async () => {
+            const g = gate(), back = hold(win.ZoteroPane.itemsView, "waitForLoad", g), unwatch = watchJumps(), s = save();
+            try {
+                await settle(() => rowIDs().includes("C" + P2.id) && focusedID(cv()) === "C" + P1.id, "fixture: the new rows, P1 selected by the rebuild");
+                await press("C" + P2.id);
+                assert.equal(focusedID(cv()), "C" + P2.id, "fixture: the press selected P2");
+                g.open();
+                const res = await s.done;
+                assert.equal(Array.isArray(res) ? res[0] : res, 201, "the endpoint saved: " + JSON.stringify(res));
+                await allJumps();
+                assert.equal(focusedID(cv()), "C" + P2.id, "the user's row still selected after the save and its jumps");
+                assert.equal(wv._wvLtTabOf(win), "collections", "on the Collections tab");
+                assert.lengthOf(await s.saved(), 1, "the item is in My Library");
+            }
+            finally { g.open(); back(); await s.clean(); await allJumps(); unwatch(); }
+        });
+
+        it("a press on a row on its way out (the Feeds tab's, the rebuild held) or on a twisty does not keep My Library away", async () => {
+            const g = gate(), back = hold(cv(), "refresh", g), unwatch = watchJumps(), s = save();
+            const g2 = gate(), back2 = hold(win.ZoteroPane.itemsView, "waitForLoad", g2);
+            try {
+                await settle(() => g.calls > 0, "fixture: the rebuild held");
+                await press("L" + made[0].libraryID);
+                g.open();
+                await settle(() => rowIDs().includes(userLib()) && focusedID(cv()) === "C" + P1.id, "fixture: the new rows");
+                const tw = await wvT.waitFor(() => { const r = rowEl(userLib()); return r && r.querySelector(".twisty"); }, 5000, 20);
+                assert.ok(tw, "fixture: My Library's twisty");
+                tw.dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+                g2.open();
+                await s.done;
+                await allJumps();
+                assert.equal(focusedID(cv()), userLib(), "My Library selected");
+            }
+            finally { g.open(); g2.open(); back(); back2(); await s.clean(); await allJumps(); unwatch(); }
+        });
+    });
+
     // The left-pane lock is Bookmarks-only (left-tabs-lock.ts, phase 1): with Bookmarks locked, the save still
     // switches the Feeds view to Collections and the locked part stays.
     it("Bookmarks locked: the save switches Feeds to Collections, the lock kept", async () => {

@@ -166,10 +166,12 @@ describe("Weavero — the collections column's tabs (Collections, Bookmarks)", f
         await wv._bmInit();
     });
 
-    /** Row 1's last child but the Researchers button, which ends row 1 since citetab.13 (people-toolbar.ts). */
+    /** Row 1's last child but the Researchers button, which ends row 1 since citetab.13 (people-toolbar.ts), and the Suggested
+     *  button before it (suggested-toolbar.ts). */
     const switchEnd = (lb) => {
-        const last = lb.lastElementChild;
-        return last && String(last.id).startsWith(PP_ID) ? last.previousElementSibling : last;
+        let last = lb.lastElementChild;
+        while (last && (String(last.id).startsWith(PP_ID) || String(last.id).startsWith("wv-sg-tb-button"))) last = last.previousElementSibling;
+        return last;
     };
 
     after(async function () {
@@ -528,7 +530,7 @@ describe("Weavero — the collections column's tabs (Collections, Bookmarks)", f
         await collectionsTab();
         const w2 = await wvT.openMainWindow(30000);
         assert.ok(w2, "a second window");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         try {
             const cp2 = () => lib.wvViewEl(w2.document, "zotero-collections-pane");
             const strip2 = () => { const c = cp2(); return c ? c.querySelector(".wv-lt-strip") : null; };

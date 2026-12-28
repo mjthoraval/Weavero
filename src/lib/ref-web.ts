@@ -23,9 +23,13 @@
 // cited book, same title and year, author Squire -- refused by the author
 // check), 41.9 (another APS paper), 36.4 (a made-up reference).
 
-import { wvRefCleanDOI, wvRefYears, wvRefFirstAuthorIs, WV_REF_DOI_BODY } from "./ref-match";
+import { wvRefCleanDOI, wvRefDePUA, wvRefYears, wvRefFirstAuthorIs, WV_REF_DOI_BODY } from "./ref-match";
 import { buildUrlRegex, joinSchemeAlt, schemeAltPart } from "./links";
-import { WHITE_CHARS, wvTrimTrailing } from "./text";
+import { wvRefWebBare, wvRefWebTitle, wvRefWords as words } from "./ref-title";
+import { wvRefSure, type WvSure, type WvSureWork } from "./ref-sure";
+import { wvTrimTrailing } from "./text";
+
+export { wvRefWebBare, wvRefWebTitle };
 
 /** Crossref's relevance score a confident answer needs (see the head of this file). */
 export const WV_REF_WEB_MIN_SCORE = 40;
@@ -38,6 +42,8 @@ export interface WvRefWebTarget {
     /** For "crossref": the answer's DOI and score. */
     doi?: string;
     score?: number;
+    /** For "scholar": Crossref did not answer, so that nothing is known of the reference. */
+    down?: boolean;
 }
 
 const HTTP_URL = buildUrlRegex(joinSchemeAlt([schemeAltPart("https", "://"), schemeAltPart("http", "://")]));
@@ -45,6 +51,9 @@ const HTTP_URL = buildUrlRegex(joinSchemeAlt([schemeAltPart("https", "://"), sch
  *  part kept. Its own copy cut at "<": "10.1002/(SICI)...29:1<1::AID-FLD777>..." opened
  *  as "10.1002/(sici)...29:1", not found at doi.org (refs-read-4, code review 2026-12-02). */
 const DOI_ANY = new RegExp("\\b" + WV_REF_DOI_BODY, "gi");
+
+/** "2019-05-12", "12.05.2019": when a page was read, never the rest of a DOI. */
+const WHOLE_DATE = /^(?:\d{4}([./-])\d{1,2}\1\d{1,2}|\d{1,2}([./-])\d{1,2}\2\d{4})$/;
 
 /** The DOI found at `m` in `raw`, joined to what a line break cut off (refs-read-4):
  *  "10.1017/jfm. 2017.424", "10.1016/j. jcp.2012.01.001", "10.1093/mnras/ stw1234",
@@ -61,10 +70,12 @@ function doiJoinCut(raw: string, m: RegExpMatchArray): string {
         const next = /^\s{1,3}(\S+)/.exec(raw.slice(at));
         if (!next) break;
         const tok = wvTrimTrailing(next[1], ".,;:)]}");
-        if (!/\d/.test(tok) || !/^[\p{L}\p{N}][\p{L}\p{N}._\-;()/:<>]*$/u.test(tok) || /^10\.\d{4,9}\//.test(tok)) break;
+        // The check character that ends a SICI: "...3.0.CO;2- C".
+        if (d.endsWith(";2-") && /^[\dA-Z]$/i.test(tok)) return d + tok;
+        if (!/\d/.test(tok) || !/^[\p{L}\p{N}][\p{L}\p{N}._\-;()/:<>]*$/u.test(tok) || /^10\.\d{4,9}\//.test(tok) || /^www\.|:\/\//i.test(tok)) break;
         const sep = d[d.length - 1];
         const seg = (d.slice(0, -1).match(/[^./_-]*$/) || [""])[0];
-        if (!("/-_".indexOf(sep) >= 0 || (sep === "." && /^\p{L}+$/u.test(seg) && /[./-]/.test(tok))
+        if (!("/-_".indexOf(sep) >= 0 || (sep === "." && /^\p{L}+$/u.test(seg) && /[./-]/.test(tok) && !WHOLE_DATE.test(tok))
             // "10.1101/gr. 361602", "10.1109/ICASSP.2007. 366430": five digits or more
             // after a "." are no year, page or volume (refweb 2026-12-11).
             // Only after a journal code or a year: "10.1038/s41467-019-1. 12345678" is a DOI
@@ -80,13 +91,6 @@ function doiJoinCut(raw: string, m: RegExpMatchArray): string {
     return d;
 }
 
-/** The entry without its number ("[12]", "(12)", "12.", AIP's "12"
- *  glued to the first initial) and with its spaces collapsed. */
-export function wvRefWebBare(text: any): string {
-    return String(text || "").replace(/\s+/g, " ").trim()
-        .replace(/^(?:\[\s*\d{1,4}\s*\]|\(\s*\d{1,4}\s*\)|\d{1,4}[.)](?=\s|\p{L})|\d{1,3}(?=\s+\p{Lu}|\p{Lu}))\s*/u, "");
-}
-
 /** The link labels a publisher prints after an entry (MDPI's "[Google Scholar]", "[CrossRef]",
  *  "[PubMed]", "[Green Version]"...): links of the PDF, not words of the reference. */
 const LINK_LABELS = /(?:\s*\[(?:cross\s?ref|google\s+scholar|pub\s?med(?:\s+central)?|pmc(?:\s+free\s+article)?|green\s+version|scopus|web\s+of\s+science|isi|medline|cas|ref\s+list|(?:free\s+|publisher\s+)?full\s+text|abstract|link|article)\])+\s*$/i;
@@ -96,10 +100,11 @@ const LINK_LABELS = /(?:\s*\[(?:cross\s?ref|google\s+scholar|pub\s?med(?:\s+cent
  *  which the text starts with; "" without one (an unnumbered list: an author-year entry may
  *  start with a number of its own, "3M Company", "100 Years of ...", never taken for one, the
  *  skeptic review of 2026-12-03) -- and `body`, the rest as printed, its spaces collapsed,
+ *  small capitals and old-style figures in Adobe's own codes as the letters they draw,
  *  without the trailing link labels (LINK_LABELS). */
 export function wvRefWebCardText(text: string | null | undefined, label?: string | null): { num: string; body: string } {
-    const flat = String(text || "").replace(/\s+/g, " ").trim();
-    const lab = String(label || "").trim();
+    const flat = wvRefDePUA(String(text || "")).replace(/\s+/g, " ").trim();
+    const lab = wvRefDePUA(String(label || "")).trim();
     const numbered = !!lab && flat.startsWith(lab);
     const rest = numbered ? flat.slice(lab.length).trim() : flat;
     return { num: numbered ? lab : "", body: rest.replace(LINK_LABELS, "").trim() };
@@ -131,6 +136,7 @@ export function wvRefDoiUrl(doi: string): string {
  *  which are words of the text (code review 2026-12-11). */
 function joinCutAddresses(raw: string): string {
     return raw.replace(/\b(https?:\/\/)\s+(?=[\p{L}\p{N}])/giu, "$1")
+        .replace(/\b(https?:\/\/www\.)\s+(?=[\p{L}\p{N}-]+\.\p{L})/giu, "$1")
         .replace(/(\bdoi(?:\.org\/|\s*:\s*))10\.\s+(\d{4,9}\/)/giu, "$110.$2")
         .replace(/(\bhttps?:\/\/\S+\/)\s+(?!\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?![\p{L}\p{N}_~%#?=&/-]|\.[\p{L}\p{N}]))(?!\p{L}{1,2}\.\p{L}{1,2}\.(?=[\s,;:)\]]|$))(?=[\p{L}\p{N}][\p{L}\p{N}_~%-]*(?:[./][\p{L}\p{N}_~%#?=&-]+)+)/giu, "$1");
 }
@@ -240,6 +246,10 @@ function printedAs(text: string, addr: string): "whole" | "cut" | "absent" {
     return seen;
 }
 
+/** A host with a dot, or one a path follows: "https://" alone, or "https://www" cut at a line break, is none;
+ *  "http://repository/handle/1" is one (third review, 2026-12-11). */
+const HAS_HOST = /^https?:\/\/[^\s/.]+(?:\.[^\s/.][^\s/]*|\/\S)/i;
+
 /** The DOI, else the URL, the entry writes; null when none. */
 function writtenLink(raw: string, self: Set<string>): WvRefWebTarget | null {
     for (const m of raw.matchAll(DOI_ANY)) {
@@ -249,7 +259,7 @@ function writtenLink(raw: string, self: Set<string>): WvRefWebTarget | null {
     const u = raw.match(HTTP_URL);
     if (u) {
         const url = wvTrimTrailing(u[0], ".,;:");
-        if (url.length > 10 && !/doi\.org\//i.test(url)) return { url, how: "url" };
+        if (HAS_HOST.test(url) && !/doi\.org\//i.test(url)) return { url, how: "url" };
     }
     return null;
 }
@@ -267,9 +277,7 @@ export function wvRefWebOwnLink(text: any, pdfUrl?: string | null, selfDOIs?: st
     const self = new Set((selfDOIs || []).map((d) => String(d).toLowerCase()));
     const written = writtenLink(raw, self);
     const p = String(pdfUrl || "");
-    // A host with a dot, or one a path follows: "https://" alone, or "https://www" cut at a line
-    // break, is none; "http://repository/handle/1" is one (third review, 2026-12-11).
-    if (/^https?:\/\/[^\s/.]+(?:\.[^\s/.][^\s/]*|\/\S)/i.test(p) && pdfLinkOk(p, written, raw, self, joinCutAddresses(String(prevText || "")))) return { url: p, how: "pdf" };
+    if (HAS_HOST.test(p) && pdfLinkOk(p, written, raw, self, joinCutAddresses(String(prevText || "")))) return { url: p, how: "pdf" };
     return written;
 }
 
@@ -317,15 +325,21 @@ export function wvRefWebTitleAgrees(entryTitle: string, title: string): boolean 
 }
 
 /** Whether `entry`, which shows no title, writes the place a Crossref work was printed at: its first page or article
- *  number (a short one with the volume too), else, for a work with none, its volume and journal. An author's other paper of
+ *  number (a short one with the volume too, or its pages whole), else, for a work with none, its volume and journal. An author's other paper of
  *  the year passed every other check, and Add saved it (safe141, 2026-12-23). */
 export function wvRefWebPlaceAgrees(entry: string, w: { page?: unknown; volume?: unknown; "article-number"?: unknown; "container-title"?: unknown }): boolean {
     const text = wvRefWebBare(entry).toLowerCase();
     // Each run of letters is read from its start only.
     const nums = new Set([...(text.match(/\d+/g) || []), ...(text.match(/(?<!\p{L})\p{L}+\d+/gu) || [])]);
-    const num = (x: unknown) => (typeof x === "string" || typeof x === "number" ? /(?<!\p{L})\p{L}*\d+/u.exec(String(x).toLowerCase()) : null)?.[0] || "";
+    const str = (x: unknown) => (typeof x === "string" || typeof x === "number" ? String(x) : "");
+    const num = (x: unknown) => /(?<!\p{L})\p{L}*\d+/u.exec(str(x).toLowerCase())?.[0] || "";
     const pages = [num(w["article-number"]), num(w.page)].filter((x) => x), vol = num(w.volume);
-    if (pages.length) return pages.some((p) => nums.has(p) && (p.length > 2 || !vol || nums.has(vol)));
+    if (pages.length) {
+        const dash = (x: string) => x.replace(/\s*[-\u2010-\u2015\u2212]+\s*/g, "-"), printed = new Set(dash(text).split(/[^\p{L}\p{N}-]+/u));
+        // No volume to go with a short page: the pages as they stand ("5-12"), or "5" would be another paper's volume.
+        const whole = () => [w["article-number"], w.page].some((x) => { const s = dash(str(x).toLowerCase()); return s.length > 2 && printed.has(s); });
+        return pages.some((p) => nums.has(p) && (p.length > 2 || nums.has(vol))) || (!vol && whole());
+    }
     if (!vol || !nums.has(vol)) return false;
     const toks = text.match(/\p{L}{2,}/gu) || [];
     const names = Array.isArray(w["container-title"]) ? (w["container-title"] as unknown[]) : [];
@@ -353,8 +367,10 @@ export function wvRefWebTitleStands(entry: string, title: string): boolean {
  *  entry shows its title (wvRefWebTitle), the work's title must agree (wvRefWebTitleAgrees); when it
  *  shows none, the work's own title must stand in it (wvRefWebTitleStands), or where the work was
  *  printed agree (wvRefWebPlaceAgrees).
+ *  And then how sure it is (lib/ref-sure.ts): the surest of the rows, `doubt` true when the user must be asked first.
  *  `opts.not`: DOIs never taken (the citing paper's own). */
-export function wvRefWebPick(json: any, entry: any, opts?: { title?: boolean; not?: readonly string[] | null }): { doi: string; score: number; why: string[] } | null {
+export function wvRefWebPick(json: any, entry: any, opts?: { title?: boolean; not?: readonly string[] | null }): { doi: string; score: number; why: string[]; doubt?: boolean } | null {
+    const fits: Array<{ doi: string; score: number; sure: WvSure; by: string; w: WvSureWork }> = [];
     const why: string[] = [];
     let items: any[] = [];
     try { items = Array.from(json.message.items || []).slice(0, 2) as any[]; } catch (e) { items = []; }
@@ -373,13 +389,26 @@ export function wvRefWebPick(json: any, entry: any, opts?: { title?: boolean; no
         if (!wy.some((y) => years.indexOf(y) >= 0)) { why.push(doi + ": year " + wy.join("/")); continue; }
         const text1 = (x: unknown) => (x && typeof x === "object" ? String((x as ArrayLike<string>)[0] || "") : "");
         const t = text1(w.title);
+        // Sure of the whole title and the place, it passes the count of words below: "concen- trated", a subtitle the work has apart.
+        const s = opts && opts.title ? wvRefSure(entry, w) : null;
+        if (s && s.sure === "sure") { fits.push({ doi, score, sure: s.sure, by: s.why, w }); continue; }
         if (entryTitle) {
             if (!wvRefWebTitleAgrees(entryTitle, t)) { why.push(doi + ": title"); continue; }
         }
         else if (opts && opts.title && !(t !== text1(w["container-title"]) && wvRefWebTitleStands(String(entry || ""), t)) && !wvRefWebPlaceAgrees(String(entry || ""), w)) { why.push(doi + ": no title, another page or volume"); continue; }
+        if (s) {
+            why.push(doi + ": " + s.sure + ", " + s.why);
+            if (s.sure !== "no") fits.push({ doi, score, sure: s.sure, by: s.why, w });
+            continue;
+        }
         return { doi, score, why };
     }
-    return null;
+    // The place first, then the title; two papers of one title by people the reference does not tell apart: asked.
+    const best = fits.find((f) => f.sure === "sure" && f.by === "place") || fits.find((f) => f.sure === "sure") || fits[0];
+    if (!best) return null;
+    const who = (w: WvSureWork) => { const a = (Array.isArray(w.author) ? w.author[0] : null) as { given?: unknown; family?: unknown } | null | undefined; return JSON.stringify([a?.given, a?.family]); };
+    const twin = best.by !== "place" && fits.some((f) => f !== best && f.sure === "sure" && who(f.w) !== who(best.w));
+    return best.sure === "sure" && !twin ? { doi: best.doi, score: best.score, why } : { doi: best.doi, score: best.score, why, doubt: true };
 }
 
 const PARTICLES = /^(?:van|von|de|der|den|del|della|di|du|da|le|la|ter|dos|das|el|al)$/i;
@@ -392,34 +421,12 @@ export function wvRefWebFirstAuthor(text: any): string {
     const out: string[] = [];
     for (const w of toks.slice(0, 12)) {
         if (PARTICLES.test(w)) { out.push(w); continue; }
-        if (w.replace(/[^\p{L}]/gu, "").length < 2) { if (out.length) break; continue; }
+        // Initials after "Le" or "Du": a surname, with its capital.
+        if (w.replace(/[^\p{L}]/gu, "").length < 2) { if (!out.length) continue; if (/^\p{Lu}/u.test(out[out.length - 1])) return out.join(" "); break; }
         out.push(w);
         break;
     }
     return out.length && !PARTICLES.test(out[out.length - 1]) ? out.join(" ") : "";
-}
-
-/** Words of two letters or more ("Nature 400:12-15" has one: not a title). */
-function words(s: string): number {
-    return (s.match(/\p{L}{2,}/gu) || []).length;
-}
-
-/** The entry's title, when its style shows where it is; "" otherwise:
- *  - in quotes ("..." or “...”: AIP, APS with titles, IEEE);
- *  - after the year, "(2001). Title." / "2001. Title." / "2001 Title." (APA,
- *    Elsevier, JFM);
- *  - after the authors, "Smith J, Jones AB. Title." (Vancouver).
- *  Three words at least. */
-export function wvRefWebTitle(text: any): string {
-    const t = wvRefWebBare(text);
-    const ok = (s: string) => { const x = wvTrimTrailing(s, WHITE_CHARS + ".,;:").trim(); return words(x) >= 3 ? x : ""; };
-    let m = t.match(/[“"]\s*([^”"]{12,300}?)\s*[”"]/u);
-    if (m && ok(m[1])) return ok(m[1]);
-    m = t.match(/(?<!\d)(?:1[6-9]|20)\d\d[a-z]?\)?[.,:]?\s+(\p{Lu}[^.?!]{11,300}[.?!])/u);
-    if (m && ok(m[1])) return ok(m[1]);
-    m = t.match(/^(?:\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?\s\p{Lu}{1,3},\s*){0,12}\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?\s\p{Lu}{1,3}(?:,\s*et\s+al)?\.\s+([^.?!]{12,300}[.?!])/u);
-    if (m && ok(m[1])) return ok(m[1]);
-    return "";
 }
 
 /** `s` with every half of a surrogate pair standing alone dropped -- a cut at a

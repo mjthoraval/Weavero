@@ -124,4 +124,11 @@ describe("lib/people-wkidfilter -- linked files, the search, the read", () => {
         expect(wvPkSql([0, -1, NaN])).to.equal("");
         expect(wvPkSql([7, 7, 8])).to.contain("(7,8)").and.not.contain(";");
     });
+    it("files, notes and types by themselves; the most frequent first", () => {
+        expect(wvPkHits([att(1, "pdf")], st({}, { khasfile: ["yes"] }))).to.equal(null);
+        expect(wvPkHits([note(3)], st({}, { knote: ["yes"] }))).to.equal(null);
+        expect(ids(wvPkHits(A, st({ atype: ["note"] })))).to.deep.equal([12]);
+        expect(wvPkShown([{ count: 5 }], "khasfile", 5, st({}))).to.equal(false);
+        expect(wvPkValues([[att(1, "epub")], [att(2, "pdf")], [att(3, "pdf")]], "kfile").map((v) => v.value)).to.deep.equal(["pdf", "epub"]);
+    });
 });

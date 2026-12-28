@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT */
+/* global describe, it, before, beforeEach, after, assert, Services, Zotero, wvT, IOUtils, PathUtils */
 // Split view, inside each side (tab-split.ts; MJT 2026-11-11 on 11.0-beta.4 at 1920x1040,
 // a library tab beside a PDF and two PDFs side by side):
 //   - "The item pane should probably stay inside the split view on each side": Zotero's ONE
@@ -54,8 +54,37 @@ describe("Weavero — split view: inside each side", function () {
         if (it.isNote()) { await win.ZoteroPane.openNote(it.id, { openInWindow: false }); return waitFor(() => tabOfItem(it), 15000, "note tab"); }
         return openPDF(it);
     }
+    const toolbarOf = (id) => { const d = rdoc(id); return d && d.querySelector(".toolbar > .end") ? d : null; };
     async function readerReady(id) {
-        return waitFor(() => { const d = rdoc(id); return d && d.querySelector(".toolbar > .end") ? d : null; }, 20000, "reader toolbar " + id);
+        try { return await waitFor(() => toolbarOf(id), 20000, "reader toolbar " + id); }
+        catch (er) { throw new Error(/** @type {any} */ (er).message + " -- " + notStarted(id)); }
+    }
+    /** What a reader without its toolbar has, and what Zotero said of it. Zotero gives a reader's page 1000 turns of
+     *  10 ms and never tries again (reader.js _waitForReader): that tab stays empty until it is closed. */
+    const notStarted = (id) => {
+        const t = ZT._tabs.find(x => x.id === id), d = rdoc(id), all = /** @type {any} */ (Zotero.Reader)._readers.filter(r => r.tabID === id);
+        return "Zotero's reader did not start in " + (t ? t.title + " (" + t.type + ")" : "a tab that is gone") + " [page " + (d ? d.readyState : "none") + ", readers in the tab " + all.length
+            + ", " + (heard.length ? "Zotero gave up: " + heard[heard.length - 1] : "Zotero has not said it gave up") + "]";
+    };
+    const heard = [], suiteT0 = Date.now();
+    const lis = { observe: (m) => { const x = String((m && m.errorMessage) || m); if (/reader failed/i.test(x)) heard.push(x.slice(0, 120) + " at +" + Math.round((Date.now() - suiteT0) / 1000) + " s"); } };
+    /** No case goes on with such a tab: before each one (a retry too), a PDF's reader that has not started within
+     *  Zotero's own limit is closed and opened again, and the log says so ("[wv-test] retry" is a warning on GitHub). */
+    async function readersStarted() {
+        for (const it of [pdf1, pdf2, pdf3]) {
+            const t = tabOfItem(it);
+            if (!t || String(t.type).endsWith("-unloaded") || toolbarOf(t.id)) continue;
+            try { await waitFor(() => toolbarOf(t.id), 12000, "its toolbar"); continue; } catch (er) {}
+            const line = "[wv-test] retry: " + notStarted(t.id) + " -- closed and opened again";
+            wvT.trace(line);
+            // @ts-ignore -- the scaffold runner's global
+            try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (er) {}
+            separateAll();
+            ZT.close(t.id);
+            await waitFor(() => !tabOfItem(it), 10000, "the empty tab closed");
+            // Not started again: the case that needs it says so (a hook that throws ends every case left).
+            try { await readerReady((await openPDF(it)).id); } catch (er) { wvT.trace("[wv-test] " + /** @type {any} */ (er).message); }
+        }
     }
     function secondLibTab() {
         if (!wvT.nativeWindows() || typeof ZT.addLibraryTab !== "function") return null;
@@ -93,7 +122,10 @@ describe("Weavero — split view: inside each side", function () {
     }
     const ctxNormal = {};
 
+    beforeEach(readersStarted);
+
     before(async function () {
+        Services.console.registerListener(lis);
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvTabSplitCreate", "_wvTabSplitSync", "_wvTabSplitSeparate", "_wvTabSplitTotal", "_wvTabSplitMins"]) {
@@ -120,6 +152,7 @@ describe("Weavero — split view: inside each side", function () {
     });
 
     after(async function () {
+        try { Services.console.unregisterListener(lis); } catch (er) {}
         if (!win) return;
         try { separateAll(); } catch (er) {}
         for (const it of [pdf1, pdf2, pdf3, note]) { const t = it && tabOfItem(it); if (t) { try { ZT.close(t.id); } catch (er) {} } }
@@ -592,6 +625,88 @@ describe("Weavero — split view: inside each side", function () {
         }
         finally { wv._wvTabSplitSeparate(win, s.id); await sleep(500); }
         assert.strictEqual(JSON.stringify(persisted()["zotero-context-splitter"] || null), normalPersist, "separated: Zotero's saved pane state the normal one");
+    });
+
+    it("9. Reverse Tabs: each side goes with its own item pane and sidebar, beside a reader or a note", async function () {
+        const t1 = tabOfItem(pdf1), t2 = tabOfItem(pdf2), t3 = tabOfItem(pdf3);
+        ZT.select(t3.id);
+        await readerReady(t3.id);
+        await setPaneOpen(false);
+        ZT.updateSidebarLayout({ width: false }); reader(t3.id)._updateLayout();
+        await waitFor(() => !sidebarOpen(t3.id), 5000, "its sidebar closed");
+        const normalSb = JSON.stringify(sbPref());
+        let s = await split(t1.id, t2.id, "left");
+        const now = () => ({ p1: paneIn(t1.id), p2: paneIn(t2.id), s1: sidebarOpen(t1.id), s2: sidebarOpen(t2.id) });
+        const want = { p1: true, p2: false, s1: false, s2: true };
+        const keeps = async (what) => {
+            const same = () => JSON.stringify(now()) === JSON.stringify(want);
+            for (let i = 0; i < 100 && !same(); i++) await sleep(50);
+            await sleep(700); // fixed-wait: the layout's later passes must leave it so
+            assert.deepEqual(now(), want, what);
+        };
+        try {
+            await readerReady(t1.id); await readerReady(t2.id);
+            await setPaneOpen(true);
+            rdoc(t2.id).querySelector("#sidebarToggle").click();
+            await waitFor(() => sidebarOpen(t2.id), 5000, "the right sidebar open");
+            ZT.select(t1.id);
+            await keeps("fixture: the left item pane and the right sidebar open");
+            wv._wvTabSplitReverse(win, s.id);
+            assert.strictEqual(wv._wvTabSplitOf(win, t1.id).right, t1.id, "reversed");
+            await keeps("each document kept its own");
+            ZT.select(t2.id);
+            await keeps("after selecting the other side");
+            ZT.select(t3.id);
+            await waitFor(() => !wv._wvTabSplitShownOf(win, ZT.selectedID), 5000, "the pair left");
+            ZT.select(t1.id);
+            await keeps("after leaving and coming back");
+        }
+        finally { wv._wvTabSplitSeparate(win, s.id); await waitFor(() => !wv._wvTabSplitOf(win, t1.id), 5000, "separated"); }
+        const tn = await ensureTab(note);
+        s = await split(t1.id, tn.id, "left");
+        try {
+            await readerReady(t1.id);
+            await waitFor(() => !sidebarOpen(t1.id), 5000, "fixture: the PDF's sidebar closed");
+            wv._wvTabSplitReverse(win, s.id);
+            await sleep(700); // fixed-wait: the click comes once the sides have changed place, whatever each pass does
+            rdoc(t1.id).querySelector("#sidebarToggle").click();
+            await waitFor(() => sidebarOpen(t1.id), 5000, "the PDF's sidebar open");
+            assert.strictEqual(JSON.stringify(sbPref()), normalSb, "beside a note: still the PDF's own, not every reader's");
+        }
+        finally { wv._wvTabSplitSeparate(win, s.id); await waitFor(() => !wv._wvTabSplitOf(win, t1.id), 5000, "separated"); }
+    });
+
+    it("9. Reverse Tabs with both item panes drawn: each stays its tab's, with its item, on its tab's side", async function () {
+        const t1 = tabOfItem(pdf1), t2 = tabOfItem(pdf2), s = await split(t1.id, t2.id, "left");
+        // `sel` selected: the pane drawn beside it is the other tab's.
+        const see = async (sel, other, pdf, what) => {
+            ZT.select(sel.id);
+            const mine = () => { const g = ghost(); return !!g && g.getAttribute("data-tab-id") === other.id && g.getBoundingClientRect().width > 50; };
+            await waitFor(mine, 5000, what + ": the other tab's pane drawn");
+            await sleep(700); // fixed-wait: the layout's later passes must leave it so
+            assert.isTrue(mine(), what + ": it stays drawn");
+            const g = ghost(), r = g.getBoundingClientRect(), bar = doc.querySelector("#wv-tsplit-layer .wv-tsplit-splitter").getBoundingClientRect();
+            assert.strictEqual(g.querySelector("item-details").item.id, pdf.parentID || pdf.id, what + ": its own item");
+            const now = wv._wvTabSplitOf(win, other.id);
+            assert.strictEqual(r.left + r.width / 2 < bar.left ? "left" : "right", now.left === other.id ? "left" : "right", what + ": on its tab's side");
+        };
+        try {
+            await readerReady(t1.id); await readerReady(t2.id);
+            ZT.select(t1.id); await setPaneOpen(true);
+            ZT.select(t2.id); await setPaneOpen(true);
+            await see(t1, t2, pdf2, "before, the first tab selected");
+            await see(t2, t1, pdf1, "before, the second tab selected");
+            assert.strictEqual(doc.querySelectorAll(".wv-tsplit-own").length, 2, "fixture: both panes are kept");
+            // The two keep their order in the tab bar: either may be the left one here.
+            const { left, right } = wv._wvTabSplitOf(win, t1.id);
+            wv._wvTabSplitReverse(win, s.id);
+            const now = wv._wvTabSplitOf(win, t1.id);
+            assert.deepEqual([now.left, now.right], [right, left], "reversed");
+            await see(t2, t1, pdf1, "reversed, the second tab still selected");
+            await see(t1, t2, pdf2, "reversed, the first tab selected");
+            assert.deepEqual([paneIn(t1.id), paneIn(t2.id)], [true, true], "both still open");
+        }
+        finally { wv._wvTabSplitSeparate(win, s.id); await waitFor(() => !wv._wvTabSplitOf(win, t1.id), 5000, "separated"); }
     });
 
     it("9. a library|reader split: the reader side's item pane is its own, the library side's item pane too", async function () {
@@ -1258,17 +1373,21 @@ describe("Weavero — split view: inside each side", function () {
         const PREF = "weavero.splitViewFooter";
         const prev = Zotero.Prefs.get(PREF);
         const footerOf = (id) => doc.querySelector('#wv-tsplit-layer .wv-tsplit-footer[data-tab-id="' + id + '"]');
-        const t2Title = ZT._tabs.find(t => t.id === t2.id).title;
+        const t2Title = pdf2.getField("title");
         const LONG = "Lindborg - 2024 - Reynolds-number scaling and convergence time scale in two-dimensional Rayleigh-Benard convection - RETRACTION";
         const s = await split(t1.id, t2.id, "right");
         try {
             Zotero.Prefs.set(PREF, true);
             await readerReady(t1.id); await readerReady(t2.id);
             await setPaneOpen(false);
-            ZT.rename(t2.id, LONG);
-            wv._wvTabSplitDrawLayer(win); await sleep(500);
+            // The ITEM's title, saved: any save of the item gives its tab the item's title again (Zotero_Tabs.notify), and
+            // Zotero saves a PDF when it is opened (attachmentReadObserver.js) -- a title given to the tab alone was lost.
+            pdf2.setField("title", LONG); await pdf2.saveTx();
+            await waitFor(() => /RETRACTION/.test(ZT._tabs.find(t => t.id === t2.id).title), 10000, "the tab's long title");
+            wv._wvTabSplitDrawLayer(win);
             for (const px of [600, 450, 900]) {
                 await rightAt(s, px);
+                await waitFor(() => /RETRACTION/.test(footerOf(t2.id).querySelector(".wv-tsplit-title").textContent), 10000, "the long title in the footer");
                 const a = footerOf(t1.id), b = footerOf(t2.id);
                 assert.ok(a && !a.hidden && b && !b.hidden, "fixture: both footers shown (both item panes closed) at " + px);
                 assert.include(b.querySelector(".wv-tsplit-title").textContent, "RETRACTION", "fixture: the long title");
@@ -1281,9 +1400,177 @@ describe("Weavero — split view: inside each side", function () {
             }
         }
         finally {
-            try { ZT.rename(t2.id, t2Title); } catch (er) {}
+            try { pdf2.setField("title", t2Title); await pdf2.saveTx(); } catch (er) {}
             if (prev === undefined) Zotero.Prefs.clear(PREF); else Zotero.Prefs.set(PREF, prev);
             wv._wvTabSplitSeparate(win, s.id); await sleep(500);
         }
+    });
+
+    // ---- 21c. A footer names its tab, a title saved while it is on screen too ----
+    // Zotero gives the tab its item's new title at once (Zotero_Tabs.notify -> rename), with no tab event: the footer
+    // kept the old one until the next click on the other side.
+    for (const which of ["right", "left"]) it("21c. a title saved while its side's footer is on screen is in the footer at once, without a click: the " + which + " side selected", async function () {
+        const t1 = tabOfItem(pdf1), t2 = tabOfItem(pdf2);
+        const PREF = "weavero.splitViewFooter", prev = Zotero.Prefs.get(PREF), old = pdf2.getField("title");
+        const NEW = "WV-TEST title saved beside, " + which;
+        const footerTitle = (id) => { const f = doc.querySelector('#wv-tsplit-layer .wv-tsplit-footer[data-tab-id="' + id + '"]'); return f && !f.hidden ? f.querySelector(".wv-tsplit-title").textContent : null; };
+        const tabTitle = (id) => ZT._tabs.find(t => t.id === id).title;
+        // Zotero's own save of a PDF just opened (attachmentReadObserver.js) comes first: its redraw is not the one asked for.
+        await waitFor(() => pdf2.attachmentLastRead, 10000, "Zotero's last-read time of the PDF");
+        const s = await split(t1.id, t2.id, which);
+        try {
+            Zotero.Prefs.set(PREF, true);
+            await readerReady(t1.id); await readerReady(t2.id);
+            await setPaneOpen(false);
+            // A redraw still on its way from the split's own opening would hide the fault. fixed-wait: nothing to wait for says there is none left
+            await sleep(2000);
+            assert.strictEqual(footerTitle(t2.id), tabTitle(t2.id), "fixture: the footer names its tab");
+            const other = footerTitle(t1.id), sel = ZT.selectedID;
+            pdf2.setField("title", NEW); await pdf2.saveTx();
+            await waitFor(() => tabTitle(t2.id) === NEW, 10000, "the tab's new title");
+            let got = null;
+            try { await waitFor(() => (got = footerTitle(t2.id)) === NEW, 2000, "the footer"); } catch (er) {}
+            assert.strictEqual(got, NEW, "the footer names its tab's new title");
+            const fr = doc.querySelector('#wv-tsplit-layer .wv-tsplit-footer[data-tab-id="' + t2.id + '"]').getBoundingClientRect();
+            assert.approximately(fr.right, rectOf(t2.id).right - 1, 1, "and it still ends at its side's end: " + fmt(fr) + " in " + fmt(rectOf(t2.id)));
+            assert.strictEqual(footerTitle(t1.id), other, "the other side's footer is unchanged");
+            assert.strictEqual(ZT.selectedID, sel, "fixture: no side switch");
+        }
+        finally {
+            try { pdf2.setField("title", old); await pdf2.saveTx(); } catch (er) {}
+            if (prev === undefined) Zotero.Prefs.clear(PREF); else Zotero.Prefs.set(PREF, prev);
+            wv._wvTabSplitSeparate(win, s.id); await sleep(500);
+        }
+    });
+
+    // MJT locks a section "in every pane" of a view (pane-lock.ts): the side not selected has a pane of Weavero's own (_wvTabSplitGhost),
+    // which showed it unlocked until its side was selected (found 2026-12-27).
+    describe("22. a locked section in the item panes of both sides", function () {
+        const READER = "weavero.paneLock.reader", HEIGHTS = "weavero.paneLock.heights", was = {};
+        let t1, t2, s;
+        /** The pane one sees on side `id`: Zotero's when it is selected, Weavero's own when not. */
+        const seen = (id) => { const g = ghost(); return ZT.selectedID === id ? doc.getElementById("zotero-context-pane-inner")._getItemContext(id) : g && g.getAttribute("data-tab-id") === id ? g.querySelector("item-details") : null; };
+        /** Its locked sections, each with its end, its place from the pane's top and its height; and where the part that scrolls stands. */
+        const places = (id) => {
+            const det = seen(id), pp = det && det._paneParent;
+            if (!pp || !pp.clientHeight) return null;
+            const y = det.getBoundingClientRect().top, at = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top - y) + "+" + Math.round(r.height); };
+            return Array.from(pp.querySelectorAll(":scope > .wv-panelock-locked")).map((p) => p.dataset.pane + (p.classList.contains("wv-panelock-top") ? " top " : " bottom ") + at(p)).concat("scrolls " + at(pp)).join(", ");
+        };
+        /** Side `t` selected, and its panes at rest: what the split gives back a moment later (its pin, its pane) has come. */
+        const pick = async (t) => {
+            ZT.select(t.id);
+            await waitFor(() => ZT.selectedID === t.id && win._wvTSplitPanes && win._wvTSplitPanes.live, 5000, "the side selected");
+            await sleep(800);   // fixed-wait: a pin given back wrongly comes after the selection, and only then
+        };
+        const list = () => JSON.parse(String(Zotero.Prefs.get(READER)));
+        before(async function () {
+            for (const k of [READER, HEIGHTS]) was[k] = Zotero.Prefs.get(k);
+            for (const it of [pdf1, pdf2]) { it.addTag("wv lock one"); it.addTag("wv lock two"); await it.saveTx(); }
+            t1 = await ensureTab(pdf1); t2 = await ensureTab(pdf2);
+            await readerReady(t1.id); await readerReady(t2.id);
+        });
+        beforeEach(async function () {
+            Zotero.Prefs.set(READER, "[]"); Zotero.Prefs.set(HEIGHTS, JSON.stringify({ tags: 130, related: 90 }));
+            wv._wvPaneLockApplyAll();
+            s = await split(t1.id, t2.id);
+            for (const t of [t1, t2]) { await pick(t); await setPaneOpen(true); }
+            await waitFor(() => seen(t1.id) && seen(t2.id), 8000, "both item panes");
+        });
+        after(async function () {
+            separateAll();
+            for (const k of [READER, HEIGHTS]) { if (was[k] === undefined) Zotero.Prefs.clear(k); else Zotero.Prefs.set(k, was[k]); }
+            wv._wvPaneLockApplyAll();
+            for (const it of [pdf1, pdf2]) { it.removeTag("wv lock one"); it.removeTag("wv lock two"); await it.saveTx(); }
+        });
+
+        it("locked, moved and unlocked in both at once, whichever side is selected; nothing moves in either when the side changes", async function () {
+            wv._wvPaneLockSet(seen(t2.id), "tags", "top");
+            wv._wvPaneLockSet(seen(t2.id), "related", "bottom");
+            const want = await waitFor(() => { const v = places(t2.id); return /tags top/.test(v) && /related bottom/.test(v) ? v : null; }, 5000, "the selected side's: " + places(t2.id));
+            assert.ok(await wvT.waitFor(() => places(t1.id) === want, 5000, 50), "the other side's pane the same: " + places(t1.id) + " / " + want);
+            const out = Services.env.get("WV_TEST_OUT");
+            if (out) for (const dark of [0, 1]) {
+                Services.prefs.setIntPref("ui.systemUsesDarkTheme", dark);
+                await waitFor(() => win.matchMedia("(prefers-color-scheme: dark)").matches === !!dark, 5000, "the theme");
+                await sleep(700);   // fixed-wait: the theme settles before the picture
+                const b = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(0, 0, win.innerWidth, win.innerHeight), 1.5, "white");
+                const c = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+                c.width = b.width; c.height = b.height; c.getContext("2d").drawImage(b, 0, 0);
+                const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+                await IOUtils.write(PathUtils.join(out, "split-locked-" + (dark ? "dark" : "light") + ".png"), new Uint8Array(await blob.arrayBuffer()));
+                Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
+            }
+            for (const sel of [t1, t2, t1]) {
+                const met = new Set();
+                let on = true;
+                const look = () => { if (!on) return; for (const t of [t1, t2]) met.add(places(t.id)); win.requestAnimationFrame(look); };
+                look();
+                await pick(sel);
+                on = false;
+                met.delete(null);
+                assert.deepEqual([...met], [want], sel.title + " selected: every frame, both sides");
+            }
+            // From the side now selected, the other one follows.
+            wv._wvPaneLockSet(seen(t1.id), "tags", "bottom");
+            assert.ok(await wvT.waitFor(() => [t1, t2].every((t) => /tags bottom.*related bottom/.test(places(t.id))) && places(t1.id) === places(t2.id), 5000, 50), "Tags moved: " + places(t1.id) + " / " + places(t2.id));
+            for (const id of ["tags", "related"]) wv._wvPaneLockSet(seen(t1.id), id, "");
+            assert.ok(await wvT.waitFor(() => [t1, t2].every((t) => /^scrolls/.test(places(t.id))), 5000, 50), "unlocked: " + places(t1.id) + " / " + places(t2.id));
+        });
+
+        it("a section pinned on one side, its pane closed, then locked from the other: it stays locked when the first side is selected again", async function () {
+            await pick(t1);
+            seen(t1.id).sidenav.pinnedPane = "related";
+            await waitFor(() => s.panes.left.pin === "related", 5000, "the side's own pin");
+            await setPaneOpen(false);
+            await pick(t2);
+            wv._wvPaneLockSet(seen(t2.id), "related", "bottom");
+            await waitFor(() => /related bottom/.test(places(t2.id)), 5000, "locked on the second side");
+            await pick(t1);
+            await setPaneOpen(true);
+            await waitFor(() => places(t1.id), 5000, "the first side's pane");
+            assert.deepEqual(list(), ["related"], "still in the list");
+            assert.match(String(places(t1.id)), /related bottom/, "locked on the first side");
+            assert.strictEqual(seen(t1.id).pinnedPane || "", "", "and no longer pinned there");
+            await pick(t2);
+            for (const t of [t1, t2]) assert.match(String(places(t.id)), /related bottom/, t.title);
+        });
+    });
+
+    describe("23. the References section in the item panes of both sides", function () {
+        const seen = (id) => { const g = ghost(); return ZT.selectedID === id ? doc.getElementById("zotero-context-pane-inner")._getItemContext(id) : g && g.getAttribute("data-tab-id") === id ? g.querySelector("item-details") : null; };
+        /** What the section says in the pane one sees of side `id`: its words, or that it is not there. */
+        const says = (id) => {
+            const det = seen(id), sec = det && det.querySelector('item-pane-custom-section[data-pane$="weavero-references"]');
+            if (!sec) return det ? "no section" : "no pane";
+            return sec.hidden ? "hidden" : String((sec.querySelector(".wv-refs-sec") || sec).textContent).trim();
+        };
+        after(() => separateAll());
+
+        it("the side not selected shows it as the selected one does, whichever is selected", async function () {
+            const t1 = await ensureTab(pdf1), t2 = await ensureTab(pdf2);
+            await readerReady(t1.id); await readerReady(t2.id);
+            separateAll();
+            const alone = {};
+            for (const t of [t1, t2]) {
+                ZT.select(t.id);
+                await setPaneOpen(true);
+                await wvT.waitFor(() => !/^(|hidden|no pane)$/.test(says(t.id)), 15000, 50);
+                alone[t.id] = says(t.id);
+                assert.notMatch(alone[t.id], /^(|hidden|no pane|no section)$/, t.title + " alone in its tab");
+            }
+            await split(t1.id, t2.id);
+            for (const t of [t1, t2]) {
+                ZT.select(t.id);
+                await waitFor(() => ZT.selectedID === t.id && win._wvTSplitPanes && win._wvTSplitPanes.live, 5000, "the side selected");
+                await setPaneOpen(true);
+            }
+            for (const sel of [t1, t2, t1]) {
+                ZT.select(sel.id);
+                const both = () => [t1, t2].map((t) => says(t.id));
+                await wvT.waitFor(() => both().join() === [alone[t1.id], alone[t2.id]].join(), 10000, 50);
+                assert.deepEqual(both(), [alone[t1.id], alone[t2.id]], sel.title + " selected");
+            }
+        });
     });
 });

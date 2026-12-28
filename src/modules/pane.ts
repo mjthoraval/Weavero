@@ -43,18 +43,24 @@ import { wvNoticeBox, wvNoticeBody, wvNoticeUnstyle } from "../lib/notice";
 import { wvTimeout } from "../lib/timers";
 import { wvMenuItem, wvMMRegister, wvMenuImage, wvMMUnregister, wvMenuSepTidyArm, wvItemIconURL } from "../lib/menu";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvItemsLock, wvItemsLockedTip } from "../lib/unsaved";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
+import { wvCollMenuRef, wvCollStay, wvTreeKeepsSelection } from "../lib/coll-menu";
+import { wvCollLeft, wvDialogOpen, wvLeftActed, wvNobodyInFront } from "../lib/coll-left";
 import { WvLastWord, type WvSaid } from "../lib/last-word";
-import { wvAdvSearchGeometry, wvAdvSearchWindowArgs, wvIsLibraryTabID, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvMainWins, wvNativeWindows, wvPaneOpenSettingNames, wvViewEl, wvViewEls, wvViewerBrowserAway, wvWindowArgs, wvWindowLeaving, wvWinType, wvIsDialogWin } from "../lib/windows";
+import { wvAdvSearchGeometry, wvAdvSearchWindowArgs, wvIsLibraryTabID, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvMainWins, wvNativeWindows, wvPaneOpenSettingNames, wvViewEl, wvSidePaneSplitters, wvViewEls, wvViewerBrowserAway, wvWindowArgs, wvWindowLeaving, wvWinType, wvIsDialogWin } from "../lib/windows";
+import { wvDropRelIcon, wvEachMainDoc, wvItemsViewOfRow, wvShownColumnsOfRow } from "../lib/row-view";
+import { wvOnceEach } from "../lib/once-each";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvBestAttachmentPick } from "../lib/best-attachment";
 import { wvLinkVars } from "../lib/links";
 import { wvAltReveal } from "../lib/menubar";
-import { wvStorePath, wvStoreWrite, wvStoreRead, wvStoreGate } from "../lib/store";
+import { wvTagsAutoRedraw, wvTagsAutoSorts } from "../lib/tags-auto";
+import { wvStorePath, wvStoreWrite, wvStoreRead, wvStoreGate, wvStoreRetry } from "../lib/store";
 import { wvPinFit, wvPinOutOfFlow, wvPinClamped, PinMark } from "../lib/pin-mark";
-import { WV_PL_LOCKED, WV_PL_INSET, wvPaneLockInset } from "./pane-lock";
+import { WV_PL_LOCKED } from "./pane-lock";
 import { wvBmtIsBlockRow } from "./bm-layout-tree";
 
 /** The right-click "Copy Link" menu's state, PER MAIN WINDOW (its listeners on
@@ -179,13 +185,14 @@ const WV_STICKY_HEADS_STYLE_ID = "wv-sticky-heads-styles";
 /** The section heads over the pane's background (`--material-sidepane`,
  *  _itemDetails.scss) above the rows; the part headings under them. The
  *  hairline is Zotero's items-tree `.stuck` rule, a box-shadow so toggling
- *  it shifts nothing. Under the sections locked at the TOP (pane-lock.ts
- *  writes their height on the scroller, WV_PL_INSET; 0 inside a locked
- *  section): a head stuck at the scroller's edge would sit under them. */
+ *  it shifts nothing. The scroller begins under the sections locked at the
+ *  top (pane-lock.ts). */
 const WV_STICKY_HEADS_CSS = [
-    ".zotero-view-item collapsible-section > .head { position: sticky; top: var(" + WV_PL_INSET + ", 0px); z-index: 3; background: var(--material-sidepane); }",
+    ".zotero-view-item collapsible-section > .head { position: sticky; top: 0; z-index: 3; background: var(--material-sidepane); }",
     ".zotero-view-item collapsible-section > .head[data-wv-stuck] { box-shadow: inset 0 -1px 0 var(--color-panedivider); }",
-    ".zotero-view-item :is(.wv-bl-hgroup, .wv-scope-block .wv-count-group) > .wv-count-group-head { position: sticky; top: calc(var(" + WV_PL_INSET + ", 0px) + var(--wv-head-h, 26px)); z-index: 2; background: var(--material-sidepane); }",
+    ".zotero-view-item :is(.wv-bl-hgroup, .wv-scope-block .wv-count-group) > .wv-count-group-head { position: sticky; top: var(--wv-head-h, 26px); z-index: 2; background: var(--material-sidepane); }",
+    // A row that takes the keyboard stops under its section's head, not behind it (connless143).
+    ".zotero-view-item collapsible-section :is(.wv-refs-sec-row, .wv-bl-row), .zotero-view-item collapsible-section :is(.wv-refs-sec-row, .wv-bl-row) [tabindex] { scroll-margin-top: var(--wv-head-h, 26px); }",
 ].join("\n");
 
 /** WV-TEMP-134569: what tells the anchor the user's hand is on the item pane. */
@@ -633,13 +640,18 @@ class _PaneMixin {
                     const selected = (zp && typeof zp.getSelectedItems === "function")
                         ? zp.getSelectedItems() : [];
 
-                    this._appendExternalViewerToItemsMenu(doc, menu, selected, win);
-                    this._appendOpenInToItemsMenu(doc, menu, selected, win);
+                    // Each item's best file is looked for once per opening, whichever entries
+                    // ask: until 2026-12-26 two (up to 20 items: three) of them read the whole
+                    // selection each, and thousands selected made the right-click wait.
+                    // Guard: test/items-menu-one-read.spec.js.
+                    const bestOf = wvOnceEach((it: Zotero.Item) => (this._wvGetBestAttachmentSync(it) || null) as Zotero.Item | null);
+                    this._appendExternalViewerToItemsMenu(doc, menu, selected, win, bestOf);
+                    this._appendOpenInToItemsMenu(doc, menu, selected, win, bestOf);
                     // "Open PDF in Split View" (tab-split.ts).
                     try { (this as any)._wvTabSplitItemsMenu(doc, menu, selected, win); } catch (e) {}
                     // Several items: Zotero's two Open entries say how many and
                     // where, and One New Window between them (open-where.ts).
-                    try { (this as any)._wvOpenSeveralItemsMenu(doc, menu, selected, win); } catch (e) {}
+                    try { (this as any)._wvOpenSeveralItemsMenu(doc, menu, selected, win, bestOf); } catch (e) {}
                     // "Not Duplicates" at the end, in Duplicate Items only (nondup.ts).
                     try { (this as unknown as { _wvNdItemsMenu(d: unknown, m: unknown, s: unknown, w: unknown): void })._wvNdItemsMenu(doc, menu, selected, win); } catch (e) {}
                     // The Open entries' icons, as the References menu draws them (tab-split.ts).
@@ -748,8 +760,8 @@ class _PaneMixin {
                     // selection.) Open links never carry a collection.
                     const collection = this._currentCollectionScope(win) ? "yes" : "no";
                     const multi = targets.length > 1;
-                    const openTargets = targets.filter((it) => !!this._buildOpenLink(it));
-                    const target = this._wvOpenLinkTarget(openTargets);
+                    const hasOpen = targets.some((it) => !!this._buildOpenLink(it));
+                    const target = this._wvOpenLinkTarget(targets);
 
                     // --- Citation / Bibliography (user's QuickCopy cite style) ---
                     // Accel hints mirror Zotero's own shortcuts:
@@ -774,11 +786,11 @@ class _PaneMixin {
                     if (multi) {
                         addEntry(COPY_SELECT_SEP_ID, "weavero-menu-copy-as-select-links-separate", { collection },
                             (fresh) => this._copyItemLinks(fresh, "select", collScopeNow()), null, "selectLinks", collScopeNow);
-                        if (openTargets.length) {
+                        if (hasOpen) {
                             addEntry(COPY_OPEN_ID, "weavero-menu-copy-as-open-links-separate", { target },
                                 (fresh) => this._copyItemLinks(fresh, "open"), null, "openLink");
                         }
-                    } else if (openTargets.length) {
+                    } else if (hasOpen) {
                         addEntry(COPY_OPEN_ID, "weavero-menu-copy-as-open-link", { target },
                             (fresh) => this._copyItemLinks(fresh, "open"), null, "openLink");
                     }
@@ -823,6 +835,8 @@ class _PaneMixin {
                         mi.classList.add("menuitem-iconic");
                         wvMenuImage(mi, relIconURL);
                     }
+                    // One item the user cannot edit greys it, as in Zotero's annotation menu.
+                    wvItemsLock(mi, wvItemsLockedTip(targets));
                     mi.addEventListener("command", async () => {
                         try {
                             const zp2 = win.ZoteroPane;
@@ -830,7 +844,7 @@ class _PaneMixin {
                                 ? zp2.getSelectedItems() : [];
                             const fresh = sel2.filter(isRelatable);
                             if (!fresh.length) return;
-                            this._addRelatedItemDialog(fresh);
+                            this._addRelatedItemDialog(fresh, win);
                         } catch (cmdErr) {
                             Zotero.debug(
                                 "[Weavero] itemmenu add-related cmd err: " + cmdErr);
@@ -923,21 +937,19 @@ class _PaneMixin {
 
     /** The items menu's "Open in External Viewer": each item's best file,
      *  handed to the system -- never a program (`_wvMayLaunchExternal`, url.ts;
-     *  guard test/open-guard.spec.js). */
+     *  guard test/open-guard.spec.js). refs.ts _wvRefsOpenViewer, as the
+     *  reference card's: a file not downloaded yet is fetched first, and one that
+     *  does not open is said (until 2026-12-26 nothing happened, without a word). */
     async _wvOpenItemsExternal(items: Zotero.Item[], win?: Window) {
         for (const it of items || []) {
             const best = this._wvGetBestAttachmentSync(it);
             if (!best) continue;
-            const path = await best.getFilePathAsync().catch(() => null);
-            if (!path) continue;
-            if (!(await this._wvMayLaunchExternal(best, String(path), win))) continue;
-            try { Zotero.launchFile(path); }
-            catch (e) { Zotero.debug("[Weavero] launchFile err: " + e); }
+            await this._wvRefsOpenViewer(best, win);
         }
     }
 
     /** Logic for "Open in External Viewer" inside the items context menu. */
-    _appendExternalViewerToItemsMenu(doc: Document, menu: Element, selected: any[], win: any) {
+    _appendExternalViewerToItemsMenu(doc: Document, menu: Element, selected: any[], win: any, bestOf = (it: Zotero.Item) => this._wvGetBestAttachmentSync(it)) {
         if (!this._getEnableOpenExternalViewer()) return;
         try {
             const showFile = menu.querySelector(".zotero-menuitem-show-file");
@@ -946,9 +958,8 @@ class _PaneMixin {
             // Pick a representative attachment for the icon using Zotero's ordering.
             let repAtt: any = null;
             for (const it of selected) {
-                const att = this._wvGetBestAttachmentSync(it);
-                if (!att) continue;
-                if (!repAtt) repAtt = att;
+                repAtt = bestOf(it);
+                if (repAtt) break;
             }
 
             if (repAtt) {
@@ -1107,7 +1118,7 @@ class _PaneMixin {
      *  there, and (for a group) files the new tab into the group. Shown only when
      *  there's a real choice (>1 window, or at least one group). File attachments
      *  only — notes/links have no best attachment. */
-    _appendOpenInToItemsMenu(doc: any, menu: any, selected: any[], win: any) {
+    _appendOpenInToItemsMenu(doc: any, menu: any, selected: any[], win: any, bestOf = (it: Zotero.Item) => this._wvGetBestAttachmentSync(it)) {
         try {
             // Representative openable → icon + type word. Attachments use their best
             // attachment; a note is openable on its own (as a note tab).
@@ -1122,7 +1133,7 @@ class _PaneMixin {
                     t = "note";
                     if (!repNote) repNote = it;
                 } else {
-                    const att = this._wvGetBestAttachmentSync(it);
+                    const att = bestOf(it);
                     if (att) { if (!repAtt) repAtt = att; t = this._wvAttachmentTypeKey(att); }
                 }
                 if (t) {
@@ -1300,6 +1311,9 @@ class _PaneMixin {
         } catch (e) { (this as any)._wvPendingDevWindowSelect = null; }
     }
 
+    /** Another program is in front of every window of Zotero's. A method: a test says so without leaving Zotero. */
+    _wvNobodyInFront(): boolean { return wvNobodyInFront(); }
+
     /** Two gestures on the collections tree (MJT, 2026-09-22).
      *
      *  MIDDLE-CLICK on a row opens it in a new main window and the current
@@ -1340,7 +1354,18 @@ class _PaneMixin {
      *  or key, which restores. Never a timer under an action: Delete
      *  re-reads the selection after its confirm. A right press that never
      *  opens the menu is undone after the mouseup grace. Only the menu's
-     *  OWN popupshowing/popuphidden count (submenus bubble theirs). */
+     *  OWN popupshowing/popuphidden count (submenus bubble theirs).
+     *
+     *  All of that is for a Zotero that selects the row (10). ZOTERO 11 does
+     *  it itself since a14e76b35 (skipContextMenuSelection): the row is not
+     *  selected, only outlined (its class `target`), and every command gets
+     *  the row. The silent selection stands down there, in every library tab:
+     *  it made the row the tab's selected one, so Zotero handed no row over
+     *  and "Open in New Tab" left the tab you were in on the collection it
+     *  had opened (MJT 2026-11-10 and 2026-12-26). What is left on 11:
+     *  `stay` -- Zotero selects the collection an action creates, and lets the
+     *  selection slide one row down when a row above it is deleted; MJT's
+     *  rules of 2026-09-23 keep you where you were. */
     _wvWireCollectionTreeGestures(win: any) {
         try {
             const doc = win && win.document;
@@ -1763,11 +1788,21 @@ class _PaneMixin {
                     const editing = () => { try { return !!cvOf()._editing; } catch (_) { return false; } };
                     const settle = () => {
                         clearAfterglow();   // any click or key ends a created/renamed row's outline
+                        if (stay.on() && !editing()) stay.end();
                         const pnd = st._wvCollPending; if (!pnd) return;
                         if (editing()) return;   // the inline rename of the context row is under way: keep its state
                         st._wvCollPending = null;
                         try { if (pnd.timer) win.clearTimeout(pnd.timer); } catch (_) {}
                         restore(pnd.c);
+                    };
+                    /** The user went to another program: the selection is given back there too (lib/coll-left.ts). */
+                    const left = wvCollLeft({ now: () => { const pnd = st._wvCollPending; return pnd ? pnd.c : null; }, away: () => { const p = live(); return !!p && p._wvNobodyInFront(); }, home: () => Services.focus.activeWindow === win, dialog: wvDialogOpen, give: settle });
+                    /** One menu command on an unselected row leaves you where you are (lib/coll-menu.ts). */
+                    const stay = wvCollStay({ tree: cvOf, tag: () => { const p = live(); return p ? p._wvWireTag() : null; }, idxOf, outline: afterglow });
+                    /** Row `i` right-clicked on such a Zotero: what its menu's command is about. */
+                    const pressed = (i: number) => {
+                        const cv = cvOf(), row = i >= 0 && !cv.selection.isSelected(i) ? cv.getRow(i) : null;
+                        st._wvCollRow = row ? { ctxId: row.id, t: Date.now() } : null;
                     };
                     const onRightDown = (e: any) => {   // every mousedown on the pane: resolve, then settle
                         try {
@@ -1782,6 +1817,10 @@ class _PaneMixin {
                             if (e.button === 1) { onMiddleDown(e, row); return; }
                             if (e.button !== 2) return;
                             if (!row || !row.id) return;
+                            if (wvTreeKeepsSelection(cvOf())) {   // not selected, and Zotero's menu gets the row
+                                pressed(idxOf(row.id));
+                                return;
+                            }
                             const stale = st._wvCollCtx;   // a press whose menu never came
                             if (stale) { st._wvCollCtx = null; restore(stale); }
                             const cv = cvOf();
@@ -1819,7 +1858,8 @@ class _PaneMixin {
                      *  (descendants too when items from subcollections are shown), saved
                      *  searches and the trash from the row's own query, a moment after
                      *  the menu opens; libraries are left to Zotero (counting a whole
-                     *  library per right-click is not worth it). MJT 2026-09-23. */
+                     *  library per right-click is not worth it). MJT 2026-09-23. Zotero 11 does
+                     *  its own, and never runs an unselected search (one may hang). */
                     const fixMenuEnabledFromRow = (c: any) => {
                         try {
                             const cv = cvOf(), idx = idxOf(c.ctxId);
@@ -1853,6 +1893,8 @@ class _PaneMixin {
                     const onShowing = (e: any) => {
                         if (e.target !== menu) return;
                         st._wvCollMenuActed = false;
+                        const r = st._wvCollRow; st._wvCollRow = null;
+                        st._wvCollMenuRow = r && Date.now() - r.t < 3000 ? r : null;
                         const c = st._wvCollCtx; st._wvCollCtx = null;
                         if (c) c.shown = true;
                         st._wvCollMenuCtx = (c && Date.now() - c.t < 3000) ? c : null;
@@ -1924,13 +1966,19 @@ class _PaneMixin {
                     };
                     const onCommand = (e: any) => {   // document capture, see above
                         try {
+                            const r = st._wvCollMenuRow;
+                            if (r) {
+                                if (menu.contains(e.target)) { st._wvCollMenuRow = null; stay.begin(r.ctxId); }
+                                return;
+                            }
                             const pnd = st._wvCollPending;
                             const c = st._wvCollMenuCtx || (pnd && pnd.c);
                             if (!c) return;
                             // Weavero's own entry needs no selection: restore afterwards.
                             if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-wv-collection-open")) return;
                             st._wvCollMenuActed = true;
-                            c.acted = true;
+                            wvLeftActed(c, (e.target && e.target.id) || "");
+                            left.look();
                             try {
                                 const r = cvOf().getRow(idxOf(c.ctxId));
                                 c.knownLib = r && r.ref && r.ref.libraryID != null ? r.ref.libraryID : Zotero.Libraries.userLibraryID;
@@ -2028,8 +2076,9 @@ class _PaneMixin {
                     doc.addEventListener("command", onCommand, true);
                     doc.addEventListener("mousedown", settleOutside, true);   // a pending verdict settles before the input is handled
                     doc.addEventListener("keydown", settle, true);
+                    win.addEventListener("deactivate", left.look);
                     menu.addEventListener("popuphidden", onHidden);
-                    st._wvCollTreeGestures = { onRightDown, onRightUp, onMiddleUp, onContext, onHidden, onShowing, onCommand, settle };   // for the guard
+                    st._wvCollTreeGestures = { onRightDown, onRightUp, onMiddleUp, onContext, onHidden, onShowing, onCommand, settle, pressed };   // for the guard
                     const undo: WvViewUndo = (gone) => {
                         try {
                             pane.removeEventListener("mousedown", onRightDown, true);
@@ -2041,6 +2090,8 @@ class _PaneMixin {
                             doc.removeEventListener("command", onCommand, true);
                             doc.removeEventListener("mousedown", settleOutside, true);
                             doc.removeEventListener("keydown", settle, true);
+                            win.removeEventListener("deactivate", left.look);
+                            left.stop();
                             menu.removeEventListener("popuphidden", onHidden);
                         } catch (_) {}
                         // The view is gone: no selection to give back (ZoteroPane's collections
@@ -2048,8 +2099,9 @@ class _PaneMixin {
                         if (gone) {
                             try { const pnd = st._wvCollPending; if (pnd && pnd.timer) win.clearTimeout(pnd.timer); } catch (_) {}
                             st._wvCollCtx = st._wvCollMenuCtx = st._wvCollMiddle = st._wvCollAfterglow = null;
+                            st._wvCollRow = st._wvCollMenuRow = null;
                         }
-                        try { if (!gone) settle(); disarmDetector(); stopGuard(); } catch (_) {}
+                        try { if (!gone) settle(); disarmDetector(); stopGuard(); stay.end(); } catch (_) {}
                         delete st._wvCollTreeWired; delete st._wvCollTreeGestures; delete st._wvCollTreeUnwire; delete st._wvCollPending;
                         if (st !== doc) wvViewUndoKeep(doc, undo, false);
                     };
@@ -2331,8 +2383,9 @@ class _PaneMixin {
 
     /** Picker → open the chosen items in a NEW reader window: the first
      *  reader-able attachment anchors the window, the rest mount as tabs
-     *  (notes included). Notes-only selections no-op (a reader window
-     *  needs a reader native). The hamburger's "New Reader Window". */
+     *  (notes included). With nothing it can open -- notes only (a reader window
+     *  needs a reader native), papers without a file -- a message says what to
+     *  pick. The hamburger's "New Reader Window". */
     async _wvNewReaderWindowPicker(win: any) {
         try {
             const io: any = {
@@ -2357,7 +2410,8 @@ class _PaneMixin {
                 } catch (e2) {}
             }
             if (!readerables.length) {
-                Zotero.debug("[Weavero] new-reader-window: no reader-able item picked");
+                // Only notes, or papers without a file: said (nothing happened, without a word, until 2026-12-26).
+                this._wvToast("", wvStr("weavero-newreaderwin-nothing"), { id: "wv-newreaderwin-toast", accent: "info", autoCloseMs: 8000, win });
                 return;
             }
             const reader: any = await (Zotero.Reader as any).open(readerables[0], null,
@@ -2574,6 +2628,19 @@ class _PaneMixin {
             // Citing my work (citing.ts): the You record's Citing Works, right after
             // the People entry; shown with Researchers on.
             type CtCtx = { menuElem: HTMLElement; setVisible(on: boolean): void };
+            // The Suggested tab (suggested.ts), after the Researchers' entries.
+            const suggestedEntry = {
+                menuType: "menuitem",
+                l10nID: "weavero-menu-file-suggested",
+                onShowing: (_ev: unknown, ctx: CtCtx) => {
+                    const el = ctx.menuElem, popup = el.parentNode as Element | null, p = liveP(), w = el.ownerDocument.defaultView as (Window & { Zotero_Tabs?: unknown }) | null;
+                    el.dataset.wvMenubar = "suggested";
+                    const after = popup ? popup.querySelector(':scope > [data-wv-menubar="citing"]') || popup.querySelector(':scope > [data-wv-menubar="people"]') : null;
+                    if (after) place(el, -1, after);
+                    ctx.setVisible(!!(p && p._wvSgOn()) && !!(w && w.Zotero_Tabs));
+                },
+                onCommand: (_ev: unknown, ctx: CtCtx) => { const p = liveP(); if (p) p._wvSgOpen(winOfCtx(ctx)); },
+            };
             const citingEntry = {
                 menuType: "menuitem",
                 l10nID: "weavero-menu-file-citing",
@@ -2603,6 +2670,7 @@ class _PaneMixin {
                 sep(),
                 peopleEntry,
                 citingEntry,
+                suggestedEntry,
             ];
             // Reader window: New Tab is the strip's + button (the hamburger's
             // own route), present only with the strip.
@@ -2952,17 +3020,14 @@ class _PaneMixin {
             const doc = win && win.document;
             if (!doc) return;
             const on = !!(this as any)._getPaneDragNoCollapse();
-            // The reader tabs' context pane too: it has its own sidenav toggle.
-            for (const id of ["zotero-collections-splitter", "zotero-items-splitter", "zotero-context-splitter"]) {
-                const sp: any = doc.getElementById(id);
-                if (!sp) continue;
+            for (const sp of wvSidePaneSplitters(doc)) {
                 if (on) {
                     if (sp.hasAttribute("collapse")) {
-                        sp.setAttribute("data-wv-collapse", sp.getAttribute("collapse"));
+                        sp.setAttribute("data-wv-collapse", sp.getAttribute("collapse") || "");
                         sp.removeAttribute("collapse");
                     }
                 } else if (sp.hasAttribute("data-wv-collapse")) {
-                    sp.setAttribute("collapse", sp.getAttribute("data-wv-collapse"));
+                    sp.setAttribute("collapse", sp.getAttribute("data-wv-collapse") || "");
                     sp.removeAttribute("data-wv-collapse");
                 }
             }
@@ -3080,7 +3145,10 @@ class _PaneMixin {
     /** One-time migration from the 0.21.7-dev.2..4 file
      *  (weavero/hidden-collections.json, windows keyed "anchor" / "win-<id>"
      *  / "0"): applied to the matching open window, then the file is renamed
-     *  to *.migrated. */
+     *  to *.migrated. When it cannot be renamed, that it was applied is recorded
+     *  in the backups' state.json, by the file's time, or the next start hides
+     *  again what the user has shown since; a file put back by a restore has
+     *  another time. Guard: test/hidden-collections.spec.js. */
     async _wvHidLoad() {
         const P: any = this;
         if (P._wvHidMigrated) return;
@@ -3091,15 +3159,21 @@ class _PaneMixin {
         try { await wvStoreGate(); } catch (_) {}
         try { doc = JSON.parse(await IOUtils.readUTF8(path)); } catch (_) { return; }
         try {
+            const at = (await IOUtils.stat(path)).lastModified;
+            const done = (await P._wvBkStateRead()).hiddenDone === at;
             const wins: any[] = wvMainWins();
-            for (const [k, v] of Object.entries((doc && doc.windows) || {})) {
+            for (const [k, v] of Object.entries((!done && doc && doc.windows) || {})) {
                 const w = (k === "anchor" || k === "0") ? (this as any)._wvAnchorWindow()
                     : /^win-(\d+)$/.test(k) ? wins.find((x: any) => x._wvManagedWindow && ("win-" + x._wvWindowId) === k) : null;
                 if (w && !this._wvHidHasAny(w._wvHid)) await this._wvHidRestore(w, v);
             }
-            try { await IOUtils.move(path, path + ".migrated"); } catch (_) {}
-            this._wvHidSave(null);
-        } catch (e) { Zotero.debug("[Weavero] hidden-collections migration err: " + e); }
+            try { await wvStoreRetry("hidden collections: old file rename", path, () => IOUtils.move(path, path + ".migrated")); }
+            catch (e) {
+                Zotero.logError(e as Error);
+                if (!done) await P._wvBkSerial(() => P._wvBkStatePatch({ hiddenDone: at }));
+            }
+            if (!done) this._wvHidSave(null);
+        } catch (e) { Zotero.logError(e as Error); }
     }
 
     /** "C<key>" / "S<key>" for a collection / saved search (duck-typed: the
@@ -4245,7 +4319,7 @@ class _PaneMixin {
                 let n = 0, what = "", everywhere = 0;
                 if (on) {
                     const row = cv.getRow(parseInt(el.id.slice(rowPrefix.length), 10));
-                    if (row && row.isLibrary(true)) {
+                    if (row && row.ref && row.isLibrary(true)) {
                         // The special collections (Unfiled, Duplicates, ...)
                         // never light the dot, hidden here or by Zotero's
                         // setting (MJT 2026-10-20: "My Library only has
@@ -4275,7 +4349,7 @@ class _PaneMixin {
                         const nf = this._wvHidListFeeds(win).length;
                         if (nf) { n = nf; what = wvStr("weavero-hid-dot-feeds", { count: nf }); }
                     }
-                    else if (row && row.isHeader() && row.ref.id === "group-libraries-header" && (groups || libsHidden)) {
+                    else if (row && row.isHeader() && row.ref && row.ref.id === "group-libraries-header" && (groups || libsHidden)) {
                         n = groups + libsHidden;
                         what = [groups ? wvStr("weavero-hid-dot-groups", { count: groups }) : "",
                             libsHidden ? wvStr("weavero-hid-dot-libraries", { count: libsHidden }) : ""].filter(Boolean).join(", ");
@@ -5969,6 +6043,9 @@ class _PaneMixin {
     /** Shutdown / disable: unwrap every window and show everything again. */
     async _wvHidTeardown() {
         const wins = wvMainWins();
+        // Every window released first, every tree redrawn after: a redraw waits for the database, and the windows behind it
+        // kept their layers and listeners meanwhile (zzz-disable-leftovers.spec.js, 2026-12-25).
+        const redraw: { tree: { invalidate(): void } | null; refresh(): Promise<unknown>; selection: { selectEventsSuppressed: boolean } }[] = [];
         for (const w of wins) {
             // A bookmark's reveal: its select listener off the tree (the refresh below drops
             // the row with the rest of the hiding).
@@ -6009,18 +6086,19 @@ class _PaneMixin {
                 if (w._wvHidMO) { try { w._wvHidMO.disconnect(); } catch (_) {} delete w._wvHidMO; }
                 try { const mw = w._wvHidMgrWin; if (mw && !mw.closed) mw.close(); w._wvHidMgrWin = null; } catch (_) {}
                 for (const el of Array.from(doc.querySelectorAll(".wv-hid-dot, .wv-hid-entry, " + WV_HID_OWNED + ", #wv-hid-groups-menu, #wv-hid-mgr, #wv-hid-sheet")) as any[]) { try { if (el.hidePopup) el.hidePopup(); } catch (_) {} el.remove(); }
-                // Every tree rebuilt without the layers: a library tab behind the one on screen
-                // kept its hidden rows out after a disable until something rebuilt it.
-                // Each released AT ONCE, never held for a setFilter / notify of Zotero's own under
-                // way (group-fold.ts WV_GF_ZOP): this is a disable path, and a held release is
-                // given by a Weavero timer that dies with the plugin's scope (#6080) -- the
-                // tree would keep its select events suppressed after the disable (review of
-                // 3c774b32, N3). The cost inside such an operation: Zotero's own release fires
-                // nothing, and its wait ends at the tree's next select event (a click).
-                for (const t of trees) {
-                    try { if (t && t.tree) { await t.refresh(); t.tree.invalidate(); t.selection.selectEventsSuppressed = false; } } catch (_) {}
-                }
+                redraw.push(...trees);
             } catch (_) {}
+        }
+        // Every tree rebuilt without the layers: a library tab behind the one on screen
+        // kept its hidden rows out after a disable until something rebuilt it.
+        // Each released AT ONCE, never held for a setFilter / notify of Zotero's own under
+        // way (group-fold.ts WV_GF_ZOP): this is a disable path, and a held release is
+        // given by a Weavero timer that dies with the plugin's scope (#6080) -- the
+        // tree would keep its select events suppressed after the disable (review of
+        // 3c774b32, N3). The cost inside such an operation: Zotero's own release fires
+        // nothing, and its wait ends at the tree's next select event (a click).
+        for (const t of redraw) {
+            try { if (t && t.tree) { await t.refresh(); t.tree.invalidate(); t.selection.selectEventsSuppressed = false; } } catch (_) {}
         }
     }
 
@@ -6351,6 +6429,14 @@ class _PaneMixin {
             const doc = win.document;
             const zp = win.ZoteroPane;
             if (!zp || typeof zp.onCollectionsContextMenuOpen !== "function") return;
+            // Zotero 11 takes the row's index: nothing is selected, as from the row itself
+            // (_wvWireCollectionTreeGestures, which keeps you where you are after a command).
+            if (wvTreeKeepsSelection(cv)) {
+                const pane = cv.domEl && cv.domEl.closest("[id^='zotero-collections-pane']"), g = pane && wvViewMarks(doc, pane, "zotero-collections-pane")._wvCollTreeGestures;
+                if (g) g.pressed(now);
+                zp.onCollectionsContextMenuOpen(e, e.screenX, e.screenY, now);
+                return;
+            }
             const quiet = (fn: () => void) => {
                 const own = Object.prototype.hasOwnProperty.call(zp, "onCollectionSelected");
                 const orig = zp.onCollectionSelected;
@@ -6574,15 +6660,13 @@ class _PaneMixin {
         try {
             const wins: any[] = wvMainWins();
             for (const w of wins) {
-                for (const id of ["zotero-collections-splitter", "zotero-items-splitter", "zotero-context-splitter"]) {
-                    try {
-                        const sp: any = w.document && w.document.getElementById(id);
-                        if (sp && sp.hasAttribute("data-wv-collapse")) {
-                            sp.setAttribute("collapse", sp.getAttribute("data-wv-collapse"));
-                            sp.removeAttribute("data-wv-collapse");
-                        }
-                    } catch (e) {}
-                }
+                try {
+                    for (const sp of wvSidePaneSplitters(w.document)) {
+                        if (!sp.hasAttribute("data-wv-collapse")) continue;
+                        sp.setAttribute("collapse", sp.getAttribute("data-wv-collapse") || "");
+                        sp.removeAttribute("data-wv-collapse");
+                    }
+                } catch (e) {}
             }
         } catch (e) {}
     }
@@ -8288,14 +8372,10 @@ class _PaneMixin {
             // other one, whatever its place among them: no room in the flow above
             // the pinned section -- locking one above it moves the pinned section
             // up by its whole height, a drag of its divider moves nothing. One
-            // locked at the TOP is drawn before every other one, stuck: "the top"
-            // is the stack's bottom edge (`inset`), and every place below is
-            // measured from there -- a change of the stack moves the pinned
-            // section and that edge alike, so it too takes no room above it.
+            // locked at the TOP is drawn over the scroller, which begins at the
+            // stack's bottom edge: it too takes no room above it.
             const flowH = (p: any, h: number): number => (p && p.classList && p.classList.contains(WV_PL_LOCKED) ? 0 : h);
             const seed = () => { for (const p of panes()) { try { S.heights.set(p, flowH(p, p.getBoundingClientRect().height)); } catch (e) {} } };
-            const inset = (): number => wvPaneLockInset(pp);
-            S.inset = inset;
             const topOf = (el: any): number => el.getBoundingClientRect().top - pp.getBoundingClientRect().top;
             S.topOf = topOf;
             /** The pinned section and the sections before it, while armed. */
@@ -8307,7 +8387,7 @@ class _PaneMixin {
             };
             S.where = where;
             /** Zotero's spacer and its floor at what the pinned section needs now, held at its place. */
-            const fit = (pinned: Element) => wvPinFit(det, topOf(pinned) + pp.scrollTop - inset() - S.target + pp.getBoundingClientRect().height);
+            const fit = (pinned: Element) => wvPinFit(det, topOf(pinned) + pp.scrollTop - S.target + pp.getBoundingClientRect().height);
             S.fit = fit;
             /** scrollTop moved by `by`, the spacer widened first when the
              *  scroller is too short for the pinned section at its top. */
@@ -8341,7 +8421,7 @@ class _PaneMixin {
                 // Up to a pixel nothing explains: the start of a slow scroll,
                 // kept, and counted until it lets go.
                 const own = held ? 0 : S.expected - pp.scrollTop;
-                const by = Math.round(topOf(pinned) - inset() - S.target - own);
+                const by = Math.round(topOf(pinned) - S.target - own);
                 if (by) move(pinned, by, own);
                 else { fit(pinned); note(own); }
             };
@@ -8425,15 +8505,12 @@ class _PaneMixin {
                 try {
                     S.view = null;
                     if (!pp.clientHeight) return;
-                    // Under the sections locked at the top: what is at the edge
-                    // of the part that scrolls.
-                    const ins = inset();
-                    const edge = pp.getBoundingClientRect().top + ins;
+                    const edge = pp.getBoundingClientRect().top;
                     for (const p of det.getEnabledPanes()) {
                         if (flowH(p, 1) === 0) continue;   // locked: never what scrolls by
                         const h = p.getBoundingClientRect().height, t = topOf(p);
-                        if (!(h > 0 && t + h > ins + 1)) continue;
-                        const el = (t < ins - 0.5 && anchorIn(p, edge, 0)) || p;
+                        if (!(h > 0 && t + h > 1)) continue;
+                        const el = (t < -0.5 && anchorIn(p, edge, 0)) || p;
                         S.view = { pane: p, off: t, el, elOff: topOf(el), at: mark() };
                         return;
                     }
@@ -8539,10 +8616,7 @@ class _PaneMixin {
                         st.note();
                         const { pinned } = st.where ? st.where() : { pinned: null };
                         if (pinned) {
-                            // From the bottom edge of the sections locked at the
-                            // top (pane-lock.ts): Zotero's scroll stops there
-                            // (the scroller's scroll-padding).
-                            const t = st.topOf(pinned) - (st.inset ? st.inset() : 0);
+                            const t = st.topOf(pinned);
                             if (Math.abs(t) < 1.5) { st.target = t; st.fit(pinned); st.note(); }
                             else if (st.inputAt >= st.busySince) st.armed = false;
                             else { st.target = 0; st.hold(pinned); }
@@ -8760,13 +8834,12 @@ class _PaneMixin {
         } catch (e) {}
     }
 
-    /** `data-wv-stuck` on each head pinned at the scroller's top -- under the
-     *  sections locked at the top, pane-lock.ts -- with rows of its section
+    /** `data-wv-stuck` on each head pinned at the scroller's top with rows of its section
      *  still passing beneath it. A locked section's head is never: its section
      *  does not scroll by. */
     _wvStickyHeadsMark(sc: any) {
         try {
-            const top = sc.getBoundingClientRect().top + (parseFloat(sc.style.getPropertyValue(WV_PL_INSET)) || 0);
+            const top = sc.getBoundingClientRect().top;
             for (const sec of Array.from(sc.querySelectorAll("collapsible-section")) as any[]) {
                 const head = sec.querySelector(":scope > .head");
                 if (!head) continue;
@@ -9848,7 +9921,7 @@ class _PaneMixin {
             if (!newWin) { Zotero.debug("[Weavero] _wvMoveTabsToNewMainWindow: new window never settled; source tabs kept"); return; }
             for (const e of entries) {
                 try {
-                    if (srcIsReader) this._wvWTCloseTab(srcWin, e.tabId);
+                    if (srcIsReader) this._wvWTCloseTab(srcWin, e.tabId, { noHistory: true });
                     else { (this as any)._wvBlindAutomationTabClose(e.tabId); srcWin.Zotero_Tabs.close(e.tabId); }
                 } catch (er) {}
             }
@@ -9888,11 +9961,13 @@ class _PaneMixin {
                 if (itemID != null) { openables.push({ id: itemID, kind: isNote ? "note" : "reader" }); closers.push(id); }
             }
             if (!openables.length) return;
-            const win: any = await (this as any)._wvOpenItemsInOneReaderWindow(openables);
-            // Close the source tabs (the MOVE).
-            for (const id of closers) {
+            const move = { opened: new Set<object>(), group: !!createNewGroup };
+            const win: any = await (this as any)._wvOpenItemsInOneReaderWindow(openables, move);
+            // Close the source tabs (the MOVE): those that are open there now.
+            for (const [i, id] of closers.entries()) {
+                if (!move.opened.has(openables[i])) continue;
                 try {
-                    if (srcIsReader) (this as any)._wvWTCloseTab(srcWin, id);
+                    if (srcIsReader) (this as any)._wvWTCloseTab(srcWin, id, { noHistory: true });
                     else { (this as any)._wvBlindAutomationTabClose(id); srcWin.Zotero_Tabs.close(id); }
                 } catch (e) {}
             }
@@ -10528,9 +10603,7 @@ class _PaneMixin {
             const buildSearchURI = (s) =>
                 "zotero://select/" + this._zoteroLibPrefix(s.libraryID)
                 + "/searches/" + s.key;
-            // Append a copy-link menuitem. `resolve()` re-reads the
-            // selected object at click time (the selection may move
-            // between popupshowing and the actual click).
+            // Append a copy-link menuitem, for the object the menu was opened on.
             const addEntry = (id, l10nID: string, resolve, buildURI) => {
                 const cl = doc.createXULElement("menuitem");
                 cl.id = id;
@@ -10560,17 +10633,17 @@ class _PaneMixin {
                     // SavedSearch` returns the Search for a saved-search
                     // row. Library roots, feeds, trash, etc. give false
                     // for both → no entry.
-                    const col = this._wvSelectedCollection(win);
+                    const col = wvCollMenuRef(win, "collection");
                     if (col && col.key) {
                         addEntry(COPY_COLL_ID, "weavero-menu-collection-copy-link",
-                            () => this._wvSelectedCollection(win),
+                            () => col,
                             buildCollectionURI);
                         return;
                     }
-                    const search = this._wvSelectedSavedSearch(win);
+                    const search = wvCollMenuRef(win, "search");
                     if (search && search.key) {
                         addEntry(COPY_SEARCH_ID, "weavero-menu-collection-copy-search-link",
-                            () => this._wvSelectedSavedSearch(win),
+                            () => search,
                             buildSearchURI);
                     }
                 } catch (showErr) {
@@ -10641,18 +10714,20 @@ class _PaneMixin {
     // ---- Items tree helpers -----------------------------------------------
 
     /** Scan visible annotation-comment cells, stamp data-has-rich, and inject
-     *  colored URL spans. `docArg`: the window's document when called from
-     *  that window's mark observer (#17); the focused main window's otherwise. */
-    _markCellLinks(docArg?: any) {
+     *  colored URL spans. `doc`: the window's document when called from that window's
+     *  mark observer (#17); every main window's otherwise (test/switch-every-window.spec.js). */
+    _markCellLinks(doc?: any) {
+        if (!doc) return wvEachMainDoc((d) => this._markCellLinks(d));
+        try { this._ensureAnnotationRowPatched(doc.defaultView); }
+        catch (e) { Zotero.logError(e as Error); }
         if (!this._getEnableItemsList()) {
-            this._stripItemsList(docArg);
+            this._stripItemsList(doc);
             // The row decorations at the end of this pass are NOT link
             // features: Selection Target dimming / match styling (Sort &
             // Filters) and the Added By tints (Visual extras) must keep
             // repainting rows that scroll into view when the items-list
             // link surface is off (survey 2026-10-06; each gates itself).
             try {
-                const doc = docArg || Zotero.getMainWindow().document;
                 this._paintAddedByCells(doc);
                 this._applySelectionTargetVisuals(doc.defaultView);
                 // Column information, not a link feature (2026-10-23).
@@ -10661,7 +10736,6 @@ class _PaneMixin {
             return;
         }
         try {
-            const doc = docArg || Zotero.getMainWindow().document;
             const allCells: any = doc.querySelectorAll(
                     ".annotation-row.tight .cell.annotation-comment");
             this._dbg("[Weavero] _markCellLinks: found " + allCells.length + " annotation cells");
@@ -11216,8 +11290,11 @@ class _PaneMixin {
      *  node. Virtualized rows carry their index in the `id` attribute
      *  (set by upstream `virtualized-table.jsx` as
      *  `<treeID>-row-<index>`); we extract that index and look up the
-     *  ref via `ZoteroPane.itemsView.getRow(index).ref`. Returns null
-     *  if the row, the pane, or the view isn't available. */
+     *  ref in the row's OWN list. Until 2026-12-26 it was looked up in the
+     *  list of the main window in front, so a row of a window behind was
+     *  taken for another item (its Related icon lost, the filter's grey
+     *  wrong). Guard: test/row-own-window.spec.js. Returns null if the
+     *  row or the view isn't available. */
     _getItemFromTreeRow(row) {
         if (!row || !row.id) return null;
         const m = /-row-(\d+)$/.exec(row.id);
@@ -11225,11 +11302,9 @@ class _PaneMixin {
         const index = parseInt(m[1], 10);
         if (!Number.isFinite(index)) return null;
         try {
-            const win = Zotero.getMainWindow();
-            const zp = win && win.ZoteroPane;
-            const view = zp && zp.itemsView;
+            const view = wvItemsViewOfRow(row);
             if (!view || typeof view.getRow !== "function") return null;
-            const r: any = view.getRow(index);
+            const r = view.getRow(index);
             return (r && r.ref) || null;
         } catch (e) { return null; }
     }
@@ -11423,8 +11498,9 @@ class _PaneMixin {
      *  ids to each of that library's target collections in one
      *  transaction. Items and collections are re-resolved here (the
      *  handler passed plain ids), so nothing stale crosses the async
-     *  boundary. */
-    async _wvDropItemsIntoCollections(cv: any, itemIDs: number[], collIDs: number[], trace?: (m: string) => void) {
+     *  boundary. `made` is told of each copy made here, in the
+     *  transaction that makes it: nobody else has seen the copy yet. */
+    async _wvDropItemsIntoCollections(cv: any, itemIDs: number[], collIDs: number[], trace?: (m: string) => void, made?: (id: number) => Promise<void>) {
         const tr = trace || (() => {});
         const items: any[] = (await Zotero.Items.getAsync(itemIDs) || [])
             .filter((it: any) => it && it.isTopLevelItem && it.isTopLevelItem());
@@ -11472,7 +11548,10 @@ class _PaneMixin {
                     if (typeof cv._copyItem === "function") {
                         let newID: any = null;
                         await Zotero.DB.executeTransaction(async () => {
+                            // A copy that came since (a sync, another drop) is taken by _copyItem as it is: not made here.
+                            const had = made && await it.getLinkedItem(libraryID, true);
                             newID = await cv._copyItem({ item: it, targetLibraryID: libraryID, targetTreeRow: mkTargetRow(libraryID), options: copyOptions });
+                            if (made && !had && newID) await made(newID);
                         });
                         if (newID != null) { idsInLib.push(newID); tr("worker: copied item " + it.id + " → " + newID + " in lib " + libraryID); }
                     }
@@ -11646,10 +11725,7 @@ class _PaneMixin {
         const before = this._wvTagsAutoFor(win);
         if (typeof value === "boolean") win._wvTagsAuto = value;
         else delete win._wvTagsAuto;
-        try {
-            const iv: any = win.ZoteroPane && win.ZoteroPane.itemsView;
-            if (before !== this._wvTagsAutoFor(win) && iv && iv.tree && iv.tree.invalidate) iv.tree.invalidate();
-        } catch (e) {}
+        if (before !== this._wvTagsAutoFor(win)) wvTagsAutoRedraw(win);
         if (!opts || opts.save !== false) { try { (this as any)._wvWindowStoreSaveDebounced(); } catch (e) {} }
     }
 
@@ -11972,14 +12048,13 @@ class _PaneMixin {
                 // 2026-10-23, "relax the fix width constrain on count columns").
                 showInColumnPicker: true,
                 zoteroPersist: ["width", "hidden", "sortDirection"],
-                // dataProvider returns the rolled-up TOTAL for sort
-                // ordering (manual + auto across the whole subtree).
-                // The actual two-number rendering happens in
-                // renderCell which has access to row context.
+                // For the sort: the total over the whole subtree, the automatic tags in it while that count is
+                // shown. renderCell draws the two numbers, with the row at hand.
                 dataProvider: (item) => {
                     try {
                         const c = tagSubtreeCached(item);
-                        return c.manual + c.auto;
+                        const lp = wvLivePlugin();
+                        return lp && !wvTagsAutoSorts((w) => lp._wvTagsAutoFor(w)) ? c.manual : c.manual + c.auto;
                     } catch (e) { return 0; }
                 },
                 // Mirrors the Related column's expansion semantics:
@@ -12363,10 +12438,10 @@ class _PaneMixin {
      *  sidebar uses. */
     _decorateAnnotationRowRelations(cell) {
         if (!cell) return;
-        // Pref gate (Relations group → Chain badge).
-        if (!this._getEnableChainBadge()) return;
         const row = cell.closest && cell.closest(".annotation-row");
         if (!row) return;
+        // Pref gate (Relations group → Chain badge): switched off, a drawn icon goes too.
+        if (!this._getEnableChainBadge()) return wvDropRelIcon(row, cell);
         const item = this._getItemFromTreeRow(row);
         // Highlight/underline rows with no comment carry `q-mark-close`
         // on the title cell — the closing quote is rendered via the
@@ -12505,23 +12580,15 @@ class _PaneMixin {
     }
 
     /** The Links and Backlinks icons on every rendered annotation row --
-     *  each while its column is SHOWN in this tree (the columns are hidden
+     *  each while its column is SHOWN in the row's own list (the columns are hidden
      *  by default, column picker; the icon stands in for the column's cell). */
     _decorateAnnotationRowsBacklinks(doc) {
         try {
-            let shownBl = true, shownLk = true;
-            try {
-                const iv = doc.defaultView && doc.defaultView.ZoteroPane && doc.defaultView.ZoteroPane.itemsView;
-                const cols = iv && typeof iv._getColumns === "function" ? iv._getColumns() : null;
-                if (cols) {
-                    const shown = (k: string) => cols.some((c: any) => c && !c.hidden && String(c.dataKey).indexOf(k) >= 0);
-                    shownBl = shown(WV_BL_COLUMN_KEY);
-                    shownLk = shown(WV_LK_COLUMN_KEY);
-                }
-            } catch (e) {}
+            const shown = wvShownColumnsOfRow([WV_LK_COLUMN_KEY, WV_BL_COLUMN_KEY]);
             for (const row of doc.querySelectorAll(".annotation-row") as any) {
-                this._decorateAnnotationRowRef(row, "links", shownLk);
-                this._decorateAnnotationRowRef(row, "backlinks", shownBl);
+                const [links, backlinks] = shown(row);
+                this._decorateAnnotationRowRef(row, "links", links);
+                this._decorateAnnotationRowRef(row, "backlinks", backlinks);
             }
         } catch (e) { Zotero.debug("[Weavero] tree backlinks icons: " + e); }
     }
@@ -12657,7 +12724,7 @@ class _PaneMixin {
             const restore = (e) => {
                 const t = e.target;
                 if (!t || !t.closest) return;
-                let target = null, want = null;
+                let target: Element | null = null, want: string | null = null;
                 const url = t.closest(".wv-url-span");
                 // A zotero:// address carries the hover card instead (links.ts
                 // _wvTreeLkCardWire): no tooltip over it, Zotero's own (a
@@ -12763,7 +12830,7 @@ class _PaneMixin {
                 // builds), or sits inside an iframe whose contentDocument
                 // is included in the path. Falls back to .closest() on the
                 // raw target when composedPath isn't available.
-                let sp = null;
+                let sp: Element | null = null;
                 const path = (typeof e.composedPath === "function") ? e.composedPath() : [];
                 for (const node of path) {
                     if (!node || !node.classList) continue;
@@ -13075,7 +13142,7 @@ class _PaneMixin {
             // Use composedPath() so we can detect spans inside open shadow roots
             // (right-pane <annotation-row> uses one in some Zotero versions).
             const path = (typeof e.composedPath === "function") ? e.composedPath() : [];
-            let urlSpan = null, treeIcon = null;
+            let urlSpan: Element | null = null, treeIcon: Element | null = null;
             for (const node of path) {
                 if (!node || !node.classList) continue;
                 if (!urlSpan && node.classList.contains("wv-url-span")) urlSpan = node;
@@ -13119,6 +13186,7 @@ class _PaneMixin {
             // Use a lenient lookup: prefer .annotation-row.tight, fall back
             // to any .cell.annotation-comment ancestor (some Zotero builds
             // omit the .tight modifier in newer DOM layouts).
+            if (!treeIcon) return;   // it is: one of the two was found, and no link
             let cell = treeIcon.closest(
                 ".annotation-row.tight .cell.annotation-comment")
                 || treeIcon.closest(".cell.annotation-comment")
@@ -13138,7 +13206,7 @@ class _PaneMixin {
             // re-renders the items tree on row selection, which detaches
             // the original icon and gives it a 0,0,0,0 rect by the time a
             // deferred callback fires.
-            let capturedRect = null;
+            let capturedRect: Pick<DOMRect, "left" | "top" | "right" | "bottom" | "width" | "height"> | null = null;
             try {
                 const r = treeIcon.getBoundingClientRect();
                 capturedRect = {
@@ -13398,7 +13466,7 @@ class _PaneMixin {
         if (!k) return;
         m.delete(k);
         m.set(k, kind);
-        while (m.size > 64) m.delete(m.keys().next().value);
+        for (const old of m.keys()) { if (m.size <= 64) break; m.delete(old); }
     }
 
     /** The icon kind of a reader context-menu row by its text: one Weavero
@@ -13875,14 +13943,14 @@ class _PaneMixin {
         return true;
     }
 
-    /** `docArg`: the window's document when called from that window's pane
-     *  observer (#17); the focused main window's otherwise. */
-    _scanPaneRows(docArg?: any) {
+    /** `doc`: the window's document when called from that window's pane
+     *  observer (#17); every main window's otherwise. */
+    _scanPaneRows(doc?: any) {
+        if (!doc) return wvEachMainDoc((d) => this._scanPaneRows(d));
         if (!this._getEnableRightPane()) {
-            this._stripRightPane();
+            this._stripRightPane(doc);
             return;
         }
-        const doc = docArg || Zotero.getMainWindow().document;
         // Scan ALL <annotation-row> custom elements anywhere in the document.
         // Zotero shows these in two right-pane views — the attachment's
         // annotation list (under #zotero-view-item) and the single-annotation

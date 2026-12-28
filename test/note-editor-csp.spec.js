@@ -9,7 +9,7 @@
 // outline, heading links, bare-URL links, link to citation) with an eval()
 // through the waived window, which the page now refuses: every one of those
 // features was off on beta.8 and on 10.0.10, with nothing in the debug
-// output (mjt gate mt164: 55 failures in the note-* specs on beta.8).
+// output (linux-a gate mt164: 55 failures in the note-* specs on beta.8).
 // The bundle now goes in by loadSubScript into the page's realm
 // (note-editor.ts `_wvNoteInjectLoad`), eval only as the fallback.
 //  - the bundle lands by the loader that needs no eval, on every Zotero;

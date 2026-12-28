@@ -152,7 +152,8 @@ function encodePair(r: Rec, out: Rec, lf: string, gf: string, hf: string, R: WvB
         // A library this computer no longer has (a group left while Zotero ran): the
         // group ID the record had is kept. A record now of My Library or a feed
         // while its group is still here: the live number wins, no group ID.
-        else if (isGid(r[gf]) && R.libraryOf(r[gf] as number) != null) delete out[gf];
+        // So too for a record of a group absent here, pointed at such a library by hand (its hint is left).
+        else if (isGid(r[gf]) && (hf in r || R.libraryOf(r[gf] as number) != null)) delete out[gf];
     }
     delete out[hf];
 }
@@ -254,6 +255,23 @@ function mergeEntry(into: Rec, from: Rec): void {
     }
 }
 
+/** An entry as { local, global }: the plain list of the first builds (bookmarks.ts _bmReaderDoc, which makes the same of
+ *  one alone when its document is opened) is divided by what each record says; an annotation of the document goes with the
+ *  rest and is put right by bookmarks.ts, which can look it up. Null for what is no entry. `k`: its key in memory. */
+function asEntry(k: string, v: unknown): Rec | null {
+    if (isObj(v)) return v;
+    if (!Array.isArray(v)) return null;
+    const p = splitKey(k);
+    const own = (r: Rec): boolean => {
+        if (r.type === "folder") return r._section !== "global";
+        if (r.type === "item") return !!p && r.libraryID === p.lib && r.itemKey === p.item;
+        if (r.type !== "position" && r.type !== "page" && r.type !== "text") return false;
+        return !r.srcItemKey || (!!p && r.srcLibraryID === p.lib && r.srcItemKey === p.item);
+    };
+    const here = (n: unknown) => isObj(n) && own(n);
+    return { local: v.filter(here), global: v.filter((n) => !here(n)) };
+}
+
 /** Translate a normalized bookmarks document READ from the file into memory,
  *  in place (see the module comment). Returns what it did. Never throws on a
  *  damaged document: what it cannot read stays as it is. */
@@ -277,12 +295,15 @@ export function wvBmGkDecode(doc: unknown, R: WvBmGkResolver): WvBmGkStats {
                 else if (Array.isArray(v)) decodeNodes(v, R, st, 0);
             }
             catch (e) {}
-            if (nk in next && isObj(next[nk]) && isObj(v)) {
-                mergeEntry(next[nk] as Rec, v);
+            if (!(nk in next)) { next[nk] = v; continue; }
+            const held = asEntry(nk, next[nk]), more = asEntry(nk, v);
+            if (held && more) {
+                mergeEntry(held, more);
+                if (!isGid(held.groupID) && isGid(more.groupID)) held.groupID = more.groupID;
+                next[nk] = held;
                 st.merged++;
             }
-            else if (nk in next) next[k] = v;   // cannot merge two shapes: the second keeps its own key
-            else next[nk] = v;
+            else if (more) next[nk] = v;   // what was there is no entry (a null): it holds nothing
         }
         doc.readerBookmarks = next;
     }
@@ -294,8 +315,10 @@ export function wvBmGkDecode(doc: unknown, R: WvBmGkResolver): WvBmGkStats {
             let nk = k;
             try { nk = decodeEntryKey(k, v, R, st, false); }
             catch (e) {}
-            if (!(nk in next)) next[nk] = v;
-            else if (!(k in next)) next[k] = v;
+            const held = next[nk];
+            if (!isObj(held)) next[nk] = v;
+            // Two of one document: the one under this computer's number is the choice made since (as wvBmGkEncode).
+            else if (isObj(v)) next[nk] = nk === k ? Object.assign({}, held, v) : Object.assign({}, v, held);
         }
         doc.readerBmSort = next;
     }
@@ -322,14 +345,17 @@ function encodeEntry(k: string, v: unknown, R: WvBmGkResolver): { key: string; v
 
 /** The group ID of every group record held in memory, in place, before a write: a bookmark
  *  made this session has only its local number, and once its group is left nothing else
- *  says which group it was. Adds or corrects IDs only; numbers and keys stay. */
+ *  says which group it was. Adds, corrects or (moved by hand to a library of no group) takes off IDs only; numbers and keys stay. */
 export function wvBmGkStamp(doc: unknown, R: WvBmGkResolver): void {
     if (!isObj(doc)) return;
     const pair = (r: Rec, lf: string, gf: string, hf: string) => {
         const lib = r[lf];
         if (!isLib(lib) || lib < 0) return;
         const g = groupFor(lib, r[gf], hf in r, R);
-        if (g == null) return;
+        if (g == null) {
+            if (hf in r) { delete r[gf]; delete r[hf]; }   // pointed by hand at My Library or a feed: of no group now
+            return;
+        }
         r[gf] = g;
         delete r[hf];   // its ID is this library's now: the move by hand is settled
     };

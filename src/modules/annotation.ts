@@ -1,5 +1,5 @@
 import { MD_REGEX, WV_LINK_SCAN_MAX, wvIsWebURL } from "../lib/links";
-import { wvOpenedInstance } from "../lib/compat";
+import type { WvOpenWindows } from "./open-state";
 import { wvListen } from "../lib/listen";
 import { wvSelectLibraryTab } from "../lib/windows";
 import { normalize as wvNormalize } from "../lib/text";
@@ -8,6 +8,7 @@ import { wvSvgEl } from "../lib/svg";
 import { wvCloneFor } from "../lib/xray";
 import { wvLinkGlyphEl, WV_LINK_MENU_ICON } from "../lib/link-glyph";
 import { wvL10n, wvStr, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvItemsLock, wvItemsLockedTip } from "../lib/unsaved";
 import { wvMenuImage } from "../lib/menu";
 
 // Module: annotation comment text + URL detection + icon
@@ -367,7 +368,7 @@ class _AnnotationMixin {
      *  structure as the user authored it. */
     _readCommentTextWithBreaks(el) {
         if (!el) return "";
-        const out = [];
+        const out: string[] = [];
         const walk = (node) => {
             if (!node) return;
             if (node.nodeType === 3 /* TEXT_NODE */) {
@@ -440,7 +441,7 @@ class _AnnotationMixin {
             const keys = annotationItem.relatedItems || [];
             if (!keys.length) return [];
             const lib = annotationItem.libraryID;
-            const out = [];
+            const out: Zotero.Item[] = [];
             for (const k of keys) {
                 try {
                     const it = Zotero.Items.getByLibraryAndKey(lib, k);
@@ -575,6 +576,7 @@ class _AnnotationMixin {
                 wvMenuImage(mi, opts.iconURL);
             }
             wvSetBoolAttr(mi, "disabled", !!opts.disabled);
+            wvItemsLock(mi, opts.lockedTip || "");
             mi.addEventListener("command", () => {
                 try { onCommand(); }
                 catch (e) {
@@ -607,7 +609,7 @@ class _AnnotationMixin {
         // `attachmentReaderType` (pdf/epub/snapshot) wins, mirroring
         // the criteria Zotero's `_getFirstUsableItem` applies to
         // pick the attachment to open.
-        let primaryAttachment = null;
+        let primaryAttachment: Zotero.Item | null = null;
         if (isRegular) {
             try {
                 const attIDs = item.getAttachments && item.getAttachments() || [];
@@ -747,9 +749,10 @@ class _AnnotationMixin {
                 appendOpenPair(parentReaderType, "weavero-menu-open-annotation-in",
                     (inWindow) => async () => {
                         try {
+                            if (inWindow) { await (this as unknown as WvOpenWindows)._wvOpenReaderWindow(null, parentID, { annotationID: item.key }); return; }
                             await Zotero.Reader.open(parentID,
                                 { annotationID: item.key } as any,
-                                { openInWindow: inWindow });
+                                { openInWindow: false });
                             mainWin().focus();
                         } catch (e) {
                             Zotero.debug(
@@ -763,8 +766,9 @@ class _AnnotationMixin {
                 "weavero-menu-open-type-in",
                 (inWindow) => async () => {
                     try {
-                        await Zotero.Reader.open(item.id, null,
-                            { openInWindow: inWindow });
+                        if (inWindow) { await (this as unknown as WvOpenWindows)._wvOpenReaderWindow(null, item.id); return; }
+                        await Zotero.Reader.open(item.id, undefined,
+                            { openInWindow: false });
                         mainWin().focus();
                     } catch (e) {
                         Zotero.debug("[Weavero] open-att err: " + e);
@@ -780,10 +784,9 @@ class _AnnotationMixin {
         }
         if (isNote) {
             // Note: opening a note doesn't go through Zotero.Reader;
-            // ZoteroPane.openNote does the right thing for the
-            // tab/window choice (it reads the `note.openInNewWindow`
-            // pref internally on the default path). For an explicit
-            // window override, use openNoteWindow.
+            // ZoteroPane.openNote does it, told where: without `openInWindow`
+            // it follows Zotero's setting openNoteInNewWindow, and "in New Tab"
+            // opened a window.
             appendOpenPair("note", "weavero-menu-open-type-in",
                 (inWindow) => () => {
                     try {
@@ -792,11 +795,11 @@ class _AnnotationMixin {
                             if (zp && typeof zp.openNoteWindow === "function") {
                                 zp.openNoteWindow(item.id);
                             } else if (zp && typeof zp.openNote === "function") {
-                                zp.openNote(item.id);
+                                zp.openNote(item.id, { openInWindow: true });
                             }
                         } else {
                             if (zp && typeof zp.openNote === "function") {
-                                zp.openNote(item.id);
+                                zp.openNote(item.id, { openInWindow: false });
                             } else if (zp && typeof zp.openNoteWindow === "function") {
                                 zp.openNoteWindow(item.id);
                             } else if (zp) {
@@ -819,8 +822,9 @@ class _AnnotationMixin {
                 appendOpenPair(t, "weavero-menu-open-type-in",
                     (inWindow) => async () => {
                         try {
+                            if (inWindow) { await (this as unknown as WvOpenWindows)._wvOpenReaderWindow(null, primaryAttachment.id); return; }
                             await Zotero.Reader.open(primaryAttachment.id,
-                                null, { openInWindow: inWindow });
+                                undefined, { openInWindow: false });
                             mainWin().focus();
                         } catch (e) {
                             Zotero.debug(
@@ -878,19 +882,20 @@ class _AnnotationMixin {
         // affordances (items-list `.wv-tree-rel-icon`, sidebar
         // `.wv-btn-relations`, PDF reader marker badge).
         append("weavero-menu-related-add-related", () => {
-            try { this._addRelatedItemDialog([item]); }
+            try { this._addRelatedItemDialog([item], win); }
             catch (e) {
                 Zotero.debug("[Weavero] add-related err: " + e);
             }
-        }, { iconURL: ICON_LINK });
+        }, { iconURL: ICON_LINK, lockedTip: wvItemsLockedTip([item]) });
         // "Remove Relation" — only when the menu was opened from a context
         // that knows the OTHER side of the relation (the relations popup
         // row passes its annotation as opts.sourceItem). GitHub issue #9.
         if (opts.sourceItem && opts.sourceItem.id !== item.id) {
             append("weavero-menu-related-remove-relation", () => {
                 try {
-                    (this as any)._removeRelatedItem(opts.sourceItem, item)
-                        .then(() => {
+                    (this as any)._removeRelatedItem(opts.sourceItem, item, win)
+                        .then((done) => {
+                            if (!done) return;   // said, and the row stays
                             try {
                                 if (typeof opts.onRelationRemoved === "function") {
                                     opts.onRelationRemoved();
@@ -899,7 +904,7 @@ class _AnnotationMixin {
                         })
                         .catch((e) => Zotero.debug("[Weavero] remove-related err: " + e));
                 } catch (e) {}
-            }, { iconURL: ICON_LINK });
+            }, { iconURL: ICON_LINK, lockedTip: wvItemsLockedTip([opts.sourceItem, item]) });
         }
 
         // Typed relations (relations.ts): Confirm / Reject a guessed type, Set Type,
@@ -952,14 +957,14 @@ class _AnnotationMixin {
      *  reader window at itself, a file attachment in a reader window, a
      *  regular item as its best attachment. That is Zotero 9/10; on Zotero 11
      *  the same calls open a main window holding only that reader or note tab
-     *  -- or, when the item is already open in a tab of any window, select and
-     *  focus that tab instead (xpcom/reader.js open, xpcom/data/notes.js open:
-     *  "A tab for the item in any window stands in for a window of its own").
+     *  -- or, for a note already open in a tab of any window, select and focus
+     *  that tab instead (xpcom/data/notes.js open). A file open in a tab of
+     *  `host` gets a window all the same (open-state.ts _wvOpenOtherWindow).
      *  False when nothing opens in a window (a regular item
      *  without a readable file): the caller falls back to its plain action.
      *  MJT 2026-10-26, Backlinks rows and the count popups: Shift+click or a
      *  middle click. */
-    async _wvOpenItemInNewWindow(item: any): Promise<boolean> {
+    async _wvOpenItemInNewWindow(item: any, host?: Window | null): Promise<boolean> {
         try {
             if (!item) return false;
             if (item.isNote && item.isNote()) {
@@ -970,14 +975,14 @@ class _AnnotationMixin {
             }
             if (item.isAnnotation && item.isAnnotation()) {
                 if (!item.parentItemID) return false;
-                const reader = wvOpenedInstance(await Zotero.Reader.open(item.parentItemID, { annotationID: item.key } as any, { openInWindow: true } as any));
+                const reader = await (this as unknown as WvOpenWindows)._wvOpenReaderWindow(host || null, item.parentItemID, { annotationID: item.key });
                 await this._wvReaderSelectOnly(reader || this._wvReaderWindowFor(item.parentItemID), item.key);
                 return true;
             }
             let att: any = item;
             if (item.isRegularItem && item.isRegularItem()) att = await item.getBestAttachment();
             if (att && att.isAttachment && att.isAttachment() && att.attachmentReaderType) {
-                await Zotero.Reader.open(att.id, null as any, { openInWindow: true } as any);
+                await (this as unknown as WvOpenWindows)._wvOpenReaderWindow(host || null, att.id);
                 return true;
             }
         } catch (e) { Zotero.debug("[Weavero] open in new window err: " + e); }

@@ -1,5 +1,5 @@
 # Weavero -- Spanish (es-ES).
-# Machine-assisted translation (Claude), to be reviewed by a native speaker.
+# Machine-assisted translation; corrections by native speakers welcome.
 # Source: locale/en-US/weavero.ftl. Terms Weavero shares with Zotero follow
 # Zotero's own es-ES translation.
 
@@ -147,7 +147,7 @@ weavero-pref-relations-add-related =
 weavero-pref-relations-add-related-desc = Relaciona elementos de un diálogo con la selección. <a data-l10n-name="guide-link">Más información</a>
 weavero-pref-relations-chain-badge =
     .label = Distintivo de cadena en las filas de anotaciones con elementos relacionados
-weavero-pref-relations-chain-badge-desc = Un icono de cadena junto a anotaciones con relacionados.
+weavero-pref-relations-chain-badge-desc = En la lista de elementos: una cadena junto a anotaciones con relacionados.
 weavero-pref-relations-backlinks =
     .label = Sección «Retroenlaces» en el panel de elementos
 weavero-pref-relations-backlinks-desc = Los comentarios y notas que enlazan al elemento seleccionado.
@@ -450,7 +450,7 @@ weavero-lt-feeds-empty = Aún no hay canales
 weavero-bmpane-current = Actual
 weavero-bmpane-now-tip = Mostrando: { $name }. Haga clic para mostrar el árbol de colecciones con ello.
 weavero-bmpane-now-add = Añadir a marcadores
-weavero-bmpane-folder-current = Esta carpeta contiene lo que se muestra
+weavero-bmpane-folder-holds = Contiene «{ $name }», que se muestra ahora
 # The funnel above the collections pane (coll-funnel.ts): Settings.
 weavero-pref-collections-funnel =
     .label = Embudo sobre el panel de colecciones
@@ -528,6 +528,9 @@ weavero-cf-pin-tile = { $name } — clic para mostrar solo esta biblioteca, clic
 weavero-pref-collections-sticky-headers =
     .label = Mantener los encabezados de sección fijados arriba en el panel de elementos al desplazarse
 weavero-pref-collections-sticky-headers-desc = El encabezado de cada sección queda arriba del panel al desplazarse.
+weavero-pref-abstract-lines =
+    .label = Mostrar solo las cuatro primeras líneas de los resúmenes largos
+weavero-pref-abstract-lines-desc = «Más» muestra el resto. Desactivado: el resumen completo, como en Zotero.
 weavero-pref-collections-path-tooltip =
     .label = Mostrar la ruta completa de una colección al pasar el puntero por encima
 weavero-pref-collections-indent-guides =
@@ -553,6 +556,16 @@ weavero-nondup-notice-title = No son duplicados
 weavero-unsaved-read = Weavero no pudo leer esta lista al iniciar Zotero, por lo que los cambios hechos ahora no se guardan. El archivo está intacto. Reinicie Zotero para volver a intentarlo.
 weavero-unsaved-write = Weavero no pudo guardar este cambio: no se pudo escribir su archivo. El cambio dura hasta que cierre Zotero.
 weavero-unsaved-undone = Weavero no pudo guardar este cambio: no se pudo escribir su archivo. Todo sigue como antes.
+weavero-unsaved-newer = Una versión más reciente de Weavero guardó esta lista, por lo que los cambios hechos ahora no se guardan. El archivo está intacto. Actualice Weavero para cambiar la lista.
+weavero-unsaved-setting = Zotero no aceptó este cambio, por lo que no se ha guardado. Reinicie Zotero y vuelva a hacerlo.
+weavero-unsaved-rights = Este cambio no se ha guardado: no tiene permiso para editar este elemento en su grupo.
+weavero-unsaved-moved = La anotación convertida estaba relacionada con:
+weavero-rights-tip =
+    { $where ->
+        [feed] Los elementos de un canal no se pueden editar.
+       *[group] No tiene permiso para editar este elemento en su grupo.
+    }
+weavero-unsaved-title-pins = Pestañas fijadas
 weavero-nondup-marked =
     { $count ->
         [one] { $count } elemento marcado como no duplicado.
@@ -824,6 +837,8 @@ weavero-menu-file-people =
     .label = Investigadores
 weavero-menu-file-citing =
     .label = Citas de mis trabajos
+weavero-menu-file-suggested =
+    .label = Artículos sugeridos
 weavero-menu-edit-advanced-search-new-window =
     .label = Búsqueda avanzada en una nueva ventana
     .acceltext = Mayús+clic
@@ -1448,6 +1463,12 @@ weavero-key-ctrl = Ctrl
 weavero-key-shift = Mayús
 weavero-key-alt = Alt
 weavero-key-win = Win
+weavero-key-left = Izquierda
+weavero-key-up = Arriba
+weavero-key-down = Abajo
+weavero-key-page-up = Re Pág
+weavero-key-page-down = Av Pág
+weavero-reader-tip-key = { $words } ({ $key })
 
 # ---- Backlinks and Item Links (backlinks.ts, links.ts) ----
 weavero-bl-ref-title = { $kind ->
@@ -2241,6 +2262,7 @@ weavero-bm-missing-suffix = { $text } — el destino ya no existe
 weavero-bm-edit-title-caption = Título
 weavero-bm-edit-default-title = Título predeterminado:
 weavero-bm-edit-reset-default = Restablecer el predeterminado
+weavero-bm-comment-kept = Su texto sigue en la ventana «Editar marcador»: cópielo antes de cerrarla.
 weavero-bm-add-link-title = Añadir marcador de enlace
 weavero-bm-unsaved = Weavero no pudo leer sus marcadores al iniciar Zotero, por lo que los cambios hechos ahora no se guardan. El archivo está intacto. Reinicie Zotero para volver a intentarlo.
 weavero-outline-unsaved = Weavero no pudo leer sus esquemas al iniciar Zotero, por lo que los cambios hechos ahora no se guardan. El archivo está intacto. Reinicie Zotero para volver a intentarlo.
@@ -3159,6 +3181,7 @@ weavero-notenav-toggle = Alternar esquema
 weavero-notenav-empty = No hay encabezados en esta nota.
 weavero-notenav-no-match = Ningún encabezado coincide con la búsqueda.
 weavero-notenav-heading-link-readonly = Esta nota es de solo lectura, así que su encabezado no puede recibir un ancla de enlace.
+weavero-notenav-heading-link-failed = No se ha podido copiar el enlace a este encabezado. Vuelva a intentarlo dentro de un momento.
 weavero-notenav-heading-missing = El encabezado al que apunta este enlace ya no está en la nota.
 
 # ---- List All Tabs: libraries, filters, settings (tabs.ts) ----
@@ -3248,9 +3271,11 @@ weavero-tab-move-session-last-window = Esta es la única ventana: su última pes
 weavero-tab-move-session-read-only = No se pudo escribir el archivo de sesiones de pestañas: no se ha movido nada.
 weavero-sessions-unsaved = Weavero no pudo leer sus sesiones de pestañas al iniciar Zotero, por lo que los cambios hechos ahora no se guardan y las pestañas que se cierran al cambiar de sesión solo se conservan hasta que cierre Zotero. El archivo está intacto. Reinicie Zotero para volver a intentarlo.
 weavero-windows-unread = Weavero no pudo leer qué ventanas estaban abiertas la última vez que se cerró Zotero, por lo que no se han vuelto a abrir. Su lista se conserva. Reinicie Zotero para volver a intentarlo.
+weavero-windows-unsaved = Weavero no pudo guardar qué ventanas y pestañas están abiertas: no se pudo escribir su archivo. Mientras siga así, es posible que el próximo inicio de Zotero no las vuelva a abrir todas.
 weavero-session-coming = Todavía se están restaurando ventanas y pestañas. La sesión cambiará en cuanto estén todas.
 weavero-session-not-changed = No se ha cambiado de sesión: todavía se están restaurando algunas ventanas o pestañas. No se ha cerrado nada. Vuelva a intentarlo dentro de un momento.
 weavero-session-not-recorded = No se ha cambiado de sesión: Weavero no pudo registrar todas las pestañas abiertas. No se ha cerrado nada. Vuelva a intentarlo dentro de un momento.
+weavero-session-not-whole = No se ha podido abrir la sesión por completo. No se ha perdido nada de ella: Weavero la conserva tal como estaba guardada. Vuelva a abrirla para intentarlo de nuevo.
 weavero-window-stays-open = No se pudo cerrar esta ventana, por lo que sigue abierta. Sus pestañas también están donde las movió o guardó. Para cerrarla, vuelva a intentarlo.
 weavero-reader-doc-not-open = { $known ->
         [yes] No se pudo abrir «{ $title }» al restaurar sus ventanas. Weavero lo conserva con su ventana y volverá a intentarlo la próxima vez que esta se restaure.
@@ -3266,8 +3291,15 @@ weavero-savedwin-default-name = { $kind ->
        *[main] Ventana
     }
 weavero-savedwin-rename-title = Renombrar ventana guardada
+weavero-savedwin-tab-gone = { $named ->
+        [yes] { $title } (no encontrado)
+       *[no] Documento no encontrado
+    }
 weavero-savedwin-reopen-gone = Ya no existe ninguno de los documentos de esta ventana guardada.
 weavero-savedwin-reopen-notes-only = Esta ventana guardada solo contiene notas: una ventana del lector necesita al menos una pestaña de documento.
+weavero-savedwin-reopen-open = Todos los documentos de esta ventana guardada ya están abiertos en su propia ventana. La ventana guardada sigue en la lista.
+weavero-savedwin-reopen-failed = No se ha podido abrir esta ventana guardada. Sigue en la lista.
+weavero-newreaderwin-nothing = Nada que abrir en una ventana del lector: elija al menos un elemento con un PDF, un EPUB o una instantánea.
 
 weavero-menu-view-recently-closed-windows =
     .label = Ventanas cerradas recientemente
@@ -3387,11 +3419,16 @@ weavero-pref-relations-references-section =
     .label = Sección «Referencias» en el panel de elementos del lector
 weavero-pref-relations-references-section-desc = La lista de referencias del artículo y cuántas tiene.
 weavero-pref-relations-references-citedby =
-    .label = Sección «Citado por» en el panel de elementos
+    .label = Sección «Artículos que lo citan» en el panel de elementos
 weavero-pref-relations-references-citedby-desc = Artículos que lo citan; su DOI se envía a OpenAlex. <a data-l10n-name="guide-link">Más información</a>
+# The section's name until 1.4.0-beta.3, for the search of Zotero's Settings only: never shown.
+weavero-pref-relations-references-citedby-search = Citado por
+weavero-pref-relations-references-setlists =
+    .label = Listas para una colección o varios elementos
+weavero-pref-relations-references-setlists-desc = Panel de elementos: obras en común, que los citan y que faltan.
 weavero-pref-relations-references-citedby-auto =
     .label = Preguntar automáticamente a OpenAlex qué artículos lo citan
-weavero-pref-relations-references-citedby-auto-desc = Si no, solo se pregunta a OpenAlex al hacer clic en la sección.
+weavero-pref-relations-references-citedby-auto-desc = También artículos similares, citas, preprints y referencias de OpenAlex.
 weavero-pref-relations-references-card-buttons = Botones de la ficha de referencia:
 weavero-pref-relations-references-card-tab =
     .label = Nueva pestaña
@@ -3516,9 +3553,9 @@ weavero-sdt-clean-measuring = Midiendo los datos creados…
 weavero-sdt-clean-size =
     { $index ->
         [yes] { $count ->
-            [0] Datos creados: { $size }, el índice «Citado por».
-            [1] Datos creados: { $size }, los datos de estructura de { $count } documento y el índice «Citado por».
-           *[other] Datos creados: { $size }, los datos de estructura de { $count } documentos y el índice «Citado por».
+            [0] Datos creados: { $size }, el índice «Artículos que lo citan».
+            [1] Datos creados: { $size }, los datos de estructura de { $count } documento y el índice «Artículos que lo citan».
+           *[other] Datos creados: { $size }, los datos de estructura de { $count } documentos y el índice «Artículos que lo citan».
         }
        *[no] { $count ->
             [0] Datos creados: { $size }.
@@ -3542,9 +3579,9 @@ weavero-sdt-clean-done-failed =
 weavero-sdt-clean-warn-title = ¿Eliminar los datos creados?
 weavero-sdt-clean-warn-intro =
     { $count ->
-        [0] Se eliminarán { $size }: las cachés de Weavero y el índice «Citado por».
-        [1] Se eliminarán { $size }: el archivo .zotero-sdt-cache de { $count } documento y el índice «Citado por».
-       *[other] Se eliminarán { $size }: los archivos .zotero-sdt-cache de { $count } documentos y el índice «Citado por».
+        [0] Se eliminarán { $size }: las cachés de Weavero y el índice «Artículos que lo citan».
+        [1] Se eliminarán { $size }: el archivo .zotero-sdt-cache de { $count } documento y el índice «Artículos que lo citan».
+       *[other] Se eliminarán { $size }: los archivos .zotero-sdt-cache de { $count } documentos y el índice «Artículos que lo citan».
     }
 weavero-sdt-clean-warn-back = No se pierde nada: se vuelve a crear cuando lo abre en su lector.
 weavero-sdt-clean-warn-off = Se desactiva «Crear los datos de estructura de Zotero para todos los PDF».
@@ -3554,11 +3591,11 @@ weavero-sdt-clean-warn-ok = Eliminar
 # $min: sizes as Settings writes them), or writes of its index that failed lately
 # ($count files): Settings' note under Remove Built Data (cited-by.ts
 # _wvCbDiskNoteL10n; code review safety-5).
-weavero-citedby-low-disk = «Citado por» está en pausa: { $free } libres, menos de { $min }.
+weavero-citedby-low-disk = «Artículos que lo citan» está en pausa: { $free } libres, menos de { $min }.
 weavero-citedby-write-failed =
     { $count ->
-        [one] «Citado por» no pudo guardar últimamente { $count } archivo de su índice. Compruebe el espacio libre y los permisos del directorio de datos de Zotero.
-       *[other] «Citado por» no pudo guardar últimamente { $count } archivos de su índice. Compruebe el espacio libre y los permisos del directorio de datos de Zotero.
+        [one] «Artículos que lo citan» no pudo guardar últimamente { $count } archivo de su índice. Compruebe el espacio libre y los permisos del directorio de datos de Zotero.
+       *[other] «Artículos que lo citan» no pudo guardar últimamente { $count } archivos de su índice. Compruebe el espacio libre y los permisos del directorio de datos de Zotero.
     }
 weavero-menu-split-close-tab =
     .label = Cerrar pestaña
@@ -3632,6 +3669,10 @@ weavero-refs-sidenav =
 weavero-refs-sec-fulltext = Del texto completo del PDF. Abra el PDF para obtener la lista exacta.
 weavero-refs-sec-fulltext-open = Del texto completo del PDF. Haga clic para abrir el PDF y obtener la lista exacta.
 weavero-refs-sec-notext = El texto de este PDF no se puede leer, por lo que no se pueden listar sus referencias.
+weavero-refs-sec-reading = Zotero está leyendo este PDF…
+weavero-refs-sec-reading-percent = Zotero está leyendo este PDF: { $percent } %…
+weavero-refs-sec-library = Las referencias de este PDF se mostrarán aquí cuando Weavero haya leído su biblioteca.
+weavero-refs-sec-library-failed = Weavero no pudo leer su biblioteca, por lo que no se pueden mostrar las referencias de este PDF. Seleccione o abra de nuevo el artículo dentro de un minuto para volver a intentarlo.
 weavero-refs-online-nopdf = Este elemento no tiene ningún PDF del que leer sus referencias.
 weavero-refs-online-get = Obtener las referencias de Crossref
 weavero-refs-online-busy = Preguntando a Crossref…
@@ -3661,7 +3702,10 @@ weavero-refs-cites-col-place = { $n ->
         [1] p. { $page }
        *[other] p. { $page } ({ $n })
     }
-weavero-refs-cites-col-more = { $count } más…
+weavero-refs-cites-row-place = { $n ->
+        [1] { $page }
+       *[other] { $page } ({ $n })
+    }
 weavero-refs-cites-more-place = { $place } · { $sentence }
 weavero-refs-web-tip =
     .title = { $how ->
@@ -3674,14 +3718,174 @@ weavero-citedby-header =
             [one] { $count } artículo que lo cita
            *[other] { $count } artículos que lo citan
         }
-       *[none] Citado por
+       *[none] Artículos que lo citan
     }
 weavero-citedby-part = Recuento de OpenAlex: { $count }. Cargados en esta lista: { $listed }.
 weavero-citedby-sidenav =
-    .tooltiptext = Citado por (Weavero)
+    .tooltiptext = Artículos que lo citan (Weavero)
+weavero-conn-header =
+    .label = Conexiones
+weavero-conn-sidenav =
+    .tooltiptext = Conexiones (Weavero)
+weavero-conn-window =
+    .tooltiptext = Abrir la ventana Conexiones
+weavero-conn-menu-four =
+    .label = Mostrar como cuatro secciones
+weavero-conn-menu-one =
+    .label = Mostrar como una sección
+weavero-conn-unknown = { $state ->
+        [reading] { $kind ->
+            [references] … Referencias
+            [citing] … Artículos que lo citan
+            [links] … Enlaces a elementos
+           *[backlinks] … Retroenlaces
+        }
+       *[failed] { $kind ->
+            [references] Referencias
+            [citing] Artículos que lo citan
+            [links] Enlaces a elementos
+           *[backlinks] Retroenlaces
+        }
+    }
+weavero-conn-note = { $what ->
+        [noindex] aún no está lista
+        [off] desactivado
+        [reading] leyendo el PDF
+        [part] por ahora
+        [yours] de sus PDF
+       *[failed] no se pudo leer
+    }
+weavero-conn-note-why = { $why ->
+        [pdfs] Puede haber más: Weavero todavía está leyendo sus PDF ({ $done } de { $total }).
+        [asking] Puede haber más: la lista de OpenAlex de los artículos que lo citan todavía se está cargando.
+        [asked] Faltan más: la lista de OpenAlex de los artículos que lo citan todavía se está cargando ({ $done } de { $total }).
+       *[list] Hay más: se han cargado { $done } de los { $total } artículos que lo citan.
+    }
+weavero-conn-page = { $more ->
+        [yes] En la página { $page }: { $shown } de { $count }
+       *[no] En la página { $page }
+    }
+weavero-conn-nothing = Sin referencias, artículos que lo citen ni enlaces.
+weavero-conn-all = Mostrar los { $count }
+weavero-conn-order = { $all ->
+        [none] Primero lo suyo, de lo más reciente a lo más antiguo.
+        [numbered] Primero lo suyo, de lo más reciente a lo más antiguo. La lista completa: según la numeración del artículo.
+        [paper] Primero lo suyo, de lo más reciente a lo más antiguo. La lista completa: en el orden del artículo.
+        [newest] Primero lo suyo, de lo más reciente a lo más antiguo. La lista completa: de lo más reciente a lo más antiguo.
+       *[sorted] Primero lo suyo, de lo más reciente a lo más antiguo. La lista completa, según su última ordenación: { $field }, { $order }.
+    }
+weavero-conn-suggested =
+    { $count ->
+        [1] 1 sugerencia
+       *[other] { $count } sugerencias
+    }
+weavero-conn-suggested-base =
+    { $alone ->
+        [yes] Solo este artículo
+       *[no] { $count ->
+            [1] Este artículo y el suyo vinculado a él
+           *[other] Este artículo y sus { $count } vinculados a él
+        }
+    }
+weavero-conn-suggested-all-tip = Los muestra todos en la pestaña de sugerencias
+weavero-conn-suggested-tab = Abrir en la pestaña de sugerencias
+weavero-conn-less = Mostrar menos
+weavero-conn-links-order = { $kind ->
+        [links] En este orden: los de sus notas y luego los de sus anotaciones
+       *[backlinks] En este orden: los que llevan al propio elemento, luego a sus archivos y las anotaciones de estos, y luego a sus notas
+    }
+weavero-conn-over-refs =
+    { $count ->
+        [1] 1 referencia
+       *[other] { $count } referencias
+    }
+weavero-conn-over-citing =
+    { $count ->
+        [1] 1 artículo que lo cita
+       *[other] { $count } artículos que lo citan
+    }
+weavero-conn-over-papers =
+    { $count ->
+        [1] 1 artículo
+       *[other] { $count } artículos
+    }
+weavero-conn-over-of = de { $what }
+weavero-conn-over-list =
+    { $kind ->
+        [references] referencias
+       *[citing] artículos que lo citan
+    }
+weavero-conn-over-way =
+    { $kind ->
+        [references] citados
+       *[citing] lo citan
+    }
+weavero-conn-over-this = { $year }, este artículo
+weavero-conn-over-before =
+    { $form ->
+        [short] < { $year }
+       *[long] antes de { $year }
+    }
+weavero-conn-over-part =
+    { $part ->
+        [journal] Revistas
+       *[author] Autores
+    }
+weavero-conn-over-more = { $count } más
+weavero-conn-over-lacks = Se desconoce: { $what }
+weavero-conn-over-lack =
+    { $part ->
+        [year] el año de { $count }
+        [journal] la revista de { $count }
+       *[author] los autores de { $count }
+    }
+weavero-conn-over-gone =
+    { $count ->
+        [1] 1 artículo retirado, contado también entre los demás.
+       *[other] { $count } artículos retirados, contados también entre los demás.
+    }
+weavero-conn-over-early =
+    { $count ->
+        [1] 1 artículo que lo cita tiene fecha anterior a { $year }
+       *[other] { $count } artículos que lo citan tienen fecha anterior a { $year }
+    }
+weavero-conn-over-partly = No figuran todos los artículos que lo citan: { $shown } de { $count }
+weavero-conn-shown = { $shown } de { $name }
+weavero-conn-from = { $where ->
+        [comment-page] { $mine ->
+            [yes] de su comentario en la p. { $page }
+           *[no] de un comentario en la p. { $page }
+        }
+        [comment] { $mine ->
+            [yes] de su comentario
+           *[no] de un comentario
+        }
+        [here] de esta nota
+       *[note] de la nota «{ $note }»
+    }
+weavero-conn-back = { $what ->
+        [note-to] una nota, enlaza con { $to }
+        [comment] un comentario en { $paper }
+       *[note] una nota
+    }
+weavero-pref-connections-window =
+    .label = Ventana Conexiones
+weavero-pref-connections-window-desc = Mapa de citas entre artículos; los DOI van a OpenAlex. <a data-l10n-name="guide-link">Más información</a>
+weavero-pref-suggested-tab =
+    .label = Pestaña Sugerencias
+weavero-pref-suggested-tab-desc = Artículos cercanos a los suyos; los DOI van a OpenAlex solo al hacer clic.
+weavero-pref-connections-title = Referencias, artículos que lo citan y enlaces en el panel de elementos
+weavero-pref-connections-one =
+    .label = Una sección: Conexiones
+weavero-pref-connections-one-desc = Resumen de las cuatro; listas completas y mapa en una ventana.
+weavero-pref-connections-four =
+    .label = Cuatro secciones (predeterminado)
+weavero-pref-connections-four-desc = Las cuatro listas completas, cada una en su sección.
 weavero-citedby-row = { $title }
     Haga clic para abrir este artículo en su referencia al elemento.
 weavero-citedby-uncertain = Varios elementos de sus bibliotecas podrían ser el que cita este artículo. Elíjalo en la referencia, dentro del artículo.
+# Citing Papers of a book: the paper cites a chapter of it, not the book. A line of the tooltips and of the card.
+weavero-citedby-chapter = Cita un capítulo de este libro
 weavero-citedby-building = Leyendo todavía las listas de referencias de sus PDF: { $done } de { $total }…
 weavero-citedby-more = Mostrar { $count } más
 weavero-citedby-more-yours = Mostrar { $count } más (quedan { $left }, { $mine } en sus bibliotecas)
@@ -3694,10 +3898,23 @@ weavero-citedby-again = Volver a preguntar
 weavero-citedby-asking = Preguntando…
 weavero-citedby-again-tip = La respuesta de OpenAlex se conserva 30 días. Haga clic para volver a preguntar ahora.
 weavero-citedby-online-nodoi = Sin DOI, por lo que no se ha comparado con OpenAlex.
+# SciX, the new name of NASA ADS, asked with the user's own key after OpenAlex: the line that asks it by a press; what it gave or why not, after OpenAlex's own words
+# in the last line ($count: how many papers it alone lists).
+weavero-citedby-ads-find = Preguntar también a SciX (NASA ADS)
+weavero-citedby-ads =
+    { $state ->
+        [more] SciX (NASA ADS): { $count } más ({ $date }).
+        [key] SciX (NASA ADS) rechazó su clave: compruébela en los ajustes.
+        [budget] SciX (NASA ADS): las consultas de hoy se han agotado.
+        [rate] SciX (NASA ADS) está ocupado: inténtelo más tarde.
+        [busy] Preguntando a SciX (NASA ADS)…
+       *[failed] SciX (NASA ADS) no respondió.
+    }
 weavero-citedby-source-pdf = Listas de referencias de sus PDF
 weavero-citedby-source-tip =
     { $source ->
         [pdf] Artículos cuya lista de referencias, leída en un PDF de sus bibliotecas, contiene este ítem
+        [ads] Artículos que, según SciX (NASA ADS), citan este elemento
        *[openalex] Artículos que citan este ítem según OpenAlex
     }
 weavero-citedby-sources =
@@ -3726,6 +3943,135 @@ weavero-citedby-oa-more =
     }
 weavero-citedby-also = también en { $libraries }
 weavero-citedby-also-label = También en
+weavero-setlists-head = { $kind ->
+        [common] { $state ->
+            [counted] { $count } en común
+           *[none] En común
+        }
+        [missing] { $state ->
+            [counted] { $count ->
+                [one] Falta { $count }
+               *[other] Faltan { $count }
+            }
+           *[none] Faltan en esta colección
+        }
+       *[citers] { $state ->
+            [counted] { $count ->
+                [one] { $count } artículo que los cita
+               *[other] { $count } artículos que los citan
+            }
+           *[none] Artículos que los citan
+        }
+    }
+weavero-setlists-busy = Contando…
+# In the one section Connections: the start of the tooltip of a list’s name; after “28 Suggested”, muted.
+weavero-setlists-conn-tip = { $kind ->
+        [common] Trabajos que citan al menos dos de estos { $count } artículos.
+       *[citers] Artículos que citan al menos uno de estos { $count } artículos.
+    }
+weavero-setlists-conn-from = a partir de estos { $count }
+weavero-setlists-group = { $which ->
+        [in] En sus bibliotecas: { $count }
+       *[out] No están en sus bibliotecas: { $count }
+    }
+weavero-setlists-citedby = Citado por { $count } de { $total }
+weavero-setlists-cites = Cita { $count } de { $total }
+weavero-setlists-member = Uno de estos artículos
+weavero-setlists-in-collection = En esta colección
+weavero-setlists-names-more = y { $count } más
+weavero-setlists-read = Referencias leídas en { $count } de { $total }
+weavero-setlists-asked = { $nodoi ->
+        [0] OpenAlex consultado por { $count } de { $total }
+        [1] OpenAlex consultado por { $count } de { $total }, 1 no tiene DOI
+       *[other] OpenAlex consultado por { $count } de { $total }, { $nodoi } no tienen DOI
+    }
+weavero-setlists-inside = { $state ->
+        [shown] { $count } en esta colección
+       *[hidden] { $count } más en esta colección
+    }
+weavero-setlists-inside-tip = { $state ->
+        [shown] Haga clic para ocultar las obras que están en «{ $name }»
+       *[hidden] Citadas por varios de estos artículos y ya en «{ $name }». Haga clic para mostrarlas también.
+    }
+weavero-setlists-asking = Preguntando a OpenAlex: { $done } de { $count }…
+weavero-setlists-citers-pdf = { $count ->
+        [one] Las listas de referencias de sus PDF dan { $count } artículo que los cita.
+       *[other] Las listas de referencias de sus PDF dan { $count } artículos que los citan.
+    }
+weavero-setlists-citers-day = { $count ->
+        [one] Se conserva la respuesta de OpenAlex sobre { $count } artículo, del { $date }.
+       *[other] Se conservan las respuestas de OpenAlex sobre { $count } artículos, la más antigua del { $date }.
+    }
+weavero-setlists-citers-part = { $count ->
+        [one] De { $count } artículo solo se ha leído la primera página de citas de OpenAlex.
+       *[other] De { $count } artículos solo se ha leído la primera página de citas de OpenAlex.
+    }
+weavero-setlists-citers-unknown = OpenAlex no tiene { $count } de estos artículos.
+weavero-setlists-citers-nodoi = { $count ->
+        [one] { $count } artículo no tiene DOI, así que no se puede preguntar a OpenAlex por él.
+       *[other] { $count } artículos no tienen DOI, así que no se puede preguntar a OpenAlex por ellos.
+    }
+weavero-setlists-unsure = { $count ->
+        [one] { $count } referencia corresponde a varios de sus elementos y no se cuenta.
+       *[other] { $count } referencias corresponden a varios de sus elementos y no se cuentan.
+    }
+weavero-setlists-unread = { $why ->
+        [nopdf] { $count ->
+                [one] { $count } no tiene PDF.
+               *[other] { $count } no tienen PDF.
+            }
+        [nolist] { $count ->
+                [one] { $count } tiene un PDF sin lista de referencias legible.
+               *[other] { $count } tienen un PDF sin lista de referencias legible.
+            }
+       *[wait] { $count ->
+                [one] { $count } tiene un PDF que aún no se ha leído.
+               *[other] { $count } tienen un PDF que aún no se ha leído.
+            }
+    }
+weavero-setlists-ask = { $state ->
+        [first] { $count ->
+                [one] Preguntar a OpenAlex por { $count } artículo
+               *[other] Preguntar a OpenAlex por { $count } artículos
+            }
+       *[more] { $count ->
+            [1] Preguntar por el otro
+           *[other] Preguntar por los otros { $count }
+        }
+    }
+weavero-setlists-ask-tip = Pregunta qué artículos citan cada uno. Solo se envían sus DOI. Las respuestas se conservan 30 días, 7 cuando ningún artículo lo cita.
+weavero-setlists-ask-most = Se pregunta a OpenAlex por { $count } artículos como máximo: Weavero no conserva más respuestas.
+weavero-setlists-stop = Detener
+weavero-setlists-floor = Citados por { $count } o más
+weavero-setlists-floor-tip = Elegir cuántos de estos artículos deben citar una obra para que aparezca
+weavero-setlists-floor-item =
+    .label = { $count } o más
+weavero-setlists-read-none = No se han leído referencias en ninguno de estos { $total } artículos.
+weavero-setlists-common-none = Ninguna obra es citada por dos o más de estos artículos.
+weavero-setlists-missing-none = Todas estas obras están en «{ $name }».
+weavero-setlists-citers-none = { $asked ->
+        [yes] No se ha encontrado ningún artículo que los cite, ni en sus bibliotecas ni en OpenAlex.
+       *[no] Ningún artículo de sus bibliotecas cita estos artículos. No se ha preguntado a OpenAlex.
+    }
+weavero-setlists-file-menu = { $state ->
+        [out] { $count ->
+            [1] Quitar de «{ $name }»
+           *[other] Quitar { $count } artículos de «{ $name }»
+        }
+       *[in] { $count ->
+            [1] Añadir a «{ $name }»
+           *[other] Añadir { $count } artículos a «{ $name }»
+        }
+    }
+weavero-setlists-file-tip = { $state ->
+        [file] Añadir este artículo a la colección «{ $name }»
+        [copy] Copiar este artículo a la biblioteca de la colección «{ $name }» y añadirlo a ella
+       *[filed] Añadido a la colección «{ $name }». Haga clic para volver a sacarlo.
+    }
+weavero-setlists-menu-collection =
+    .label = Artículos en común, que citan, que faltan
+weavero-setlists-menu-items =
+    .label = Artículos en común, que citan
 weavero-lf-toggle =
     .tooltiptext = Buscar
 weavero-lf-filter-toggle =
@@ -3746,7 +4092,9 @@ weavero-lf-count = { $shown } de { $total }
 weavero-lf-busy = Filtrando…
 weavero-lf-source-tip = Filtrar por fuente
 weavero-lf-sort-short = { $field ->
+        [mine] Los suyos
         [paper] Artículo
+        [set] Número
         [year] Año
         [cited] Citas
         [relevance] Relevancia
@@ -3760,7 +4108,9 @@ weavero-lf-sort-heading =
     .label = Ordenar por
 weavero-lf-sort =
     .label = { $field ->
+        [mine] En sus bibliotecas primero, luego más recientes primero
         [paper] Orden en el artículo
+        [set] Número
         [year] Año
         [cited] Citado en sus bibliotecas
         [relevance] Relevancia
@@ -3770,6 +4120,8 @@ weavero-lf-sort =
     }
 weavero-lf-sort-dir =
     .title = { $order ->
+        [mostset] Mayor número primero
+        [fewset] Menor número primero
         [newest] Más recientes primero
         [oldest] Más antiguos primero
         [most] Más citados primero
@@ -3823,7 +4175,55 @@ weavero-refs-ring-tip =
        *[no] No se ha encontrado en sus bibliotecas.{ "\u000A" }Haga clic para ver los detalles.
     }
 weavero-refs-card-notlib = No se ha encontrado en sus bibliotecas
+# A reference to a chapter, matched to the book it is in: a line of the mark's and the row's tooltip, and of the card.
+weavero-refs-inbook = Tiene el libro al que pertenece este capítulo.
+# One of several works under one number, its authors printed once, before the first: a line of the row's tooltip. $text: its words in the paper.
+weavero-refs-printed = El artículo imprime este trabajo sin sus autores: «{ $text }»
+# A retracted paper: the line of its card, and the tooltip of its mark (when, replaced, who says so, what a click does).
+weavero-retracted-line =
+    { $dated ->
+        [yes] Retirado el { $date }
+       *[no] Retirado
+    }
+# On the card of an item of the user, when the reference cites another version of it (its preprint, its published version).
+weavero-retracted-cited =
+    { $dated ->
+        [yes] La versión citada aquí fue retirada el { $date }
+       *[no] La versión citada aquí fue retirada
+    }
+weavero-retracted-tip =
+    { $dated ->
+        [yes] Este artículo fue retirado el { $date }.
+       *[no] Este artículo fue retirado.
+    }
+weavero-retracted-replaced = Retirado y reemplazado: se publica una nueva versión en la misma revista.
+weavero-retracted-source = Fuente: Retraction Watch, a través de Zotero
+weavero-retracted-open = Haga clic para abrir el aviso de retractación.
+weavero-pubver-line = Versión publicada: { $place }
+weavero-pubver-tip = Este preprint tiene una versión publicada: { $place }
+weavero-pubver-source = Fuente: OpenAlex
+weavero-pubver-open = Haga clic para abrir la versión publicada.
+weavero-pubver-retracted = La versión publicada fue retirada.
+weavero-pubver-cites = La referencia cita el preprint de este artículo
+weavero-pubver-mine = El ítem de sus bibliotecas es la versión publicada.
 weavero-menu-refs-web-lookup = busca en Crossref y, si no, en Google Scholar
+weavero-menu-refs-web-many =
+    .label = { $count ->
+        [0] Abrir en el navegador
+       *[other] Abrir { $count } en el navegador
+    }
+weavero-menu-refs-web-many-lookup = { $count } por buscar en Crossref
+weavero-refs-web-many-ask = { $kind ->
+        [upto] ¿Abrir hasta { $count } páginas en el navegador?
+       *[all] ¿Abrir { $count } páginas en el navegador?
+    }
+weavero-refs-web-many-done = Páginas abiertas: { $opened }{ $none ->
+        [0] { "" }
+       *[other] { ";" } sin página: { $none }
+    }{ $down ->
+        [0] { "" }
+       *[other] { ";" } sin buscar porque Crossref no respondió: { $down }
+    }
 weavero-menu-search-in =
     .label = Buscar en
 weavero-search-in-site = { $site ->
@@ -4146,6 +4546,7 @@ weavero-panelock-menu-unlock =
     .label = Desbloquear
 
 weavero-people-tab-title = Investigadores
+weavero-people-move-typed = Esta pestaña se queda en su ventana: la pestaña Investigadores de la otra ventana contiene algo que ha escrito y no ha guardado. Guárdelo o cancélelo allí primero.
 weavero-people-menu-show =
     .label = Mostrar investigador
 weavero-people-cmark-tip = { $name } está en Investigadores. Haga clic para abrir su página.
@@ -4221,6 +4622,19 @@ weavero-people-refreshed = { $count ->
         [one] { $count } valor nuevo encontrado ({ $date }).
        *[other] { $count } valores nuevos encontrados ({ $date }).
     }
+weavero-people-refreshed-works =
+    { $alone ->
+        [yes]
+            { $count ->
+                [one] { $count } publicación más de OpenAlex ({ $date }).
+               *[other] { $count } publicaciones más de OpenAlex ({ $date }).
+            }
+       *[no]
+            { $count ->
+                [one] { $count } publicación más de OpenAlex.
+               *[other] { $count } publicaciones más de OpenAlex.
+            }
+    }
 weavero-people-error = No se pudo acceder a { $source }: { $error }.
 weavero-people-error-busy = { $source }: demasiadas solicitudes, inténtelo más tarde.
 # A source that refuses until $time (a clock time, or a date and a time) and is not asked before: $why "busy" (too many
@@ -4269,9 +4683,27 @@ weavero-people-sec-grants = Subvenciones
 weavero-people-grants-kind =
     { $group ->
         [sure] Suyas
-        [probable] Probablemente suyas, por comprobar
-       *[papers] Citadas en sus artículos, quizá de un coautor
+        [probable] Por comprobar
+        [now] En curso
+       *[papers] En sus artículos
     }
+weavero-people-grants-mean =
+    { $group ->
+        [sure] las dirige, es titular o las indica, o las conservó usted
+        [probable] algo lo indica, sin confirmar
+       *[papers] citada en sus artículos, quizá de un coautor
+    }
+weavero-people-grants-kind-tip =
+    { $group ->
+        [now] Sus años incluyen { $year }, en las tres secciones. Una subvención cuyo final no se conoce no se cuenta.
+       *[sure] Es responsable según OpenAlex o la ANR, figura como titular, la indica en ORCID, o usted la conservó.
+    }
+weavero-people-grants-field =
+    { $field ->
+        [part] Sección
+       *[now] Años
+    }
+weavero-people-grants-tab-own = El número cuenta las de «Suyas»
 weavero-people-grants-why =
     { $why ->
         [lead] es responsable
@@ -4334,6 +4766,7 @@ weavero-people-sec-links = Vínculos
 weavero-people-sec-tree = Árbol genealógico académico
 weavero-people-sec-family = Mentores y discípulos
 weavero-people-sec-works = Publicaciones
+weavero-people-sec-map = Conexiones
 weavero-people-sec-overview = Resumen
 weavero-people-sec-notes = Notas
 # The tooltip of the page's Sources disagree tab, under its name: the facts to check ($count); then, in the tab, the line once every
@@ -4754,6 +5187,12 @@ weavero-people-status-alternative = otro valor
 weavero-people-status-rejected = rechazado
 weavero-people-open-person = Abrir { $name }
 weavero-people-add-person = { $name } no está en Investigadores: haga clic para añadirlo
+# A link whose name several researchers in the list have (people-which.ts): beside the name, its tooltip ($count: at least 2), and
+# the last entry of the menu that asks.
+weavero-people-several-mark = ¿cuál de ellos?
+weavero-people-several-tip = { $count } investigadores tienen este nombre: { $name }. Haga clic para indicar cuál.
+weavero-people-several-new =
+    .label = Añadir otro investigador
 weavero-people-from-record = según su propia ficha
 weavero-people-links-none = Aún no hay vínculos.
 weavero-people-link-name =
@@ -4769,13 +5208,11 @@ weavero-people-works-count-short = { $inlib } de { $total } en sus bibliotecas
 weavero-people-works-extra-short = + { $count } no en OpenAlex
 weavero-people-works-none = Buscar en línea enumera sus publicaciones desde OpenAlex.
 weavero-people-works-openalex-off = Sus publicaciones vienen de OpenAlex, que está desactivado en Ajustes.
-weavero-people-works-extra = + { $count } de sus bibliotecas por nombre de autor, no en OpenAlex
 weavero-people-works-extra-tip = Sus elementos con un autor de este nombre (como los cuenta «En sus bibliotecas, por nombre de autor») que no coinciden con ninguna obra de OpenAlex: aparecen después, marcados «No en OpenAlex»
 weavero-people-works-nooa = No en OpenAlex
 weavero-people-works-nooa-tip = Encontrado en sus bibliotecas por el nombre del autor; OpenAlex no tiene esta publicación para este investigador
 weavero-people-works-unread = No comparado con OpenAlex
 weavero-people-works-unread-tip = Encontrado en sus bibliotecas por el nombre del autor. De las { $total } obras de este investigador en OpenAlex se leyeron las { $read } más recientes; este artículo es anterior
-weavero-people-works-extra-part = + { $count } de sus bibliotecas por nombre de autor, junto a las { $read } obras más recientes leídas
 weavero-people-works-epmc = + { $count } no en OpenAlex
 weavero-people-works-epmc-tip = Publicaciones que llevan su ORCID iD en Europe PMC y no coinciden con ninguna obra de OpenAlex: aparecen después, marcadas «No en OpenAlex»
 weavero-people-works-nooa-tip-epmc = De Europe PMC, donde lleva su ORCID iD; OpenAlex no tiene esta publicación para este investigador
@@ -4945,17 +5382,31 @@ weavero-people-scope-from =
        *[both] { $oa } de OpenAlex, { $epmc } de Europe PMC
     }
 weavero-people-scope-all-hint = Clic: mostrar todas las publicaciones
-weavero-people-scope-some = { $shown } de { $count }
+weavero-people-scope-now = Se muestran ahora: { $shown } de { $count }
+weavero-people-scope-nothing = Ninguna publicación con los filtros actuales
 weavero-people-scope-group = Publicaciones mostradas
 weavero-people-scope-share = { $lib } en sus bibliotecas + { $online } solo en línea
 weavero-people-scope-of = { $lib } de { $count } publicaciones
 weavero-people-scope-how = Las publicaciones de la lista, cada una contada una vez
+weavero-people-scope-source =
+    { $part ->
+        [oa] { $count } de OpenAlex
+       *[lib] { $count } en sus bibliotecas
+    }
+weavero-people-scope-sum =
+    { $part ->
+        [oalib] De OpenAlex y en sus bibliotecas: { $count }
+        [oa] Solo de OpenAlex: { $count }
+        [lib] Solo en sus bibliotecas: { $count }
+        [epmclib] De Europe PMC y en sus bibliotecas: { $count }
+       *[epmc] Solo de Europe PMC: { $count }
+    }
 weavero-people-scope-types =
     { $all ->
         [yes] Tipos
        *[no] Más tipos
     }
-weavero-people-scope-types-hint = Clic: elegirlos en el filtro de la lista
+weavero-people-scope-types-hint = Clic: un menú para elegirlos
 weavero-people-scope-listed = De las { $total } publicaciones de OpenAlex se leyeron { $read }, hasta { $year }: las anteriores no se cuentan aquí.
 weavero-people-scope-least = { $count }+ publicaciones
 weavero-people-scope-since = { $percent } desde { $year }
@@ -5086,10 +5537,7 @@ weavero-people-s2-others =
         [one] Otro número de autor lleva allí su nombre, en menos publicaciones.
        *[other] Otros { $n } números de autor llevan allí su nombre, cada uno en menos publicaciones.
     }
-weavero-people-s2-ask = Consultar Semantic Scholar
-weavero-people-s2-again = Volver a consultar
-weavero-people-s2-busy = Consultando…
-weavero-people-s2-ask-tip = Buscar a este investigador en Semantic Scholar a través de sus artículos con DOI (la red, solo con este clic)
+weavero-people-last-try = Último intento, { $date }: { $why }
 weavero-people-s2-failed =
     { $why ->
         [nodoi] Ninguna de sus publicaciones tiene un DOI para buscarlo.
@@ -5105,6 +5553,7 @@ weavero-people-s2-failed-tip = Respuesta de Semantic Scholar: { $error }
 weavero-people-gs-add = Añadir perfil de Google Scholar
 weavero-people-gs-add-tip = Indicar la dirección de su perfil público de Google Scholar: su primera página se lee una vez, para sus cifras y para comprobar que es el suyo
 weavero-people-gs-add-prompt = Pegue la dirección de su perfil de Google Scholar (scholar.google.com/citations?user=…):
+weavero-people-id-bad = Este identificador está incompleto o no es de este tipo.
 weavero-people-gs-bad = No es la dirección de un perfil de Google Scholar.
 weavero-people-gs-find = Buscar en Google Scholar
 weavero-people-gs-find-tip = Buscar { $name } en Google Scholar en su navegador (Google pide iniciar sesión). Allí puede acortar o cambiar la búsqueda. Copie la dirección de su perfil: se rellena aquí cuando vuelva.
@@ -5118,9 +5567,7 @@ weavero-people-prof-bad =
        *[other] Es una página de { $site }, pero no de un perfil.
     }
 weavero-people-fact-other-profiles = Otros perfiles
-weavero-people-gs-read = Leer Google Scholar
-weavero-people-gs-busy = Leyendo…
-weavero-people-gs-read-tip = Leer las cifras de su perfil de Google Scholar (su primera página, solo con este clic)
+weavero-people-gs-read-on = Cifras de Google Scholar leídas el { $date }
 weavero-people-gs-figures = Google Scholar: índice h { $h } · índice i10 { $i10 } · { $cites } citas
 weavero-people-gs-tip = Google Scholar, { $date } – { $url }
 weavero-people-gs-failed =
@@ -5320,6 +5767,12 @@ weavero-people-pane-wk-coauthor-tip =
         [1] 1 publicación en común
        *[other] { $count } publicaciones en común
     }
+# Its line for the publications that bear the co-author's name under another OpenAlex profile, not in the count.
+weavero-people-pane-wk-coauthor-also =
+    { $count ->
+        [1] 1 publicación más con el mismo nombre: puede ser otra persona u otro perfil de OpenAlex de la misma
+       *[other] { $count } publicaciones más con el mismo nombre: puede ser otra persona u otro perfil de OpenAlex de la misma
+    }
 # Its second line when the co-author is a researcher of the tab.
 weavero-people-pane-wk-coauthor-open = Haga clic para abrir su página.
 # A collection's tooltip. $library: the library that holds it.
@@ -5474,6 +5927,9 @@ weavero-pref-people-desc = Lo que sabe de los investigadores, con sus fuentes. <
 weavero-pref-people-toolbar-button =
     .label = Botón Investigadores en la barra de herramientas del panel de colecciones
 weavero-pref-people-toolbar-button-desc = Abre la pestaña Investigadores; <strong>Ctrl/Cmd+clic</strong>, al lado.
+weavero-pref-people-map =
+    .label = Pestaña Conexiones en la página de un investigador
+weavero-pref-people-map-desc = Un mapa de su familia académica y de sus coautores.
 weavero-pref-people-names-desc = Cómo escribe un nombre cada parte de Investigadores. <a data-l10n-name="guide-link">Más información</a>
 weavero-pref-sources-desc = Lo que Weavero pide en línea. Detalles: clic en un nombre. <a data-l10n-name="guide-link">Más información</a>
 weavero-pref-source-gives =
@@ -5490,6 +5946,8 @@ weavero-pref-source-gives =
         [epmc] Ciencias de la vida: artículos y resúmenes
         [inspire] Física de altas energías: puestos, doctorado
         [anr] Ayudas francesas, por ORCID iD o nombre
+        [ads] Astronomía, física. Necesita su clave
+        [adskey] Astronomía, física. Con su clave
        *[scholar] Las citas de un perfil, solo si hace clic
     }
 weavero-pref-source-today =
@@ -5498,6 +5956,11 @@ weavero-pref-source-today =
        *[other] hoy { $n }
     }
     .title = Solicitudes enviadas hoy
+# As above, for a service that says how many requests are left today.
+weavero-pref-source-left = { $n } hoy, quedan { $left }
+weavero-pref-ads-key = Clave de SciX (NASA ADS):
+weavero-pref-ads-key-desc = Para artículos que citan y referencias, en astronomía y física.
+weavero-pref-ads-key-get = <a data-l10n-name="key-page">Obtener una clave en scixplorer.org (Settings > API Token)</a> <a data-l10n-name="guide-link" title="Más información">Más información</a>
 weavero-pref-sources-links = Solo enlaces (se abren en el navegador)
 weavero-pref-sources-links-desc = CNKI, Baidu Scholar, ResearchGate, Scopus…: Weavero nunca los lee.
 # The user's own OpenAlex key (oakey140): the field's label, then one line with a link to
@@ -5506,6 +5969,11 @@ weavero-pref-people-openalex-key = Clave de OpenAlex:
 weavero-pref-people-openalex-key-desc = Unas 10 000 solicitudes al día; sin clave, 1000. <a data-l10n-name="key-page">Obtener clave gratuita</a> <a data-l10n-name="guide-link" title="Más información">Más información</a>
 weavero-pref-people-s2-key = Clave de Semantic Scholar:
 weavero-pref-people-s2-key-desc = 1 solicitud por segundo; sin clave, un límite común. <a data-l10n-name="key-page">Solicitar una clave</a> <a data-l10n-name="guide-link" title="Más información">Más información</a>
+# Data Sources: the user's own email address, sent to Crossref alone (lib/crossref-mail.ts). One line each.
+weavero-pref-crossref-mail = Correo para Crossref:
+weavero-pref-crossref-mail-desc = Opcional. Con una dirección, Crossref acepta más solicitudes a la vez.
+weavero-pref-crossref-mail-sent = Solo para Crossref, que puede asociarle las solicitudes. <a data-l10n-name="guide-link" title="Más información">Más información</a>
+weavero-pref-crossref-mail-bad = No es una dirección de correo electrónico. No se usa.
 weavero-pref-key-state =
     { $state ->
         [checking] Comprobando…
@@ -5521,6 +5989,11 @@ weavero-pref-key-state =
     }
 weavero-pref-key-checked = { $said } Comprobado: { $date }.
 weavero-pref-key-check = Comprobar
+weavero-key-kept =
+    { $state ->
+        [lost] La clave guardada no se puede abrir en este equipo: escríbala de nuevo.
+       *[session] No guardada: esta clave se usa hasta que cierre Zotero.
+    }
 weavero-pref-people-names-list = Lista de investigadores
 weavero-pref-people-names-heading = Título de la página de un investigador
 weavero-pref-people-names-links = Vínculos (directores de tesis, doctorandos…)
@@ -5569,6 +6042,7 @@ weavero-pref-backups-working = Copiando…
 weavero-pref-backups-backed-up = Copiado: { $date }.
 weavero-pref-backups-exported = Escrito: { $path }
 weavero-pref-backups-staged = Hecho: Weavero la restaura la próxima vez que se inicie Zotero.
+weavero-pref-backups-cancel-failed = La restauración no se canceló: Weavero no pudo eliminar su archivo. Haga clic de nuevo en «Cancelar la restauración» antes de reiniciar Zotero.
 weavero-pref-backups-failed = No ha funcionado: { $error }
 weavero-pref-backups-checking = Comprobando la copia…
 weavero-pref-backups-pick = Elija una copia: debajo se muestra lo que cambiaría al restaurarla.
@@ -5681,6 +6155,7 @@ weavero-backups-store-tab-groups-file = Grupos de pestañas (copia en archivo)
 weavero-backups-store-tab-groups-bak = Grupos de pestañas (copia anterior)
 weavero-backups-store-outline-eval = Evaluaciones de los esquemas
 weavero-backups-store-feeds = Listas de canales
+weavero-backups-store-suggested = Artículos que no le interesan
 weavero-backups-store-feeds-export = Archivo de alertas
 weavero-backups-store-tab-groups = Grupos de pestañas
 weavero-backups-store-settings = Configuración
@@ -5813,7 +6288,7 @@ weavero-people-src-metrics =
         }
     }
 # A researcher's Data Sources page (srcpage140, MJT 2026-12-22), opened by the header's info button. Its title.
-weavero-people-ds-title = Fuentes de datos
+weavero-people-ds-for = Fuentes sobre { $name }
 weavero-source-off =
     { $how ->
         [list] { $source } (desactivado)
@@ -5824,10 +6299,20 @@ weavero-people-ds-gap-off = Solo podrían darlo fuentes desactivadas en Ajustes.
 # The page's three headings ($part).
 weavero-people-ds-part =
     { $part ->
-        [here] Lo que hay
+        [here] Lo que dio cada fuente
         [gaps] Lo que podría completarlo
-       *[all] Las fuentes
+       *[all] Acerca de las fuentes
     }
+weavero-people-ds-same = Igual para todos los investigadores
+weavero-people-ds-their = Su página en { $source }
+weavero-people-ds-about-open = Acerca de { $source }, abajo
+weavero-people-ds-view =
+    { $show ->
+        [fold] Solo las fuentes de esta persona
+        [both] Las dos partes
+       *[max] Solo «Acerca de las fuentes»
+    }
+weavero-people-ds-split-label = Cambiar la altura de «Acerca de las fuentes»
 # What a source gave, listed after its name: $count values of a kind ($kind): ids identifiers; names forms of the
 # name; jobs positions, institutions and countries; phd the PhD's institution, country, year and title; birth the year
 # of birth; web web pages; topics research topics; links advisors, students and other linked people; works publications; abstracts their
@@ -6092,7 +6577,7 @@ weavero-people-ds-gap-epmc =
        *[other] Europe PMC tiene { $count } en su lista y puede tener algunos: Buscar lo que falta los pide.
     }
 weavero-people-ds-busy = Consultando…
-weavero-people-ds-private = Abrir esta página no consulta nada en línea. Lo que se envía a cada fuente, y cuándo, se dice abajo.
+weavero-people-ds-private = Abrir esta página no consulta nada en línea. Lo que se envía a cada fuente, y cuándo, se dice aquí.
 # The Sources: one card per source ($source). What it is; "other": a source with no words of its own yet.
 weavero-people-ds-about =
     { $source ->
@@ -6114,6 +6599,7 @@ weavero-people-ds-about =
         [radar] Los autores que sigue, en un archivo de este ordenador.
         [items] Los elementos de sus bibliotecas.
         [me] Lo que usted escribió o conservó.
+        [ads] El índice de la NASA de artículos de astronomía y física. Se usa para artículos citantes y referencias, nunca para un investigador.
        *[other] Una fuente de datos sobre investigadores.
     }
 # The labels of a card's lines.
@@ -6144,7 +6630,7 @@ weavero-people-ds-takes =
         [s2] Índice h, citas y número de artículos; los resúmenes que OpenAlex no tiene.
         [aps] El resumen de una charla que ninguna otra fuente tiene.
         [scholar] Índice h, índice i10 y citas; el puesto, la institución, la página web y los temas de investigación que da su perfil. Nunca el dominio del correo.
-        [crossref] Las referencias de un artículo sin PDF legible y el DOI de una referencia.
+        [crossref] Las referencias de un artículo sin PDF legible y el DOI de una referencia, o de un artículo suyo que no lo tiene.
         [radar] Nombres e identificadores de OpenAlex.
         [items] Cómo escriben el nombre sus elementos, y las publicaciones que OpenAlex no tiene.
        *[me] Cualquier valor: va antes que todas las fuentes.
@@ -6152,10 +6638,10 @@ weavero-people-ds-takes =
 # When Weavero asks it. The button names are Weavero's own.
 weavero-people-ds-when =
     { $source ->
-        [s2] Solo cuando pulsa Consultar Semantic Scholar o Buscar lo que falta.
+        [s2] Cuando pulsa Buscar en línea para este investigador, después de las demás fuentes; aquí, también Consultar Semantic Scholar o Buscar lo que falta. Nunca para varios investigadores a la vez.
         [aps] Solo cuando pulsa Buscar lo que falta.
-        [scholar] Cuando usted da su perfil, o cuando una búsqueda en la que hizo clic lo encuentra a través de ORCID o Wikidata: una vez, para comprobar que es el suyo. Después, solo cuando pulsa Leer Google Scholar o Buscar lo que falta.
-        [crossref] En Referencias, cuando pulsa Abrir en el navegador o Añadir en una referencia sin DOI ni enlace, u Obtener las referencias de Crossref.
+        [scholar] Cuando usted da su perfil, o cuando una búsqueda en la que hizo clic lo encuentra a través de ORCID o Wikidata: una vez, para comprobar que es el suyo. Después, cuando pulsa Buscar en línea para este investigador; aquí, también Leer Google Scholar o Buscar lo que falta. Nunca para varios investigadores a la vez.
+        [crossref] En Referencias, cuando pulsa Abrir en el navegador o Añadir en una referencia sin DOI ni enlace, u Obtener las referencias de Crossref. En la ventana Conexiones, cuando pulsa Obtener sus referencias o Buscar sus DOI.
         [zbmath] Cuando añade un investigador, o pulsa Volver a buscar en línea o Buscar lo que falta. No cuando crea la lista a partir de los autores que sigue.
         [inspire] Cuando añade un investigador, o pulsa Volver a buscar en línea o Buscar lo que falta. No cuando crea la lista a partir de los autores que sigue.
         [anr] Cuando añade un investigador, o pulsa Volver a buscar en línea o Buscar lo que falta. No cuando crea la lista a partir de los autores que sigue.
@@ -6164,6 +6650,7 @@ weavero-people-ds-when =
         [radar] Cuando crea la lista a partir de los autores que sigue.
         [items] En cada búsqueda y cuando se muestra una lista de publicaciones. Nunca en línea.
         [me] Nunca.
+        [ads] Solo con su propia clave. Una vez por cada artículo cuyos artículos citantes están a la vista, después de OpenAlex; en la ventana Conexiones, para las referencias que OpenAlex no tiene. Sus respuestas se guardan 30 días en este ordenador.
        *[other] Cuando añade un investigador, pulsa Volver a buscar en línea o Buscar lo que falta, o crea la lista a partir de los autores que sigue.
     }
 # What is sent to it.
@@ -6182,7 +6669,8 @@ weavero-people-ds-sent =
         [s2] Los DOI de hasta 100 de sus publicaciones y de las que no tienen resumen, y luego el identificador de autor encontrado. También su propia clave de Semantic Scholar, si ha puesto una.
         [aps] La dirección de cada charla, tal como la da OpenAlex, una por una.
         [scholar] La dirección de ese perfil. Solo se lee su primera página.
-        [crossref] El texto de la referencia, hasta 500 caracteres. Para las referencias de un artículo: su DOI y luego hasta 200 DOI de esas referencias.
+        [crossref] El texto de la referencia, hasta 500 caracteres. Para las referencias de un artículo: su DOI y luego hasta 200 DOI de esas referencias; para muchos artículos a la vez, sus DOI y luego los de sus referencias, hasta 100 en una solicitud. Para encontrar el DOI de un artículo suyo: su título, primer autor y año. También su dirección de correo electrónico, si ha dado una para Crossref en los ajustes.
+        [ads] El DOI del artículo, o de los artículos que lo rodean en el mapa, y su propia clave de SciX (NASA ADS).
        *[other] Nada.
     }
 # How sure its values are: Weavero's Confirmed and Suggested.
@@ -6222,7 +6710,7 @@ weavero-people-ds-limits =
 weavero-people-ds-also =
     { $source ->
         [scholar] Referencias: cuando Crossref no tiene una respuesta segura, Abrir en el navegador abre una búsqueda de Google Scholar en su navegador. Weavero no la lee.
-       *[openalex] Citado por: cuando esa sección está abierta y a la vista, se envía el DOI del elemento para listar los artículos que lo citan y que usted no tiene.
+       *[openalex] Artículos que lo citan y Conexiones: el DOI del elemento, para listar los artículos que lo citan y que usted no tiene. Referencias: los DOI de los preprints que hay entre ellas, para encontrar su versión publicada. Ventana Conexiones: los DOI de sus artículos cuyas referencias Weavero no ha leído, los números que OpenAlex da a los artículos similares y, si elige ver los números de citas, los DOI de los artículos del mapa. Todo esto sin un clic solo mientras esté marcada «Preguntar automáticamente a OpenAlex qué artículos lo citan». Sugerencias, y las listas de una colección o de varios elementos: los DOI de esos artículos, solo cuando hace clic. Referencias: cuando pulsa Añadir y Crossref no tiene ninguna coincidencia, se envía el título de la referencia para buscar una versión en arXiv.
     }
 # The licence of its data, or what its terms ask for.
 weavero-people-ds-licence =
@@ -6256,6 +6744,7 @@ weavero-people-lt-earlier =
        *[other] +{ $count } anteriores
     }
 weavero-people-pubs-window-open = Mover a una nueva ventana
+weavero-people-pubs-window-pane = Mover a una nueva ventana, con el panel del elemento
 weavero-people-pubs-window-menu =
     .label = Mover a una nueva ventana
 weavero-people-pubs-window-title = { $name } — Publicaciones
@@ -6268,11 +6757,239 @@ weavero-people-pubs-back-tip = Cerrar la ventana y volver a mostrar aquí las pu
 weavero-people-lt-chip-tree-tip = Mostrar a esta persona en el árbol genealógico
 # The tabs of the page’s bottom pane (people-ptabs.ts, treetab140; MJT 2026-12-22): the switch’s name for a screen
 # reader; the family tree’s own line, tooltips of Show Window and Bring Back; the tooltip of a "+N" that only counts.
-weavero-people-ptabs-label = Publicaciones, árbol genealógico y subvenciones
+weavero-people-ptabs-label =
+    { $map ->
+        [yes] Publicaciones, árbol genealógico, conexiones y subvenciones
+       *[no] Publicaciones, árbol genealógico y subvenciones
+    }
 weavero-people-utabs-label = Resumen y notas
 weavero-people-lt-away = El árbol genealógico está en su propia ventana.
 weavero-people-lt-show-tip = Traer al frente la ventana del árbol genealógico
 weavero-people-lt-back-tip = Cerrar la ventana y volver a mostrar aquí el árbol genealógico
+# The Connections tab of a researcher's page (people-map.ts).
+weavero-people-map-window-title = { $name } — Conexiones
+weavero-people-map-away = Las conexiones están en su propia ventana.
+weavero-people-map-show-tip = Traer al frente la ventana de las conexiones
+weavero-people-map-back-tip = Cerrar la ventana y volver a mostrar aquí las conexiones
+weavero-people-map-part =
+    { $part ->
+        [family] Mentores y discípulos
+        [co] Coautores
+        [with] Ha firmado con
+        [color] Color
+        [found] Encontrados
+       *[left] Fuera del mapa
+    }
+weavero-people-map-papers =
+    { $count ->
+        [1] 1 artículo juntos
+       *[other] { $count } artículos juntos
+    }
+weavero-people-map-nopaper = Ningún artículo juntos en este mapa
+weavero-people-map-label =
+    { $count ->
+        [1] Las personas en torno a { $name }: 1 en el mapa
+       *[other] Las personas en torno a { $name }: { $count } en el mapa
+    }
+weavero-people-map-none = Nadie que mostrar con estas opciones
+weavero-people-map-group-tip =
+    { $count ->
+        [1] 1 persona
+       *[other] { $count } personas que firman juntas
+    }
+weavero-people-map-group-links =
+    { $here ->
+        [0] { $count ->
+            [1] Su único enlace en el mapa no está en «{ $group }»
+           *[other] Ninguno de sus { $count } enlaces en el mapa está en «{ $group }»
+        }
+        [1] 1 de sus { $count } enlaces en el mapa está en «{ $group }»
+       *[other] { $here } de sus { $count } enlaces en el mapa están en «{ $group }»
+    }
+weavero-people-map-rel =
+    { $rel ->
+        [mentor] Mentor de { $name }
+       *[student] Discípulo de { $name }
+    }
+weavero-people-map-folded =
+    { $rel ->
+        [same] Otros discípulos de { $name }: { $count }
+       *[student] Más discípulos de { $name }: { $count }
+    }
+weavero-people-map-co =
+    { $count ->
+        [1] 1 coautor
+       *[other] { $count } coautores
+    }
+weavero-people-map-act =
+    { $act ->
+        [page] Abrir página del investigador
+        [center] Poner en el centro
+        [add] Añadir a Investigadores
+        [seed] Añadir a los puntos de partida
+        [unseed] Quitar de los puntos de partida
+        [read] Buscar en línea
+        [cancel] Cancelar
+       *[copy] Copiar nombre
+    }
+weavero-people-map-show-papers =
+    { $count ->
+        [1] Mostrar el artículo que firmaron juntos
+       *[other] Mostrar los { $count } artículos que firmaron juntos
+    }
+weavero-people-map-show =
+    { $count ->
+        [1] Mostrarlo
+       *[other] Mostrarlos
+    }
+weavero-people-map-years =
+    { $n ->
+        [0] Todos los años
+       *[other] Últimos { $n } años
+    }
+weavero-people-map-search =
+    { $count ->
+        [1] Buscar en 1 persona…
+       *[other] Buscar entre { $count } personas…
+    }
+weavero-people-map-tile =
+    { $kind ->
+        [kept] Entre mis investigadores: { $count }
+       *[ring] No están entre mis investigadores: { $count }
+    }
+weavero-people-map-tile-hint =
+    { $on ->
+        [yes] Haga clic para volver a mostrar a todos
+       *[no] Haga clic para mostrar solo a estos
+    }
+weavero-people-map-of =
+    { $how ->
+        [part] { $shown } de { $total }
+       *[all] { $total }
+    }
+weavero-people-map-more = Mostrar { $count } más
+weavero-people-map-cursor-tip =
+    { $start ->
+        [person] Muestra más o menos coautores, los más próximos primero. La familia siempre está. La búsqueda encuentra a los demás.
+        [several] Muestra más o menos personas alrededor de los puntos de partida, por turnos para cada uno. Estos y sus familias siempre están. La búsqueda encuentra a los demás.
+       *[whole] Muestra más o menos personas. Sus investigadores siempre están. La búsqueda encuentra a los demás.
+    }
+weavero-people-map-left =
+    { $count ->
+        [1] 1 persona no está: solo se conocen iniciales que corresponden a varias.
+       *[other] { $count } personas no están: solo se conocen iniciales que corresponden a varias.
+    }
+weavero-people-map-left-show =
+    { $open ->
+        [yes] Ocultar sus nombres
+       *[no] Mostrar sus nombres
+    }
+weavero-people-map-nofamily = No se conoce ningún mentor ni discípulo de { $name }: solo coautores.
+weavero-people-map-legend =
+    { $what ->
+        [pill] más discípulos, sin dibujar
+        [near] más cerca = más artículos juntos, sobre todo con pocos autores
+        [groups] los vecinos firman juntos; palabras = el tema de sus artículos
+        [point] Señale a una persona: sus mentores, sus discípulos y quién firma con ella.
+        [size] artículos juntos
+        [kept] entre mis investigadores
+        [team] más cerca = firman juntos
+        [mesh] línea más gruesa = más artículos juntos
+        [library] artículos en mis bibliotecas
+        [onelib] artículos en «{ $name }»
+        [seed] punto de partida del mapa
+       *[ring] no está entre mis investigadores
+    }
+weavero-people-map-line =
+    { $what ->
+        [mentors]
+            { $count ->
+                [0] ningún mentor conocido
+                [1] 1 mentor
+               *[other] { $count } mentores
+            }
+        [students]
+            { $count ->
+                [0] ningún discípulo conocido
+                [1] 1 discípulo
+               *[other] { $count } discípulos
+            }
+        [with]
+            { $count ->
+                [0] nadie firma con esta persona
+                [1] 1 firma con esta persona
+               *[other] { $count } firman con esta persona
+            }
+        [kin] del mentor al discípulo
+       *[signed] han firmado juntos
+    }
+weavero-people-map-line-of = { $name }, en este mapa:
+weavero-people-map-word =
+    { $rel ->
+        [mentor] mentor
+        [student] discípulo
+        [mentorof] mentor de { $name }
+       *[studentof] discípulo de { $name }
+    }
+weavero-people-map-onmap = { $count } en el mapa
+weavero-people-map-start =
+    { $what ->
+        [whole] Toda la biblioteca
+        [several] { $count } investigadores
+        [tip] De qué parte el mapa
+       *[add] Añadir un investigador…
+    }
+weavero-people-map-full = Un mapa parte como máximo de { $count } investigadores: quite uno para añadir otro.
+weavero-people-map-n =
+    { $what ->
+        [papers]
+            { $count ->
+                [1] 1 artículo
+               *[other] { $count } artículos
+            }
+        [library]
+            { $count ->
+                [1] 1 artículo en sus bibliotecas
+               *[other] { $count } artículos en sus bibliotecas
+            }
+        [onelib]
+            { $count ->
+                [1] 1 artículo en «{ $name }»
+               *[other] { $count } artículos en «{ $name }»
+            }
+       *[with]
+            { $count ->
+                [1] 1 artículo junto con { $name }
+               *[other] { $count } artículos junto con { $name }
+            }
+    }
+weavero-people-map-heading =
+    { $part ->
+        [seeds] Puntos de partida
+        [several] Firma con varios puntos de partida
+        [with] Con { $name }
+        [family] Familia de { $name }
+        [beside] Firma con alguien de una familia
+        [alone] Sin vínculo con una familia
+       *[all] En el mapa
+    }
+weavero-people-map-weaker =
+    { $count ->
+        [1] 1 vínculo más débil no está dibujado.
+       *[other] { $count } vínculos más débiles no están dibujados.
+    }
+weavero-people-map-unread = Las publicaciones de { $name } nunca se han leído: aquí solo están los artículos de sus bibliotecas.
+weavero-people-map-label-all =
+    { $count ->
+        [1] Las personas de { $name }: 1 en el mapa
+       *[other] Las personas de { $name }: { $count } en el mapa
+    }
+weavero-people-map-open =
+    { $what ->
+        [whole] Mostrar las personas de sus bibliotecas y sus vínculos
+        [person] Mostrar las personas en torno a { $name }
+       *[several] Mostrar las personas en torno a los { $count } investigadores elegidos
+    }
 weavero-people-note-window-title = Notas - { $name }
 weavero-people-note-away = La nota está en su propia ventana.
 weavero-people-note-show-tip = Traer al frente la ventana de la nota
@@ -6309,8 +7026,8 @@ weavero-citing-menu-count =
 weavero-citing-menu-uncount =
     .label = No es mi artículo
 weavero-citing-empty = { $state ->
-        [off] Active Citado por en Ajustes para ver los artículos que citan sus artículos.
-        [reading] Citado por está leyendo los PDF de sus bibliotecas por primera vez…
+        [off] Active «Artículos que lo citan» en Ajustes para ver los artículos que citan sus artículos.
+        [reading] «Artículos que lo citan» está leyendo los PDF de sus bibliotecas por primera vez…
         [nocounted] Ninguno de sus artículos está aún en sus bibliotecas.
         [nomatch] Ningún artículo que le cita coincide.
        *[none] Ningún artículo de sus bibliotecas cita aún sus artículos.
@@ -6478,7 +7195,8 @@ weavero-pref-g11-readerkeys = Teclas del lector y deshacer
 weavero-pref-g11-linknav = Navegación y vistas previas de enlaces
 weavero-pref-g11-copylinks = Copiar enlaces
 weavero-pref-g11-references = Referencias
-weavero-pref-g11-citedby = Citado por
+weavero-pref-g11-citedby = Artículos que lo citan
+weavero-pref-g11-connections = Conexiones y sugerencias
 weavero-pref-g11-sdtdata = Datos de estructura
 weavero-pref-g11-feeds = Canales
 weavero-pref-g11-researchers = Investigadores
@@ -6526,6 +7244,9 @@ weavero-dialog-learn-more = Más información
 # The entry and the button; $target is a library or collection name.
 weavero-addmiss-entry =
     .label = Añadir a “{ $target }”
+# The submenu of the libraries and collections in the right-click menu of a row whose paper is in none of your libraries (row-menu.ts).
+weavero-row-add-to =
+    .label = Añadir a
 weavero-addmiss-panel = Añadir a Zotero
 weavero-addmiss-saving-to = Guardando en
 weavero-addmiss-saved-to = Guardado en
@@ -6540,14 +7261,48 @@ weavero-addmiss-tree = Selector de colección de destino
 # $kind is DOI, arXiv, ISBN or PMID; $id the identifier.
 weavero-addmiss-looking-up = Buscando { $kind } { $id }…
 weavero-addmiss-finding = Buscando en Crossref…
+weavero-addmiss-pub-line = Versión publicada del preprint citado aquí
+weavero-addmiss-pub-instead = Añadir el preprint en su lugar
+weavero-addmiss-pub-kept = La versión publicada permanece en su biblioteca.
+weavero-addmiss-entry-pub =
+    .label = Añadir la versión publicada a “{ $target }”
+weavero-addmiss-entry-cited =
+    .label = Añadir el preprint a “{ $target }”
+weavero-addmiss-batch-pub = { $count } en la versión publicada
 weavero-addmiss-nomatch = No se encontró ninguna coincidencia en Crossref
-weavero-addmiss-crossref-down = Crossref no respondió: no se añadió nada
+weavero-addmiss-ax-finding = No está en Crossref, buscando una versión en arXiv…
+weavero-addmiss-ax = No se encontró ninguna coincidencia en Crossref. Versión de arXiv: «{ $title }», { $by }
+weavero-addmiss-ax-add = Añadir la versión de arXiv
+weavero-addmiss-crossref-down = { $who } no respondió: no se añadió nada
+weavero-addmiss-cr-slow = { $who } está lento, seguimos esperando…
+weavero-addmiss-cr-wait = { $who } pide esperar: se volverá a intentar en breve…
+weavero-addmiss-cr-again = { $who } no respondió: se volverá a intentar en breve…
+weavero-addmiss-cr-wait-until = { $who } pide esperar: Zotero lo volverá a intentar a esta hora: { $time }.
+weavero-addmiss-cr-refused = { $who } rechazó la solicitud por ahora: no se añadió nada
+weavero-addmiss-cr-until = { $who } pide esperar hasta esta hora: { $time }. No se añadió nada
+weavero-addmiss-cr-rest = Sin consultar: { $who } no respondía
+weavero-addmiss-cancelled = Cancelado: no se añadió
+weavero-addmiss-again = Reintentar
+weavero-addmiss-batch-cancelled =
+    { $count ->
+        [one] { $count } cancelado
+       *[other] { $count } cancelados
+    }
 weavero-addmiss-batch-nomatch = { $count ->
         [one] { $count } no encontrado en Crossref
        *[other] { $count } no encontrados en Crossref
     }
 weavero-addmiss-notfound = Zotero no puede encontrar un registro para { $kind } { $id }.
+weavero-addmiss-other = El DOI impreso es de otro artículo, «{ $title }»: no se añadió nada
+weavero-addmiss-like = Ya está en esta biblioteca sin DOI, «{ $title }»: no se añadió nada
+weavero-addmiss-like-maybe = Podría ser «{ $title }», en esta biblioteca sin DOI: no se añadió nada
+weavero-addmiss-maybe = Quizás sea otro artículo: «{ $paper }». No se añadió nada
+weavero-addmiss-like-show = Mostrarlo
+weavero-addmiss-like-anyway = Añadir de todos modos
+weavero-addmiss-batch-asked = { $count } por decidir
 weavero-addmiss-failed = Zotero no pudo guardar { $kind } { $id }.
+weavero-people-ip-early = Zotero aún no ha terminado de iniciarse; esta entrada todavía no se puede mostrar en su estilo de cita.
+weavero-addmiss-early = Zotero aún no ha terminado de iniciarse y todavía no puede buscar artículos: no se añadió nada
 weavero-addmiss-dup-note = Este artículo ya está en esta biblioteca: no se añadió nada.
 weavero-addmiss-dup-kept = Ya está en esta biblioteca, así que no se ha movido: la copia recién guardada se queda en «{ $first }».
 weavero-addmiss-not-moved = No se ha podido mover a «{ $target }»: el artículo sigue en «{ $place }».
@@ -6571,7 +7326,7 @@ weavero-addmiss-fold-undone = Deshecho: los dos elementos vuelven a estar separa
 weavero-addmiss-fold-gone = Esta fusión ya no se puede deshacer desde aquí.
 weavero-addmiss-entry-many =
     .label = Añadir { $count } a “{ $target }”
-weavero-addmiss-batch-saving = { $count } guardándose…
+weavero-addmiss-batch-progress = { $done } de { $total }…
 weavero-addmiss-batch-added = { $count ->
         [one] { $count } añadido
        *[other] { $count } añadidos
@@ -6595,4 +7350,1098 @@ weavero-split-tip =
         [collapse] Arrastre para cambiar el tamaño · doble clic para contraer
         [expand] Arrastre para cambiar el tamaño · doble clic para expandir
        *[none] Arrastre para cambiar el tamaño
+    }
+
+weavero-conn-window-title = Conexiones
+weavero-conn-menu-show =
+    .label = Mostrar las conexiones
+weavero-conn-kind =
+    { $kind ->
+        [references] Referencias
+        [citing] Artículos que lo citan
+        [links] Enlaces a elementos
+       *[backlinks] Retroenlaces
+    }
+weavero-conn-map-label = Mapa de { $name }: { $lists }
+weavero-conn-source-off-tip = Solo se muestran los artículos encontrados en sus PDF: OpenAlex está desactivado en los ajustes de Weavero.
+weavero-conn-more = { $count } más…
+weavero-conn-tip-unsure =
+    { $kind ->
+        [references] Varias obras de sus bibliotecas encajan con esta referencia: la correspondencia no es segura.
+       *[citing] Varias obras de sus bibliotecas encajan con la cita: no es seguro que este artículo cite el elemento.
+    }
+weavero-conn-state =
+    { $state ->
+        [reading] Leyendo…
+        [failed] { $kind ->
+            [references] No se pudo leer la lista de referencias
+            [citing] OpenAlex no ha respondido
+           *[other] No se pudo leer
+        }
+        [offer] { $kind ->
+            [references] No se encontró ninguna lista de referencias
+           *[other] No se ha preguntado a OpenAlex
+        }
+       *[none] { $kind ->
+            [references] No se encontraron referencias
+           *[other] No se encontró nada
+        }
+    }
+weavero-conn-map = Mapa
+weavero-conn-cursor =
+    Mostrar { $shown } de { $total } { $what ->
+        [people] personas
+        [coauthors] otros coautores
+        [missing] obras que no están en mis bibliotecas
+        [suggested] sugerencias
+       *[papers] artículos
+    }
+weavero-conn-cursor-short = { $shown } de { $total }
+weavero-conn-cursor-all =
+    { $what ->
+        [people] { $total ->
+            [one] { $total } persona
+           *[other] Las { $total } personas
+        }
+        [coauthors] { $total ->
+            [one] { $total } coautor más
+           *[other] Los otros { $total } coautores
+        }
+        [missing] { $total ->
+            [one] { $total } obra que no está en mis bibliotecas
+           *[other] Las { $total } obras que no están en mis bibliotecas
+        }
+        [suggested] { $total ->
+            [one] { $total } sugerencia
+           *[other] Las { $total } sugerencias
+        }
+       *[papers] { $total ->
+            [one] { $total } artículo
+           *[other] Los { $total } artículos
+        }
+    }
+weavero-conn-cursor-apart = Los artículos cuyas referencias no se conocen aparecen con los que los citan y también se cuentan.
+weavero-conn-nearest-tip = Muestra más o menos artículos: primero los vinculados directamente, después los más conectados. Los demás están en la lista.
+weavero-conn-nearest-tip-missing = Muestra más o menos obras que no están en sus bibliotecas: primero las vinculadas directamente, después las más conectadas. Las demás están en la lista. Los puntos pálidos son algunos artículos de sus bibliotecas, para orientarse.
+weavero-conn-cursor-direct = , { $count } vinculados directamente sin dibujar
+weavero-conn-direct-tip =
+    { $count ->
+        [one] { $count } artículo vinculado directamente no está dibujado: su vínculo es débil, y como máximo 1 punto de cada 4 se reserva para artículos así.
+       *[other] { $count } artículos vinculados directamente no están dibujados: sus vínculos son débiles, y como máximo 1 punto de cada 4 se reserva para artículos así.
+    }
+weavero-conn-sight = , { $count } a la vista
+weavero-conn-pale-tip = Los puntos pálidos son algunos artículos de sus bibliotecas, para orientarse.
+weavero-conn-view =
+    { $view ->
+        [matters] Lo que más importa aquí
+        [time] A lo largo del tiempo
+        [missing] Lo que me falta
+       *[worked] Lo que he trabajado
+    }
+weavero-conn-view-asks =
+    { $view ->
+        [matters] ¿Qué artículos son los más cercanos a este, y de qué tema?
+        [time] ¿Qué vino primero, y qué salió de ello?
+        [missing] ¿Qué obras citan mis artículos y no tengo?
+       *[worked] ¿Qué he leído a fondo, y qué hay cerca sin leer?
+    }
+weavero-conn-view-lacks =
+    { $view ->
+        [matters] Un artículo nuevo queda lejos: todavía pocos lo citan.
+        [time] No se muestra: cuán conectado está un artículo.
+        [missing] No se muestra: las obras citadas por menos de 3 de sus artículos, salvo si este artículo está vinculado a ellas.
+       *[worked] No se muestra: lo que leyó sin dejar una nota ni una anotación.
+    }
+weavero-conn-view-own = Elección propia
+# Under the views, in one line: what the chosen one shows and where the eye lands. “my” is the user, as in the names of the views.
+weavero-conn-view-line =
+    { $view ->
+        [matters] Cerca del centro = muy vinculado; grande = citado por muchos de mis artículos
+        [time] De izquierda a derecha = los años; grande = citado por muchos de mis artículos
+        [missing] Anillos = obras que no tengo; grande = citado por muchos de mis artículos
+        [worked] De los artículos más cercanos: grande = muchas de mis notas y anotaciones, tenue = ninguna
+       *[own] Mi propia elección de tamaño, distancia y posición
+    }
+weavero-conn-legend =
+    { $row ->
+        [size] Tamaño
+        [color] Color
+        [distance] Distancia
+        [position] Posición
+        [edge] Borde
+       *[lines] Líneas
+    }
+weavero-conn-legend-show = Leyenda
+weavero-conn-display = Visualización
+weavero-conn-display-tip = Elegir qué significan el tamaño, la distancia y la posición de los puntos
+weavero-conn-size-said =
+    { $size ->
+        [cited] citado por mis artículos
+        [total] citado en total (OpenAlex)
+        [shown] vinculado a artículos mostrados
+        [notes] mis notas y anotaciones
+       *[same] el tamaño no significa nada
+    }
+weavero-conn-size =
+    { $size ->
+        [cited] Citado por mis artículos
+        [total] Citado en total (OpenAlex)
+        [shown] Vinculado a cuántos artículos mostrados
+        [notes] Mis notas y anotaciones
+       *[same] Todos iguales
+    }
+weavero-conn-size-tip =
+    { $size ->
+        [cited] Cuántos artículos de sus bibliotecas lo citan. No puede mostrar cuánto lo citan los demás.
+        [total] Cuántas veces lo citan todos los artículos, según OpenAlex. Los artículos antiguos tienen más. No se conoce sin DOI. Cada número se conserva 30 días; su fecha se muestra en el artículo.
+        [shown] Citas en ambos sentidos con los artículos que hay ahora en el mapa. Cambia con el control deslizante.
+        [notes] Sus notas y anotaciones de PDF. No puede mostrar lo que leyó sin dejar rastro.
+       *[same] Todos los puntos del mismo tamaño.
+    }
+weavero-conn-dist =
+    { $dist ->
+        [ways] Todos los caminos al centro
+        [years] Años de diferencia
+       *[none] Ninguna
+    }
+weavero-conn-dist-said =
+    { $dist ->
+        [ways] más cerca = vinculado por más artículos, en menos pasos
+        [years] más cerca = publicado en fechas más próximas
+       *[none] la distancia no significa nada
+    }
+weavero-conn-dist-tip =
+    { $dist ->
+        [ways] Cuenta toda cadena de 1, 2 o 3 citas hasta el centro. Las más cortas cuentan más; una cadena que pasa por un artículo vinculado a todo cuenta menos. Un artículo nuevo queda lejos.
+        [years] No puede mostrar si dos artículos están conectados.
+       *[none] Solo habla la posición: los grupos toman el espacio que necesitan.
+    }
+weavero-conn-pos =
+    { $pos ->
+        [linked] Artículos vinculados lado a lado
+        [together] Citados juntos por mis artículos
+        [time] Antiguos a la izquierda, nuevos a la derecha, por grupo
+       *[collection] Misma colección
+    }
+weavero-conn-pos-said =
+    { $pos ->
+        [linked] los vecinos se citan entre sí; palabras = su tema
+        [together] a los vecinos los citan los mismos artículos míos
+        [time] izquierda = antiguo, derecha = nuevo; filas = grupos
+       *[collection] los vecinos están en la misma colección
+    }
+weavero-conn-pos-tip =
+    { $pos ->
+        [linked] Los artículos que se citan entre sí, o que citan los mismos, forman un grupo. Dos puntos en el límite de dos grupos pueden estar cerca por casualidad.
+        [together] Dos artículos se vinculan aquí cuando al menos 2 de sus artículos citan ambos.
+        [time] Un punto solo tiene un lugar, así que aquí la distancia no significa nada.
+       *[collection] Un artículo en varias colecciones va a la que tiene más artículos en el mapa.
+    }
+weavero-conn-color =
+    { $dot ->
+        [green] en mis bibliotecas, con un PDF
+        [blue] en mis bibliotecas, sin PDF
+       *[ring] en ninguna
+    }
+weavero-conn-legend-edge = mis artículos, referencias no conocidas
+weavero-conn-edge-tip =
+    { $part ->
+        [some] Mis artículos, referencias no conocidas: { $count }, { $shown } de ellos en el mapa
+        [hidden] Mis artículos, referencias no conocidas: { $count }
+       *[all] Mis artículos, referencias no conocidas: { $count }, en el mapa
+    }
+weavero-conn-legend-dist-tip =
+    { $from ->
+        [center] Más cerca del centro: más fuertemente vinculado a él. «Más cerca que { $count } de { $total }» compara un artículo con los { $total } artículos vinculados directamente al centro.
+       *[seeds] Más cerca de los puntos de partida: más fuertemente vinculado a ellos. «Más cerca que { $count } de { $total }» compara un artículo con los { $total } artículos vinculados directamente a un punto de partida.
+    }
+weavero-conn-lines-cites =
+    { $state ->
+        [unknown] no se sabe qué cita { $name }
+        [part] { $name } cita { $center }; el resto no se conoce
+        [some] { $name } cita { $count } aquí; su propia lista de referencias no se conoce
+        [short] cita { $count } aquí; su lista no se conoce
+       *[known] { $name } cita { $count }
+    }
+weavero-conn-lines-citing =
+    { $count ->
+        [one] { $count } cita { $name }
+       *[other] { $count } citan { $name }
+    }
+weavero-conn-lines-here = ({ $count } aquí)
+weavero-conn-lines-links = mis enlaces, notas
+weavero-conn-lines-among = , { $name } entre ellos
+weavero-conn-lines-only =
+    { $part ->
+        [short] { $who } lo cita
+       *[full] { $who } cita { $name }
+    }
+weavero-conn-legend-hint = Señale un artículo para ver sus líneas
+weavero-conn-list-center = en el centro
+weavero-conn-empty =
+    { $state ->
+        [none] Aún no se conoce ninguna cita
+       *[wait] Leyendo…
+    }
+weavero-conn-notes-none = Aún no tiene notas ni anotaciones sobre estos artículos.
+weavero-conn-wait =
+    { $step ->
+        [start] Leyendo las listas de referencias de sus bibliotecas…
+        [read] Leyendo las listas de referencias de sus bibliotecas: { $done } de { $all }
+        [link] Buscando los vínculos entre los artículos: { $done } de { $all }
+       *[end] Buscando los vínculos entre los artículos…
+    }
+weavero-conn-own-only = Solo lo que este artículo cita y lo que lo cita: no se pudieron leer las demás listas de referencias de sus bibliotecas.
+weavero-conn-list-own =
+    { $count ->
+        [one] { $count } artículo citado por { $name } o que lo cita
+       *[other] { $count } artículos citados por { $name } o que lo citan
+    }
+weavero-conn-total-unknown =
+    { $why ->
+        [nodoi] Citas en total: no se conocen, no tiene DOI.
+        [none] Citas en total: no se conocen, OpenAlex no lo tiene.
+        [busy] Citas en total: preguntando a OpenAlex…
+       *[unasked] Citas en total: no se conocen, no se ha preguntado a OpenAlex.
+    }
+weavero-conn-total-none = no se conoce
+weavero-conn-total-asking = Preguntando a OpenAlex los números de citas…
+weavero-conn-total-offer = No se han preguntado a OpenAlex los números de citas.
+weavero-conn-total-ask = Preguntar a OpenAlex
+weavero-conn-total-off = OpenAlex está desactivado en los ajustes de Weavero.
+weavero-conn-total-failed =
+    { $state ->
+        [size] { $why } El tamaño queda como estaba.
+        [sort] { $why } El orden queda como estaba.
+       *[some] { $why } Faltan algunos números de citas.
+    }
+weavero-conn-scale-tip =
+    { $size ->
+        [total] Diez veces más citas agrandan un punto siempre en el mismo paso. El mayor es para { $top } o más, un número que alcanzan pocos de los artículos alrededor del centro.
+       *[other] El área de un punto sigue su número. El mayor es para { $top } o más, un número que alcanzan pocos de los artículos alrededor del centro.
+    }
+weavero-conn-list = Lista
+weavero-conn-list-head =
+    { $count ->
+        [one] { $count } artículo en el mapa
+       *[other] { $count } artículos en el mapa
+    }
+weavero-conn-list-kind =
+    { $kind ->
+        [similar] { $count ->
+            [one] { $count } artículo similar a { $name }
+           *[other] { $count } artículos similares a { $name }
+        }
+        [references] { $count ->
+            [one] { $count } obra citada por { $name }
+           *[other] { $count } obras citadas por { $name }
+        }
+        [citing] { $count ->
+            [one] { $count } artículo cita { $name }
+           *[other] { $count } artículos citan { $name }
+        }
+        [links] { $count ->
+            [one] { $count } enlace a elementos en { $name }
+           *[other] { $count } enlaces a elementos en { $name }
+        }
+        [backlinks] { $count ->
+            [one] { $count } retroenlace a { $name }
+           *[other] { $count } retroenlaces a { $name }
+        }
+       *[both] { $count ->
+            [one] { $count } enlace o nota de { $name }
+           *[other] { $count } enlaces y notas de { $name }
+        }
+    }
+weavero-conn-list-missing =
+    { $count ->
+        [one] { $count } obra que no está en mis bibliotecas
+       *[other] { $count } obras que no están en mis bibliotecas
+    }
+weavero-conn-list-own-only =
+    { $which ->
+        [single] Este filtro solo deja artículos que están en mis bibliotecas.
+        [named] El filtro { $name } solo deja artículos que están en mis bibliotecas.
+       *[more] Juntos, estos filtros solo dejan artículos que están en mis bibliotecas.
+    }
+weavero-conn-list-own-remove = Quitar filtro
+weavero-conn-list-missing-near =
+    { $count ->
+        [one] La obra más cercana que no está en mis bibliotecas
+       *[other] Las { $count } obras más cercanas que no están en mis bibliotecas
+    }
+weavero-conn-list-more = { $count } más, más lejos
+weavero-conn-list-show = Mostrar { $count } más
+weavero-conn-list-sort =
+    { $sort ->
+        [near] Los más cercanos primero
+        [new] Los más recientes primero
+        [cited] Los más citados por mis artículos
+        [total] Los más citados en total (OpenAlex)
+        [notes] Con más notas y anotaciones
+       *[title] Título
+    }
+weavero-conn-list-state = { $kind }: { $text }
+weavero-conn-word =
+    { $way ->
+        [cited] citado por { $name }
+       *[cites] cita { $name }
+    }
+# The buttons in the corner of the Connections map; -center: the arrow at its side while the center is out of sight ($name: “Norwood 2014”).
+weavero-conn-zoom =
+    { $act ->
+        [in] Acercar
+        [out] Alejar
+        [fit] Mostrar todo el mapa
+       *[center] Volver a { $name }, el centro
+    }
+# Under “Zoom In” in its tooltip.
+weavero-conn-zoom-tip = La rueda acerca alrededor del puntero; arrastre para mover el mapa.
+# The two tabs over the list of the Connections window, each with a number after it. "Suggested": the similar papers (connections-similar.ts).
+weavero-conn-tab =
+    { $tab ->
+        [map] En el mapa
+       *[similar] Sugerencias
+    }
+# In that tab, a button over them: shows those in the libraries. $more: yes when others are listed, else no.
+weavero-conn-similar-mine =
+    { $more ->
+        [yes] { $count } más en mis bibliotecas
+       *[no] { $count } en mis bibliotecas
+    }
+# Instead of them.
+weavero-conn-similar-state =
+    { $state ->
+        [nodoi] Este artículo no tiene DOI, necesario para pedir los artículos similares.
+        [failed] OpenAlex no respondió
+        [cited] Todos los artículos similares lo citan o son citados por él.
+        [filter] Ningún artículo similar pasa estos filtros.
+       *[none] No se encontraron artículos similares
+    }
+# A button: asks OpenAlex for them.
+weavero-conn-similar-show = Mostrar los artículos similares
+# Tooltips. -parts: how many there are of each part; the three numbers add up to $total.
+weavero-conn-similar-tip = Cercanos a este artículo por su significado, según su título, resumen y revista: una estimación de OpenAlex, no una cita. No da puntuación, y su lista no está ordenada por cercanía: aquí, los más recientes primero.
+weavero-conn-similar-parts = De { $total } encontrados: { $others } en ninguna de mis bibliotecas, { $mine } en mis bibliotecas, { $cited } que citan este artículo o son citados por él.
+# On the card of a similar paper; -also: on the card of a paper on the map that is similar too; -word: in its row, after a diamond.
+weavero-conn-similar-note = Similar al artículo del centro, según una estimación. No se conoce ninguna cita entre los dos.
+weavero-conn-similar-also = También entre los artículos similares.
+weavero-conn-similar-word = similar
+weavero-conn-similar-abstract-tip = Resumen, de OpenAlex
+weavero-conn-ways =
+    { $way ->
+        [cited] { $count ->
+            [0] Citado por { $name }
+            [one] Citado por { $name }, y vinculado por { $count } artículo
+           *[other] Citado por { $name }, y vinculado por { $count } artículos
+        }
+        [cites] { $count ->
+            [0] Cita { $name }
+            [one] Cita { $name }, y vinculado por { $count } artículo
+           *[other] Cita { $name }, y vinculado por { $count } artículos
+        }
+        [both] { $count ->
+            [0] Cita { $name } y es citado por él
+            [one] Cita { $name } y es citado por él, y vinculado por { $count } artículo
+           *[other] Cita { $name } y es citado por él, y vinculado por { $count } artículos
+        }
+       *[none] { $count ->
+            [0] Vinculado solo en más pasos
+            [one] Vinculado por { $count } artículo
+           *[other] Vinculado por { $count } artículos
+        }
+    }
+weavero-conn-notdirect = No es una cita directa.
+weavero-conn-way-more = +{ $count }
+weavero-conn-way-line =
+    { $how ->
+        [cited-cited] Citado por { $name }, que es citado por { $center }
+        [cited-cites] Citado por { $name }, que cita { $center }
+        [cites-cited] Cita { $name }, que es citado por { $center }
+       *[cites-cites] Cita { $name }, que cita { $center }
+    }
+weavero-conn-way-others =
+    { $count ->
+        [one] y { $count } más
+       *[other] y { $count } más
+    }
+weavero-conn-way-short = Camino más corto: { $names }
+weavero-conn-topic-links =
+    { $here ->
+        [0] { $count ->
+            [1] Su único enlace en el mapa no está en «{ $topic }»
+           *[other] Ninguno de sus { $count } enlaces en el mapa está en «{ $topic }»
+        }
+        [1] 1 de sus { $count } enlaces en el mapa está en «{ $topic }»
+       *[other] { $here } de sus { $count } enlaces en el mapa están en «{ $topic }»
+    }
+weavero-conn-closer =
+    { $place ->
+        [first] El más cercano de los { $total } artículos vinculados a { $name }.
+        [all] Más cerca que los { $total } artículos vinculados directamente a { $name }.
+       *[some] Más cerca que { $count } de los { $total } artículos vinculados directamente a { $name }.
+    }
+weavero-conn-box-lib =
+    { $dot ->
+        [green] PDF
+        [blue] sin PDF
+       *[ring] no está en mis bibliotecas
+    }
+weavero-conn-box-person =
+    { $dot ->
+        [green] entre mis investigadores
+       *[ring] no está entre mis investigadores
+    }
+weavero-conn-box-seeds =
+    { $way ->
+        [cited] citado por { $n } de los { $all }: { $names }
+       *[cites] cita { $n } de los { $all }: { $names }
+    }
+weavero-conn-box-through =
+    { $to ->
+        [them] { $count ->
+            [one] { $n } artículo los vincula
+           *[other] { $n } artículos los vinculan
+        }
+        [many] { $count ->
+            [one] { $n } artículo lo vincula a los puntos de partida
+           *[other] { $n } artículos lo vinculan a los puntos de partida
+        }
+       *[center] { $count ->
+            [one] { $n } artículo lo vincula a { $name }
+           *[other] { $n } artículos lo vinculan a { $name }
+        }
+    }
+weavero-conn-box-far = vinculado solo en más pasos
+weavero-conn-box-size =
+    { $size ->
+        [cited] { $count ->
+            [0] ninguno de mis artículos lo cita
+            [one] { $n } de mis artículos lo cita
+           *[other] { $n } de mis artículos lo citan
+        }
+        [shown] vinculado a { $n } de los artículos mostrados
+        [notes] { $n } de mis notas y anotaciones
+       *[total] { $count ->
+            [one] citado { $n } vez (OpenAlex, { $date })
+           *[other] citado { $n } veces (OpenAlex, { $date })
+        }
+    }
+weavero-conn-box-near =
+    { $place ->
+        [first] el más cercano de { $total }
+        [all] más cerca que los { $total }
+        [last] entre los más alejados de los { $total }
+       *[some] más cerca que { $n } de { $total }
+    }
+weavero-conn-box-cites =
+    { $from ->
+        [crossref] cita { $n }, según Crossref
+        [ads] cita { $n }, según SciX (NASA ADS)
+        [openalex] cita { $n }, según OpenAlex (lista quizá incompleta)
+       *[pdf] cita { $n }
+    }
+weavero-conn-box-apart =
+    { $dist ->
+        [ways] Distancia desconocida. { $why }
+       *[other] { $why }
+    }
+weavero-conn-box-together =
+    { $count ->
+        [one] { $n } artículo juntos
+       *[other] { $n } artículos juntos
+    }
+weavero-conn-size-of =
+    { $size ->
+        [cited] Tamaño: citado por { $count } de mis artículos
+        [shown] Tamaño: vinculado a { $count } de los artículos mostrados
+       *[notes] Tamaño: { $count } de mis notas y anotaciones
+    }
+# At the end of a paper's row in the list, muted: the number its order or its size is about.
+weavero-conn-row-n =
+    { $by ->
+        [cited] citado por { $count } de mis artículos
+        [total]
+            { $count ->
+                [1] citado una vez
+               *[other] citado { $count } veces
+            }
+        [shown] vinculado a { $count } de los mostrados
+       *[notes]
+            { $count ->
+                [1] { $count } nota o anotación
+               *[other] { $count } notas y anotaciones
+            }
+    }
+weavero-conn-norefs = Sus propias referencias no se conocen.
+weavero-conn-norefs-far = Sus propias referencias no se conocen: su distancia proviene de los artículos que lo citan.
+weavero-conn-apart = Referencias no conocidas
+weavero-conn-apart-here = { $count } de { $total } en el mapa
+weavero-conn-apart-tip =
+    { $count ->
+        [0] Artículos de sus bibliotecas cuyas referencias Weavero no ha leído y que no tienen ningún vínculo directo con el centro. Su distancia no se conoce, por eso están aparte, junto a los artículos que los citan.
+        [one] { $count } artículo de sus bibliotecas cuyas referencias Weavero no ha leído y que no tiene ningún vínculo directo con el centro. Su distancia no se conoce, por eso está aparte, junto a los artículos que lo citan.
+       *[other] { $count } artículos de sus bibliotecas cuyas referencias Weavero no ha leído y que no tienen ningún vínculo directo con el centro. Su distancia no se conoce, por eso están aparte, junto a los artículos que los citan.
+    }
+weavero-conn-apart-one =
+    { $dist ->
+        [ways] Weavero no ha leído las referencias de este artículo, por eso su distancia no se conoce.
+       *[other] Weavero no ha leído las referencias de este artículo.
+    }
+# Why the references of one of your papers are not known, on hover and on its card; then, when they are, who gave them: no PDF did.
+weavero-conn-refs-why =
+    { $why ->
+        [nodoi] Sin DOI: no se conocen sus referencias.
+        [none] OpenAlex no tiene referencias de este artículo.
+        [busy] Preguntando a OpenAlex por sus referencias…
+        [empty] No se encontraron referencias en su PDF.
+        [noneads] Ni OpenAlex ni SciX (NASA ADS) tienen referencias de este artículo.
+       *[later] Aún no se conocen sus referencias: se le pedirán a OpenAlex más tarde.
+    }
+weavero-conn-refs-from =
+    { $from ->
+        [crossref] Referencias de Crossref
+        [ads] Referencias de SciX (NASA ADS)
+       *[openalex] Referencias de OpenAlex (lista quizá incompleta)
+    }
+weavero-conn-refs-group =
+    { $group ->
+        [part] Aún incompletas · { $count }
+        [now] Completándose · { $count }
+        [ask] Aún sin preguntar · { $count }
+        [none] Sin lista en OpenAlex · { $count }
+        [found] DOI encontrado · { $count }
+        [empty] Sin referencias en el PDF · { $count }
+        [unread] PDF aún sin leer · { $count }
+        [nodoi] Sin DOI · { $count }
+        [nofound] Ningún DOI encontrado · { $count }
+        [notext] PDF sin texto · { $count }
+        [far] Más lejos · { $count }
+       *[nowhere] Ninguna lista encontrada · { $count }
+    }
+weavero-conn-refs-note =
+    { $group ->
+        [part] { $count ->
+            [one] OpenAlex dio sus listas; falta por nombrar 1 de las obras que citan.
+           *[other] OpenAlex dio sus listas; faltan por nombrar { $count } de las obras que citan.
+        }
+        [ask] Se puede preguntar a Crossref y luego a OpenAlex por sus DOI.
+        [none] Se puede preguntar a Crossref por sus DOI.
+        [found] Compruebe cada uno: nada cambia en sus elementos hasta que haga clic.
+        [empty] Tienen su lugar en el mapa. Se puede preguntar a OpenAlex por sus DOI. Weavero vuelve a leer un PDF por sí mismo cuando cambia el archivo o su texto.
+        [unread] Weavero los lee por sí mismo; no se pregunta nada en línea.
+        [nodoi] No hay con qué preguntar. Los libros y las tesis rara vez tienen una lista en alguna parte.
+        [nofound] Crossref no tiene una coincidencia segura para su título, primer autor y año.
+        [notext] Nadie tiene sus listas en línea, y Zotero no tiene el texto de estos PDF. Abra uno para que se lea; un escaneo necesita antes reconocimiento de texto.
+        [far] Están más lejos del centro de lo que el mapa muestra ahora.
+       *[nowhere] Ni OpenAlex ni Crossref tienen sus listas. Se les pregunta de nuevo pasados 7 días.
+    }
+weavero-conn-refs-go =
+    { $what ->
+        [stop] Detener
+        [send] Enviarlas
+        [cancel] Cancelar
+       *[get] Obtener sus referencias
+    }
+weavero-conn-refs-go-tip = Preguntar a Crossref y luego a OpenAlex por las listas de referencias de estos artículos, con sus DOI. Sus elementos no cambian.
+weavero-conn-refs-cost =
+    { $papers ->
+        [one] Para 1 artículo, unas { $count } solicitudes
+       *[other] Para { $papers } artículos, unas { $count } solicitudes
+    }
+weavero-conn-refs-asking =
+    { $about ->
+        [no] Preguntando a { $from }… { $sent } de { $all } artículos
+       *[yes] Preguntando a { $from }… { $sent } de unas { $all } solicitudes
+    }
+weavero-conn-refs-many =
+    { $to ->
+        [dois] Esto envía { $count } solicitudes a Crossref, una por artículo: su título, primer autor y año.
+       *[refs] Esto envía unas { $count } solicitudes. OpenAlex permite unas 1000 al día sin clave, para toda su red.
+    }
+weavero-conn-refs-off = OpenAlex está desactivado en los ajustes de Weavero.
+weavero-conn-refs-got =
+    { $count ->
+        [0] No se encontraron referencias.
+        [one] 1 artículo obtuvo sus referencias ({ $by }).
+       *[other] { $count } artículos obtuvieron sus referencias ({ $by }).
+    }
+weavero-conn-refs-end =
+    { $end ->
+        [stop] Detenido.
+        [hold] OpenAlex no permite más solicitudes por ahora.
+       *[failed] Un servicio no respondió: inténtelo más tarde.
+    }
+weavero-conn-refs-dois = Buscar sus DOI
+weavero-conn-refs-dois-tip =
+    { $count ->
+        [one] Preguntar a Crossref por 1 artículo, con su título, primer autor y año
+       *[other] Preguntar a Crossref por { $count } artículos, con su título, primer autor y año
+    }
+weavero-conn-refs-dois-end =
+    { $count ->
+        [one] Crossref encontró un DOI para 1 de { $all } artículos.
+       *[other] Crossref encontró un DOI para { $count } de { $all } artículos.
+    }
+weavero-conn-refs-doi-add = Añadir DOI al elemento
+weavero-conn-refs-doi-no = No es este artículo
+weavero-conn-refs-doi-maybe = Quizás sea otro artículo: compárelo antes con su elemento.
+weavero-conn-refs-doi-has = El elemento ya tiene un DOI: no se ha cambiado nada.
+weavero-conn-card-list =
+    { $kind ->
+        [references] { $count ->
+            [0] No cita ningún artículo conocido aquí
+           *[other] Cita { $count }
+        }
+       *[citing] { $count ->
+            [0] Ningún artículo conocido aquí lo cita
+            [one] { $count } lo cita
+           *[other] { $count } lo citan
+        }
+    }
+weavero-conn-card-here = { $count } en el mapa
+weavero-conn-card-back = Volver a la lista
+weavero-conn-word-tip = «{ $word }»: en { $count } de los { $total } títulos de este grupo
+weavero-conn-group-none = En ninguna colección
+weavero-conn-lane-other = Otros
+weavero-conn-group-hint = Clic: solo estos en la lista
+weavero-conn-list-group =
+    { $group }: { $count ->
+        [0] ningún artículo en el mapa
+        [one] { $count } artículo
+       *[other] { $count } artículos
+    }
+weavero-conn-around = En torno a { $name }
+weavero-conn-why =
+    { $pos ->
+        [together] { $count } artículos, citados juntos más a menudo que con el resto del mapa
+       *[other] { $count } artículos, vinculados entre sí por citas más a menudo que con el resto del mapa
+    }
+weavero-conn-why-cited = Citan sobre todo: { $names }
+weavero-conn-why-one = { $name } ({ $count })
+weavero-conn-why-comma = ,{ " " }
+weavero-conn-why-hub = { $name } está vinculado a { $count } de ellos
+weavero-conn-year-to = hasta { $year }
+weavero-conn-year-none = Sin año
+weavero-conn-act =
+    { $act ->
+        [open] Abrir PDF
+        [goto] Ir a la referencia
+        [show] Mostrar en la biblioteca
+        [seed] Añadir a los puntos de partida
+        [unseed] Quitar de los puntos de partida
+       *[center] Poner en el centro
+    }
+weavero-conn-goto-tip =
+    { $kind ->
+        [references] Mostrarla en la lista de referencias de { $name }
+       *[citing] Mostrar { $name } en la lista de referencias de este artículo
+    }
+weavero-conn-center-tip = Mostrar el mapa de este artículo solo
+weavero-conn-seed-tip = Conservar los artículos del centro y añadir este a su lado
+weavero-conn-unseed-tip = Quitarlo del centro; los demás se quedan
+weavero-conn-seeds-n =
+    { $count ->
+        [one] { $count } punto de partida
+       *[other] { $count } puntos de partida
+    }
+weavero-conn-seeds-more = +{ $count } más
+weavero-conn-seeds-full = { $count } puntos de partida como máximo. Quite uno para añadir otro.
+weavero-conn-seeds-cut = { $count } de { $total } artículos, los últimos añadidos
+weavero-conn-seeds-least = al menos { $count }
+weavero-conn-seeds-lines =
+    { $kind ->
+        [references] los puntos de partida citan { $count }
+        [citing] { $count ->
+            [one] { $count } cita un punto de partida
+           *[other] { $count } citan un punto de partida
+        }
+        [references-short] citan { $count }
+       *[citing-short] { $count ->
+            [one] { $count } los cita
+           *[other] { $count } los citan
+        }
+    }
+weavero-conn-seeds-list =
+    { $kind ->
+        [references] { $count ->
+            [one] { $count } obra citada por los puntos de partida
+           *[other] { $count } obras citadas por los puntos de partida
+        }
+        [citing] { $count ->
+            [one] { $count } artículo cita un punto de partida
+           *[other] { $count } artículos citan un punto de partida
+        }
+        [similar] { $count ->
+            [one] { $count } artículo similar a un punto de partida
+           *[other] { $count } artículos similares a un punto de partida
+        }
+       *[own] { $count ->
+            [one] { $count } artículo citado por los puntos de partida o que los cita
+           *[other] { $count } artículos citados por los puntos de partida o que los citan
+        }
+    }
+weavero-conn-seeds-closer = Más cerca que { $count } de los { $total } artículos vinculados directamente a un punto de partida.
+weavero-conn-seeds-through =
+    { $count ->
+        [one] Vinculado a { $name } por { $count } artículo
+       *[other] Vinculado a { $name } por { $count } artículos
+    }
+weavero-conn-seeds-ways =
+    { $count ->
+        [one] y { $count } punto de partida más
+       *[other] y { $count } puntos de partida más
+    }
+weavero-conn-filter-tip = Filtrar el mapa y la lista
+weavero-conn-filter-find-tip = Palabras del título, los autores, la revista y el año. 2015-2020: estos años. -palabra: sin esta palabra.
+weavero-conn-filter-kind =
+    { $kind ->
+        [similar] { $count ->
+            [0] Artículos similares: ninguno que mostrar para { $name }
+           *[other] Artículos similares: { $count } en ninguna de mis bibliotecas
+        }
+        [references] { $count ->
+            [0] Referencias: ninguna conocida de { $name }
+            [one] Referencias: { $name } cita { $count }
+           *[other] Referencias: { $name } cita { $count }
+        }
+        [citing] { $count ->
+            [0] Artículos que lo citan: ninguno conocido de { $name }
+            [one] Artículos que lo citan: { $count } cita { $name }
+           *[other] Artículos que lo citan: { $count } citan { $name }
+        }
+        [links] { $count ->
+            [0] Enlaces a elementos: ninguno en { $name }
+            [one] Enlaces a elementos: { $count } en { $name }
+           *[other] Enlaces a elementos: { $count } en { $name }
+        }
+       *[backlinks] { $count ->
+            [0] Retroenlaces: ninguno a { $name }
+            [one] Retroenlaces: { $count } a { $name }
+           *[other] Retroenlaces: { $count } a { $name }
+        }
+    }
+weavero-conn-filter-count = { $shown } de { $total } artículos
+weavero-conn-filter-chip =
+    { $out ->
+        [yes] Ocultos: { $name }
+       *[no] Mostrados: { $name }
+    }
+weavero-conn-tile-tip =
+    { $kind ->
+        [pdf] { $filters ->
+            [yes] Artículos de sus bibliotecas con un PDF o un EPUB que las citas vinculan a { $name }, directamente o a través de otros, y que pasan los filtros: { $total }.
+           *[no] Artículos de sus bibliotecas con un PDF o un EPUB que las citas vinculan a { $name }, directamente o a través de otros: { $total }.
+        }
+        [nopdf] { $filters ->
+            [yes] Artículos de sus bibliotecas sin PDF que las citas vinculan a { $name }, directamente o a través de otros, y que pasan los filtros: { $total }.
+           *[no] Artículos de sus bibliotecas sin PDF que las citas vinculan a { $name }, directamente o a través de otros: { $total }.
+        }
+       *[web] { $filters ->
+            [yes] Trabajos que no están en sus bibliotecas y que las citas vinculan a { $name }, directamente o a través de otros, y que pasan los filtros: { $total }.
+           *[no] Trabajos que no están en sus bibliotecas y que las citas vinculan a { $name }, directamente o a través de otros: { $total }.
+        }
+    }
+weavero-conn-tile-on =
+    { $part ->
+        [all] Todos están en el mapa.
+        [back] { $back } están en el mapa, pálidos y sin contar.
+       *[some] { $shown } están en el mapa.
+    }
+weavero-conn-tile-hint = Clic: solo los más cercanos de estos · Alt+clic: ocultar estos
+weavero-conn-filter-clear-tip = Mostrar de nuevo todos los artículos
+weavero-conn-let = Borrar: mostrar de nuevo los { $count }
+weavero-conn-filter-none = Ningún artículo cumple estos filtros.
+weavero-conn-filter-least = Citado por ≥ { $count }
+weavero-conn-filter-group =
+    { $group ->
+        [journal] Revista
+        [collection] Colección
+        [least] Citado por al menos … de sus artículos
+        [mine] Anotaciones y notas
+       *[unsure] Citas
+    }
+weavero-conn-filter-value =
+    { $value ->
+        [ann] Con anotaciones
+        [note] Con nota
+       *[unsure] Citas inciertas
+    }
+weavero-conn-filter-author-tip = Se distinguen por el apellido y la inicial del nombre: dos personas pueden compartir una entrada.
+weavero-conn-filter-known =
+    { $known ->
+        [lib] Solo se conoce para los artículos de sus bibliotecas: elegir uno oculta los demás artículos, excluir uno los conserva.
+       *[names] No se conoce para todos los artículos: elegir uno oculta los que no lo tienen, excluir uno los conserva.
+    }
+weavero-conn-filter-least-tip = Solo se cuentan los artículos cuyas referencias ha leído Weavero.
+weavero-conn-filter-year-tip = Clic: solo estos años. Mayús+clic: hasta aquí. Alt+clic: ocultar estos años.
+weavero-conn-filter-year-end =
+    { $end ->
+        [from] Desde el año
+       *[to] Hasta el año
+    }
+
+# ---- The Suggested tab (suggested.ts, 2026-12-26): papers in none of the user's libraries that a set of theirs leads to. ----
+# "These papers" are the papers the suggestions are based on; a paper "leads to" a work that it cites, that cites it, or that
+# OpenAlex finds similar to it. $way: "cited" (these papers cite the work), "citing" (it cites them), "near" (similar).
+weavero-suggested-menu-show =
+    .label = Mostrar artículos sugeridos
+weavero-suggested-tab-title = Sugerencias
+weavero-suggested-tb-hide =
+    .label = Ocultar el botón Sugerencias
+weavero-lt-menu-suggested-button =
+    .label = Botón Sugerencias
+weavero-suggested-tb-tip =
+    { $kind ->
+        [items] Artículos sugeridos para { $count } artículos seleccionados
+       *[place] Artículos sugeridos para «{ $name }»
+    }
+weavero-suggested-tb-instead = Las sugerencias no pueden basarse en «{ $name }»: estas son para toda la biblioteca
+weavero-suggested-based-on = A partir de
+weavero-suggested-search = Buscar en las sugerencias
+weavero-suggested-base-tip = Elegir en cuáles de sus artículos se basan las sugerencias
+weavero-suggested-base-sub = Incluir subcolecciones
+weavero-suggested-base-linked = Incluir sus artículos vinculados a este
+weavero-suggested-base-linked-tip =
+    { $known ->
+        [no] Los artículos de sus bibliotecas que cita o que lo citan
+       *[yes] { $count ->
+            [0] Ninguno de sus artículos lo cita ni es citado por él, según las listas de referencias conocidas.
+            [one] 1 de sus artículos lo cita o es citado por él.
+           *[other] { $count } de sus artículos lo citan o son citados por él.
+        }
+    }
+weavero-suggested-base-selection = Selección en la biblioteca: { $name }
+weavero-suggested-base-gone = Ya no existe
+weavero-suggested-base-tag = Con la etiqueta «{ $tag }»
+weavero-suggested-base-tags =
+    { $any ->
+        [yes] { $more ->
+            [0] Con las etiquetas «{ $first }» o «{ $second }»
+            [one] Con las etiquetas «{ $first }», «{ $second }» o 1 más
+           *[other] Con las etiquetas «{ $first }», «{ $second }» o { $more } más
+        }
+       *[no] { $more ->
+            [0] Con las etiquetas «{ $first }» y «{ $second }»
+            [one] Con las etiquetas «{ $first }», «{ $second }» y 1 más
+           *[other] Con las etiquetas «{ $first }», «{ $second }» y { $more } más
+        }
+    }
+weavero-suggested-base-tags-whole =
+    { $any ->
+        [yes] Con alguna de estas etiquetas: { $tags }
+       *[no] Con todas estas etiquetas: { $tags }
+    }
+weavero-suggested-base-tags-menu = Etiquetas…
+weavero-suggested-base-tags-menu-tip = Los artículos con una o varias etiquetas de esta biblioteca
+weavero-suggested-tags-title = Basado en etiquetas
+weavero-suggested-tags-go = Mostrar sugerencias
+weavero-suggested-tags-counts-tip = Una etiqueta en un archivo, una nota o una anotación cuenta para su artículo.
+weavero-suggested-tags-how =
+    { $any ->
+        [yes] Alguna de estas
+       *[no] Todas estas
+    }
+weavero-suggested-tags-how-tip =
+    { $any ->
+        [yes] Los artículos con al menos una de las etiquetas marcadas
+       *[no] Los artículos con todas las etiquetas marcadas
+    }
+weavero-suggested-tags-none =
+    { $typed ->
+        [yes] Ninguna etiqueta encontrada
+       *[no] No hay etiquetas en esta biblioteca
+    }
+weavero-suggested-base-recent = Añadidos o anotados en los últimos { $days } días
+weavero-suggested-base-note = Citados en «{ $title }»
+weavero-suggested-base-person = Artículos de { $name }
+weavero-suggested-ask = Consultar OpenAlex…
+weavero-suggested-ask-tip = Buscar más sugerencias en OpenAlex (openalex.org). No se envía nada antes de que elija.
+weavero-suggested-reasons = Motivo de la sugerencia
+weavero-suggested-reason =
+    { $reason ->
+        [citing] Cita a los suyos
+        [similar] Similar a los suyos
+       *[references] Citado por los suyos
+    }
+weavero-suggested-reason-ask =
+    { $can ->
+        [never] No se puede consultar OpenAlex: estos artículos no tienen DOI, o está desactivado en los ajustes de Weavero.
+       *[no] Aún no consultado: elija Consultar OpenAlex…
+    }
+weavero-suggested-show-tip = Haga clic para mostrarlo en la biblioteca
+weavero-suggested-no-tip = No me interesa: no volver a sugerir este artículo en esta biblioteca (Supr)
+weavero-suggested-undo = Deshacer
+weavero-suggested-again = Volver a sugerir
+weavero-suggested-reading-first = Leyendo las listas de referencias…
+weavero-suggested-reading = Leyendo las listas de referencias: { $done } de { $count }…
+weavero-suggested-asking = Consultando OpenAlex: { $done } de { $count }…
+weavero-suggested-base-items =
+    { $count ->
+        [one] 1 artículo seleccionado
+       *[other] { $count } artículos seleccionados
+    }
+weavero-suggested-papers =
+    { $count ->
+        [one] 1 artículo
+       *[other] { $count } artículos
+    }
+weavero-suggested-count =
+    { $count ->
+        [one] 1 sugerencia
+       *[other] { $count } sugerencias
+    }
+weavero-suggested-count-of =
+    { $count ->
+        [one] { $shown } de 1 sugerencia
+       *[other] { $shown } de { $count } sugerencias
+    }
+weavero-suggested-unread =
+    { $count ->
+        [one] No se conoce la lista de referencias de 1 de estos artículos.
+       *[other] No se conocen las listas de referencias de { $count } de estos artículos.
+    }
+weavero-suggested-view =
+    { $view ->
+        [new] Novedades
+        [classics] Clásicos
+        [beaten] Fuera de lo habitual
+        [hidden] No me interesa
+       *[best] Mejores coincidencias
+    }
+weavero-suggested-view-tip =
+    { $view ->
+        [new] Publicados en los últimos { $recent } años naturales, incluido el actual
+        [classics] De hace al menos { $old } años, y al menos { $least } de estos artículos llevan a ellos
+        [beaten] Similares a estos artículos según la estimación de OpenAlex, sin ninguna cita encontrada entre ellos
+        [hidden] Artículos que no quiere que se sugieran en esta biblioteca
+       *[best] Todas las sugerencias: primero aquellas a las que llevan varios de estos artículos, y por más de una vía
+    }
+weavero-suggested-mode =
+    { $mode ->
+        [both] Ambos
+        [map] Mapa
+       *[list] Lista
+    }
+weavero-suggested-source-lists = Referencias: leídas en los PDF de { $read } de { $count } artículos.
+weavero-suggested-source-near =
+    { $count ->
+        [one] Artículos similares: de OpenAlex, para 1 artículo.
+       *[other] Artículos similares: de OpenAlex, para { $count } artículos.
+    }
+weavero-suggested-source-citing =
+    { $count ->
+        [one] Artículos que citan: de OpenAlex, para 1 artículo.
+       *[other] Artículos que citan: de OpenAlex, para { $count } artículos.
+    }
+weavero-suggested-source-day = Respuesta más antigua de OpenAlex: { $date }.
+weavero-suggested-source-own =
+    { $count ->
+        [one] Se omite 1 trabajo que este artículo cita o que lo cita.
+       *[other] Se omiten { $count } trabajos que este artículo cita o que lo citan.
+    }
+weavero-suggested-source-left =
+    { $alone ->
+        [yes] Se omiten los artículos de sus bibliotecas y las obras a las que lleva un solo artículo, salvo que OpenAlex las considere similares.
+       *[no] Se omiten los artículos de sus bibliotecas.
+    }
+weavero-suggested-ask-way =
+    { $way ->
+        [citing] Buscar artículos que los citan
+       *[near] Buscar artículos similares
+    }
+weavero-suggested-ask-way-tip =
+    { $way ->
+        [citing] Añade los artículos que citan a estos. Unas { $count } solicitudes a OpenAlex; solo se envían DOI e identificadores propios de OpenAlex. Las respuestas se conservan 30 días, 7 cuando no hay ninguno.
+       *[near] Añade los artículos que OpenAlex considera similares a estos. Hasta { $count } solicitudes a OpenAlex; solo se envían DOI e identificadores propios de OpenAlex. Las respuestas se conservan 30 días.
+    }
+weavero-suggested-why =
+    { $way ->
+        [citing] { $one ->
+            [yes] Cita a { $name }
+           *[no] Cita { $count } de estos artículos
+        }
+        [near] { $one ->
+            [yes] Similar a { $name }
+           *[no] Similar a { $count } de estos artículos
+        }
+       *[cited] { $one ->
+            [yes] Citado por { $name }
+           *[no] Citado por { $count } de estos artículos
+        }
+    }
+weavero-suggested-why-tip =
+    { $way ->
+        [citing] De OpenAlex. Haga clic para ver qué artículos.
+        [near] Estimación de OpenAlex. Haga clic para ver qué artículos.
+       *[cited] De las listas de referencias de los PDF. Haga clic para ver qué artículos.
+    }
+weavero-suggested-empty =
+    { $state ->
+        [hidden] No hay ningún artículo descartado en esta biblioteca.
+        [off] Las sugerencias necesitan los artículos que citan, desactivados en la configuración de Weavero.
+        [noindex] La lista de sus artículos aún no está lista. Vuelva a abrir esta pestaña en un momento.
+        [noindex1] La lista de sus artículos aún no está lista.
+        [failed] Algo ha fallado y no se han podido crear sugerencias.
+        [nopapers] Aquí no hay artículos en los que basar sugerencias.
+        [search] Ninguna sugerencia coincide con la búsqueda.
+        [searchmany] Ninguna sugerencia coincide con la búsqueda. Se han buscado los títulos de las primeras { $count }; en las demás, el primer autor y el año.
+        [nolists] Aún no se conoce ninguna lista de referencias de estos artículos. Las sugerencias proceden de las listas de referencias de sus PDF o de OpenAlex.
+        [nodoi] Aún no se conoce ninguna lista de referencias de estos artículos. Tampoco se puede preguntar por ellos a OpenAlex: ninguno tiene DOI.
+        [view] Ninguna sugerencia en esta vista.
+        [nolists1] Aún no se conoce la lista de referencias de este artículo. Las sugerencias vienen de la lista de referencias de su PDF o de OpenAlex.
+        [nodoi1] Aún no se conoce la lista de referencias de este artículo. Tampoco se puede preguntar a OpenAlex: no tiene DOI.
+        [own] Sin sugerencias aparte de los trabajos que este artículo cita o que lo citan.
+        [none1] Sin sugerencias: este artículo no lleva a ningún trabajo que falte en sus bibliotecas.
+       *[none] Sin sugerencias: estos artículos no llevan a ninguna obra que falte en sus bibliotecas.
+    }
+weavero-suggested-legend-color =
+    { $dot ->
+        [green] Suyo, con PDF
+        [blue] Suyo, sin PDF
+       *[ring] Sugerido
+    }
+weavero-suggested-legend =
+    { $row ->
+        [size] artículos suyos que llevan a él
+       *[distance] Más cerca del centro: más arriba en Mejores coincidencias
+    }
+weavero-suggested-legend-tip =
+    { $row ->
+        [size] El área del círculo de un artículo sugerido depende de cuántos de estos artículos llevan a él. Sus propios artículos tienen todos el mismo tamaño.
+        [color] Los anillos son artículos sugeridos, que no están en ninguna de sus bibliotecas. Los puntos rellenos son sus propios artículos.
+        [edge] Para los tamaños y el orden cuentan todos los artículos en los que se basan las sugerencias. El mapa dibuja como máximo 60 de los que llevan a las sugerencias que muestra: los que llevan a más de ellas. Cada uno está en la dirección de las sugerencias a las que lleva; su distancia no significa nada.
+        [shown] Las primeras en el orden de Mejores coincidencias. El control deslizante muestra más o menos, hasta 600. Amplíe el mapa para distinguirlas y ver más nombres. La lista las tiene todas.
+       *[distance] Solo para los artículos sugeridos: el orden de Mejores coincidencias, del centro hacia fuera. Sus propios artículos están alrededor, cerca de aquellos a los que llevan; su distancia no significa nada.
+    }
+weavero-suggested-legend-row =
+    { $row ->
+        [shown] Mostradas
+       *[edge] Borde
+    }
+# A sample circle that stands for every number up to this one.
+weavero-suggested-legend-upto = hasta { $count }
+weavero-suggested-legend-edge =
+    { $part ->
+        [all] { $all ->
+            [one] Su artículo que lleva a estas sugerencias, junto a aquellas a las que lleva
+           *[other] Sus { $all } artículos que llevan a estas sugerencias, cada uno junto a aquellas a las que lleva
+        }
+       *[some] { $count } de sus { $all } artículos que llevan a estas sugerencias, cada uno junto a aquellas a las que lleva
+    }
+# $why: “Cited by 229 of these papers”.
+weavero-suggested-why-map =
+    { $count ->
+        [0] { $why }, ninguno en el mapa
+       *[other] { $why }, { $count } en el mapa
+    }
+weavero-suggested-middle =
+    { $count ->
+        [one] El artículo en el que se basan las sugerencias
+       *[other] Los { $count } artículos en los que se basan las sugerencias
+    }
+weavero-suggested-leads =
+    { $count ->
+        [one] Lleva a 1 sugerencia del mapa
+       *[other] Lleva a { $count } sugerencias del mapa
     }

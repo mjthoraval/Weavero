@@ -14,6 +14,7 @@ describe("Weavero — a menu command acts on what its menu was last opened on", 
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         win = Zotero.getMainWindow(); doc = win.document; ZP = win.ZoteroPane;
+        items.length = colls.length = keys.length = 0;   // rerun alone at the end of the run: the first pass's are erased
         for (const n of ["A", "B"]) {
             const c = new Zotero.Collection({ name: "wv-latest-" + n, libraryID: Zotero.Libraries.userLibraryID });
             await c.saveTx();

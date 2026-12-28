@@ -75,6 +75,33 @@ describe("Weavero — region editor shell: the chrome shared by the PDF and DOM 
         assert.isFalse(r2.shell.alive(), "Escape typed in the sidebar closes it (2026-09-24)");
     });
 
+    it("a key typed in a field belongs to the field, in either document and in a shadow root: no save, no close (review 2026-12-27)", () => {
+        const r = rig(), seen = [];
+        for (const d of [r.side, r.doc]) {
+            const host = d.createElement("div"), box = d.createElement("div");
+            box.setAttribute("contenteditable", "true");
+            const fields = [d.createElement("input"), d.createElement("textarea"), d.createElement("select"), box];
+            d.body.append(...fields, host);
+            const inner = d.createElement("textarea");
+            host.attachShadow({ mode: "open" }).append(inner);
+            for (const f of [...fields, inner]) {
+                f.addEventListener("keydown", (e) => seen.push(e.key));
+                for (const k of ["Enter", "Escape"]) {
+                    const n = seen.length;
+                    const ev = new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, composed: true });
+                    f.dispatchEvent(ev);
+                    const what = k + " in " + (f === inner ? "a shadow root's " : "") + (f === box ? "an editable text" : f.localName);
+                    assert.deepEqual(r.commits, [], what + ": nothing saved");
+                    assert.isTrue(r.shell.alive(), what + ": the editor stays open");
+                    assert.lengthOf(seen, n + 1, what + ": the field gets it");
+                }
+            }
+        }
+        key(r.side, "Enter");
+        assert.deepEqual(r.commits, [true], "elsewhere Enter still saves");
+        r.shell.destroy();
+    });
+
     it("the buttons: Save Region commits without text, Save Region and Text with it, Cancel destroys without committing", () => {
         const r = rig();
         btn(r, "Save Region").click(); btn(r, "Save Region and Text").click();
@@ -82,6 +109,18 @@ describe("Weavero — region editor shell: the chrome shared by the PDF and DOM 
         assert.isTrue(r.shell.alive(), "the shell's commit does not destroy -- the editor's commit does");
         btn(r, "Cancel").click();
         assert.isFalse(r.shell.alive()); assert.deepEqual(r.commits, [false, true]); assert.strictEqual(r.cleaned(), 1);
+    });
+
+    it("Enter with the focus on one of the buttons presses that button, once; Cancel saves nothing (2026-12-27)", () => {
+        for (const { label, saved, open } of [{ label: "Save Region", saved: [false], open: true }, { label: "Save Region and Text", saved: [true], open: true }, { label: "Cancel", saved: [], open: false }]) {
+            const r = rig(), b = btn(r, label);
+            const ev = new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+            b.dispatchEvent(ev);
+            assert.deepEqual(r.commits, saved, label + ": what is saved");
+            assert.strictEqual(r.shell.alive(), open, label + ": the editor");
+            assert.isTrue(ev.defaultPrevented, label + ": the button is not pressed a second time by the key itself");
+            r.shell.destroy();
+        }
     });
 
     it("a newer editor's registration survives an older one's destroy", () => {

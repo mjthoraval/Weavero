@@ -451,10 +451,11 @@ and the typecheck-gate hooks — is in the repo, with
 explaining the architecture and the bug → regression-guard → process-update
 learning loop. Use them as working examples for the principles on this page.
 The testing contract is public too: **[TESTING.md](https://github.com/mjthoraval/Weavero/blob/main/TESTING.md)**
-(which test suite to run on which kind of change), the
+(each test layer, its command, how long it takes, what it cannot show,
+and which change needs it), the
 [`bench/`](https://github.com/mjthoraval/Weavero/tree/main/bench)
 performance protocol, and the manual test protocols for what automation
-can't reach ([restart/session](restart-testing),
+can't reach ([restart/session](https://github.com/mjthoraval/Weavero/blob/main/docs/restart-testing.md),
 [gestures](gesture-testing), [real-input](real-input-testing),
 [plugin-disable](disable-testing),
 [taskbar overlays](taskbar-overlay-testing)).
@@ -663,9 +664,11 @@ human reviews diffs, tests the gestures, and decides.
 | Community ecosystem project | [zotero-plugin.dev](https://zotero-plugin.dev/) · [NGI0 grant](https://nlnet.nl/project/Zotero-plugin-ecosystem/) |
 | Worked example | [Weavero source](https://github.com/mjthoraval/Weavero) |
 
-*This page reflects the Weavero workflow as of August 2026 (Zotero 10).
-The instruction files it describes are published in the repo: the root
-`AGENTS.md` and the `.claude/` directory. Corrections and additions welcome —
+*This page was first written in August 2026 (Zotero 10) and updated in
+parts since; where it and the instruction files differ, the files win. They
+are published in the repo: the root `AGENTS.md` and the `.claude/` directory
+([.claude/README.md](https://github.com/mjthoraval/Weavero/blob/main/.claude/README.md)
+explains them). Corrections and additions welcome:
 [post them in Ideas](https://github.com/mjthoraval/Weavero/discussions/new?category=ideas).
 To report a problem in Weavero with the help of an agent, see
 [How to report a problem](reporting#with-claude-code-codex-or-another-coding-agent).*

@@ -1,0 +1,11 @@
+{
+  "name": "weavero-mutation-testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mutation testing of Weavero's pure logic. A development tool: never part of the plugin, of npm ci, of the build or of CI. See README.md.",
+  "type": "module",
+  "dependencies": {
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/mocha-runner": "10.2.0"
+  }
+}

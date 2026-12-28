@@ -103,4 +103,18 @@ describe("lib/people-note -- a note read from a file", () => {
         const rec = wvPpNormalizeRecord({ ...wvPpNewRecord("p1", "Doe", "J"), contact: [{ id: "c1", kind: "web", label: "x", value: "file:///tmp/a" }, { id: "c2", kind: "email", label: "x", value: "a@example.org" }] });
         expect(rec!.contact!.map((c) => c.id)).to.deep.equal(["c2"]);
     });
+    it("made one with a record without a note: the note as it was; a plain note and a formatted one: both", () => {
+        const keep = { notes: "first" };
+        wvPpNoteJoin(keep, { notes: "" });
+        expect(keep).to.deep.equal({ notes: "first" });
+        const b: { notes: string; notesHtml?: string } = { notes: "" };
+        wvPpNoteSetHtml(b, box("<p><b>two</b></p>"));
+        wvPpNoteJoin(keep, b);
+        expect(keep.notes).to.equal("first\n\ntwo");
+    });
+    it("a line break of the file is a space, but in a block of code; characters by their numbers", () => {
+        expect(wvPpNoteWords("<p>one\ntwo</p>")).to.equal("one two");
+        expect(wvPpNoteWords("<pre>a\n  b</pre>")).to.equal("a\n  b");
+        expect(wvPpNoteWords("<p>&#8211; &#x2014; &#0; &#99999999;</p>")).to.equal("– — &#0; &#99999999;");
+    });
 });

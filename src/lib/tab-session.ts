@@ -11,8 +11,10 @@
 // for a file that already holds one it gives Zotero a hook for the type that restores
 // nothing (Weavero brings the tab back itself: people.ts people-tabs.json).
 
-/** The tab types Weavero adds to Zotero's tab list (people.ts: the People tab). */
-export const WV_ONLY_TAB_TYPES: readonly string[] = ["wvpeople"];
+import { wvPageMoving } from "./page-tabs";
+
+/** The tab types Weavero adds to Zotero's tab list: the Researchers tab (people.ts), the Suggested tab (suggested.ts). */
+export const WV_ONLY_TAB_TYPES: readonly string[] = ["wvpeople", "wvsuggested"];
 
 /** The tab types Zotero itself restores (tabs.js tabHooks.restoreState). */
 export const WV_ZOTERO_TAB_TYPES: readonly string[] = ["library", "reader", "note"];
@@ -22,6 +24,9 @@ export const WV_ZOTERO_TAB_TYPES: readonly string[] = ["library", "reader", "not
 export function wvTabContentType(type: unknown): string {
     return typeof type === "string" ? type.split("-")[0] : "";
 }
+
+/** Is `type` one of Weavero's own tab types, loaded or not? */
+export function wvOnlyTabType(type: unknown): boolean { return WV_ONLY_TAB_TYPES.includes(wvTabContentType(type)); }
 
 /** The key the restore hooks are kept under on their function. */
 const HOOK_MARK = "_wvTabSessionHook";
@@ -36,10 +41,27 @@ interface WvTabsWithHooks {
     tabHooks?: {
         restoreState?: Record<string, WvRestoreHook | undefined>;
         undoClose?: Record<string, WvUndoCloseHook | undefined>;
+        transfer?: WvMoveHooks;
+        moveToNewWindow?: WvMoveHooks;
     };
 }
-/** What opens one of Weavero's tabs again in `win` at `index`: true when it did. */
-export type WvTabReopen = (win: unknown, index: number) => Promise<boolean>;
+type WvMoveHooks = Record<string, (((...args: unknown[]) => unknown) & { [HOOK_MARK]?: string }) | undefined>;
+/** How one of Weavero's tabs leaves its window (modules/page-tabs.ts), behind Zotero's own hooks (tabs.js, Zotero 11): the entry
+ *  it goes to another window as (moveToWindow: a tab dropped on another strip), that entry made a tab at `index` (its id, or null:
+ *  the tab then stays where it was), and the move to a new window, at `geometry` for a tab dropped outside. */
+export interface WvTabMove {
+    entry(tab: unknown): { type: string; title: string; data: Record<string, string> };
+    take(tab: unknown, index: number): string | null;
+    newWindow(tab: unknown, geometry: unknown): Promise<void>;
+}
+const movers: WeakMap<object, WvTabMove> = new WeakMap();
+const MOVES = ["transfer", "moveToNewWindow"] as const;
+function moveHooksOf(win: unknown, action: typeof MOVES[number]): WvMoveHooks | null {
+    const hooks = (win as { Zotero_Tabs?: WvTabsWithHooks } | null)?.Zotero_Tabs?.tabHooks?.[action];
+    return hooks && typeof hooks === "object" ? hooks : null;
+}
+/** What opens one of Weavero's tabs, of `type`, again in `win` at `index`: true when it did. */
+export type WvTabReopen = (win: unknown, index: number, type: string) => Promise<boolean>;
 
 /** The windows whose restore reached one of Weavero's records through a hook of ours,
  *  so went past it (the startup repair has nothing to do there). Not on the window: it
@@ -103,9 +125,28 @@ function undoCloseHooksOf(win: unknown): Record<string, WvUndoCloseHook | undefi
  *  `skipHistory` (Ctrl+W, the tab's ×) for Ctrl+Shift+T, and reopens it through the hook
  *  of its type (tabs.js undoClose, Zotero 10 and 11); without one, `_getHook` answers
  *  `async () => {}`, the press is used up and nothing opens. Ctrl+Shift+T after closing
- *  the Researchers tab reopened nothing (GUI exploration A3, MJT's mjt station, 2026-12-13).
- *  Guard: test/people-tab-undo-close.spec.js. */
-export function wvTabSessionHooksOn(win: unknown, tag: string, reopen?: WvTabReopen): string[] {
+ *  the Researchers tab reopened nothing (GUI exploration A3, MJT's linux-a station, 2026-12-13).
+ *  Guard: test/people-tab-undo-close.spec.js.
+ *
+ *  With `move`, the hooks that take a tab to another window: Zotero's menu offers "Move to New
+ *  Window", and its tab bar lets go of a tab dragged out, only for a type that has them
+ *  (MJT 2026-12-26). Zotero 10 has no `transfer`: its drag between windows is Weavero's (tabs.ts).
+ *  Guard: test/page-tabs.spec.js. */
+export function wvTabSessionHooksOn(win: unknown, tag: string, reopen?: WvTabReopen, move?: WvTabMove): string[] {
+    if (move) {
+        movers.set(win as object, move);
+        for (const action of MOVES) {
+            const hooks = moveHooksOf(win, action);
+            for (const type of hooks ? WV_ONLY_TAB_TYPES : []) {
+                const cur = hooks![type];
+                if (cur && (!(HOOK_MARK in cur) || cur[HOOK_MARK] === tag)) continue;
+                const fn: NonNullable<WvMoveHooks[string]> = action === "transfer" ? (tab) => move.entry(tab)
+                    : (tab, _index, o) => move.newWindow(tab, (o as { geometry?: unknown } | undefined)?.geometry || null);
+                fn[HOOK_MARK] = tag;
+                hooks![type] = fn;
+            }
+        }
+    }
     const undo = reopen ? undoCloseHooksOf(win) : null;
     if (undo && reopen) {
         for (const type of WV_ONLY_TAB_TYPES) {
@@ -113,7 +154,7 @@ export function wvTabSessionHooksOn(win: unknown, tag: string, reopen?: WvTabReo
             if (cur && !(HOOK_MARK in cur)) continue;   // not Weavero's
             if (cur && cur[HOOK_MARK] === tag) continue;
             const fn: WvUndoCloseHook = async (_tab: unknown, index: number) => {
-                try { return !!(await reopen(win, index)); }
+                try { return !!(await reopen(win, index, type)); }
                 catch (e) { return false; }
             };
             fn[HOOK_MARK] = tag;
@@ -127,7 +168,9 @@ export function wvTabSessionHooksOn(win: unknown, tag: string, reopen?: WvTabReo
         const cur = hooks[type];
         if (cur && !(HOOK_MARK in cur)) continue;   // not Weavero's
         if (cur && cur[HOOK_MARK] === tag) { out.push(type); continue; }
-        const fn: WvRestoreHook = async () => {
+        const fn: WvRestoreHook = async (tab: unknown, index: number) => {
+            // From another window, not from the session file.
+            if (wvPageMoving(tab)) return { itemID: null, id: movers.get(win as object)?.take(tab, index) || undefined };
             try { restoredWins.add(win as object); } catch (e) {}
             return { itemID: null };
         };
@@ -141,6 +184,11 @@ export function wvTabSessionHooksOn(win: unknown, tag: string, reopen?: WvTabReo
 /** Take Weavero's restoreState hooks off main window `win` (a disable, a reload, the
  *  window's close): only hooks Weavero put there, whichever instance did. */
 export function wvTabSessionHooksOff(win: unknown): void {
+    movers.delete(win as object);
+    for (const action of MOVES) {
+        const hooks = moveHooksOf(win, action);
+        for (const type of hooks ? WV_ONLY_TAB_TYPES : []) { const cur = hooks![type]; if (cur && HOOK_MARK in cur) delete hooks![type]; }
+    }
     const undo = undoCloseHooksOf(win);
     if (undo) {
         for (const type of WV_ONLY_TAB_TYPES) {
@@ -277,6 +325,16 @@ export function wvStoppedRestoreGap(saved: readonly WvSavedTab[], live: readonly
     if (at < 0) return null;
     const { missing, restored } = matchSaved(saved, live, at);
     return restored || !missing.length ? null : { at, missing };
+}
+
+/** Whether a saved reader or note tab can never come back: its item is in no library any
+ *  more. Asked of the database: an item or a library not loaded yet is there, and
+ *  `Zotero.Items.exists` answers false for it. False when it cannot be told. */
+export async function wvSavedTabGone(tab: WvSavedTab | null | undefined): Promise<boolean> {
+    const ct = wvTabContentType(tab && tab.type), id = tab && tab.data && tab.data.itemID;
+    if ((ct !== "reader" && ct !== "note") || typeof id !== "number" || !(id > 0)) return false;
+    try { const n: unknown = await Zotero.DB.valueQueryAsync("SELECT COUNT(*) FROM items WHERE itemID=?", [id]); return n === 0; }
+    catch (e) { return false; }
 }
 
 /** What a main window opened by Zotero for something else carries in its arguments

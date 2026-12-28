@@ -321,7 +321,9 @@ describe("Weavero — Researchers: the facts to decide in the Sources disagree t
             finally { done(null); }
         }));
         await open(rec.id);
-        assert.lengthOf(Array.from(doc.querySelectorAll(".wv-pp-root")), 1);
+        // The one before may stay over it until its list is read (people-redraw-blank.spec.js), no longer.
+        assert.lengthOf(Array.from(doc.querySelectorAll(".wv-pp-root:not([data-wv-pp-held])")), 1);
+        assert.isOk(await wvT.waitFor(() => (doc.querySelectorAll(".wv-pp-root").length === 1 ? true : null), 8000, 40), "one page left");
     });
 
     it("left for the list and opened again: what was decided is not brought back", async function () {

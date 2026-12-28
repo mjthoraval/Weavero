@@ -71,7 +71,7 @@ issues in flight at once:
 - Track the dev line: rebase or merge `devline` into the branch at natural checkpoints
   so the final merge is small. In such a catch-up, set the version files back
   to `-<name>.N` (git merges them silently); a ratchet red (`check:any`,
-  `check:lint`) may be the branch's own code under a lowered baseline: check
+  `check:ignored`, `check:lint`) may be the branch's own code under a lowered baseline: check
   the branch tip first. After it, `test:pick --base devline` gives the
   branch's own picks, `--base <the tip before it>` only the dev line's
   incoming ones (2026-12-11, 12).
@@ -134,7 +134,7 @@ issues in flight at once:
      into `devline` too: git brought a deleted assertion with no conflict
      (2026-12-18).
    - `npm run build` on the branch tip: its prebuild runs typecheck,
-     `check:features`, `check:any`, `check:lint`, which targeted runs and
+     `check:features`, `check:any`, `check:ignored`, `check:lint`, which targeted runs and
      unit tests skip (new `any` got through twice, 2026-12-07 and 11). A
      failed build leaves the previous XPI in the build folder: never hand
      it over under the new commit's name. A rehearsal runs the same checks
@@ -181,7 +181,7 @@ issues in flight at once:
    the day's merge commits (`git log --first-parent devline`) to find the
    merge that broke it, and fix it before the next merge. No green daily run
    for a day that had merges: the next merge waits for one.
-   A `check:any` red on the merged tree from the other side's `any`: raise
+   A `check:any` (or `check:ignored`) red on the merged tree from the other side's `any`: raise
    the baseline as `.claude/rules/src-ts-core.md` says (`--allow-raise`,
    its own `build:` commit after the merge commit); an `any` written while
    resolving is new code: type it.

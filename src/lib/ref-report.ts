@@ -71,7 +71,7 @@ const oneLine = (s: unknown): string => clean(s).replace(/\s+/g, " ");
 export function wvRefReportCut(s: string, n: number): string {
 	if (s.length <= n) return s;
 	if (n <= 1) return s.slice(0, Math.max(0, n));
-	return s.slice(0, n - 1).replace(/\s+$/, "") + ELLIPSIS;
+	return s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "").replace(/\s+$/, "") + ELLIPSIS;
 }
 
 /** `s` as a link a report may carry: an http or https URL with any user name, password, query (but its

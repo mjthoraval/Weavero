@@ -135,6 +135,13 @@ describe("lib/bm-groupkey -- round trip and the move run twice", () => {
         expect(wvBmGkChanges(wvBmGkDecode(doc, A))).to.equal(false);
         expect(wvBmGkEncode(doc, A)).to.deep.equal({ version: 2, bookmarks: [], groupKeys: 1 });
     });
+    it("the counts: an entry moved to this computer's key is one, an array entry is none", () => {
+        const page = { id: "p", type: "page", label: "p. 1" };
+        const moved: any = { version: 2, bookmarks: [], readerBookmarks: { "5:PDFAAAAA": { groupID: GA, local: [page], global: [] } } };
+        expect(wvBmGkDecode(moved, B)).to.deep.equal({ stamped: 0, relinked: 1, absent: 0, merged: 0 });
+        const old: any = { version: 2, bookmarks: [], readerBookmarks: { "6:ARRAY": [page] } };
+        expect(wvBmGkDecode(old, A)).to.deep.equal({ stamped: 0, relinked: 0, absent: 0, merged: 0 });
+    });
 });
 
 describe("lib/bm-groupkey -- the file read on another computer (the point of DEC-1)", () => {
@@ -185,6 +192,15 @@ describe("lib/bm-groupkey -- the file read on another computer (the point of DEC
         const doc: any = { version: 2, bookmarks: [{ id: "x", type: "collection", libraryID: 6, groupID: GA, collectionKey: "K", label: "l" }] };
         wvBmGkDecode(doc, A);
         expect(doc.bookmarks[0]).to.include({ libraryID: 5, groupID: GA });
+    });
+    it("a saved search's row does not stop the records after it", () => {
+        const doc: any = { version: 2, bookmarks: [
+            { id: "s", type: "treerow", rowID: "S12", libraryID: 5, groupID: GA, label: "A search" },
+            { id: "i", type: "item", libraryID: 5, groupID: GA, itemKey: "IIIIIIII", label: "x" },
+        ] };
+        wvBmGkDecode(doc, B);
+        expect(doc.bookmarks[0]).to.include({ rowID: "S12", libraryID: 9 });
+        expect(doc.bookmarks[1].libraryID).to.equal(9);
     });
 });
 
@@ -249,6 +265,18 @@ describe("lib/bm-groupkey -- a group missing on this computer: kept, never dropp
         expect(st.stamped).to.equal(0);
         expect((wvBmGkEncode(doc, A) as any).bookmarks[0]).to.deep.equal(rec);
     });
+    it("written back on B: the same file for records in a folder, in another document's list and beside odd nodes", () => {
+        const rec = (id: string) => ({ id, type: "item", libraryID: 5, groupID: GC, itemKey: "KKKKKKKK", label: id });
+        const file = (): any => ({
+            version: 2, groupKeys: 1,
+            bookmarks: [{ id: "f", type: "folder", name: "F", children: [rec("c1")] }, null, 7],
+            readerBookmarks: { "1:PDFUUUUU": { local: [], global: [rec("c2")] } },
+        });
+        const doc = file();
+        wvBmGkDecode(doc, B);
+        expect(doc.bookmarks[0].children[0].libraryID).to.equal(-GC);
+        expect(clone(wvBmGkEncode(doc, B))).to.deep.equal(file());
+    });
 });
 
 describe("lib/bm-groupkey -- a group that arrives while Zotero runs (safe140, review140 1.1)", () => {
@@ -289,6 +317,21 @@ describe("lib/bm-groupkey -- a group that arrives while Zotero runs (safe140, re
         expect(out.readerBmSort).to.deep.equal({ "5:PDFCCCCC": { groupID: GC, local: "page:asc", global: "label:desc" } });
         doc.readerBmSort["5:PDFCCCCC"].local = "label:asc";
         expect((wvBmGkEncode(doc, after) as any).readerBmSort["5:PDFCCCCC"].local).to.equal("label:asc");
+    });
+
+    it("read again when it arrives: the sort chosen since goes over the one that waited, whichever comes first", () => {
+        for (const live of [{ local: "label:asc" }, { local: "label:asc", global: "label:desc" }]) {
+            for (const first of ["waiting", "live"]) {
+                const doc = waiting(), mine = { "5:PDFCCCCC": clone(live) };
+                doc.readerBmSort = first === "live" ? Object.assign({}, mine, doc.readerBmSort) : Object.assign({}, doc.readerBmSort, mine);
+                wvBmGkDecode(doc, after);
+                expect(doc.readerBmSort, first).to.deep.equal({ "5:PDFCCCCC": { groupID: GC, ...live } });
+            }
+        }
+        const other = waiting();
+        other.readerBmSort = { "5:PDFCCCCC": { global: "label:desc" }, ...other.readerBmSort };
+        wvBmGkDecode(other, after);
+        expect(other.readerBmSort["5:PDFCCCCC"], "one for each section: both").to.deep.equal({ groupID: GC, local: "page:asc", global: "label:desc" });
     });
 
     it("the number now another group's: both kept, whichever comes first, and read back as they were", () => {
@@ -461,6 +504,25 @@ describe("lib/bm-groupkey -- a group left while Zotero runs (rev-filters 5, 2026
     });
 });
 
+// The same move, to a library that is no group's.
+describe("lib/bm-groupkey -- a record of an absent group, pointed at My Library or a feed since", () => {
+    const withC = machine({ [GA]: 5, [GB]: 6, [GC]: 8 }, [7]);
+    for (const lib of [1, 7]) {
+        it("library " + lib + ": it stays there at the next start, and when the group arrives", () => {
+            const doc: any = { version: 2, bookmarks: [{ id: "x", type: "item", libraryID: 5, groupID: GC, itemKey: "K", label: "l" }] };
+            wvBmGkDecode(doc, A);
+            doc.bookmarks[0].libraryID = lib;
+            expect((clone(wvBmGkEncode(doc, A)) as any).bookmarks[0], "written without the stamp").to.deep.equal({ id: "x", type: "item", libraryID: lib, itemKey: "K", label: "l" });
+            wvBmGkStamp(doc, A);
+            const out: any = clone(wvBmGkEncode(doc, A));
+            wvBmGkDecode(out, A);
+            expect(out.bookmarks[0].libraryID).to.equal(lib);
+            wvBmGkDecode(doc, withC);
+            expect(doc.bookmarks[0].libraryID, "in memory, the group here now").to.equal(lib);
+        });
+    }
+});
+
 // In Zotero a freed number is given again only after a restart (Zotero.ID), whose load is the first decode below; the
 // writes under a reused number without a load between are safeguards.
 describe("lib/bm-groupkey -- a group left, its number given to another group, then back (rev-filters 5 with safe140)", () => {
@@ -584,6 +646,27 @@ describe("lib/bm-groupkey -- a damaged file", () => {
         expect(out.bookmarks.slice(0, 3)).to.deep.equal([null, 7, "x"]);
     });
 
+    it("an entry moved onto the key of an old list, or of a null, in either order: nothing is lost", () => {
+        const page = (id: string) => ({ id, type: "page", label: id });
+        const keyed = { groupID: GA, local: [page("a1")], global: [] };
+        const list = [page("b1"), { id: "b2", type: "item", libraryID: 9, itemKey: "K" }, { id: "b3", type: "text", label: "q", srcLibraryID: 9, srcItemKey: "PDFBBBBB" }];
+        for (const first of ["keyed", "list"]) {
+            const e: Array<[string, unknown]> = [["5:PDFAAAAA", clone(keyed)], ["9:PDFAAAAA", clone(list)]];
+            const doc: any = { version: 2, bookmarks: [], readerBookmarks: Object.fromEntries(first === "keyed" ? e : e.reverse()) };
+            const st = wvBmGkDecode(doc, B);
+            expect(st.merged, first).to.equal(1);
+            expect(Object.keys(doc.readerBookmarks), first).to.deep.equal(["9:PDFAAAAA"]);
+            const v = doc.readerBookmarks["9:PDFAAAAA"];
+            expect([v.groupID, v.local.map((n: any) => n.id).sort(), v.global.map((n: any) => n.id)], first).to.deep.equal([GA, ["a1", "b1"], ["b2", "b3"]]);
+            expect((clone(wvBmGkEncode(doc, B)) as any).readerBookmarks["9:PDFAAAAA"].groupID, first).to.equal(GA);
+            const n: Array<[string, unknown]> = [["5:PDFAAAAA", clone(keyed)], ["9:PDFAAAAA", null]];
+            const odd: any = { version: 2, bookmarks: [], readerBookmarks: Object.fromEntries(first === "keyed" ? n : n.reverse()) };
+            wvBmGkDecode(odd, B);
+            expect(wvBmGkIds(odd), first + ", a null").to.deep.equal(["doc/a1"]);
+            expect(Object.keys(odd.readerBookmarks), first + ", a null").to.deep.equal(["9:PDFAAAAA"]);
+        }
+    });
+
     it("not a document at all: nothing happens, nothing throws", () => {
         for (const d of [null, undefined, 3, "x", [], { bookmarks: "no" }]) {
             expect(() => wvBmGkDecode(d, A)).to.not.throw();
@@ -606,5 +689,59 @@ describe("lib/bm-groupkey -- a damaged file", () => {
         const doc: any = { version: 2, bookmarks: [node] };
         expect(() => wvBmGkDecode(doc, A)).to.not.throw();
         expect(() => wvBmGkEncode(doc, A)).to.not.throw();
+    });
+    it("odd reader entries: their values too are written as they are, the records inside keyed", () => {
+        const rec = (id: string) => ({ id, type: "item", libraryID: 5, itemKey: "K" });
+        const doc: any = { version: 2, bookmarks: [], readerBookmarks: {
+            "nocolon": { local: [rec("n")], global: [] }, "5:": { local: [], global: [] }, "6:ARRAY": [rec("a")], "5:NULLV": null,
+        } };
+        wvBmGkDecode(doc, A);
+        expect(clone(wvBmGkEncode(doc, A)).readerBookmarks).to.deep.equal({
+            "nocolon": { local: [{ ...rec("n"), groupID: GA }], global: [] }, "5:": { local: [], global: [] },
+            "6:ARRAY": [{ ...rec("a"), groupID: GA }], "5:NULLV": null,
+        });
+    });
+    it("the stamp: odd nodes and entries are passed over, the others get their group ID", () => {
+        for (const d of [null, undefined, 3, "x", []]) expect(() => wvBmGkStamp(d, A)).to.not.throw();
+        const doc: any = {
+            version: 2, bookmarks: [null, 7, { id: "i", type: "item", libraryID: 6, itemKey: "K" }],
+            readerBookmarks: { "nocolon": { local: [], global: [] }, "5:NULLV": null,
+                "6:ARRAY": [{ id: "a", type: "item", libraryID: 5, itemKey: "K" }], "5:PDFAAAAA": { local: [], global: [] } },
+        };
+        expect(() => wvBmGkStamp(doc, A)).to.not.throw();
+        expect(doc.bookmarks[2].groupID).to.equal(GB);
+        expect(doc.readerBookmarks["6:ARRAY"][0].groupID).to.equal(GA);
+        expect(doc.readerBookmarks["5:PDFAAAAA"].groupID).to.equal(GA);
+    });
+    it("the ids: folders, both sections and array entries included, odd nodes passed over", () => {
+        const doc = {
+            bookmarks: [null, { id: "a", type: "item" }, { id: "f", type: "folder", children: [{ id: "b", type: "item" }] }, { id: 7, type: "item" }],
+            readerBookmarks: { "5:X": { local: [{ id: "c" }], global: [{ id: "d" }] }, "6:Y": [{ id: "e" }] },
+        };
+        expect(wvBmGkIds(doc)).to.deep.equal(["doc/c", "doc/d", "doc/e", "lib/7", "lib/a", "lib/b", "lib/f"]);
+        expect(wvBmGkIds({ bookmarks: [{ id: "a" }] })).to.deep.equal(["lib/a"]);
+        expect(wvBmGkIds(null)).to.deep.equal([]);
+    });
+    it("folders deeper than 64 are left as they are", () => {
+        let node: any = { id: "leaf", type: "item", libraryID: 5, itemKey: "K" };
+        for (let i = 0; i < 200; i++) node = { id: "f" + i, type: "folder", children: [node] };
+        const doc: any = { version: 2, bookmarks: [node] };
+        const leaf = (d: any) => { let n = d.bookmarks[0]; while (n.children) n = n.children[0]; return n; };
+        wvBmGkDecode(doc, A);
+        wvBmGkStamp(doc, A);
+        expect(leaf(doc)).to.not.have.property("groupID");
+        expect(leaf(wvBmGkEncode(doc, A))).to.not.have.property("groupID");
+        expect(wvBmGkIds(doc)).to.have.length(65);
+    });
+    it("a library number that is a text is never looked up, whatever the resolver would answer", () => {
+        const byKey: Record<string, number> = { 5: GA };
+        const loose: WvBmGkResolver = { groupOf: (lib) => byKey[lib] ?? null, libraryOf: (gid) => (gid === GA ? 5 : null) };
+        const rec = { id: "d", type: "item", libraryID: "5", itemKey: "K", label: "l" };
+        const doc: any = { version: 2, bookmarks: [clone(rec)] };
+        wvBmGkDecode(doc, loose);
+        expect(doc.bookmarks[0]).to.deep.equal(rec);
+        wvBmGkStamp(doc, loose);
+        expect(doc.bookmarks[0]).to.deep.equal(rec);
+        expect((wvBmGkEncode(doc, loose) as any).bookmarks[0]).to.deep.equal(rec);
     });
 });

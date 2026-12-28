@@ -1,7 +1,7 @@
 // Where a researcher worked, as a history (affdates140; the Weavero master, 2026-12-22 18:48): ORCID's dates. A place OpenAlex
 // alone read in their papers is known, not shown (pplook141, MJT 2026-12-23 21:50). Recorded shapes, invented people and places.
 import { expect } from "chai";
-import { wvPpPlaceAct, wvPpPlaceRows, wvPpPlaceRowsBy, wvPpPlaces, wvPpPlacesOf, wvPpYearRuns } from "../../src/lib/people-places";
+import { wvPpPlaceAct, wvPpPlaceRows, wvPpPlaceRowsBy, wvPpPlaces, wvPpPlacesOf, wvPpYearRuns, wvPpNotTheirId } from "../../src/lib/people-places";
 import { wvPpAge, wvPpLiveLines, wvPpMatchLines, wvPpMerge, wvPpNewRecord, wvPpNormalizeRecord, wvPpShown } from "../../src/lib/people-record";
 import { wvPpWorks } from "../../src/lib/people-sources";
 import { wvPpStoreDoc } from "../../src/lib/people-store";
@@ -64,6 +64,23 @@ describe("lib/people-places", () => {
         expect(p).to.deep.include({ runs: [[null, 2010]], now: false, over: true, jobs: [] });
     });
 
+    it("an end without a start, beside another post there: its own period unless the other covers it, in every order", () => {
+        const years = (...jobs: unknown[]) => wvPpPlaceRows(wvPpNewRecord("p1", "Fewcombe", "Rae"), wvPpPlaces({ orcid: orcid(jobs) })).map((x) => x.years);
+        const F = "Fjord University", end = job(F, null, null, 2010);
+        for (const [from, to, said] of [[2011, null, "2010, 2011–"], [2011, 2015, "2010, 2011–2015"], [2010, null, "2010–"], [2004, 2012, "2004–2012"], [2001, 2005, "2001–2005, 2010"]] as Array<[number, number | null, string]>) {
+            expect(years(end, job(F, null, from, to)), said).to.deep.equal([said]);
+            expect(years(job(F, null, from, to), end), said + ", the other order").to.deep.equal([said]);
+        }
+        expect(years(end, end)).to.deep.equal(["2010"]);
+    });
+
+    it("the wider institution of the PhD's place, with papers there long after the PhD", () => {
+        const peat = at("I1", "Peat University", [2003, 2012, 2013]);
+        Object.assign(peat.institution, { lineage: ["https://openalex.org/I1", "https://openalex.org/I2"] });
+        const part = (studies: unknown[]) => wvPpPlaces({ orcid: orcid([], studies), openalex: [author("A1", peat, at("I2", "Silt Society", [2003, 2012, 2013]))] }).find((p) => p.name === "Silt Society")!.part;
+        expect([part([]), part([study("Peat University", "PhD", 2000, 2004)])]).to.deep.equal(["Peat University", "Peat University"]);
+    });
+
     it("one year of papers alone: few, last, never dropped; two profiles of one person are one history", () => {
         const ps = wvPpPlaces({ openalex: [author("A1", at("I3", "Dune College", [2024], R3), at("I2", "Silt Institute", [2012], R2)), author("A2", at("I2", "Silt Institute", [2013], R2))] });
         expect(ps.map((p) => [p.name, p.few, p.runs])).to.deep.equal([["Silt Institute", false, [[2012, 2013]]], ["Dune College", true, [[2024, 2024]]]]);
@@ -101,6 +118,21 @@ describe("lib/people-places", () => {
 
     it("answers that are not what they should be give nothing", () => {
         for (const x of [null, {}, { orcid: 3 }, { openalex: [null, { affiliations: [null, { years: ["x"] }] }] }]) expect(wvPpPlaces(x as never)).to.deep.equal([]);
+    });
+    it("a post within the years of another shortens nothing; the present post first, whatever ORCID's order", () => {
+        const [p] = wvPpPlaces({ orcid: orcid([job("Fjord University", "Lecturer", 2000, 2010, R1), job("Fjord University", "Dean", 2003, 2005, R1)]) });
+        expect(p.runs).to.deep.equal([[2000, 2010]]);
+        const [q] = wvPpPlaces({ orcid: orcid([job("Fjord University", "Lecturer", 2004, 2010, R1), job("Fjord University", "Professor", 2010, null, R1)]) });
+        expect(q.jobs.map((j) => j.role)).to.deep.equal(["Professor", "Lecturer"]);
+    });
+    it("two institutions of one name with two ROR ids are two", () => {
+        const ps = wvPpPlaces({ orcid: orcid([job("National Mud Institute", null, 2004, 2010, R1), job("National Mud Institute", null, 2011, null, R2, "SE")]) });
+        expect(ps.map((p) => [p.ror, p.runs])).to.deep.equal([[R2, [[2011, null]]], [R1, [[2004, 2010]]]]);
+    });
+    it("one OpenAlex id is one place, whatever its name; two papers of a year are two; no year is no year", () => {
+        const ps = wvPpPlaces({ openalex: [author("A1", at("I2", "Silt Institute", [2012])), author("A2", at("I2", "Silt Research Institute", [2013]))], works: [{ year: 2012, at: ["I2"] }, { year: 2012, at: ["I2"] }] });
+        expect(ps.map((p) => [p.name, p.oa, p.runs, p.byYear])).to.deep.equal([["Silt Institute", ["I2"], [[2012, 2013]], { 2012: 2 }]]);
+        expect(wvPpPlaces({ openalex: [author("A1", at("I2", "Silt Institute", [null as never, 2012]))] })[0].runs).to.deep.equal([[2012, 2012]]);
     });
 });
 
@@ -229,5 +261,28 @@ describe("lib/people-places -- the list that stands for Institution and Country"
         expect(wvPpWorks({ results: [w("W1", 2012, by("A1", "I2"))] })[0]).to.not.have.property("at");
         const ps = wvPpPlaces({ openalex: [author("A1", at("I2", "Silt Institute", [2012, 2013], R2), at("I3", "Dune College", [2012]))], works });
         expect(ps.map((p) => [p.name, p.papers])).to.deep.equal([["Silt Institute", 2], ["Dune College", 1]]);
+    });
+    it("the user's institution and its place: found by the ROR id, the history's years, the kept place's country", () => {
+        expect(show(rec(inst("University of the Fjords", "openalex", "chosen", { ref: { ror: R1 } })))).to.deep.equal([
+            ["own", "University of the Fjords", "NO", "2004–2010", "chosen"], ["place", "Silt Institute", "SE", "2011–", ""]]);
+        expect(show(rec(inst("Fjord University", "orcid", "chosen", { years: "2008–2010" })))[0][3]).to.equal("2004–2010");
+        const r = rec(inst("Reed School", "me", "chosen"));
+        wvPpPlaceAct(r, hist().find((p) => p.name === "Reed School")!, "keep", "2026-12-22");
+        expect(show(r)[0]).to.deep.equal(["own", "Reed School", "FI", "", "chosen"]);
+        expect(show(rec(inst("Moss Academy", "openalex", "chosen", { years: "2012–2025" })), [])).to.deep.equal([["own", "Moss Academy", "", "2012–2025", "chosen"]]);
+        expect(wvPpPlaceRows(rec(), hist()).map((x) => x.papers)).to.deep.equal([false, false]);
+    });
+    it("a country kept from a source is the user's; one their institution has is not said again", () => {
+        expect(show(rec(land("FI", "openalex", "chosen")))[0]).to.deep.equal(["own", "", "FI", "", "chosen"]);
+        expect(show(rec(inst("Fjord University", "openalex", "chosen"), land("NO", "me", "alternative"), land("FI", "openalex", "chosen"))).map((x) => [x[0], x[1], x[2]]))
+            .to.deep.equal([["own", "Fjord University", "NO"], ["own", "", "FI"], ["place", "Silt Institute", "SE"]]);
+    });
+    it("some sources only: an institution removed on a source not shown stays removed", () => {
+        const r = rec(inst("Fjord University", "openalex", "rejected"));
+        expect(wvPpPlaceRowsBy(r, { ...r, lines: [] }, hist(), () => true).map((x) => x.name)).to.deep.equal(["Silt Institute"]);
+    });
+    it("a rejected profile or iD is another person's; a kept one, or another fact rejected, is not", () => {
+        const no = (fact: string, status: string) => wvPpNotTheirId({ fact, value: "x", source: "openalex", status } as never);
+        expect([no("openalex", "rejected"), no("orcid", "rejected"), no("orcid", "chosen"), no("institution", "rejected")]).to.deep.equal([true, true, false, false]);
     });
 });

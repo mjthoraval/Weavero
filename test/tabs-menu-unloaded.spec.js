@@ -7,7 +7,8 @@
 // section; sessions: the session's body), and the native list's itemless test
 // answered "Zotero can draw it", so Zotero's own pass threw at that tab and the
 // list ended there. Now: NOT LOADED -> a row from the stored title carrying the
-// record's library and item id; GONE -> left out, as before.
+// record's library and item id; GONE -> left out, as before (a saved window says it:
+// saved-window-docs.spec.js).
 //
 // The "not loaded" state is stubbed (Items.get throws for one id, as Zotero
 // does for an unloaded group library), never made by touching a real group.
@@ -85,7 +86,7 @@ describe("Weavero -- List all Tabs: a tab whose library is not loaded keeps its 
             id: "wv-test-saved", kind: "reader", sessionId: null, name: "WV-TEST saved",
             tabs: [
                 { itemID: a.id, title: "Stored A" },
-                { itemID: b.id, title: "Stored B" },
+                { itemID: b.id, title: "WV-TEST loaded B" },
                 { itemID: 987654321, title: "Gone" },
             ],
         }];
@@ -96,7 +97,8 @@ describe("Weavero -- List all Tabs: a tab whose library is not loaded keeps its 
             const secs = wv._wvSavedWindowsSections(null);
             const sec = secs.find((s) => (s.tabs || []).some((t) => t.itemID === a.id || t.item === b));
             assert.isOk(sec, "the saved window's section is still there: " + JSON.stringify(secs.map((s) => s.label)));
-            assert.lengthOf(sec.tabs, 2, "the not-loaded tab and the one after it; the gone one left out");
+            assert.lengthOf(sec.tabs, 3, "the not-loaded tab, the one after it, and the gone one, which says so");
+            assert.isTrue(sec.tabs[2].missing === true && sec.tabs[2].item === null);
             const ua = sec.tabs[0];
             assert.isTrue(ua.unloaded === true && ua.item === null, "the first tab is the not-loaded one");
             assert.strictEqual(ua.title, "Stored A");

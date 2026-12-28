@@ -88,7 +88,7 @@ describe("Weavero — Researchers: the Publications take the page's whole width;
             if (!wide) {
                 // Three rows whole at the least, and all 8 reached: the last one by the list's own scroll.
                 const b = q("[data-wv-pp-works='openalex'] .virtualized-table-body");
-                const whole = () => { const v = b.getBoundingClientRect(); return qa("[data-wv-pp-works='openalex'] [data-wv-pp-work]").filter((r) => { const x = r.getBoundingClientRect(); return x.height > 0 && x.top >= v.top - 1 && x.bottom <= v.bottom + 1; }).map((r) => r.getAttribute("data-wv-pp-work")); };
+                const whole = () => { const v = b.getBoundingClientRect(); return qa("[data-wv-pp-works='openalex'] [data-wv-pp-work]").filter((r) => { const x = r.getBoundingClientRect(); return x.height > 0 && x.top >= v.top - 1 && x.bottom <= v.bottom + 1; }).sort((a, z) => a.getBoundingClientRect().top - z.getBoundingClientRect().top).map((r) => r.getAttribute("data-wv-pp-work")); };
                 const seen = whole();
                 assert.isAtLeast(seen.length, 3, "three whole rows in the narrow window");
                 assert.strictEqual(seen[0], "W88000101", "from the first publication on");
@@ -107,15 +107,15 @@ describe("Weavero — Researchers: the Publications take the page's whole width;
             // Publications are the part below, under the cards' part (the tracks, then Citing my work),
             // the whole width of the page; their toolbar and table start at the section's content left, the cards'
             // left edge (both parts padded alike).
-            const sec = q("[data-wv-pp-sec='works']"), tools = q("[data-wv-pp-sec='works'] .wv-pp-wtools"), ptop = q(".wv-pp-main > .wv-pp-ptop");
-            assert.isOk(sec && tools && ptop, "the Publications, their toolbar, the cards' part");
+            const sec = q("[data-wv-pp-sec='works']"), tools = q("[data-wv-pp-sec='works'] .wv-pp-wtable"), ptop = q(".wv-pp-main > .wv-pp-ptop");
+            assert.isOk(sec && tools && ptop, "the Publications, their table, the cards' part");
             const c = content(), sr = sec.getBoundingClientRect(), lr = tools.getBoundingClientRect();
             const scs = win.getComputedStyle(sec);
             const secLeft = sr.left + parseFloat(scs.paddingLeft);
             assert.isAtLeast(sr.top, ptop.getBoundingClientRect().bottom - 0.5, at + ": the Publications under the cards' part (section top " + f1(sr.top) + ")");
             assert.isAtMost(Math.abs(sr.left - c.left), 0.5, at + ": the section's left edge " + f1(sr.left) + " = the page's content left " + f1(c.left));
             assert.isAtMost(Math.abs(sr.right - c.right), 0.5, at + ": the section's right edge " + f1(sr.right) + " = the page's content right " + f1(c.right));
-            assert.isAtMost(Math.abs(lr.left - secLeft), 0.5, at + ": the toolbar's left edge " + f1(lr.left) + " = the section's content left " + f1(secLeft));
+            assert.isAtMost(Math.abs(lr.left - secLeft), 0.5, at + ": the table's left edge " + f1(lr.left) + " = the section's content left " + f1(secLeft));
             const tl = tracks.getBoundingClientRect().left;
             assert.isAtMost(Math.abs(lr.left - tl), 0.5, at + ": level with the cards' left edge " + f1(tl));
             assert.isAtMost(page().scrollWidth, page().clientWidth, at + ": nothing past the page's width");

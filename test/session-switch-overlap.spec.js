@@ -1,4 +1,4 @@
-/* global describe, it, before, after, afterEach, assert, Zotero, wvT */
+/* global describe, it, before, after, beforeEach, afterEach, assert, Zotero, wvT */
 
 // A session switch records the workspace it leaves, then takes it down (review
 // 2026-12-23, r3-itempane findings 1, 2 and 6):
@@ -70,13 +70,13 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
         || Zotero.getMainWindows().some(w => /** @type {any} */ (w)._wvManagedWindow && !/** @type {any} */ (w)._wvDevInitDone));
 
     before(async function () {
+        items.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv || !wv._wvTabSessionSwitch) wvT.absent("_wvTabSessionSwitch");
         win = Zotero.getMainWindows()[0];
         await wv._wvTabSessionInit();
         doc0 = JSON.stringify(wv._wvTabSessionDoc);
         pins0 = JSON.stringify(wv._pinnedTabsGet ? wv._pinnedTabsGet() : []);
-        items = [];   // a case rerun alone at the end of the run comes here again: not the documents erased after the suite
         for (const n of ["a", "b", "c", "d", "e"]) items.push(await wvT.createTestPDFItem("wv-overlap-" + n));
     });
 
@@ -242,6 +242,104 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
         await whileComing(() => { Ses.getPendingPaneStates = () => [{}]; }, () => { if (own) Ses.getPendingPaneStates = real; else delete Ses.getPendingPaneStates; });
     });
 
+    // The start's last repair (tabs.ts _wvReconcileManagedWindows) loads each document that did not come back, then opens
+    // its tab. A switch asked meanwhile left the session without it, and the tab came back in the next one (2026-12-27).
+    describe("a tab the start has still to put back", () => {
+        const FIELDS = ["_wvBootWindowStoreDoc", "_wvManagedReconciled", "_wvIsAnchorWindow", "_wvStartRepair", "_wvStartRepairMs"];
+        const docOf = i => ({ type: "reader", title: "t" + i, data: { itemID: items[i].id } });
+        const lib = { type: "library", title: "", data: {} };
+        const everywhere = i => Zotero.getMainWindows().reduce((n, w) => n + tabsOf(w, items[i].id).length, 0);
+        let kept;
+        beforeEach(() => { kept = FIELDS.map(k => [k, Object.prototype.hasOwnProperty.call(wv, k), wv[k]]); });
+        afterEach(() => { for (const [k, had, v] of kept) { if (had) wv[k] = v; else delete wv[k]; } });
+
+        /** Document 1 is missing from `w`, whose saved tabs are `saved`; `load` stands for the load of document 1. The
+         *  repair starts, `ask` is called, and `end` runs once that is over, or has waited a second and a half. */
+        async function during(w, saved, load, ask, end) {
+            const own = Object.getOwnPropertyDescriptor(Zotero.Items, "getAsync"), real = Zotero.Items.getAsync;
+            Object.assign(wv, { _wvBootWindowStoreDoc: { windows: [{ kind: "main-anchor", tabs: saved }] }, _wvManagedReconciled: false, _wvIsAnchorWindow: x => x === w });
+            Zotero.Items.getAsync = /** @type {any} */ (async function (id, ...a) {
+                if (id === items[1].id) await load();
+                return /** @type {any} */ (real).call(Zotero.Items, id, ...a);
+            });
+            try {
+                const repair = wv._wvReconcileManagedWindows(), asked = ask();
+                await Promise.race([asked, wvT.sleep(1500)]);   // fixed-wait: a change of session that does not wait is over by then, or far into it
+                end();
+                await Promise.all([repair, asked]);
+            }
+            finally {
+                end();
+                if (own) Object.defineProperty(Zotero.Items, "getAsync", own); else delete (/** @type {any} */ (Zotero.Items)).getAsync;
+            }
+            await wvT.waitFor(() => !pending(), 15000);
+        }
+        const gate = () => { let go = () => {}; const p = new Promise(r => { go = () => r(undefined); }); return { load: () => p, go }; };
+
+        for (const [what, ask] of /** @type {Array<[string, () => Promise<void>]>} */ ([["a switch", () => wv._wvTabSessionSwitch("b")], ["New Session", () => wv._wvTabSessionNewEmpty(win)]])) {
+            it(what + ": the tab is in the session left, once, at its place, and in no other", async () => {
+                await store([S("a", [[1, 0]]), S("b", [[2]])], "a");
+                await openDoc(0);
+                const g = gate();
+                await during(win, [lib, docOf(1), docOf(0)], g.load, ask, g.go);
+                assert.deepEqual(sess("a").windows.flatMap(w => w.tabs.map(t => t.itemKey)), [items[1].key, items[0].key]);
+                assert.deepEqual(keysOf(sess("b")), K(2));
+                assert.notStrictEqual(wv._wvTabSessionGetActiveId(), "a");
+                assert.strictEqual(everywhere(1), 0, "not in the windows of the session opened");
+            });
+        }
+
+        it("of a window the switch closes: the same", async () => {
+            await store([S("a", [[0], [3]]), S("b", [[2]])], null);
+            await wv._wvTabSessionSwitch("a");
+            assert.isOk(await wvT.waitFor(() => !pending() && open(items[3].id) && !wv._wvTabSessionDoc.switchingTo, 25000), "both windows are there");
+            const w2 = Zotero.getMainWindows().find(w => tabsOf(w, items[3].id).length);
+            assert.notStrictEqual(w2, win);
+            const g = gate();
+            await during(w2, [lib, docOf(3), docOf(1)], g.load, () => wv._wvTabSessionSwitch("b"), g.go);
+            assert.deepEqual(sess("a").windows.map(w => w.tabs.map(t => t.itemKey)), [[items[0].key], [items[3].key, items[1].key]]);
+            assert.deepEqual(keysOf(sess("b")), K(2));
+            assert.strictEqual(everywhere(1), 0);
+        });
+
+        it("no change of session: a record made meanwhile has the tab, once, at its place, and so has the next", async () => {
+            await store([S("a", [[0]])], "a");
+            await openDoc(0);
+            const g = gate(), recorded = async () => { await wv._wvTabSessionTrackingFlush(); return sess("a").windows.flatMap(w => w.tabs.map(t => t.itemKey)); };
+            await during(win, [lib, docOf(1), docOf(0)], g.load, async () => {
+                assert.deepEqual(await recorded(), [items[1].key, items[0].key]);
+                assert.strictEqual(everywhere(1), 0, "fixture: recorded before it was back");
+                g.go();
+            }, g.go);
+            assert.strictEqual(everywhere(1), 1, "put back");
+            assert.deepEqual(await recorded(), [items[1].key, items[0].key]);
+        });
+
+        it("a repair longer than its time: the switch goes on, and the session left has the tab", async () => {
+            await store([S("a", [[0, 1]]), S("b", [[2]])], "a");
+            await openDoc(0);
+            wv._wvStartRepairMs = 300;
+            const g = gate();
+            await during(win, [lib, docOf(0), docOf(1)], g.load, async () => {
+                await wv._wvTabSessionSwitch("b");
+                assert.strictEqual(wv._wvTabSessionGetActiveId(), "b", "with the document still loading");
+                g.go();
+            }, () => {});
+            assert.deepEqual(keysOf(sess("a")), K(0, 1));
+            assert.deepEqual(keysOf(sess("b")), K(2));
+            assert.strictEqual(everywhere(1), 0, "nor put back after it");
+        });
+
+        it("a repair that fails: the session left has the tab", async () => {
+            await store([S("a", [[0, 1]]), S("b", [[2]])], "a");
+            await openDoc(0);
+            await during(win, [lib, docOf(0), docOf(1)], async () => { throw new Error("wv-test"); }, () => wv._wvTabSessionSwitch("b"), () => {});
+            assert.deepEqual(keysOf(sess("a")), K(0, 1));
+            assert.deepEqual(keysOf(sess("b")), K(2));
+            assert.strictEqual(everywhere(1), 0);
+        });
+    });
+
     it("something that never ends does not hold the sessions for good", async () => {
         await here([S("b", [[2]])]);
         const ms = wv._wvTabSessionSettleMs;
@@ -293,6 +391,94 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
         }
     });
 
+    // Until a rebuild's windows are back no tab group is deleted as empty (`_wvTabGroupRestoreGuard`). Each switch let go
+    // of that 2.5 s after its rebuild: the first one's ran out while the second still waited for its windows (2026-12-25).
+    const G = "wvg-overlap", grouped = () => {
+        const s = S("c", [[], [3, 4]]);
+        for (const t of s.windows[1].tabs) t.groupId = G;
+        s.tabGroups = [{ id: G, name: "WV-TEST overlap", color: "blue", members: [3, 4].map(i => ({ libraryID: items[i].libraryID, itemKey: items[i].key })) }];
+        return s;
+    };
+    const hasGroup = () => wv._tabGroupsGet().some(g => g.id === G);
+    const inGroup = () => Zotero.getMainWindows().flatMap(w => [3, 4].flatMap(i => tabsOf(w, items[i].id))).filter(t => wv._wvTabGroupStamp(t) === G).length;
+    const held = () => !!wv._wvTabGroupRestoreGuard;
+    /** Session "c" opened once, its group seen in its second window, then left for "a" a while ago. */
+    async function groupSeen() {
+        await here([S("b", [[2]]), grouped()]);
+        await wv._wvTabSessionSwitch("c");
+        assert.isOk(await wvT.waitFor(() => inGroup() === 2 && !held() && !pending(), 20000), "fixture: the group is open");
+        await wvT.waitFor(() => wv._wvGroupSeenOpen && wv._wvGroupSeenOpen.has(G), 5000);
+        await wv._wvTabSessionSwitch("a");
+        assert.isOk(await wvT.waitFor(() => !held() && !pending(), 20000), "fixture: back in the first session");
+    }
+    /** What protects a group for 20 s after a window or a tab closed is over. */
+    const longAgo = () => { wv._wvMainWindowClosingAt = 0; Z._wvGroupPendingClose = {}; };
+    /** The step after which the session's second window comes. */
+    const beforeWindows = () => native() ? "_wvWindowsTransfer" : "_wvTabSessionApplyMainState";
+
+    it("a switch whose rebuild fails: the hold on the tab groups ends all the same", async () => {
+        const groups0 = JSON.stringify(wv._tabGroupsGet()), step = native() ? "_wvTabSessionTearDownNative" : "_wvTabSessionTearDown";
+        try {
+            await here([S("b", [[2]])]);
+            assert.isOk(await wvT.waitFor(() => !held() && !pending(), 20000), "fixture: no switch before it under way");
+            let err = null;
+            wv[step] = () => { throw new Error("wv-test"); };
+            try { await wv._wvTabSessionSwitch("b"); } catch (e) { err = e; }
+            finally { delete wv[step]; }
+            assert.isOk(err, "fixture: it failed");
+            assert.isFalse(held(), "nothing is coming back: over with the switch");
+        }
+        finally { wv._wvTabGroupRestoreGuard = false; wv._tabGroupsSet(JSON.parse(groups0)); }
+    });
+
+    it("two switches in quick succession: a tab group whose window is still to come stays, and the hold ends with the last switch", async () => {
+        const groups0 = JSON.stringify(wv._tabGroupsGet()), step = beforeWindows();
+        try {
+            await groupSeen();
+            longAgo();
+            await wv._wvTabSessionSwitch("b");
+            const real = wv[step];
+            wv[step] = async function (...a) { await wvT.sleep(4000); return real.apply(this, a); };   // fixed-wait: a slow machine, longer than the first switch's hold
+            try { await wv._wvTabSessionSwitch("c"); }
+            finally { delete wv[step]; }
+            assert.isOk(await wvT.waitFor(() => open(items[3].id) && open(items[4].id), 20000), "its tabs are open");
+            assert.isTrue(hasGroup(), "the group is there");
+            assert.strictEqual(inGroup(), 2, "with its tabs");
+            for (const w of Zotero.getMainWindows().slice(1)) w.close();
+            assert.isOk(await wvT.waitFor(() => !held(), 10000), "the hold ends, a window closed meanwhile or not");
+        }
+        finally { wv._tabGroupsSet(JSON.parse(groups0)); }
+    });
+
+    it("Weavero turned off while the hold waits: its instance draws nothing any more", async () => {
+        let n = 0;
+        const hold = {}, off = Object.assign(Object.create(wv), { _wvDestroyed: false, _wvTabSessionHold: hold, _wvTabSessionComing: () => true,
+            _wvTabGroupApplyEverywhere: () => { n++; }, _applyPinnedTabs: () => { n++; } });
+        const p = off._wvTabSessionHoldEnd(hold);
+        off._wvDestroyed = true;
+        await p;
+        assert.strictEqual(n, 0);
+    });
+
+    // A session saved before it recorded its tab groups has no hold on them, which kept its pins too. The first switch's
+    // 15 s for the pins ended the second one's: a pinned tab whose window came later was unpinned (2026-12-25).
+    it("two switches in quick succession: a pinned tab whose window is still to come stays pinned", async () => {
+        const step = beforeWindows(), old = S("c", [[], [3]]);
+        delete old.tabGroups;
+        old.windows[1].tabs[0].pinned = true;
+        const isPinned = () => wvT.lib().wvZoteroPinsTabs()
+            ? Zotero.getMainWindows().some(w => tabsOf(w, items[3].id).some(t => t.pinned))
+            : wv._pinnedTabsGet().some(p => p.itemKey === items[3].key);
+        await here([S("b", [[2]]), old]);
+        await wv._wvTabSessionSwitch("b");
+        const real = wv[step];
+        wv[step] = async function (...a) { await wvT.sleep(16000); return real.apply(this, a); };   // fixed-wait: longer than the first switch's 15 s
+        try { await wv._wvTabSessionSwitch("c"); }
+        finally { delete wv[step]; }
+        assert.isOk(await wvT.waitFor(() => open(items[3].id) && !pending(), 20000), "its tab is open");
+        assert.isOk(await wvT.waitFor(isPinned, 5000), "and pinned");
+    });
+
     it("a switch that fails does not hold the next one", async () => {
         await here([S("b", [[2]]), S("c", [[3]])]);
         wv._wvTabSessionReconstruct = async () => { delete wv._wvTabSessionReconstruct; throw new Error("wv-test"); };
@@ -337,13 +523,13 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
     for (const fails of [false, true]) {
         it("Zotero is closing when the rebuild " + (fails ? "fails" : "ends") + ": the switch stays marked as under way; a quit called off goes on", async () => {
             await here([S("b", [[2]])]);
-            const h = holdRebuild(), quitting = wv._wvQuitting;
+            const h = holdRebuild(), quitting = wv._wvQuitting, tabs = wv._wvTabSessionReconstructTabs;
             let p, over = false;
             try {
+                if (fails) wv._wvTabSessionReconstructTabs = async function (...a) { await tabs.apply(this, a); throw new Error("wv-test"); };
                 p = wv._wvTabSessionSwitch("b").catch(() => {}).then(() => { over = true; });
                 await h.reached;
                 wv._wvQuitting = true;   // tabs.ts, at Zotero's quit-application-requested
-                if (fails) wv._wvTabSessionPinsSettle = () => { delete wv._wvTabSessionPinsSettle; throw new Error("wv-test"); };
                 h.release();
                 await wvT.sleep(1200);   // fixed-wait: a switch that does not look at the quit has ended by then
                 assert.isFalse(over, "it waits");
@@ -351,7 +537,7 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
                 const file = JSON.parse(await IOUtils.readUTF8(wv._wvTabSessionPath()));
                 assert.deepEqual([file.activeSessionId, file.switchingTo], ["a", "b"], "what the next start reads");
             }
-            finally { h.release(); delete wv._wvTabSessionPinsSettle; wv._wvQuitting = quitting; await p; }
+            finally { h.release(); wv._wvQuitting = quitting; await p; delete wv._wvTabSessionReconstructTabs; }
             assert.strictEqual(wv._wvTabSessionGetActiveId(), fails ? null : "b");
             assert.isUndefined(wv._wvTabSessionDoc.switchingTo);
             assert.deepEqual([keysOf(sess("a")), keysOf(sess("b"))], [K(0, 1), K(2)]);
@@ -779,6 +965,25 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
             wv[IN] = function (...a) { void gate.then(() => real.apply(wv, a)); };
             return () => { delete wv[IN]; go(); };
         }
+        it("one switch, its second window slower than the hold: the tab group in it stays", async function () {
+            if (native()) this.skip();   // version: Zotero 11 has them before the switch ends
+            const groups0 = JSON.stringify(wv._tabGroupsGet()), IN = "_wvInitDevMainWindow", real = wv[IN];
+            try {
+                await groupSeen();
+                longAgo();
+                wv[IN] = function (...a) { setTimeout(() => real.apply(wv, a), 4000); };   // the window there, its tabs late
+                try {
+                    await wv._wvTabSessionSwitch("c");
+                    assert.isOk(await wvT.waitFor(() => inGroup() === 2, 20000), "its tabs are open");
+                }
+                finally { delete wv[IN]; }
+                assert.isTrue(hasGroup(), "the group is there");
+                assert.isOk(await wvT.waitFor(() => !held(), 10000), "the hold ends");
+                assert.isTrue(hasGroup(), "and it stays");
+            }
+            finally { wv._tabGroupsSet(JSON.parse(groups0)); }
+        });
+
         // Zotero 10 restores the first window's saved tabs into every main window, at the end of its init, behind both
         // trees; the switch's own save of Zotero's session gave it that list again (GitHub's slow row, 2026-12-25).
         it("the new window's collections come late: it gets its own tabs only, in the window and in the record", async function () {

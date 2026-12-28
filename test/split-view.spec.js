@@ -290,6 +290,80 @@ describe("Weavero — split view: two tabs side by side", function () {
         finally { separateAll(); }
     });
 
+    it("Add Split View: what is typed stays when a tab opens or closes, and the list follows the tabs", async function () {
+        separateAll();
+        const t1 = tabOfItem(pdf1), t2 = tabOfItem(pdf2);
+        ZT.select(t1.id);
+        wv._wvTabSplitAddPicker(win, t1.id);
+        const pk = () => doc.querySelector("#wv-tsplit-layer .wv-tsplit-picker");
+        let late = null;
+        try {
+            await waitFor(pk, 5000, "the picker");
+            const ids = () => Array.from(pk().querySelectorAll(".wv-tsplit-row")).map(r => r.getAttribute("data-tab-id"));
+            const type = (text) => { const f = pk().querySelector("input"); f.value = text; f.dispatchEvent(new win.Event("input", { bubbles: true })); };
+            type("wv split late");
+            assert.deepEqual(ids(), [], "fixture: no tab of that name yet");
+            late = ZT.add({ type: "note-unloaded", title: "WV Split Late", data: { itemID: note.id }, select: false }).id;
+            await waitFor(() => ids().includes(late), 5000, "the new tab in the list");
+            assert.deepEqual(ids(), [late], "the list still narrowed");
+            assert.strictEqual(pk().querySelector("input").value, "wv split late", "the text is still there");
+            assert.strictEqual(doc.activeElement, pk().querySelector("input"), "and the focus in it");
+            ZT.close([late]);
+            await waitFor(() => !ids().includes(late), 5000, "the closed tab gone from the list");
+            late = null;
+            assert.strictEqual(pk().querySelector("input").value, "wv split late", "the text after the close");
+            type("");
+            assert.include(ids(), t2.id, "emptied: every tab again");
+        }
+        finally { separateAll(); if (late) ZT.close([late]); for (const s of (win._wvTSplits || []).slice()) wv._wvTabSplitRemove(win, s.id); wv._wvTabSplitSync(win); }
+    });
+
+    it("Add Split View: the keyboard stays in the document beside the list when a tab opens or closes; in the list, it stays there", async function () {
+        separateAll();
+        const t1 = tabOfItem(pdf1), made = [];
+        const pk = () => doc.querySelector("#wv-tsplit-layer .wv-tsplit-picker");
+        const ids = () => Array.from(pk().querySelectorAll(".wv-tsplit-row")).map(r => r.getAttribute("data-tab-id"));
+        const add = async () => {
+            const id = ZT.add({ type: "note-unloaded", title: "WV Split Beside", data: { itemID: note.id }, select: false }).id;
+            made.push(id);
+            await waitFor(() => ids().includes(id), 5000, "the new tab in the list");
+            await sleep(200);   // fixed-wait: a focus taken late would show
+            return id;
+        };
+        const close = async (id) => {
+            ZT.close([id]);
+            made.splice(made.indexOf(id), 1);
+            await waitFor(() => !ids().includes(id), 5000, "the closed tab gone from the list");
+            await sleep(200);   // fixed-wait: as above
+        };
+        ZT.select(t1.id);
+        wv._wvTabSplitAddPicker(win, t1.id);
+        try {
+            await waitFor(pk, 5000, "the picker");
+            const input = pk().querySelector("input"), beside = doc.getElementById(t1.id).querySelector("browser");
+            /** Where the keyboard is, in words: two elements compared print nothing. */
+            const at = () => {
+                const e = doc.activeElement;
+                return e === input ? "search field" : e === beside ? "document" : pk().contains(e) ? "row " + e.getAttribute("data-tab-id") : "elsewhere: " + (e && (e.id || e.localName));
+            };
+            await waitFor(() => at() === "search field", 5000, "opened: the keyboard in its search field");
+            beside.focus();
+            assert.strictEqual(at(), "document", "fixture: the keyboard in the document beside");
+            const a = await add();
+            assert.strictEqual(at(), "document", "a tab opened: still in the document");
+            await close(a);
+            assert.strictEqual(at(), "document", "a tab closed: still in the document");
+            // On a row: it stays on that row, and goes to the search field when the row's tab is closed.
+            const b = await add(), row = () => pk().querySelector('.wv-tsplit-row[data-tab-id="' + b + '"]');
+            row().focus();
+            await add();
+            assert.strictEqual(at(), "row " + b, "on the same row");
+            await close(b);
+            assert.strictEqual(at(), "search field", "its row gone: in the search field");
+        }
+        finally { separateAll(); if (made.length) ZT.close(made); for (const s of (win._wvTSplits || []).slice()) wv._wvTabSplitRemove(win, s.id); wv._wvTabSplitSync(win); }
+    });
+
     it("the picker draws each tab's icon as the tab bar does: every layer of Zotero's icon, not one size for all", async function () {
         // Zotero's tab icons are several background layers (the theme's icon at
         // `contain`, the other variants preloaded at `0px auto`). One inline size
@@ -504,6 +578,49 @@ describe("Weavero — split view: two tabs side by side", function () {
         await sleep(400);
         assert.ok(deck().hasAttribute("wv-tsplit"), "on again: the split");
         separateAll();
+    });
+
+    it("Open in Split View takes the file Zotero's own entry opens, the user's default first", async function () {
+        separateAll();
+        const L = libTab();
+        const paper = await wvT.createItem("journalArticle", { title: "WV-TEST split best file" });
+        const best = await wvT.createTestPDFItem("wv-split-best", { parentItemID: paper.id, title: "Z Full Text PDF" });
+        const first = await wvT.createTestPDFItem("wv-split-first", { parentItemID: paper.id, title: "A Supplement" });
+        // Weavero lists the file that opens first (attachments.ts): with these two off, the list is Zotero's, by title.
+        const orders = ["weavero.defattSortFirstDefault", "weavero.defattSortFirstAuto"].map(k => ({ k, was: Zotero.Prefs.get(k), user: Services.prefs.getBranch("extensions.zotero.").prefHasUserValue(k) }));
+        try {
+            for (const o of orders) Zotero.Prefs.set(o.k, false);
+            // The titles and the days are said here: two files made in one second have the same day.
+            for (const [att, title, day] of /** @type {Array<[any, string, string]>} */ ([[best, "Z Full Text PDF", "2020-01-01 00:00:00"], [first, "A Supplement", "2021-01-01 00:00:00"]])) {
+                att.setField("title", title);
+                att.dateAdded = day;
+                await att.saveTx();
+            }
+            await paper.reload(["childItems"], true);
+            const zotero = async () => (await paper.getBestAttachment()).id;
+            assert.strictEqual(paper.getAttachments()[0], first.id, "fixture: another file comes first by title");
+            assert.strictEqual(await zotero(), best.id, "fixture: Zotero opens the older one");
+            const opens = async (att, what) => {
+                ZT.select(L.id);
+                await wv._wvTabSplitOpenItem(win, paper);
+                const s = await waitFor(() => splitOf(L.id), 20000, "the split");
+                const t = ZT._tabs.find(x => x.id === (s.left === L.id ? s.right : s.left));
+                assert.strictEqual(t.data.itemID, att.id, what);
+                separateAll();
+                ZT.close([t.id]);
+                await waitFor(() => !ZT._tabs.some(x => x.id === t.id), 5000, "its tab closed");
+            };
+            await opens(best, "Zotero's own choice");
+            await wv._wvSetDefaultChild(first);
+            assert.strictEqual(await zotero(), first.id, "fixture: Zotero's entry follows the default");
+            await opens(first, "the default the user chose");
+        }
+        finally {
+            for (const o of orders) { if (o.user) Zotero.Prefs.set(o.k, o.was); else Zotero.Prefs.clear(o.k); }
+            separateAll();
+            await wvT.erase(best, first, paper);
+            ZT.select(tabOfItem(pdf1).id);
+        }
     });
 
     // weavero-dev 2026-11-11 (l10n.5 -> l10n.6, l10n.6 -> l10n.8): an upgrade kept the

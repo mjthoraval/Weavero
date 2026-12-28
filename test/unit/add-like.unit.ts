@@ -1,0 +1,40 @@
+// src/modules/add-like.ts: when the Add panel may say that a paper is in the library "already". Invented works only.
+import { expect } from "chai";
+
+const G = globalThis as unknown as { Zotero?: unknown }, had = Object.getOwnPropertyDescriptor(G, "Zotero");
+type Rec = Record<string, string>;
+
+describe("modules/add-like -- the older item without a DOI", () => {
+    let surely: typeof import("../../src/modules/add-like").wvAmSurely;
+    const TYPES = ["", "journalArticle", "book", "thesis", "webpage"];
+    before(async () => {
+        Object.defineProperty(G, "Zotero", { value: { locale: "en-US", ItemTypes: { getName: (n: number) => TYPES[n] }, Prefs: { get: () => undefined }, debug() {} }, configurable: true, writable: true });
+        surely = (await import("../../src/modules/add-like")).wvAmSurely;
+    });
+    after(() => { if (had) Object.defineProperty(G, "Zotero", had); else delete G.Zotero; });
+
+    const T = "Darker glaze on slowly fired tiles", BY = [["Dunning", "Paul"], ["Monaghan", "F."]];
+    const it0 = (o: Rec = {}, by = BY, type = 1) => {
+        const f: Rec = { title: T, date: "2011-03-00 March 2011", publicationTitle: "Journal of Invented Tiles", volume: "142", issue: "1", pages: "17-22", ...o };
+        return { itemTypeID: type, getField: (k: string) => f[k] || "", getCreators: () => by.map(([lastName, firstName]) => ({ lastName, firstName, creatorTypeID: 8 })) };
+    };
+    const REF = "Dunning P, Monaghan F. " + T + ". J Invented Tiles. 2011;142(1):17-22.";
+
+    it("title, people, year and place agree: already there", () => {
+        expect(surely(REF, it0())).to.equal(true);
+        expect(surely(REF, it0({ publicationTitle: "", journalAbbreviation: "J. Invented Tiles" })), "by the abbreviation alone").to.equal(true);
+    });
+    it("one of them another, or not in the item: only that it may be", () => {
+        const no: Array<[string, Rec, string[][]?, number?]> = [
+            ["another year", { date: "2014" }], ["no year", { date: "" }], ["another journal", { publicationTitle: "Annals of Other Tiles" }], ["no journal", { publicationTitle: "", volume: "", issue: "", pages: "" }],
+            ["other pages and volume", { volume: "9", pages: "301-309" }], ["another issue", { issue: "4" }], ["a second part", { title: T + " II" }], ["a longer title", { title: T + " and bricks" }],
+            ["a namesake", {}, [["Dunning", "Rosa"], ["Monaghan", "F."]]], ["another second author", {}, [["Dunning", "Paul"], ["Quill", "B."]]], ["one author alone", {}, [["Dunning", "Paul"]]], ["nobody", {}, []],
+            ["a thesis", { publicationTitle: "", volume: "", issue: "", pages: "", publisher: "University of Nowhere" }, [["Dunning", "Paul"]], 3], ["a web page", {}, BY, 4],
+        ];
+        for (const [what, o, by, type] of no) expect(surely(REF, it0(o, by, type)), what).to.equal(false);
+    });
+    it("a book by its publisher; a thesis by its university", () => {
+        expect(surely("Dunning, P. (2011). " + T + ". Norhof Press.", it0({ publicationTitle: "", volume: "", issue: "", pages: "", publisher: "Norhof Press" }, [["Dunning", "Paul"]], 2))).to.equal(true);
+        expect(surely("Dunning, P. (2011). " + T + ". PhD thesis, University of Leiehof.", it0({ publicationTitle: "", volume: "", issue: "", pages: "", publisher: "University of Leiehof" }, [["Dunning", "Paul"]], 3))).to.equal(true);
+    });
+});

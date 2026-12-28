@@ -4,7 +4,7 @@
 // One person, one paper, counts once.
 import { expect } from "chai";
 import { wvFdCitedIn } from "../../src/lib/feeds-follow";
-import { wvFdExportDoc, wvFdNameParse, wvFdScore, WV_FD_WEIGHTS, wvFdWatchedIs, wvFdWatchedKeys, wvFdWatchedUnique, WV_FD_MIN_COSINE } from "../../src/lib/feed-score";
+import { wvFdExportDoc, wvFdNameParse, wvFdScore, WV_FD_WEIGHTS, wvFdWatchedIs, wvFdWatchedKeys, wvFdWatchedUnique, wvFdWatchedAt, wvFdWatchedWithout, WV_FD_MIN_COSINE } from "../../src/lib/feed-score";
 
 const names = (...a: string[]) => a.map(wvFdNameParse);
 const fol = (name: string, forms: string[] = []) => ({ name, forms });
@@ -105,14 +105,47 @@ describe("counts140 -- one watched paper, one line (wvFdWatchedUnique)", () => {
         expect(wvFdWatchedUnique(["10.1234/abc", "10.1234/ABC Drop splashing on a dry smooth surface"])).to.deep.equal(["10.1234/abc Drop splashing on a dry smooth surface"]);
     });
 
-    it("a title line and the same title with a DOI: the first kept", () => {
+    it("a title line and the same title with a DOI: one line, with the DOI (review 2026-12-27)", () => {
         const T = "Drop splashing on a dry smooth surface";
-        expect(wvFdWatchedUnique([T, "10.1234/abc " + T])).to.deep.equal([T]);
+        expect(wvFdWatchedUnique([T, "10.1234/abc " + T])).to.deep.equal(["10.1234/abc " + T]);
+    });
+
+    it("the alerts file keeps the DOI of a paper whose title line comes first", () => {
+        const T = "Drop splashing on a dry smooth surface";
+        const doc = wvFdExportDoc({ myNames: [], followed: [], citedPersons: [], watched: [T, "10.1234/abc " + T], alerts: [] } as any, new Date("2026-12-27T12:00:00Z")) as any;
+        expect(doc.watched_works).to.deep.equal([{ doi: "10.1234/abc", label: T, enabled: true }]);
+    });
+
+    it("a DOI line and a title line that a later line joins become one, in the first one's place (2026-12-27)", () => {
+        const T = "Drop splashing on a dry smooth surface", all = "10.1234/abc " + T, other = "10.9/z Another paper with a long title";
+        for (const l of [["10.1234/abc", other, T, all], [T, other, "10.1234/abc", all]]) expect(wvFdWatchedUnique(l)).to.deep.equal([all, other]);
     });
 
     it("different papers all kept, in order", () => {
         const l = ["10.1234/a First paper with a long enough title", "10.1234/b Second paper with a long enough title", "A third paper known by its title"];
         expect(wvFdWatchedUnique(l)).to.deep.equal(l);
+    });
+    it("a line that has its title keeps it, whatever a later line of the same DOI says", () => {
+        const first = "10.1234/abc Drop splashing on a dry smooth surface";
+        expect(wvFdWatchedUnique([first, "10.1234/abc Another wording of the title"])).to.deep.equal([first]);
+        expect(wvFdWatchedUnique([first, "10.1234/abc"])).to.deep.equal([first]);
+    });
+});
+
+describe("review 2026-12-27 -- Watch for Citations unticked (wvFdWatchedWithout)", () => {
+    const T = "Drop splashing on a dry smooth surface";
+    it("every line that names the paper goes, the others stay in order", () => {
+        const l = ["10.1234/a First paper with a long enough title", "10.1234/abc " + T, T, "A third paper known by its title"];
+        const left = wvFdWatchedWithout(l, "10.1234/abc", T);
+        expect(left).to.deep.equal([l[0], l[3]]);
+        expect(wvFdWatchedAt(left, "10.1234/abc", T)).to.equal(-1);
+    });
+    it("the title line in other punctuation goes too", () => {
+        expect(wvFdWatchedWithout(["10.1234/abc", "Drop splashing on a dry, smooth surface."], "10.1234/abc", T)).to.deep.equal([]);
+    });
+    it("a line of the same title with another DOI is another paper", () => {
+        const l = ["10.48550/arXiv.9 " + T, "10.1234/abc " + T];
+        expect(wvFdWatchedWithout(l, "10.1234/abc", T)).to.deep.equal([l[0]]);
     });
 });
 

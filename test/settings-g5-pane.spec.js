@@ -95,7 +95,7 @@ describe("Weavero — the G5 Settings pane", function () {
         const paneSize = pw.getComputedStyle(doc.querySelector(".wv-pane")).fontSize;
         // Level 2: the G5 sub-groups' bands, one neutral fill (master 19:01: the band for these only).
         const subs = [...doc.querySelectorAll(".wv-pane .wv-g11 > label")];
-        assert.equal(subs.length, 31, "the G5 sub-headings, Data Sources the last one added (netset141)");
+        assert.equal(subs.length, 32, "the G5 sub-headings, Connections and Suggested the last one added (betaon357)");
         const band = pw.getComputedStyle(subs[0]).backgroundColor;
         assert.isFalse(transparent(subs[0]), "a sub-group has a band: " + band);
         assert.notEqual(band, green, "the band is not the group's green");
@@ -183,7 +183,7 @@ describe("Weavero — the G5 Settings pane", function () {
     it("sub-groups: folded when their group opens, the band toggles them, the open ones remembered", async function () {
         assert.ok(pw && !pw.closed, "Settings open (first test)");
         const heads = [...pw.document.querySelectorAll(".wv-pane .wv-g11[data-wv-head]")];
-        assert.equal(heads.length, 31, "the sub-groups");
+        assert.equal(heads.length, 32, "the sub-groups");
         // The previous tests opened every group: each sub-heading shows, folded, with its arrow.
         const open = heads.filter(h => !h.classList.contains("wv-sub-collapsed")).map(h => h.getAttribute("data-wv-head"));
         assert.deepEqual(open, [], "every sub-group folded at the first open");
@@ -252,6 +252,31 @@ describe("Weavero — the G5 Settings pane", function () {
             await pw.Zotero_Preferences._search("");
         }
         assert.isTrue(await until(() => !shown(b), 5000), "the search cleared: folded again");
+    });
+
+    it("the old name of Citing Papers, \"Cited by\", still finds its switch, which no longer shows it", async function () {
+        assert.ok(pw && !pw.closed, "Settings open (previous test)");
+        const cb = pw.document.querySelector('checkbox[preference="extensions.zotero.weavero.referencesCitedBy"]');
+        assert.notMatch(cb.getAttribute("label"), /cited by/i, "its label");
+        const b = cb.closest(".wv-block"), other = blocks("g11-annreader").find(x => x.querySelector("checkbox[label]"));
+        const sf = pw.document.getElementById("prefs-search");
+        // The box's own input event too: Weavero unfolds its groups on it (bindSearchExpand).
+        const search = async (term) => {
+            sf.value = term;
+            sf.dispatchEvent(new pw.Event("input", { bubbles: true }));
+            await pw.Zotero_Preferences._search(term);
+        };
+        try {
+            for (const term of ["cited by", "Cited By"]) {
+                await search(term);
+                assert.isTrue(await until(() => shown(b), 10000), "the switch shows: " + term);
+                assert.isTrue(shown(sub("g11-citedby")), "its heading too");
+                assert.isFalse(shown(other), "an option without these words does not");
+                assert.ok(cb.closest(".search-tooltip-parent"), "Zotero's search bubble points at it");
+            }
+        }
+        finally { await search(""); }
+        assert.isNull(cb.closest(".search-tooltip-parent"), "the search cleared: the bubble gone");
     });
 
     it("a deep link (openPreferences with scrollTo) opens the group AND the sub-group around its target", async function () {
@@ -443,8 +468,8 @@ describe("Weavero — the G5 Settings pane", function () {
         const sdtApi = !!(wv && typeof wv._wvSbApi === "function" && wv._wvSbApi());
         const sdtBox = [...doc.querySelectorAll('.wv-pane .wv-g11[data-wv-head="g11-sdtdata"] > label > checkbox.wv-g11-sdt')];
         assert.equal(sdtBox.length, sdtApi ? 1 : 0, "Structure Data's build box where the API is (" + sdtApi + ")");
-        assert.deepEqual(slots, (sdtApi ? [] : ["g11-sdtdata"]).concat(["g11-peoplenames", "g11-sources"]), "an empty slot where no switch");
-        assert.equal(withTick.length + own.length + slots.length + sdtBox.length, 31);   // Data Sources (netset141)
+        assert.deepEqual(slots, ["g11-connections"].concat(sdtApi ? [] : ["g11-sdtdata"], ["g11-peoplenames", "g11-sources"]), "an empty slot where no switch");
+        assert.equal(withTick.length + own.length + slots.length + sdtBox.length, 32);   // Connections and Suggested (betaon357)
         for (const s of doc.querySelectorAll(".wv-pane .wv-g11 > label")) {
             assert.equal(s.querySelectorAll(":scope > checkbox").length, 1, "one box or slot per band: " + s.parentElement.getAttribute("data-wv-head"));
         }

@@ -49,7 +49,11 @@ paths:
   `_wvOpenDupReader` (Zotero 11: `Reader._openInNewWindow`), and the caller
   checks that what came back is not the reader it started from. Shift+click on
   a link coupled the source to itself and drove the pane clicked from
-  (2026-11-20; guard shift-click-window.spec.js).
+  (2026-11-20; guard shift-click-window.spec.js). A New Window entry, button or
+  Shift+click goes through `_wvOpenReaderWindow` (open-state.ts): the other
+  window that holds the document, else a new one; it gives the reader, which is
+  never looked up as "not in `getMainWindow()`" (on Zotero 11 the new window IS
+  that one; guard refs-open-state.spec.js, 2026-12-26).
 - "Is this document open in a reader window?" also asks ZOTERO, not only
   Weavero's window state: a `ReaderWindow` is in `Zotero.Reader._readers`
   (its `_window` set by the constructor) the moment `Reader.open` creates it,
@@ -240,7 +244,9 @@ paths:
   status line -- is a message read with `wvStr(id, args)` (lib/l10n.ts),
   written synchronously; never `data-l10n-id` on an HTML element (Fluent
   replaces its children and removes any localizable attribute the message
-  lacks); menu entries keep `wvL10n` / MenuManager l10nID. One message per
+  lacks); menu entries keep `wvL10n` / MenuManager l10nID, and one whose
+  message has no `.tooltiptext` gets its tooltip by `wvMenuTip`
+  (lib/menu.ts), never `setAttribute`: Fluent removes it. One message per
   sentence, numbers and names as variables (a number is grouped by locale:
   pass a page label or an id as a string), no wvStr at import time (tables
   take getters). Weavero ships a translation for every other folder of

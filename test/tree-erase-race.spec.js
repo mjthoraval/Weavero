@@ -2,7 +2,7 @@
 
 //
 // A collections-tree reload that nothing awaits, overlapping the erase of a group or a feed
-// (T6 gfrace, 2026-12-20; found by the funpins worker's probe f1403p4 on tournesol, 11.0-beta.11 and
+// (T6 gfrace, 2026-12-20; found by the funpins worker's probe f1403p4 on linux-c, 11.0-beta.11 and
 // 10.0.10). Weavero reloads a tree without awaiting it from several places: a session apply
 // (search-folders.ts _wvSfRestore -> _wvSfRefreshWin -> _wvSfReload), _wvSfRefreshAll, the funnel's and
 // the fold's reloads; all end in group-fold.ts _wvGfReloadKeep -> cv.refresh(). Zotero's refresh

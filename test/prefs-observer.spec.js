@@ -31,6 +31,9 @@
 // itemsTreeColumns the columns, titleLines the title lines; expandScroll, readerCtrlF and
 // outlineOptions log only here -- read at use, or per open reader).
 //
+// The Tags column's order (d5f9332e4, 2026-12-26): the redraw of its counts asks each items list which column it is
+// sorted by, a read that passes by feeds.ts (_wvFdSortField): one call more for the settings that redraw them.
+//
 // Every run writes what it measured to
 // <tempDir>/wv-prefs-observer.json (how EXPECTED was recorded).
 
@@ -44,6 +47,24 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
         if (!wv) wvT.absent("!wv");
         if (!wv._prefObserver || typeof wv._prefObserver.observe !== "function") wvT.absent("!wv._prefObserver");
+    });
+
+    // An empty collection on screen, as in the recording: a row in the items list, left by another file, is drawn again when
+    // its columns change, and asks the plugin its own questions (_wvWithFilterWin, _wvDefaultChildEnabled; 2026-12-28).
+    let empty = null;
+    before(async function () {
+        this.timeout(30000);
+        const zp = /** @type {any} */ (Zotero.getMainWindow().ZoteroPane);
+        empty = new Zotero.Collection({ name: "prefs-observer, empty", libraryID: Zotero.Libraries.userLibraryID });
+        await empty.saveTx();
+        await zp.collectionsView.selectCollection(empty.id);
+        const shown = () => { const v = zp.itemsView; return v && (v.collectionTreeRows || []).map((r) => r.id).join() === "C" + empty.id && v.rowCount === 0 ? true : null; };
+        assert.isOk(await wvT.waitFor(shown, 10000, 50), "fixture: an empty items list");
+    });
+    after(async function () {
+        if (!empty) return;
+        await (/** @type {any} */ (Zotero.getMainWindow().ZoteroPane)).collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+        await empty.eraseTx();
     });
 
     const summarize = (a) => {
@@ -180,7 +201,7 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.commentLinks": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.commentLinks\")","_setupItemsListContextMenu()","_setupCollectionsContextMenu()","_setupLibrariesBoxHighlight(win:navigator:browser)","_unregisterItemTreeColumns()","_registerItemTreeColumns()","_applySurfacePref(\"itemsList\")","_applySurfacePref(\"rightPane\")","_applySurfacePref(\"readerSidebar\")","_applySurfacePref(\"readerView\")","_applySurfacePref(\"notes\")","_refreshNoteLinkifyRegex()","_markCellLinks(doc:navigator:browser)","_wvBlApplySectionPref()","_wvLkApplySectionPref()","_wvScopeRefresh()","_applyAppLinkConfirmPref()"],
         "extensions.zotero.weavero.expandScroll": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.expandScroll\")"],
         "extensions.zotero.weavero.hiddenCollections": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.hiddenCollections\")","_wvHidRefreshAll()"],
-        "extensions.zotero.weavero.itemsTreeColumns": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemsTreeColumns\")","_unregisterItemTreeColumns()","_registerItemTreeColumns()","_setupTabsMenuLibrarySort(win:navigator:browser)","_markCellLinks(doc:navigator:browser)"],
+        "extensions.zotero.weavero.itemsTreeColumns": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemsTreeColumns\")","_wvFdSortField(obj)","_unregisterItemTreeColumns()","_registerItemTreeColumns()","_setupTabsMenuLibrarySort(win:navigator:browser)","_markCellLinks(doc:navigator:browser)"],
         "extensions.zotero.weavero.outlineOptions": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.outlineOptions\")"],
         "extensions.zotero.weavero.readerCtrlF": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.readerCtrlF\")"],
         "extensions.zotero.weavero.tabsMenu": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.tabsMenu\")","_wvPMReapplyChrome()","_applyCompactTitleBar(win:navigator:browser)","_wvReaderWindowTargets()","_wvTabSplitSync(win:navigator:browser)","_applyTabGroups(win:navigator:browser)","_wvReaderWindowTargets()","_wvSessBmSessionsChanged()","_setupItemsListFilter(win:navigator:browser)","_applySelectionTargetVisuals(win:navigator:browser)","_teardownTabsMenuLibrarySort(win:navigator:browser)","_setupTabsMenuLibrarySort(win:navigator:browser)"],
@@ -205,6 +226,7 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.sources.inspire": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.sources.inspire\")"],
         "extensions.zotero.weavero.sources.anr": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.sources.anr\")"],
         "extensions.zotero.weavero.sources.scholar": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.sources.scholar\")"],
+        "extensions.zotero.weavero.sources.ads": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.sources.ads\")"],
         "extensions.zotero.weavero.bookmarkCollectionScroll": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.bookmarkCollectionScroll\")"],
         "extensions.zotero.weavero.bookmarkPageNumbers": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.bookmarkPageNumbers\")"],
         "extensions.zotero.weavero.collFunnelShowCollections": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collFunnelShowCollections\")"],
@@ -223,6 +245,14 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.collectionsIndentGuides": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collectionsIndentGuides\")", "_wvApplyCollectionsTreeAids(win:navigator:browser)"],
         "extensions.zotero.weavero.collectionsPaneToggle": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collectionsPaneToggle\")", "_wvApplyCollectionsPaneToggle(win:navigator:browser)"],
         "extensions.zotero.weavero.collectionsPathTooltip": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collectionsPathTooltip\")", "_wvApplyCollectionsTreeAids(win:navigator:browser)"],
+        // The Abstract section's four lines (abstract-lines.ts): the reader windows; the main windows' gate acts on its own.
+        "extensions.zotero.weavero.abstractFourLines": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.abstractFourLines\")", "_wvAbs4PrefChanged()"],
+        // The Connections window's switch: read when an item's menu opens; an open window closes, the one section's button
+        // comes and goes at once.
+        "extensions.zotero.weavero.connectionsLegend": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.connectionsLegend\")"],
+        "extensions.zotero.weavero.connectionsView": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.connectionsView\")"],
+        "extensions.zotero.weavero.peopleMap": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.peopleMap\")", "_wvPpMapSwitch()"],
+        "extensions.zotero.weavero.connectionsWindow": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.connectionsWindow\")", "_wvConnSwitch()"],
         // Folders for saved searches (search-folders.ts, paneorg 2026-11-27, a devOnly trial): its own
         // pref observers (_wvSfPrefObs) act; this one logs only.
         "extensions.zotero.weavero.collectionsSearchFolders": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.collectionsSearchFolders\")"],
@@ -313,7 +343,7 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.enableTabsAndWindows": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabsAndWindows\")"],
         "extensions.zotero.weavero.enableTabsFileTypeFilter": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabsFileTypeFilter\")", "_teardownTabsMenuLibrarySort(win:navigator:browser)", "_setupTabsMenuLibrarySort(win:navigator:browser)"],
         "extensions.zotero.weavero.enableTabsLibraryFilter": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTabsLibraryFilter\")", "_teardownTabsMenuLibrarySort(win:navigator:browser)", "_setupTabsMenuLibrarySort(win:navigator:browser)"],
-        "extensions.zotero.weavero.enableTagsCountAuto": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTagsCountAuto\")"],
+        "extensions.zotero.weavero.enableTagsCountAuto": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTagsCountAuto\")","_wvFdSortField(obj)"],
         "extensions.zotero.weavero.enableTagsRelatedScope": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTagsRelatedScope\")", "_wvScopeRefresh()"],
         "extensions.zotero.weavero.enableTelScheme": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableTelScheme\")", "_applyAppLinkConfirmPref()", "_refreshAllNoteEditorStyles()", "_refreshNoteLinkifyRegex()", "_stripRightPane()", "_applySurfacePref(\"itemsList\")", "_applySurfacePref(\"rightPane\")", "_applySurfacePref(\"readerSidebar\")", "_applySurfacePref(\"readerView\")"],
         "extensions.zotero.weavero.enableUriUtilities": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableUriUtilities\")", "_setupItemsListContextMenu()", "_setupCollectionsContextMenu()"],
@@ -331,6 +361,14 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.inlineLinks": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.inlineLinks\")", "_applyInlineLinksPref(true)"],
         // The detailed count drawn again at once (no observer until 1.2.1-countcard.1; MJT 2026-11-19).
         "extensions.zotero.weavero.itemCountBreakdown": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemCountBreakdown\")", "_wvCountMessageRedraw(win:navigator:browser)"],
+        // One item pane section or four (connections.ts, connsec142): the choice is applied at once, in every window. The other
+        // three are written by the plugin itself: the folded lines (the click that folds one redraws the sections), and the
+        // order and the lock taken at a switch, read at the next one.
+        "extensions.zotero.weavero.itemPaneConnections": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections\")", "_wvConnSecApply()"],
+        "extensions.zotero.weavero.itemPaneConnections.folded": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.folded\")"],
+        "extensions.zotero.weavero.itemPaneConnections.locked": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.locked\")"],
+        "extensions.zotero.weavero.itemPaneConnections.order": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.order\")"],
+        "extensions.zotero.weavero.itemPaneConnections.shown": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.shown\")"],
         // Pinned section headers in the item pane (2026-11-03): every main window.
         "extensions.zotero.weavero.itemPaneStickyHeaders": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneStickyHeaders\")", "_wvApplyItemPaneStickyHeadsAll()"],
         // Merging duplicates, newest first (merge-order.ts, 2026-12-03): the open merge panes.
@@ -421,6 +459,8 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.referencesCardTab": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCardTab\")"],
         "extensions.zotero.weavero.referencesCardWindow": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCardWindow\")"],
         "extensions.zotero.weavero.referencesCitedBy": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesCitedBy\")"],
+        // The lists of a collection or several items (threelists142): logs only here; the switch gate wires and unwires them.
+        "extensions.zotero.weavero.referencesSetLists": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesSetLists\")"],
         "extensions.zotero.weavero.referencesSection": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesSection\")"],
         // 1.2.1 (2026-11-23): file:// links to another computer -- switched off, the remembered links are forgotten.
         "extensions.zotero.weavero.remoteFileLinks": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.remoteFileLinks\")", "_wvRemoteFileLinksSync()"],
@@ -438,6 +478,9 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         // change calls nothing.
         "extensions.zotero.weavero.splitViewFollow": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.splitViewFollow\")"],
         "extensions.zotero.weavero.splitViewFooter": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.splitViewFooter\")", "_wvTabSplitDrawLayer(win:navigator:browser)"],
+        "extensions.zotero.weavero.suggestedTab": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.suggestedTab\")"],
+        // Its button: the tab's own watch (suggested.ts) acts on it.
+        "extensions.zotero.weavero.suggestedToolbarButton": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.suggestedToolbarButton\")"],
         "extensions.zotero.weavero.tagSelectorHandle": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.tagSelectorHandle\")", "_wvApplyTagSelectorHandle(win:navigator:browser)"],
         "extensions.zotero.weavero.titleLinesCount": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.titleLinesCount\")", "_wvApplyTitleLines(win:navigator:browser)"],
         "extensions.zotero.weavero.titleLinesMode": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.titleLinesMode\")", "_wvApplyTitleLines(win:navigator:browser)"],

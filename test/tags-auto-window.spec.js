@@ -58,6 +58,30 @@ describe("Weavero — the Tags column's automatic-tag count per window", functio
         assert.strictEqual(wv._wvTagsAutoFor(win), wv._getEnableTagsCountAuto(), "cleared: the default again");
     });
 
+    it("sorted on the Tags column, the order counts what the column shows", async function () {
+        const paper = async (tags) => { const it = /** @type {any} */ (new Zotero.Item("journalArticle")); it.setField("title", "WV-TEST tags"); it.setTags(tags); await it.saveTx(); return it; };
+        const a = await paper([{ tag: "wv one" }, { tag: "wv a1", type: 1 }, { tag: "wv a2", type: 1 }]), b = await paper([{ tag: "wv one" }, { tag: "wv two" }]);
+        const key = String(iv._getColumns().find((c) => /weaveroTags$/.test(String(c.dataKey))).dataKey);
+        const value = (it) => Number(/** @type {any} */ (Zotero).ItemTreeManager.getCustomCellData(it, key));
+        const own = ["getSortField", "sort"].filter((k) => Object.prototype.hasOwnProperty.call(iv, k)), was = { getSortField: iv.getSortField, sort: iv.sort };
+        let sorts = 0, by = key;
+        iv.getSortField = () => by; iv.sort = async () => { sorts++; };
+        try {
+            wv._wvTagsAutoSet(win, true); sorts = 0;
+            assert.deepEqual([value(a), value(b)], [3, 2], "both counts shown");
+            wv._wvTagsAutoSet(win, false);
+            assert.deepEqual([value(a), value(b)], [1, 2], "the automatic one hidden: the manual ones alone");
+            assert.strictEqual(sorts, 1, "sorted again at once");
+            by = "title"; wv._wvTagsAutoSet(win, true);
+            assert.strictEqual(sorts, 1, "not when another column sorts");
+        }
+        finally {
+            for (const k of ["getSortField", "sort"]) { if (own.includes(k)) iv[k] = was[k]; else delete iv[k]; }
+            wv._wvTagsAutoSet(win, null);
+            await a.eraseTx(); await b.eraseTx();
+        }
+    });
+
     it("the header menu's Tags line is a submenu: Show Column and Automatic-Tag Count", async function () {
         const pop = /** @type {any} */ (doc.createXULElement("menupopup"));
         pop.id = "zotero-column-picker";

@@ -3,12 +3,12 @@
 // pane's tabs (people-ptabs.ts), on the pane's whole width.
 //   - Zotero's VirtualizedTable, as the Publications' (people-wtable.ts): the same titles, rows, sort on a click, widths, column
 //     menu, keys. One grant a row: Title, Funder, Number, Years, Connection -- how they stand to it, in words --, then Keep and Reject.
-//   - In three groups, the surest first (lib/people-gtable.ts), each a line that opens and closes. The last, what their papers
+//   - In three groups, the surest first (lib/people-gtable.ts), each under a head that opens and closes (table-sections.ts). The last, what their papers
 //     name, is closed at first. The tab's number is the first group's alone.
 //   - Where a grant comes from, and when, is in its row's tooltip only (MJT 21:49: "The source should always go to tooltip").
 //   - As in the Publications, a title is no link: a click selects, a double-click or Enter opens the grant's page, and so does Open in
 //     Browser in the row's menu (a right-click, the Menu key), with Keep and Reject. A grant without a page offers none of it.
-//   - The search and the funders' funnel are there once the list is long.
+//   - The search, the filter tiles and the funnel (people-gfilter.ts) are there once the list is long, on the line of the tabs (people-ptools.ts).
 //   - It has no window of its own: "Move to New Window" is hidden on it.
 // The table is one per window, kept across the page's redraws (its scroll), and mounted only once the tab is shown.
 //
@@ -18,30 +18,28 @@ import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, wvTitleInto, wvTitlePlain } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
-import { wvDismissOff, wvOutsideClick } from "../lib/dismiss";
-import { wvPopupFocus, wvPopupKeys, wvPopupKeysOff } from "../lib/popup-keys";
-import { wvChipFocusKeep, wvFilterChipEl } from "../lib/filter-chip";
-import { wvFilterTileFocus } from "../lib/filter-tile";
 import { wvOpenHow, wvOpenTip } from "../lib/open-how";
-import { wvFunnelStemEl } from "./constants";
 import { WV_PP_WEB } from "../lib/people-sources";
 import type { WvPpRecord } from "../lib/people-record";
 import type { WvPpCut } from "../lib/people-rest";
 import { WvPpPaperGrant, wvPpGrantCard } from "../lib/people-grants";
 import { wvPpPlaceNamesBy } from "../lib/people-places";
-import { WvSfSel, wvSfClick, wvSfOn, wvSfPass, wvSfRec } from "../lib/people-srcfilter";
-import { WV_PP_GT_COLS, WvPpGtCol, WvPpGtLine, WvPpGtRow, WvPpGtView, wvPpGtFilter, wvPpGtFiltered, wvPpGtFunders, wvPpGtKey, wvPpGtLines, wvPpGtParent, wvPpGtRows, wvPpGtViewNew } from "../lib/people-gtable";
+import { WvSfSel, wvSfPass, wvSfRec } from "../lib/people-srcfilter";
+import { WV_PP_GT_COLS, WvPpGtCol, WvPpGtLine, WvPpGtRow, WvPpGtView, wvPpGtAllOpen, wvPpGtFilter, wvPpGtFiltered, wvPpGtKey, wvPpGtLines, wvPpGtParent, wvPpGtRows, wvPpGtViewNew } from "../lib/people-gtable";
 import { wvPpGrantsCut, wvPpGrantsOf, wvPpGrantsRead } from "./people-grants";
 import { wvPpPlacesHeld } from "./people-places";
 import { wvPpCellTips, wvPpFromTipOa, wvPpFromTipOf } from "./people-srctip";
 import { wvPpWtColsParse, wvPpWtErr } from "./people-wtable";
+import { WV_PP_GF_CSS, wvPpGfilterDrop, wvPpGtKindText, wvPpGtKindTip, wvPpGtYear } from "./people-gfilter";
+import { wvPpToolsFit, wvPpToolsInfo, wvPpToolsOf, wvPpToolsPlace } from "./people-ptools";
+import { wvSecHeadClear, wvSecHeadDraw, wvSecHeadProps, wvSecHeadRooms } from "./table-sections";
 import { PmReact, PmReactDom, PmRoot, PmState, wvPmMount } from "./people-mount";
 
 declare const Zotero: { debug(s: string): void; locale: string; Prefs: { get(k: string): unknown; set(k: string, v: unknown): void } };
 
 interface VtSelection { focused: number; count: number; selectEventsSuppressed: boolean; isSelected(i: number): boolean; select(i: number): void; toggleSelect(i: number): void; clearSelection(): void }
 interface VtColumn { dataKey: string; hidden?: boolean; className?: string; sortDirection?: number }
-interface VtTree { selection: VtSelection; _rowHeight?: number; _jsWindow?: { scrollOffset?: number } | null; _typingString?: string; rerender?(): void; invalidate(): void; _resetColumns(): void; _getColumns(): VtColumn[] }
+interface VtTree { selection: VtSelection; _rowHeight?: number; _jsWindow?: { scrollOffset?: number } | null; updateCustomRowHeights?(rows: Array<[number, number]>): void; scrollToRow?(i: number): void; _typingString?: string; rerender?(): void; invalidate(): void; _resetColumns(): void; _getColumns(): VtColumn[] }
 
 /** What this file calls on the plugin. */
 interface GtHost {
@@ -59,14 +57,15 @@ interface GtHost {
     _wvPeopleMenuAt(win: Window, id: string, anchor: Element | null, x: number, y: number, fill: (pop: Element) => void): Element | null;
     _wvPeoplePtabCount(win: Window, tab: "grants", count: number, tip: string): void;
     _launchURL(url: string): void;
+    _wvPpGtFunnelClose(win: Window, focus?: boolean): void;
+    _wvPpGtTools(win: Window, id: string): HTMLElement;
+    _wvPpGtMarks(win: Window, bar: HTMLElement | null, tb: HTMLElement, id: string): void;
 }
 type GtLive = GtHost & _PeopleGtableMixin;
 const live = (): GtLive | null => wvLivePlugin() as GtLive | null;
 
 export const WV_PP_GTABLE_ID = "wv-pp-gtbl";
 export const WV_PP_GT_PREF = "weavero.people.grantColumns";
-export const WV_PP_GT_POPUP = "wv-pp-gfilter-popup";
-const GT_ESC = "lazy:pp-gfilter-esc";
 const GT_COLMENU = "wv-pp-gcolmenu";
 const GT_MENU = "wv-pp-gmenu";
 const MENU = { keep: "weavero-people-row-keep", reject: "weavero-people-row-reject" } as const;
@@ -78,7 +77,6 @@ const WIDTH: Partial<Record<WvPpGtCol, number>> = { no: 130, years: 90 };
 /** Under these widths of the list, a column the user did not ask for gives its room to the others. */
 const NARROW: ReadonlyArray<[WvPpGtCol, number]> = [["no", 700], ["by", 520], ["years", 440]];
 
-type GtPopup = HTMLElement & { _wvFill?: () => void; _wvRec?: string };
 interface GtState extends PmState {
     host: HTMLElement;
     root: PmRoot | null;
@@ -91,7 +89,6 @@ interface GtState extends PmState {
     width: number;
     watch: ResizeObserver | null;
     restoring?: boolean;
-    dismiss?: () => void;
 }
 const tables = new WeakMap<Window, GtState>();
 const isCol = (k: string): k is WvPpGtCol => (WV_PP_GT_COLS as readonly string[]).includes(k);
@@ -102,12 +99,11 @@ export function wvPpGtableDrop(win: Window) {
     const st = tables.get(win);
     tables.delete(win);
     try { if (st && st.watch) st.watch.disconnect(); } catch (e) {}
-    if (st) wvDismissOff(st, "dismiss");
+    wvPpGfilterDrop(win);
     try { if (st && st.root) st.root.unmount(); } catch (e) {}
     try { if (st) st.host.remove(); } catch (e) {}
     try {
-        wvPopupKeysOff(win, GT_ESC);
-        for (const el of Array.from(win.document.querySelectorAll("style." + WV_PP_GTABLE_ID + "-style, #" + GT_COLMENU + ", #" + GT_MENU + ", #" + WV_PP_GT_POPUP))) el.remove();
+        for (const el of Array.from(win.document.querySelectorAll("style." + WV_PP_GTABLE_ID + "-style, #" + GT_COLMENU + ", #" + GT_MENU))) el.remove();
     } catch (e) {}
 }
 
@@ -149,48 +145,31 @@ function rowTip(r: WvPpGtRow, date: string): string {
 export const WV_PP_GT_CSS = `
 .wv-pp-bpane > .wv-pp-grantpane { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
 .wv-pp-grantpane > * { flex: none; }
-.wv-pp-grantpane > .wv-pp-wread { margin: 0 0 6px; }
-.wv-pp-grantpane > .wv-pp-wtools { height: auto; min-height: 32px; padding: 0; margin: 0 0 4px; }
 .wv-pp-grantpane > .wv-pp-wfbar { margin: 0 0 6px; padding: 4px 0; }
 /* As tall as its lines (--wv-pp-gth), at most what the pane has, then it scrolls inside; the Publications' box. */
 .wv-pp-grantpane > .wv-pp-gtable { flex: 0 1 auto; height: var(--wv-pp-gth, 240px); min-height: 88px; box-sizing: border-box; position: relative; display: flex; flex-direction: column;
   border: 1px solid var(--fill-quinary, rgba(127,127,127,.3)); border-radius: 6px; overflow: hidden; background: var(--material-background, Canvas); }
 .wv-pp-gtable > .virtualized-table { flex: 1 1 0; min-height: 0; }
-.wv-pp-gtable .virtualized-table-body { min-height: 0; padding-top: 0; margin-top: 4px; }
+.wv-pp-gtable .virtualized-table-body { min-height: 0; }
 .wv-pp-gtable .virtualized-table .virtualized-table-header { padding-inline-end: calc(8px + var(--scrollbar-width, 0px)); }
-.wv-pp-gtable .row.odd:not(.selected) { background-color: var(--material-stripe); }
-.wv-pp-gtable .row.even:not(.selected) { background-color: var(--material-background); }
-.wv-pp-gtable .row .cell { display: flex; align-items: center; min-width: 0; }
-.wv-pp-gtable .row .cell:not(.fixed-width) { min-width: 30px; }
+.wv-pp-gtable .row.odd:not(.selected, .wv-sechead) { background-color: var(--material-stripe); }
+.wv-pp-gtable .row.even:not(.selected, .wv-sechead) { background-color: var(--material-background); }
+.wv-pp-gtable .row:not(.wv-sechead) > .cell { display: flex; align-items: center; min-width: 0; }
+.wv-pp-gtable .row:not(.wv-sechead) > .cell:not(.fixed-width) { min-width: 30px; }
 .wv-pp-gtable .row .cell > .cell-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wv-pp-gtable .row .cell:is(.no, .years) { font-variant-numeric: tabular-nums; }
-/* A grant under its group's name: past the twisty's room. The word "Title" starts over the titles. The room is the text's, never the
-   cell's: a cell with another padding than its header's takes another width, and every column after it is off (_virtualized-table.scss). */
-.wv-pp-gtable .row .cell.title:not(.wv-pp-gtcell) > .cell-text, .wv-pp-gtable .virtualized-table-header .cell.title > .label { padding-inline-start: 20px; }
-.wv-pp-gtable .row .cell:first-child:not(.title, .wv-pp-gtcell) > .cell-text { padding-inline-start: 8px; }
 .wv-pp-gtable .wv-pp-gtunt { color: var(--fill-secondary, GrayText); }
 .wv-pp-gtable .row.selected .wv-pp-gtunt { color: inherit; }
 .wv-pp-gtable .cell.acts { padding-inline: 0; }
 .wv-pp-gtable .row .cell.acts { justify-content: flex-end; }
 .wv-pp-gtable .virtualized-table-header .cell.acts { pointer-events: none; }
-/* In "Probably theirs" the question is asked: its buttons stay. Elsewhere under the pointer, or on the selected row. */
+/* Under "To Check" the question is asked: its buttons stay. Elsewhere under the pointer, or on the selected row. */
 .wv-pp-gtable .row:not([data-wv-pp-grant="probable"], :hover, .selected) .wv-pp-vbtns { visibility: hidden; }
-.wv-pp-gtable .row .wv-pp-gtcell { flex: 1 1 auto; gap: 4px; font-weight: 600; }
-.wv-pp-gtable .row .wv-pp-gtcell > .wv-pp-gtn { flex: none; font-weight: normal; font-variant-numeric: tabular-nums; color: var(--fill-secondary, GrayText); }
-.wv-pp-gtable .row.selected .wv-pp-gtcell > .wv-pp-gtn { color: inherit; }
-.wv-pp-gtable .wv-pp-gttw { flex: none; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
-.wv-pp-gtable .wv-pp-gttw > span { width: 8px; height: 8px; background: url("chrome://zotero/skin/8/universal/chevron-8.svg") center / 8px no-repeat; -moz-context-properties: fill, stroke; fill: var(--fill-secondary, GrayText); stroke: var(--fill-secondary, GrayText); transform: rotate(-90deg); }
-.wv-pp-gtable .wv-pp-gttw:dir(rtl) > span { transform: rotate(90deg); }
-.wv-pp-gtable .wv-pp-gttw[data-open="true"] > span { transform: none; }
-.wv-pp-gtable .row.selected .wv-pp-gttw > span { fill: currentColor; stroke: currentColor; }
 .wv-pp-gtable .row .cell.conn > .cell-text { display: block; }
 .wv-pp-gtable .row .cell.conn > .cell-text::first-letter { text-transform: uppercase; }
 /* After what gives them a display of their own. */
 .wv-pp-grantpane > [hidden] { display: none; }
-#${WV_PP_GT_POPUP} .wv-filter-options { flex-direction: column; flex-wrap: nowrap; }
-#${WV_PP_GT_POPUP} .wv-pp-gfopt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; }
-#${WV_PP_GT_POPUP} .wv-pp-gfopt > .wv-pp-flab { flex: 1 1 auto; }
-`;
+${WV_PP_GF_CSS}`;
 
 class _PeopleGtableMixin {
     /** The grants of researcher `id` as the page of `win` shows them: of the sources of data chosen there. */
@@ -205,8 +184,7 @@ class _PeopleGtableMixin {
     /** The tab's place `pane` on the page of researcher `id` just drawn: its number at once, the papers' grants once read. */
     _wvPpGtPlace(win: Window, pane: HTMLElement, id: string) {
         pane.setAttribute("data-wv-pp-gtof", id);
-        const pop = win.document.getElementById(WV_PP_GT_POPUP) as GtPopup | null;
-        if (pop && pop._wvRec !== id) this._wvPpGtFunnelClose(win);
+        wvPpGfilterDrop(win, id);
         this._wvPpGtCount(win, id);
         wvPpGrantsRead(id).then((read) => {
             const lp = live();
@@ -216,10 +194,10 @@ class _PeopleGtableMixin {
         }).catch((e: unknown) => Zotero.debug("[Weavero] people grants err: " + errOf(e)));
     }
 
-    /** The tab's number: the grants that are theirs, no other. How many are probably theirs is in its tooltip. */
+    /** The tab's number: the grants that are theirs, no other; its tooltip says so, and how many are to check. */
     _wvPpGtCount(win: Window, id: string) {
         const rows = this._wvPpGtData(win, id).rows, n = (g: string) => rows.filter((r) => r.group === g).length, more = n("probable");
-        (this as unknown as GtLive)._wvPeoplePtabCount(win, "grants", n("sure"), more ? wvStr("weavero-people-grants-tab-tip", { count: more }, null) : "");
+        (this as unknown as GtLive)._wvPeoplePtabCount(win, "grants", n("sure"), [n("sure") ? wvStr("weavero-people-grants-tab-own", null, null) : "", more ? wvStr("weavero-people-grants-tab-tip", { count: more }, null) : ""].filter(Boolean).join("\n"));
     }
 
     /** Its view of researcher `id` in `win`, kept until another one's page. */
@@ -235,103 +213,36 @@ class _PeopleGtableMixin {
         const P = this as unknown as GtLive, doc = win.document;
         const id = pane.getAttribute("data-wv-pp-gtof") || "", gv = this._wvPpGtView(win, id);
         const { rows, cut, sel } = this._wvPpGtData(win, id);
-        const st = tables.get(win), keep = pane.querySelector<HTMLElement & { value?: string }>(":scope > .wv-pp-wtools .wv-pp-search");
+        const st = tables.get(win), sec = pane.closest<HTMLElement>(".wv-pp-bpane") || pane, had = wvPpToolsOf(sec, "grants");
         // The search being typed in stays; the rest is drawn again around it.
-        const tools = keep ? keep.closest<HTMLElement>(".wv-pp-wtools") : null;
-        for (const el of Array.from(pane.children)) if (el !== tools && !(st && el === st.host)) el.remove();
+        for (const el of Array.from(pane.children)) if (!el.classList.contains("wv-pp-tslot") && !(st && el === st.host)) el.remove();
         pane.setAttribute("data-wv-pp-gtdrawn", "true");
-        if (cut) pane.insertBefore(P._wvPeopleRestLine(win, pane, id, cut, "grants"), pane.firstChild);
-        const tb = tools || this._wvPpGtTools(win, pane, id);
-        tb.hidden = rows.length <= WV_PP_GT_LONG && !wvPpGtFiltered(gv);
-        const bar = wvHtmlEl(doc, "div", "wv-filter-bar wv-pp-wfbar", undefined) as HTMLElement;
+        const tb = had || P._wvPpGtTools(win, id), info = wvPpToolsInfo(tb), group = tb.querySelector<HTMLElement>(".wv-pp-wsgroup");
+        info.textContent = "";
+        if (cut) P._wvPeopleRestLine(win, info, id, cut, "grants");
+        const few = rows.length <= WV_PP_GT_LONG && !wvPpGtFiltered(gv);
+        if (group) group.hidden = few;
+        tb.hidden = few && !cut;
+        const bar = wvHtmlEl(doc, "div", "wv-filter-bar wv-pp-wfbar", undefined, pane) as HTMLElement;
         bar.setAttribute("data-wv-pp-gfbar", "true");
-        tb.after(bar);
-        this._wvPpGtChips(win, bar, tb, id);
+        P._wvPpGtMarks(win, bar, tb, id);
+        if (had) wvPpToolsFit(tb); else wvPpToolsPlace(sec, pane, "grants", tb);
+        // Under the line the tools may have taken there, over the table.
+        if (st && st.host.parentElement === pane) pane.insertBefore(bar, st.host);
         const none = wvHtmlEl(doc, "div", "wv-pp-muted wv-pp-gtnone", rows.length ? wvStr("weavero-people-grants-nomatch", null, null) : sel ? P._wvPeopleSrcfWords(sel) : wvStr("weavero-people-grants-none", null, null)) as HTMLElement;
         none.setAttribute("role", "status");
         bar.after(none);
         this._wvPpGtShow(win, pane, id);
-        const pop = doc.getElementById(WV_PP_GT_POPUP) as GtPopup | null;
-        if (pop && pop._wvFill) pop._wvFill();
     }
 
     /** Drawn again after the search, the funnel, a sort or a group's twisty: the lines, what says that none is left. */
     _wvPpGtAgain(win: Window) {
         const st = tables.get(win), pane = st ? st.host.closest<HTMLElement>(".wv-pp-grantpane") : null;
         if (!st || !pane) return;
-        const bar = pane.querySelector<HTMLElement>(":scope > [data-wv-pp-gfbar]"), tb = pane.querySelector<HTMLElement>(":scope > .wv-pp-wtools");
-        if (bar && tb) this._wvPpGtChips(win, bar, tb, st.rec);
+        const tb = wvPpToolsOf(pane.closest(".wv-pp-bpane"), "grants");
+        if (tb) { (this as unknown as GtLive)._wvPpGtMarks(win, pane.querySelector<HTMLElement>(":scope > [data-wv-pp-gfbar]"), tb, st.rec); wvPpToolsFit(tb); }
         this._wvPpGtShow(win, pane, st.rec);
-        const pop = win.document.getElementById(WV_PP_GT_POPUP) as GtPopup | null;
-        if (pop && pop._wvFill) pop._wvFill();
     }
-
-    /** The search and the funnel of the funders, as the Publications' toolbar has them. */
-    _wvPpGtTools(win: Window, pane: HTMLElement, id: string): HTMLElement {
-        const doc = win.document, gv = this._wvPpGtView(win, id);
-        const tb = wvHtmlEl(doc, "div", "toolbar wv-pp-tb wv-pp-wtools", undefined, pane) as HTMLElement;
-        const grp = wvHtmlEl(doc, "div", "wv-pp-wsgroup", undefined, wvHtmlEl(doc, "div", "zotero-items-toolbar wv-pp-tbrow", undefined, tb));
-        const search = doc.createXULElement("search-textbox") as XULElement & { value: string };
-        search.className = "wv-pp-search";
-        const words = wvStr("weavero-people-grants-search", null, "placeholder");
-        for (const [k, x] of [["data-wv-pp-gsearch", "true"], ["data-wv-pp-focus", "gt-search"], ["placeholder", words], ["aria-label", words]]) search.setAttribute(k, x);
-        if (gv.q) search.setAttribute("value", gv.q);
-        grp.appendChild(search);
-        try { if (gv.q && search.value !== gv.q) search.value = gv.q; } catch (e) {}
-        const onSearch = () => { const q = String(search.value || ""), lp = live(); if (!lp) return; const g = lp._wvPpGtView(win, id); if (q !== g.q) { g.q = q; lp._wvPpGtAgain(win); } };
-        search.addEventListener("input", onSearch);
-        search.addEventListener("command", onSearch);
-        const tip = wvStr("weavero-people-grants-funnel-tip", null, null);
-        const f = wvHtmlEl(doc, "button", "wv-pp-funnel", undefined, grp) as HTMLButtonElement;
-        for (const [k, x] of [["type", "button"], ["data-wv-pp-gfunnel", "true"], ["data-wv-pp-focus", "gt-funnel"], ["aria-haspopup", "dialog"], ["aria-expanded", doc.getElementById(WV_PP_GT_POPUP) ? "true" : "false"], ["aria-label", tip], ["title", tip]]) f.setAttribute(k, x);
-        const img = doc.createXULElement("image") as XULElement;
-        img.className = "wv-pp-funnel-icon";
-        img.setAttribute("src", "chrome://zotero/skin/16/universal/filter.svg");
-        const mark = doc.createXULElement("image") as XULElement;
-        mark.className = "toolbarbutton-menu-dropmarker";
-        f.append(img, wvFunnelStemEl(doc), mark);
-        f.addEventListener("click", (e: MouseEvent) => {
-            const lp = live();
-            if (e.button !== 0 || !lp) return;
-            if (doc.getElementById(WV_PP_GT_POPUP)) lp._wvPpGtFunnelClose(win, true); else lp._wvPpGtFunnelOpen(win, id);
-        });
-        return tb;
-    }
-
-    /** The funders chosen, as chips under the toolbar `tb`; its funnel marked. */
-    _wvPpGtChips(win: Window, bar: HTMLElement, tb: HTMLElement, id: string) {
-        const doc = win.document, by = this._wvPpGtView(win, id).by;
-        const f = tb.querySelector<HTMLElement>(".wv-pp-funnel"), on = wvSfOn(by);
-        const refocus = wvChipFocusKeep(bar, () => f);
-        bar.textContent = "";
-        const set = (s: WvSfSel) => { const lp = live(); if (lp) lp._wvPpGtBySet(win, id, s); };
-        for (const [side, keys] of [["in", by.inc], ["out", by.exc]] as Array<["in" | "out", string[]]>) {
-            if (!keys.length) continue;
-            const chip = wvFilterChipEl(doc, {
-                field: wvStr("weavero-people-gcol", { col: "by" }, null),
-                op: wvStr(side === "out" ? "weavero-filter-chip-op-is-not" : "weavero-filter-chip-op-is"),
-                fillValue: (seg) => { seg.textContent = keys.map((k) => k || wvStr("weavero-people-filter-unknown", null, null)).join(", "); },
-                tip: wvStr("weavero-people-grants-funnel-tip", null, null),
-                removeTip: wvStr("weavero-filter-chip-remove-tip"),
-                keys: true,
-                remove: () => set(side === "in" ? { inc: [], exc: by.exc } : { inc: by.inc, exc: [] }),
-                edit: () => { const lp = live(); if (lp && !doc.getElementById(WV_PP_GT_POPUP)) lp._wvPpGtFunnelOpen(win, id); },
-            });
-            chip.setAttribute("data-wv-pp-gfchip", side);
-            bar.appendChild(chip);
-        }
-        if (on) {
-            const c = wvHtmlEl(doc, "button", "wv-filter-clear", wvStr("weavero-filter-bar-clear-all"), bar);
-            c.setAttribute("type", "button");
-            c.title = wvStr("weavero-filter-bar-clear-all-tip");
-            c.addEventListener("click", (e: Event) => { e.stopPropagation(); set({ inc: [], exc: [] }); });
-        }
-        bar.hidden = !on;
-        if (f) { f.classList.toggle("wv-pp-funnel-active", on); wvSetBoolAttr(f, "data-wv-pp-active", on); }
-        refocus();
-    }
-
-    _wvPpGtBySet(win: Window, id: string, s: WvSfSel) { this._wvPpGtView(win, id).by = { inc: s.inc.slice(), exc: s.exc.slice() }; this._wvPpGtAgain(win); }
 
     /** The table in `pane`, showing what the search and the funnel leave. */
     _wvPpGtShow(win: Window, pane: HTMLElement, id: string) {
@@ -340,10 +251,10 @@ class _PeopleGtableMixin {
         if (st && (st.tag !== tag || st.rec !== id)) { wvPpGtableDrop(win); st = undefined; }
         const fresh = !st;
         if (!st) {
-            st = { host: wvHtmlEl(doc, "div", "wv-pp-gtable", undefined) as HTMLElement, root: null, tree: null, rec: id, tag, lines: [], hidden: "", acts: 0, width: 0, watch: null };
+            st = { host: wvHtmlEl(doc, "div", "wv-pp-gtable wv-sectable", undefined) as HTMLElement, root: null, tree: null, rec: id, tag, lines: [], hidden: "", acts: 0, width: 0, watch: null };
             tables.set(win, st);
         }
-        const rows = wvPpGtFilter(this._wvPpGtData(win, id).rows, gv, whyText);
+        const rows = wvPpGtFilter(this._wvPpGtData(win, id).rows, gv, whyText, wvPpGtYear());
         st.lines = wvPpGtLines(rows, gv, sortOf(), cmp);
         st.host.hidden = !st.lines.length;
         const none = pane.querySelector<HTMLElement>(":scope > .wv-pp-gtnone");
@@ -383,6 +294,7 @@ class _PeopleGtableMixin {
                 containerWidth: st.width > 100 ? st.width : undefined,
                 getRowCount: () => { const s = S(); return s ? s.lines.length : 0; },
                 role: "treegrid",
+                ...wvSecHeadProps((i) => { const l = at(i); return !!(l && l.g); }),
                 isContainer: (i: number) => { const l = at(i); return !!(l && l.g); },
                 isContainerEmpty: () => false,
                 isContainerOpen: (i: number) => { const l = at(i); return !!(l && l.g && l.open); },
@@ -413,8 +325,8 @@ class _PeopleGtableMixin {
             wvPmMount(win, React, ReactDOM, st, (root) => React.createElement(VT, props(root)), () => S() === st, () => { const lp = live(); if (lp) lp._wvPpGtMount(win, st); });
             if (first) wvPpCellTips(st.host, (cell) => { const row = cell.closest(".row"), l = row ? at(Number(row.id.split("-row-").pop())) : undefined; return l && l.r ? rowTip(l.r, this._wvPpGtDate(win)) : ""; });
             if (!st.watch) {
-                st.watch = new win.ResizeObserver(() => { const lp = live(); if (lp) lp._wvPpGtFit(win); });
-                st.watch.observe(st.host);
+                const watch: ResizeObserver = st.watch = new win.ResizeObserver(() => { const lp = live(); if (lp) lp._wvPpGtFit(win); });
+                watch.observe(st.host);
             }
         }
         catch (e) { Zotero.debug("[Weavero] people grants mount err: " + errOf(e)); }
@@ -450,7 +362,8 @@ class _PeopleGtableMixin {
         if (!st) return;
         const rh = (st.tree && Number(st.tree._rowHeight)) || 22, h = st.host.querySelector(".virtualized-table-header");
         const head = (h && h.getBoundingClientRect().height) || rh;
-        st.host.style.setProperty("--wv-pp-gth", Math.ceil(head + st.lines.length * rh + 14) + "px");
+        const rooms = wvSecHeadRooms(st.host, st.tree, st.lines.flatMap((l, i) => (l.g ? [i] : [])));
+        st.host.style.setProperty("--wv-pp-gth", Math.ceil(head + st.lines.length * rh + rooms + 14) + "px");
     }
 
     /** Another width: the columns that have their room now. */
@@ -469,10 +382,11 @@ class _PeopleGtableMixin {
         const doc = win.document, st = tables.get(win), l = st ? st.lines[index] : undefined;
         const div = old || wvHtmlEl(doc, "div", "row") as HTMLElement;
         div.textContent = "";
-        for (const a of ["title", "aria-expanded", "data-wv-pp-grant", "data-wv-pp-gtgroup"]) div.removeAttribute(a);
+        wvSecHeadClear(div);
+        for (const a of ["data-wv-pp-grant", "data-wv-pp-gtgroup"]) div.removeAttribute(a);
         if (!old) {
             // A press on a button is the button's: neither the row's selection nor its opening.
-            const own = (e: Event) => { const t = e.target as Element | null; if (t && t.closest && t.closest(".wv-pp-vbtns > button, .wv-pp-gttw")) e.stopPropagation(); };
+            const own = (e: Event) => { const t = e.target as Element | null; if (t && t.closest && t.closest(".wv-pp-vbtns > button")) e.stopPropagation(); };
             for (const type of ["mousedown", "mouseup", "dblclick"]) div.addEventListener(type, own, true);
         }
         if (!st || !l) return div;
@@ -481,18 +395,13 @@ class _PeopleGtableMixin {
         div.setAttribute("aria-level", l.g ? "1" : "2");
         if (l.g) {
             div.setAttribute("data-wv-pp-gtgroup", l.g);
-            div.setAttribute("aria-expanded", l.open ? "true" : "false");
-            const tip = l.g === "probable" ? wvStr("weavero-people-grants-probable-tip", null, null) : l.g === "papers" ? wvStr("weavero-people-grants-papers-tip", null, null) : "";
-            if (tip) div.setAttribute("title", tip);
-            const cell = wvHtmlEl(doc, "span", "cell wv-pp-gtcell", undefined, div), tw = wvHtmlEl(doc, "span", "wv-pp-gttw", undefined, cell);
-            wvHtmlEl(doc, "span", undefined, undefined, tw);
-            tw.setAttribute("data-open", l.open ? "true" : "false");
-            tw.addEventListener("click", (e: MouseEvent) => { const lp = live(); if (lp && e.button === 0) lp._wvPpGtToggle(win, index); });
-            wvHtmlEl(doc, "span", "cell-text", wvStr("weavero-people-grants-kind", { group: l.g }, null), cell);
-            wvHtmlEl(doc, "span", "wv-pp-gtn", String(l.n), cell);
+            const g = l.g;
+            wvSecHeadDraw(div, index, { name: wvPpGtKindText(g), n: l.n || 0, say: wvStr("weavero-people-grants-mean", { group: g }, null), tip: wvPpGtKindTip(g), open: !!l.open, at: !!(sel && sel.focused === index),
+                toggle: () => { const lp = live(); if (lp) lp._wvPpGtToggle(win, index); } });
             return div;
         }
-        const r = l.r;
+        const r = l.r;   // a line is a group or a row (lib/people-gtable.ts)
+        if (!r) return div;
         div.setAttribute("data-wv-pp-grant", r.group);
         for (const c of columns || []) {
             if (!c || c.hidden) continue;
@@ -533,17 +442,19 @@ class _PeopleGtableMixin {
         if (!st || !l || !l.g) return;
         const gv = this._wvPpGtView(win, st.rec);
         // While something is looked for every group is open: nothing to close.
-        if (wvPpGtFiltered(gv)) return;
+        if (wvPpGtAllOpen(gv)) return;
         gv.open[l.g] = !l.open;
         gv.sel = wvPpGtKey(l);
         this._wvPpGtAgain(win);
+        // Closed from its head kept at the top: the head is where its rows were.
+        try { if (st.tree && st.tree.scrollToRow) st.tree.scrollToRow(i); } catch (e) {}
     }
 
     _wvPpGtActivate(win: Window, i: number) {
         const st = tables.get(win), l = st ? st.lines[i] : undefined;
         if (!l) return;
         if (l.g) { this._wvPpGtToggle(win, i); return; }
-        const url = urlOf(l.r);
+        const url = l.r ? urlOf(l.r) : "";
         if (url) (this as unknown as GtLive)._launchURL(url);
     }
 
@@ -575,20 +486,23 @@ class _PeopleGtableMixin {
     _wvPpGtSel(win: Window) {
         const st = tables.get(win);
         if (!st || !st.tree || st.restoring) return;
-        const sel = st.tree.selection, l = sel.count ? st.lines[sel.focused] : undefined;
-        this._wvPpGtView(win, st.rec).sel = l ? wvPpGtKey(l) : undefined;
+        const sel = st.tree.selection, f = st.lines[sel.focused], gv = this._wvPpGtView(win, st.rec);
+        gv.at = f ? wvPpGtKey(f) : undefined;
+        gv.sel = sel.count ? gv.at : undefined;
     }
 
-    /** The row selected before a redraw, selected again when it is still shown. */
+    /** The row selected before a redraw, selected again when it is still shown; none selected, the keys stay on their row. */
     _wvPpGtRestore(win: Window) {
         const st = tables.get(win);
         if (!st || !st.tree) return;
-        const want = this._wvPpGtView(win, st.rec).sel, i = want ? st.lines.findIndex((l) => wvPpGtKey(l) === want) : -1, sel = st.tree.selection;
+        const gv = this._wvPpGtView(win, st.rec), find = (k?: string) => (k ? st.lines.findIndex((l) => wvPpGtKey(l) === k) : -1);
+        const i = find(gv.sel), at = i < 0 ? find(gv.at) : -1, sel = st.tree.selection;
         st.restoring = true;
         try {
             sel.selectEventsSuppressed = true;
             if (i >= 0) { if (!(sel.count === 1 && sel.isSelected(i))) sel.select(i); sel.focused = i; }
             else if (sel.count) sel.clearSelection();
+            if (at >= 0) sel.focused = at;
             if (sel.focused >= st.lines.length) sel.focused = Math.max(0, st.lines.length - 1);
             sel.selectEventsSuppressed = false;
             st.tree.invalidate();
@@ -657,78 +571,6 @@ class _PeopleGtableMixin {
         else (s[key] = s[key] || {}).shown = !!this._wvPpGtColPrefs(win)[key].hidden;
         colsSave(s);
         try { if (st && st.tree) { st.hidden = this._wvPpGtHiddenKey(win); st.tree._resetColumns(); } } catch (e) { Zotero.debug("[Weavero] people grants columns err: " + errOf(e)); }
-    }
-
-    // ---- the funnel: the funders -------------------------------------------------------------------------------
-
-    _wvPpGtFunnelOpen(win: Window, id: string) {
-        const P = this as unknown as GtLive, doc = win.document, t = P._wvPeopleTabOf(win), box = t ? doc.getElementById(t.id) : null, st = tables.get(win);
-        const at = (): HTMLElement | null => { const root = P._wvPeopleRootOf(win); return root ? root.querySelector<HTMLElement>("[data-wv-pp-gfunnel]") : null; };
-        const anchor = at();
-        if (!box || !anchor || !st) return;
-        this._wvPpGtFunnelClose(win);
-        const p = wvHtmlEl(doc, "div", undefined, undefined, box) as GtPopup;
-        p.id = WV_PP_GT_POPUP;
-        p._wvRec = id;
-        p.setAttribute("data-wv-tag", P._wvWireTag());
-        p.setAttribute("role", "dialog");
-        p.setAttribute("aria-label", wvStr("weavero-people-grants-funnel-tip", null, null));
-        wvPopupKeys({ win, key: GT_ESC, panel: p, tag: String(P._wvWireTag()), active: () => { const lp = live(); return !!lp && lp._wvPeopleTabSelected(win); }, close: () => { const lp = live(); if (lp) lp._wvPpGtFunnelClose(win, true); } });
-        anchor.setAttribute("aria-expanded", "true");
-        st.dismiss = wvOutsideClick({ panel: p, owner: this, keep: () => { const root = P._wvPeopleRootOf(win); return [at(), root ? root.querySelector("[data-wv-pp-gfbar]") : null].filter(Boolean); }, onOutside: () => { const lp = live(); if (lp) lp._wvPpGtFunnelClose(win); } });
-        const fill = () => {
-            const lp = live();
-            if (!lp) return;
-            const refocus = wvFilterTileFocus(p, ["data-wv-pp-gfby"]), scroll = p.querySelector(".wv-filter-options"), y = scroll ? scroll.scrollTop : 0;
-            const by = lp._wvPpGtView(win, id).by, set = (s: WvSfSel) => { const l2 = live(); if (l2) l2._wvPpGtBySet(win, id, s); }, none: WvSfSel = { inc: [], exc: [] };
-            p.textContent = "";
-            const top = wvHtmlEl(doc, "div", "wv-filter-top-bar", undefined, p);
-            wvHtmlEl(doc, "span", "wv-filter-top-hint", wvStr("weavero-people-filter-hint", null, null), top);
-            const clear = wvHtmlEl(doc, "button", "wv-filter-clear-btn", wvStr("weavero-people-filter-clear-all", null, null), top), close = wvHtmlEl(doc, "button", "wv-filter-clear-icon", undefined, top);
-            const shut = wvStr("weavero-people-filter-clear-close", null, null);
-            for (const [k, x] of [["title", shut], ["aria-label", shut], ["type", "button"]]) close.setAttribute(k, x);
-            clear.setAttribute("type", "button");
-            clear.addEventListener("click", (e: Event) => { e.stopPropagation(); set(none); });
-            close.addEventListener("click", (e: Event) => { e.stopPropagation(); set(none); const l2 = live(); if (l2) l2._wvPpGtFunnelClose(win, true); });
-            if (!wvSfOn(by)) { clear.style.visibility = "hidden"; close.style.visibility = "hidden"; }
-            const sec = wvHtmlEl(doc, "div", "wv-pp-fsec wv-filter-or-group", undefined, p);
-            wvHtmlEl(doc, "span", undefined, wvStr("weavero-people-gcol", { col: "by" }, null), wvHtmlEl(doc, "div", "wv-pp-fhead", undefined, sec));
-            const opts = wvHtmlEl(doc, "div", "wv-filter-options", undefined, sec);
-            for (const f of wvPpGtFunders(lp._wvPpGtData(win, id).rows)) {
-                const inc = by.inc.includes(f.by), exc = by.exc.includes(f.by);
-                const b = wvHtmlEl(doc, "button", "wv-filter-opt wv-pp-fchip wv-pp-gfopt", undefined, opts) as HTMLElement;
-                b.setAttribute("type", "button");
-                b.setAttribute("data-wv-pp-gfby", f.by);
-                if (inc) b.dataset.selected = "true";
-                if (exc) b.dataset.excluded = "true";
-                b.setAttribute("aria-pressed", inc ? "true" : exc ? "mixed" : "false");
-                wvHtmlEl(doc, "span", "wv-pp-flab", f.by || wvStr("weavero-people-filter-unknown", null, null), b);
-                wvHtmlEl(doc, "span", "wv-pp-fn", String(f.n), b);
-                b.addEventListener("click", (e: MouseEvent) => { e.stopPropagation(); set(wvSfClick(by, f.by, e.altKey)); });
-            }
-            opts.scrollTop = y;
-            refocus();
-        };
-        p._wvFill = fill;
-        fill();
-        const fr = anchor.getBoundingClientRect(), br = box.getBoundingClientRect(), w = p.getBoundingClientRect().width || 330;
-        // Over the funnel when there is more room there: the pane is at the window's bottom.
-        const under = br.bottom - fr.bottom - 12, over = fr.top - br.top - 12, up = under < 220 && over > under;
-        p.style.left = Math.round(Math.max(8, Math.min(fr.left - br.left, br.width - w - 8))) + "px";
-        if (up) p.style.bottom = Math.round(br.bottom - fr.top + 4) + "px"; else p.style.top = Math.round(fr.bottom - br.top + 4) + "px";
-        p.style.maxHeight = Math.max(120, Math.round(up ? over : under)) + "px";
-        wvPopupFocus(p);
-    }
-
-    _wvPpGtFunnelClose(win: Window, focus?: boolean) {
-        const st = tables.get(win), p = win.document.getElementById(WV_PP_GT_POPUP), root = (this as unknown as GtLive)._wvPeopleRootOf(win);
-        if (st) wvDismissOff(st, "dismiss");
-        wvPopupKeysOff(win, GT_ESC);
-        if (p) p.remove();
-        const b = root ? root.querySelector<HTMLElement>("[data-wv-pp-gfunnel]") : null;
-        if (!b) return;
-        b.setAttribute("aria-expanded", "false");
-        if (focus) try { b.focus({ preventScroll: true }); } catch (e) {}
     }
 
     /** The table's state, for the specs. */

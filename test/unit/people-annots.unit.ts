@@ -1,7 +1,7 @@
 // lib/people-annots.ts: the attachments, notes and annotations under each work of a researcher's Publications (annrows140,
 // attrows140).
 import { assert } from "chai";
-import { WvPaKid, WvPaRow, wvPaCountSql, wvPaFind, wvPaGroup, wvPaKey, wvPaLines, wvPaMatch, wvPaOpenAt, wvPaOpenKids, wvPaParent, wvPaRowsSql, wvPaShown, wvPaType, wvPaWords } from "../../src/lib/people-annots";
+import { WvPaKid, WvPaRow, wvPaCountSql, wvPaFind, wvPaGroup, wvPaKey, wvPaLines, wvPaMatch, wvPaOpenAt, wvPaOpenKids, wvPaParent, wvPaRowsSql, wvPaShown, wvPaStart, wvPaType, wvPaWords } from "../../src/lib/people-annots";
 
 const ann = (id: number, o: Partial<WvPaRow> = {}): WvPaRow => ({ id, type: "highlight", text: "", comment: "", color: "#ffd400", page: "1", att: 1, item: 10, ...o });
 const kid = (id: number, o: Partial<WvPaKid> = {}): WvPaKid => ({ id, item: 10, kind: "file", icon: "attachmentPDF", title: "", text: "", anns: [], ...o });
@@ -71,6 +71,8 @@ describe("people-annots", function () {
         assert.deepEqual(wvPaMatch(rows, wvPaWords("BUBBLE")).map((a) => a.id), [1, 2]);
         assert.deepEqual(wvPaMatch(rows, wvPaWords("elan bubble")).map((a) => a.id), [2]);
         assert.deepEqual(wvPaMatch(rows, wvPaWords("  ")), []);
+        const rich = [ann(4, { text: "H<sub>2</sub>O vapour", comment: "a <b>bold</b> word" })];
+        assert.deepEqual(["h2o", "h2o bold", "sub"].map((q) => wvPaMatch(rich, wvPaWords(q)).length), [1, 1, 0], "the tags are no words");
     });
 
     it("a row's words: a quote and its comment, else the comment, else its type's name", () => {
@@ -78,5 +80,13 @@ describe("people-annots", function () {
         assert.deepEqual(wvPaShown(ann(1, { type: "image" })), { quote: "", note: "", named: true });
         assert.deepEqual(wvPaShown(ann(1, { type: "ink", comment: "sketch" })), { quote: "", note: "sketch", named: false });
         assert.deepEqual(wvPaShown(ann(1, { text: "x < y and y > z" })).quote, "x < y and y > z");
+        assert.deepEqual(wvPaShown(ann(1, { text: "for a<b, c>d only, i<i + 1>j" })).quote, "for a<b, c>d only, i<i + 1>j");
+        assert.deepEqual(wvPaShown(ann(1, { text: "<span style=\"font-variant: small-caps;\" class='x'>a</span><br/>b<BR />c</i >" })).quote, "abc");
+    });
+
+    it("where the lines under a work start: the arrow always one step in, the icons past the circle and the box", () => {
+        assert.deepEqual(wvPaStart(false, false), { arrow: 16, gap: 0, ann: 52 });
+        assert.deepEqual(wvPaStart(true, false), { arrow: 16, gap: 26, ann: 78 });
+        assert.deepEqual(wvPaStart(true, true), { arrow: 16, gap: 45, ann: 97 });
     });
 });

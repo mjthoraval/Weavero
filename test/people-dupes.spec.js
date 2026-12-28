@@ -77,6 +77,37 @@ describe("Weavero — Researchers: possible duplicates", function () {
         assert.lengthOf(first.querySelectorAll("[data-wv-pp-do='merge']"), 2, "Merge into A, Merge into B");
     });
 
+    // notsame142 (2026-12-24): the pair left the screen, nothing was on disk and nothing said so: back at the next start.
+    it("Not the same, people.json not written: said, the pair still proposed and both records as they were; written at the next press, the notice goes", async function () {
+        const recs = [R.B.id, R.D.id], key = recs.slice().sort().join("|");
+        const pair = () => qa(".wv-pp-dupe").find((r) => r.getAttribute("data-wv-pp-pair").split("|").sort().join("|") === key);
+        const now = () => JSON.stringify(recs.map((id) => wv._wvPeopleGetRec(id)));
+        const toast = () => win.document.getElementById("wv-pp-notdone-toast");
+        const press = async (what, id) => {
+            const was = now();
+            pair().querySelector("[data-wv-pp-do='notsame']").click();
+            const t = await wvT.waitFor(toast, 4000, 30);
+            assert.isOk(t, what + ": said");
+            assert.include(t.textContent, lib.wvStr("weavero-people-dupe-notsame", null, null), what);
+            assert.include(t.textContent, lib.wvStr(id, null, null), what);
+            assert.isOk(pair(), what + ": still proposed");
+            assert.strictEqual(now(), was, what + ": both records as they were");
+            t.click();
+            assert.isOk(await wvT.waitFor(() => (toast() ? null : true), 4000, 30), "closed");
+        };
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleWrite"), write = wv._wvPeopleWrite;
+        wv._wvPeopleWrite = async () => ({ ok: false });
+        try {
+            await press("refused by the system", "weavero-unsaved-undone");
+            assert.isNull(win.document.getElementById("wv-people-unsaved-toast"), "said once, not by the save too");
+        }
+        finally { if (own) wv._wvPeopleWrite = write; else delete wv._wvPeopleWrite; }
+        const db = wv._wvPeopleDB, roWhy = db.roWhy;
+        db.readOnly = true; db.roWhy = "io-error";
+        try { await press("read-only", "weavero-people-store-unreadable"); }
+        finally { db.readOnly = false; db.roWhy = roWhy; }
+    });
+
     it("Not the same: remembered on both, the pair goes", async function () {
         const row = qa(".wv-pp-dupe").find((r) => r.getAttribute("data-wv-pp-pair").split("|").sort().join("|") === [R.B.id, R.D.id].sort().join("|"));
         assert.isOk(row, "the B / D pair");

@@ -29,6 +29,7 @@ describe("Weavero — clearing a filter that opened thousands of parents collaps
     }
 
     before(async function () {
+        made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_applyItemsListFilter", "_clearAllFilters", "_emptyFilterGroup", "_partialCollapseOnFilterClear"]) wvT.method(m);
         win = Zotero.getMainWindow();

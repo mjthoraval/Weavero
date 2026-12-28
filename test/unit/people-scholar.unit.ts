@@ -9,7 +9,7 @@ import {
 } from "../../src/lib/people-record";
 import type { WvPpLine, WvPpRecord } from "../../src/lib/people-record";
 import { WV_PP_PROFILE_KEYS, wvPpProfileRead } from "../../src/lib/people-profiles";
-import { wvPpFromOrcid, wvPpFromWikidata, wvPpScholarFindName, wvPpScholarFindURL, wvPpScholarId, wvPpWikidataQuery } from "../../src/lib/people-sources";
+import { wvPpFromOrcid, wvPpFromWikidata, wvPpScholarFindName, wvPpScholarFindURL, wvPpScholarId, wvPpWikidataQuery, wvPpScholarFigures } from "../../src/lib/people-sources";
 import { wvPpConflicts, wvPpMergeInto } from "../../src/lib/people-list";
 import { wvPpStoreDoc, wvPpStoreReadOnly } from "../../src/lib/people-store";
 
@@ -31,6 +31,22 @@ const fromWd = (r: WvPpRecord, id: string) => wvPpMerge(r, wvPpFromWikidata(wdRo
 const fromOrcid = (r: WvPpRecord, id: string) => wvPpMerge(r, wvPpFromOrcid(orcidRecord("https://scholar.google.com/citations?user=" + id), ORCID), D);
 
 describe("lib/people-sources -- a Google Scholar profile from ORCID and Wikidata", () => {
+    // wdmirror151 (2026-12-26): the mirror reads each OPTIONAL and each branch of a UNION on its own: one that did not name the
+    // person was read for the whole of Wikidata, and the request ended in its 30 s limit.
+    it("Wikidata's request names the person in each of its parts", () => {
+        for (const [by, who] of [[{ qid: "Q42" }, "VALUES ?p { wd:Q42 }"], [{ orcid: ORCID }, "?p wdt:P496 \"" + ORCID + "\""]] as const) {
+            const q = wvPpWikidataQuery(by)!, parts: string[] = [], open: number[] = [];
+            for (let i = 0; i < q.length; i++) {
+                if (q[i] === "{") open.push(i);
+                else if (q[i] === "}") parts.push(q.slice(open.pop()! + 1, i).trim());
+            }
+            expect(open, "every bracket closed").to.deep.equal([]);
+            // A list of values, and a group that holds groups only, read nothing themselves.
+            const reads = parts.filter((x) => /[?|]/.test(x) && !x.startsWith("{") && !x.startsWith("OPTIONAL"));
+            expect(reads.length).to.be.greaterThan(9);
+            for (const x of reads) expect(x.startsWith(who), x).to.equal(true);
+        }
+    });
     it("the Wikidata query asks for it (P1960), beside the other ids; no other query", () => {
         const q = wvPpWikidataQuery({ orcid: ORCID })!;
         expect(q).to.match(/VALUES \?idp \{ wdt:P1960 [^}]*\} \?p \?idp \?idv/);
@@ -207,5 +223,10 @@ describe("lib/people-store -- the file's format with a Scholar profile", () => {
             expect(wvPpStoreReadOnly({ status: "ok", doc })).to.equal("");
         }
         expect(wvPpStoreReadOnly({ status: "ok", doc: { v: 8, people: [] } })).to.equal("newer");
+    });
+    it("the figures of a profile's page, the All column; a page without the whole table: none", () => {
+        const page = (...n: string[]) => "<style>.x{}</style><table id=\"gsc_rsb_st\"><tr>" + n.map((x) => "<td class=\"gsc_rsb_std\">" + x + "</td>").join("") + "</tr></table>";
+        expect(wvPpScholarFigures(page("1,234", "600", "17", "12", "25", "14"), A, D)).to.deep.equal({ user: A, cites: 1234, h: 17, i10: 25, date: D });
+        for (const no of ["", "<p>Please show you're not a robot</p>", page("1234", "600", "17", "12")]) expect(wvPpScholarFigures(no, A, D), no).to.equal(null);
     });
 });

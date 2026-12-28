@@ -22,7 +22,10 @@ import { winOf } from "./dom";
 import { wvWinType } from "./windows";
 import { wvWireOwnerNoteListen } from "./wire-owner";
 
-interface WvListenRec { type: string; fn: any; capture: boolean; tag: string }
+interface WvListenRec { type: string; fn: any; capture: boolean; tag: string; sys?: boolean }
+
+/** What takes a record's listener off: one of Gecko's system group (`mozSystemGroup`) goes only with that said again. */
+const offOpts = (r: WvListenRec) => (r.sys ? { capture: r.capture, mozSystemGroup: true } : r.capture);
 
 // The registry: per wiring, WEAK references to the target, its table and
 // the record. destroy() removes each listener through these -- never by
@@ -254,16 +257,17 @@ export function wvEventOpts(target: any, opts: any): any {
  *  Returns false when `key` is already wired under this tag, or the tag's
  *  instance is destroyed. */
 export function wvListen(target: any, key: string, type: string, fn: any,
-    opts: boolean | { capture?: boolean; passive?: boolean } | undefined, tag: string): boolean {
+    opts: boolean | { capture?: boolean; passive?: boolean; mozSystemGroup?: boolean } | undefined, tag: string): boolean {
     if (!target || typeof target.addEventListener !== "function" || dead.has(tag)) return false;
     if (targetGone(target)) return false;
     const T = table(target);
     const cur = T[key];
     if (cur && cur.tag === tag) return false;
-    if (cur) { try { target.removeEventListener(cur.type, cur.fn, cur.capture); } catch (e) {} }
+    if (cur) { try { target.removeEventListener(cur.type, cur.fn, offOpts(cur)); } catch (e) {} }
     const capture = typeof opts === "boolean" ? opts : !!(opts && opts.capture);
     target.addEventListener(type, fn, wvEventOpts(target, opts));
     const rec: WvListenRec = newRec(target, type, fn, capture, tag);
+    if (opts && typeof opts === "object" && opts.mozSystemGroup) rec.sys = true;
     T[key] = rec;
     // The wiring entry running, if any, owns it (lib/wire-owner.ts).
     try { wvWireOwnerNoteListen(target, key, type, fn, capture, tag); } catch (e) {}
@@ -299,7 +303,7 @@ export function wvUnlisten(target: any, key: string): boolean {
         const T = target && target._wvListen;
         const cur = T && T[key];
         if (!cur) return false;
-        try { target.removeEventListener(cur.type, cur.fn, cur.capture); } catch (e) {}
+        try { target.removeEventListener(cur.type, cur.fn, offOpts(cur)); } catch (e) {}
         delete T[key];
         if (!Object.keys(T).length) { try { delete target._wvListen; } catch (e) {} }
         return true;
@@ -326,7 +330,7 @@ export function wvUnlistenAll(tag: string): number {
         try { target = w.ref.deref(); T = w.tableRef.deref(); rec = w.recRef.deref(); } catch (e) {}
         if (!target || !rec) continue;   // gone: nothing to keep
         if (rec.tag !== tag) { keep.push(w); continue; }
-        try { target.removeEventListener(rec.type, rec.fn, rec.capture); n++; } catch (e) {}
+        try { target.removeEventListener(rec.type, rec.fn, offOpts(rec)); n++; } catch (e) {}
         try {
             if (T && T[w.key] === rec) {
                 delete T[w.key];
@@ -357,7 +361,7 @@ export function wvSweepTagOnChrome(tag: string): string[] {
         for (const k of Object.keys(T)) {
             const r = T[k];
             if (!r || r.tag !== tag) continue;
-            try { t.removeEventListener(r.type, r.fn, r.capture); } catch (e) {}
+            try { t.removeEventListener(r.type, r.fn, offOpts(r)); } catch (e) {}
             delete T[k];
             out.push(where + " " + k);
         }

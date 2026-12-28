@@ -60,7 +60,7 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
     const clear = () => { const v = wv._wvPeopleViewOf(win); if (v && v.wk) { v.wk.inc = {}; v.wk.exc = {}; v.wfAnchor = null; } wv._wvPeopleTabRender(win); };
     const fresh = async () => {
         clear();
-        assert.isOk(await wvT.waitFor(() => (probe() && ids().length === 6 && ov(".wv-pp-cochip") && slot(2022) && handle() ? true : null), 15000, 50), "the page drawn, every publication: " + state());
+        assert.isOk(await wvT.waitFor(() => (probe() && ids().length === 6 && ov(".wv-pp-cochip") && slot(2022) && handle() && pubs() && pubs().querySelector(".wv-pp-wtable") ? true : null), 15000, 50), "the page drawn, every publication: " + state());
     };
     /** What the page holds, for a failure's message. */
     const state = () => { try { return JSON.stringify({ ids: ids(), secs: Array.from(root().querySelectorAll(".wv-pp-main > [data-wv-pp-sec]")).map((e) => e.getAttribute("data-wv-pp-sec")), handle: !!handle(), pop: !!(wv._wvPpPopOf && wv._wvPpPopOf(win)) }); } catch (e) { return String(e); } };
@@ -169,51 +169,44 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         assert.strictEqual(page().scrollTop, 0, "the page itself does not scroll");
     });
 
-    it("every splitter of the tab says it moves: a grip centred on its line at rest, the line 2 px of Zotero's accent while dragged, one tooltip (MJT 22:53)", async function () {
+    it("every line that moves has the pill at its middle, seen and part of the line, no other line has one; dragged, the line is 3 px of Zotero's blue; one tooltip (MJT 2026-12-20 22:53, 2026-12-25 18:55)", async function () {
         await fresh();
-        // Zotero's accent, resolved here.
-        const probeEl = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
-        probeEl.style.color = "var(--color-accent)";
-        root().appendChild(probeEl);
-        const accent = win.getComputedStyle(probeEl).color;
-        probeEl.remove();
+        // Colours as the page resolves them.
+        const color = (v) => { const d = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); d.style.background = v; root().appendChild(d); const c = win.getComputedStyle(d); const r = [c.backgroundColor, c.backgroundImage]; d.remove(); return r; };
+        const accent = color("var(--accent-blue)")[0], pillBg = color("linear-gradient(var(--fill-tertiary) 0 0), var(--material-background)"), litBg = color("linear-gradient(var(--fill-secondary) 0 0), var(--material-background)");
+        assert.notStrictEqual(pillBg[1], litBg[1]);
+        const bgOf = (cs) => [cs.backgroundColor, cs.backgroundImage];
         const found = [];
+        /** `line`: the middle of the 1-px line, across it. */
         const check = (el, name, line, row) => {
-            if (!el || !el.getClientRects().length) return;
             found.push(name);
-            const r = el.getBoundingClientRect(), cs = win.getComputedStyle(el), g = win.getComputedStyle(el, "::after");
-            // The line between the two parts: its grip is the pill of its control (pillarrow140), the splitter's own gone.
-            const pill = el === handle() ? q(".wv-pp-main > .wv-pp-pctl > .wv-pp-phandle") : null;
-            if (pill) {
-                const p = pill.getBoundingClientRect();
-                assert.strictEqual(g.content, "none", name + ": one grip");
-                assert.approximately(p.top + p.height / 2, line, 0.5, name + ": the pill on the line");
+            const r = el.getBoundingClientRect();
+            // The line between the two parts: its pill is its control's (pillarrow140), a drawing of the button.
+            const ctl = el === handle() ? q(".wv-pp-main > .wv-pp-pctl > .wv-pp-phandle") : null;
+            const cs = win.getComputedStyle(ctl || el, ctl ? "::before" : "::after");
+            assert.deepEqual([parseFloat(cs.width), parseFloat(cs.height), cs.borderTopLeftRadius], row ? [32, 4, "2px"] : [4, 32, "2px"], name + ": the pill's size");
+            assert.deepEqual(bgOf(cs), pillBg, name + ": its colours");
+            if (ctl) {
+                assert.strictEqual(win.getComputedStyle(el, "::after").content, "none", name + ": one pill");
+                const p = ctl.getBoundingClientRect();
+                assert.approximately(p.top + p.height / 2, line, 0.5, name + ": on the line");
                 assert.approximately(p.left + p.width / 2, r.left + r.width / 2, 0.5, name + ": at its middle");
             }
-            else assert.notStrictEqual(g.content, "none", name + ": a grip");
-            const bl = parseFloat(cs.borderLeftWidth) || 0, bt = parseFloat(cs.borderTopWidth) || 0;
-            const gx = r.left + bl + parseFloat(g.left) + parseFloat(g.width) / 2;
-            const gy = r.top + bt + parseFloat(g.top) + parseFloat(g.height) / 2;
-            if (pill) { /* measured above */ }
-            else if (row) {
-                assert.approximately(parseFloat(g.width), 16, 0.5, name + ": 16 px");
-                assert.approximately(gy, line, 0.5, name + ": on the line (" + gy.toFixed(2) + " / " + line.toFixed(2) + ")");
-                assert.approximately(gx, r.left + r.width / 2, 0.5, name + ": at its middle");
-            }
-            else {
-                assert.approximately(parseFloat(g.height), 16, 0.5, name + ": 16 px");
-                assert.approximately(gx, line, 0.5, name + ": on the line (" + gx.toFixed(2) + " / " + line.toFixed(2) + ")");
-                assert.approximately(gy, r.top + r.height / 2, 0.5, name + ": at its middle");
+            else if (cs.position === "absolute") {
+                // Along the line, its middle; across it, on the line and what is dragged there.
+                assert.approximately(parseFloat(cs.top) + 16, r.height / 2, 0.6, name + ": at its middle");
+                const at = Math.round((r.top + r.height / 2));
+                assert.strictEqual(doc.elementFromPoint(line, at), el, name + ": the pill on the line takes the pointer");
             }
             assert.include(el.getAttribute("title") || "", "Drag to resize", name + ": its tooltip");
-            // Dragged (the same rule as under the pointer): the line in the accent, 2 px.
-            const attr = el.classList.contains("wv-split") ? "data-wv-split-drag" : "data-wv-pp-drag";
-            const had = el.hasAttribute(attr);
+            // Dragged (the same rule as under the pointer).
+            const attr = el.classList.contains("wv-split") ? "data-wv-split-drag" : "data-wv-pp-drag", had = el.hasAttribute(attr);
             el.setAttribute(attr, "true");
             try {
                 const b = win.getComputedStyle(el, "::before");
-                assert.strictEqual(b.backgroundColor, accent, name + ": Zotero's accent");
-                assert.approximately(parseFloat(row ? b.height : b.width), 2, 0.1, name + ": 2 px");
+                assert.strictEqual(b.backgroundColor, accent, name + ": Zotero's blue");
+                assert.approximately(parseFloat(row ? b.height : b.width), 3, 0.1, name + ": 3 px");
+                if (!ctl) assert.deepEqual(bgOf(win.getComputedStyle(el, "::after")), litBg, name + ": the pill more marked");
             }
             finally { if (!had) el.removeAttribute(attr); }
         };
@@ -221,17 +214,91 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         check(h, "cards | Publications", h.getBoundingClientRect().top + 0.5, true);
         assert.include(h.getAttribute("title"), "double-click to collapse");
         const side = q(".wv-pp-sidesplit");
-        if (side) check(side, "left pane", side.getBoundingClientRect().left + 0.5, false);
+        if (side && side.getClientRects().length) check(side, "left pane", side.getBoundingClientRect().left + 0.5, false);
         for (const k of ["tracks", "ipane"]) {
             const c = q("[data-wv-split='" + k + "']");
-            if (c && c.getClientRects().length) {
-                const bf = win.getComputedStyle(c, "::before");
-                assert.approximately(parseFloat(bf.width), 1, 0.1, k + ": its 1-px line at rest");
-                check(c, k, c.getBoundingClientRect().left + parseFloat(bf.left) + 0.5, false);
-            }
+            if (!c || !c.getClientRects().length) continue;
+            const bf = win.getComputedStyle(c, "::before");
+            assert.approximately(parseFloat(bf.width), 1, 0.1, k + ": its 1-px line at rest");
+            check(c, k, c.getBoundingClientRect().left + parseFloat(bf.left) + 0.5, false);
+            // The item pane's edge is its line: no second one beside it.
+            if (k === "ipane") assert.approximately(c.getBoundingClientRect().left + parseFloat(bf.left), q(".wv-pp-ip").getBoundingClientRect().left, 0.5, "on the pane's edge");
         }
         assert.include(found, "cards | Publications");
+        // No other line, nor anything else of the page, has the pill.
+        const moves = new Set([handle(), ...root().querySelectorAll(".wv-split, .wv-pp-sidesplit, .wv-pp-splitter, .wv-pp-phandle")]);
+        for (const el of root().querySelectorAll("*")) for (const p of ["::before", "::after"]) {
+            if (moves.has(el)) continue;
+            const c = win.getComputedStyle(el, p);
+            if (c.content !== "none" && c.backgroundImage === pillBg[1]) assert.fail("a pill on " + el.className);
+        }
         this.test.title += " [" + found.join(", ") + "]";
+    });
+
+    it("a line longer than what is seen of it: its pill is held at the middle of what is seen, the line under the pointer all along", async function () {
+        await fresh();
+        const c = q("[data-wv-split='tracks']"), t = top();
+        if (!c || !c.getClientRects().length) this.skip();
+        const long = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        long.style.height = "2000px";
+        q(".wv-pp-track-profile").appendChild(long);
+        try {
+            for (const s of [0, 300, 900]) {
+                t.scrollTop = s;
+                const r = c.getBoundingClientRect(), v = t.getBoundingClientRect(), x = r.left + r.width / 2;
+                // The pill's band, found where it takes the pointer over the line's 1 px: 4 px across.
+                const top0 = Math.max(r.top, v.top), end = Math.min(r.bottom, v.bottom);
+                assert.isAbove(end - top0, 60, "fixture: the line in view");
+                const cs = win.getComputedStyle(c, "::after");
+                assert.strictEqual(cs.position, "sticky");
+                // The middle of the scrolled part's content: its padding does not count.
+                const ts = win.getComputedStyle(t), mid = (t.clientHeight - parseFloat(ts.paddingTop) - parseFloat(ts.paddingBottom)) / 2 - 16;
+                assert.isAtMost(t.clientHeight / 2 - 16 - mid, 10, "fixture: a small padding");
+                assert.approximately(parseFloat(cs.top), mid, 1, "at the middle");
+                assert.approximately(parseFloat(cs.bottom), mid, 1);
+                assert.strictEqual(doc.elementFromPoint(x, (top0 + end) / 2), c);
+            }
+        }
+        finally { long.remove(); t.scrollTop = 0; }
+    });
+
+    it("the bar that never moves is Zotero's toolbar over the items list: its ground, not the cards' nor the left pane's, light and dark, its line, its height; it stays where it is while the cards scroll (MJT 2026-12-25 18:51, 22:32)", async function () {
+        await fresh();
+        const DARK = "ui.systemUsesDarkTheme", had = Services.prefs.prefHasUserValue(DARK) ? Services.prefs.getIntPref(DARK) : null;
+        const bar = q(".wv-pp-main > .wv-pp-head");
+        try {
+            for (const dark of [0, 1]) {
+                Services.prefs.setIntPref(DARK, dark);
+                await wvT.waitFor(() => (win.matchMedia("(prefers-color-scheme: dark)").matches === !!dark ? true : null), 5000, 30);
+                const cs = win.getComputedStyle(bar), bg = cs.backgroundColor, tb = win.getComputedStyle(doc.getElementById("zotero-toolbar-item-tree"));
+                assert.strictEqual(bg, tb.backgroundColor, "Zotero's toolbar");
+                assert.strictEqual(cs.borderBottomColor, tb.borderBottomColor, "its line");
+                assert.strictEqual(bar.getBoundingClientRect().height, parseFloat(tb.minHeight), "its height");
+                assert.notStrictEqual(bg, win.getComputedStyle(root().querySelector(".wv-pp-side")).backgroundColor, "not the left pane's");
+                assert.notMatch(bg, /^rgba\(|transparent/, "opaque");
+                assert.notStrictEqual(bg, win.getComputedStyle(q(".wv-pp-ptop > .wv-pp-tracks")).backgroundColor, (dark ? "dark" : "light") + ": not the cards' ground");
+                assert.strictEqual(parseFloat(cs.borderBottomWidth), 1, "a line under it");
+                assert.notStrictEqual(cs.borderBottomColor, bg);
+            }
+        }
+        finally { if (had == null) Services.prefs.clearUserPref(DARK); else Services.prefs.setIntPref(DARK, had); }
+        const b = bar.getBoundingClientRect(), m = page().getBoundingClientRect();
+        assert.deepEqual([b.left, b.right].map(Math.round), [m.left, m.right].map(Math.round), "from edge to edge");
+        // The line between the left pane and the page goes past it.
+        const s = root().querySelector(".wv-pp-sidesplit").getBoundingClientRect();
+        assert.isAtMost(s.top, b.top + 0.5, "from the bar's top");
+        assert.isAtLeast(s.bottom, m.bottom - 0.5, "to the end");
+        assert.isAtLeast(b.left, s.left + 0.5, "beside it, not over it");
+        const long = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        long.style.height = "1500px";
+        top().appendChild(long);
+        try {
+            const y = b.top;
+            top().scrollTop = 400;
+            assert.approximately(top().scrollTop, 400, 1, "fixture: it scrolls");
+            assert.strictEqual(bar.getBoundingClientRect().top, y, "the bar stays");
+        }
+        finally { long.remove(); top().scrollTop = 0; }
     });
 
     it("a filter clicked above changes the list below, in view, nothing scrolled", async function () {
@@ -398,29 +465,30 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
 
     it("the toolbar: the counts and figures at the start, Zotero's search field and the funnel together at the end", async function () {
         await fresh();
-        const row = pubs().querySelector(".wv-pp-wtools > .wv-pp-tbrow");
-        const s = row.querySelector("search-textbox[data-wv-pp-wsearch]");
-        const f = row.querySelector("[data-wv-pp-wfunnel]");
-        assert.isOk(s, "Zotero's search-textbox");
-        assert.strictEqual(s.nextElementSibling, f, "the funnel right after the field");
-        const rr = row.getBoundingClientRect(), fr = f.getBoundingClientRect(), sr = s.getBoundingClientRect();
-        assert.approximately(fr.right, rr.right, 1, "the funnel at the row's end");
-        assert.approximately(sr.top + sr.height / 2, fr.top + fr.height / 2, 1, "on one line");
-        // The library's search box (MJT 2026-12-20 22:22): Zotero's quick-search-textbox grows to 300 px, 28 px high.
-        assert.approximately(sr.width, 300, 1, "the library's field, grown to its 300 px: " + sr.width.toFixed(1));
-        assert.approximately(sr.height, 28, 0.5, "28 px high");
-        // Narrow, the field gives way too, never under its 60 px; under that it takes a line of its own (ptablook140).
-        // From 900 px of page down the line goes over the item pane too, so only a page of 620 px is narrow for it.
-        const page = row.closest(".wv-pp-main");
         try {
-            page.style.flex = "none"; page.style.minWidth = "0"; page.style.width = page.style.maxWidth = "620px";
+            // Room for the field beside the four tabs.
+            wvT.pageWidth(win, 1500);
+            await wvT.sleep(350);   // fixed-wait: layout, then the tools' fit.
+            const row = pubs().querySelector(".wv-pp-ptool > .wv-pp-tbrow");
+            const s = row.querySelector("search-textbox[data-wv-pp-wsearch]");
+            const f = row.querySelector("[data-wv-pp-wfunnel]");
+            assert.isOk(s, "Zotero's search-textbox");
+            assert.strictEqual(s.nextElementSibling, f, "the funnel right after the field");
+            const rr = row.getBoundingClientRect(), fr = f.getBoundingClientRect(), sr = s.getBoundingClientRect();
+            assert.approximately(fr.right, rr.right, 1, "the funnel at the row's end");
+            assert.approximately(sr.top + sr.height / 2, fr.top + fr.height / 2, 1, "on one line");
+            // The library's search box (MJT 2026-12-20 22:22): Zotero's quick-search-textbox grows to 300 px, 28 px high.
+            // On the line of the tabs since taboneline150, as tall as the tiles of the line above.
+            assert.isTrue(sr.width >= 146 && sr.width <= 301, "the library's field, grown to its 300 px when there is room: " + sr.width.toFixed(1));
+            assert.approximately(sr.height, 24, 0.5, "24 px high");
+            // Narrow, the field folds to its magnifier before its hint is cut (people-ptools.spec.js).
+            // From 900 px of page down the line goes over the item pane too, so only a page of 620 px is narrow for it.
+            wvT.pageWidth(win, 620);
             await wvT.sleep(60);   // fixed-wait: layout.
-            const s2 = s.getBoundingClientRect();
-            const own = s2.top >= row.querySelector(".wv-pp-stats").getBoundingClientRect().bottom - 0.5;
-            assert.isTrue(own || s2.width < 300, "narrower: the field gives way, or has its own line: " + s2.width.toFixed(1));
-            assert.isAtLeast(s2.width, 59.5, "never under its 60 px");
+            const s2 = s.getBoundingClientRect(), mag = row.closest(".wv-pp-ptool").getAttribute("data-wv-pp-tfield") === "mag";
+            assert.isTrue(mag ? s2.width === 0 : s2.width >= 145.5, "narrower: folded, or its hint whole: " + s2.width.toFixed(1));
         }
-        finally { for (const k of ["flex", "minWidth", "width", "maxWidth"]) page.style[k] = ""; }
+        finally { wvT.pageWidth(win, 0); }
     });
 
     it("the lower pane's row of tabs folds nothing: no twisty, a click on its empty part or its figures leaves the page as it is", async function () {
@@ -431,7 +499,7 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         assert.isTrue(head.firstElementChild.classList.contains("wv-pp-ptabs"), "the tabs first");
         await click(head);
         assert.isFalse(page().hasAttribute("data-wv-pp-pstate"), "its empty part");
-        const tile = pubs().querySelector(".wv-pp-wtools .wv-pp-stats .wv-pp-stat");
+        const tile = pubs().querySelector(".wv-pp-winfo > .wv-pp-stats .wv-pp-stat");
         assert.isOk(tile, "the figures as tiles on the toolbar");
         await click(tile);
         assert.isFalse(page().hasAttribute("data-wv-pp-pstate"), "a tile");

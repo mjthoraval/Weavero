@@ -590,12 +590,11 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
             }
             finally { InspectorUtils.removePseudoClassLock(ownRow, ":hover"); }
         }
-        // A related row's ⋯ and its right-click open the references' one menu, with MINE's card
+        // A related row's ⋯ opens the references' one menu, with MINE's card
         // (refs.ts _wvRefsMenu) and its icon buttons at its foot (the citation popup's design,
         // MJT 2026-11-26): MINE has no file, so Show in Library, then Copy As.
         for (const open of [
             () => ownRow.querySelector(".wv-refs-btn[data-wv-fd-act='more']").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })),
-            () => ownRow.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 300, screenY: 300 })),
         ]) {
             open();
             const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
@@ -604,6 +603,18 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
             assert.deepEqual(btns, ["library", "copy-as"], "Show in Library and Copy As, the card's buttons, without a file");
             m.hidePopup();
             assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-refs-menu"), 3000, 50), "closed");
+        }
+        // Its right-click: the plain menu of actions (row-menu.ts, MJT 2026-12-26).
+        {
+            ownRow.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 300, screenY: 300 }));
+            const m = await wvT.waitFor(() => { const p = win.document.getElementById("wv-row-menu"); return p && p.state === "open" ? p : null; }, 5000, 50);
+            assert.ok(m, "the right-click's menu");
+            assert.isNull(m.querySelector(".wv-refs-card"), "no card");
+            const acts = Array.from(m.children).filter(c => c.localName !== "menuseparator").map(c => c.getAttribute("data-wv-refs-act"));
+            assert.includeMembers(acts, ["library", "copy-as"]);
+            assert.notIncludeMembers(acts, ["tab", "split", "window", "viewer", "report"], "no file, and a feed's row reports nothing");
+            m.hidePopup();
+            assert.ok(await wvT.waitFor(() => !win.document.getElementById("wv-row-menu"), 3000, 50), "closed");
         }
         const nums = [...body.querySelectorAll(".wv-fd-row .wv-fd-relscore")].map(e => Number(e.textContent));
         assert.isAbove(nums.length, 0, "related rows carry a closeness");

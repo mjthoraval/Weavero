@@ -22,5 +22,7 @@ describe("order-keep: a manual order edited with some rows hidden", () => {
         assert.deepEqual(wvOrderMove(["A", "B"], "A", "A", true), ["A", "B"]);
         assert.deepEqual(wvOrderMove(["A", "B"], "z", "A", true), ["A", "B"]);
         assert.deepEqual(wvOrderMove(["A", "B"], "A", "z", true), ["A", "B"]);
+        assert.deepEqual(wvOrderMove(["A", "B", "C"], "A", "A", true), ["A", "B", "C"]);
+        assert.deepEqual(wvOrderMove(["A", "B", "C"], "C", "C", false), ["A", "B", "C"]);
     });
 });

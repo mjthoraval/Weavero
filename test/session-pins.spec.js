@@ -43,7 +43,7 @@ describe("Weavero — a session keeps its pinned tabs", () => {
         wv._wvTabSessionDoc.activeSessionId = active0;
         await wv._wvTabSessionPersist();
         // Out of the protection window the switch opened, so a later apply prunes as usual.
-        wv._wvSessionPinsUntil = 0;
+        await wvT.waitFor(() => !wv._wvTabSessionHold, 10000);
         for (const it of [a, b]) { if (it) await wvT.erase(it); }
     });
 

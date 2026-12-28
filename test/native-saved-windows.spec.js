@@ -85,7 +85,7 @@ describe("Weavero — saved windows and group moves on Zotero's windows (zotero#
             this.timeout(45000);
             await wv._wvSavedWindowsInit();
             const id = "swin-wv-native-old";
-            wv._wvSavedWinDoc.windows.push({ id, name: "wv-native-old", named: true, kind: "reader", tabs: [{ itemID: att.id, isNote: false, title: "A" }, { itemID: att2.id, isNote: false, title: "B" }], count: 2, geom: { x: 60, y: 60, w: 700, h: 500, dpr: 1, st: 3 }, glyph: null });
+            wv._wvSavedWinDoc.windows.push({ id, name: "wv-native-old", named: true, kind: "reader", tabs: [{ itemID: att.id, isNote: false, title: att.getDisplayTitle() }, { itemID: att2.id, isNote: false, title: att2.getDisplayTitle() }], count: 2, geom: { x: 60, y: 60, w: 700, h: 500, dpr: 1, st: 3 }, glyph: null });
             await wv._wvSavedWindowReopen(id);
             const back = Zotero.getMainWindows().find(x => tabOf(x, att.id));
             assert.isOk(back, "a window");

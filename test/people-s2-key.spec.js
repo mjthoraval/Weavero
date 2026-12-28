@@ -23,7 +23,7 @@ describe("Weavero — Researchers: the user's Semantic Scholar key", function ()
     const S2 = "https://api.semanticscholar.org/graph/v1/";
     const ALONE = "Semantic Scholar refuses most requests made without a key.";
     let wv, lib;
-    const setKey = (v) => Zotero.Prefs.set(PREF, v);
+    const setKey = (v) => wvT.key("s2", v);
     const refusal = (status, body, after) => Object.assign(new Error("HTTP " + status), {
         status, xmlhttp: { response: body || null, getResponseHeader: (n) => (n === "Retry-After" && after !== undefined ? String(after) : null) },
     });
@@ -143,8 +143,8 @@ describe("Weavero — Researchers: the user's Semantic Scholar key", function ()
             assert.deepEqual(opened, [lib.WV_OA_KEY_PAGE, lib.WV_S2_KEY_PAGE]);
             inp.value = "  " + FAKE + "2 ";
             inp.dispatchEvent(new pw.Event("change", { bubbles: true }));
-            assert.ok(await wvT.waitFor(() => (Zotero.Prefs.get(PREF) === FAKE + "2" ? true : null), 3000, 30), "written trimmed");
-            assert.strictEqual(Zotero.Prefs.get(lib.WV_OA_KEY_PREF), "", "OpenAlex's untouched");
+            assert.ok(await wvT.waitFor(() => (wv._wvKeyText("s2") === FAKE + "2" ? true : null), 3000, 30), "written trimmed");
+            assert.strictEqual(wv._wvKeyText("openalex"), "", "OpenAlex's untouched");
         }
         finally { try { pw.close(); } catch (e) {} setKey(""); }
     });
@@ -193,8 +193,9 @@ describe("Weavero — Researchers: the user's Semantic Scholar key", function ()
         let rec, win, posts;
         const txt = (e) => String((e && e.textContent) || "").replace(/[\u2068\u2069]/g, "");
         const q = (sel) => { const r = wv._wvPeopleRootOf(win); return r ? r.querySelector(sel) : null; };
-        const stop = () => /** @type {any} */ (q(".wv-pp-s2msg [data-wv-pp-act='s2-stop']"));
-        const ask = () => { const e = /** @type {any} */ (q("[data-wv-pp-act='s2']")); return e && !e.disabled ? e : null; };
+        const stop = () => /** @type {any} */ (q(".wv-pp-hstatus [data-wv-pp-two='s2'] [data-wv-pp-act='s2-stop']"));
+        // Look Up Online: the other sources answer nothing here, then it asks Semantic Scholar (rhead142).
+        const ask = () => { const e = /** @type {any} */ (q(".wv-pp-head [data-wv-pp-act='lookup']")); return e && e.getAttribute("aria-busy") !== "true" && !q("[data-wv-pp-two]") ? e : null; };
         before(async function () {
             win = Zotero.getMainWindow();
             rec = await wv._wvPeopleCreate("Wvsbusy", "Ada");
@@ -205,6 +206,7 @@ describe("Weavero — Researchers: the user's Semantic Scholar key", function ()
         beforeEach(async function () {
             posts = [];
             setKey(FAKE);
+            wv._wvPeopleRefresh = async () => ({ added: 0, errors: [], notes: [], candidates: null, date: "2026-12-25" });
             wv._wvPeoplePost = async () => { posts.push(Date.now()); throw refusal(429, null, 4); };
             wv._wvPeopleTabOpen(win, { personID: rec.id });
             assert.ok(await wvT.waitFor(ask, 8000, 30), "the page, its button");
@@ -213,7 +215,7 @@ describe("Weavero — Researchers: the user's Semantic Scholar key", function ()
         afterEach(async function () {
             try { wv._wvPeopleTabClose(win); } catch (e) {}
             const ended = await wvT.waitFor(() => { const st = wv._wvPpS2Status.get(rec.id); return st && st.busy ? null : true; }, 8000, 20);
-            if (ended) delete wv._wvPeoplePost;
+            if (ended) { delete wv._wvPeoplePost; delete wv._wvPeopleRefresh; }
             setKey("");
             assert.ok(ended, "nothing left waiting");
         });
@@ -225,7 +227,7 @@ describe("Weavero — Researchers: the user's Semantic Scholar key", function ()
         it("the page says it, with Stop; another request with the key waits too", async function () {
             ask().click();
             assert.ok(await wvT.waitFor(stop, 4000, 20), "a Stop beside the words");
-            const msg = q(".wv-pp-s2msg");
+            const msg = q("[data-wv-pp-two]");
             assert.strictEqual(txt(msg), "Semantic Scholar is busy: asking again in 4 s… Stop");
             assert.ok(msg.closest("[role='status']"), "said to a screen reader");
             const { asked } = await recorded(async () => { setKey(FAKE); await wv._wvPeopleGet(S2 + "author/1"); });
@@ -239,6 +241,7 @@ describe("Weavero — Researchers: the user's Semantic Scholar key", function ()
             assert.ok(await wvT.waitFor(ask, 2000, 20), "asked no more, well before the 4 s");
             assert.lengthOf(posts, 1);
             assert.isNull(q(".wv-pp-s2msg"));
+            assert.isNull(q("[data-wv-pp-two]"), "nor in the header");
         });
 
         it("the tab closed: not asked again", async function () {

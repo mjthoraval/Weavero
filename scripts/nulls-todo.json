@@ -1,0 +1,8 @@
+{
+  "_about": "The files of src/ that do not pass strictNullChecks yet (scripts/check-nulls.mjs). Only gets shorter: node scripts/check-nulls.mjs --update",
+  "files": [
+    "src/lib/ref-match.ts",
+    "src/modules/connections.ts",
+    "src/modules/suggested-view.ts"
+  ]
+}

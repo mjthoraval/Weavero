@@ -5,20 +5,21 @@
 // One request, only to the key's own service, when the key was pasted or changed, or on Check: never when Settings
 // opens. The key goes in a header (lib/openalex.ts, lib/s2-key.ts), never in the URL, a log line, an error or a tooltip;
 // the answer's words are not shown nor logged.
-import { WV_KEY_CHECKS_PREF, WV_KEY_NAMES, WV_KEY_URLS, WvKeyAnswer, WvKeyService, WvKeyState, WvKeyVerdict, wvKeyAnswer, wvKeyKeep, wvKeyKept } from "../lib/key-check";
+import { WV_KEY_CHECKS_PREF, WvKeyAnswer, WvKeyState, WvKeyVerdict, wvKeyAnswer, wvKeyKeep, wvKeyKept } from "../lib/key-check";
+import { WV_KEY_SERVICES, WvKeyService } from "../lib/key-services";
 import { wvHtmlEl } from "../lib/dom";
 import { wvAccelAny } from "../lib/keys";
 import { wvStr } from "../lib/l10n";
 import { wvLivePlugin } from "../lib/live";
-import { WV_OA_KEY_PREF, WV_OA_KEY_PREF_FIRST, wvOaHeaders, wvOaKeyClean } from "../lib/openalex";
+import { wvOaHeaders } from "../lib/openalex";
 import { WV_PP_RETRY_KEY, wvPpRetryWait } from "../lib/people-sources";
-import { WV_S2_KEY_PREF, WV_S2_KEY_PREF_FIRST, wvS2Headers } from "../lib/s2-key";
+import { wvAdHeaders } from "../lib/ads";
+import { wvS2Headers } from "../lib/s2-key";
 import { wvNetOn, wvNetRequest } from "../lib/net-gate";
 import { wvTimeout } from "../lib/timers";
+import { wvAdKeyGood, wvAdLeftNow, wvAdThere } from "./ads";
+import { wvServiceKey, wvServiceKeyReady, wvServiceKeyed } from "./service-keys";
 
-const PREFS: Record<WvKeyService, string> = { openalex: WV_OA_KEY_PREF, s2: WV_S2_KEY_PREF };
-const FIRST: Record<WvKeyService, string> = { openalex: WV_OA_KEY_PREF_FIRST, s2: WV_S2_KEY_PREF_FIRST };
-const FIELDS: Record<WvKeyService, string> = { openalex: "#wv-oa-key", s2: "#wv-s2-key" };
 
 /** What this file calls on the plugin. */
 interface KcHost {
@@ -29,35 +30,17 @@ interface KcHost {
 }
 type KcLive = KcHost & _KeyCheckMixin;
 const live = (): KcLive | null => wvLivePlugin() as KcLive | null;
-const keyOf = (s: WvKeyService): string => { try { return wvOaKeyClean(Zotero.Prefs.get(PREFS[s])); } catch (e) { return ""; } };
 const checks = (): unknown => { try { return Zotero.Prefs.get(WV_KEY_CHECKS_PREF); } catch (e) { return ""; } };
 
 class _KeyCheckMixin {
-    /** At each start, with the other defaults (index.ts _wvRegisterDefaultPrefs): the keys' prefs, "" by default, and a key
-     *  typed in a test build of 1.4.0 moved from Weavero's branch to its place beside it (lib/openalex.ts WV_OA_KEY_PREF).
-     *  The old name is cleared only when the new one holds a key. */
-    _wvKeyPlaces(): void {
-        const ZP = "extensions.zotero.", all = Services.prefs;
-        for (const s of ["openalex", "s2"] as const) {
-            try {
-                all.getDefaultBranch(ZP).setStringPref(PREFS[s], "");
-                if (!all.prefHasUserValue(ZP + FIRST[s])) continue;
-                const now = () => all.getStringPref(ZP + PREFS[s], "");
-                const old = all.getStringPref(ZP + FIRST[s], "");
-                if (!now() && old) all.setStringPref(ZP + PREFS[s], old);
-                if (now() || !old) all.clearUserPref(ZP + FIRST[s]);
-            }
-            catch (e) { Zotero.debug("[Weavero] " + WV_KEY_NAMES[s] + " key: its setting not prepared"); }
-        }
-    }
-
     /** Ask `service` whether the key in Settings is right: one request, asked again while the service is busy (the waits of
      *  WV_PP_RETRY_KEY; `onWait` is told each, in ms), until `stopped`. The service's word is kept with its time; a key
      *  changed meanwhile: "stopped". */
     async _wvKeyCheck(service: WvKeyService, onWait?: (ms: number) => void, stopped?: () => boolean): Promise<WvKeyAnswer> {
         const P = this as unknown as KcLive;
-        const key = keyOf(service), url = WV_KEY_URLS[service];
-        const other = () => !live() || keyOf(service) !== key;
+        await wvServiceKeyReady(service);
+        const key = wvServiceKey(service), url = WV_KEY_SERVICES[service].url;
+        const other = () => !live() || wvServiceKey(service) !== key;
         const over = () => other() || !!(stopped && stopped());
         const none: WvKeyAnswer = { state: "stopped", left: null };
         // Not of a service turned off in Settings (netset141).
@@ -69,7 +52,7 @@ class _KeyCheckMixin {
             try {
                 const base = { Accept: "application/json" };
                 const opts = {
-                    headers: service === "s2" ? wvS2Headers(url, key, base) : wvOaHeaders(url, key, base),
+                    headers: service === "s2" ? wvS2Headers(url, key, base) : service === "ads" ? wvAdHeaders(url, key, base) : wvOaHeaders(url, key, base),
                     followRedirects: false, responseType: "json" as const, anon: true, timeout: 20000, errorDelayMax: 0,
                     // Any status is an answer: nothing is thrown, so no failure's words either.
                     successCodes: false as const,
@@ -81,7 +64,8 @@ class _KeyCheckMixin {
                 after = ra !== null && /^\d+$/.test(ra.trim()) ? Number(ra) : null;
                 a = wvKeyAnswer(service, status, xhr && xhr.response, head("X-RateLimit-Remaining"), after);
             }
-            catch (e) { Zotero.debug("[Weavero] key check: " + WV_KEY_NAMES[service] + " not reached"); }
+            catch (e) { Zotero.debug("[Weavero] key check: " + WV_KEY_SERVICES[service].name + " not reached"); }
+            if (service === "ads" && a.state === "ok" && !other()) wvAdKeyGood(a.left);
             // An answer that came is kept, also after a Stop.
             if (other()) return none;
             const ms = a.state === "busy" ? wvPpRetryWait(status, after, i, waited, WV_PP_RETRY_KEY) : null;
@@ -106,17 +90,19 @@ class _KeyCheckMixin {
         if (P && service === "openalex" && state === "ok" && P._wvOaHold && P._wvOaHold.kind === "key") { P._wvOaHold = null; P._wvPeopleRenderAll(); }
     }
 
+    /** NASA ADS for Settings: is it offered (in a build of that version), and the requests it says are left today. */
+    _wvAdsNow(version?: string): { there: boolean; left: number | null } { return { there: wvAdThere(version), left: wvAdLeftNow() }; }
     /** The last word on the key in Settings now, and when. */
-    _wvKeyLast(service: WvKeyService): { at: number; state: WvKeyVerdict } | null { return wvKeyKept(checks(), service, keyOf(service)); }
+    _wvKeyLast(service: WvKeyService): { at: number; state: WvKeyVerdict } | null { return wvKeyKept(checks(), service, wvServiceKey(service)); }
 
     /** "Key refused by OpenAlex: check that you copied it whole.": the same words in Settings and where a lookup failed. */
-    _wvKeyRefusedText(service: WvKeyService): string { return wvStr("weavero-key-refused", { service: WV_KEY_NAMES[service] }, null); }
+    _wvKeyRefusedText(service: WvKeyService): string { return wvStr("weavero-key-refused", { service: WV_KEY_SERVICES[service].name }, null); }
 
     /** A link to `service`'s field in Settings, as the last words of `parent`: check the key there, or add one when there
      *  is none. `focus`: its data-wv-pp-focus, where a researcher's page keeps the keyboard's place. */
     _wvKeyLink(parent: Element, service: WvKeyService, focus?: string): HTMLElement {
         parent.append(" ");
-        const a = wvHtmlEl(parent.ownerDocument, "span", "wv-pp-ds-link wv-key-link", wvStr(keyOf(service) ? "weavero-key-open" : "weavero-people-s2-addkey", null, null), parent) as HTMLElement;
+        const a = wvHtmlEl(parent.ownerDocument, "span", "wv-pp-ds-link wv-key-link", wvStr(wvServiceKeyed(service) ? "weavero-key-open" : "weavero-people-s2-addkey", null, null), parent) as HTMLElement;
         a.setAttribute("role", "link");
         a.setAttribute("tabindex", "0");
         a.setAttribute("data-wv-key-link", service);
@@ -134,7 +120,7 @@ class _KeyCheckMixin {
     _wvKeyOpen(service: WvKeyService) {
         try {
             const pane = ((Zotero.PreferencePanes as unknown as { pluginPanes?: Array<{ id: string; pluginID: string }> }).pluginPanes || []).find((p) => p && p.pluginID === "weavero@mjthoraval");
-            if (pane) (Zotero.Utilities.Internal as unknown as { openPreferences(id: string, o: { scrollTo: string }): unknown }).openPreferences(pane.id, { scrollTo: FIELDS[service] });
+            if (pane) (Zotero.Utilities.Internal as unknown as { openPreferences(id: string, o: { scrollTo: string }): unknown }).openPreferences(pane.id, { scrollTo: "#" + WV_KEY_SERVICES[service].field });
         }
         catch (e) { Zotero.debug("[Weavero] key settings err: " + (e instanceof Error ? e.message : "?")); }
     }

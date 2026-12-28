@@ -569,6 +569,10 @@
   .wv-key-row > label > input { flex: 0 1 22em; min-width: 8em; }
   .wv-key-row:not(:first-child) { margin-top: 6px; }
   .wv-key-state:empty { margin: 0; }
+  /* Never beside Check: that row moves when Check goes, and the second click of two would land on this button. */
+  .wv-key-kept { display: flex; align-items: center; gap: 8px; }
+  .wv-key-kept > div { flex: 0 1 auto; min-width: 0; }
+  .wv-key-kept > button { flex: none; white-space: nowrap; }
   .wv-key-state[data-state="refused"] { color: var(--wv-error-text); opacity: 1; }
   /* The button's name, read by assistive tools, not drawn: the "i" above is. */
   .wv-info-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -1081,11 +1085,33 @@
     <label><html:h2 data-l10n-id="weavero-pref-g11-citedby"/></label>
   </groupbox>
   <vbox class="wv-block wv-subblock" data-gated-by="enableReferences" data-wv-in="g5-literature g11-citedby">
-    <vbox class="wv-dep">
+    <vbox class="wv-dep" data-search-strings="weavero-pref-relations-references-citedby-search">
       <checkbox data-l10n-id="weavero-pref-relations-references-citedby" native="true"
         preference="extensions.zotero.weavero.referencesCitedBy"/>
       <html:p class="wv-desc" data-l10n-id="weavero-pref-relations-references-citedby-desc"><html:a data-l10n-name="guide-link" class="zotero-text-link wv-guide-link" href="https://mjthoraval.github.io/Weavero/features/references#settings-citedby"/></html:p>
     </vbox>
+  </vbox>
+  <vbox class="wv-block wv-subblock" data-gated-by="enableReferences referencesCitedBy" data-wv-in="g5-literature g11-citedby">
+    <vbox class="wv-dep">
+      <checkbox data-l10n-id="weavero-pref-relations-references-setlists" native="true"
+        preference="extensions.zotero.weavero.referencesSetLists"/>
+      <html:p class="wv-desc" data-l10n-id="weavero-pref-relations-references-setlists-desc"/>
+    </vbox>
+  </vbox>
+  <!-- The Connections window and the Suggested tab (MJT 2026-12-27, on in a public beta): one box each. In
+       no group's box: off in a release, they would leave it mixed though nobody unticked anything (master, 2026-12-27). -->
+  <groupbox class="wv-subsec wv-head wv-g11" data-wv-head="g11-connections" data-wv-in="g5-literature">
+    <label><html:h2 data-l10n-id="weavero-pref-g11-connections"/></label>
+  </groupbox>
+  <vbox class="wv-block wv-subblock" data-wv-in="g5-literature g11-connections">
+      <checkbox data-l10n-id="weavero-pref-connections-window" native="true"
+        preference="extensions.zotero.weavero.connectionsWindow"/>
+      <html:p class="wv-desc" data-l10n-id="weavero-pref-connections-window-desc"><html:a data-l10n-name="guide-link" class="zotero-text-link wv-guide-link" href="https://mjthoraval.github.io/Weavero/features/references#settings-connections"/></html:p>
+  </vbox>
+  <vbox class="wv-block wv-subblock" data-wv-in="g5-literature g11-connections">
+      <checkbox data-l10n-id="weavero-pref-suggested-tab" native="true"
+        preference="extensions.zotero.weavero.suggestedTab"/>
+      <html:p class="wv-desc" data-l10n-id="weavero-pref-suggested-tab-desc"/>
   </vbox>
   <!-- setg5.11 (MJT 2026-12-10 04:20, "Ok for Choice 1", DEC-32): Structure Data, its own
        sub-group after Cited By (Cited By and Structure Data measured 539 px open once the
@@ -1247,22 +1273,33 @@
         preference="extensions.zotero.weavero.peopleToolbarButton"/>
       <html:p class="wv-desc" data-l10n-id="weavero-pref-people-toolbar-button-desc"/>
   </vbox>
+  <vbox class="wv-block" data-gated-by="enablePeople" data-wv-in="g5-literature g11-researchers">
+      <checkbox data-l10n-id="weavero-pref-people-map" native="true"
+        preference="extensions.zotero.weavero.peopleMap"/>
+      <html:p class="wv-desc" data-l10n-id="weavero-pref-people-map-desc"/>
+  </vbox>
   <!-- The user's own OpenAlex key (oakey140, MJT 2026-12-20 22:51): masked as Zotero masks its own
        file-sync password (preferences_account.xhtml storage-password, type="password"); bound by
-       prefs/index.ts bindServiceKey (lib/openalex.ts WV_OA_KEY_PREF, trimmed). Under it the
+       prefs/index.ts bindServiceKey (kept by modules/service-keys.ts, trimmed). Under it the
        Semantic Scholar one (srcauto140, MJT 2026-12-22 13:08), the same way. Between a field and
        its limits, what the service said of the key (keycheck140, MJT 2026-12-22 16:46: "There should be
        some kind of information telling me that the key I have put was correct or not"), with a button
        beside the field, as Zotero's Verify Server under its file-sync password; the limits' line ends
-       with an info button to the guide (16:48). -->
+       with an info button to the guide (16:48). "-kept": when the key is not kept encrypted (keystore141);
+       "-remove" after it, while the key cannot be opened: Zotero's own way, a button after the line that
+       tells of something saved (preferences_advanced.xhtml, Clear Authorizations). -->
   <vbox class="wv-block" data-gated-by="enablePeople" data-wv-in="g5-literature g11-researchers">
-      <html:div class="wv-key-row"><html:label class="wv-oa-key-row"><html:span id="wv-oa-key-name" data-l10n-id="weavero-pref-people-openalex-key"/>&#160;<html:input id="wv-oa-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="wv-oa-key-state wv-oa-key-desc" style="width:22em"/></html:label>
+      <html:div class="wv-key-row"><html:label class="wv-oa-key-row"><html:span id="wv-oa-key-name" data-l10n-id="weavero-pref-people-openalex-key"/>&#160;<html:input id="wv-oa-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="wv-oa-key-state wv-oa-key-kept wv-oa-key-desc" style="width:22em"/></html:label>
         <html:button type="button" id="wv-oa-key-check" hidden="hidden" aria-labelledby="wv-oa-key-check wv-oa-key-name" data-l10n-id="weavero-pref-key-check"/></html:div>
       <html:div id="wv-oa-key-state" class="wv-desc wv-key-state" role="status"/>
+      <html:div class="wv-key-kept"><html:div id="wv-oa-key-kept" class="wv-desc wv-key-state" role="status"/>
+        <html:button type="button" id="wv-oa-key-remove" hidden="hidden" aria-labelledby="wv-oa-key-remove wv-oa-key-name" data-l10n-id="weavero-pref-outline-key-remove"/></html:div>
       <html:p id="wv-oa-key-desc" class="wv-desc" data-l10n-id="weavero-pref-people-openalex-key-desc"><html:a data-l10n-name="key-page" href="https://openalex.org/settings/api-key"/><html:a data-l10n-name="guide-link" class="wv-guide-link wv-info-btn" href="https://mjthoraval.github.io/Weavero/features/researchers#settings-keys"/></html:p>
-      <html:div class="wv-key-row"><html:label class="wv-oa-key-row"><html:span id="wv-s2-key-name" data-l10n-id="weavero-pref-people-s2-key"/>&#160;<html:input id="wv-s2-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="wv-s2-key-state wv-s2-key-desc" style="width:22em"/></html:label>
+      <html:div class="wv-key-row"><html:label class="wv-oa-key-row"><html:span id="wv-s2-key-name" data-l10n-id="weavero-pref-people-s2-key"/>&#160;<html:input id="wv-s2-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="wv-s2-key-state wv-s2-key-kept wv-s2-key-desc" style="width:22em"/></html:label>
         <html:button type="button" id="wv-s2-key-check" hidden="hidden" aria-labelledby="wv-s2-key-check wv-s2-key-name" data-l10n-id="weavero-pref-key-check"/></html:div>
       <html:div id="wv-s2-key-state" class="wv-desc wv-key-state" role="status"/>
+      <html:div class="wv-key-kept"><html:div id="wv-s2-key-kept" class="wv-desc wv-key-state" role="status"/>
+        <html:button type="button" id="wv-s2-key-remove" hidden="hidden" aria-labelledby="wv-s2-key-remove wv-s2-key-name" data-l10n-id="weavero-pref-outline-key-remove"/></html:div>
       <html:p id="wv-s2-key-desc" class="wv-desc" data-l10n-id="weavero-pref-people-s2-key-desc"><html:a data-l10n-name="key-page" href="https://www.semanticscholar.org/product/api#api-key-form"/><html:a data-l10n-name="guide-link" class="wv-guide-link wv-info-btn" href="https://mjthoraval.github.io/Weavero/features/researchers#settings-keys"/></html:p>
   </vbox>
   <groupbox class="wv-subsec wv-head wv-g11" data-wv-head="g11-peoplenames" data-wv-in="g5-literature">
@@ -1394,6 +1431,30 @@
         <html:div id="wv-src-g-scholar" class="wv-desc wv-src-gives" data-l10n-id="weavero-pref-source-gives" data-l10n-args='{"source":"scholar"}'/>
         <html:span class="wv-src-today" data-l10n-id="weavero-pref-source-today" data-l10n-args='{"n":0}'/></html:div>
   </vbox>
+  <!-- SciX, the new name of NASA ADS (ads150, MJT 2026-12-26: "Add the key in the settings to use this source"): its key under its own line. Both hidden while it is not
+       offered (modules/ads.ts wvAdThere; prefs/index.ts bindNetSources), the tick grey until a key is there. -->
+  <vbox class="wv-block" data-wv-ads="" hidden="true" data-wv-in="g5-literature g11-sources">
+      <html:div class="wv-src-row"><checkbox native="true" id="wv-src-c-ads" aria-labelledby="wv-src-n-ads"
+          preference="extensions.zotero.weavero.sources.ads"/><html:button type="button" id="wv-src-n-ads" class="wv-src-name" data-wv-src="ads" aria-expanded="false" aria-describedby="wv-src-g-ads"/>
+        <html:div id="wv-src-g-ads" class="wv-desc wv-src-gives" data-l10n-id="weavero-pref-source-gives" data-l10n-args='{"source":"ads"}'/>
+        <html:span class="wv-src-today" data-l10n-id="weavero-pref-source-today" data-l10n-args='{"n":0}'/></html:div>
+      <html:div class="wv-key-row"><html:label class="wv-oa-key-row"><html:span id="wv-ads-key-name" data-l10n-id="weavero-pref-ads-key"/>&#160;<html:input id="wv-ads-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="wv-ads-key-state wv-ads-key-kept wv-ads-key-desc wv-ads-key-get" style="width:22em"/></html:label>
+        <html:button type="button" id="wv-ads-key-check" hidden="hidden" aria-labelledby="wv-ads-key-check wv-ads-key-name" data-l10n-id="weavero-pref-key-check"/></html:div>
+      <html:div id="wv-ads-key-state" class="wv-desc wv-key-state" role="status"/>
+      <html:div class="wv-key-kept"><html:div id="wv-ads-key-kept" class="wv-desc wv-key-state" role="status"/>
+        <html:button type="button" id="wv-ads-key-remove" hidden="hidden" aria-labelledby="wv-ads-key-remove wv-ads-key-name" data-l10n-id="weavero-pref-outline-key-remove"/></html:div>
+      <html:p id="wv-ads-key-desc" class="wv-desc" data-l10n-id="weavero-pref-ads-key-desc"/>
+      <html:p id="wv-ads-key-get" class="wv-desc" data-l10n-id="weavero-pref-ads-key-get"><html:a data-l10n-name="key-page" href="https://ui.adsabs.harvard.edu/user/settings/token"/><html:a data-l10n-name="guide-link" class="wv-guide-link wv-info-btn" href="https://mjthoraval.github.io/Weavero/features/researchers#settings-keys"/></html:p>
+  </vbox>
+  <!-- The user's own address for Crossref (crossmail150, MJT 2026-12-26 18:42): empty by default, never filled in for them; a
+       plain field, as it is no secret; bound by prefs/index.ts bindCrossrefMail (lib/crossref-mail.ts). Two lines under it, one
+       sentence each: what it is for, and what Crossref can do with it. -->
+  <vbox class="wv-block" data-wv-in="g5-literature g11-sources">
+      <html:div class="wv-key-row"><html:label class="wv-oa-key-row"><html:span data-l10n-id="weavero-pref-crossref-mail"/>&#160;<html:input id="wv-cr-mail" type="text" autocomplete="off" spellcheck="false" aria-describedby="wv-cr-mail-state wv-cr-mail-desc wv-cr-mail-sent" style="width:22em"/></html:label></html:div>
+      <html:div id="wv-cr-mail-state" class="wv-desc wv-key-state" role="status"/>
+      <html:p id="wv-cr-mail-desc" class="wv-desc" data-l10n-id="weavero-pref-crossref-mail-desc"/>
+      <html:p id="wv-cr-mail-sent" class="wv-desc" data-l10n-id="weavero-pref-crossref-mail-sent"><html:a data-l10n-name="guide-link" class="wv-guide-link wv-info-btn" href="https://mjthoraval.github.io/Weavero/features/researchers#settings-crossref"/></html:p>
+  </vbox>
   <!-- netgate140 (MJT 2026-12-22 18:29, "Automatic, with a visible switch"): the question to OpenAlex. In Cited By until
        netset141 ("The Citing Papers switch in the same place"). -->
   <vbox class="wv-block" data-gated-by="enableReferences referencesCitedBy sources.openalex" data-wv-in="g5-literature g11-sources">
@@ -1410,7 +1471,7 @@
   <groupbox id="wv-g5-library" class="wv-top wv-head wv-g5" data-wv-head="g5-library" data-wv-fold="closed">
     <html:div class="wv-tophead">
       <checkbox class="wv-g5-agg" native="true" data-l10n-id="weavero-pref-g5-library"
-        data-wv-switches="itemsTreeColumns enableItemsTreeFilter enableReadStatusFilter enableSelectionTarget itemCountBreakdown collapseAdvancedToQuickSearch titleLines expandScroll mergeNewestFirst collectionsPaneToggle tagSelectorHandle collectionsStickyParents collectionsPathTooltip collectionsIndentGuides hiddenCollections collectionsFunnel collectionsSearchFolders paneDragNoCollapse itemPaneStickyHeaders enableLibraryBookmarks enableReaderBookmarks bookmarksLayouts"/>
+        data-wv-switches="itemsTreeColumns enableItemsTreeFilter enableReadStatusFilter enableSelectionTarget itemCountBreakdown collapseAdvancedToQuickSearch titleLines expandScroll mergeNewestFirst collectionsPaneToggle tagSelectorHandle collectionsStickyParents collectionsPathTooltip collectionsIndentGuides hiddenCollections collectionsFunnel collectionsSearchFolders paneDragNoCollapse itemPaneStickyHeaders abstractFourLines enableLibraryBookmarks enableReaderBookmarks bookmarksLayouts"/>
     </html:div>
     <html:div class="wv-master-card">
       <html:p class="wv-master-desc" data-l10n-id="weavero-pref-g5-library-desc"/>
@@ -1590,6 +1651,20 @@
       <checkbox data-l10n-id="weavero-pref-collections-sticky-headers" native="true"
         preference="extensions.zotero.weavero.itemPaneStickyHeaders"/>
       <html:p class="wv-desc" data-l10n-id="weavero-pref-collections-sticky-headers-desc"/>
+  </vbox>
+  <vbox class="wv-block" data-wv-in="g5-library g11-panelayout">
+      <checkbox data-l10n-id="weavero-pref-abstract-lines" native="true"
+        preference="extensions.zotero.weavero.abstractFourLines"/>
+      <html:p class="wv-desc" data-l10n-id="weavero-pref-abstract-lines-desc"/>
+  </vbox>
+  <vbox class="wv-block" data-wv-in="g5-library g11-panelayout">
+      <label><html:h3 data-l10n-id="weavero-pref-connections-title"/></label>
+      <radiogroup id="wv-conn-design" orient="vertical">
+        <radio data-l10n-id="weavero-pref-connections-one" value="one"/>
+        <html:p class="wv-desc" data-l10n-id="weavero-pref-connections-one-desc"/>
+        <radio data-l10n-id="weavero-pref-connections-four" value="four"/>
+        <html:p class="wv-desc" data-l10n-id="weavero-pref-connections-four-desc"/>
+      </radiogroup>
   </vbox>
   <groupbox class="wv-subsec wv-head wv-g11" data-wv-head="g11-colltree" data-wv-in="g5-library">
     <label><html:h2 data-l10n-id="weavero-pref-g11-colltree"/></label>

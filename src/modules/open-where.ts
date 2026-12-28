@@ -73,6 +73,8 @@ const OPEN_SEVERAL_ID = "wv-itemmenu-open-one-window";
 const OPEN_SEVERAL_KINDS = ["pdf", "epub", "snapshot", "note"];
 
 /** A tab of Zotero_Tabs, the fields _wvOpenTabFor reads. */
+/** The best file of an item, as pane.ts reads it once per opening of the items menu. */
+type BestOf = (it: Zotero.Item) => Zotero.Item | null;
 interface OwTab { id: string; type?: string; data?: { itemID?: number } }
 
 class _OpenWhereMixin {
@@ -188,7 +190,7 @@ class _OpenWhereMixin {
                     await zp.openNote(item.id, { openInWindow: true });
                     return true;
                 }
-                return !!(await P._wvOpenItemInNewWindow(item));
+                return !!(await P._wvOpenItemInNewWindow(item, host));
             }
             const spec = await this._wvOpenSpecOf(item, target.location);
             return await this._wvOpenSpecWhere(host, spec, where, from);
@@ -208,7 +210,9 @@ class _OpenWhereMixin {
                     return true;
                 }
                 if (spec.kind === "reader") {
-                    // Zotero's own way, an external viewer included (fileHandlers.js).
+                    // Open already: another window, always (open-state.ts). Open nowhere: Zotero's own
+                    // way, an external viewer included (fileHandlers.js).
+                    if (!external(spec.item) && await P._wvOpenOtherWindow(win, spec.item.id, spec.location || null)) return true;
                     const FH = Zotero.FileHandlers;
                     if (FH && typeof FH.open === "function") await FH.open(spec.item, { location: spec.location || null, openInWindow: true });
                     else await Zotero.Reader.open(spec.item.id, spec.location || null, { openInWindow: true });
@@ -518,6 +522,26 @@ class _OpenWhereMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvViewItemsShiftNotes err: " + e); return issued; }
     }
 
+    /** Which of `items`, opened together in a new window, share one reader window (Zotero 10, reader.ts
+     *  _wvSetupMultiOpenConsolidation): notes, and documents Zotero's reader opens from a file that is here. The rest is
+     *  Zotero's to open, as its viewAttachment does: a Word file, a web address, a file to download first, a type set to
+     *  another program. It was opened nowhere (review of dev.350, J8). Guard: test/open-several.spec.js. */
+    async _wvOpenSeveralShare(items: Zotero.Item[]): Promise<{ openables: Array<{ id: number; kind: string }>; rest: Zotero.Item[] }> {
+        const openables: Array<{ id: number; kind: string }> = [], rest: Zotero.Item[] = [];
+        const L = (Zotero.Sync.Storage as unknown as { Local: { SYNC_STATE_TO_DOWNLOAD: number; SYNC_STATE_FORCE_DOWNLOAD: number; getEnabledForLibrary(id: number): boolean } }).Local;
+        for (const it of items) {
+            let att: Zotero.Item | null = null;
+            try {
+                if (it.isNote()) { openables.push({ id: it.id, kind: "note" }); continue; }
+                const a = it.isRegularItem() ? await it.getBestAttachment() : it;
+                const queued = (x: Zotero.Item) => [L.SYNC_STATE_TO_DOWNLOAD, L.SYNC_STATE_FORCE_DOWNLOAD].includes(Number(x.attachmentSyncState)) && L.getEnabledForLibrary(x.libraryID);
+                if (a && readerAtt(a) && !external(a) && await a.fileExists() && !queued(a)) att = a;
+            } catch (e) { Zotero.logError(e as Error); }
+            if (att) openables.push({ id: att.id, kind: "reader" }); else rest.push(it);
+        }
+        return { openables, rest };
+    }
+
     /** The items list's "beside": its first selected item, else Zotero's Enter. */
     async _wvOpenItemsBeside(win: any, items: any[], from?: any) {
         try {
@@ -543,17 +567,16 @@ class _OpenWhereMixin {
      *  menu labels itself while it opens; the items list's rows have their
      *  children loaded. Null for anything else: an annotation, an item with no
      *  such file. */
-    _wvOpenSeveralUsable(item: any): any {
+    _wvOpenSeveralUsable(item: any, bestOf?: BestOf): any {
         const P: any = this;
         try {
             if (!item) return null;
             if (item.isNote && item.isNote()) return item;
             if (item.isAttachment && item.isAttachment()) return readerAtt(item) ? item : null;
             if (!(item.isRegularItem && item.isRegularItem())) return null;
-            const cands: any[] = [];
             try {
-                const best = P._wvGetBestAttachmentSync && P._wvGetBestAttachmentSync(item);
-                if (best) cands.push(best);
+                const best = bestOf ? bestOf(item) : P._wvGetBestAttachmentSync && P._wvGetBestAttachmentSync(item);
+                if (best && readerAtt(best)) return best;
             } catch (e) {}
             const url = String((item.getField && item.getField("url")) || "");
             const atts: any[] = [];
@@ -572,7 +595,7 @@ class _OpenWhereMixin {
                 if (a.url !== b.url) return a.url - b.url;
                 return a.added < b.added ? -1 : (a.added > b.added ? 1 : 0);
             });
-            for (const a of cands.concat(atts)) if (readerAtt(a)) return a;
+            for (const a of atts) if (readerAtt(a)) return a;
             return null;
         } catch (e) { return null; }
     }
@@ -585,7 +608,7 @@ class _OpenWhereMixin {
      *  several kinds, item when notes and documents mix. `external`: one of
      *  them opens in another application (Settings > General, "Open PDFs
      *  using"), where no tab can show it. */
-    _wvOpenSeveralPlan(win: any, items: any[]): { entries: Array<{ item: any; type: string }>; kind: string; external: boolean } {
+    _wvOpenSeveralPlan(win: any, items: any[], bestOf?: BestOf): { entries: Array<{ item: any; type: string }>; kind: string; external: boolean } {
         const entries: Array<{ item: any; type: string }> = [];
         let ext = false;
         let notesOK = true;
@@ -595,7 +618,7 @@ class _OpenWhereMixin {
         } catch (e) {}
         const seen = new Set<number>();
         for (const it of (items || [])) {
-            const u = this._wvOpenSeveralUsable(it);
+            const u = this._wvOpenSeveralUsable(it, bestOf);
             if (!u || seen.has(u.id)) continue;
             const isNote = !!(u.isNote && u.isNote());
             if (isNote && !notesOK) continue;
@@ -637,12 +660,12 @@ class _OpenWhereMixin {
      *  (buildItemContextMenu removes the top `zotero-locate` entries before it
      *  addresses the rest BY INDEX) takes it if popuphidden never came;
      *  popuphidden removes it (pane.ts _setupItemsMenuForWindow). */
-    _wvOpenSeveralItemsMenu(doc: any, menu: any, selected: any[], win: any) {
+    _wvOpenSeveralItemsMenu(doc: any, menu: any, selected: any[], win: any, bestOf?: BestOf) {
         try {
             const old = doc.getElementById(OPEN_SEVERAL_ID);
             if (old) old.remove();
             if (!menu || !selected || selected.length < 2 || !this._wvOpenSeveralWindowOK()) return;
-            const plan = this._wvOpenSeveralPlan(win, selected);
+            const plan = this._wvOpenSeveralPlan(win, selected, bestOf);
             if (plan.external || plan.entries.length < 2) return;
             const count = plan.entries.length, kind = plan.kind;
             const ids = selected.map((it: any) => it && it.id).filter((x: any) => x != null);

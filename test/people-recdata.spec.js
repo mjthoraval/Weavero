@@ -24,12 +24,15 @@ describe("Weavero — Researchers: a record through a look-up, a removal, a merg
                 last_known_institutions: oaInst.map(([n, c]) => ({ display_name: n, country_code: c })) };
         }
         if (url.startsWith("https://api.openalex.org/works?")) return { meta: { count: 1 }, results: [work] };
+        if (url.startsWith("https://api.openalex.org/awards?")) return { meta: { count: 0 }, results: [] };
         if (url.startsWith("https://api.semanticscholar.org/graph/v1/author/123")) return { authorId: "123", name: "Ute Ondarra", url: "https://www.semanticscholar.org/author/123", hIndex: 41, citationCount: 9000, paperCount: 300 };
         if (/wikidata/.test(url)) {
             const u = (v) => ({ type: "uri", value: v });
             return { results: { bindings: [{ p: u("http://www.wikidata.org/entity/" + QID), pBirth: { type: "literal", value: "1901-01-01T00:00:00Z" } },
                 { p: u("http://www.wikidata.org/entity/" + QID), rel: u("http://www.wikidata.org/prop/direct/P185"), o: u("http://www.wikidata.org/entity/Q88888888"), oLabel: { type: "literal", value: "Nemo Nobodi" } }] } };
         }
+        // Nothing there, as the ANR says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const shown = (fact) => { const s = wvT.lib().wvPpShown(rec, fact)[0]; return s ? s.value : null; };

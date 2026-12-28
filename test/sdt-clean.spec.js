@@ -89,6 +89,24 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         }
         return sizes;
     }
+    /** The built data's files now, by the cleaning's own lists: path -> { size, at (last written) }. */
+    async function builtFiles() {
+        const out = new Map();
+        const add = async (path) => {
+            try { const st = await IOUtils.stat(path); if (st.type === "regular") out.set(path, { size: Number(st.size) || 0, at: Number(st.lastModified) || 0 }); } catch (e) {}
+        };
+        for (const c of await wv._wvSbCleanList()) await add(c.path);
+        for (const s of wv._wvSbCleanStores()) for (const f of (await wv._wvSbCleanStoreFiles(s)).files) await add(f.path);
+        return out;
+    }
+    /** Why the report and the measure disagree: the files in one and not the other, and those whose size changed.
+     *  `had`: builtFiles() at the measure, at `t`; `gone`: what the cleaning removed. */
+    function filesDiffer(had, gone, t) {
+        const say = (path, f) => (path.startsWith(Zotero.DataDirectory.dir) ? path.slice(Zotero.DataDirectory.dir.length + 1) : path) + " (" + f.size + " bytes, written " + (f.at - t) + " ms from the measure)";
+        const only = (a, b) => Array.from(a).filter(([p]) => !b.has(p)).map(([p, f]) => say(p, f));
+        const other = Array.from(gone).filter(([p, f]) => had.has(p) && had.get(p).size !== f.size).map(([p, f]) => say(p, f) + ", measured " + had.get(p).size);
+        return "removed, not there at the measure: [" + only(gone, had).join("; ") + "]; there at the measure, not removed: [" + only(had, gone).join("; ") + "]; another size: [" + other.join("; ") + "]";
+    }
     async function removePacks() {
         for (const a of [P1, P2, E, S, T, G1]) await IOUtils.remove(packOf(a), { ignoreAbsent: true });
     }
@@ -260,7 +278,7 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         assert.include(body, "2.2 GB", "the size");
         assert.include(body, "18,680 documents", "the count");
         assert.include(body, ".zotero-sdt-cache", "Zotero's own files named");
-        assert.include(body, "Cited by index");
+        assert.include(body, "Citing Papers index");
         assert.include(body, "Nothing is lost");
         assert.include(body, "when you open it in its reader", "it comes back when a document is opened");
         assert.include(body, "is turned off", "the build goes off");
@@ -321,15 +339,39 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         wv._wvRefsLibCtxs = new Map([[P1.id, ctx0]]);
         wv._wvRefsRowCache = new Map([[P1.id, rows0]]);
         wv._wvSbSt().built = 7;
-        const m1 = await wv._wvSbCleanMeasure(true);
-        assert.isAbove(m1.packs, 4);
+        assert.isAbove((await wv._wvSbCleanMeasure(true)).packs, 4);
+        // Which files, for the message when the report's counts are not the measure's (42 for 33, once, 2026-12-26).
+        const first = await builtFiles(), gone = new Map(), remove = wv._wvSbCleanRemove, list = wv._wvSbCleanList;
+        // The measure the report is compared with is made by the cleaning's own first listing: the build is off by then, and
+        // Cited by and the document layer write nothing any more. Made before the build was turned on, as it was, a file
+        // built in between was in the report alone (14 for 13, once, 2026-12-27).
+        let m1 = /** @type {any} */ (null), had = new Map(), measuring = false;
+        stub("_wvSbCleanList", async () => {
+            if (!measuring) {
+                measuring = true;
+                had = await builtFiles();
+                m1 = await wv._wvSbCleanMeasure(true);
+            }
+            return list.call(wv);
+        });
+        stub("_wvSbCleanRemove", async (path) => {
+            let st = null;
+            try { st = await IOUtils.stat(path); } catch (e) {}
+            await remove.call(wv, path);
+            gone.set(path, { size: st ? Number(st.size) || 0 : 0, at: st ? Number(st.lastModified) || 0 : 0 });
+        });
         const before = await dataSnapshot();
         assert.ok(before["wv-sc-spec-store.json"], "the spec's own data file is in the snapshot");
         // The build on, its run scheduled (3 s after the setting): the cleaning stops it.
         Zotero.Prefs.set(PAUSE, false);
         Zotero.Prefs.set(PREF, true);
         await wvT.sleep(150);
-        const rep = await wv._wvSbCleanRun();
+        let rep;
+        try { rep = await wv._wvSbCleanRun(); } finally { unstub("_wvSbCleanRemove"); unstub("_wvSbCleanList"); }
+        assert.isOk(m1, "measured by the cleaning's first listing");
+        const differ = filesDiffer(had, gone, m1.at), left = [];
+        for (const p of new Set([...first.keys(), ...had.keys()])) if (await IOUtils.exists(p)) left.push(p);
+        assert.deepEqual(left, [], "every file there before the cleaning, or at its measure, is gone");
         // 1. The build off.
         assert.strictEqual(Zotero.Prefs.get(PREF), false, "the build turned off");
         assert.isNotOk(wv._wvSbT, "no run scheduled");
@@ -347,11 +389,11 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         assert.equal(await L.wvBkSha256(await IOUtils.read(peopleCache())), peopleBytes, "People's downloaded cache stays");
         // 5. The report: what the measure said, nothing failed.
         assert.equal(rep.failed, 0);
-        assert.equal(rep.packs, m1.packs);
-        assert.equal(rep.packBytes, m1.packBytes);
-        assert.equal(rep.storeFiles, m1.storeFiles);
-        assert.equal(rep.storeBytes, m1.storeBytes);
-        assert.equal(rep.bytes, m1.bytes);
+        assert.equal(rep.packs, m1.packs, "packs: " + differ);
+        assert.equal(rep.packBytes, m1.packBytes, "the packs' bytes: " + differ);
+        assert.equal(rep.storeFiles, m1.storeFiles, "the stores' files: " + differ);
+        assert.equal(rep.storeBytes, m1.storeBytes, "the stores' bytes: " + differ);
+        assert.equal(rep.bytes, m1.bytes, differ);
         // In memory.
         assert.isNotOk(wv._wvCbIx, "the Cited by index forgotten");
         assert.isNotOk(wv._wvCbSigs);

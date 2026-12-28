@@ -128,7 +128,7 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         await wv._wvCbOnlineLoad(C);
         wv._wvCbSecRefreshAll();
         await until(NATURAL, "newest first");
-        assert.include(calls[calls.length - 1], ",type,abstract_inverted_index&sort=", "one field more in the same request");
+        assert.include(calls[calls.length - 1], ",type,biblio,abstract_inverted_index&sort=", "one field more in the same request");
         assert.equal(calls.length, 2, "no request more: the paper, its citing papers");
         const m = await menuOf();
         assert.deepEqual(m.out.map((x) => x.field), ["year", "cited", "relevance", "title", "author", "added"]);
@@ -473,6 +473,161 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         const now = rowsOf(rf());
         for (const k of ["data-wv-refs-sig", "data-wv-refs-base"]) host.removeAttribute(k);
         assert.deepEqual(now.map((r) => before.indexOf(r)), [3, 0]);
+    });
+
+    it("References put in another order, the list out of the window meanwhile: back, it goes on to the end", async function () {
+        const N = 60, data = dataOf(Array.from({ length: N }, (_x, i) => ["Marrow, B. " + (1950 + i) + " Pebbles of kind " + i + ". J. Test 2, " + (i + 1) + "."]));
+        await refs(data);
+        const body = bodyOf(rf()), host = rf().querySelector(".wv-refs-sec"), list = host.querySelector(":scope > .wv-refs-sec-list"), at = host.nextSibling, turned = data.rows.slice().reverse(), want = turned.map((r) => r.i).join(" ");
+        const now = () => Array.from(list.children).map((r) => r.getAttribute("data-wv-refs-entry")).join(" ");
+        assert.strictEqual(list.children.length, N);
+        // Each row takes 1 ms: the order needs several steps.
+        const slow = () => { const t = win.performance.now(); while (win.performance.now() - t < 1); return null; };
+        wv._wvRefsSecTurn(host, list, host.getAttribute("data-wv-refs-sig"), turned, slow, () => { throw new Error("no row is to be made"); });
+        host.remove();
+        try {
+            await wvT.sleep(200);   // fixed-wait: a step comes at once, none is to be done out of the window.
+            assert.notStrictEqual(now(), want, "not all of it in the first step");
+        }
+        finally { body.insertBefore(host, at); }
+        wv._wvRefsSecRedraw(body);
+        assert.strictEqual(host.querySelector(":scope > .wv-refs-sec-list"), list, "the same list");
+        await wvT.waitFor(() => now() === want, 5000, 20);
+        assert.strictEqual(now(), want, "the whole order");
+        for (const k of ["data-wv-refs-sig", "data-wv-refs-base"]) host.removeAttribute(k);
+    });
+
+    // ---- left before the order is there, then back (relback359) ----
+    // P1 has neither a PDF nor a DOI: both sections hide on it and are not drawn, so C's stay as they are; back on C Zotero takes
+    // them for drawn (itemPaneSectionElementBase.mjs _isAlreadyRendered).
+
+    /** The five entries never scored before; the order by relevance is the same, "0 3 4 1 2". */
+    const fresh = (tag) => dataOf(ENTRIES.map(([t, mine]) => [String(t).replace(". J. Test", " " + tag + ". J. Test").replace(", J. Test", " " + tag + ", J. Test"), mine]));
+    /** The section hands over to `item` now, as itemDetails.js render does: the selection itself can take more than the 200 ms. */
+    const passTo = (s, item) => { s.item = item; assert.isTrue(!!s.hidden, "fixture: hidden on this item"); };
+    /** The scorer counted while `fn` runs; `how` in its place, given the scorer itself. */
+    async function counted(fn, how) {
+        const proto = Object.getPrototypeOf(wv), n = { rank: 0 };
+        wv._wvFdRank = function (rows, alive) { n.rank++; const real = (a) => proto._wvFdRank.call(this, rows, a || alive); return how ? how(real) : real(); };
+        try { await fn(n); }
+        finally { delete wv._wvFdRank; }
+    }
+    /** Citing Papers of C with four papers never scored before; gives the names' own form of an order. */
+    async function citing(ids) {
+        const as = (o) => o.replace(/W(\d)/g, ids + "$1");
+        page = { meta: { count: 4, next_cursor: null }, results: WORKS.map((w) => Object.assign({}, w, { id: w.id.replace("W91000", ids), abstract_inverted_index: w._abs ? inv(w._abs) : null, _abs: undefined })) };
+        wv._wvCbOnlineForget(C.id);
+        await wv._wvCbKeptForget();
+        await show();
+        await wv._wvCbOnlineLoad(C);
+        wv._wvCbSecRefreshAll();
+        await until(as(NATURAL), "newest first");
+        return as;
+    }
+    const PLACES = [
+        { what: "References", kind: "references", s: rf, open: async (tag) => { await refs(fresh(tag)); return ["0 1 2 3 4", "0 3 4 1 2"]; } },
+        { what: "Citing Papers", kind: "citedBy", s: cb, open: async (_tag, ids) => { const as = await citing(ids); return [as(NATURAL), as(RANKED)]; } },
+    ];
+    PLACES.forEach(({ what, kind, s, open }, at) => {
+        const ids = (i) => "W9" + (50 + 10 * at + i) + "000";
+
+        it(what + " by relevance, left within 200 ms for an item without a list, then back: the order comes; nothing is computed for a paper only passed by", async function () {
+            const [natural, ranked] = await open("early", ids(0));
+            await counted(async (n) => {
+                setSort(kind, "relevance:desc");
+                passTo(s(), P1);
+                await win.ZoteroPane.selectItem(P1.id);
+                await wvT.sleep(500);   // fixed-wait: the 200 ms are over
+                assert.equal(n.rank, 0, "nothing computed while away");
+                // Passed by once more, back for a moment only.
+                s().item = C;
+                assert.isFalse(!!s().hidden, "fixture: there again");
+                await wvT.sleep(50);   // fixed-wait: less than the 200 ms
+                passTo(s(), P1);
+                await wvT.sleep(500);   // fixed-wait: the 200 ms are over again
+                assert.equal(n.rank, 0, "nothing computed for a paper passed by");
+                assert.equal(order(s()), natural, "the order it had");
+                await win.ZoteroPane.selectItem(C.id);
+                await until(ranked, "back: by relevance", s);
+                await wvT.sleep(400);   // fixed-wait: nothing comes after it
+                assert.equal(n.rank, 1, "computed once");
+                assert.notInclude(tip(drop(s())), "Computing");
+            });
+        });
+
+        for (const [i, [how, whole]] of [["the computation stopped", false], ["the scores there all the same", true]].entries()) {
+            it(what + " by relevance, left while the scores are computed, " + how + ", then back: the order comes", async function () {
+                const [natural, ranked] = await open(whole ? "whole" : "midway", ids(1 + i));
+                let free;
+                const gate = new Promise((res) => { free = res; });
+                await counted(async (n) => {
+                    setSort(kind, "relevance:desc");
+                    assert.ok(await wvT.waitFor(() => n.rank === 1, 8000, 20), "being computed");
+                    await win.ZoteroPane.selectItem(P1.id);
+                    assert.ok(await wvT.waitFor(() => !!s().hidden, 5000, 20), "fixture: hidden");
+                    free();
+                    await wvT.sleep(400);   // fixed-wait: it ends while away
+                    assert.equal(order(s()), natural, "the order it had");
+                    await win.ZoteroPane.selectItem(C.id);
+                    await until(ranked, "back: by relevance", s);
+                    assert.notInclude(tip(drop(s())), "could not", "leaving is no failure");
+                }, async (real) => { await gate; return real(whole ? () => true : undefined); });
+            });
+        }
+
+        it(what + " by relevance, its order there: left and back, it is neither computed nor drawn again", async function () {
+            const [, ranked] = await open("right", ids(3));
+            setSort(kind, "relevance:desc");
+            await until(ranked, "by relevance", s);
+            await wvT.sleep(500);   // fixed-wait: what follows a drawing is over
+            const m = kind === "references" ? "_wvRefsSecRedraw" : "_wvCbSecRedraw", proto = Object.getPrototypeOf(wv);
+            let drawn = 0;
+            wv[m] = function (b) { if (b === bodyOf(s())) drawn++; return proto[m].call(this, b); };
+            try {
+                await counted(async (n) => {
+                    await win.ZoteroPane.selectItem(P1.id);
+                    await wvT.sleep(400);   // fixed-wait: longer than the 200 ms
+                    await win.ZoteroPane.selectItem(C.id);
+                    await wvT.sleep(600);   // fixed-wait: nothing comes
+                    assert.deepEqual([order(s()), n.rank, drawn], [ranked, 0, 0]);
+                });
+            }
+            finally { delete wv[m]; }
+        });
+    });
+
+    it("References by relevance, left within 200 ms for a note, then back: the order comes", async function () {
+        const note = new Zotero.Item("note");
+        note.libraryID = user;
+        note.setNote("<p>WV-TEST a note between two papers</p>");
+        await note.saveTx();
+        made.push(note);
+        await refs(fresh("note"));
+        setSort("references", "relevance:desc");
+        await win.ZoteroPane.selectItem(note.id);
+        await wvT.sleep(500);   // fixed-wait: the 200 ms are over
+        await win.ZoteroPane.selectItem(C.id);
+        await until("0 3 4 1 2", "back: by relevance", rf);
+    });
+
+    it("References, a long list sorted in slices, left before the last, then back: the order comes", async function () {
+        const N = 300, proto = Object.getPrototypeOf(wv);
+        await refs(dataOf(Array.from({ length: N }, (_x, i) => ["Marrow, B. " + (1700 + i) + " Pebbles of sort " + i + ". J. Test 3, " + (i + 1) + "."])));
+        // Each row takes 0.2 ms: the first 100 are over the 12 ms done at once.
+        wv._wvRefsLfFacet = function (r) { const t = win.performance.now(); while (win.performance.now() - t < 0.2); return proto._wvRefsLfFacet.call(this, r); };
+        const want = Array.from({ length: N }, (_x, i) => N - 1 - i).join(" ");
+        try {
+            setSort("references", "year:desc");
+            passTo(rf(), P1);
+            assert.isTrue(wv._wvLfStat.sliced && !wv._wvLfStat.done, "fixture: in slices");
+            await win.ZoteroPane.selectItem(P1.id);
+            await wvT.sleep(600);   // fixed-wait: its slices are stopped
+            await win.ZoteroPane.selectItem(C.id);
+            await wvT.waitFor(() => order(rf()) === want, 8000, 20);
+            assert.equal(order(rf()).split(" ").slice(0, 5).join(" "), want.split(" ").slice(0, 5).join(" "), "back: the latest first");
+            assert.equal(order(rf()), want, "the whole order");
+        }
+        finally { delete wv._wvRefsLfFacet; }
     });
 
     it("beside a PDF: both sections the same", async function () {

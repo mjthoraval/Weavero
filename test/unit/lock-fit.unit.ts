@@ -68,6 +68,9 @@ describe("lib/lock-fit -- wvLockFit()", () => {
     it("heights are whole pixels; a bad asked height counts as 0", () => {
         expect(wvLockFit({ ...base, parts: [{ want: 100.4 }, { want: NaN }] })).to.deep.equal([100, 60]);
     });
+    it("a drag without a height yet changes nothing", () => {
+        expect(wvLockFit({ ...base, parts: [{ want: 300 }, { want: 200 }], dragged: 0, dragH: null })).to.deep.equal([300, 200]);
+    });
 });
 
 describe("lib/lock-fit -- wvLockPlace()", () => {

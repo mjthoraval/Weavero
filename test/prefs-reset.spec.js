@@ -171,9 +171,9 @@ describe("Weavero — Reset All Settings to Default, and Restore Settings from a
     });
 
     it("the user's keys for online services are in none of the copies, and a reset keeps them", async () => {
-        // Made-up keys, under the names the fields write and under the first ones of the 1.4.0 test builds.
+        // Made-up keys, under the names that hold them (as a text, and encrypted) and the first ones of the 1.4.0 test builds.
         const FAKE = "wvFAKEkey0000";
-        const was = Object.fromEntries([L.WV_OA_KEY_PREF, L.WV_S2_KEY_PREF].map((n) => [n, Zotero.Prefs.get(n)]));
+        const was = Object.fromEntries(Object.values(L.WV_KEY_SERVICES).flatMap((r) => [r.clear, r.sealed]).map((n) => [n, Zotero.Prefs.get(n)]));
         const first = ["openalexApiKey", "semanticScholarApiKey"];
         try {
             for (const n of Object.keys(was)) Zotero.Prefs.set(n, FAKE);

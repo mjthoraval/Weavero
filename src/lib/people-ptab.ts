@@ -3,19 +3,23 @@
 //   - The bottom pane's: Publications and Academic Family Tree (treetab140; MJT 2026-12-22 12:43: "I think that the family
 //     tree would fit as a tab of the bottom pane, with option also to open in a new window"; 12:44: "Publication stays the
 //     default"); after them Grants (grantstab141; MJT 2026-12-23 21:52: "Grants look interesting, but do not fit in the top
-//     left pane. Move them to a new tab in the bottom pane"), which has no window of its own.
+//     left pane. Move them to a new tab in the bottom pane"), which has no window of its own. Before the Grants, on trial:
+//     Connections, the map of their people (peoplemap150; MJT 2026-12-26).
 //   - The upper right column's: Overview and Notes (notetop140; MJT 2026-12-22 15:51, on the notes as a third tab of the
 //     bottom pane: "Looks like a lot of empty space is wasted", 16:07: "Make a tab in the top right pane, so that I can
 //     switch compared to the currently displayed information there"); after them Sources disagree (srcdis140; MJT
 //     2026-12-22 16:43: "Or even better, in a tab on the right pane?", "So that it is shown only when the number on the tab
 //     says that something need to be checked."), there while there is something to decide.
 
-export type WvPpPtab = "works" | "tree" | "grants";
+export type WvPpPtab = "works" | "tree" | "map" | "grants";
 export type WvPpUtab = "overview" | "notes" | "disagree";
 
 /** The tabs of each row in their order. */
-export const WV_PP_PTABS: readonly WvPpPtab[] = ["works", "tree", "grants"];
+export const WV_PP_PTABS: readonly WvPpPtab[] = ["works", "tree", "map", "grants"];
 export const WV_PP_UTABS: readonly WvPpUtab[] = ["overview", "notes", "disagree"];
+
+/** The bottom row's tabs: Connections only while it is on (`map`). */
+export const wvPpPtabsOf = (map: boolean): WvPpPtab[] => WV_PP_PTABS.filter((t) => t !== "map" || map);
 
 /** The upper row's tabs on one researcher's page: Sources disagree only when it holds something. */
 export const wvPpUtabsOf = (disagree: boolean): WvPpUtab[] => WV_PP_UTABS.filter((t) => t !== "disagree" || disagree);
@@ -29,12 +33,12 @@ export interface WvPpPtabChoice { tab: WvPpPtab | null }
 export interface WvPpUtabChoice { tab: WvPpUtab | null; once?: { rec: string; tab: WvPpUtab } | null }
 
 /** Which of the bottom row's tabs are in a window of their own now; the Grants have none. */
-export interface WvPpPtabAway { works: boolean; tree: boolean }
+export interface WvPpPtabAway { works: boolean; tree: boolean; map?: boolean }
 
 /** The bottom tab a page shows: the one the user chose; else Publications -- the Family Tree while the Publications are in
- *  their own window and the tree is not. */
-export function wvPpPtabShown(choice: WvPpPtabChoice | null | undefined, away: WvPpPtabAway): WvPpPtab {
-    if (choice && choice.tab) return choice.tab;
+ *  their own window and the tree is not. A tab that is not in the row (`tabs`) counts for nothing. */
+export function wvPpPtabShown(choice: WvPpPtabChoice | null | undefined, away: WvPpPtabAway, tabs: readonly WvPpPtab[] = WV_PP_PTABS): WvPpPtab {
+    if (choice && choice.tab && tabs.includes(choice.tab)) return choice.tab;
     return away.works && !away.tree ? "tree" : "works";
 }
 

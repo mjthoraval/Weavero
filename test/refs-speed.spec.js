@@ -4,7 +4,7 @@
 // can take some time for the references in a paper to be recognized by Weavero. Can you
 // time this on different papers ... and improve"; work/refs-marks-speed-2026-11-21.md).
 // Each test is one change the time-to-marks bench kept:
-//   1. a reader still opening is asked every 50 ms (was 150) whether it has drawn a page;
+//   1. a reader still opening is asked every 16 ms (150, then 50 until refspeed150) whether it has drawn a page;
 //   2. the marks are drawn in a task of their own and painted before the References
 //      section's rows are built (they used to wait for the section in the same task);
 //   3. the library index is read in slices -- id ranges of 2000, one statement --
@@ -105,7 +105,7 @@ describe("Weavero — references: the marks come soon after a PDF opens", functi
     const XHTML = "http://www.w3.org/1999/xhtml";
 
     // 1. A stand-in reader whose page views the poll reads: how often it looks before a page is drawn.
-    it("a reader still opening is asked every 50 ms whether it has drawn a page (150 ms until refspeed.2)", async function () {
+    it("a reader still opening is asked at least every 50 ms whether it has drawn a page (150 ms until refspeed.2)", async function () {
         let looks = 0, drawn = false;
         const pages = [{ renderingState: 0 }];
         const fake = fakeReader({ get _pages() { looks++; if (drawn) pages[0].renderingState = 3; return pages; } });

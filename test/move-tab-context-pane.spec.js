@@ -20,12 +20,12 @@
 // (`home`) to the other one (`away`) and back.
 describe("Weavero — a tab moved between main windows leaves no item pane behind", function () {
     this.timeout(120000);
-    let wv, win, pdf, W2;
+    let wv, win, pdf, W2, had = new Set();
     const tabOf = (w) => w.Zotero_Tabs._tabs.find(t => t && t.data && t.data.itemID === pdf.id) || null;
-    /** Item panes of the context pane whose tab id names no tab of their window. */
+    /** Item panes of the context pane whose tab id names no tab of their window, those an earlier file left (`had`) aside. */
     const orphans = (w) => {
         const ids = new Set(w.Zotero_Tabs._tabs.map(t => t.id));
-        return [...w.document.querySelectorAll("item-details[data-tab-id]")].map(el => el.dataset.tabId).filter(id => !ids.has(id));
+        return [...w.document.querySelectorAll("item-details[data-tab-id]")].map(el => el.dataset.tabId).filter(id => !ids.has(id) && !had.has(id));
     };
     const front = () => Services.wm.getMostRecentWindow("navigator:browser");
     const name = (w) => (w === win ? "the first window" : (w === W2 ? "the second window" : String(w)));
@@ -62,6 +62,7 @@ describe("Weavero — a tab moved between main windows leaves no item pane behin
         W2 = await wvT.openMainWindow();
         assert.isOk(W2, "a second main window");
         await wvT.sleep(1500);
+        had = new Set([...orphans(win), ...orphans(W2)]);
         win.focus();
     });
 

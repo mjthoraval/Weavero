@@ -5,7 +5,7 @@
 // offered "Remove from Tab Group". Not reproduced with a plain quit on Windows (10.0.8,
 // 11.0-beta.4), but the same symptom appears whenever the restored tabs carry an OLDER
 // group id than the one in Weavero's store (Zotero's session.json alone is enough;
-// D:/tmp/issue35/stale_session_only.py): the definition is still there, the tabs carry an
+// <tmp>/issue35/stale_session_only.py): the definition is still there, the tabs carry an
 // id that names no live group, and every path that gives a group its tabs back skipped
 // them as "already stamped". A stamp naming no live group now counts as none
 // (tab-groups.ts: the boot-stamp pass and the claim pass; tabs.ts: the anchor restore;

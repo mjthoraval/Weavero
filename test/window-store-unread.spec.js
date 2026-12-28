@@ -8,7 +8,7 @@ describe("Weavero — a windows.json that cannot be read at the start", () => {
     const wv = wvT.plugin(), Z = /** @type {any} */ (Zotero), F = Z.File;
     const PREF = "weavero.windowsTransferred";
     const FIELDS = ["_wvWTRestoreLoadPromise", "_wvWTRestoreMap", "_wvWTRestoreActive", "_wvBootWindowStoreDoc", "_wvBootFocusedEntry", "_wvOrphanReaderItemIDs",
-        "_wvWTRestoreExpiryT", "_wvWindowStoreUnread", "_wvWindowStoreReading", "_wvWindowStoreOwed", "_wvUnsavedTold", "_wvStartupReason", "_wvWindowStoreFrozen",
+        "_wvWTRestoreExpiryT", "_wvWindowStoreUnread", "_wvWindowStoreUnreadGroups", "_wvWindowStoreLast", "_wvWindowStoreReading", "_wvWindowStoreOwed", "_wvUnsavedTold", "_wvStartupReason", "_wvWindowStoreFrozen",
         "_wvWindowStoreDir", "_wvWindowStorePath", "_wvToast", "_wvEnforceAnchorSelectionFromStore", "_wvBootSelectionGuardStart", "_wvWindowsTransfer", "_wvWindowsSettled",
         "_wvTabSessionCaptureWindows", "_wvTabSessionDoc", "_wvTabSessionInitPromise", "_wvTabSessionPersist",
         "_wvGetEnableTabSessions", "_wvTabSessionSwitching", "_wvDevWindowsPending", "_wvTabGroupRestoreGuard", "_wvQuitting"];
@@ -32,7 +32,7 @@ describe("Weavero — a windows.json that cannot be read at the start", () => {
             if (files[n]) await IOUtils.writeUTF8(PathUtils.join(dir, n), files[n]);
         }
         told = []; failing = reads;
-        Object.assign(wv, { _wvWTRestoreLoadPromise: null, _wvBootWindowStoreDoc: null, _wvBootFocusedEntry: null, _wvWindowStoreUnread: false, _wvWindowStoreReading: 0, _wvWindowStoreOwed: false,
+        Object.assign(wv, { _wvWTRestoreLoadPromise: null, _wvBootWindowStoreDoc: null, _wvBootFocusedEntry: null, _wvWindowStoreUnread: false, _wvWindowStoreUnreadGroups: null, _wvWindowStoreLast: undefined, _wvWindowStoreReading: 0, _wvWindowStoreOwed: false,
             _wvUnsavedTold: null, _wvWindowStoreFrozen: true,   // the runner's own saves stay away
             _wvWindowStoreDir: () => dir, _wvWindowStorePath: () => path, _wvToast: (_t, m) => { told.push(m.join(" ")); return true; },
             _wvEnforceAnchorSelectionFromStore: () => {}, _wvBootSelectionGuardStart: () => {} });
@@ -107,6 +107,46 @@ describe("Weavero — a windows.json that cannot be read at the start", () => {
         await start();
         await write({ version: 4, windows: [] });
         assert.deepEqual(JSON.parse(await onDisk()).windows, []);
+    });
+
+    it("the second read of the same start fails: what the first one had is given, and the windows are not dropped", async function () {
+        this.timeout(30000);
+        await setup(0, { "windows.json": STORE });
+        await start();
+        failing = 99;
+        assert.deepEqual(await wv._wvWindowStoreLoad(), JSON.parse(STORE).windows);
+        assert.isNotOk(wv._wvWindowStoreUnread, "nothing to hold");
+    });
+
+    it("Weavero turned off closes its windows: on again while the file cannot be read, it is held, not written over", async function () {
+        this.timeout(30000);
+        await setup(0, { "windows.json": STORE });
+        await start();
+        assert.isTrue(Z._wvWindowsKnown, "fixture: read");
+        // The disable's own step, on a window of its own that Weavero manages.
+        const marker = PathUtils.join(dir, "disable-closed.json"), W = Z.Weavero, live = W.plugin, mains = Z.getMainWindows;
+        let closed = 0;
+        const own = wv._wvDisableCloseMarkerPath, had = Object.prototype.hasOwnProperty.call(wv, "_wvDisableCloseMarkerPath");
+        const fake = /** @type {any} */ ({ _wvManagedWindow: true, close: () => { closed++; } });
+        wv._wvDisableCloseMarkerPath = () => marker;
+        Z.getMainWindows = () => [fake];
+        try {
+            W.plugin = null;
+            wv._wvDisableCloseExtraWindows();
+            assert.ok(await wvT.waitFor(() => closed > 0, 6000, 20), "fixture: the window closed");
+        }
+        finally {
+            W.plugin = live;
+            Z.getMainWindows = mains;
+            if (had) wv._wvDisableCloseMarkerPath = own; else delete wv._wvDisableCloseMarkerPath;
+        }
+        // On again: a new instance has read nothing.
+        wv._wvWindowStoreLast = undefined;
+        failing = 99;
+        assert.deepEqual(await wv._wvWindowStoreLoad(), []);
+        await write({ version: 4, windows: [] });
+        assert.strictEqual(await onDisk(), STORE, "the closed windows are still in the file");
+        assert.lengthOf(told, 1, "and the user is told");
     });
 
     it("a change of session: the one left keeps what did not come back, and the store is written again", async function () {

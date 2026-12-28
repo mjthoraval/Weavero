@@ -17,6 +17,8 @@ describe("Weavero — its item-pane sections after Zotero's own, before other pl
     // Every side navigation of the window (the library's item pane and the reader's
     // context pane each have one), each section once.
     const ours = () => [...new Set(Array.from(win.document.querySelectorAll("item-pane-sidenav .btn[data-pane]"))
+        // The bar beside a reader keeps the buttons of the last tab closed (its container is out of the document) until the next one.
+        .filter(b => { const c = /** @type {any} */ (b.closest("item-pane-sidenav")).container; return !c || c.isConnected; })
         .map(b => String(/** @type {any} */ (b).dataset.pane)).filter(id => id.startsWith(win.CSS.escape("weavero@mjthoraval") + "-")))];
     // Weavero's default order: References above the link sections (MJT 2026-11-20).
     const DEFAULT = ["weavero-references", "weavero-citedby", "weavero-links", "weavero-backlinks"];
@@ -38,7 +40,8 @@ describe("Weavero — its item-pane sections after Zotero's own, before other pl
         // An item shown in the library's pane: the side navigation draws every section's button.
         item = await wvT.createItem("journalArticle", { title: "WV sidenav order" });
         await win.ZoteroPane.selectItem(item.id);
-        await wvT.waitFor(() => ours().length >= 2 || null, 15000, 100);
+        // The four of the default design, none on its way: a spec before this one may have shown Connections in their place.
+        await wvT.waitFor(() => (!wv._wvSecDeferT && !pane("weavero-connections") && DEFAULT.every((n) => pane(n))) || null, 15000, 100);
     });
 
     after(async function () {

@@ -299,7 +299,6 @@ export function wvRemoteFileTarget(url: unknown): { host: string; path: string; 
     let rest: string;
     try { rest = decodeURIComponent(raw); } catch (e) { return bad; }
     rest = rest.replace(/\\/g, "/");
-    if (!rest.startsWith("//")) return bad;
     const a = rest.slice(2);
     const i = a.indexOf("/");
     let host = DRIVE_FIRST.test(m[1]) ? "" : i < 0 ? a : a.slice(0, i);

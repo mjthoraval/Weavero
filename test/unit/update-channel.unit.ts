@@ -20,6 +20,9 @@ describe("lib/update-channel -- version order (Mozilla's rule)", () => {
         ["10.0.8", "11.0.0-beta.4"],
         ["11.0.0-beta.4", "11.0.0"],
         ["11.0.0", "11.*"],                 // "*" is above every number
+        ["1.4.0-beta.1", "1.4.0-dev.5"],    // two suffixes: by their letters
+        ["1.0pre2", "1.0pre10"],            // a number after a word compares as a number
+        ["1.0", "1.0+"],                    // "N+" is "(N+1)pre"
     ];
     for (const [a, b] of less) {
         it(a + " < " + b, () => {
@@ -31,6 +34,7 @@ describe("lib/update-channel -- version order (Mozilla's rule)", () => {
         expect(wvUpdCompare("1.3.0", "1.3.0")).to.equal(0);
         expect(wvUpdCompare("1.3", "1.3.0")).to.equal(0);
     });
+    it("\"1.0+\" is \"1.1pre\"", () => { expect(wvUpdCompare("1.0+", "1.1pre")).to.equal(0); });
 });
 
 describe("lib/update-channel -- the kind of a build", () => {
@@ -124,6 +128,10 @@ describe("lib/update-channel -- what a check does", () => {
         const r = wvUpdChoose({ installed: "1.3.1-dev.5", beta: false, app, betaEntries: [], releaseEntries: [ent("1.3.0")], autoUpdate: true });
         expect(r.action).to.equal("none");
         expect(r.reason).to.equal("test-build");
+    });
+    it("beta on: the newest beta whatever the file's order, and never a test build", () => {
+        const r = wvUpdChoose({ installed: "1.3.0", beta: true, app, betaEntries: [ent("1.4.0-beta.2"), ent("1.4.0-beta.3"), ent("1.5.0-dev.1")], releaseEntries: [], autoUpdate: true });
+        expect(r.entry!.version).to.equal("1.4.0-beta.3");
     });
 });
 

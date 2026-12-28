@@ -195,6 +195,43 @@ describe("Weavero — annotations-pane funnel (issue #43)", function () {
         await wv._wvAnnPaneBackToDefault(reader);
     });
 
+    // The number and unit of a cleared "Last 3 days" stayed, and were taken for a filter (2026-12-27).
+    it("a date filter cleared in the popup leaves no record, and the document follows the default again", async function () {
+        const idoc = reader._iframeWindow.document;
+        await setPane({ dateAddedMode: "last", dateAddedN: 3, dateAddedUnit: "w" });
+        assert.isTrue(wv._wvAnnListIsDeparture(reader), "fixture");
+        wv._wvAnnListTogglePopup(reader, idoc, idoc.querySelector("#sidebarContainer .wv-al-btn"));
+        (await waitFor(() => idoc.querySelector("#wv-reader-filter-popup-v2 .wv-filter-clear-btn"), 5000, "Clear")).click();
+        await wvT.waitFor(() => !wv._wvAnnListIsDeparture(reader), 3000, 50);
+        wv._wvCloseReaderFilterPopup(idoc);
+        assert.isFalse(wv._wvAnnListIsDeparture(reader), "no filter of its own");
+        assert.isFalse(wv._wvAnnPaneActive(reader), "nothing filtered");
+        try {
+            wv._wvAnnPaneSetDefault(Object.assign(wv._wvAnnPaneBlankState(), { typesExcl: ["ink"] }));
+            wv._wvAnnPaneRefreshAll();
+            assert.deepEqual(wv._wvAnnListHidden(reader), ["ink"], "the default reaches it");
+        }
+        finally { await wv._wvAnnPaneClearDefault(reader, idoc); }
+    });
+
+    it("such a leftover on disk reads as no filter, for a document and for the default; an empty record stays the choice to show everything", async function () {
+        const orders = wv._wvAnnOrderDoc.orders, id = att.libraryID + ":" + att.key, was = orders[id];
+        const read = (list) => { orders[id] = { mode: "position", keys: [], list }; wv._wvAnnPaneForget(reader); return [wv._wvAnnListIsDeparture(reader), wv._wvAnnPaneActive(reader)]; };
+        try {
+            assert.deepEqual(read({ dateAddedN: 3 }), [false, false]);
+            assert.deepEqual(read({ dateModUnit: "w", dateModNeg: true }), [false, false]);
+            assert.deepEqual(read({}), [true, false]);
+            assert.deepEqual(read({ dateAddedMode: "last", dateAddedN: 3 }), [true, true]);
+            Zotero.Prefs.set("weavero.annPaneDefault", JSON.stringify({ dateModN: 4 }));
+            assert.deepEqual(wv._wvAnnPaneCanon(wv._wvAnnPaneDefaultState()), {});
+        }
+        finally {
+            if (was) orders[id] = was; else delete orders[id];
+            wv._wvAnnPaneForget(reader);
+            await wv._wvAnnPaneClearDefault(reader, reader._iframeWindow.document);
+        }
+    });
+
     it("the two older store dialects still read, and the corrupted empty pair reads as no record", function () {
         const norm = (v) => wv._wvAnnListNormalizeStored(v);
         assert.deepEqual(norm({ inc: ["highlight"], excl: ["ink"] }), { types: ["highlight"], typesExcl: ["ink"] });

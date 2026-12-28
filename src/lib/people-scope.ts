@@ -12,7 +12,9 @@
 
 import { wvOaNobodysName } from "./openalex";
 import { wvPpFold, wvPpLastKey, wvPpSplitName } from "./people-record";
-import { WvPwAuthor, WvPwCaps, WvPwPerson, WvPwSummary, WV_PW_CAPS, wvPwChips, wvPwColls, wvPwNameFits, wvPwPeople } from "./people-works";
+import { WvPwAuthor, WvPwCaps, WvPwPerson, WvPwSummary, WV_PW_CAPS, wvPwChipsOf, wvPwColls, wvPwNameFits, wvPwPeopleSteps } from "./people-works";
+import { wvCbRun, wvStepClock } from "./ref-citedby";
+import type { WvCbSteps } from "./ref-citedby";
 
 export type WvScPart = "lib" | "oa";
 /** The marks each part is made of. "lib": a copy in a library Zotero has not loaded, of which no more is known. */
@@ -41,9 +43,8 @@ export function wvScTypePass(cur: WvScKinds, type: string | undefined): boolean 
 export function wvScTake(cur: WvScKinds, p: { kind: string; type?: string }): boolean { return wvScPass(cur, p.kind) && wvScTypePass(cur, p.type); }
 
 /** A part as its chip shows it: `n` its papers, `shown` those the choice lets through, `state` "in" (only this part),
- *  "out" (hidden), "some" (a finer choice made in the funnel: only one of its marks) or "", and its marks that some paper
- *  has, each let through or not. */
-export interface WvScChip { n: number; shown: number; state: "in" | "out" | "some" | ""; marks: Array<{ kind: string; on: boolean }> }
+ *  "out" (hidden), "some" (a finer choice made in the funnel: only one of its marks) or "". */
+export interface WvScChip { n: number; shown: number; state: "in" | "out" | "some" | "" }
 
 /** `has`: the marks some paper has, whatever types are chosen (`counts` may be of those types only). */
 export function wvScChip(part: WvScPart, cur: WvScPick, counts: Readonly<Record<string, number>>, has: Readonly<Record<string, number>> = counts): WvScChip {
@@ -54,7 +55,7 @@ export function wvScChip(part: WvScPart, cur: WvScPick, counts: Readonly<Record<
     const pass = kinds.filter((k) => wvScPass(cur, k));
     const out = kinds.every((k) => holds(cur.exc, k)), chosen = kinds.some((k) => holds(cur.inc, k));
     const state = out ? "out" : pass.length && pass.length < kinds.length ? "some" : chosen && pass.length ? "in" : "";
-    return { n: sum(kinds), shown: sum(pass), state, marks: kinds.map((kind) => ({ kind, on: pass.includes(kind) })) };
+    return { n: sum(kinds), shown: sum(pass), state };
 }
 
 /** No mark and no type chosen or hidden: every paper. */
@@ -87,7 +88,22 @@ export interface WvScOaAuthor { name: string; id: string }
 
 /** One paper of the list, as the overview counts it. `type`: its item type, "" unknown; `authors`: every author; `coll`: the collections of its copies;
  *  `mine` / `groups`: a copy in My Library, in a group library. */
-export interface WvScPaper { kind: string; type?: string; year: number | null; venue: string; authors: WvPwAuthor[]; coll: number[]; mine: boolean; groups: boolean; copies: number }
+export interface WvScPaper { kind: string; type?: string; year: number | null; venue: string; authors: WvPwAuthor[]; coll: number[]; mine: boolean; groups: boolean; copies: number; src?: WvScSrc }
+
+/** Where a paper of the list is known from: OpenAlex's list, Europe PMC's own (OpenAlex lacks it), else your libraries alone. */
+export type WvScSrc = "oa" | "epmc" | "lib";
+/** The papers by where they come from (MJT 2026-12-25 18:21: "I still don't know where the 1434 publications are from?"):
+ *  every paper in one of the parts, so that they add up to the total. "oalib": from OpenAlex and in your libraries too. */
+export type WvScFromPart = "oalib" | "oa" | "lib" | "epmclib" | "epmc";
+export const WV_SC_FROM: readonly WvScFromPart[] = ["oalib", "oa", "lib", "epmclib", "epmc"];
+export function wvScFrom(papers: ReadonlyArray<Pick<WvScPaper, "kind" | "src">>): Record<WvScFromPart, number> {
+    const n: Record<WvScFromPart, number> = { oalib: 0, oa: 0, lib: 0, epmclib: 0, epmc: 0 };
+    for (const p of papers) {
+        const src = p.src || "oa";
+        n[src === "lib" ? "lib" : WV_SC_KINDS.lib.includes(p.kind) ? (src === "oa" ? "oalib" : "epmclib") : src]++;
+    }
+    return n;
+}
 
 const letters = (s: string): number => s.replace(/[^\p{L}]/gu, "").length;
 const words = (s: string): string[] => wvPpFold(s).split(" ").filter((w) => w.length > 1);
@@ -102,14 +118,21 @@ export const wvScLastShared = (a: string, b: string): boolean => words(a).some((
  *  - an OpenAlex id is one person wherever it signs, under the fullest name it has;
  *  - "Anonymous", kept from OpenAlex before the name printed on the paper was read (lib/openalex.ts wvOaAuthorName), is the
  *    one your library has at the same place, and its profile nobody's;
- *  - `selfIds`, the researcher's own OpenAlex ids, tell them from a namesake who signs the same paper.
+ *  - `selfIds`, the researcher's own OpenAlex ids, tell them from a namesake who signs the same paper;
+ *  - `oneOf`: a profile known to be the same person as another (a researcher of the tab has both), under that other's id.
  *  A last name alone never joins two people. */
-export function wvScAuthors(papers: ReadonlyArray<{ oa: WvScOaAuthor[]; copies: Array<Array<{ last: string; first: string }>> }>, selfIds: ReadonlySet<string>): WvPwAuthor[][] {
+type ScPapers = ReadonlyArray<{ oa: WvScOaAuthor[]; copies: Array<Array<{ last: string; first: string }>> }>;
+export function wvScAuthors(papers: ScPapers, selfIds: ReadonlySet<string>, oneOf?: ReadonlyMap<string, string>): WvPwAuthor[][] { return wvCbRun(wvScAuthorsSteps(papers, selfIds, oneOf)); }
+/** wvScAuthors in steps (lib/ref-citedby.ts). */
+export function* wvScAuthorsSteps(papers: ScPapers, selfIds: ReadonlySet<string>, oneOf?: ReadonlyMap<string, string>): WvCbSteps<WvPwAuthor[][]> {
+    const clk = wvStepClock();
     interface Named extends WvPwAuthor { id: string }
     const best = new Map<string, { last: string; first: string }>();
-    const lists = papers.map((p): Named[] => {
+    const cut = new Map<string, { last: string; first: string }>();
+    const split = (name: string) => { let n = cut.get(name); if (!n) cut.set(name, n = wvPpSplitName(name)); return n; };
+    const read = (p: ScPapers[number]): Named[] => {
         const bySelf = p.oa.some((a) => selfIds.has(a.id));
-        const list: Named[] = p.oa.map((o) => (wvOaNobodysName(o.name) && !selfIds.has(o.id) ? { name: o.name, id: "" } : o)).map((a) => Object.assign(wvPpSplitName(a.name), { id: a.id, self: !a.id || !bySelf ? undefined : selfIds.has(a.id) }));
+        const list: Named[] = p.oa.map((o) => (wvOaNobodysName(o.name) && !selfIds.has(o.id) ? { name: o.name, id: "" } : o)).map((a) => Object.assign({}, split(a.name), { id: (oneOf && oneOf.get(a.id)) || a.id, self: !a.id || !bySelf ? undefined : selfIds.has(a.id) }));
         const byLast = new Map<string, Named[]>();
         const put = (a: Named) => { const k = wvPpLastKey(a.last, a.first), l = byLast.get(k); if (l) l.push(a); else byLast.set(k, [a]); };
         for (const a of list) put(a);
@@ -121,7 +144,10 @@ export function wvScAuthors(papers: ReadonlyArray<{ oa: WvScOaAuthor[]; copies: 
                 // The same place in a list of the same length, with a word of the last name in common: one person whose
                 // name the two split differently ("van der Meld, D." and "Devrin Meld").
                 const at = !fits.length && copy.length === oaN ? list[i] : null;
-                if (at && wvScLastShared(at.last, c.last)) return;
+                if (at && wvScLastShared(at.last, c.last)) {
+                    if (letters(c.first) > letters(at.first) && wvPwNameFits("x", at.first, "x", c.first)) { at.last = c.last; at.first = c.first; put(at); }
+                    return;
+                }
                 if (at && wvOaNobodysName(at.first + " " + at.last)) { at.last = c.last; at.first = c.first; put(at); return; }
                 if (fits.length > 1) return;
                 if (!fits.length) { const a: Named = { last: c.last, first: c.first, id: "" }; list.push(a); put(a); return; }
@@ -134,26 +160,55 @@ export function wvScAuthors(papers: ReadonlyArray<{ oa: WvScOaAuthor[]; copies: 
             if (!b || letters(a.first) > letters(b.first)) best.set(a.id, { last: a.last, first: a.first });
         }
         return list;
-    });
-    return lists.map((list) => list.map((a) => {
+    };
+    const named = (a: Named): WvPwAuthor => {
         const b = a.id ? best.get(a.id) : undefined;
-        const name = b || a;
-        return a.self === undefined ? { last: name.last, first: name.first } : { last: name.last, first: name.first, self: a.self };
-    }));
+        const out: WvPwAuthor = { last: (b || a).last, first: (b || a).first };
+        if (a.self !== undefined) out.self = a.self;
+        if (a.id) out.id = a.id;
+        return out;
+    };
+    const lists: Named[][] = [], out: WvPwAuthor[][] = [];
+    for (const p of papers) { lists.push(read(p)); if (clk.over()) { yield; clk.resumed(); } }
+    for (const l of lists) { out.push(l.map(named)); if (clk.over()) { yield; clk.resumed(); } }
+    return out;
 }
 
-/** A co-author as the filter names them (people-wfilter.ts): "Last, First". */
-export const wvScCoKey = (p: { last: string; first: string }): string => p.last + ", " + p.first;
+/** A co-author as the filter names them (people-wfilter.ts): "Last, First"; the second one of a name with their profile, "Last, First (A3)". */
+export const wvScCoKey = (p: { last: string; first: string; twin?: string }): string => p.last + ", " + p.first + (p.twin ? " (" + p.twin + ")" : "");
 
 /** The papers counted: their co-authors told apart ONCE, over all of them, so that a person is the same one whatever part
- *  is chosen. `co[i]`: the keys of paper i's co-authors, what the list's filter reads. */
+ *  is chosen. `co[i]`: the keys of paper i's co-authors, those surely its (WvPwPerson.works), what the list's filter reads:
+ *  a chip shows as many papers as it says. */
 export interface WvScModel { papers: WvScPaper[]; people: WvPwPerson[]; co: Array<Set<string>>; keys: Set<string> }
 
-export function wvScModel(papers: WvScPaper[], self: Array<{ last: string; first: string }>): WvScModel {
-    const people = wvPwPeople(papers.map((p) => p.authors), self);
+export function wvScModel(papers: WvScPaper[], self: Array<{ last: string; first: string }>): WvScModel { return wvCbRun(wvScModelSteps(papers, self)); }
+/** wvScModel in steps (lib/ref-citedby.ts). */
+export function* wvScModelSteps(papers: WvScPaper[], self: Array<{ last: string; first: string }>): WvCbSteps<WvScModel> {
+    const people = yield* wvPwPeopleSteps(papers.map((p) => p.authors), self), clk = wvStepClock();
     const co = papers.map(() => new Set<string>()), keys = new Set<string>();
-    for (const p of people) { const k = wvScCoKey(p); keys.add(k); for (const i of p.works) co[i].add(k); }
+    for (const p of people) {
+        const k = wvScCoKey(p);
+        keys.add(k);
+        for (const i of p.works) co[i].add(k);
+        if (clk.due()) { yield; clk.resumed(); }
+    }
     return { papers, people, co, keys };
+}
+
+/** The model in one text: two readings with the same one draw the same overview, whatever is chosen. In steps. */
+export function* wvScSigSteps(m: WvScModel): WvCbSteps<string> {
+    const clk = wvStepClock(), out: string[] = [];
+    for (const p of m.papers) {
+        out.push([p.kind, p.type || "", p.year || "", p.venue, p.coll.join(" "), p.mine ? 1 : 0, p.groups ? 1 : 0, p.copies, p.src || ""].join("\u0001"));
+        if (clk.due()) { yield; clk.resumed(); }
+    }
+    out.push("");
+    for (const p of m.people) {
+        out.push([p.last, p.first, p.ambiguous ? 1 : 0, p.works.size, p.also.size].join("\u0001"));
+        if (clk.due()) { yield; clk.resumed(); }
+    }
+    return out.join("\n");
 }
 
 /** The papers per mark; with `cur`, those of the types it lets through: what a click on a part gives. */
@@ -163,10 +218,10 @@ export function wvScCounts(m: { papers: ReadonlyArray<{ kind: string; type?: str
     return out;
 }
 
-/** The item types of the papers: `n` those the chosen marks let through (what a click gives), `state` "in" (chosen), "out"
+/** The item types of the papers: `all` of each, `n` those the chosen marks let through (what a click gives), `state` "in" (chosen), "out"
  *  (hidden) or "". The most frequent of ALL the papers first, so that a choice of marks moves none under the pointer; the
  *  unknown one last. A type chosen that no paper has any more stays (0), as in the funnel. */
-export interface WvScType { type: string; n: number; state: "in" | "out" | "" }
+export interface WvScType { type: string; all: number; n: number; state: "in" | "out" | "" }
 export function wvScTypes(papers: ReadonlyArray<{ kind: string; type?: string }>, cur: WvScKinds): WvScType[] {
     const pick = cur.types || { inc: [], exc: [] }, all = new Map<string, number>(), n = new Map<string, number>();
     for (const p of papers) {
@@ -176,12 +231,20 @@ export function wvScTypes(papers: ReadonlyArray<{ kind: string; type?: string }>
     }
     for (const t of [...pick.inc, ...pick.exc]) if (!all.has(t)) all.set(t, 0);
     return [...all.entries()].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
-        .map(([type]) => ({ type, n: n.get(type) || 0, state: pick.exc.includes(type) ? "out" : pick.inc.includes(type) ? "in" : "" }));
+        .map(([type, every]) => ({ type, all: every, n: n.get(type) || 0, state: pick.exc.includes(type) ? "out" : pick.inc.includes(type) ? "in" : "" }));
 }
 
-/** The types with a button of their own beside the parts: up to four; of more, three and a "+N" for the rest. */
-export const WV_SC_TYPES_MAX = 4;
-export function wvScTypeButtons(n: number): number { return n <= WV_SC_TYPES_MAX ? n : WV_SC_TYPES_MAX - 1; }
+/** How many of the page's `n` item types, the most frequent first, have a button of their own beside the parts: as many as
+ *  the row holds (MJT 2026-12-25 18:16, a "+5" beside 180 px of free room: "looks broken"). `fits(k)`: the row holds the
+ *  first `k` buttons, and the "+N" of the rest when `k` is not all of them -- so all are tried first, the "+N" gone with
+ *  the last one, then the most that leave it its place. Null: not even "+N" alone. */
+export function wvScTypesShown(n: number, fits: (k: number) => boolean): number | null {
+    if (fits(n)) return n;
+    if (!n || !fits(0)) return null;
+    let lo = 0, hi = n;   // `lo` fits, `hi` does not
+    while (hi - lo > 1) { const k = (lo + hi) >> 1; if (fits(k)) lo = k; else hi = k; }
+    return lo;
+}
 
 /** The part of the papers that is in your libraries (MJT 2026-12-22 19:02, "the percentage of all the papers that you have
  *  in your libraries"): `n` of `of`. A list read in part has a share only of the years it holds whole, those after `from`:
@@ -212,7 +275,7 @@ export function wvScSummary(m: WvScModel, cur: WvScKinds, caps?: WvPwCaps, collN
     m.papers.forEach((p, i) => { if (wvScTake(cur, p)) on.add(i); });
     const shown = m.papers.filter((_p, i) => on.has(i));
     const per = new Map<number, { year: number; n: number; lib: number }>();
-    const ven = new Map<string, { key: string; n: number; forms: Map<string, number> }>();
+    const ven = new Map<string, { key: string; n: number; forms: Map<string, number> }>(), keyOf = new Map<string, string>();
     const col = new Map<number, number>();
     for (const p of shown) {
         if (p.year) {
@@ -221,7 +284,9 @@ export function wvScSummary(m: WvScModel, cur: WvScKinds, caps?: WvPwCaps, collN
             if (p.kind !== "web") y.lib++;
             per.set(p.year, y);
         }
-        const v = String(p.venue || "").trim(), key = v ? wvPpFold(v) : "";
+        const v = String(p.venue || "").trim();
+        let key = v ? keyOf.get(v) : "";
+        if (key === undefined) keyOf.set(v, key = wvPpFold(v));
         if (key) {
             const e = ven.get(key) || { key, n: 0, forms: new Map<string, number>() };
             e.n++;
@@ -231,17 +296,19 @@ export function wvScSummary(m: WvScModel, cur: WvScKinds, caps?: WvPwCaps, collN
         for (const id of new Set(p.coll)) col.set(id, (col.get(id) || 0) + 1);
     }
     const years = [...per.values()].sort((a, b) => a.year - b.year);
-    const people = m.people.map((p) => Object.assign({}, p, { works: new Set([...p.works].filter((i) => on.has(i))) })).filter((p) => p.works.size);
+    const count = (s: ReadonlySet<number>): number => { if (shown.length === m.papers.length) return s.size; let n = 0; for (const i of s) if (on.has(i)) n++; return n; };
+    const people = m.people.map((p) => ({ p, n: count(p.works), also: count(p.also) })).filter((x) => x.n);
     const venues = [...ven.values()].sort((a, b) => (b.n - a.n) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).slice(0, cap.venues).map((e) => {
         let name = "", most = 0;
         for (const [form, n] of e.forms) if (n > most) { name = form; most = n; }
         return { name, n: e.n };
     });
     return {
+        from: wvScFrom(shown),
         items: shown.reduce((n, p) => n + p.copies, 0), works: shown.length,
         mine: shown.filter((p) => p.mine).length, groups: shown.filter((p) => p.groups).length,
         first: years.length ? years[0].year : null, last: years.length ? years[years.length - 1].year : null,
-        years, coauthors: wvPwChips(people, cap.coauthors), venues,
+        years, coauthors: wvPwChipsOf(people, cap.coauthors), venues,
         collections: wvPwColls(col, collName).slice(0, cap.collections),
         totals: { coauthors: people.length, venues: ven.size, collections: col.size }, latest: [], libs: [],
     };

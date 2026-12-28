@@ -76,6 +76,9 @@ describe("Weavero — a closed pane is not in view: its sections ask nothing and
         try { if (reader) wvT.closeReaderTab(reader); } catch (e) {}
         try { win.Zotero_Tabs.select("zotero-pane"); } catch (e) {}
         try { win.ZoteroContextPane.collapsed = wasCtx; win.ZoteroPane.itemPane.collapsed = wasItem; } catch (e) {}
+        // Zotero's setter opens the document tabs' pane whatever tab is in front: put away again, as Zotero does for the
+        // library (contextPane.js _handleTabSelect), or it lies over the library's item pane in the files after this one.
+        win.document.getElementById("zotero-context-pane").setAttribute("collapsed", "true");
         try { await selectRow("L" + Zotero.Libraries.userLibraryID); } catch (e) {}
         try { await wv._wvCbKeptForget(); wv._wvGaForget(); } catch (e) {}
         try { if (feed) await feed.eraseTx(); } catch (e) {}

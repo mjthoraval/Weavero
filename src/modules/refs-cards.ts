@@ -85,12 +85,12 @@
 // Mixed onto WeaveroPlugin.prototype through refs.ts (refsMethods).
 
 import { wvCloneFor } from "../lib/xray";
-import { WvRefEntry } from "../lib/ref-list";
+import { WvRefEntry, wvRefWorksOf } from "../lib/ref-list";
 // The pure rules live in lib/ref-dest.ts (citefind, 2026-12-04: lib/cite-find.ts uses them too):
 // one copy, imported here and re-exported under their old names.
 import {
     WV_NOT_CITE_BEFORE as NOT_CITE_BEFORE, wvRect4 as rect4, wvPosRects as rectsOf, wvRefsNumbered as isNumbered,
-    wvRefEntryPosition as entryPosition, wvRefsCardGroupEntries, wvRefsCardResolve, wvRefsCardEntryFor,
+    wvRefEntryPosition as entryPosition, wvRefsCardGroupEntries, wvRefsCardResolve, wvRefsCardEntryFor, wvRefsLinkSure,
 } from "../lib/ref-dest";
 export { wvRefsCardNumbers, wvRefsCardGroupEntries, wvRefsCardNumberLike, wvRefsCardEntryFor, wvRefsCardResolve } from "../lib/ref-dest";
 export type { WvRefsCardOpts } from "../lib/ref-dest";
@@ -264,6 +264,22 @@ class _RefsCardsMixin {
         return { entries, res, page, mine, text: textNow };
     }
 
+    /** The entry a click on the PDF link `link` of the view `v` (waived) goes to, its boxes known
+     *  (refs.ts _wvRefsCiteClick, reader.ts _wvLinkClickTarget; linkentry144, MJT 2026-12-26 "it does
+     *  not highlight the reference in the target page"): the entry its card shows, when it is surely
+     *  the one cited (wvRefsLinkSure) -- never for a figure, a section, a footnote. Null: Zotero's
+     *  own click. A link one of Zotero's citations crosses is Zotero's too (_wvRefsCardResolveLink). */
+    _wvRefsLinkEntry(reader: { itemID?: number }, v: unknown, link: unknown): WvRefEntry | null {
+        try {
+            if (!this._wvRefsOn()) return null;
+            const got = this._wvRefsCardResolveLink(reader, v, link);
+            if (!got || !wvRefsLinkSure(got.entries, got.res, got.text)) return null;
+            const e = got.res!.entry!;
+            return e.rects && e.rects.length ? e : null;
+        }
+        catch (e) { return null; }
+    }
+
     /** The tint of an internal-link preview whose link is a citation of the paper's numbered
      *  list resolved BY ITS NUMBER (wvRefsCardResolve "label"; refsfix, 2026-11-24): the lines
      *  of the entry the number names, on the previewed page -- or none: never the block the
@@ -363,6 +379,39 @@ class _RefsCardsMixin {
             return sH > 0 && lH <= 0.85 * sH && lFoot - sFoot >= 0.2 * sH;
         }
         catch (e) { return false; }
+    }
+
+    /** At the same choke point, after the swap: a citation popup lists every work of an entry that holds several under
+     *  one number ("[2]"), a row each, as Zotero lists several references (refslearn147, 2026-12-26). Zotero knows the
+     *  entry whole: its one row got the first work's mark and card only. A new list on the popup, Zotero's citation
+     *  untouched. True when it did. */
+    _wvRefsCiteWorks(reader: { itemID: number; _iframeWindow: { Array: new () => unknown[] } } | null, popup: object | null): boolean {
+        try {
+            const entries: WvRefEntry[] | null = this._wvRefsOn() && reader && popup ? ((this as { _wvRefsEntriesNow?: Map<number, WvRefEntry[]> | null })._wvRefsEntriesNow?.get(reader.itemID) || null) : null;
+            if (!reader || !entries || !entries.some((e) => e.part)) return false;
+            const Cu = Components.utils;
+            const w: { type?: string; references?: ArrayLike<unknown> } = Cu.waiveXrays(popup);
+            const n = w.type === "citation" && w.references ? num(w.references.length) : 0;
+            const rwin = reader._iframeWindow;
+            const out: unknown[] = Cu.waiveXrays(new rwin.Array());
+            const seen = new Set<WvRefEntry>();
+            let more = false;
+            for (let i = 0; i < n; i++) {
+                const ref = w.references![i];
+                const e: WvRefEntry | null = this._wvRefsCiteEntry(reader, ref);
+                const works = e ? wvRefWorksOf(entries, e).filter((x) => entryPosition(x)) : [];
+                if (works.length < 2) { out.push(ref); continue; }
+                more = true;
+                for (const x of works) {
+                    if (seen.has(x)) continue;
+                    seen.add(x);
+                    out.push(wvCloneFor({ position: entryPosition(x), text: x.text, chars: Array.from(x.text).map((c) => ({ c })) }, rwin));
+                }
+            }
+            if (more) w.references = out;
+            return more;
+        }
+        catch (e) { Zotero.debug("[Weavero] citation of several works err: " + ((e as Error | null)?.message ?? "?")); return false; }
     }
 
     /** R2 at the reader's popup choke point (reader.ts _wvWirePreviewLinkZones,

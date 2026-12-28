@@ -74,6 +74,12 @@ describe("lib/open-guard — wvIsProgramHeader()", () => {
         expect(wvIsProgramHeader(b())).to.equal(false);
         expect(wvIsProgramHeader(null)).to.equal(false);
     });
+    it("a text with ! as its second character is not a program", () => {
+        expect(wvIsProgramHeader(b(0x41, 0x21, 0x20, 0x0a))).to.equal(false);
+    });
+    it("a text that starts with # alone is not a program", () => {
+        expect(wvIsProgramHeader(b(0x23, 0x20, 0x4e, 0x6f))).to.equal(false);   // "# No"
+    });
 });
 
 describe("lib/open-guard — wvIsImageFileName()", () => {

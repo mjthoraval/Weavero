@@ -35,12 +35,15 @@ import { backupsMethods, wvBkPrefsSnapshot, wvBkPrefsApply } from "./modules/bac
 import { updatesMethods } from "./modules/updates";
 import { outlinePdfMethods } from "./modules/outline-pdf";
 import { wvUpdCompare, wvUpdKind, wvUpdChoose } from "./lib/update-channel";
+import { wvActedEnd, wvStillFilling } from "./lib/user-acted";
 import { prefsResetMethods, wvPrUserPrefs } from "./modules/prefs-reset";
 import { settingsMigrateMethods } from "./modules/settings-migrate";
 import { recentlyClosedMethods } from "./modules/recently-closed";
+import { windowClosingMethods } from "./modules/window-closing";
 import { wvG5MigrationPlan, wvG5SectionOn, wvG5SavedIsPreG5, WV_G5_SECTION_SWITCHES, WV_G5_NEW_SWITCHES, WV_G5_SECTION_RESET } from "./lib/settings-g5";
 import { wvPrKeep, wvPrPlan, wvPrFileName, wvPrDoc, wvPrParse, wvPrRestorePlan, wvPrErrText, WV_PR_KEEP_STATE } from "./lib/prefs-reset";
 import { wvLibraryTabPinned, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs, wvViewEl, wvViewEls, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvStoredFromSaved, wvFirstDocTab, wvIsLibraryTabID, wvMainWins, wvNativeWindows, wvLibraryViewHooks, wvWindowArgs, wvAdvSearchWindowArgs, wvAdvSearchGeometry, wvOpenLibraryView, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvSelectLibraryTab, wvGeomToPane, wvTransferItemIDs, wvWinType } from "./lib/windows";
+import { wvEachMainDoc } from "./lib/row-view";
 import { wvAccel, wvAccelAny, wvOpenWhere } from "./lib/keys";
 import { wvCloneFor } from "./lib/xray";
 import { wvMenuItem, wvMMRegister, wvMenuSeparator, wvMenuItemByLabel, wvMenuImage, wvMenuIconsWire, wvAttIconFix, wvItemIconURL } from "./lib/menu";
@@ -67,7 +70,7 @@ const WV_LIB = { wvUpdCompare, wvUpdKind, wvUpdChoose, wvCiteZonesPlan, wvLivePl
     wvTabSessionHooksAre, WV_ONLY_TAB_TYPES,
     wvVtScrollSync, wvScrollKeepWire, wvScrollKeepRestore, wvScrollKept,
     wvPluginApiBatch, wvPluginApiBatchManagers, wvEndSelectionKeeps, wvOnRealHover,
-    wvStoreDir, wvStorePath, wvStoreChain, wvStoreWrite, wvStoreRead, wvStoreRemove,
+    wvStoreDir, wvStorePath, wvStoreChain, wvStoreWrite, wvStoreRead, wvStoreRemove, wvAsideTick,
     wvTraceFilePush, wvTraceFilePath, wvTraceFileRecords,
     wvScreenLayout, wvScreenNames, wvSpanCombos, wvSpanByRect,
     wvRefCompact, wvRefCleanDOI, wvRefDOIs, wvRefYears, wvRefVolPages, wvRefIndexNew, wvRefIndexPut, wvRefIndexDrop, wvRefIndexGet, wvRefSelfOf, wvRefMatch, wvRefApproxDistance, wvRefFirstAuthorIs,
@@ -100,7 +103,7 @@ const WV_LIB = { wvUpdCompare, wvUpdKind, wvUpdChoose, wvCiteZonesPlan, wvLivePl
     WV_PP_API, WV_PP_WEB, wvPpCandidates, wvPpAuthorOfWork, wvPpFromOpenAlexAuthor, wvPpFromOrcid, wvPpFromThesesPerson,
     wvPpThesesCandidates, wvPpFromIdref, wvPpWorks, wvPpWorksHidden, wvPpWorkIsDoiOnly, wvPpWorkItemType, wvPpMetrics, wvPpS2Pick, wvPpS2Figures, wvPpScholarId, wvPpScholarFigures, wvPpWikidataQuery, wvPpFromWikidata, wvPpFollowEntries, WV_PP_TAB_TYPE,
     WV_OA_KEY_PAGE, WV_OA_KEY_PREF, wvOaHeaders, wvOaRefusal, wvOaKeyTag,
-    WV_S2_KEY_PAGE, WV_S2_KEY_PREF,
+    WV_S2_KEY_PAGE, WV_S2_KEY_PREF, WV_KEY_SERVICES,
     wvStoreGate, wvStoreSetGate,
     wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderName, wvBkParseName, wvBkLocalDay, wvBkRetention, wvBkPrefExcluded,
     wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkSha256, wvBkSha256Sync, wvBkUtf8, wvBkFromUtf8, wvBkPrefsSnapshot, wvBkPrefsApply,
@@ -113,6 +116,7 @@ import { WV_PP_API, WV_PP_WEB, wvPpCandidates, wvPpAuthorOfWork, wvPpFromOpenAle
     wvPpThesesCandidates, wvPpFromIdref, wvPpWorks, wvPpWorksHidden, wvPpWorkIsDoiOnly, wvPpWorkItemType, wvPpMetrics, wvPpS2Pick, wvPpS2Figures, wvPpScholarId, wvPpScholarFigures, wvPpWikidataQuery, wvPpFromWikidata, wvPpFollowEntries, wvPpCountryOf } from "./lib/people-sources";
 import { WV_OA_KEY_PAGE, WV_OA_KEY_PREF, wvOaHeaders, wvOaRefusal, wvOaKeyTag } from "./lib/openalex";
 import { WV_S2_KEY_PAGE, WV_S2_KEY_PREF } from "./lib/s2-key";
+import { WV_KEY_SERVICES } from "./lib/key-services";
 import { WV_PP_SORTS, WV_PP_TOGGLES, WV_PP_MENUS, wvPpInfos, wvPpListFilter, wvPpConflicts, wvPpSearchHay, wvPpHitLineOf, wvPpHitFit, wvPpListSort, wvPpTableSort, wvPpLinkQueue, wvPpDateChecks, wvPpDuplicates, wvPpMergeInto, wvPpInitials, wvPpMenuValues, wvPpFiltersParse, wvPpFilterKeeps, wvPpDecade,
     wvPpLibIndexBuild, wvPpLibStatOf, wvPpQueueGroups, wvPpLinkBand, wvPpQueueKey, wvPpQueueNext, wvPpQueueKept } from "./lib/people-list";
 import { peopleMethods, WV_PP_TAB_TYPE } from "./modules/people";
@@ -126,8 +130,11 @@ import { noteCiteMethods } from "./modules/note-cite";
 import { plainAddrsMethods } from "./modules/plain-addrs";
 import { readerMethods } from "./modules/reader";
 import { paneMethods } from "./modules/pane";
-import { filterMethods } from "./modules/filter";
+import { wvFilterTraceReady, filterMethods } from "./modules/filter";
+import { wvFreshObserve } from "./modules/filter-fresh";
+import type { WvFreshHost } from "./modules/filter-fresh";
 import { bookmarksMethods } from "./modules/bookmarks";
+import { readerLandMethods } from "./modules/reader-land";
 import { readerPanelsMethods } from "./modules/reader-panels";
 import { tabGroupsMethods } from "./modules/tab-groups";
 import { sessionsMethods } from "./modules/sessions";
@@ -158,8 +165,17 @@ import { previewHighlightMethods } from "./modules/preview-highlight";
 import { citePreviewMethods } from "./modules/cite-preview";
 import { refsMethods, WV_REFS_PAINT_TEXT_MS, refsUrlsIn as wvRefsUrlsIn } from "./modules/refs";
 import { citedByMethods } from "./modules/cited-by";
+import { setListsMethods } from "./modules/set-lists";
+import { connectionsApiMethods } from "./modules/connections-api";
+import { connectionsSimilarMethods } from "./modules/connections-similar";
+import { connectionsWindowMethods } from "./modules/connections-window";
+import { connectionsMethods } from "./modules/connections";
+import { suggestedMethods } from "./modules/suggested";
+import { suggestedToolbarMethods } from "./modules/suggested-toolbar";
+import { pageTabsMethods } from "./modules/page-tabs";
 import { listFilterMethods } from "./modules/list-filter";
 import { sdtBuildMethods } from "./modules/sdt-build";
+import { wvAsideInit, wvAsideDestroy, wvAsideTick, WvAsideHost } from "./modules/aside-sweep";
 import { docLayerMethods } from "./modules/doc-layer";
 import { wvSbOrder, wvSbQueue, wvSbMemoKey, wvSbMemoPrune, wvSbPages, wvSbEstimate, wvSbEta, wvSbDurationRange, wvSbBytesRange, WV_SB_MODEL, wvSbTally, wvSbTallyOther } from "./lib/sdt-build";
 import { wvShUsualWidths } from "./lib/section-head";
@@ -182,10 +198,12 @@ import { collFunnelMethods } from "./modules/coll-funnel";
 import { feedsGraphicalMethods } from "./modules/feeds-graphical";
 import { advsearchFeedMethods } from "./modules/advsearch-feed";
 import { progressWindowMethods } from "./modules/progress-window";
+import { abstractLinesMethods } from "./modules/abstract-lines";
 import { mergeOrderMethods } from "./modules/merge-order";
 import { nonDupMethods } from "./modules/nondup";
 import { refChoicesMethods } from "./modules/ref-choices";
 import { relationsMethods } from "./modules/relations";
+import { wvRtStop } from "./modules/retraction";
 import { wvGaParse, wvGaFlush, wvGaPictureURL, wvGaSniff, wvGaFit, wvGaDataURI, wvGaAttr, WV_GA_LB_MARGIN, WV_GA_MAX_PICS } from "./lib/graphical-abstract";
 import { WV_FD_WEIGHTS, wvFdParseRadar, wvFdAlertParse, wvFdAlertMatches, wvFdNameParse, wvFdNameMatches, wvFdTokenize, wvFdRelevance, wvFdScore, wvFdImportAlerts, wvFdExportDoc, wvFdPlainText, wvFdIsNotice, wvFdNearLevel } from "./lib/feed-score";
 import { wvCbIndexNew, wvCbPut, wvCbDrop, wvCbCiters, wvCbEntryOf, wvCbShardOf, wvCbShardDoc, wvCbShardLoad, wvCbSection, wvCbSections, wvCbChunks, wvCbTextEntries,
@@ -209,16 +227,20 @@ import { peopleGrantsMethods } from "./modules/people-grants";
 import { peopleEpmcMethods } from "./modules/people-epmc";
 import { peopleRestMethods } from "./modules/people-rest";
 import { peoplePlacesMethods } from "./modules/people-places";
+import { peopleWhichMethods } from "./modules/people-which";
 import { peopleTableMethods, wvPpTableDrop } from "./modules/people-table";
 import { peoplePaneMethods } from "./modules/people-pane";
 import { peopleSourcesPageMethods } from "./modules/people-sources-page";
 import { peopleScholarMethods } from "./modules/people-scholar";
 import { peopleIdLinesMethods } from "./modules/people-idlines";
 import { keyCheckMethods } from "./modules/key-check";
+import { serviceKeyMethods } from "./modules/service-keys";
 import { peopleIpaneMethods } from "./modules/people-ipane";
 import { peopleIpformMethods } from "./modules/people-ipform";
 import { addMissingMethods } from "./modules/add-missing";
+import { addCrossrefMethods } from "./modules/add-crossref";
 import { refsMultiMethods } from "./modules/refs-multi";
+import { rowMenuMethods } from "./modules/row-menu";
 import { peopleWtableMethods } from "./modules/people-wtable";
 import { peopleWannotsMethods } from "./modules/people-wannots";
 import { peopleNotetwiceMethods } from "./modules/people-notetwice";
@@ -230,7 +252,10 @@ import { peopleScopeMethods } from "./modules/people-scope";
 import { peopleSrcFilterMethods } from "./modules/people-srcfilter";
 import { peoplePopwinMethods } from "./modules/people-popwin";
 import { peoplePtabsMethods } from "./modules/people-ptabs";
+import { peopleMapMethods } from "./modules/people-map";
+import { peopleMapwinMethods } from "./modules/people-mapwin";
 import { peopleGtableMethods } from "./modules/people-gtable";
+import { peopleGfilterMethods } from "./modules/people-gfilter";
 import { peopleValuesMethods } from "./modules/people-values";
 import { peopleNotesMethods } from "./modules/people-notes";
 import { peopleNotewinMethods } from "./modules/people-notewin";
@@ -246,9 +271,11 @@ import { wvTmParse, wvTmMatch, wvTmMakeFields, wvTmBoldRanges, wvTmExcerpt, wvTm
 import { wvLtLayout, wvLtBranches, wvLtSiblings, wvLtDedupe, wvLtHistNew, wvLtHistGo, wvLtHistMove, wvLtCsv, wvLtRelType, wvLtWhen, wvLtDate, wvLtPlaceLabels, wvLtSuggestLayout } from "./lib/people-tree";
 import { wvAftSource, wvAftUnitKey, wvAftWords, wvAftFirstAgrees } from "./lib/people-aft";
 import { pluginApiMethods } from "./modules/plugin-api";
+import { pluginApiRefsMethods } from "./modules/plugin-api-refs";
 import { WV_PREF_OBSERVERS, WV_PREF_ALIASES } from "./modules/prefs-observers";
 import { WV_LINK_PALETTE, wvLinkVars, wvLinkVarsByScheme, wvLinkColor, wvLinkClassRules, wvIsWebURL, wvIsRemoteFileURL, wvRemoteFileHost, wvRemoteFileTarget } from "./lib/links";
 import { wvMakePublicApi } from "./lib/public-api";
+import { WvLookSoon } from "./lib/look-soon";
 
 /** The `unload` watch of a window whose last library view closed while it stays
  *  open (onMainWindowUnload): its real close tears it down. */
@@ -285,6 +312,8 @@ class WeaveroPlugin {
         this._readerObservers = new WeakMap();
         this._notifierIDs     = [];
         this._pollInterval    = null;
+        // A tab opened or loaded: its reader looked for during 5 s, one search for all the tabs. Its toolbar tells it too.
+        this._wvReaderSearch  = new WvLookSoon(() => this._wvReadersLook(), 250, 5000);
         this._treeObserver    = null;
         this._treeScanTimer   = null;
         this._paneObserver    = null;
@@ -314,7 +343,10 @@ class WeaveroPlugin {
         // Zotero 11 greys it out (wvReaderMenuEvent; issue #57).
         this._contextHandler = (event) => this._contextHandlerImpl(wvReaderMenuEvent(event));
         this._viewContextHandler = (event) => this._viewContextHandlerImpl(wvReaderMenuEvent(event));
-        this._toolbarHandler = (event) => this._toolbarHandlerImpl(event);
+        // How long a place waits for its PDF with a look every 50 to 100 ms (reader-panels.ts
+        // _wvReaderOpened, _wvReaderLand); then without any. The specs shorten it.
+        this._wvLandMs = 20000;
+        this._toolbarHandler = (event) => { this._wvReadersLook(); this._wvReadersLate(event && event.reader); this._toolbarHandlerImpl(event); };
     }
 
     // ---- Utilities --------------------------------------------------------
@@ -323,7 +355,9 @@ class WeaveroPlugin {
     // ---- CSS injection -----------------------------------------------------
 
     injectStyles() {
-        this.injectStylesInto(Zotero.getMainWindow().document);
+        // None: a Mac's last window closed, Zotero still running. The next one gets its own when it opens.
+        const win = Zotero.getMainWindow();
+        if (win) this.injectStylesInto(win.document);
     }
 
     /** Inject (or refresh) the Weavero stylesheet into the given
@@ -1908,13 +1942,17 @@ class WeaveroPlugin {
             //    `.annotation-row` is the items-tree class — the right-pane
             //    uses the `<annotation-row>` custom *element*, which is a
             //    different selector and won't match.
+            //    The time of the text's last drawing goes with its link: the limit on redraws (_markCellLinks,
+            //    _markTextLinks) left it bare when the switch came back on within 300 ms (test/switch-every-window.spec.js).
             for (const span of doc.querySelectorAll(".annotation-row .wv-url-span") as any) {
+                span.closest("[data-wv-last-rebuild]")?.removeAttribute("data-wv-last-rebuild");
                 span.replaceWith(doc.createTextNode(span.textContent || ""));
             }
             // 2b. Same for note-ITEM title cells (the note-item sweep in
             //     _markCellLinks marks `.cell.title .cell-text` on note rows;
             //     we only ever add spans to note titles, so this is safe).
             for (const span of doc.querySelectorAll(".cell.title .wv-url-span") as any) {
+                span.closest("[data-wv-last-rebuild]")?.removeAttribute("data-wv-last-rebuild");
                 span.replaceWith(doc.createTextNode(span.textContent || ""));
             }
             // 3. Remove any leftover tree icons that escaped the cell flatten.
@@ -1932,10 +1970,10 @@ class WeaveroPlugin {
         }
     }
 
-    /** Strip URL spans + popup buttons from right-pane <annotation-row>s. */
-    _stripRightPane() {
+    /** Strip URL spans + popup buttons from right-pane <annotation-row>s: one window's (`doc`), or every main window's. */
+    _stripRightPane(doc?: Document) {
+        if (!doc) return wvEachMainDoc((d) => this._stripRightPane(d));
         try {
-            const doc = Zotero.getMainWindow().document;
             for (const span of doc.querySelectorAll("annotation-row .wv-url-span") as any) {
                 span.replaceWith(doc.createTextNode(span.textContent || ""));
             }
@@ -2298,10 +2336,8 @@ class WeaveroPlugin {
      *  - Strips any leftover .wv-url-span elements elsewhere so the switch
      *    feels live; right-pane / sidebar will re-mark on the next scan
      *    according to the new mode. */
-    _applyInlineLinksPref(inline) {
-        Zotero.debug("[Weavero] _applyInlineLinksPref: inline=" + inline);
+    _applyInlineLinksWin(win: Window, inline: boolean) {
         try {
-            const win = Zotero.getMainWindow();
             const doc = win.document;
             const root = doc.documentElement;
             root.classList.toggle("wv-icons-only", !inline);
@@ -2328,7 +2364,7 @@ class WeaveroPlugin {
                 // can run regardless of how recent the previous one was.
                 cell.removeAttribute("data-wv-last-rebuild");
             }
-            this._markCellLinks();
+            this._markCellLinks(doc);
             // Zotero's items-tree React reconciliation can strip our spans
             // after our rebuild. Schedule retries that clear the per-cell
             // rate-limit attribute and re-run _markCellLinks. The first
@@ -2343,7 +2379,7 @@ class WeaveroPlugin {
                 for (const cell of doc.querySelectorAll(".annotation-row.tight .cell.annotation-comment") as any) {
                     cell.removeAttribute("data-wv-last-rebuild");
                 }
-                try { this._markCellLinks(); } catch(e) {}
+                try { this._markCellLinks(doc); } catch(e) {}
             };
             if (win.requestAnimationFrame) {
                 win.requestAnimationFrame(tryRecover);
@@ -2388,54 +2424,60 @@ class WeaveroPlugin {
             }
             // Trigger a fresh pane scan so right-pane rows re-mark per the
             // new mode (no-op in Mode 2 since _markTextLinks skips early).
-            try { this._scanPaneRows(); } catch(e) {}
-            // The Links and Backlinks sections mark their rows' titles at
-            // render: render them again.
-            try { (this as any)._wvBlRefreshBodies(); } catch(e) {}
-
-            // Reader iframe(s): unwrap leftover spans, then explicitly re-run
-            // the sidebar marker + popup icon pass for the new mode. Relying
-            // on the iframe mutation observer alone fails when Mode 2 → Mode 1
-            // because there's nothing to mutate (no spans to strip), so no
-            // observer callback fires and the sidebar stays plain text.
-            for (const reader of (Zotero.Reader && Zotero.Reader._readers) || []) {
-                try {
-                    const iwin = reader._iframeWindow
-                        || (reader._iframe && reader._iframe.contentWindow);
-                    const idoc = iwin && iwin.document;
-                    if (!idoc) continue;
-                    // Unwrap any leftover URL spans from when we used to mark
-                    // .content directly. SKIP spans inside .wv-md-preview —
-                    // those are part of our preview-panel DOM, owned by
-                    // _renderPreviewPanel; tearing them down here without
-                    // also invalidating the preview's data-source cache
-                    // would leave them un-restored on the next pass (the
-                    // cache hit makes _renderPreviewPanel skip the rebuild).
-                    for (const span of idoc.querySelectorAll(".wv-url-span") as any) {
-                        if (span.closest(".wv-md-preview")) continue;
-                        span.replaceWith(idoc.createTextNode(span.textContent || ""));
-                    }
-                    // Re-mark per the new mode (idempotent in Mode 1, no-op
-                    // in Mode 2 since _markTextLinks returns early).
-                    this._processReaderSidebar(idoc);
-                    // Mode 1 ↔ Mode 2 also flips _iconAddsValueBeyondInline
-                    // for every comment, so the 🔗 sidebar buttons must be
-                    // re-evaluated. The sidebar handler only fires on row
-                    // render (not on pref change), so without this the
-                    // buttons stay in whatever state Mode 1 left them.
-                    if (this._getEnableReaderSidebar()) {
-                        try { this._reinjectSidebarButtons(idoc, reader); }
-                        catch(e) { Zotero.debug(
-                            "[Weavero] sidebar reinject (inline-links) err: " + e); }
-                    }
-                    // Re-evaluate any open in-PDF popups too.
-                    for (const popup of idoc.querySelectorAll(".annotation-popup") as any) {
-                        this._injectIconIntoPopup(popup, reader);
-                    }
-                } catch(e) {}
-            }
+            try { this._scanPaneRows(doc); } catch(e) {}
         } catch(e) {
-            Zotero.debug("[Weavero] _applyInlineLinksPref error: " + e);
+            Zotero.debug("[Weavero] _applyInlineLinksWin error: " + e);
+        }
+    }
+
+    /** The comments' links drawn in the text or behind an icon, in every main window (`only`: a window that has
+     *  just loaded). Until 2026-12-27 the window in front alone. Guard: test/inline-links-windows.spec.js. */
+    _applyInlineLinksPref(inline, only?: Window) {
+        Zotero.debug("[Weavero] _applyInlineLinksPref: inline=" + inline);
+        for (const w of (only ? [only] : wvMainWins()) as Window[]) this._applyInlineLinksWin(w, inline);
+        // The Links and Backlinks sections mark their rows' titles at
+        // render: render them again.
+        try { this._wvBlRefreshBodies(); } catch(e) { Zotero.logError(e as Error); }
+        // Reader iframe(s): unwrap leftover spans, then explicitly re-run
+        // the sidebar marker + popup icon pass for the new mode. Relying
+        // on the iframe mutation observer alone fails when Mode 2 → Mode 1
+        // because there's nothing to mutate (no spans to strip), so no
+        // observer callback fires and the sidebar stays plain text.
+        for (const reader of (Zotero.Reader && Zotero.Reader._readers) || []) {
+            try {
+                const iwin = reader._iframeWindow
+                    || (reader._iframe && reader._iframe.contentWindow);
+                const idoc = iwin && iwin.document;
+                if (!idoc) continue;
+                // Unwrap any leftover URL spans from when we used to mark
+                // .content directly. SKIP spans inside .wv-md-preview —
+                // those are part of our preview-panel DOM, owned by
+                // _renderPreviewPanel; tearing them down here without
+                // also invalidating the preview's data-source cache
+                // would leave them un-restored on the next pass (the
+                // cache hit makes _renderPreviewPanel skip the rebuild).
+                for (const span of idoc.querySelectorAll(".wv-url-span") as any) {
+                    if (span.closest(".wv-md-preview")) continue;
+                    span.replaceWith(idoc.createTextNode(span.textContent || ""));
+                }
+                // Re-mark per the new mode (idempotent in Mode 1, no-op
+                // in Mode 2 since _markTextLinks returns early).
+                this._processReaderSidebar(idoc);
+                // Mode 1 ↔ Mode 2 also flips _iconAddsValueBeyondInline
+                // for every comment, so the 🔗 sidebar buttons must be
+                // re-evaluated. The sidebar handler only fires on row
+                // render (not on pref change), so without this the
+                // buttons stay in whatever state Mode 1 left them.
+                if (this._getEnableReaderSidebar()) {
+                    try { this._reinjectSidebarButtons(idoc, reader); }
+                    catch(e) { Zotero.debug(
+                        "[Weavero] sidebar reinject (inline-links) err: " + e); }
+                }
+                // Re-evaluate any open in-PDF popups too.
+                for (const popup of idoc.querySelectorAll(".annotation-popup") as any) {
+                    this._injectIconIntoPopup(popup, reader);
+                }
+            } catch(e) {}
         }
     }
 
@@ -2598,6 +2640,7 @@ class WeaveroPlugin {
         step("phase G5 settings", s);
         s = Date.now(); this._wvInitEarly(); step("phase early", s);
         s = Date.now(); this._wvInitPrefMigration(); step("phase 0 pref migration", s);
+        wvFilterTraceReady();
         s = Date.now(); this._wvInitStyles(); step("phase 1 styles", s);
         s = Date.now(); this._wvInitReaderEvents(); step("phase 2 reader events", s);
         s = Date.now(); this._wvInitReaderNotifier(); step("phase 3 reader notifier", s);
@@ -2692,6 +2735,7 @@ class WeaveroPlugin {
         // Register pref defaults FIRST so native settings-pane binding (and our
         // own getters) see the right initial values.
         try { this._wvRegisterDefaultPrefs(); } catch (e) {}
+        this._wvKeysStart();
         // A choice row's pref set by hand becomes its Settings choice (prefs-table.ts `choice`):
         // after the defaults, so the cleared pref keeps its name.
         try { this._wvPrefChoiceMigrate(); } catch (e) {}
@@ -2924,6 +2968,7 @@ class WeaveroPlugin {
                             if (!inMain) {
                                 const hosted = (self as any)._wvWTFindTabForItem(itemID);
                                 if (hosted && hosted.win && hosted.tab) {
+                                    self._wvDeckHelperAsked(itemID);
                                     try { hosted.win.focus(); } catch (e) {}
                                     try { (self as any)._wvWTSwitch(hosted.win, hosted.tab.id); } catch (e) {}
                                     if (location) {
@@ -2937,7 +2982,9 @@ class WeaveroPlugin {
                             }
                         }
                     } catch (e) { Zotero.debug("[Weavero] reader-open redirect err: " + e); }
+                    const asked = opts && opts.openInWindow && !opts.wvHelper ? self._wvReaderWindowAsked(itemID) : null;
                     const opened = Reader._wvOrigOpen.call(Reader, itemID, location, opts);
+                    if (asked) void Promise.resolve(opened).then(asked, asked);
                     // Its focus call comes once it has loaded: the restore
                     // guard's to fight, never the user's choice.
                     if ((self as any)._wvBgRestoreOn) Promise.resolve(opened).then((r: any) => (self as any)._wvBgMarkReaderLoad(wvOpenedInstance(r)), () => {});
@@ -3056,8 +3103,10 @@ class WeaveroPlugin {
     /** init phase 3: The notifier for new reader tabs and items. */
     _wvInitReaderNotifier() {
         // 3. Notifier: new reader tabs
+        // Before every other one, Zotero's items lists included: what was just added (filter-fresh.ts).
+        this._notifierIDs.push(...wvFreshObserve(this as unknown as WvFreshHost));
         this._notifierIDs.push(Zotero.Notifier.registerObserver({
-            notify: async (event, type, ids) => {
+            notify: (event, type, ids) => {
                 if (type !== "tab") return;
                 // Dispose re-homed NON-ReaderTab readers whose main tab closed.
                 // Zotero's own tab-close handler resolves readers via getByTabID,
@@ -3069,6 +3118,7 @@ class WeaveroPlugin {
                 // saves, and Reader.open reusing the corpse so the item could
                 // never be reopened (2026-07-16 incident, item 146).
                 if (event === "close") {
+                    try { this._wvReadersLate(); } catch (e) { Zotero.logError(e as Error); }
                     try {
                         const rs: any[] = (Zotero.Reader as any)._readers || [];
                         for (const id of (ids as any[]) || []) {
@@ -3115,11 +3165,9 @@ class WeaveroPlugin {
                 // the cast.)
                 if (event !== "add" && (event as string) !== "load") return;
                 try { const lp = wvLivePlugin(); if (lp) lp._wvEnsureReaderTabWindowSafety(); } catch (e) {}
-                for (let i = 0; i < 20; i++) {
-                    await new Promise(r => setTimeout(r, 250));
-                    for (const reader of Zotero.Reader._readers || [])
-                        if (!this._readerObservers.has(reader)) this._setupReaderObserver(reader);
-                }
+                // Asked for, not waited for: Zotero waits for what a listener returns before it tells the next ones (notifier.js),
+                // and for these 5 s Split View, the sessions and the others did not hear of the tab (test/tab-told.spec.js).
+                this._wvReaderSearch.ask();
             }
         }, ["tab"], "weavero-tab"));
 
@@ -3257,124 +3305,11 @@ class WeaveroPlugin {
                     }
                 }
 
-                // ── Filter-side reapply hooks. Must run BEFORE the
-                // 'add' early-return below, otherwise the items-list
-                // filter never recomputes after item creation.
                 if (event === "modify") this._wvWTNotesSaved((ids || []) as number[]);
-                if (event === "add" && ids && ids.length) {
-                    // Switched from `Set<id>` to `Map<id, timestamp>`
-                    // so the apply loop can expire entries. The
-                    // original `Set` was session-lifetime — items
-                    // created during a session stayed force-included
-                    // forever, defeating the filter for the user's
-                    // own test items. With a timestamp the force-
-                    // include window only covers the brief moment
-                    // after creation where Zotero's auto-select +
-                    // itemBox lookup would otherwise fail.
-                    if (!this._wvRecentlyAddedItemIDs
-                        || typeof (this._wvRecentlyAddedItemIDs as any).set !== "function") {
-                        // Migrate any pre-fix Set instance.
-                        this._wvRecentlyAddedItemIDs = new Map();
-                    }
-                    const now = Date.now();
-                    for (const id of ids) (this._wvRecentlyAddedItemIDs as any).set(id, now);
-                }
-                if (event === "add" || event === "modify"
-                    || event === "delete" || event === "trash") {
-                    try {
-                        const fa = this._isFilterActive(this._filterState);
-                        Zotero.debug("[Weavero][add-debug] notifier"
-                            + " event=" + event
-                            + " ids=" + JSON.stringify(ids)
-                            + " filterActive=" + fa);
-                        if (fa) {
-                            const win = Zotero.getMainWindow();
-                            const itemsView = win && win.ZoteroPane
-                                && win.ZoteroPane.itemsView;
-                            const rp = itemsView && itemsView.rowProvider;
-                            const info = {
-                                rowsLen: rp && rp._rows ? rp._rows.length : "?",
-                                wrappedRowCount: itemsView && itemsView.rowCount,
-                                origRowCount: rp && rp._wvOrigGetRowCount
-                                    ? rp._wvOrigGetRowCount() : "n/a",
-                            };
-                            for (const id of ids || []) {
-                                info["rowMap[" + id + "]"] = itemsView
-                                    && itemsView._rowMap
-                                    ? itemsView._rowMap[id] : "n/a";
-                            }
-                            Zotero.debug(
-                                "[Weavero][add-debug] state at notifier: "
-                                + JSON.stringify(info));
-                        }
-                    } catch (e) {
-                        Zotero.debug(
-                            "[Weavero][add-debug] state probe err: " + e);
-                    }
-                }
-                if (event === "add" && ids && ids.length
-                    && this._isFilterActive(this._filterState)) {
-                    Zotero.debug(
-                        "[Weavero][add-debug] pausing filter patches"
-                        + " for add of " + JSON.stringify(ids));
-                    try {
-                        this._pauseFilterPatches();
-                        Zotero.debug(
-                            "[Weavero][add-debug] paused OK");
-                    } catch (e) {
-                        Zotero.debug(
-                            "[Weavero][add-debug] pause err: " + e);
-                    }
-                }
-                if ((event === "add" || event === "modify"
-                    || event === "delete" || event === "trash")
-                    && this._isFilterActive(this._filterState)) {
-                    try {
-                        const win = Zotero.getMainWindow();
-                        if (this._filterReapplyTimer) {
-                            win.clearTimeout(this._filterReapplyTimer);
-                        }
-                        const scheduledIDs = ids ? [...ids] : [];
-                        const evt = event;
-                        this._filterReapplyTimer = win.setTimeout(() => {
-                            this._filterReapplyTimer = null;
-                            Zotero.debug(
-                                "[Weavero][add-debug] deferred reapply firing"
-                                + " (event=" + evt
-                                + " scheduledIDs=" + JSON.stringify(scheduledIDs)
-                                + " recentlyAddedSize="
-                                + (this._wvRecentlyAddedItemIDs
-                                    ? this._wvRecentlyAddedItemIDs.size : 0)
-                                + ")");
-                            try {
-                                this._applyItemsListFilter({ cascade: false });
-                                const itemsView2 = Zotero.getMainWindow()
-                                    && Zotero.getMainWindow().ZoteroPane
-                                    && Zotero.getMainWindow().ZoteroPane.itemsView;
-                                const rp2 = itemsView2 && itemsView2.rowProvider;
-                                const post = {
-                                    wrappedCount: itemsView2 && itemsView2.rowCount,
-                                    origCount: rp2 && rp2._wvOrigGetRowCount
-                                        ? rp2._wvOrigGetRowCount() : "n/a",
-                                };
-                                for (const id of scheduledIDs) {
-                                    post["rowMap[" + id + "]"] = itemsView2
-                                        && itemsView2._rowMap
-                                        ? itemsView2._rowMap[id] : "n/a";
-                                }
-                                Zotero.debug(
-                                    "[Weavero][add-debug] post-reapply: "
-                                    + JSON.stringify(post));
-                            } catch (e) {
-                                Zotero.debug(
-                                    "[Weavero][add-debug] reapply err: " + e);
-                            }
-                        }, 100);
-                    } catch (e) {
-                        Zotero.debug(
-                            "[Weavero][filter] notifier reapply schedule err: " + e);
-                    }
-                }
+                // The items list after a change is not this observer's: filter-fresh.ts keeps the filter's
+                // view, in every main window, and the filter's own ladder (filter.ts,
+                // `_wvScheduleReapplyAfterDataChange`) applies it once the changes are over. Until 1.4 a pause
+                // of the filter and a 100-ms timer sat here, for the focused window and any library.
 
                 // Only the delete/trash/modify branches do reader-
                 // doc work below; 'add' alone just primes the
@@ -3502,13 +3437,16 @@ class WeaveroPlugin {
         }, ["item", "collection"], "weavero-reader-bm"));
     }
 
+    /** Zotero's readers without Weavero's wiring yet, wired. */
+    _wvReadersLook() {
+        for (const reader of Zotero.Reader._readers || [])
+            if (!this._readerObservers.has(reader)) this._setupReaderObserver(reader);
+    }
+
     /** init phase 4: The polling fallback for readers the notifier misses. */
     _wvInitReaderPolling() {
         // 4. Polling fallback for readers
-        this._pollInterval = setInterval(() => {
-            for (const reader of Zotero.Reader._readers || [])
-                if (!this._readerObservers.has(reader)) this._setupReaderObserver(reader);
-        }, 2000);
+        this._pollInterval = setInterval(() => this._wvReadersLook(), 2000);
     }
 
     /** init phase 5: Readers already open at load time. */
@@ -3795,14 +3733,11 @@ class WeaveroPlugin {
                             // where a group's home was unresolvable and the
                             // claim pass grabbed a duplicate member copy in the
                             // ANCHOR window → group split across two windows.
-                            // (Restored managed windows always have >1 tab —
-                            // the store only saves them that way.)
+                            // (One restored with its library tab only is ready
+                            // once its start is done: lib/user-acted.ts.)
                             try {
                                 if (!devBusy) {
-                                    for (const w of (Zotero.getMainWindows() || [])) {
-                                        if ((w as any)._wvManagedWindow && w.Zotero_Tabs
-                                                && w.Zotero_Tabs._tabs.length <= 1) { devBusy = true; break; }
-                                    }
+                                    devBusy = wvMainWins().some(wvStillFilling);
                                 }
                             } catch (e) {}
                             // The user-visible milestone: every window and group
@@ -3837,14 +3772,17 @@ class WeaveroPlugin {
                                 // Late verify-and-repair for managed windows (other
                                 // plugins mutate tabs during window load — see the
                                 // method comment; runs after they're done).
+                                let repaired: Promise<void> | null = null;
                                 try {
                                     const rsn2 = (this as any)._wvStartupReason;
-                                    if (rsn2 === undefined || rsn2 === 1) (this as any)._wvReconcileManagedWindows();
+                                    if (rsn2 === undefined || rsn2 === 1) repaired = this._wvReconcileManagedWindows();
                                 } catch (e) {}
                                 // Land the user where they left off (window focus).
                                 try { (this as any)._wvRestoreFocusedWindow(); } catch (e) {}
                                 // A session switch the last quit cut short.
-                                void this._wvTabSessionResume();
+                                // Then, the tabs that lacked put back, the session's record: refused until now, a tab opened
+                                // meanwhile was in none.
+                                void this._wvTabSessionResume().then(() => repaired).catch((e) => Zotero.logError(e)).then(() => this._wvTabSessionTrackingUpdate());
                                 // The reader-window opens released above finish
                                 // AFTER this focus restore and raise as they
                                 // appear — while the background-restore observer
@@ -3973,9 +3911,18 @@ class WeaveroPlugin {
             // Cited by (modules/cited-by.ts): its section after References, the
             // watch on its setting, the index's first pass a little later.
             try { (this as any)._wvCbInit(); } catch (e) { Zotero.debug("[Weavero] cited by init err: " + e); }
+            // The Connections window (modules/connections-window.ts): its entry in the items' menu.
+            // (`value?.`, here and below: these are methods, so there always is one.)
+            try { connectionsWindowMethods._wvConnInit.value?.call(this); } catch (e) { Zotero.logError(e as Error); }
+            // The Suggested tab (modules/suggested.ts): its menu entries, the tabs of the last session.
+            try { suggestedMethods._wvSgInit.value!.call(this as never); } catch (e) { Zotero.logError(e as Error); }
+            // Both page tabs, from window to window (modules/page-tabs.ts): their tab menu.
+            try { pageTabsMethods._wvPtInit.value!.call(this as never); } catch (e) { Zotero.logError(e as Error); }
             // Build Zotero's structure data for all PDFs (modules/sdt-build.ts, OFF by
             // default): the watch on its settings; a run a little later when it is on.
             try { (this as any)._wvSbInit(); } catch (e) { Zotero.debug("[Weavero] structure data init err: " + e); }
+            // The unreadable copies of the caches (modules/aside-sweep.ts): looked at much later, in a quiet moment.
+            try { wvAsideInit(this as unknown as WvAsideHost); } catch (e) { Zotero.logError(e as Error); }
             // The document layer (modules/doc-layer.ts): the observer that removes the
             // layer files of a PDF deleted for good or of a group left (safety-7).
             try { (this as unknown as { _wvDlInit(): void })._wvDlInit(); } catch (e) { Zotero.debug("[Weavero] doc layer init err: " + (e instanceof Error ? e.message : String(e as string))); }
@@ -4207,6 +4154,10 @@ class WeaveroPlugin {
         // detects zombie readers (dead iframe window) and re-realizes them,
         // so a tab left blank by a reload or context loss heals without the
         // user having to click away and back.
+        // The keyboard stays where it is: at an update these windows are not
+        // new, and one raised 2 s after it took the letters being typed in
+        // another (a note open in the main window and in its own, Zotero 10,
+        // 2026-12-26). Guard: test/zz-reload-note-window.spec.js.
         try {
             const setT0 = wvTimeout;
             setT0(() => {
@@ -4215,7 +4166,7 @@ class WeaveroPlugin {
                     while (ren.hasMoreElements()) {
                         const rw: any = ren.getNext();
                         const st = rw && rw._wvWT;
-                        if (st && st.activeId) { try { (this as any)._wvWTSwitch(rw, st.activeId); } catch (e) {} }
+                        if (st && st.activeId) { try { (this as any)._wvWTSwitch(rw, st.activeId, { noFocus: true }); } catch (e) {} }
                     }
                 } catch (e) {}
             }, 2000);
@@ -4335,6 +4286,8 @@ class WeaveroPlugin {
         // The tab-close storm this unload triggers must never prune group
         // members or empty-delete groups (see tearingDown in tab-groups.ts).
         try { (this as any)._wvMainWindowClosingAt = Date.now(); } catch (e) {}
+        // Its tabs, noted while Weavero still knows them: Zotero 10 calls this before the window's own unload.
+        try { if (!wvNativeWindows()) (this as unknown as { _wvWindowClosing(w: Window): void })._wvWindowClosing(_window); } catch (e) { Zotero.logError(e as Error); }
         // The other windows' open managers drop the window name once
         // one window is left -- after the closing one has left the mediator.
         try {
@@ -4353,6 +4306,7 @@ class WeaveroPlugin {
         // The split follow's previews: their readers' pref observers are Zotero's,
         // global, and would keep the closed window (tab-split-follow.ts).
         try { (this as any)._wvSplitFollowReleaseWindow(_window); } catch (e) {}
+        try { this._wvTabSplitWindowClosed(_window); } catch (e) { Zotero.logError(e as Error); }
         // The References section's library stand-ins name their window (refs.ts).
         try { this._wvRefsReleaseWindow(_window); } catch (e) {}
         // The open state's marks (open-state.ts): a place in this window goes with it.
@@ -4655,10 +4609,12 @@ class WeaveroPlugin {
         // pinned styles / note wiring resurrect right after removal
         // (observed on plugin disable, 2026-07-03).
         (this as any)._wvDestroyed = true;
+        try { this._wvReadersLate(); } catch (e) { Zotero.logError(e as Error); }
         // Every listener this instance added through wvListen (lib/listen.ts),
         // on every window and frame: the next instance -- or none, on a
         // disable -- finds clean targets.
         try { wvUnlistenAll((this as any)._wvWireTag()); } catch (e) {}
+        for (const w of wvMainWins()) wvActedEnd(w);   // turned off during the start: its marks too
         // Then by TABLE on every chrome window: what the registry missed
         // (see wvSweepTagOnChrome). Kept on the Zotero global for the
         // reload spec, so a miss names itself instead of passing silently.
@@ -5041,9 +4997,16 @@ class WeaveroPlugin {
             try { (this as any)._wvRefsDestroy(); } catch (e) {}
             // Cited by (modules/cited-by.ts): the section, the background pass, the
             // item observer, the index in memory.
+            try { suggestedMethods._wvSgDestroy.value!.call(this as never); } catch (e) { Zotero.logError(e as Error); }
+            try { pageTabsMethods._wvPtDestroy.value!.call(this as never); } catch (e) { Zotero.logError(e as Error); }
+            try { connectionsWindowMethods._wvConnWinDestroy.value?.call(this); } catch (e) { Zotero.logError(e as Error); }
+            try { connectionsMethods._wvConnSecEnd.value!.call(this); } catch (e) { Zotero.logError(e as Error); }
+            try { connectionsApiMethods._wvConnApiDestroy.value?.call(this); } catch (e) { Zotero.logError(e as Error); }
+            try { setListsMethods._wvSlDestroy.value?.call(this); } catch (e) { Zotero.logError(e as Error); }
             try { (this as any)._wvCbDestroy(); } catch (e) {}
             // The structure-data run (modules/sdt-build.ts): its timers, observers, memo.
             try { (this as any)._wvSbDestroy(); } catch (e) {}
+            wvAsideDestroy();
             // The document layer (modules/doc-layer.ts): its worker terminated.
             try { (this as any)._wvDlDestroy(); } catch (e) {}
             // Plain addresses (modules/plain-addrs.ts): its observer, a pending save.
@@ -5060,11 +5023,15 @@ class WeaveroPlugin {
             // does not know must not stay in its list), the setting's watch.
             try { (this as any)._wvPeopleDestroy(); } catch (e) {}
         }, { keep: false });
+        // The Abstract section (modules/abstract-lines.ts): whole again in every window.
+        try { abstractLinesMethods._wvAbs4Teardown.value?.call(this as never); } catch (e) { Zotero.logError(e as Error); }
         // Backups (modules/backups.ts): the daily check's timer.
         try { (this as any)._wvBkDestroy(); } catch (e) {}
         // Updates (modules/updates.ts): the hourly check's timer.
         try { (this as unknown as { _wvUpdDestroy(): void })._wvUpdDestroy(); } catch (e) {}
         try { wvL10nRelease(); } catch (e) {}
+        // The marks of retracted papers (modules/retraction.ts): their observers and timers.
+        wvRtStop();
         // The public API's AddonManager listener and comment-renderer
         // declarations (modules/plugin-api.ts).
         try { (this as any)._wvApiDestroy(); } catch (e) {}
@@ -5079,6 +5046,7 @@ class WeaveroPlugin {
         this._notifierIDs = [];
 
         clearInterval(this._pollInterval); this._pollInterval = null;
+        this._wvReaderSearch.stop();
         this._teardownTreeClickDelegate();
         this._teardownItemsListContextMenu();
         this._teardownCollectionsContextMenu();
@@ -5125,7 +5093,6 @@ class WeaveroPlugin {
         try { (this as any)._wvTeardownFeedLoadFix(); } catch (e) {}   // WV-TEMP-134893b (upstream-fixes.ts)
         try { (this as any)._wvTeardownFeedHeadFix(); } catch (e) {}   // WV-TEMP-FEEDHEAD (upstream-fixes.ts)
         try { (this as any)._wvTeardownIntroCrashFix(); } catch (e) {}   // WV-TEMP-INTROCRASH (upstream-fixes.ts)
-        try { (this as any)._wvTeardownAdvSearchSeedFix(); } catch (e) {}   // WV-TEMP-advsrchcollapse (upstream-fixes.ts)
         try { (this as any)._wvTeardownSidenavFeedFix(); } catch (e) {}   // WV-TEMP-114534 (upstream-fixes.ts)
         try { (this as unknown as { _wvTeardownSidenavPressFix(): void })._wvTeardownSidenavPressFix(); } catch (e) {}   // WV-TEMP-SIDEPRESS (upstream-fixes.ts)
         try { (this as any)._wvAdvFeedTeardown(); } catch (e) {}   // the Advanced Search's feed conditions (advsearch-feed.ts)
@@ -5196,25 +5163,25 @@ class WeaveroPlugin {
             try { (this as any)._wvAppLinkHandlersRestore(); } catch (e) {}
         }
 
+        // Strip notes surfaces (items-tree note rows, right-pane
+        // notes-box labels, note-editor iframes — both right-pane
+        // and pop-out windows). _stripNotes does the cell-by-cell
+        // unwrap + removes the injected note-editor stylesheet +
+        // detaches the per-iframe listeners, mirroring what
+        // happens when the user unticks the Notes surface pref.
+        // Without this call, plugin-disable leaves stale rendered
+        // links / formatted text in note content until the user
+        // re-enables the plugin or restarts Zotero.
+        // Before the main window's part, which stops where there is none: the note windows still open kept it all.
+        try { this._stripNotes(); } catch (e) { Zotero.logError(e as Error); }
+
         // 2. Clean up everything we put into the main window's DOM.
-        try {
+        if (Zotero.getMainWindow()) try {
             const doc = Zotero.getMainWindow().document;
             const root = doc.documentElement;
 
             // Drop the mode classes we add to <html>
             root.classList.remove("wv-icons-only", "wv-ui-dark");
-
-
-            // Strip notes surfaces (items-tree note rows, right-pane
-            // notes-box labels, note-editor iframes — both right-pane
-            // and pop-out windows). _stripNotes does the cell-by-cell
-            // unwrap + removes the injected note-editor stylesheet +
-            // detaches the per-iframe listeners, mirroring what
-            // happens when the user unticks the Notes surface pref.
-            // Without this call, plugin-disable leaves stale rendered
-            // links / formatted text in note content until the user
-            // re-enables the plugin or restarts Zotero.
-            try { this._stripNotes(); } catch(e) {}
 
             // Restore items-tree annotation comment cells to their raw text.
             for (const cell of doc.querySelectorAll(
@@ -5420,6 +5387,10 @@ class WeaveroPlugin {
                 || (reader._iframe && reader._iframe.contentWindow);
             const idoc = iwin && iwin.document;
             if (!idoc) return;
+
+            // A pin or a region being placed: ended, unsaved.
+            try { (this as unknown as { _wvReaderPlacingEnd(r: unknown): void })._wvReaderPlacingEnd(reader); }
+            catch (e) { Zotero.logError(e as Error); }
 
             // Keyed listeners (lib/listen.ts) on the page and on its views'
             // frames, through the wrappers they were wired through: the
@@ -5683,6 +5654,10 @@ Object.defineProperties(
 );
 Object.defineProperties(
     WeaveroPlugin.prototype,
+    readerLandMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
     tabGroupsMethods,
 );
 Object.defineProperties(
@@ -5779,6 +5754,30 @@ Object.defineProperties(
 );
 Object.defineProperties(
     WeaveroPlugin.prototype,
+    setListsMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    connectionsApiMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    connectionsSimilarMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    connectionsWindowMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    connectionsMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    suggestedMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
     listFilterMethods,
 );
 Object.defineProperties(
@@ -5869,6 +5868,11 @@ Object.defineProperties(
     WeaveroPlugin.prototype,
     progressWindowMethods,
 );
+// The Abstract section's first four lines, then More.
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    abstractLinesMethods,
+);
 // Merging duplicates: the newest item first and the master (WV-TEMP-3884).
 Object.defineProperties(
     WeaveroPlugin.prototype,
@@ -5921,6 +5925,11 @@ Object.defineProperties(
     WeaveroPlugin.prototype,
     peoplePlacesMethods,
 );
+// A link whose name several researchers have.
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    peopleWhichMethods,
+);
 // The left pane and the table of researchers (Zotero's VirtualizedTable).
 Object.defineProperties(
     WeaveroPlugin.prototype,
@@ -5951,6 +5960,11 @@ Object.defineProperties(
     WeaveroPlugin.prototype,
     keyCheckMethods,
 );
+// Where those keys are kept: Zotero's key store (keystore141).
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    serviceKeyMethods,
+);
 // The Researcher tab's item pane and its Publications list's selection (DEC-46).
 Object.defineProperties(
     WeaveroPlugin.prototype,
@@ -5965,10 +5979,19 @@ Object.defineProperties(
     WeaveroPlugin.prototype,
     addMissingMethods,
 );
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    addCrossrefMethods,
+);
 // Several References / Cited by rows selected at once on the library's item pane (refmulti140).
 Object.defineProperties(
     WeaveroPlugin.prototype,
     refsMultiMethods,
+);
+// The right-click menu of one row of papers (rowmenu149).
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    rowMenuMethods,
 );
 // The researcher page's Publications as a table (ppcols140 part 7).
 Object.defineProperties(
@@ -6025,10 +6048,24 @@ Object.defineProperties(
     WeaveroPlugin.prototype,
     peoplePtabsMethods,
 );
+// Its Connections tab: the map of their people; and that map in a window of its own (peoplemap150).
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    peopleMapMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    peopleMapwinMethods,
+);
 // Its Grants tab: the table of a researcher's grants.
 Object.defineProperties(
     WeaveroPlugin.prototype,
     peopleGtableMethods,
+);
+// What filters them: the tiles, the search, the funnel and its chips.
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    peopleGfilterMethods,
 );
 // A fact whose sources differ: its mark, its values in place.
 Object.defineProperties(
@@ -6064,6 +6101,15 @@ Object.defineProperties(
     WeaveroPlugin.prototype,
     peopleToolbarMethods,
 );
+// The Suggested button beside it.
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    suggestedToolbarMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    pageTabsMethods,
+);
 // Citing my work: the You record's Citing Works section, its store, the item menu.
 Object.defineProperties(
     WeaveroPlugin.prototype,
@@ -6076,6 +6122,10 @@ Object.defineProperties(
 Object.defineProperties(
     WeaveroPlugin.prototype,
     pluginApiMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    pluginApiRefsMethods,
 );
 Object.defineProperties(
     WeaveroPlugin.prototype,
@@ -6102,11 +6152,16 @@ Object.defineProperties(
     recentlyClosedMethods,
 );
 
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    windowClosingMethods,
+);
+
 // === Lifecycle hooks (called by bootstrap.js shim) ==========================
 // The shim awaits `Zotero.initializationPromise` before calling
 // onStartup, so we don't re-await it here.
 
-let _Weavero = null;
+let _Weavero: WeaveroPlugin | null = null;
 
 Zotero.Weavero = {
     plugin: null,
@@ -6181,7 +6236,7 @@ Zotero.Weavero = {
                 try {
                     _Weavero._wvMigrateDefaultAttachmentPlugin().then(() => {
                         const w = Zotero.getMainWindow();
-                        if (w) _Weavero._wvShowLegacyPrompt(w);
+                        if (w && _Weavero) _Weavero._wvShowLegacyPrompt(w);
                     }).catch(() => {});
                 } catch (e) {}
                 // Per-window UI must ALSO be wired for windows already open at
@@ -6202,7 +6257,7 @@ Zotero.Weavero = {
                 // one's init (stopped early, or settling late) must not
                 // announce readiness over the next instance's.
                 const inst: any = _Weavero;
-                // Init's timing log also names what comes before it (master, 2026-12-06: on mjt,
+                // Init's timing log also names what comes before it (master, 2026-12-06: on linux-a,
                 // 3 reloads with 35 tabs, readiness grew 1206 -> 1675 ms while init grew only
                 // 303 -> 447): the previous instance's destroy() at a reload, and this startup's
                 // own steps up to init.

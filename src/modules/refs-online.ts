@@ -16,22 +16,30 @@ import { wvStr } from "../lib/l10n";
 import { wvHtmlEl } from "../lib/dom";
 import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
-import { wvNetRequest } from "../lib/net-gate";
+import { wvCrTry, wvCrSaid } from "../lib/crossref-gate";
+import { wvCrClock, wvCrossref, wvNetRequest } from "../lib/net-gate";
 import { wvStoreDir, wvStoreRead, wvStoreRemove, wvStoreSettled, wvStoreWrite } from "../lib/store";
 import { wvCkFile, wvCkTidy } from "../lib/cited-keep";
 import { wvCoHttpStatus, wvCoWhy, type WvCoWhy } from "../lib/cited-online";
 import { wvPpToday } from "../lib/people-record";
-import { wvRoDoc, wvRoFresh, wvRoLeft, wvRoNamed, wvRoNamesUrl, wvRoRead, wvRoRefs, wvRoShort, wvRoText, wvRoUnsure, wvRoUrl, wvRoWants, type WvRoAnswer, type WvRoRef } from "../lib/ref-online";
+import { WV_RO_MANY, wvRoAskable, wvRoDoc, wvRoFresh, wvRoGroup, wvRoLeft, wvRoLists, wvRoListsUrl, wvRoNamed, wvRoNamesUrl, wvRoRead, wvRoRecords, wvRoRefs, wvRoShort, wvRoText, wvRoUnsure, wvRoUrl, wvRoWants, type WvRoAnswer, type WvRoRef } from "../lib/ref-online";
+import { WV_BR_CROSSREF } from "../lib/band-refs";
 import type { WvRefEntry } from "../lib/ref-list";
+import { wvPvDrop } from "./pubver";
+import { wvRefsIndexPressed } from "./refs-index-wait";
 
 /** The folder of the kept answers, under weavero/ (lib/backup.ts, sdt-build.ts SB_CLEAN_STORES). */
 export const WV_RO_DIR = "refs-online";
 /** Crossref's answers may take this long (ms): 200 titles took 11 s (2026-12-23). */
 const PAPER_MS = 15000, NAMES_MS = 40000;
+/** Works to ask about for a paper whose list is not there yet: lib/band-refs.ts has the figures. */
+const WV_RO_ABOUT = WV_BR_CROSSREF;
 /** Answers kept in memory. */
 const KEEP = 60;
 /** The folder is tidied this long after an answer is kept (ms). */
 const TIDY_MS = 60000;
+/** The folder holds at most this. */
+const MOST_FILES = 4000, MOST_BYTES = 40 * 1024 * 1024;
 
 /** What is known of one paper's list. `ans`: Crossref's answer, with its lines (`entries`); `why`: the last ask failed. */
 interface RoState { doi: string; busy: boolean; ans: WvRoAnswer | null; entries: WvRefEntry[]; why: WvCoWhy | null }
@@ -40,12 +48,18 @@ export interface WvRoCtx { wvLib: true; wvOnline: string; wvWhy: WvRoWhy; itemID
 export type WvRoWhy = "nopdf" | "notext" | "unread";
 /** What the lines above the list say: `say`, `word` (what a press does), `act` its kind: "get", "busy" or "again". */
 interface RoLine { say: string; word: string; act: "get" | "busy" | "again"; tip: string; end?: boolean }
+/** A press on many papers. `least`: a list kept elsewhere has so many references; `got`: the paper's answer, kept or not; `left`: about how many
+ *  requests are still to come. */
+export interface WvRoPress { off(): boolean; sent(): void; left(n: number): void; least(doi: string): number; got(ans: WvRoAnswer, kept: boolean): void }
 type RoHost = { _wvDestroyed?: boolean; _wvRefsOnlineT?: unknown; _wvCbOnlineDoi(item: Zotero.Item): string; _wvCbDiskOk(): boolean;
     _wvRefsSecRefreshFor(reader: null): void; _wvRefsIndexEnsure(): Promise<unknown> };
 
 const states = new Map<string, RoState>();
 /** The kept answers looked for: the read under way, or null when there is none. */
 const looks = new Map<string, Promise<void> | null>();
+/** Moves when a list is kept or forgotten: the Connections window's map has them too (online-lists.ts). */
+let seq = 0;
+export const wvRoSeq = (): number => seq;
 /** What each line was made from. */
 const refOf = new WeakMap<WvRefEntry, WvRoRef>();
 /** No list: one object, so that nothing is matched or drawn again for it. */
@@ -85,23 +99,36 @@ class _RefsOnlineMixin {
         if (this._wvRefsOnlineOf(doi)) return Promise.resolve();
         const was = looks.get(doi);
         if (was !== undefined) return was === null ? Promise.resolve() : was;
-        const me: Promise<void> = (async () => {
+        const run = async () => {
             const r = await wvStoreRead(fileOf(doi), { retries: 0, decompress: true, onParseError: "keep" });
             const a = r.status === "ok" ? wvRoRead(r.doc, doi, Date.now()) : null;
             if (!a) { if (r.status === "ok" || r.status === "parse-error") await wvStoreRemove(fileOf(doi)); return; }
             // Forgotten or asked meanwhile.
             if (looks.get(doi) === me && !states.has(doi)) this._wvRefsOnlineSet({ doi, busy: false, ans: null, entries: NONE, why: null }, a);
-        })().catch((e) => { Zotero.debug("[Weavero] references online: a kept list not read (" + wvCoWhy(e).text + ")"); })
+        };
+        const me: Promise<void> = run().catch((e) => { Zotero.debug("[Weavero] references online: a kept list not read (" + wvCoWhy(e).text + ")"); })
             // Found: looked for again once it has left the memory.
             .then(() => { if (looks.get(doi) === me) { if (states.has(doi)) looks.delete(doi); else looks.set(doi, null); } });
         looks.set(doi, me);
         return me;
     }
 
-    /** The one way to Crossref here: no address, no name of the user's, no cookie. `off`: not sent when it says so at its turn. */
-    async _wvRefsOnlineFetch(url: string, timeout: number, off?: () => boolean): Promise<unknown> {
-        const xhr = await wvNetRequest("GET", url, { responseType: "json", timeout, errorDelayMax: 0, anon: true, headers: { Accept: "application/json" } }, undefined, { off });
-        return xhr ? xhr.response : null;
+    /** What is kept of `doi`'s list, in memory or on disk; null for none. Reads alone: asks nothing, keeps nothing, removes nothing. */
+    async _wvRefsOnlineKept(doi: string): Promise<WvRoAnswer | null> {
+        const st = this._wvRefsOnlineOf(doi);
+        if (st && st.ans) return st.ans;
+        const r = await wvStoreRead(fileOf(doi), { retries: 0, decompress: true, onParseError: "keep" });
+        return r.status === "ok" ? wvRoRead(r.doc, doi, Date.now()) : null;
+    }
+
+    /** The one way to Crossref here: no address, no name of the user's, no cookie. `off`: not sent when it says so at its turn.
+     *  A refusal is waited out and asked again, `tries` times in all; a time limit is not (addsure149). */
+    async _wvRefsOnlineFetch(url: string, timeout: number, off?: () => boolean, tries = 3): Promise<unknown> {
+        const r = await wvCrTry(wvCrossref, wvCrClock, { tries, off,
+            said: (e, now) => { const s = wvCrSaid(e, now); return s.why === "silent" ? { why: "failed", after: null } : s; },
+            run: (t) => wvNetRequest("GET", url, { responseType: "json", timeout, errorDelayMax: 0, anon: true, headers: { Accept: "application/json" } }, undefined, { off: t.off, front: t.front, on: t.sent }) });
+        if (r.ok === false) throw r.e || new Error("given up");
+        return r.value ? r.value.response : null;
     }
 
     /** The press: the list of the paper `doi` asked of Crossref (lib/ref-online.ts: two requests at most), the first time or
@@ -150,7 +177,7 @@ class _RefsOnlineMixin {
             }
             this._wvRefsOnlineSet(me, ans);
             Zotero.debug("[Weavero] references online: " + (ans.unknown ? "Crossref does not have the paper" : ans.refs.length + " references from Crossref, " + dois.length + " DOIs asked about"));
-            this._wvRefsOnlineKeep(ans);
+            void this._wvRefsOnlineKeep(ans);   // ignored: the store tells of a write that failed
             return true;
         }
         catch (e) {
@@ -164,12 +191,79 @@ class _RefsOnlineMixin {
         }
     }
 
+    /** The lists of many papers, by the press of the Connections window (online-lists.ts): requests of up to 100 DOIs, one after the other, first the
+     *  lists of so many papers, then what is missing in them, then the next papers. Each is asked once: at the first refusal or silence nothing more is asked, `whole` is
+     *  false, and `bare` has the lists whose titles did not come, which are not kept. A list shorter than `least` is not kept either. */
+    async _wvRefsOnlineMany(dois: string[], o: WvRoPress): Promise<{ whole: boolean; bare: WvRoAnswer[] }> {
+        const P = this as unknown as RoHost, works = new Map<string, object>(), known = new Set<string>(), writes: Array<Promise<void>> = [];
+        let wait: Array<{ ans: WvRoAnswer; dois: string[] }> = [], names: string[] = [], todo: string[] = [];
+        const ask = async (url: string): Promise<unknown> => { o.sent(); return this._wvRefsOnlineFetch(url, NAMES_MS, () => o.off(), 1); };
+        const left = (): void => o.left(Math.ceil(todo.length / WV_RO_MANY) + Math.ceil((names.length + todo.length * WV_RO_ABOUT) / WV_RO_MANY));
+        const done = (ans: WvRoAnswer): void => {
+            const kept = !ans.refs.length || ans.refs.length >= o.least(ans.doi);
+            if (kept) writes.push(this._wvRefsOnlinePut(ans));
+            o.got(ans, kept);
+        };
+        try {
+            for (const d of dois) {
+                await this._wvRefsOnlineLook(d);
+                const st = this._wvRefsOnlineOf(d);
+                if (st && st.ans) o.got(st.ans, true); else if (wvRoAskable(d)) todo.push(d);
+            }
+            while (todo.length && !o.off()) {
+                const group = todo.slice(0, wvRoGroup(todo)), lists = wvRoLists(await ask(wvRoListsUrl(group)), group);
+                if (!lists) throw new Error("not a list");
+                todo = todo.slice(group.length);
+                for (const [doi, refs] of lists) {
+                    const ans: WvRoAnswer = { doi, at: Date.now(), date: wvPpToday(), refs: refs || [], unknown: !refs, short: false, unsure: false }, want = wvRoWants(ans.refs);
+                    if (!want.length || ans.refs.length < o.least(doi)) { done(ans); continue; }
+                    wait.push({ ans, dois: want });
+                    for (const d of want) if (!known.has(d)) { known.add(d); names.push(d); }
+                }
+                left();
+                while (names.length && !o.off()) {
+                    const some = names.slice(0, wvRoGroup(names)), got = wvRoRecords(await ask(wvRoNamesUrl(some)));
+                    if (!got) throw new Error("not a list");
+                    names = names.slice(some.length);
+                    for (const [d, w] of got) works.set(d, w);
+                    const still = new Set(names);
+                    wait = wait.filter((w) => {
+                        if (w.dois.some((d) => still.has(d))) return true;
+                        const json = { message: { items: w.dois.map((d) => works.get(d)).filter((x) => !!x) } }, refs = wvRoNamed(w.ans.refs, json) || w.ans.refs;
+                        done({ ...w.ans, refs, short: wvRoLeft(refs, w.dois, json), unsure: wvRoUnsure(refs, w.dois) });
+                        return false;
+                    });
+                    left();
+                }
+            }
+            return { whole: !o.off(), bare: [] };
+        }
+        catch (e) {
+            if (!o.off()) Zotero.debug("[Weavero] references online: Crossref did not answer for " + (todo.length + wait.length) + " papers (" + wvCoWhy(e).text + ")");
+            return { whole: false, bare: wait.map((w) => ({ ...w.ans, short: wvRoShort(w.ans.refs), unsure: wvRoUnsure(w.ans.refs, w.dois) })) };
+        }
+        finally {
+            await Promise.all(writes);
+            if (writes.length && !P._wvDestroyed) P._wvRefsSecRefreshFor(null);
+        }
+    }
+
+    /** An answer of such a press kept, and shown where its paper is in view; one that is being asked for there is left to that. */
+    _wvRefsOnlinePut(ans: WvRoAnswer): Promise<void> {
+        const st = states.get(ans.doi);
+        if (st && st.busy) return Promise.resolve();
+        if (st) { st.why = null; this._wvRefsOnlineSet(st, ans); }
+        // Looked for on the disk when it is wanted: hundreds would push the others out of the memory.
+        return this._wvRefsOnlineKeep(ans).then(() => { looks.delete(ans.doi); });
+    }
+
     /** Keep the answer on disk (not on a disk nearly full: the Cited by index's rule), the folder tidied a little later. */
-    _wvRefsOnlineKeep(ans: WvRoAnswer) {
+    _wvRefsOnlineKeep(ans: WvRoAnswer): Promise<void> {
         const P = this as unknown as RoHost;
-        if (!P._wvCbDiskOk()) return;
-        void wvStoreWrite(fileOf(ans.doi), wvRoDoc(ans), { pretty: null, compress: true });
+        if (!P._wvCbDiskOk()) return Promise.resolve();
+        const write = wvStoreWrite(fileOf(ans.doi), wvRoDoc(ans), { pretty: null, compress: true }).finally(() => { seq++; });
         if (!P._wvRefsOnlineT) P._wvRefsOnlineT = wvTimeout(() => { P._wvRefsOnlineT = null; const lp = live(); if (lp) void lp._wvRefsOnlineTidy().catch(() => {}); }, TIDY_MS);
+        return write;
     }
 
     /** The answers past their time, and the oldest beyond the folder's limits, removed (lib/cited-keep.ts wvCkTidy). */
@@ -179,7 +273,7 @@ class _RefsOnlineMixin {
         for (const p of (await IOUtils.exists(dir)) ? await IOUtils.getChildren(dir) : []) {
             try { const s = await IOUtils.stat(p); files.push({ name: p, size: Number(s.size) || 0, at: Number(s.lastModified) || 0 }); } catch (e) {}
         }
-        const old = wvCkTidy(files, Date.now());
+        const old = wvCkTidy(files, Date.now(), MOST_FILES, MOST_BYTES);
         for (const p of old) await wvStoreRemove(p);
         return old.length;
     }
@@ -189,6 +283,8 @@ class _RefsOnlineMixin {
         const P = this as unknown as RoHost;
         wvClearTimeout(P._wvRefsOnlineT);
         P._wvRefsOnlineT = null;
+        wvPvDrop();
+        seq++;
         states.clear();
         looks.clear();
     }
@@ -203,9 +299,9 @@ class _RefsOnlineMixin {
     }
 
     /** A row's words: its line, with the title of your own copy when Crossref gives none. */
-    _wvRefsOnlineText(entry: WvRefEntry, hit: { ids: number[]; amb?: unknown } | null): string {
+    _wvRefsOnlineText(entry: WvRefEntry, hit: { ids: number[]; amb?: unknown; book?: boolean } | null): string {
         const ref = refOf.get(entry);
-        if (!ref || ref.title || ref.raw || !hit || hit.amb) return entry.text;
+        if (!ref || ref.title || ref.raw || !hit || hit.amb || hit.book) return entry.text;
         let title = "";
         try { const it = Zotero.Items.get(hit.ids[0]); title = it ? String(it.getField("title") || "") : ""; } catch (e) {}
         return title ? wvRoText({ ...ref, title }) : entry.text;
@@ -250,6 +346,8 @@ class _RefsOnlineMixin {
                 e.preventDefault();
                 e.stopPropagation();
                 const lp = live(), b = go.closest(".wv-refs-online");
+                // The press itself, not each call of _wvRefsOnlineGo.
+                wvRefsIndexPressed();
                 if (lp && b) void lp._wvRefsOnlineGo(b.getAttribute("data-wv-refs-doi") || "").catch(() => {});
             };
             go.addEventListener("click", (e: Event) => { if ((e as MouseEvent).button === 0) fire(e); });

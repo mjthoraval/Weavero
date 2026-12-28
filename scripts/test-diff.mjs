@@ -24,6 +24,11 @@
 //                           (mocha switches it off), so 120000 -> 0 is a raise;
 //   - timeout changed (expression)  an added or changed `.timeout(...)` whose argument is not a plain
 //                           number (`10 * 90000`, a variable): it cannot be compared, so it is shown.
+//   - content hidden        a changed file under test/ whose content git does not print (a NUL byte in it);
+//   - ends the run          `process.exit` and its like in a test file: the run would stop there as a success;
+//   - no longer runs        a test file renamed, or a test moved, to a name that no run picks up;
+//   - test opener changed   `it("x", () => {` that no longer opens the test's body (`it("x"); (() => {`);
+//   - comment opened/closed added or removed lines that start or end a block comment around existing ones.
 // Matching is counted, one added line for one removed line, same file first: a line that occurs 9 times
 // in the suite does not hide a removal by being added once in an unrelated file.
 // Heuristic, line-based: it does not parse the code. Its job is to make a weakened test VISIBLE in the
@@ -33,7 +38,8 @@
 import { spawnSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseDiff, findings, report, isTestFile } from "./test-diff-lib.mjs";
+import { parseDiff, findings, hiddenTests, report, isTestFile } from "./test-diff-lib.mjs";
+import { changes } from "./git-changes.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -49,15 +55,11 @@ function defaultRange() {
 }
 const range = args.find((a) => !a.startsWith("--")) || defaultRange();
 
-const r = spawnSync("git", ["diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", range, "--", "test/"], {
-    cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
-});
-if (r.status !== 0) {
-    console.error(`test-diff: git diff ${range} failed: ${(r.stderr || "").trim()}`);
-    process.exit(2);
-}
-const files = parseDiff(r.stdout);
+let c;
+try { c = changes(ROOT, range.split("..")[0] || "HEAD", [range], ["test/"]); }
+catch (e) { console.error("test-diff: " + e.message); process.exit(2); }
+const files = parseDiff(c.patch, c.entries);
 const touched = files.filter((f) => isTestFile(f.path) || isTestFile(f.oldPath)).length;
-const list = findings(files);
+const list = [...hiddenTests(c.hidden), ...findings(files)];
 console.log(report(range, list, touched, args.includes("--all") ? Infinity : 40));
 if (args.includes("--fail") && list.length) process.exit(1);

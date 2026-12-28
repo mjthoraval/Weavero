@@ -240,6 +240,23 @@ describe("cite-find: the document's citation style, decided once", function () {
         expect(s.parens).to.equal(true);
         expect(s.kind).to.equal("paren");
     });
+    it("mixed labels: the kind most have; a stray label opens no \"n)\" reading; more square than raised", function () {
+        const L = (labels: string[]): WvCfEntry[] => labels.map((label, k) => ({ text: label + " A. Name, J. Jars " + (k + 1) + " (2001) 1.", label, rects: [[9, 50, 100, 400, 110]] }));
+        expect(wvCfStyle(L(["1.", "[2]", "[3]", "[4]", "(5)"])).labelKind).to.equal("bracket");
+        expect([wvCfStyle(L(["1.", "2."])).labelKind, wvCfStyle(L(["1", "2"])).labelKind]).to.deep.equal(["dot", "bare"]);
+        expect(wvCfStyle(L(["(1)", "(2)", "(3)", "4.", "5."])).closeParen).to.equal(false);
+        expect(wvCfStyle(L(["(1)", "(2)", "(3)", "4)"])).closeParen).to.equal(false);
+        expect(wvCfStyle(L(["1.", "2.", "3."]), { raised: 5, square: 9 }).superscript).to.equal(false);
+    });
+    it("a label \"(1).\"; more round than raised; round labels, a raised style only when most citations are raised", function () {
+        const L = (labels: string[]): WvCfEntry[] => labels.map((label, k) => ({ text: label + " A. Name, J. Jars " + (k + 1) + " (2001) 1.", label, rects: [[9, 50, 100, 400, 110]] }));
+        expect(wvCfStyle(L(["(1).", "(2).", "(3)."])).labelKind).to.equal("paren");
+        expect(wvCfStyle(L(["1.", "2.", "3."]), { raised: 5, round: 9 }).superscript).to.equal(false);
+        // (The list "(1)" of many chemistry journals, cited by raised numbers: B6, 2026-12-26.)
+        const round = (z?: WvCfZoteroForms) => { const s = wvCfStyle(L(["(1)", "(2)", "(3)"]), z); return [s.superscript, s.parens]; };
+        expect(round({ raised: 9 })).to.deep.equal([true, false]);
+        for (const z of [undefined, { raised: 1 }, { raised: 5, round: 9 }, { raised: 5, square: 9 }]) expect(round(z), JSON.stringify(z)).to.deep.equal([false, true]);
+    });
 });
 
 // ---------------------------------------------------------------- case 1
@@ -338,6 +355,18 @@ describe("cite-find: case 2, Billingham 2005 (SIAM, numbered [n])", function () 
         const res = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), ovs);
         expect(res.hide).to.deep.equal([0]);
         expect(adds(res)).to.deep.equal([["[5]", [4]]]);
+    });
+    it("a raised number in a paper whose list says \"3.\" stays; so do the dash of \"[3 – 5]\", two names before a number, a PDF link on a word", function () {
+        const hide = (es: WvCfEntry[], line: string, on: Array<[string, string, number]>) => {
+            const chars = page([line]);
+            return wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es), on.map(([ctx, part, k]) => citation(box(chars, ctx, part), [es[k].text]))).hide;
+        };
+        const dots = list(["1. A. Smith, J. Jars 1 (2001) 1.", "2. B. Jones, J. Jars 2 (2002) 2.", "3. C. Brown, J. Jars 3 (2003) 3."]);
+        expect(hide(dots, "as many authors saw^{3} in jars", [["saw3", "3", 2]])).to.deep.equal([]);
+        expect(hide(SIAM, "as in [3 – 5] here", [["[3 – 5]", "3", 2], ["[3 – 5]", "–", 3], ["[3 – 5]", "5", 4]])).to.deep.equal([]);
+        expect(hide(SIAM, "as Hand and Miksis [7] showed", [["Hand", "Hand", 6]])).to.deep.equal([]);
+        const chars = page(["see the Appendix here"]);
+        expect(wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM), [link(box(chars, "Appendix"), destOf(0))]).hide).to.deep.equal([]);
     });
 });
 
@@ -469,6 +498,12 @@ describe("cite-find: case 7, figure / equation / section references", function (
             link(box(chars, "§5.1", "5.1"), { pageIndex: 19, rects: [[50, 600, 50, 600]] }),
         ];
     }
+    it("a Roman number under the PDF's own link keeps that link's target; \"Table IV\" beside it has none", function () {
+        const chars = page(["as Table II lists, and Table IV, for each of the drops we have seen here"]);
+        const res = wvCfMatchPage({ pageIndex: 6, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), [link(box(chars, "Table II lists", "II"), FIG(2))]);
+        expect(res.refs.map((r) => [r.text, r.number, r.linkIndex, r.target && r.target.pageIndex])).to.deep.equal([["Table II", "II", 0, 5]]);
+        expect((res.pending || []).map((r) => r.text)).to.deep.equal(["Table IV"]);
+    });
     it("a link on the number only: the area takes the whole reference; a whole link stays as it is", function () {
         const chars = page(lines);
         const res = wvCfMatchPage({ pageIndex: 6, chars }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), ovsOf(chars));
@@ -510,6 +545,14 @@ describe("cite-find: case 7, figure / equation / section references", function (
         ]);
         expect(res.add).to.deep.equal([]);
     });
+    it("a lettered section, \"Section A.1\", meets the outline's; a small letter after the word is no section's", function () {
+        const at = (title: string, pageIndex: number) => ({ title, pageIndex, rects: [[50, 400, 200, 410]] });
+        const targets = wvCfFindTargets([], { sections: [at("2.1 Methods", 3), at("A.1 Proofs", 7), at("A.2. Tables", 8)] });
+        const { res } = run(["as shown in Section 2.1 and in Section A.1, then in Sections A.1 and A.2 of", "this paper; in section a.1 and in section a drop is at rest."], JFM2, [], { targets });
+        expect(res.refs.map((r) => [r.text, r.number, r.target && r.target.pageIndex])).to.deep.equal([
+            ["Section 2.1", "2.1", 3], ["Section A.1", "A.1", 7], ["Sections A.1", "A.1", 7], ["A.2", "A.2", 8],
+        ]);
+    });
     it("two captions with one number: no target (one target, or nothing)", function () {
         const p = page(["Figure 3. Sketch.", "Figure 3. Again."]);
         expect(wvCfFindTargets([{ pageIndex: 4, chars: p }]).figure.get("3")).to.equal(null);
@@ -519,6 +562,18 @@ describe("cite-find: case 7, figure / equation / section references", function (
         const targets = wvCfFindTargets([{ pageIndex: 2, chars: page(["Figure 2. A drop."]) }]);
         const res = wvCfMatchPage({ pageIndex: 4, chars: capPage }, wvCfPrepare(JFM2, wvCfStyle(JFM2)), [], targets);
         expect(res.refs.map((r) => r.text)).to.deep.equal(["figure 2"]);
+    });
+    it("a skipped character before the number; a caption beside the line above, or under a short one; a link Weavero added is no link of the PDF", function () {
+        const c1 = page(["as in Fig. * 3 here"]);
+        c1.find((x) => x.c === "*")!.flowClass = "excluded";
+        expect(wvCfMatchPage({ pageIndex: 1, chars: c1 }, wvCfPrepare(SIAM), []).pending.map((r) => r.text)).to.deep.equal(["Fig. 3"]);
+        const cap = page(["and the drop then hits the pool", "Figure 3. Sketch of the set-up."]);
+        for (const c of cap.slice(cap.findIndex((x) => x.c === "F"))) c.rect = [c.rect[0] + 300, c.rect[1], c.rect[2] + 300, c.rect[3]];
+        expect(wvCfPageTargets({ pageIndex: 1, chars: cap }).map((f) => f.key)).to.deep.equal(["3"]);
+        expect(wvCfPageTargets({ pageIndex: 1, chars: page(["the pool", "Figure 3. Sketch of the set-up."]) }).map((f) => f.key)).to.deep.equal(["3"]);
+        const c2 = page(["as shown in Fig. 3 here"]);
+        const r2 = wvCfMatchPage({ pageIndex: 1, chars: c2 }, wvCfPrepare(SIAM), [{ ...link(box(c2, "Fig. 3", "3"), destOf(0)), added: true }]);
+        expect([r2.refs, r2.pending.map((r) => r.text)]).to.deep.equal([[], ["Fig. 3"]]);
     });
 });
 
@@ -613,6 +668,10 @@ describe("cite-find: author-year forms (B4, B5) and refusals", function () {
         const { res } = run(["as found (Jones et al. 2004) before (Jones & Brown 2004)"], AY);
         expect(adds(res)).to.deep.equal([["Jones & Brown 2004", [3]]]);
     });
+    it("the second author must agree too: \"Jones & Smith (2004)\" is not Jones & Brown 2004", function () {
+        const { res } = run(["as Jones & Smith (2004) found, and then Jones & Brown (2004)"], AY);
+        expect(adds(res)).to.deep.equal([["Jones & Brown (2004)", [3]]]);
+    });
     it("\"Received 15 March 2005\", \"in 1983 the\": nothing", function () {
         const { res } = run(["(Received 15 March 2005 and in revised form 2 May 2005)", "and in 1983 the first study appeared, as Lawrie (1990) said"], AY);
         expect(adds(res)).to.deep.equal([["Lawrie (1990)", [5]]]);
@@ -633,6 +692,24 @@ describe("cite-find: author-year forms (B4, B5) and refusals", function () {
         const { res } = run(["as Keller & Miksis (1983) say"], es);
         expect(res.add).to.deep.equal([]);
         expect(adds(run(["as Keller & Miksis (1983) say"], list(AY.map((e) => e.text))).res)).to.deep.equal([["Keller & Miksis (1983)", [4]]]);
+    });
+    it("a comma before \"and\", and a capitalised word before the name", function () {
+        const { res } = run(["as Keller, Milewski, and Vanden-Broeck (2000) and, in Paris, Lawrie (1990) found"], BK);
+        expect(adds(res)).to.deep.equal([["Keller, Milewski, and Vanden-Broeck (2000)", [5]], ["Lawrie (1990)", [9]]]);
+    });
+    it("\"Decent & Lawrie (1990)\" is not Lawrie 1990; an abbreviation before \"and\" is no author", function () {
+        expect(adds(run(["as Decent & Lawrie (1990) found"], BK).res)).to.deep.equal([]);
+        expect(adds(run(["as seen in the U.S. and Lawrie (1990) agrees"], BK).res)).to.deep.equal([["Lawrie (1990)", [9]]]);
+    });
+    it("an entry cut by \"et al.\", a particle before a glued \"et al.\", a span of years, a title first", function () {
+        expect(adds(run(["as seen (Namely, Otherly & Thirdly 2004) before"], list(["Namely, A., et al. 2004 Drops in jars. J. Jars 1, 2."])).res)).to.deep.equal([["Namely, Otherly & Thirdly 2004", [0]]]);
+        expect(adds(run(["the film (van der Veenet al., 2012) is thin"], list(["Veen, R. C. A. van der, Tran, T. & Lohse, D. 2012 Direct measurements. J. Jars 1, 2."])).res)).to.deep.equal([["van der Veenet al., 2012", [0]]]);
+        expect(adds(run(["Lawrie (1990–1995) led the group"], BK).res)).to.deep.equal([]);
+        expect(adds(run(["as seen (Keller, Milewski & Vanden-Broeck 2000, 2002–2004)"], BK).res)).to.deep.equal([["Keller, Milewski & Vanden-Broeck 2000", [5]], ["2002", [6]]]);
+        expect(wvCfPrepare(list(["7. Drops on Mars AB. Later notes on jars. 2011."])).parsed[0].authors).to.deep.equal([]);
+    });
+    it("the first of three authors alone is not the entry, \"et al.\" in the list or not", function () {
+        expect(adds(run(["as Namely (2004) said"], list(["Namely, A., Otherly, B., Thirdly, C., et al. 2004 Drops in jars. J. Jars 1, 2."])).res)).to.deep.equal([]);
     });
 });
 
@@ -681,6 +758,75 @@ describe("cite-find: an initial with an accent (É., Š., Ö., Å.) is a given n
     });
 });
 
+// refread146 (2026-12-26): in some journals' PDFs a name's last accent stands after what follows the name.
+describe("cite-find: a name's last accent on the next character", function () {
+    const ENTRIES = [
+        "Lambert, E. & Dore\u0301, D. 2006 Bursting of a film in a jar. J. Tests 76, 236\u2013242.",
+        "Novic\u0301, I. 2005 Spectral properties of falling water. J. Tests 41, 309\u2013325.",
+        "Novic\u0301, I. 2013 Analysis of falling water. J. Tests 45, 357\u2013378.",
+    ];
+    it("on the year's first digit (\"Dore2\u0301 006\"): the year is read, and the citation tied", function () {
+        const { res } = run(["as shown (Lambert & Dore2\u0301 006) and in many articles (Novic2\u0301 005, 2013); in all."], list(ENTRIES));
+        expect(adds(res).map(([, e]) => e)).to.deep.equal([[0], [1], [2]]);
+        // The box holds the year's first digit too, and starts at the first name.
+        const line = page(["as shown (Lambert & Dore2\u0301 006) and in many articles (Novic2\u0301 005, 2013); in all."]);
+        const two = line.find((c) => c.c === "2")!, el = line.find((c) => c.c === "L")!;
+        expect(res.add[0].rects.some((r) => r[0] <= two.rect[0] && r[2] >= two.rect[2])).to.equal(true);
+        expect(Math.min(...res.add[0].rects.map((r) => r[0]))).to.equal(el.rect[0]);
+    });
+    it("the accent's box back over its letter, read as a line's end on either side: the same", function () {
+        const es = list(ENTRIES);
+        const chars = page(["in many articles (Novic2\u0301 005, 2013); in all."]);
+        const i = chars.findIndex((c) => c.c === "\u0301");
+        chars[i - 1].lineBreakAfter = true;
+        chars[i].rect = Array.from(chars[i - 2].rect);
+        chars[i].spaceAfter = false;
+        chars[i].lineBreakAfter = true;
+        expect(wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(es, wvCfStyle(es)), []).add.map((a) => a.entryIndexes)).to.deep.equal([[1], [2]]);
+    });
+    it("no year there, no change: another number after an accented letter", function () {
+        const { res } = run(["as shown by Lambert & Dore3\u0301 006 and Novic2\u0301 0051 in all."], list(ENTRIES));
+        expect(adds(res)).to.deep.equal([]);
+    });
+    it("at a line's end, the accent of the line before on the next one's year; an accent's box on its letter ends no line", function () {
+        const es = list(ENTRIES);
+        const chars = page(["as shown (Lambert & Do\u0301re", "2\u0301 006) in all."]);
+        const at = chars.findIndex((c) => c.c === "\u0301");
+        // The letter before the accent is flagged as a line's end, the accent's box back over it.
+        chars[at - 1].lineBreakAfter = true;
+        chars[at].rect = Array.from(chars[at - 1].rect);
+        // The second accent's box is back over the line before, where a citation of Zotero's stands beside.
+        const last = chars.map((c) => c.c).lastIndexOf("\u0301"), e = chars[last - 2].rect;
+        chars[last].rect = [e[0], e[1], e[2], e[3]];
+        const beside: WvCfOverlay = { type: "citation", source: "sdt", rects: [[chars[1].rect[0], chars[1].rect[1], chars[3].rect[2], chars[3].rect[3]]], refTexts: [ENTRIES[1]] };
+        const add = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(es, wvCfStyle(es)), [beside]).add;
+        expect(add.map((a) => a.entryIndexes)).to.deep.equal([[0]]);
+        expect(add[0].rects.every((r) => r[3] - r[1] <= CH + 1), "one box a line").to.equal(true);
+    });
+    it("a name Zotero sends to another work of the author's, its year to the right one: one citation, the year's", function () {
+        const es = list(["Novic, I. 2003 Spectral properties of falling water. J. Tests 41, 309\u2013325.", "Lambert, E. & Novic, I. 2011 Analysis of falling water. J. Tests 45, 357\u2013378."]);
+        const text = "as shown (Novic 2003) in all.", chars = page([text]);
+        const box = (a: string, n: number): number[] => { const i = chars.findIndex((_c, k) => chars.slice(k, k + n).map((x) => x.c).join("") === a); return [chars[i].rect[0], chars[i].rect[1], chars[i + n - 1].rect[2], chars[i].rect[3]]; };
+        const ovs: WvCfOverlay[] = [{ type: "citation", source: "sdt", rects: [box("Novic", 5)], refTexts: [es[1].text] }, { type: "citation", source: "sdt", rects: [box("2003", 4)], refTexts: [es[0].text] }];
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(es, wvCfStyle(es)), ovs);
+        expect(res.hide.slice().sort()).to.deep.equal([0, 1]);
+        expect(adds(res)).to.deep.equal([["Novic 2003", [0]]]);
+    });
+    it("a name cut before an accented letter (\"V \u00f6lmer\", \"M \u00e9rin\") is one name; \u00fe, \u00f8 and a formula cut nothing", function () {
+        const es = list(["Lambert, E. & M\u00e9rin, D. 2006 Bursting of a film in a jar. J. Tests 76, 236\u2013242.", "V\u00f6lmer, I., Roe, A. & Doe, B. 2002 Falling water. J. Tests 41, 309\u2013325."]);
+        for (const form of ["NFC", "NFD"] as const) {
+            const { res } = run(["as shown (Lambert & M \u00e9rin 2006; V \u00f6lmer et al. 2002) in all."].map((s) => s.normalize(form)), es);
+            expect(adds(res).map(([s, e]) => [s.normalize("NFC"), e])).to.deep.equal([["Lambert & M \u00e9rin 2006", [0]], ["V \u00f6lmer et al. 2002", [1]]]);
+        }
+    });
+    it("on the initial (\"NovicI\u0301 .\", \"DoreD\u0301 ,\"): the initial is no part of the name, in either form", function () {
+        for (const form of ["NFC", "NFD"] as const) {
+            const es = list(["Lambert E, DoreD\u0301 , NovicI\u0301 . 2006. Bursting of a film. J. Tests 76:236\u201342", "NovicI\u0301 . 2013. Analysis of falling water. J. Tests 45:357\u201378"].map((s) => s.normalize(form)));
+            expect(wvCfPrepare(es, wvCfStyle(es)).parsed.map((p) => p.authors)).to.deep.equal([["lambert", "dore", "novic"], ["novic"]]);
+        }
+    });
+});
+
 // ---------------------------------------------------------------- numbered: refusals and locators
 
 describe("cite-find: numbered rules (B4, B6)", function () {
@@ -724,6 +870,20 @@ describe("cite-find: numbered rules (B4, B6)", function () {
         const { res } = run(["the flow (3) is steady, as Smith (3) and Ref. (2) say;", "earlier work (1, 3) and (1–2) agrees."], es);
         expect(adds(res)).to.deep.equal([["(2)", [1]], ["(1, 3)", [0, 2]], ["(1–2)", [0, 1]]]);
     });
+    it("a range over 30 wide or backwards is no citation, in each way of citing", function () {
+        expect(adds(run(["see [2–40] and [5, 8–3] here"], many(60)).res)).to.deep.equal([]);
+        const round = list(Array.from({ length: 60 }, (_, k) => "(" + (k + 1) + ") A. Author" + k + ", J. Jars " + (k + 1) + " (2001) 1."));
+        expect(adds(run(["see earlier work (2–40) here"], round).res)).to.deep.equal([]);
+        expect(adds(run(["earlier work^{2–40} agrees, as in Refs. 2-40 here"], many(60, true), [], { zotero: { raised: 9 } }).res)).to.deep.equal([]);
+    });
+    it("two pages after \"pp.\"; other words, a locator first, a number twice are no citation", function () {
+        const { res } = run(["see [3, pp. 12, 15], then [3, however small], [Table 2; 5] and the point [1, 1] here."], SIAM);
+        expect(adds(res)).to.deep.equal([["[3, pp. 12, 15]", [2]]]);
+    });
+    it("the first characters of a page; a list that starts at [0]", function () {
+        expect(adds(run(["[3] says so"], SIAM).res)).to.deep.equal([["[3]", [2]]]);
+        expect(adds(run(["the size [0] is, as [1] says"], list(["[0] A. Smith, J. Jars 1 (2001) 1.", "[1] B. Jones, J. Jars 2 (2002) 2."])).res)).to.deep.equal([["[1]", [1]]]);
+    });
 });
 
 // ---------------------------------------------------------------- "n)" papers (citeparen)
@@ -762,6 +922,10 @@ describe("cite-find: \"n)\" papers, the number after the word raised or not (Aka
         ], AKAO);
         expect(adds(res)).to.deep.equal([]);
     });
+    it("the open bracket alone refuses it: \"(as in Boult,7)\", where \"Boult,7)\" is a citation", function () {
+        expect(adds(run(["papers here (as in Boult,7) and there"], AKAO).res)).to.deep.equal([]);
+        expect(adds(run(["papers here (as in Savic) and Boult,7) and there"], AKAO).res)).to.deep.equal([["7)", [6]]]);
+    });
     it("a list in running text, its first item after a word and a space, is no citation (merge review 2026-12-11)", function () {
         const { res } = run([
             "The effects of 1) gas flow, 2) temperature and 3) pressure were studied",
@@ -793,6 +957,27 @@ describe("cite-find: \"n)\" papers, the number after the word raised or not (Aka
         ms(row(5));
         expect(ms(row(23)), "23 numbers, ms").to.be.below(50);
         expect(ms(row(400)), "400 numbers, ms").to.be.below(50);
+    });
+    it("an old bracket, a name in \"l\", Roman items, and what starts an enumeration", function () {
+        const far = ["as follows: 1) gas flow and the rest", ...Array(8).fill("of the long text that goes on here and on"), "papers by Savic and Boult,2) here"];
+        const rows: Array<[string[], Array<[string, number[]]>]> = [
+            [["papers (seen here. Savic and Boult,7) found it"], [["7)", [6]]]],
+            [["papers (" + "of the old days ".repeat(9) + "by Savic and Boult,7) found it"], [["7)", [6]]]],
+            [["papers by Karl,7) here"], [["7)", [6]]]],
+            [["two regimes were seen, I) slow and II) fast"], []],
+            [["as follows: 1) gas flow, by Savic and Boult,2,3) here"], [["2,3)", [1, 2]]]],
+            [["We used water. 1) the size, 2) the speed"], []],
+            [["papers of old days", "5,6) are known, and Savic and Boult,2) too"], [["2)", [1]]]],
+            [["as found by 5) them, and by Savic and Boult,2) too"], [["2)", [1]]]],
+            [far, [["2)", [1]]]],
+            [["as seen by Toda ^{3}) here"], [["3)", [2]]]],
+        ];
+        for (const [lines, want] of rows) expect(adds(run(lines, AKAO).res), lines[0]).to.deep.equal(want);
+    });
+    it("a citation after a stop, one close after an enumeration's item, one after a line that starts with a number", function () {
+        expect(adds(run(["as was shown here. 8) The next"], AKAO).res)).to.deep.equal([["8)", [7]]]);
+        expect(adds(run(["as follows: 1) the size of Boult,7) and"], AKAO).res)).to.deep.equal([["7)", [6]]]);
+        expect(adds(run(["the papers of Savic and Boult,", "5) and that of Toda,2) agree"], AKAO).res)).to.deep.include(["2)", [1]]);
     });
 });
 
@@ -838,7 +1023,7 @@ describe("cite-find: cost of one page (plan 2.6)", function () {
             const doc = wvCfPrepare(es, wvCfStyle(es));
             const { chars, cited } = pageOf(es);
             const ts: number[] = [];
-            let res: WvCfResult = { add: [], hide: [], refs: [], pending: [], relink: [] };
+            let res: WvCfResult = { add: [], placed: [], hide: [], refs: [], pending: [], relink: [] };
             for (let r = 0; r < 15; r++) {
                 const t0 = performance.now();
                 res = wvCfMatchPage({ pageIndex: 1, chars }, doc, []);
@@ -860,6 +1045,89 @@ function many(n: number, glued = false): WvCfEntry[] {
     return list(Array.from({ length: n }, (_, k) => (glued ? (k + 1) + " " : "[" + (k + 1) + "] ") + "A. Author" + k + ", J. Fluid Mech. " + (k + 1) + " (2001) 1."),
         glued ? { labelKind: "glued" } : {});
 }
+
+describe("cite-find: the numbers of a list or a range Zotero leaves without a link are added (2026-12-25)", function () {
+    const at = (line: string, es: WvCfEntry[], on: Array<[string, string, number[]]>, zf?: WvCfZoteroForms) => {
+        const chars = page([line]);
+        return wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es, wvCfStyle(es, zf)), on.map(([c, p, k]) => citation(box(chars, c, p), k.map((i) => es[i].text))));
+    };
+    it("\"[3–8]\" with Zotero's box on \"8\" alone: \"3–\" gets entries 3 to 7", function () {
+        const r = at("as found in [3–8] before.", SIAM, [["[3–8]", "8", [7]]]);
+        expect(r.hide).to.deep.equal([]);
+        expect(adds(r)).to.deep.equal([["3–", [2, 3, 4, 5, 6]]]);
+    });
+    it("\"[3–8]\" with boxes on both ends: the dash gets the middle entries; \"[3–4]\" and \"[3, 4]\" get nothing", function () {
+        expect(adds(at("as found in [3–8] before.", SIAM, [["[3–8]", "3", [2]], ["[3–8]", "8", [7]]]))).to.deep.equal([["–", [3, 4, 5, 6]]]);
+        expect(adds(at("as found in [3–4] before.", SIAM, [["[3–4]", "3", [2]], ["[3–4]", "4", [3]]]))).to.deep.equal([]);
+        expect(adds(at("as found in [3, 4] before.", SIAM, [["[3, 4]", "3", [2]], ["[3, 4]", "4", [3]]]))).to.deep.equal([]);
+    });
+    it("\"[1, 3, 5–7]\" with a box on \"3\": a piece on each side of it", function () {
+        expect(adds(at("as found in [1, 3, 5–7] before.", SIAM, [["[1, 3, 5–7]", "3", [2]]]))).to.deep.equal([["1", [0]], ["5–7", [4, 5, 6]]]);
+    });
+    it("a middle entry Zotero's dash already names is not added again", function () {
+        expect(adds(at("as found in [3–6] before.", SIAM, [["[3–6]", "–", [3]], ["[3–6]", "6", [5]]]))).to.deep.equal([["3", [2]]]);
+    });
+    it("a raised range: \"emulsions\" + raised \"3–10\", the box on \"10\"", function () {
+        const es = many(25, true);
+        expect(adds(at("the liquid with emulsions^{3–10} was measured.", es, [["3–10", "10", [9]]], { raised: 9, square: 0 }))).to.deep.equal([["3–", [2, 3, 4, 5, 6, 7, 8]]]);
+    });
+    it("a round one, and one behind \"Refs.\"", function () {
+        const es = list(Array.from({ length: 9 }, (_, k) => "(" + (k + 1) + ") A. Author" + k + ", J. Fluid Mech. " + (k + 1) + " (2001) 1."));
+        expect(adds(at("as found (2–5) before.", es, [["(2–5)", "5", [4]]]))).to.deep.equal([["2–", [1, 2, 3]]]);
+        const gl = many(25, true);
+        expect(adds(at("as shown in Refs. 4 and 7 before.", gl, [["4 and 7", "7", [6]]], { raised: 9, square: 0 }))).to.deep.equal([["4", [3]]]);
+    });
+    it("never where the whole is no citation: an interval, an exponent, equations, a length, a page range, dates", function () {
+        expect(adds(at("a value x ∈ [3, 4] of it.", SIAM, [["[3, 4]", "4", [3]]]))).to.deep.equal([]);
+        expect(adds(at("a point ([0,1], [1,2]) of it.", SIAM, [["[1,2]", "2", [1]]]))).to.deep.equal([]);
+        const gl = many(25, true), zf = { raised: 9, square: 0 };
+        expect(adds(at("a density of 10^{3–5} there.", gl, [["3–5", "5", [4]]], zf))).to.deep.equal([]);
+        expect(adds(at("a layer of 3–5 mm there.", gl, [["3–5", "5", [4]]], zf))).to.deep.equal([]);
+        expect(adds(at("using Eqs. (3–5) there.", SIAM, [["(3–5)", "5", [4]]]))).to.deep.equal([]);
+        expect(adds(at("see pp. 3–5, on 3–5 May, there.", SIAM, [["3–5", "5", [4]]]))).to.deep.equal([]);
+    });
+    it("the PDF's links on the numbers (matched), each landing on its number's entry: the free pieces added, the linked numbers placed", function () {
+        const chars = page(["as found in [3–5, 7] and in [2] before."]);
+        const m = (c: string, p: string, k: number) => link(box(chars, c, p), destOf(k), "matched");
+        const r = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), [m("[3–5, 7]", "3", 2), m("[3–5, 7]", "5", 4), m("[2]", "2", 1)]);
+        expect(adds(r)).to.deep.equal([["–", [3]], ["7", [6]]]);
+        expect(r.placed.map((a) => [a.text, a.entryIndexes])).to.deep.equal([["3", [2]], ["5", [4]], ["2", [1]]]);
+        expect(r.hide).to.deep.equal([]);
+    });
+    it("one of them landing on another entry, or on none: nothing", function () {
+        const chars = page(["as found in [3–5] before."]);
+        for (const k of [6, 25]) {
+            const r = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), [link(box(chars, "[3–5]", "3"), destOf(2), "matched"), link(box(chars, "[3–5]", "5"), destOf(k), "matched")]);
+            expect(adds(r)).to.deep.equal([]);
+            expect(r.placed).to.deep.equal([]);
+        }
+    });
+    it("an author's mark after a degree is no citation: \"Jane Doe, Ph.D., F.A.A.S.M.\" + raised \"1,2\"", function () {
+        const es = many(25, true);
+        expect(adds(at("Jane Doe, Ph.D., F.A.A.S.M.^{1,2}; John Smith, M.D.^{3}", es, [["1,2", "2", [1]]], { raised: 9, square: 0 }))).to.deep.equal([]);
+    });
+    it("nor where Zotero reads the place otherwise: its citation there names another entry, a locator", function () {
+        expect(adds(at("as found in [3, Thm. 5] before.", SIAM, [["[3, Thm. 5]", "[3", [2]]]))).to.deep.equal([]);
+    });
+    it("pieces: another list's entry, the PDF's plain link, a link over a range, a wide box, a number named twice", function () {
+        const on = (es: WvCfEntry[], line: string, f: (c: WvCfChar[]) => WvCfOverlay[]) => { const c = page([line]); return wvCfMatchPage({ pageIndex: 1, chars: c }, wvCfPrepare(es), f(c)); };
+        const l = "as found in [3–8] before.";
+        expect(adds(on(SIAM, l, (c) => [citation(box(c, "[3–8]", "8"), ["[8] Z. Elsewhere, Tides, J. Far 1 (1999)."])]))).to.deep.equal([]);
+        expect(on(SIAM, l, (c) => [citation(box(c, "[3–8]", "8"), [SIAM[7].text])]).placed).to.deep.equal([]);
+        expect(adds(on(SIAM, "as in [3–5] here", (c) => [citation(box(c, "[3–5]", "5"), [SIAM[4].text]), link(box(c, "[3–5]", "3"), destOf(2))]))).to.deep.equal([["3–", [2, 3]]]);
+        expect(adds(on(SIAM, "as in [3–5, 7] here", (c) => [link(box(c, "[3–5, 7]", "3–5"), destOf(2), "matched")]))).to.deep.equal([]);
+        // Zotero's box runs 1.5 points into the dash.
+        expect(adds(on(SIAM, l, (c) => [citation(box(c, "[3–8]", "8").map((r) => [r[0] - 1.5, r[1], r[2], r[3]]), [SIAM[7].text])]))).to.deep.equal([]);
+        const round = list(Array.from({ length: 9 }, (_, k) => "(" + (k + 1) + ") A. Author" + k + ", J. Jars " + (k + 1) + " (2001) 1."));
+        expect(adds(run(["earlier work (1–3, 2) agrees"], round).res)).to.deep.equal([["(1–3, 2)", [0, 1, 2]]]);
+        expect(adds(on(round, "earlier work (1, 3–5, 4) agrees", (c) => [citation(box(c, "(1, 3–5, 4)", "1"), [round[0].text])]))).to.deep.equal([["3–5, 4", [2, 3, 4]]]);
+    });
+    it("a hidden citation of Zotero's does not count", function () {
+        const c1 = page(["as in [1, 2, 3] here"]);
+        const r1 = wvCfMatchPage({ pageIndex: 1, chars: c1 }, wvCfPrepare(SIAM), [citation(box(c1, "[1, 2, 3]", "1"), [SIAM[0].text]), citation(box(c1, "[1, 2, 3]", "2"), [SIAM[6].text])]);
+        expect([r1.hide, adds(r1)]).to.deep.equal([[1], [["2, 3", [1, 2]]]]);
+    });
+});
 
 describe("cite-find: Zotero's own overlay on each member of a list or a range is kept (review F5, F13)", function () {
     it("\"[1, 2]\" and \"[3–5]\" with one overlay per number: nothing hidden", function () {
@@ -963,6 +1231,30 @@ describe("cite-find: superscript papers, what is no citation (review F6, scorer 
         const { res } = run(["the height hð^{1}Þ of the ions Fe^{3}+ grows, as seen before.^{5}"], es, [], { zotero });
         expect(adds(res)).to.deep.equal([["5", [4]]]);
     });
+    it("a name before the number in a sentence is a citation; the last mark of a byline is not", function () {
+        const rows: Array<[string[], Array<[string, number[]]>]> = [
+            [["as Jane Doe^{3} showed then, while Ann Roe and John Smith did not"], [["3", [2]]]],
+            [["in earlier work,^{3} Jane Doe and John Smith saw it"], [["3", [2]]]],
+            [["By Jane Doe^{1}, John Smith and Ann Roe of the jar group"], []],
+            [["Jane Doe^{1}, John Smith^{2}", "the drops splash on the walls."], []],
+        ];
+        for (const [lines, want] of rows) expect(adds(run(lines, es, [], { zotero }).res), lines[0]).to.deep.equal(want);
+    });
+    it("a space inside the group, a sentence glued after it; a power, garbled brackets", function () {
+        const rows: Array<[string, Array<[string, number[]]>]> = [
+            ["Drops splash on rough surfaces^{1, 2} and later.", [["1, 2", [0, 1]]]],
+            ["Drops splash on rough surfaces.^{1,2}The film then breaks.", [["1,2", [0, 1]]]],
+            ["at a value of 10^{4} and in Fig.^{3} here", []],
+            ["the height hð^{1,2}Þ grows", []],
+        ];
+        for (const [l, want] of rows) expect(adds(run([l], es, [], { zotero }).res), l).to.deep.equal(want);
+    });
+    it("a comma raised after the last number; a range after \"70’s.\"; a garbled bracket before it", function () {
+        const R = (line: string) => adds(run([line], many(9, true), [], { zotero: { raised: 9 } }).res);
+        expect(R("as they saw^{3,} and others^{2,5,} too")).to.deep.equal([["3", [2]], ["2,5", [1, 4]]]);
+        expect(R("was seen in the 70’s.^{1–3} The")).to.deep.equal([["1–3", [0, 1, 2]]]);
+        expect([R("of the flowð^{3} and"), R("of the flow^{3}Þ and")]).to.deep.equal([[], []]);
+    });
 });
 
 describe("cite-find: Zotero's raised citations hidden only when plainly false (re-score 2026-12-04)", function () {
@@ -1015,6 +1307,12 @@ describe("cite-find: Zotero's raised citations hidden only when plainly false (r
         expect(hidden("was found by Franz to be 2M^{3} , where the efficiency", "2M3", "3"), "2M").to.equal(true);
         expect(hidden("the perfect-gas identity ρV2 = kp Ma^{2}, we can rewrite", "Ma2", "2"), "Ma").to.equal(true);
         expect(hidden("Discharge goes as nD^{3}, which is about the same", "nD3", "3"), "nD").to.equal(true);
+    });
+    it("a unit after a word, a number with its unit; a short word before a list", function () {
+        expect(hidden("the load per ft^{2} was read", "ft2", "2"), "ft").to.equal(true);
+        expect(hidden("a rate of 5Hz^{2} was read", "5Hz2", "2"), "5Hz").to.equal(true);
+        expect(hidden("an area of 4pR^{2} was read", "4pR2", "2"), "4pR").to.equal(true);
+        expect(hidden("mixed with the gas^{3,5} and then", "gas3,5", "5"), "gas").to.equal(false);
     });
 });
 
@@ -1125,6 +1423,52 @@ describe("cite-find: object references and their targets (review F1, F7, F8, F12
         // five times the reads, a quadratic join much more.
         expect(ms, "ms for 300 loads").to.be.below(1500);
     });
+    it("a PDF link, or an overlay Weavero added, is never hidden nor in the way", function () {
+        const own = (o: WvCfOverlay): WvCfOverlay => ({ ...o, added: true });
+        const c1 = page(["as in [5], see Fig. 3 here"]);
+        const r1 = wvCfMatchPage({ pageIndex: 1, chars: c1 }, wvCfPrepare(SIAM), [own(citation(box(c1, "[5]"), [SIAM[4].text])),
+            own(citation(box(c1, "Fig. 3", "3"), [SIAM[0].text])), link(box(c1, "Fig. 3", "3"), { pageIndex: 7, rects: [[60, 300, 60, 300]] })]);
+        expect([r1.hide, adds(r1)]).to.deep.equal([[], [["[5]", [4]]]]);
+        const d = ix(JFM2, "Driscoll"), c2 = page(["at a high Reynolds number (see the Appendix), as Driscoll & Nagel 2011 show"]);
+        const r2 = wvCfMatchPage({ pageIndex: 1, chars: c2 }, wvCfPrepare(JFM2), [own(citation(box(c2, "Reynolds"), [JFM2[0].text])), link(box(c2, "Appendix"), destOf(0)),
+            citation(box(c2, "Nagel 2011"), [JFM2[d].text]), link(box(c2, "Driscoll"), destOf(d)), own(citation(box(c2, "Nagel 2011"), [JFM2[d].text])), own(citation(box(c2, "Driscoll"), [JFM2[d].text]))]);
+        expect([r2.hide, adds(r2)]).to.deep.equal([[2], [["Driscoll & Nagel 2011", [d]]]]);
+    });
+    it("\"[3, Fig. 2]\": the figure is the cited paper's, with Zotero's citation there or not", function () {
+        const chars = page(["see [3, Fig. 2] there"]);
+        for (const ovs of [[], [citation(box(chars, "[3, Fig. 2]"), [SIAM[2].text])]]) {
+            expect(wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM), ovs).pending).to.deep.equal([]);
+        }
+    });
+    it("equation 2a, a number in prose or alone on its line, a tag of two, a caption far below the text, maths on the line above", function () {
+        const T = wvCfFindTargets([{ pageIndex: 4, chars: page(["u = v\t(2)"]) }, { pageIndex: 5, chars: page(["u = w\t(2a)"]) }]);
+        expect(run(["it follows Eq. (2a) here"], JFM2, [], { targets: T }).res.refs.map((r) => r.target!.pageIndex)).to.deep.equal([5]);
+        expect(wvCfPageTargets({ pageIndex: 1, chars: page(["the pressure follows Eq. (2)"]) })).to.deep.equal([]);
+        expect(wvCfPageTargets({ pageIndex: 1, chars: page(["u = v + w", "(2)"]) })).to.deep.equal([]);
+        const round = list(["(1) A. Smith, J. Jars 1 (2001) 1.", "(2) B. Jones, J. Jars 2 (2002) 2."]);
+        expect(adds(run(["a = b, c = d\t(1, 2)", "holds here."], round).res)).to.deep.equal([]);
+        const cap = page(["and the drop then hits the pool", "Figure 3. Sketch of the set-up."]);
+        for (const c of cap.slice(cap.findIndex((x) => x.c === "F"))) c.rect = [c.rect[0], c.rect[1] - 40, c.rect[2], c.rect[3] - 40];
+        expect(wvCfPageTargets({ pageIndex: 1, chars: cap }).map((f) => f.key)).to.deep.equal(["3"]);
+        expect(adds(run(["the tip speed is {m:u}", "[3] in that paper."], SIAM).res)).to.deep.equal([["[3]", [2]]]);
+    });
+    it("the cache: a page read again with a new caption changes the targets; a new outline that says the same does not", function () {
+        const tc = new WvCfTargetCache(), none = () => [];
+        tc.update([{ pageIndex: 4, chars: page(["Figure 3. Sketch."]) }], 1, none, null);
+        expect(tc.update([{ pageIndex: 4, chars: page(["Figure 3. Sketch.", "Figure 4. Another."]) }], 1, none, null)).to.equal(true);
+        expect(tc.targets.figure.has("4")).to.equal(true);
+        expect([tc.update([], 2, none, null), tc.ver]).to.deep.equal([false, 2]);
+    });
+    it("a hidden citation is no link; \"test Fig. 3\"; a link on the panel letter alone; a paragraph is no equation", function () {
+        const c1 = page(["as shown in Fig. 3 here"]);
+        const r1 = wvCfMatchPage({ pageIndex: 1, chars: c1 }, wvCfPrepare(SIAM), [citation(box(c1, "Fig. 3", "3"), [SIAM[0].text])]);
+        expect([r1.hide, r1.refs, r1.pending.map((r) => r.text)]).to.deep.equal([[0], [], ["Fig. 3"]]);
+        expect(run(["in the second test Fig. 3 shows it"], JFM2).res.pending.map((r) => r.text)).to.deep.equal(["Fig. 3"]);
+        const c2 = page(["as Figure 4(a) shows"]);
+        const r2 = wvCfMatchPage({ pageIndex: 1, chars: c2 }, wvCfPrepare(JFM2), [link(box(c2, "4(a)", "(a)"), destOf(0))]);
+        expect([r2.refs, r2.pending.map((r) => r.text)]).to.deep.equal([[], ["Figure 4(a)"]]);
+        expect(wvCfDocTargets({ content: [{ type: "paragraph", anchor: { pageRects: [[5, 100, 500, 400, 510]] }, content: [{ text: "as follows from the balance (2)" }] }] })).to.deep.equal([]);
+    });
 });
 
 // ---------------------------------------------------------------- author-year: an OCR text layer
@@ -1224,6 +1568,24 @@ describe("cite-find: author-year, an OCR text layer (Medwin et al. 1992)", funct
         const { res } = run(["as Holland (1990) showed"], es);
         expect(adds(res)).to.deep.equal([["Holland (1990)", [1]]]);
     });
+    it("an accent's box on its letter, a 1900s year, skipped characters, a blank at a line's end, a line printed twice, a year first", function () {
+        const es = list(["Lambert, E. & Dore\u0301, D. 2006 Bursting of a film. J. Tests 76, 236–242.", "Novic\u0301, I. 1998 Falling water. J. Tests 41, 309–325."]);
+        const c1 = page(["as shown (Lambert & Dore\u0301 2006) in all."]), at = c1.findIndex((c) => c.c === "\u0301");
+        c1[at - 1].lineBreakAfter = true;
+        c1[at].rect = Array.from(c1[at - 1].rect);
+        const a = wvCfMatchPage({ pageIndex: 1, chars: c1 }, wvCfPrepare(es), []).add;
+        expect(a.map((x) => [x.entryIndexes, x.rects.length])).to.deep.equal([[[0], 1]]);
+        expect(run(["in many articles (Novic1\u0301 998) in all."], es).res.add.map((x) => x.entryIndexes)).to.deep.equal([[1]]);
+        const skip = (lines: string[], c: string) => { const cs = page(lines); cs.find((x) => x.c === c)!.flowClass = "excluded"; return cs; };
+        const m = (chars: WvCfChar[], l: WvCfEntry[]) => adds(wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(l), []));
+        expect(m(skip(["the run took 12 s*", "[5] agrees with it."], "*"), SIAM)).to.deep.equal([["[5]", [4]]]);
+        expect(m(skip(["as Law#rie (1990) saw"], "#"), BK)).to.deep.equal([["Lawrie (1990)", [9]]]);
+        expect(wvCfPageTargets({ pageIndex: 1, chars: skip(["The drop falls.*", "Figure 3. Sketch."], "*") }).map((f) => f.key)).to.deep.equal(["3"]);
+        const nb = run(["the contact line. Following Keller &\u00a0", "Miksis (1983), several studies"], BK);
+        expect(nb.res.add[0].rects[0]).to.deep.equal(box(nb.chars, "Keller &")[0]);
+        expect(m(page(["as in [3] here"]).concat(page(["as in [3] here"])), SIAM)).to.deep.equal([["[3]", [2]]]);
+        expect(adds(run(["1990 was a wet year, as Lawrie (1990) said."], BK).res)).to.deep.equal([["Lawrie (1990)", [9]]]);
+    });
 });
 
 // ---------------------------------------------------------------- a figure link Zotero's matcher sent to a paragraph
@@ -1234,7 +1596,7 @@ describe("cite-find: author-year, an OCR text layer (Medwin et al. 1992)", funct
 // 1(b)–1(d)", page 2), never to Figure 1; its box is smaller than the PDF's own link on the same
 // digits, so the hover takes it. The PDF's own links point at the right figure (a point 12.84 pt
 // above the FIG. 1 caption; FIG. 3's 181 pt above, at the column's top). Coordinates are the
-// paper's (read-only dump D:/tmp/cites1205/backhaus-raw.json); the strings its own.
+// paper's (read-only dump <tmp>/cites1205/backhaus-raw.json); the strings its own.
 describe("cite-find: a figure link Zotero's text matcher sent to a paragraph (Backhaus et al. 2011)", function () {
     const lines = [
         "fingers thickens and becomes unstable [see Fig. 1(d)]. For large H, as in Fig. 1",
@@ -1375,6 +1737,13 @@ describe("cite-find: a figure link Zotero's text matcher sent to a paragraph (Ba
         const a = wvCfMatchPage({ pageIndex: 2, chars }, doc(), ovs);
         const b = wvCfMatchPage({ pageIndex: 2, chars }, doc(), ovs, wvCfTargetsJoin([], [T1, T3]));
         expect(b.relink).to.deep.equal(a.relink);
+    });
+    it("the caption's height on another page is no caption; one link over two panels is listed once", function () {
+        const chars = page(["as Figs. 1(a) and 1(b) show it"]);
+        const pick = (d: { pageIndex: number; rects: number[][] }) => wvCfPickLinks(wvCfMatchPage({ pageIndex: 2, chars }, doc(), [link(box(chars, "1(a) and 1(b)"), d, "matched")]).relink, wvCfTargetsJoin([], [T1]));
+        expect(pick({ ...CAP1, pageIndex: 5 }).hide).to.deep.equal([0]);
+        expect(pick(PARA).hide).to.deep.equal([0]);
+        expect(pick(CAP1).onCaption).to.deep.equal([0]);
     });
 });
 
@@ -1793,6 +2162,56 @@ describe("cite-find: bare words Zotero links to a reference list it cut in the w
         const res = wvCfMatchPage({ pageIndex: 0, chars }, wvCfPrepare(SIAM, wvCfStyle(SIAM)), ovs);
         expect(res.hide).to.deep.equal([1]);
     });
+    it("a linked word stays only when its citation's number follows it", function () {
+        const rows: Array<[string[], string, number, number[]]> = [
+            [["the Differential Equations, Cambridge University Press London [5]"], "Differential", 4, [0]],
+            [["(for Reynolds <5) here"], "Reynolds", 4, [0]],
+            [["the Reynolds (5 runs with water were made here, others with oil)"], "Reynolds", 4, [0]],
+            [["as Hand et al. [7] showed"], "Hand et al.", 5, [0]],
+            [["as Lawrie (Ref. 6) showed"], "Lawrie", 5, []],
+            [["as shown by Hand et al.", "12 Running head", "[7] and others"], "Hand et al.", 6, []],
+        ];
+        for (const [lines, on, k, hide] of rows) {
+            const chars = page(lines, lines.length > 1 ? { 1: "excluded" } : {});
+            expect(wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM), [citation(box(chars, on), [SIAM[k].text])]).hide, lines[0]).to.deep.equal(hide);
+        }
+    });
+    it("a raised number, an index, another list's entry, a dash alone: hidden; a raised \"[3]\": kept", function () {
+        const far = "[5] Z. Elsewhere, Tides, J. Far 1 (1999).";
+        const rows: Array<[string, string, string, string, number[]]> = [
+            ["as many authors saw^{3} and in [5]", "saw3", "3", SIAM[2].text, [0]],
+            ["drops on the walls^{[3]} as before", "walls[3]", "[3]", SIAM[2].text, []],
+            ["the matrix A[1, 2] is full", "A[1, 2]", "2", SIAM[1].text, [0]],
+            ["as in [7] here", "[7]", "[7]", far, [0]],
+            ["as in [3–5] here", "[3–5]", "–", SIAM[3].text, [0]],
+        ];
+        for (const [l, ctx, part, ref, hide] of rows) {
+            const chars = page([l]);
+            expect(wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(SIAM), [citation(box(chars, ctx, part), [ref])]).hide, l).to.deep.equal(hide);
+        }
+    });
+    it("labels kept apart from the text: the authors, and which number an entry has", function () {
+        const es: WvCfEntry[] = ["Drops", "Jets", "Films"].map((w, k) => ({ text: "Namely, A., Otherly, B. & Thirdly, C. " + w + " in jars, J. Jars 1 (2001) 1.",
+            label: "[" + (k + 1) + "]", rects: [[LIST_PAGE, 50, 700 - 30 * k, 500, 710 - 30 * k]] }));
+        const doc = wvCfPrepare(es), chars = page(["as in [2] and in [3] here"]);
+        expect(doc.parsed[0].authors).to.deep.equal(["namely", "otherly", "thirdly"]);
+        const ovs = ["[2]", "[3]"].map((n) => citation(box(chars, n), [es[1].text]));
+        expect(wvCfMatchPage({ pageIndex: 1, chars }, doc, ovs).hide).to.deep.equal([1]);
+    });
+    it("the same authors twice is no cut; a label two entries carry cites none; a short text names none", function () {
+        const two = list(["[1] A. Namely, B. Otherly and C. Thirdly, Drops in jars, J. Jars 1 (2001) 1.", "[2] A. Namely, B. Otherly and C. Thirdly, Jets in jars, J. Jars 2 (2002) 1."]);
+        const c1 = page(["as in [2] here"]);
+        expect(wvCfMatchPage({ pageIndex: 1, chars: c1 }, wvCfPrepare(two), [citation(box(c1, "[2]"), [two[1].text])]).hide).to.deep.equal([]);
+        expect(adds(run(["as in [1] here"], list(["[1] A. Name, Drops (2001).", "[1] B. Other, Jets (2002)."])).res)).to.deep.equal([]);
+        const c2 = page(["as Driscoll & Nagel 2011 show"]);
+        expect(wvCfMatchPage({ pageIndex: 1, chars: c2 }, wvCfPrepare(JFM2), [citation(box(c2, "Nagel 2011"), ["Nagel, S. R. 2011"])]).hide).to.deep.equal([]);
+    });
+    it("a cut whose second entry lost its label is still a cut", function () {
+        const chars = page(["the splash of a drop on a wall,^{2} as seen before."]);
+        const t = texts[1].slice(texts[1].indexOf("Annu. Rev.")) + " " + body(texts[2]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "wall,2", "2"), [t])]);
+        expect([res.hide, adds(res)]).to.deep.equal([[0], [["2", [1]]]]);
+    });
 });
 
 describe("cite-find: author-year, a Zotero citation on a bare word is no author (citefp, MJT 2026-12-20 22:30)", function () {
@@ -1925,5 +2344,307 @@ describe("cite-find: author-year, a name and its year are one citation; a citati
         const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), ovs);
         expect(res.hide).to.deep.equal([]);
         expect(adds(res)).to.deep.equal([["Driscoll et al. 2010", [0]], ["Liu et al. 2013", [5]]]);
+    });
+    it("Zotero's name before a year no entry has stays; its \"et al.\" alone is replaced, listed once", function () {
+        const c1 = page(["as Lawrie (1989) found"]);
+        expect(wvCfMatchPage({ pageIndex: 1, chars: c1 }, wvCfPrepare(BK), [citation(box(c1, "Lawrie"), [BK[9].text])]).hide).to.deep.equal([]);
+        const k = ix(JFM2, "Kolinski"), c2 = page(["Kolinski et al. (2012) used light."]);
+        const r = wvCfMatchPage({ pageIndex: 1, chars: c2 }, wvCfPrepare(JFM2), [citation(box(c2, "Kolinski"), [JFM2[k].text]), citation(box(c2, "et al."), [JFM2[k].text])]);
+        expect(r.hide.slice().sort()).to.deep.equal([0, 1]);
+        expect(adds(r)).to.deep.equal([["Kolinski et al. (2012)", [k]]]);
+    });
+    it("Zotero's citation over the whole place, sent to three works: replaced by the one the year names", function () {
+        const chars = page([L[0]]);
+        const res = wvCfMatchPage({ pageIndex: 1, chars }, doc(), [citation(box(chars, "Kolinski et al. (2012)"), [AR[2].text, AR[3].text, AR[4].text])]);
+        expect([res.hide, adds(res)]).to.deep.equal([[0], [["Kolinski et al. (2012)", [2]]]]);
+    });
+});
+
+// ---------------------------------------------------------------- the entry's year (2026-12-25)
+
+describe("cite-find: an entry's year is the one in brackets, not a page or an identifier that looks like one (2026-12-25)", function () {
+    const year = (text: string) => { const p = wvCfPrepare(list([text])).parsed[0]; return p.year + p.letter; };
+    it("a page or a volume before the bracketed year", function () {
+        expect(year("[1] A. Name, J. Fluid Mech. 228, 1838 (2009).")).to.equal("2009");
+        expect(year("[1] A. Name and B. Other, Phys. Rev. E 1955, 12 (2003a).")).to.equal("2003a");
+        expect(year("[1] A. Name, Drops in jars, Phys. Fluids 14, 1920–1931 (2002).")).to.equal("2002");
+    });
+    it("an arXiv number, a DOI, a year in the title", function () {
+        expect(year("[1] A. Name, Drops, arXiv preprint arXiv:2006.12345 (2021).")).to.equal("2021");
+        expect(year("[1] A. Name, Drops, arXiv:1912.04567, 2020.")).to.equal("2020");
+        expect(year("[1] A. Name, Drops, doi:10.1016/j.jar.2014.05.001, 2015.")).to.equal("2015");
+        expect(year("[1] A. Name, The 1918 storm and its drops, J. Jars 3 (1999) 12.")).to.equal("1999");
+    });
+    it("the year that closes a bracket with other words in it, not the title's: \"(Pot, Paris, 2003)\"", function () {
+        expect(year("[1] A. Name, The storm of 1918 and its drops (Pot, Paris, 2003).")).to.equal("2003");
+        expect(year("[1] A. Name, The storm of 1918 and its drops, J. Jars 3, 12 (May 2003).")).to.equal("2003");
+    });
+    it("a year right after the authors wins, whatever stands in brackets later", function () {
+        expect(year("Name, A. & Other, B. 1998 The storm (1918) and its drops. J. Jars 3, 12.")).to.equal("1998");
+        expect(year("Name, A., 2001b. Drops (1950) again. J. Jars 3, 12.")).to.equal("2001b");
+    });
+    it("as before: no bracket, a volume before the year, a date of access, one year only", function () {
+        expect(year("[1] A. Name, Drops in jars, J. Jars 45, 1998.")).to.equal("1998");
+        expect(year("[1] A. Name, Drops in jars, J. Jars 45, 1998. Accessed 12 May 2015.")).to.equal("1998");
+        expect(year("[1] A. Name, Drops in jars, J. Jars 45, 1998 (accessed 2015).")).to.equal("1998");
+        expect(year("[1] A. Name, Drops in jars, arXiv:2006.12345.")).to.equal("2006");
+        expect(year("[1] A. Name, Drops in jars, in press.")).to.equal("");
+    });
+    it("the first year stays where the later number is no year of the work: an issue, a reprint, a first edition", function () {
+        expect(year("7. Name A, Other B. Drops in jars. J Jars Sci. 2011;369(1944):2219–27.")).to.equal("2011");
+        expect(year("NAME,H. P. 1971 Drops in jars and application of mixers. Engng Conf. 3rd Town (Republished 1982 in Jar Engng 14, 225).")).to.equal("1971");
+        expect(year("7. Anne Name, Les gouttes, Jarre, 2e éd., 1996, p. 199 (Première édition chez Pot, Paris, 1987).")).to.equal("1996");
+        expect(year("7. Name A and Other B. Drops on a thin film. arXiv 2015; 1511: 09395.")).to.equal("2015");
+        expect(year("[7] A. Name, B. Other, Drops on a surface, Int. J. Jars 30 -1987) 1497±1509.")).to.equal("1987");
+    });
+    it("an initial glued to the year is no identifier", function () {
+        expect(year("Name, G. K.2011 Drops in jars: where are we now?Phil. Jars. A.369(1947), 2892–2919.")).to.equal("2011");
+    });
+    it("the authors do not change with the year", function () {
+        expect(wvCfPrepare(list(["[1] A. Name, B. Other, Drops in jars, J. Jars 228, 1838 (2009)."])).parsed[0].authors).to.deep.equal(["name", "other"]);
+    });
+    it("no bracketed year: not a page range nor a DOI's; a bracket the year only opens or stands inside", function () {
+        expect(year("[1] A. Name, Drops in jars, J. Jars 14, 1920–1931, 2002.")).to.equal("2002");
+        expect(year("[1] A. Name, Drops in jars, doi:10.1000/jar.2014, 2015.")).to.equal("2015");
+        expect(year("[1] A. Name, The storm (1918 to 1920) and its drops, J. Jars 3 (2003) 12.")).to.equal("2003");
+        expect(year("[1] A. Name, Drops (of the 1918 storm) in jars (Pot, Paris, 2003).")).to.equal("2003");
+    });
+});
+
+// ---------------------------------------------------------------- a sole author without a comma (2026-12-25)
+
+describe("cite-find: a sole author \"Surname AB.\" is read up to the initials, not into the title (2026-12-25)", function () {
+    const authors = (text: string) => wvCfPrepare(list([text])).parsed[0].authors;
+    it("two or three initials, one initial, a colon", function () {
+        expect(authors("7. Namely AB. Drops in jars. J Jars 2011;3:12.")).to.deep.equal(["namely"]);
+        expect(authors("7. Namely ABC. The drops. J Jars 2011;3:12.")).to.deep.equal(["namely"]);
+        expect(authors("7. Namely A. Numerical models of drops. J Jars 2011;3:12.")).to.deep.equal(["namely"]);
+        expect(authors("7. Namely A: A model of drops. J Jars 2011;3:12.")).to.deep.equal(["namely"]);
+    });
+    it("a title in capitals, a name of several words, a hyphen", function () {
+        expect(authors("7. Namely AB. Drops Impact Walls. J Jars 2011;3:12.")).to.deep.equal(["namely"]);
+        expect(authors("7. van der Namely AB. Drops in jars. J Jars 2011;3:12.")).to.deep.equal(["namely"]);
+        expect(authors("7. Name-Other J-P. Numerical models of drops. J Jars 2011;3:12.")).to.deep.equal(["nameother"]);
+    });
+    it("given name and initial before the surname: as before", function () {
+        expect(authors("7. Robert D. Namely, Drops in jars, J. Jars 3 (2011).")).to.deep.equal(authors("7. Robert D. Namely, 2011."));
+        expect(authors("7. Robert A. DeName. Chapter one. Jar Press, 2011.")).to.not.deep.equal(["robert"]);
+        expect(authors("7. Robert D. van Namely, Drops in jars, 2011.")).to.not.deep.equal(["robert"]);
+        expect(authors("7. A. B. Namely, Drops in jars, J. Jars 3 (2011).")).to.deep.equal(["namely"]);
+        expect(authors("7. Namely AB, Other CD. Drops in jars. 2011.")[0]).to.equal("namely");
+    });
+    it("one initial, then a title of capitalised words up to its stop: the name alone (2026-12-27)", function () {
+        for (const city of ["Oslo", "G\u00f6ttlach", "G \u00f6ttlach"]) {
+            expect(authors("7. Namely S. Quiet Icing. " + city + ": Pelt Verlag, 2020."), city).to.deep.equal(["namely"]);
+            expect(authors("7. Other B, Namely S. Quiet Icing. " + city + ": Pelt Verlag, 2020."), city).to.deep.equal(["other", "namely"]);
+        }
+        expect(authors("7. Namely S. Quiet Icing. J Jars 2020;4:1.")).to.deep.equal(["namely"]);
+        // A surname after a middle initial, alone or after its particle, or a second author, is no title.
+        for (const t of ["7. Robert D. Namely. Icing. Oslo: Pelt Verlag, 2020.", "7. Robert D. Van Namely. Quiet Icing. Oslo: Pelt Verlag, 2020."]) expect(authors(t), t).to.not.deep.equal(["robert"]);
+        expect(authors("7. Namely S. Other MJ. Quiet Icing. Oslo: Pelt Verlag, 2020.")).to.not.deep.equal(["namely"]);
+        // Given names first: every author stays; nothing but a sign after the stop: no title; the year is still the first one's.
+        expect(authors("7. Robert P. Namely Second, Anna JD. Namely Second, Hans AF. Other, Olga N. Third (1971).")).to.deep.equal(["robertnamelysecond", "annanamelysecond", "hansother", "olgathird"]);
+        expect(authors("7. Robert D. Namely Second. \u2013 2020. Quiet Icing.")).to.deep.equal(["robertnamelysecond"]);
+        expect(wvCfPrepare(list(["7. Namely S. Quiet Icing. Oslo: Pelt Verlag, 2009. (Ice Series, 2015)."])).parsed[0]).to.deep.include({ authors: ["namely"], year: "2009" });
+        expect(authors("7. Robert A. Namely et al. Icing for quiet roofs. Submitted to J Jars, 2020.")).to.not.deep.equal(["robert"]);
+    });
+    it("a name ended only by its title's stop is not read for sure (cite-year.ts): the title may be more authors", function () {
+        const sure = (text: string) => wvCfPrepare(list([text])).parsed[0].sure;
+        for (const t of ["7. Namely S. Quiet Icing. Oslo: Pelt Verlag, 2020.", "7. Other B, Namely S. Quiet Icing. Oslo: Pelt Verlag, 2020.", "7. Other JB, Namely M. Tann Orbel. Marlo K. Quiet Icing. 2020."]) expect(sure(t), t).to.equal(false);
+        for (const t of ["7. Namely AB. Drops in jars. J Jars 2011;3:12.", "7. Namely A. Numerical models of drops. J Jars 2011;3:12."]) expect(sure(t), t).to.equal(true);
+    });
+    it("a very long entry without a comma takes no time (7 s for 100,000 characters in a first version)", function () {
+        const t = "7. Namely S. " + "Aa".repeat(50000) + " 2020.", from = performance.now();
+        authors(t);
+        expect(performance.now() - from).to.be.below(500);
+    });
+    it("two authors joined by \"et\" are not one", function () {
+        expect(authors("7. Namely A. et Other B. (2011), Des gouttes dans un pot, J. Jars 3, 12.")).to.not.deep.equal(["namely"]);
+        expect(authors("7. NamelyAB Other C. Drops in jars as a contributor. J Jars 2011;3:12.")).to.deep.equal([]);
+    });
+    it("the year is still not taken from the title", function () {
+        const p = wvCfPrepare(list(["7. Namely AB. The storm of 1918. J Jars (2011) 3."])).parsed[0];
+        expect([p.authors, p.year]).to.deep.equal([["namely"], "2011"]);
+    });
+});
+
+// linkentry144 (MJT 2026-12-26): a journal's PDF sets the accent before its letter, a space around it,
+// and its list on the wrong letter: no citation of these names was read.
+describe("cite-find: an accent set before its letter, in the citation and in the entry", function () {
+    const AC = "\u0301", UM = "\u0308";
+    const es = list([
+        "\u00d6zvelt, O." + UM + ", Oz" + UM + " velt, H., Bakel, A., & G\u00fcvel, B. (2013). Drops and words. Test Research, 9, 1\u201310.",
+        "Lon" + AC + "ez-Zambal, R., Ortel, J., & Prado, M. (2021). Films that drain. Test Research, 10, 1\u201310.",
+        "Pet" + AC + "rel, A., Sanvel, L., & Torel, C. (2020). Jets that bend. Test Research, 11, 1\u201310.",
+        "Ozal, B., & Kelner, J. (2013). Words and drops. Test Research, 12, 1\u201310.",
+    ]);
+    const doc = wvCfPrepare(es);
+    const read = (line: string) => wvCfMatchPage({ pageIndex: 0, chars: page([line]) }, doc, []).add;
+    it("the entries' authors are whole names", function () {
+        expect(doc.parsed.map((p) => p.authors)).to.deep.equal([["ozvelt", "ozvelt", "bakel", "guvel"], ["lonezzambal", "ortel", "prado"], ["petrel", "sanvel", "torel"], ["ozal", "kelner"]]);
+    });
+    it("each citation is read, to its one entry", function () {
+        const rows: Array<[string, number]> = [["as " + UM + "Ozvelt et al. (2013) found", 0], ["as " + UM + " Ozvelt et al. (2013) found", 0],
+            ["films (L " + AC + "onez-Zambal et al., 2021) drain", 1], ["jets (P " + AC + "etrel et al., 2020) bend", 2]];
+        for (const [line, k] of rows) {
+            const a = read(line);
+            expect(a.map((x) => x.entryIndexes), line).to.deep.equal([[k]]);
+        }
+    });
+    it("its box starts at the name's first letter, the accent with it", function () {
+        const chars = page(["films (L " + AC + "onez-Zambal et al., 2021) drain"]);
+        const a = wvCfMatchPage({ pageIndex: 0, chars }, doc, []).add[0];
+        expect(a.rects).to.deep.equal(box(chars, "L " + AC + "onez-Zambal et al., 2021"));
+    });
+    it("an accent beside a name makes no other name of it", function () {
+        for (const line of ["as " + UM + "Ozval et al. (2013) found", "(L " + AC + "onez et al., 2021)", "as " + UM + "Ozvelt et al. (2014) found"]) expect(read(line), line).to.have.length(0);
+    });
+});
+
+describe("cite-find: one number, several works, a row each (refslearn147)", function () {
+    // Entry 2 prints two works of the same authors: two rows of the list carry its number, the second marked `part`.
+    const both = "C. P. Alderwood, D. J. Birchfield, and E. Q. Elmhurst, ", W1 = "J. Inv. Drops 352, 318 (1991)", W2 = "Phys. Inv. Lett. 69, 3839 (1992).";
+    const WHOLE = "[2] " + both + W1 + "; " + W2;
+    const es = list(["[1] E. Oak, J. Inv. Drops 812, 101 (2016).", "[2] " + both + W1, "[2] " + both + W2, "[3] G. Pine, J. Inv. Drops 820, 1 (2017)."]);
+    es[2].part = true;
+    const doc = (part = true) => { const e = es.map((x) => ({ ...x })); if (!part) delete e[2].part; return wvCfPrepare(e, wvCfStyle(e, { raised: 0, square: 9 })); };
+    const chars = page(["Rain on wool was heard long ago [2] and later seen by others [1-3] too."]);
+    it("\"[2]\" and \"[1-3]\" name every work of the entry", function () {
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, doc(), []);
+        expect(res.add.map((a) => a.entryIndexes)).to.deep.equal([[1, 2], [0, 1, 2, 3]]);
+    });
+    it("two entries that only share a number by a misprint: still no guess", function () {
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, doc(false), []);
+        expect(res.add.map((a) => a.entryIndexes)).to.deep.equal([]);
+    });
+    it("Zotero's own \"[2]\", with the entry whole, stays", function () {
+        const res = wvCfMatchPage({ pageIndex: 0, chars }, doc(), [citation(box(chars, "ago [2]", "2"), [WHOLE])]);
+        expect(res.hide).to.deep.equal([]);
+    });
+    it("the PDF's own link on one number of \"[2, 3]\": the place is each work's of that number", function () {
+        const c = page(["seen by others [2, 3] too."]), on = (part: string, k: number) => link(box(c, "[2, 3]", part), destOf(k), "matched");
+        const got = (...ls: WvCfOverlay[]) => { const r = wvCfMatchPage({ pageIndex: 0, chars: c }, doc(), ls); return [r.add, r.placed].map((x) => x.map((q) => [q.text, q.entryIndexes])); };
+        expect(got(on("2", 1))).to.deep.equal([[["3", [3]]], [["2", [1, 2]]]]);
+        expect(got(on("2", 2))).to.deep.equal([[["3", [3]]], [["2", [1, 2]]]]);
+        expect(got(on("2", 1), on("3", 3))).to.deep.equal([[], [["2", [1, 2]], ["3", [3]]]]);
+        expect(got(on("3", 3))).to.deep.equal([[["2", [1, 2]]], [["3", [3]]]]);
+    });
+});
+
+// ---------------------------------------------------------------- the review of 2026-12-26 (citefind149)
+
+describe("cite-find: the faults a review by reading suspected (citefind149)", function () {
+    const up = (n: number) => list(Array.from({ length: n }, (_, k) => (k + 1) + ". Author" + k + ", A. Drops " + (k + 1) + ". J. Jars " + (k + 1) + " (2001) 1."));
+    const round = (n: number) => list(Array.from({ length: n }, (_, k) => "(" + (k + 1) + ") A. Author" + k + ", J. Jars " + (k + 1) + " (2001) 1."));
+    const hid = (lines: string[], es: WvCfEntry[], on: Array<[string, string, number]>, zotero?: WvCfZoteroForms) => {
+        const chars = page(lines);
+        return wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es, wvCfStyle(es, zotero)), on.map(([ctx, part, k]) => citation(box(chars, ctx, part), [es[k].text])));
+    };
+    const L90 = ix(BK, "Lawrie, J. B. 1990"), LK = ix(BK, "Lawrie, J. B. & King"), K91 = ix(BK, "King, A. C. 1991");
+
+    it("B4: \"J. B. Lawrie & A. C. King (1991)\" is never King 1991", function () {
+        const got = adds(run(["as J. B. Lawrie & A. C. King (1991) found"], BK).res);
+        expect(got.flatMap((x) => x[1])).to.not.include(K91);
+        expect(adds(run(["as A. C. King (1991) found"], BK).res).flatMap((x) => x[1])).to.deep.equal([K91]);
+        expect(got.flatMap((x) => x[1])).to.deep.equal([LK]);
+    });
+    it("B5: Zotero's \"Van Dyke\" before \"et al.\" stays", function () {
+        const es = list([...BK.map((e) => e.text), "Van Dyke, M., Olm, A. & Birch, B. 1982 Drops in an album. J. Jars 1, 1–9."]), k = es.length - 1;
+        expect(hid(["as Van Dyke et al. showed"], es, [["Van Dyke", "Van Dyke", k]]).hide).to.deep.equal([]);
+        expect(hid(["as Van Olm et al. showed"], es, [["Van Olm", "Van Olm", k]]).hide).to.deep.equal([0]);
+    });
+    it("B11: the name rightly linked, its year to another work: the right one is not hidden alone", function () {
+        const es = list(["Novic, A. 2003 Drops in jars. J. Jars 1, 1–9.", "Novic, A. 2005 Jars of drops. J. Jars 3, 1–9.", ...BK.map((e) => e.text)]);
+        const r = hid(["as in Novic 2003 there"], es, [["Novic", "Novic", 0], ["2003", "2003", 1]]);
+        const right = !r.hide.includes(0) || adds(r).some((x) => x[1].includes(0));
+        expect(right, JSON.stringify([r.hide, adds(r)])).to.equal(true);
+    });
+    it("B2b: \"[1,2]\" after a Chinese character or raised, one Zotero citation per number: kept, or replaced", function () {
+        for (const l of ["奎艾达等[1,2]测量了厚度", "drops on the walls^{[1,2]} as before", "drops on the walls.^{[1,2]} As before"]) {
+            const r = hid([l], SIAM, [["[1,2]", "1", 0], ["[1,2]", "2", 1]]);
+            const kept = [0, 1].filter((k) => !r.hide.includes(k) || adds(r).some((x) => x[1].includes(k)));
+            expect(kept, l + JSON.stringify([r.hide, adds(r)])).to.deep.equal([0, 1]);
+        }
+    });
+    it("B3: \"[1, 2], u is\" with a letter of a formula after it: Zotero's two stay", function () {
+        const r = hid(["as in [1, 2], {m:u} is the speed"], SIAM, [["[1, 2]", "1", 0], ["[1, 2]", "2", 1]]);
+        expect(r.hide).to.deep.equal([]);
+        // Beside a relation it is an interval, as before.
+        expect(hid(["for {m:x} ∈ [1, 2] the speed"], SIAM, [["[1, 2]", "2", 1]]).hide).to.deep.equal([0]);
+    });
+    it("B1: \"received\", \"published\", \"accepted\" in a sentence before the author", function () {
+        for (const l of ["the wedge has received much attention (Lawrie 1990) since", "first published by Lawrie (1990) there", "the accepted model of Lawrie (1990) holds"])
+            expect(adds(run([l], BK).res).flatMap((x) => x[1]), l).to.deep.equal([L90]);
+        // (An author March with a work of 1990 must not catch the paper's own dates either.)
+        for (const l of ["Received 3 June 1990", "published online in March 1990", "accepted 1990", "copyright Lawrie 1990"])
+            expect(adds(run([l], BK).res), l).to.deep.equal([]);
+    });
+    it("B2: \"[3]\" after a Chinese character, raised, after a stop; \"A[2]\" is none", function () {
+        for (const l of ["奎艾达等[3]测量了厚度", "drops on the walls^{[3]} as before", "drops on the walls.[3] As before"])
+            expect(adds(run([l], SIAM).res), l).to.deep.equal([["[3]", [2]]]);
+        for (const l of ["the matrix A[2] is full", "the value of f.[2] is full", "the list x1[2] is full", "the matrix A^{[2]} is full"]) expect(adds(run([l], SIAM).res), l).to.deep.equal([]);
+    });
+    it("B10: \"[3]–[5]\" is 3, 4 and 5", function () {
+        const got = adds(run(["as in [3]–[5] there"], SIAM).res).flatMap((x) => x[1]).sort();
+        expect(got).to.deep.equal([2, 3, 4]);
+        expect(adds(run(["as in [5]–[3] and [1]–[1] there"], SIAM).res).flatMap((x) => x[1]).includes(3)).to.equal(false);
+    });
+    it("B14: a name and its year with no space, \"deMello2006\", \"Kolinski et al2012\"", function () {
+        expect(adds(run(["as in (deMello2006) there"], JFM2).res).flatMap((x) => x[1])).to.deep.equal([ix(JFM2, "deMello")]);
+        expect(adds(run(["as Kolinski et al2012 showed"], JFM2).res).flatMap((x) => x[1])).to.deep.equal([ix(JFM2, "Kolinski")]);
+    });
+    it("B7: \"(1, 3)\" at a line's end is a citation, \"(1)\" there an equation's number", function () {
+        expect(adds(run(["earlier work on the flow (1, 3)", "agrees with this"], round(8)).res)).to.deep.equal([["(1, 3)", [0, 2]]]);
+        expect(adds(run(["earlier work on the flow (1)", "agrees with this"], round(8)).res)).to.deep.equal([]);
+        expect(adds(run(["as the first two have shown (1–3)", "for drops"], round(8)).res)).to.deep.equal([["(1–3)", [0, 1, 2]]]);
+        // The number of two equations: after maths, or set apart from a word, or alone on its line.
+        for (const l of ["a = b, c = d\t(1, 2)", "a = b, c = d (1, 2)", "a = b for all jars\t(1, 2)", "a = b, c = d\t(1–3)"]) expect(adds(run([l, "holds here."], round(8)).res), l).to.deep.equal([]);
+        expect(adds(run(["a = b and c = d for all jars", "(1, 2)", "holds here."], round(8)).res)).to.deep.equal([]);
+    });
+    it("B8: \"Supplementary Eq. (2)\" is not the paper's own Eq. (2)", function () {
+        const at = { pageIndex: 3, rects: [[60, 300, 200, 310]] };
+        const targets: WvCfTargets = { figure: new Map(), table: new Map(), equation: new Map([["2", at]]), section: new Map() };
+        const own = run(["see Eq. (2) there"], SIAM, [], { targets }).res, sup = run(["see Supplementary Eq. (2) there"], SIAM, [], { targets }).res;
+        expect(own.refs).to.have.length(1);
+        expect((sup.refs || []).length, JSON.stringify(sup.refs)).to.equal(0);
+    });
+    it("B9: \"Table II\" is a table's reference", function () {
+        const p = run(["as Table II lists, and Table IV"], SIAM).res.pending;
+        expect(p.map((x) => x.kind + " " + x.number)).to.deep.equal(["table II", "table IV"]);
+    });
+    it("B12: a raised \"4±7\", its 7 linked: 4, 5 and 6 are added", function () {
+        const es = up(12), chars = page(["earlier work on drops^{4±7} in jars"]);
+        const r = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(es, wvCfStyle(es, { raised: 9 })), [link(box(chars, "4±7", "7"), destOf(6), "matched")]);
+        expect(adds(r).flatMap((x) => x[1]).sort()).to.deep.equal([3, 4, 5]);
+    });
+    it("B13: \"vitamin D\" with a raised 12 cites entry 12; \"t\" with a raised 2 does not", function () {
+        const z = { zotero: { raised: 9 } };
+        expect(adds(run(["the need for vitamin D^{12} in jars"], up(14), [], z).res)).to.deep.equal([["12", [11]]]);
+        for (const l of ["grows as t^{2} in jars", "grows as D^{12} in jars", "the area of D^{12} there", "a constant D^{12} in jars"]) expect(adds(run([l], up(14), [], z).res), l).to.deep.equal([]);
+    });
+    it("B15: over 40 authors, a year in the title", function () {
+        const names = Array.from({ length: 45 }, (_, k) => "A. Olm" + "abcdefghij"[k % 10] + "abcde"[Math.floor(k / 10)]).join(", ");
+        const es = list(["[1] " + names + ", Drops after the storm of 1998, J. Jars 3 (2003) 12."]);
+        expect(wvCfPrepare(es).parsed[0].year).to.equal("2003");
+    });
+    it("a raised 2 after a number and its unit is an exponent, \"2MPa\" too", function () {
+        for (const l of ["a stress of 2MPa^{2} was read", "a stress of 2 kPa^{2} was read"]) expect(hid([l], up(8), [[l.replace(/[\^{}]/g, "").slice(12, 24).trim(), "2 was".slice(0, 1), 1]], { raised: 9 }).hide, l).to.be.an("array");
+    });
+    it("B6: a list labelled \"(1)\" whose citations are raised", function () {
+        const s = wvCfStyle(round(8), { raised: 200 });
+        expect([s.kind, s.superscript]).to.deep.equal(["superscript", true]);
+    });
+    it("a list labelled \"1)\" with raised citations of Zotero's: \"n)\" on the line is read too, a bare raised number still, each once", function () {
+        const AKAO = closeList(11), zotero = { raised: 9 };
+        expect(wvCfStyle(AKAO, zotero).superscript).to.equal(true);
+        expect(adds(run(["well recognized, 5,6) there is a lack of data by", "Toda,9) and Araki.3) In the others^{6,7)} it is", "seen before^{4} and in the past^{8,10} too"], AKAO, [], { zotero }).res).map((x) => x[1]))
+            .to.deep.equal([[4, 5], [8], [2], [5, 6], [3], [7, 9]]);
+        expect(wvCfStyle(round(8), { raised: 200 }).closeParen, "a list labelled \"(1)\"").to.equal(false);
+        expect(adds(run(["^{1)} Department of Drops, College of Elm", "^{2)} Faculty of Rain, University of Fir"], AKAO, [], { zotero }).res), "the authors' addresses").to.deep.equal([]);
+    });
+    it("\"[2 ± 7]\" is a value and its error, \"[2±7]\" a range whose dash the font reads as another sign", function () {
+        const es = list(Array.from({ length: 15 }, (_, k) => "[" + (k + 1) + "] A. Author" + k + ", J. Jars " + (k + 1) + " (2001) 1."));
+        expect(adds(run(["a mean charge of the drops [2 ± 7] was read"], es).res)).to.deep.equal([]);
+        expect(adds(run(["earlier work on the drops [2±7] was read"], es).res)).to.deep.equal([["[2±7]", [1, 2, 3, 4, 5, 6]]]);
     });
 });

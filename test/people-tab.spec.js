@@ -11,8 +11,8 @@
 //   - left out of what Zotero saves (its restoreState aborts on a type it has no
 //     hook for) and kept by Weavero instead: closed by a disable or reload,
 //     back where it was after it;
-//   - no move to another window in v1: Zotero's own has no hook for it,
-//     Weavero's move targets and Group Tabs leave it out, Show in Library hides;
+//   - to another window as a reader tab goes (page-tabs.spec.js); Group Tabs leaves it
+//     out, Show in Library hides;
 //   - nothing written into any library.
 describe("Weavero — People tab: one per window, split view, kept by Weavero", function () {
     this.timeout(180000);
@@ -305,12 +305,8 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
         }
     });
 
-    it("no move to another window in v1: Zotero offers none, Weavero's move targets and Group Tabs leave it out, Show in Library is hidden", async function () {
+    it("its tab menu: Group Tabs leaves it out, Show in Library is hidden, no other window to move to is made up", async function () {
         const P = ppTab();
-        // Zotero 11 (zotero#6035) moves tabs between its windows through a transfer hook;
-        // Zotero 10 has neither.
-        if (typeof ZT._hasHook === "function") assert.isFalse(ZT._hasHook("wvpeople", "transfer"), "Zotero: no transfer hook, so no Move to New Window");
-        if (typeof ZT.moveToWindow === "function") assert.isNull(await ZT.moveToWindow(P.id, win), "Zotero's moveToWindow refuses it");
         // The tab bar draws the unpin of the test before this one on a later
         // frame: on Zotero 10 nothing above awaits, and a synchronous read found
         // no drawn tab in CI's macOS release job (three attempts within 20 ms,
@@ -327,7 +323,7 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
             const sil = Zotero.getString("general.showInLibrary");
             assert.notOk(visible.some(mi => mi.getAttribute("label") === sil), "no Show in Library");
             assert.notOk(visible.some(mi => mi.classList.contains("wv-grouptabs")), "no Group Tabs");
-            assert.notOk(pops.some(p => p.querySelector(".wv-mv-target")), "no Weavero move target");
+            if (Zotero.getMainWindows().length === 1) assert.notOk(pops.some(p => p.querySelector(".wv-mv-target")), "no Weavero move target");
         }
         finally { for (const p of pops) { try { p.hidePopup(); } catch (e) {} } }
     });

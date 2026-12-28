@@ -218,6 +218,10 @@ export const BOOKMARK_RIBBON_20_BOTTOM = "M4 10H16V19L10 15L4 19ZM5 10H15V16.5L1
  *  better in light mode"). */
 export const WV_AMBER_LIGHT = "#b07400";
 export const WV_AMBER_DARK = "#fbbf24";
+/** Zotero's own colors of a collection's and a saved search's folder (collection-tree/16/{light,dark}/collection.svg, search.svg),
+ *  for the folders Weavero draws at 20 px (left-pins.ts). */
+export const WV_COLLECTION_BLUE = "#4072e5";
+export const WV_SEARCH_FOLDER_THEMED = "light-dark(#59adc4, #59adc4e5)";
 export const WV_AMBER_THEMED = "light-dark(" + WV_AMBER_LIGHT + ", " + WV_AMBER_DARK + ")";
 /** A followed researcher's star, in its four places (people-table.ts). Light theme: Zotero's yellow. Dark: a lighter one
  *  (MJT 2026-12-22 14:57: "A bit lighter yellow for the stars"), since Zotero's own is at 80 % there, #ce8c06 on the page:
@@ -244,6 +248,15 @@ export function wvAmberHalfIconUri(size: number, viewBox: string, body: (paint: 
         + '<clipPath id="wvidbot"><rect x="' + x + '" y="' + mid + '" width="' + w + '" height="' + (h / 2) + '"/></clipPath>'
         + '<g clip-path="url(#wvidtop)">' + body(ink) + "</g>"
         + '<g clip-path="url(#wvidbot)">' + body(amber) + "</g></svg>");
+}
+
+/** `icon` and `darkIcon` of an entry Weavero adds to one of Zotero's menus through MenuManager: a 16-px glyph in the menu's own
+ *  ink, its lower half in the theme's amber. No "(", ")" or "'" left: MenuManager writes them into `url(...)` unquoted
+ *  (menuManager.js --custom-menu-icon-light). */
+export function wvMenuHalfIcons(body: (paint: string) => string): { icon: string; darkIcon: string } {
+    const uri = (amber: string): string => wvAmberHalfIconUri(16, "0 0 16 16", body, "context-fill", amber)
+        .replace(/[()']/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+    return { icon: uri(WV_AMBER_LIGHT), darkIcon: uri(WV_AMBER_DARK) };
 }
 
 /** The ribbon's markup at 16 or 20 px: `ink` paints the top half (`context-fill`,
@@ -301,8 +314,100 @@ export const WV_TAGS_COL_TWO = 48;
  *  (collectionsIndentGuides, pane.ts) and the count popups' (2026-10-29). */
 export const WV_GUIDE_COLOR = "color-mix(in srgb, currentColor 22%, transparent)";
 
+/** The lines of the Connections map (connections-round.ts), by kind: colour, light and dark, and pattern, so that neither
+ *  carries the meaning alone. Item links and backlinks share theirs. */
+export const WV_CONN_LINES = {
+    references: { color: "light-dark(#c2500a, #ff9a5c)", dash: "none" },
+    citing: { color: "light-dark(#7650d0, #b7a3f7)", dash: "5 3" },
+    links: { color: "light-dark(#0f7f86, #4fc3c9)", dash: "1.5 3" },
+};
+/** The diamond of the similar papers (connections-similar.ts): an estimate, no line of the map. */
+export const WV_CONN_SIMILAR = "light-dark(#b0287a, #f28cc4)";
+
+/** The counts and tiles beside a section's title and in Connections: part of PLUGIN_CSS, and alone in Zotero 10's reader
+ *  window, which has no PLUGIN_CSS (reader.ts, wv-reader-pane-style). */
+export const WV_SCOPE_COUNTS_CSS = [
+    // The levels' counts beside a section's title (pane-scope.ts
+    // _wvScopeSetCounts; MJT 2026-10-29, "I would like to use icons to make
+    // it more compact"): each level's icon in the title's muted colour, its
+    // number after it, no wrap. The icons at 14 px on purpose: Zotero's
+    // 16-px icons lose some sharpness there at 1x, but 16 px was tried
+    // (dev.117) and MJT kept 14 ("Go back to 14 px. It felt better",
+    // 2026-10-30).
+    ".wv-scope-counts { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: 4px; flex: none; white-space: nowrap; color: var(--fill-secondary); font-weight: normal; }",
+    ".wv-scope-count { display: inline-flex; align-items: center; gap: 2px; padding: 0 3px; border: 1px solid transparent; border-radius: 4px; }",
+    // The counts that do not add up to the title's -- the links and Zotero's
+    // references, the internal links, the broken links -- at the end of the
+    // title's line (pane-scope.ts _wvScopeSetCounts; MJT 2026-10-30).
+    ".wv-scope-counts-end { margin-inline-start: auto; padding-inline-start: 6px; }",
+    // A header carrying counts never sets the pane's width (pane-scope.ts
+    // _wvScopeFitWire; MJT 2026-10-30): Zotero's title box (`flex: 1`)
+    // contained, a count dropped to fit hidden.
+    ".title-box[data-wv-counts] { contain: inline-size; min-width: 0; overflow: hidden; }",
+    ".wv-scope-count[hidden] { display: none; }",
+    // A set a row or a reference holds only one of -- the levels, the two
+    // kinds -- on the funnel filter's grey card (.wv-filter-or-group's tint
+    // and corners; pane-scope.ts _wvScopeSetCounts, MJT 2026-11-02).
+    ".wv-scope-or-group { background: rgba(127,127,127,0.18); border-radius: 5px; padding: 0 1px; }",
+    ".wv-scope-kinds { display: inline-flex; align-items: center; gap: 2px; }",
+    ".wv-scope-or-group[hidden] { display: none; }",
+    // Zotero's summary is transparent while the section is open
+    // (_collapsibleSection.scss) but kept its width and its 8-px gap -- the
+    // "empty space" before the end counts (MJT 2026-10-30).
+    "collapsible-section[open] > .head > .title-box[data-wv-counts] > .summary { display: none; }",
+    // The last resort, the counts that may go gone: the title cut (Zotero's
+    // title is a flex box -- its icon, its text -- so clipped, no "…").
+    // (Zotero's `collapsible-section > .head .title-box .title { flex: 0 0
+    // auto }` outranks a shorter selector.)
+    "collapsible-section > .head > .title-box[data-wv-tight] > .title { flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; }",
+    // The broken links' icon and number in red, the convention for a broken
+    // thing (MJT 2026-10-30, the number too: "Also make the count for broken
+    // links in red"); Zotero's own red, its item tree's cross for a missing
+    // file (_item-tree.scss `cross: --accent-red`). On the children, so a
+    // count shown alone (`data-selected`, the primary text) stays red.
+    ".wv-scope-count[data-kind='broken'] :is(.wv-scope-count-icon, .wv-scope-count-n) { color: var(--accent-red, #db2c3a); }",
+    // Each count is a filter toggle, the items list's (pane-scope.ts; MJT
+    // 2026-10-30, "just the same filtering as in the items list"), in the
+    // filter funnel's states (lib/style.ts wvFilterTileRules): shown alone,
+    // the accent wash and border; hidden, the red slash.
+    ".wv-scope-count[role='button'] { cursor: default; }",
+    ".wv-scope-count[role='button']:hover { background: rgba(127,127,127,0.14); }",
+    ".wv-scope-count[role='button']:focus-visible { outline: 2px solid var(--color-focus-border, var(--color-accent, #4072e5)); outline-offset: -1px; }",
+    ".wv-scope-count[data-selected='true'] { color: var(--fill-primary); background: rgba(94,106,210,0.34); border-color: rgba(94,106,210,0.95); }",
+    ".wv-scope-count[data-selected='true']:hover { background: rgba(94,106,210,0.45); }",
+    ":root.wv-ui-dark .wv-scope-count[data-selected='true'] { background: rgba(120,134,255,0.40); border-color: rgba(150,162,255,1); }",
+    ".wv-scope-count[data-excluded='true'] { border-color: rgba(220,72,72,0.7); background: linear-gradient(to top right, transparent calc(50% - 1px), rgba(220,72,72,0.85) calc(50% - 1px), rgba(220,72,72,0.85) calc(50% + 1px), transparent calc(50% + 1px)), rgba(220,72,72,0.10); }",
+    // Forced colors take away the grounds and the slash above: an edge at rest,
+    // the button's own two colors swapped when shown alone (readable whatever
+    // the system's palette), the slash and a dashed edge when hidden. As strong
+    // as the dark theme's rule above, whose ground must not win.
+    "@media (forced-colors) {",
+    ".wv-scope-count[role='button'] { border-color: ButtonText; }",
+    ":is(:root, :root.wv-ui-dark) .wv-scope-count:is([data-selected='true'], [aria-pressed='true']) { color: ButtonFace; background: ButtonText; border-color: ButtonText; }",
+    ":is(:root, :root.wv-ui-dark) .wv-scope-count[data-excluded='true'] { forced-color-adjust: none; color: ButtonText; border: 1px dashed ButtonText; background: linear-gradient(to top right, transparent calc(50% - 1px), ButtonText calc(50% - 1px), ButtonText calc(50% + 1px), transparent calc(50% + 1px)), ButtonFace; }",
+    ":is(:root, :root.wv-ui-dark) .wv-scope-count:is([data-selected='true'], [aria-pressed='true'], [data-excluded='true']) > * { color: inherit; }",
+    "}",
+    // The item's own count carries its item-type icon (a CSS icon,
+    // components/icons getCSSItemTypeIcon): drawn at the counts' 14 px.
+    // No background-size: Zotero's item-type rule is several layers, its
+    // other variants preloaded at 0 px; one size here showed them all (the
+    // light theme's white page under the dark outline, 2026-10-30). Its
+    // own `contain` fits the box.
+    ".wv-scope-count .wv-scope-count-type { width: 14px; height: 14px; min-width: 14px; margin: 0; }",
+    // A level shown alone hides Zotero's own list -- the item's own tags or
+    // related items, which no count stands for -- and its "This item" head.
+    "collapsible-section[data-wv-scope-hide-own] > .body, collapsible-section[data-wv-scope-hide-own] > .wv-scope-own { display: none; }",
+    ".wv-scope-count-icon { width: 14px; height: 14px; -moz-context-properties: fill, fill-opacity; fill: currentColor; }",
+];
+
 export const PLUGIN_CSS = [
     WV_BTN_CSS,
+    // Watch for Citations (feeds.ts): an entry's icon and its tick share one place. Windows shows the icon, or the tick when
+    // it is on (toolkit menu.css); Linux draws an empty box over the icon, so it is made to do the same.
+    "@media (-moz-platform: linux) {",
+    "  #wv-fd-mi-watch > .menu-icon { appearance: none; }",
+    "  #wv-fd-mi-watch[checked] > .menu-icon { content: url(\"chrome://global/skin/icons/check.svg\"); list-style-image: url(\"chrome://global/skin/icons/check.svg\"); fill: currentColor; }",
+    "}",
     "." + BTN_CLASS + " {",
     "  cursor: pointer; border: none; background: transparent;",
     "  font-size: 14px; padding: 1px 3px; margin-left: 4px;",
@@ -457,6 +562,10 @@ export const PLUGIN_CSS = [
     ".wv-relations-add svg { display: block; width: 100%; height: 100%; }",
     ":root.wv-ui-dark .wv-relations-add { color: var(--fill-secondary, #bdbdbd); }",
     ".wv-relations-add:hover { background-color: rgba(127, 127, 127, 0.2); }",
+    // Greyed as Zotero's reader greys a button (button:disabled).
+    ".wv-relations-add[aria-disabled=true], .wv-rel-remove[aria-disabled=true] {",
+    "  opacity: 0.5; cursor: default; background-color: transparent;",
+    "}",
     ".wv-relations-list {",
     "  display: flex; flex-direction: column; gap: 2px;",
     "  padding-inline-start: 12px;",   // matches related-box .body's 12px indent
@@ -590,67 +699,7 @@ export const PLUGIN_CSS = [
     // also appear in the Related section"), at the parts' headings' place;
     // Zotero's rows one 16-px step in under it, hung on the guide under its
     // icon (the body's left + 7 = the icon's centre column).
-    // The levels' counts beside a section's title (pane-scope.ts
-    // _wvScopeSetCounts; MJT 2026-10-29, "I would like to use icons to make
-    // it more compact"): each level's icon in the title's muted colour, its
-    // number after it, no wrap. The icons at 14 px on purpose: Zotero's
-    // 16-px icons lose some sharpness there at 1x, but 16 px was tried
-    // (dev.117) and MJT kept 14 ("Go back to 14 px. It felt better",
-    // 2026-10-30).
-    ".wv-scope-counts { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: 4px; flex: none; white-space: nowrap; color: var(--fill-secondary); font-weight: normal; }",
-    ".wv-scope-count { display: inline-flex; align-items: center; gap: 2px; padding: 0 3px; border: 1px solid transparent; border-radius: 4px; }",
-    // The counts that do not add up to the title's -- the links and Zotero's
-    // references, the internal links, the broken links -- at the end of the
-    // title's line (pane-scope.ts _wvScopeSetCounts; MJT 2026-10-30).
-    ".wv-scope-counts-end { margin-inline-start: auto; padding-inline-start: 6px; }",
-    // A header carrying counts never sets the pane's width (pane-scope.ts
-    // _wvScopeFitWire; MJT 2026-10-30): Zotero's title box (`flex: 1`)
-    // contained, a count dropped to fit hidden.
-    ".title-box[data-wv-counts] { contain: inline-size; min-width: 0; overflow: hidden; }",
-    ".wv-scope-count[hidden] { display: none; }",
-    // A set a row or a reference holds only one of -- the levels, the two
-    // kinds -- on the funnel filter's grey card (.wv-filter-or-group's tint
-    // and corners; pane-scope.ts _wvScopeSetCounts, MJT 2026-11-02).
-    ".wv-scope-or-group { background: rgba(127,127,127,0.18); border-radius: 5px; padding: 0 1px; }",
-    ".wv-scope-kinds { display: inline-flex; align-items: center; gap: 2px; }",
-    ".wv-scope-or-group[hidden] { display: none; }",
-    // Zotero's summary is transparent while the section is open
-    // (_collapsibleSection.scss) but kept its width and its 8-px gap -- the
-    // "empty space" before the end counts (MJT 2026-10-30).
-    "collapsible-section[open] > .head > .title-box[data-wv-counts] > .summary { display: none; }",
-    // The last resort, the counts that may go gone: the title cut (Zotero's
-    // title is a flex box -- its icon, its text -- so clipped, no "…").
-    // (Zotero's `collapsible-section > .head .title-box .title { flex: 0 0
-    // auto }` outranks a shorter selector.)
-    "collapsible-section > .head > .title-box[data-wv-tight] > .title { flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; }",
-    // The broken links' icon and number in red, the convention for a broken
-    // thing (MJT 2026-10-30, the number too: "Also make the count for broken
-    // links in red"); Zotero's own red, its item tree's cross for a missing
-    // file (_item-tree.scss `cross: --accent-red`). On the children, so a
-    // count shown alone (`data-selected`, the primary text) stays red.
-    ".wv-scope-count[data-kind='broken'] :is(.wv-scope-count-icon, .wv-scope-count-n) { color: var(--accent-red, #db2c3a); }",
-    // Each count is a filter toggle, the items list's (pane-scope.ts; MJT
-    // 2026-10-30, "just the same filtering as in the items list"), in the
-    // filter funnel's states (lib/style.ts wvFilterTileRules): shown alone,
-    // the accent wash and border; hidden, the red slash.
-    ".wv-scope-count[role='button'] { cursor: default; }",
-    ".wv-scope-count[role='button']:hover { background: rgba(127,127,127,0.14); }",
-    ".wv-scope-count[role='button']:focus-visible { outline: 2px solid var(--color-focus-border, var(--color-accent, #4072e5)); outline-offset: -1px; }",
-    ".wv-scope-count[data-selected='true'] { color: var(--fill-primary); background: rgba(94,106,210,0.34); border-color: rgba(94,106,210,0.95); }",
-    ".wv-scope-count[data-selected='true']:hover { background: rgba(94,106,210,0.45); }",
-    ":root.wv-ui-dark .wv-scope-count[data-selected='true'] { background: rgba(120,134,255,0.40); border-color: rgba(150,162,255,1); }",
-    ".wv-scope-count[data-excluded='true'] { border-color: rgba(220,72,72,0.7); background: linear-gradient(to top right, transparent calc(50% - 1px), rgba(220,72,72,0.85) calc(50% - 1px), rgba(220,72,72,0.85) calc(50% + 1px), transparent calc(50% + 1px)), rgba(220,72,72,0.10); }",
-    // The item's own count carries its item-type icon (a CSS icon,
-    // components/icons getCSSItemTypeIcon): drawn at the counts' 14 px.
-    // No background-size: Zotero's item-type rule is several layers, its
-    // other variants preloaded at 0 px; one size here showed them all (the
-    // light theme's white page under the dark outline, 2026-10-30). Its
-    // own `contain` fits the box.
-    ".wv-scope-count .wv-scope-count-type { width: 14px; height: 14px; min-width: 14px; margin: 0; }",
-    // A level shown alone hides Zotero's own list -- the item's own tags or
-    // related items, which no count stands for -- and its "This item" head.
-    "collapsible-section[data-wv-scope-hide-own] > .body, collapsible-section[data-wv-scope-hide-own] > .wv-scope-own { display: none; }",
-    ".wv-scope-count-icon { width: 14px; height: 14px; -moz-context-properties: fill, fill-opacity; fill: currentColor; }",
+    ...WV_SCOPE_COUNTS_CSS,
     ".wv-scope-own { padding-inline-start: 12px; padding-block-start: 2px; contain: inline-size; }",
     ".wv-scope-own .wv-count-group-head { gap: 4px; padding: 2px 4px; border-radius: 5px; }",
     // Typed relations (relations.ts): the Related section's group headings drawn
@@ -745,7 +794,7 @@ export const PLUGIN_CSS = [
     // The overflow-only icon is the user's escape hatch when the clamp
     // hides part of the comment. Once the row is selected (clamp lifted,
     // full content visible), the icon would just clutter — hide it.
-    ".annotation.selected .wv-btn-sidebar[data-wv-icon-reason='overflow'] { display: none; }",
+    ".annotation.selected .wv-btn-sidebar[data-wv-icon-reason='overflow'] { display: none !important; }",
     ".comment.wv-comment-preview.wv-editing .content { display: block; }",
     ".comment.wv-comment-preview.wv-editing > *:not(.wv-md-preview) { display: revert; }",
     ".comment.wv-comment-preview.wv-editing .editor > *:not(.wv-md-preview) { display: revert; }",

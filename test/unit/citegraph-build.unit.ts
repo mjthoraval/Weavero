@@ -68,6 +68,18 @@ function fixture(): WvCgInput {
 }
 
 describe("lib/citegraph-build -- the graph of a scope", () => {
+    it("a chapter of a book you have is a missing work, not an edge to the book", () => {
+        const f = fixture(), ch = key("zed", "2001", wvRefCompact("Wetting of felted wool"));
+        const of = (b: boolean) => {
+            f.recs.set(110, { ...rec(5, [[0, 6]]), ...(b ? { b: [0] } : {}) });
+            f.recs.set(111, { ...rec(4, [[0, 6]]), ...(b ? { b: [0] } : {}) });
+            f.keys.set(110, [ch]); f.keys.set(111, [ch]);
+            const g = wvCgBuild(f);
+            return [g.edges.filter((e) => e.to === 6).length, JSON.stringify(g).includes(ch[2])];
+        };
+        expect(of(false)).to.deep.equal([2, false]);
+        expect(of(true)).to.deep.equal([0, true]);
+    });
     it("folds copies into one work: by a match's copies, by DOI, by title; DOIs that disagree stay apart", () => {
         const g = wvCgBuild(fixture());
         const ids = new Map(g.works.map((w) => [w.id, w.ids]));

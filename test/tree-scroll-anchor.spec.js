@@ -20,6 +20,7 @@ describe("Weavero — WV-TEMP-6023: an expanded row stays where it was", functio
     const pos = (i) => (typeof tb().getRowPosition === "function" ? tb().getRowPosition(i) : tb()._getItemPosition(i));
 
     before(async function () {
+        items.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvWireTreeScrollAnchorFix", "_wvTeardownTreeScrollAnchorFix", "_wvTreeScrollAnchorNeeded"]) wvT.method(m);
         win = Zotero.getMainWindow(); ZP = win.ZoteroPane;

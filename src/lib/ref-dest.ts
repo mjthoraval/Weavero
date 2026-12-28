@@ -4,6 +4,8 @@
 // refs-cards.ts imports them back and re-exports its public names. Pure: no Zotero, no
 // DOM (test/unit/cite-find.unit.ts; the R2 rule itself: test/refs-cards.spec.js).
 
+import { wvAccentsHome } from "./accent-apart";
+import { PARTICLES } from "./cite-zones";
 import type { WvRefEntry } from "./ref-list";
 
 /** How far above an entry's first line a destination point may sit and
@@ -119,7 +121,9 @@ export interface WvRefDest {
  *    - an unnumbered list: the candidate whose first line is the nearest at
  *      or below the point. Not the entry the point is inside: hyperref's
  *      anchor sits on the baseline of the line ABOVE the entry's first,
- *      inside the previous entry's last line;
+ *      inside the previous entry's last line. A point on the page's left
+ *      edge near entries of two columns (a height only) says no column: the
+ *      one entry the link's text names (wvRefsLinkNames), else none;
  *    - else the one entry holding the point.
  *  A destination far from its entry (André et al. 2026: every /XYZ 74 pt
  *  above its entry, on a page cropped after the anchors were set) lands on
@@ -196,14 +200,63 @@ export function wvRefsCardResolve(entries: WvRefEntry[], dest: WvRefDest | null 
         // refsfix: by its number, only for a link that looks like a citation (a figure's "4", an
         // equation's "(4)" or a footnote mark of the same page never does).
         if (!(opts && typeof opts.cites === "function" && opts.cites())) return null;
-        const named = (entries || []).filter((e) => wvRefLabelNum(e.label) === n && e.text);
+        // An entry of several works is one entry (`part`: its later rows).
+        const named = (entries || []).filter((e) => wvRefLabelNum(e.label) === n && e.text && !e.part);
         return { entry: named.length === 1 ? named[0] : null, how: "label" };
     }
     if (!cands.length) return null;
     const below = cands.filter((c) => c.d >= -2).sort((a, b) => a.d - b.d);
-    if (below.length) return { entry: below[0].e, how: "dest" };
+    if (below.length) {
+        const text = anyColumn && below.length > 1 && columns(below.map((c) => c.e), page) ? (typeof linkText === "function" ? linkText() : String(linkText || "")) : "";
+        if (!text) return { entry: below[0].e, how: "dest" };
+        const named = below.filter((c) => wvRefsLinkNames(c.e, text));
+        return named.length === 1 ? { entry: named[0].e, how: "dest" } : null;
+    }
     const ins = cands.filter((c) => c.inside);
     return ins.length === 1 ? { entry: ins[0].e, how: "dest" } : null;
+}
+
+/** Do these entries' boxes on `page` stand side by side: two of them share no width? */
+function columns(es: WvRefEntry[], page: number): boolean {
+    const xs = es.map((e) => (e.rects || []).filter((b) => num(b[0]) === page).map((b) => [Math.min(num(b[1]), num(b[3])), Math.max(num(b[1]), num(b[3]))]))
+        .map((bs) => [Math.min(...bs.map((b) => b[0])), Math.max(...bs.map((b) => b[1]))]);
+    return xs.some((a) => xs.some((b) => a[1] <= b[0]));
+}
+
+const foldText = (s: string) => wvAccentsHome(String(s || "")).v.normalize("NFKD").replace(/\p{M}+/gu, "");
+const LINK_YEAR = /(?<!\p{N})((?:1[5-9]|20)\d\d)([a-z](?!\p{L}))?(?!\p{N})/u;
+/** Words of a citation that are no name. */
+const LINK_SMALL = new Set(["et", "al", "and", "und", "see", "in", "eg", "cf"]);
+
+/** Does a link's text name the entry `e` of an author-year list: its year with its letter, a name of
+ *  its authors (a part of one: a link cut at the line's end), both when it has both -- or the letter
+ *  alone of "2013a, b". */
+export function wvRefsLinkNames(e: WvRefEntry, linkText: string): boolean {
+    const text = foldText(linkText), entry = foldText(e.text);
+    const y = LINK_YEAR.exec(text);
+    const all = (text.toLowerCase().match(/\p{L}{2,}/gu) || []).filter((w) => !LINK_SMALL.has(w));
+    // A particle names somebody only when the link holds nothing else ("van" + "Brand" on the next line).
+    const main = all.filter((w) => !PARTICLES.has(w)), words = main.length ? main : all;
+    const first = LINK_YEAR.exec(entry);
+    const head = entry.slice(0, Math.min(first ? first.index : 120, 400)).toLowerCase();
+    const names = head.match(/\p{L}{2,}/gu) || [];
+    if (y) {
+        const years = Array.from(entry.matchAll(new RegExp(LINK_YEAR.source, "gu")));
+        if (!years.some((m) => m[1] === y[1] && (!m[2] || !y[2] || m[2] === y[2]))) return false;
+        return !words.length || words.some((w) => names.some((n) => n.startsWith(w) || n.endsWith(w)));
+    }
+    if (words.length) return names.some((n) => n.startsWith(words[0]));
+    const letter = /^[\s(,;]*([a-z])[\s),;.]*$/u.exec(text);
+    return !!letter && !!first && first[2] === letter[1];
+}
+
+/** Is the entry a link resolved to (`res`, wvRefsCardResolve) surely the one it cites, enough to
+ *  take its click? In a numbered list its number was read; in an author-year one the place alone
+ *  resolves it -- a figure or a section's heading just above an entry lands on it too -- so its
+ *  text must name the entry (linkentry144, MJT 2026-12-26). */
+export function wvRefsLinkSure(entries: WvRefEntry[], res: { entry: WvRefEntry | null; how: "dest" | "label" } | null, linkText: string | (() => string)): boolean {
+    if (!res || !res.entry) return false;
+    return wvRefsNumbered(entries) || wvRefsLinkNames(res.entry, typeof linkText === "function" ? linkText() : linkText);
 }
 
 /** Words before a number that make it no citation: a figure, an equation, a table, a section, a

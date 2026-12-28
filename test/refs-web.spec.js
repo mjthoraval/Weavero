@@ -7,7 +7,7 @@
 // Scholar search -- and the PDF's own link read from Zotero's structure data
 // (src/lib/ref-list.ts, WvRefEntry.url). Pure functions, no network: the
 // Crossref answers below are the five real ones recorded on 2026-11-20
-// (D:/tmp/refs9-crossref/, cut to the fields read). The reader-side wiring
+// (<tmp>/refs9-crossref/, cut to the fields read). The reader-side wiring
 // (the globe, the menu entry, the request itself) is in test/refs.spec.js.
 
 describe("Weavero — references: Open in Browser (lib/ref-web.ts)", function () {

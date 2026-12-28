@@ -1960,8 +1960,9 @@ describe("Weavero — People: the records, the sources, the People tab", functio
             assert.isAtLeast(b.clientHeight, 3 * row - 1, "rows in view (" + b.clientHeight + " for rows of " + row + ")");
         }
         // The search: words in the title, the authors, the journal or the DOI, in any order.
-        const field = q("[data-wv-pp-wsearch]");
-        field.focus();
+        const field = q("[data-wv-pp-wsearch]"), find = q(".wv-pp-ptool[data-wv-pp-toolsof='works'] [data-wv-pp-tfind]");
+        // Folded to its magnifier where four tabs leave it no room: opened by it, as a reader does.
+        if (find && find.getClientRects().length) find.click(); else field.focus();
         field.value = "fibre drops";
         field.dispatchEvent(new win.Event("input", { bubbles: true }));
         assert.deepEqual(shown(), ["W7900000102"], "found by its title's words");
@@ -2091,5 +2092,26 @@ describe("Weavero — People: the records, the sources, the People tab", functio
         const chipOf = () => { const r = valRow("openalex", "A5000000001"); return r ? r.querySelector(".wv-pp-src[data-source='radar']") : null; };
         assert.ok(await wvT.waitFor(() => chipOf(), 5000, 50), "the id's row, with its source chip");
         assert.equal(chipOf().textContent.trim(), "alerts file", "the chip names the alerts file");
+    });
+
+    it("Build from a File: a file that is no alerts file is said, it is not as if the picker was cancelled", async function () {
+        const path = PathUtils.join(PathUtils.tempDir, "wv-test-alerts-" + Date.now() + ".json");
+        await IOUtils.writeUTF8(path, "{ not JSON");
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleBuildFromFile"), pick = wv._wvPeopleBuildFromFile, msg = wv._wvPpBuildMsg;
+        const n = wv._wvPeopleAllSync().length;
+        try {
+            wv._wvPeopleBuildFromFile = () => wv._wvPeopleBuildFrom(path);
+            await wv._wvPeopleBuildFromTab(win, true);
+            assert.include(String(wv._wvPpBuildMsg), path, "said, with the file");
+            wv._wvPeopleBuildFromFile = async () => null;
+            await wv._wvPeopleBuildFromTab(win, true);
+            assert.strictEqual(wv._wvPpBuildMsg, "", "cancelled: nothing to say");
+            assert.strictEqual(wv._wvPeopleAllSync().length, n, "nobody added");
+        }
+        finally {
+            if (own) wv._wvPeopleBuildFromFile = pick; else delete wv._wvPeopleBuildFromFile;
+            wv._wvPpBuildMsg = msg;
+            await IOUtils.remove(path, { ignoreAbsent: true });
+        }
     });
 });

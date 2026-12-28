@@ -117,7 +117,7 @@ describe("Weavero — Show Tab Name acts on one library tab (zotero#6035)", func
             try { if (Z._tabs.indexOf(home) > 0 && !home.pinned) Z.move(home.id, 0); } catch (er) {}
             try { Z.select(home.id); } catch (er) {}
         }
-        wv._wvSessionPinsUntil = 0;
+        await wvT.waitFor(() => !wv._wvTabSessionHold, 10000);
         try { wv._applyPinnedTabs(w); } catch (er) {}
         try { if (prevTW === undefined) Zotero.Prefs.clear("weavero.enableTabsAndWindows"); else Zotero.Prefs.set("weavero.enableTabsAndWindows", prevTW); } catch (er) {}
         await sleep(300);

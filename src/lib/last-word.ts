@@ -12,6 +12,8 @@ export interface WvSaid { n: number; was: Map<string, number> }
 export class WvLastWord {
     private n = 0;
     private by = new Map<string, number>();
+    /** The gestures taken back while a newer one stood on a key: that one, taken back in its turn, must not bring them back. */
+    private gone = new Map<number, Map<string, number>>();
 
     /** A gesture on `keys`, made now. */
     say(keys: Iterable<string>): WvSaid {
@@ -27,8 +29,11 @@ export class WvLastWord {
     /** The gesture came to nothing (a refused drop): what was said before it counts again,
      *  except where something newer was said since. */
     takeBack(said: WvSaid): void {
-        for (const [k, before] of said.was) {
+        this.gone.set(said.n, said.was);
+        for (const [k, was] of said.was) {
             if (this.by.get(k) !== said.n) continue;
+            let before = was;
+            for (let g = this.gone.get(before); g; g = this.gone.get(before)) before = g.get(k) || 0;
             if (before) this.by.set(k, before); else this.by.delete(k);
         }
     }

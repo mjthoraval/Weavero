@@ -102,7 +102,7 @@ export function wvLsSync(body: Element, f: WvLsFilter | null, field: boolean): v
  *  (addrest141, 2026-12-24). Guard: test/cited-by.spec.js. */
 function say(b: HTMLElement, f: WvLsFilter): void {
     const lines = [wvStr("weavero-lf-source-tip", null, null)], sel = f.sel;
-    for (const s of sel ? f.sources : []) {
+    if (sel) for (const s of f.sources) {
         const exclude = sel.exc.includes(s.key);
         if (exclude || sel.inc.includes(s.key)) lines.push(wvStr("weavero-filter-pill-tip", { exclude: exclude ? "yes" : "no", kind: wvStr("weavero-people-srcf-field", null, null), value: s.name }, null));
     }

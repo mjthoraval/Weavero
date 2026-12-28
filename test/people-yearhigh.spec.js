@@ -55,6 +55,7 @@ describe("Weavero — Researchers: the works-per-year chart is as high as its ro
     }
 
     before(async function () {
+        colls.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleRootOf", "_wvPeopleTabRender", "_wvPeoplePsplitSet", "_wvPeopleSplitFoldSet",
             "_wvPeopleLibIndexBuild"]) wvT.method(m);
@@ -141,6 +142,10 @@ describe("Weavero — Researchers: the works-per-year chart is as high as its ro
             if (h > 30) assert.isAtLeast(f, -0.5, share + ": the column still ends in view");
             if (h < 72) assert.isBelow(f, 6 + (h === 30 ? 1e9 : 0), share + ": not lower than it must be");
             assert.strictEqual((h - 30) % 6, 0, "whole steps");
+            // The gridlines' figures, before the first bar at every height (chartaxis143).
+            const figs = Array.from(svg().querySelectorAll(".wv-pp-wkgridlbl")), bar = box(svg().querySelector(".wv-pp-wbar")).left;
+            assert.isAbove(figs.length, 0, h + ": gridlines");
+            for (const t of figs) assert.isBelow(box(t).right, bar, h + ": " + t.textContent + " on no bar");
         }
         assert.strictEqual(seen[0], 72);
         assert.strictEqual(seen[seen.length - 1], 30, "today's height: " + seen.join());

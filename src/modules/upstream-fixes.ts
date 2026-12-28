@@ -979,127 +979,6 @@ class _UpstreamFixesMixin {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // WV-TEMP-advsrchcollapse (MJT 2026-11-22, not yet posted; upstream register #72).
-    // On the Feeds row (all feeds), a quick search and then the Advanced Search button
-    // in the search field opens the Advanced Search with no Collapse or Close button: the
-    // search field stays, with its text. The button seeds the pane from the quick search
-    // (openAdvancedSearchFromQuickSearch: 11.0-beta.5 elements/libraryView.js 1388-1418,
-    // 10.0.8 zoteroPane.js 2038-2097); the seed takes the first selected row's library
-    // (libraryView.js 1341-1344) and the Feeds row has none (its `ref` is the list of
-    // feeds). The pane is shown first (deck.state = 'open', 1400), then takes the seed
-    // through its `search` setter, whose clone() of a search with no library throws
-    // "libraryID not provided" (advancedSearchPane.js 155 -> search.js clone 277 ->
-    // dataObjectUtilities.js 55). The rest is skipped: the search field never becomes the
-    // Advanced Search indicator that holds Collapse and Close (quickSearchTextbox.js
-    // updateMode 216-223), the field is not cleared, the seed never runs. Zotero knows
-    // such a search cannot be cloned and copies it where the items list takes it
-    // (collectionTreeRow.js 510-517, 644-648); the pane's setter does not. Stock
-    // 11.0-beta.5 and 10.0.8 with no add-on (probed 2026-11-22); zotero main of
-    // 2026-11-21 unchanged.
-    // Here: a search with no library handed to a temporary pane is given the library the
-    // pane's own search holds -- what its refresh() keeps on the Feeds row ("Keep the
-    // previous library when the selected row doesn't have one (e.g., Feeds)",
-    // advancedSearchPane.js 236-239) -- else My Library, so Zotero's setter takes it and
-    // the rest of Zotero's open runs. The list still searches every feed: the Feeds row
-    // copies the search without its library (collectionTreeRow.js 644-648).
-    //
-    // ZOTERO 10 BEFORE 10.0.10 ONLY: 11.0-beta.6 (+c672babc8) carries Zotero's fix,
-    // 45b9d049b (advancedSearchPane.js 155-159 copies a search with no library), and
-    // 10.0.10 carries it too (e8ef8a146 on Zotero's 10.0 branch, 2026-12-02; not in
-    // 10.0.8 or 10.0.9). The gate reads Zotero's own setter and installs nothing on a
-    // build that has the fix (CI on 10.0.10 and 11.0-beta, 2026-12-06), so the stand-in
-    // was left only for 10.0.0-10.0.9.
-    // TO RETIRE after 1.4.0-beta.1: strict_min_version is 10.0.10 since 1.4.0, no supported Zotero needs it.
-    // test/upstream-fixes.spec.js checks the gate per version.
-    // ─────────────────────────────────────────────────────────────────────────
-    _wvWireAdvSearchSeedFix(win: any) {
-        try {
-            const CE = win && win.customElements;
-            if (!CE) return;
-            const cls: any = CE.get("advanced-search-pane");
-            if (!cls) {
-                // Registered lazily (customElements.js).
-                try {
-                    CE.whenDefined("advanced-search-pane").then(() => {
-                        try { const lp = live(); if (lp && !lp._wvDestroyed && !win.closed) lp._wvWireAdvSearchSeedFix(win); } catch (e) {}
-                    }, () => {});
-                } catch (e) {}
-                return;
-            }
-            const proto = cls.prototype;
-            const cur = proto && Object.getOwnPropertyDescriptor(proto, "search");
-            if (!cur || typeof cur.set !== "function") return;
-            const tag = (this as any)._wvWireTag();
-            const was: any = cur.set;
-            if (was._wvAdvSeedNative && was._wvAdvSeedTag === tag) return;   // this instance's
-            // Zotero's own accessor: kept on the setter put in its place, so another
-            // instance (a reload) and the teardown find it.
-            const native: PropertyDescriptor = was._wvAdvSeedNative || cur;
-            if (!this._wvAdvSearchSeedBugIn(win, native.set)) {   // Zotero's own fix is in
-                if (was._wvAdvSeedNative) Object.defineProperty(proto, "search", native);
-                return;
-            }
-            const nativeSet: any = native.set;
-            const set: any = function (this: any, search: any) {
-                let s = search;
-                try {
-                    if (s && (s.libraryID === null || s.libraryID === undefined) && this.type === "temporary") {
-                        const held = this.search;
-                        s = s.clone((held && held.libraryID) || Zotero.Libraries.userLibraryID);
-                    }
-                }
-                catch (e) { s = search; }
-                return nativeSet.call(this, s);
-            };
-            set._wvAdvSeedNative = native;
-            set._wvAdvSeedTag = tag;
-            Object.defineProperty(proto, "search", { configurable: true, enumerable: !!native.enumerable, get: native.get, set });
-        } catch (e) { Zotero.debug("[Weavero] _wvWireAdvSearchSeedFix err: " + e); }
-    }
-
-    /** The Advanced Search pane's `search` setter still refuses a search with no library,
-     *  and the quick-search seed still has none when no selected row has a library
-     *  (WV-TEMP-advsrchcollapse). Read by running Zotero's own code on stand-in objects:
-     *  nothing of Zotero's is touched. 10.0.8 builds the seed inside
-     *  openAdvancedSearchFromQuickSearch: there only the setter is read. */
-    _wvAdvSearchSeedBugIn(win: any, nativeSet: any): boolean {
-        try {
-            if (typeof nativeSet !== "function") return false;
-            const probe = new Zotero.Search();
-            probe.addCondition("title", "contains", "wv");
-            try {
-                nativeSet.call({ type: "temporary", _searchElem: {} }, probe);
-                return false;   // taken: Zotero's setter copes now
-            }
-            catch (e: any) {
-                if (!/libraryID/.test(String((e && e.message) || e))) return false;   // another refusal: not this bug
-            }
-            const LV: any = win && win.customElements && win.customElements.get("library-view");
-            const build = LV && LV.prototype && LV.prototype._buildSearchFromQuickSearch;
-            if (typeof build === "function") {
-                try {
-                    const seed = build.call({ collectionsView: { getSelectedLibraryIDs: () => [] } }, "wv", "fields");
-                    if (seed && seed.libraryID) return false;   // the seed gets a library now
-                }
-                catch (e) {}
-            }
-            return true;
-        } catch (e) { return false; }
-    }
-
-    _wvTeardownAdvSearchSeedFix() {
-        for (const w of wvMainWins() as any[]) {
-            try {
-                const cls: any = w && w.customElements && w.customElements.get("advanced-search-pane");
-                const proto = cls && cls.prototype;
-                const cur = proto && Object.getOwnPropertyDescriptor(proto, "search");
-                const native = cur && cur.set && (cur.set as any)._wvAdvSeedNative;
-                if (native) Object.defineProperty(proto, "search", native);
-            } catch (e) {}
-        }
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
     // WV-TEMP-114534 (forums.zotero.org/discussion/114534, MJT's thread, 2024, Zotero 7
     // beta.79, no reply). With no item selected, the item pane's side navigation lists
     // one fixed set whatever the view: the item pane turns the side navigation's no-item
@@ -1507,7 +1386,7 @@ class _UpstreamFixesMixin {
 
     // ─────────────────────────────────────────────────────────────────────────
     // WV-TEMP-MENUSQ (forums 134355 / 134702, MJT's reports; menu audit 2026-12-13,
-    // D:/tmp/menu-audit-1213/live-audit.md Z1/Z2; MJT 2026-12-14 "Now just fix in
+    // <tmp>/menu-audit-1213/live-audit.md Z1/Z2; MJT 2026-12-14 "Now just fix in
     // Weavero"). The collection pane's right-click menu draws empty squares, with
     // Weavero on or off (Zotero 11.0-beta.10): Open in New Tab / Open in New Window
     // (`#openInNewTab`, `#openInNewWindow`: `menuitem-iconic` but not the

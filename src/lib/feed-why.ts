@@ -4,7 +4,7 @@
 // it counts, whether it stands out, how a list of names is shortened. Pure; modules/feeds.ts draws.
 
 import { WV_FD_WEIGHTS, WvFdReason, wvFdNameMatches, wvFdNameParse, wvFdNearLevel } from "./feed-score";
-import { wvHanName, wvHanShown } from "./people-han";
+import { wvHanName, wvHanShown, wvHanTurned } from "./people-han";
 
 /** How much a reason counts, in words (the bar's tooltip): it counts most, a lot, a little. */
 export type WvFdWhyWeight = "most" | "much" | "little";
@@ -74,7 +74,7 @@ export function wvFdWhyPerson(last: string, first: string): string {
 export function wvFdWhyCreator(name: string, creators: WvFdWhyCreator[]): WvFdWhyCreator | null {
     const full = (c: WvFdWhyCreator) => (c.firstName ? c.firstName + " " + c.lastName : c.lastName);
     const whole = wvHanName(name);
-    const same = creators.find((c) => full(c) === name) || (whole ? creators.find((c) => hanWhole(c) === whole) : undefined);
+    const same = creators.find((c) => full(c) === name) || (whole ? creators.find((c) => hanWhole(c) === whole) || creators.find((c) => wvHanTurned(name, hanWhole(c))) : undefined);
     if (same) return same;
     const n = wvFdNameParse(name);
     return creators.find((c) => wvFdNameMatches(n, wvFdNameParse(c.firstName ? c.lastName + ", " + c.firstName : c.lastName))) || null;
@@ -113,7 +113,7 @@ export function wvFdWhyForms(name: string, creators: WvFdWhyCreator[]): string[]
         out.push(name.includes(",") ? c.lastName + ", " + ini : ini + " " + c.lastName);
     }
     out.push(c.lastName);
-    return out.filter((x, i) => i === 0 || x.length < out[i - 1].length);
+    return out.filter((x, i) => out.slice(0, i).every((y) => x.length < y.length));
 }
 
 /** How many of the items `widths` fit on one line of `avail` px, `gap` between them, with room

@@ -206,6 +206,7 @@ describe("Weavero — the Advanced Search in a feed view offers the conditions a
     }
 
     before(async function () {
+        feeds.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvAdvFeedWire", "_wvAdvFeedKeepFor", "_wvAdvFeedApply", "_wvAdvFeedTeardown", "_wvAdvFeedKept"]) {

@@ -24,6 +24,16 @@ describe("search in -- a Chinese reference's title", () => {
         ["nothing", ""],
     ];
     for (const [what, entry] of none) it("none: " + what, () => { expect(wvSearchInTitle(entry)).to.equal(""); expect(wvSearchInWork(wvSearchInTitle(entry))).to.deep.equal([]); });
+    it("a Japanese journal after a title in Chinese characters: none", () => {
+        expect(wvSearchInTitle("甲乙, 丙丁. 液滴衝突実験. しけん学報, 2019, 38(2): 10-20.")).to.equal("");
+    });
+    it("no authors before the title: the title all the same", () => {
+        expect(wvSearchInTitle("液滴撞击壁面的试验[J]")).to.equal("液滴撞击壁面的试验");
+        expect(wvSearchInTitle("液滴撞击壁面的试验．[J]．试验学报，2019")).to.equal("液滴撞击壁面的试验");
+    });
+    it("a last name of two characters before a first name of two: not turned round", () => {
+        expect(wvSearchInPersonName({ last: "Jia", first: "Xiaoyi" }, ["甲乙 丙丁"], "")).to.equal("甲乙丙丁");
+    });
 });
 
 describe("search in -- the addresses", () => {

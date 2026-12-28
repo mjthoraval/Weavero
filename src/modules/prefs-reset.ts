@@ -172,7 +172,7 @@ class _PrefsResetMixin {
      *  `guide`, a third button opens the longer explanation in the online guide and
      *  answers Cancel. */
     _wvPrConfirm(win, title: string, body: string, ok: string, guide?: string): boolean {
-        const ps = Services.prompt;
+        const ps = Services.prompt as WvPromptService;
         let flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_CANCEL + ps.BUTTON_POS_1_DEFAULT;
         if (guide) flags += ps.BUTTON_POS_2 * ps.BUTTON_TITLE_IS_STRING;
         const i = ps.confirmEx(win || null, title, body, flags, ok, null, guide ? wvStr("weavero-dialog-learn-more", null, null) : null, null, { value: false });
@@ -185,7 +185,7 @@ class _PrefsResetMixin {
 
     /** What was done, with Restart Zotero Now / Later (Later the default): true for a restart. */
     _wvPrAskRestart(win, title: string, body: string): boolean {
-        const ps = Services.prompt;
+        const ps = Services.prompt as WvPromptService;
         const flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_IS_STRING + ps.BUTTON_POS_1_DEFAULT;
         return ps.confirmEx(win || null, title, body, flags,
             wvStr("weavero-backups-ask-restart", null, null), wvStr("weavero-prefs-reset-later", null, null), null, null, { value: false }) === 0;
@@ -422,5 +422,5 @@ class _PrefsResetMixin {
 }
 
 const _prefsResetDescriptors = Object.getOwnPropertyDescriptors(_PrefsResetMixin.prototype);
-delete (_prefsResetDescriptors as PropertyDescriptorMap).constructor;
+delete (_prefsResetDescriptors as { constructor?: unknown }).constructor;
 export const prefsResetMethods = _prefsResetDescriptors;

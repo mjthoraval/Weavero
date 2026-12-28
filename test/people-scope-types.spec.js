@@ -4,10 +4,13 @@
 // Your Libraries 281 · Only on OpenAlex 502": "I want to be able to filter only the journal articles"). Buttons with the
 // item type's icon and its number, that are the Type criterion of the Publications funnel: one state with the list, its
 // chips, the funnel and the overview; a number is what a click gives. An invented researcher, invented works.
+//
+// As many types as the row holds, the rest in a menu under "+N" (typeplus142; MJT 2026-12-25 18:16, a "+5" beside 180 px of
+// free room, whose click opened the funnel far below: "The +5 at the top right looks broken").
 
 describe("Weavero — Researchers: the item types beside the choice of papers", function () {
     this.timeout(180000);
-    let wv, win, doc, rec, plainRec, unroom;
+    let wv, win, doc, rec, plainRec, manyRec, unroom;
     const made = [];
     const root = () => wv._wvPeopleRootOf(win);
     const q = (s) => { const r = root(); return r ? r.querySelector(s) : null; };
@@ -36,12 +39,33 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
     const funnel = (d) => (d || doc).getElementById("wv-pp-wfilter-popup");
     const tile = (k, v) => { const p = funnel(); return p && p.querySelector("[data-wv-pp-wfkey='" + k + "'][data-wv-pp-wfval='" + v + "']"); };
     const closeFunnel = () => { if (funnel()) wv._wvPeopleWorksFunnelClose(win); };
+    const TYPES = ["journalArticle", "conferencePaper", "dataset", "preprint", "thesis", "document"];
+    // The row of tabs as wide as this many types need: the row's width is set until that many have a button.
+    const roomFor = async (n) => {
+        const h = head();
+        for (let px = 1500; px >= 300; px -= 6) {
+            h.style.width = px + "px";
+            wv._wvPeopleScopeFit(win);
+            if (buttons().filter((b) => b !== type("+")).length === n) return px;
+        }
+        throw new Error("no width shows " + n + " types");
+    };
+    // The menu under "+N".
+    const menu = () => /** @type {any} */ (doc.getElementById("wv-pp-types-menu"));
+    const rows = () => (menu() ? Array.from(menu().children) : []);
+    const row = (t) => rows().find((m) => m.getAttribute("data-wv-pp-ptyperow") === t);
+    const openMenu = async () => { await mouse(type("+")); await until(() => menu() && menu().state === "open", "the menu open"); };
+    const closeMenu = async () => { if (menu()) { menu().hidePopup(); await until(() => !menu(), "the menu gone"); } };
+    // A row pressed as Gecko does it: the command event with the keys held.
+    const press = (m, o = {}) => { const ev = /** @type {any} */ (doc.createEvent("xulcommandevent")); ev.initCommandEvent("command", true, true, win, 0, !!o.ctrl, !!o.alt, false, !!o.meta, 0, null, 0); m.dispatchEvent(ev); };
     const open = async (r) => {
         wv._wvPeopleTabOpen(win, { personID: r.id });
         await until(() => main() && main().getAttribute("data-wv-pp-record") === r.id && q(LIB), "the page");
     };
     const fresh = async () => {
         closeFunnel();
+        await closeMenu();
+        if (head()) head().style.width = "";
         await open(rec);
         const v = view();
         if (v && v.wk) { v.wk.inc = {}; v.wk.exc = {}; v.wk.q = ""; }
@@ -91,9 +115,14 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         const person = async (last, first) => { const r = await wv._wvPeopleCreate(last, first); r.check = false; await wv._wvPeopleSave([r]); return r; };
         rec = await person("Thoranel", "Mette-Jane");
         plainRec = await person("Harrowgate", "Lux");
+        manyRec = await person("Quillfeather", "Odo");
         const work = (w) => ({ id: "W88190" + (100 + w.i), doi: w.bare ? "" : "10.5555/wv-st-" + w.i, title: "WV-TEST st work " + w.i, year: w.year, venue: w.venue, authors: ["Mette-Jane Thoranel", CO[w.i % 3][1] + " " + CO[w.i % 3][0]], nAuthors: 2, type: w.t, oaType: "article", volume: "", issue: "", pages: "", cited: w.i });
         await wv._wvPeopleCacheWrite(rec.id, { v: 1, date: "2026-12-23T07:00:00.000Z", raw: {}, worksCount: W.length, works: W.map(work).sort((a, b) => b.year - a.year) });
         await wv._wvPeopleCacheWrite(plainRec.id, { v: 1, date: "2026-12-23T07:00:00.000Z", raw: {}, worksCount: 2, works: [work(W[6]), work(W[7])].map((w) => Object.assign(w, { authors: ["Lux Harrowgate"], nAuthors: 1 })) });
+        // Many types: 16, the first with 16 papers, the last with one.
+        const MANY = ["journalArticle", "conferencePaper", "preprint", "bookSection", "dataset", "thesis", "report", "book", "patent", "computerProgram", "presentation", "webpage", "blogPost", "encyclopediaArticle", "magazineArticle", "newspaperArticle"];
+        const many = MANY.flatMap((t, i) => Array.from({ length: MANY.length - i }, () => t)).map((t, i) => Object.assign(work({ i: 400 + i, t, year: 2001 + i % 20, venue: "" }), { authors: ["Odo Quillfeather"], nAuthors: 1 }));
+        await wv._wvPeopleCacheWrite(manyRec.id, { v: 1, date: "2026-12-23T07:00:00.000Z", raw: {}, worksCount: many.length, works: many });
         await wv._wvPeopleLibIndexBuild();
         await fresh();
     });
@@ -101,25 +130,71 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
     after(async function () {
         try { Services.prefs.clearUserPref("ui.systemUsesDarkTheme"); } catch (e) {}
         try { closeFunnel(); const v = view(); if (v && v.wk) { v.wk.inc = {}; v.wk.exc = {}; } wv._wvPeopleTabClose(win); } catch (e) {}
-        for (const r of [rec, plainRec]) { try { if (r) await wv._wvPeopleRemove(r.id); } catch (e) {} }
+        await closeMenu();
+        for (const r of [rec, plainRec, manyRec]) { try { if (r) await wv._wvPeopleRemove(r.id); } catch (e) {} }
         await wvT.erase(...made);
         try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
-    it("the three most frequent types, each its icon and its number, then +N; the name in the tooltip; what is not a journal article is not counted as one", async function () {
+    it("each type its icon and its number, the most frequent first, as many as the row holds; the rest behind +N, its arrow a menu's; the name in the tooltip; what is not a journal article is not counted as one", async function () {
         await fresh();
+        await roomFor(3);
         assert.deepEqual(buttons().map((b) => [b.getAttribute("data-wv-pp-ptype"), num(b)]),
             [["journalArticle", String(count((w) => w.as === "journalArticle"))], ["conferencePaper", String(count((w) => w.as === "conferencePaper"))], ["dataset", "4"], ["+", "+3"]]);
         for (const t of ["journalArticle", "conferencePaper", "dataset"]) assert.strictEqual(type(t).querySelector(".icon-item-type").getAttribute("data-item-type"), t);
-        const b = type("journalArticle");
+        const b = type("journalArticle"), more = type("+");
         assert.strictEqual(plain(b.title).split("\n")[0], "Journal Article (12)");
         assert.strictEqual(plain(b.getAttribute("aria-label")), "Journal Article 12");
         assert.deepEqual([b.getAttribute("role"), b.getAttribute("tabindex"), b.getAttribute("aria-pressed")], ["button", "0", "false"]);
         assert.strictEqual(txt(b), "12", "the name in the tooltip only");
-        const more = plain(type("+").title).split("\n");
-        assert.deepEqual(more, ["More types", "Preprint (3)", "Thesis (2)", "Document (1)", "Click: choose them in the list’s filter"]);
+        assert.deepEqual(plain(more.title).split("\n"), ["More types", "Preprint (3)", "Thesis (2)", "Document (1)", "Click: a menu to choose them"]);
+        assert.deepEqual([more.getAttribute("role"), more.getAttribute("tabindex"), more.getAttribute("aria-haspopup"), more.getAttribute("aria-expanded"), plain(more.getAttribute("aria-label"))], ["button", "0", "menu", "false", "More types: 3"]);
+        const arrow = more.querySelector(".wv-pp-scarrow"), ar = arrow.getBoundingClientRect();
+        assert.deepEqual([ar.width, ar.height], [8, 8], "the arrow of a menu button");
+        assert.include(win.getComputedStyle(arrow).backgroundImage, "chevron-6.svg");
+        assert.isAbove(ar.left, more.querySelector(".wv-scope-count-n").getBoundingClientRect().right - 1, "after the number");
         assert.isAbove(b.getBoundingClientRect().left, part("oa").getBoundingClientRect().right, "after the library's parts");
+    });
+
+    it("room for all: every type on its button and no +N; one pixel less: +N, never over the edge", async function () {
+        await fresh();
+        const h = head();
+        const at = (px) => { h.style.width = px + "px"; wv._wvPeopleScopeFit(win); return buttons().map((b) => b.getAttribute("data-wv-pp-ptype")); };
+        assert.deepEqual(at(1500), TYPES, "wide: all six");
+        assert.isFalse(seen(type("+")), "nothing left for it");
+        // The narrowest row that shows all six.
+        let lo = 300, hi = 1500;
+        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (at(mid).length === 6 && !seen(type("+")) && h.getAttribute("data-wv-pp-scw") === "words") hi = mid; else lo = mid; }
+        assert.deepEqual(at(hi), TYPES, hi + " px: exactly fitting");
+        const right = (els) => Math.max(...els.map((b) => b.getBoundingClientRect().right));
+        assert.isAtMost(right(buttons()), h.getBoundingClientRect().right + 0.6, "in the row");
+        const less = at(hi - 1);
+        assert.strictEqual(less[less.length - 1], "+", (hi - 1) + " px: " + less);
+        assert.deepEqual(less.slice(0, -1), TYPES.slice(0, less.length - 1), "the most frequent stay");
+        assert.isAtMost(right(buttons()), h.getBoundingClientRect().right + 0.6, "still in the row");
+        await fresh();
+    });
+
+    it("many types: the row full, its free end shorter than one more button; the menu holds every other one, in their order", async function () {
+        await open(manyRec);
+        await until(() => part("all") && num(part("all")) === "136", "its papers");
+        const on = buttons().filter((b) => b !== type("+")), all = qa(".wv-pp-uhead .wv-pp-scope [data-wv-pp-ptype]").filter((b) => b !== type("+")).map((b) => b.getAttribute("data-wv-pp-ptype"));
+        assert.strictEqual(all.length, 16);
+        assert.isAtLeast(on.length, 1, "types on buttons");
+        assert.isBelow(on.length, 16);
+        assert.strictEqual(num(type("+")), "+" + (16 - on.length));
+        const end = head().getBoundingClientRect().right - type("+").getBoundingClientRect().right;
+        const next = qa(".wv-pp-uhead .wv-pp-scope [data-wv-pp-ptype]")[on.length];
+        next.hidden = false;
+        const w = next.getBoundingClientRect().width;
+        next.hidden = true;
+        const words = head().getAttribute("data-wv-pp-scw") === "words";
+        if (words || on.length > 1) assert.isBelow(head().querySelector(".wv-pp-uend").clientWidth - head().querySelector(".wv-pp-scope").getBoundingClientRect().width, w + 4, "no room for one more: " + JSON.stringify([end, w]));
+        await openMenu();
+        assert.deepEqual(rows().map((m) => m.getAttribute("data-wv-pp-ptyperow")), all.slice(on.length));
+        await closeMenu();
+        await fresh();
     });
 
     it("one click, one state: the list, its chip, the funnel, the overview; the same again shows all; Alt+click hides; with a library part; All clears both", async function () {
@@ -129,18 +204,18 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         assert.deepEqual(chosen("type"), [["journalArticle"], []]);
         await chip("Type is Journal Article");
         assert.deepEqual([type("journalArticle").getAttribute("aria-pressed"), type("journalArticle").dataset.selected, part("all").getAttribute("aria-pressed")], ["true", "true", "false"]);
-        assert.deepEqual([num(part("all")), num(part("lib")), num(part("oa"))], [String(W.length), "5", "7"], "a part's number: among the journal articles");
+        assert.deepEqual([num(part("all")), num(part("lib")), num(part("oa"))], [String(W.length), "6", String(W.length - 6)], "a part's number stays");
         assert.isTrue(main().hasAttribute("data-wv-pp-scoped"), "the career's figures say so");
         const bars = qa(LIB + " .wv-pp-wbar").reduce((n, b) => n + Number(b.getAttribute("data-wv-pp-n")), 0);
         assert.strictEqual(bars, 12, "the chart");
         const pct = part("lib").querySelector(".wv-pp-wkpct");
-        assert.strictEqual(txt(pct), Math.round(100 * 5 / 12) + "%", "the share of them");
+        assert.strictEqual(txt(pct), Math.round(100 * 6 / W.length) + "%", "the share of all");
         assert.isFalse(qa(LIB + " [data-wv-pp-wk='venues'] .wv-pp-wkname").some((e) => /Proceedings|Shelf|Bulletin/.test(txt(e))), "Published in");
         // With a library part: both.
         await mouse(part("lib"));
         await drawnFor(5, "yours among them");
         assert.deepEqual([chosen("kind")[0].length > 0, chosen("type")[0]], [true, ["journalArticle"]]);
-        assert.strictEqual(num(type("conferencePaper")), "1", "a type's number: among yours");
+        assert.strictEqual(num(type("conferencePaper")), String(count((w) => w.as === "conferencePaper")), "a type's number stays");
         assert.isTrue(type("dataset").hasAttribute("data-wv-pp-none"), "you have no dataset");
         await mouse(part("all"));
         await drawnFor(W.length, "All");
@@ -163,19 +238,58 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         await fresh();
     });
 
-    it("every number is what its click gives, whatever is chosen on the other side; the funnel's tiles say the same", async function () {
-        const TYPES = ["journalArticle", "conferencePaper", "dataset"], bad = [];
-        for (const p of ["all", "lib", "oa"]) {
-            for (const t of TYPES) {
-                await fresh();
-                if (p !== "all") { await mouse(part(p)); await until(() => part(p).getAttribute("aria-pressed") === "true", p); }
-                const says1 = Number(num(type(t))), want = count((w) => w.as === t && (p === "all" || isLib(w) === (p === "lib")));
-                await mouse(type(t));
-                const ok = await wvT.waitFor(() => (listed() && listed().length === want ? true : null), 1500, 20);
-                if (says1 !== want || !ok) bad.push([p, t, "says " + says1, "is " + want, "shows " + (listed() || []).length].join(", "));
+    // MJT 2026-12-27, of the papers' map: "I find it confusing to have a filter with label and size changing after clicking on it".
+    // Until that day each number was what a click gives (typescope141, scope140), so that it changed at every press, and the button's
+    // width and its neighbors' places with it: that rule ended for this one.
+    it("whatever is pressed, every button keeps its word, its number, its width and its place; what is chosen is seen by its look, how many are shown in the overview's head", async function () {
+        const all = () => qa(".wv-pp-uhead .wv-pp-scope .wv-scope-count").filter(seen);
+        const id = (c) => c.getAttribute("data-wv-pp-part") || c.getAttribute("data-wv-pp-ptype");
+        const spots = () => Object.fromEntries(all().map((c) => { const b = c.getBoundingClientRect(); return [id(c), [plain(txt(c)), ...[b.left, b.top, b.width, b.height].map((n) => Math.round(n * 10) / 10)].join(" ")]; }));
+        const look = (c) => { const st = win.getComputedStyle(c); return [st.backgroundColor, st.backgroundImage, st.borderTopColor].join(" "); };
+        const bad = [], out = [];
+        for (const wide of [0, 3]) {
+            await fresh();
+            if (wide) await roomFor(wide);
+            const was = spots(), same = (what) => { const now = spots(); for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (was[k] !== now[k]) bad.push(what + ": " + k + " was [" + was[k] + "], is [" + now[k] + "]"); };
+            const keys = Object.keys(was).filter((k) => k !== "+" && k !== "all"), el = (k) => part(k) || type(k);
+            assert.includeMembers(keys, ["lib", "oa", "journalArticle", "conferencePaper"]);
+            for (const k of keys) for (const alt of [false, true]) {
+                const rest = look(el(k));
+                await mouse(el(k), { altKey: alt });
+                await until(() => el(k).dataset[alt ? "excluded" : "selected"] === "true", k);
+                await wvT.sleep(60);   // fixed-wait: the list and the overview drawn after the press.
+                same(k + (alt ? " hidden" : " alone"));
+                // None of yours is a dataset: its button says before the click that it gives nothing.
+                if (!alt && k === "lib") for (const say of [type("dataset").title, type("dataset").getAttribute("aria-label")]) assert.match(plain(say), /Shown now: 0 of \d+(\n|, )No publications with the filters now on/);
+                assert.notStrictEqual(look(el(k)), rest, k + ": its look says it");
+                // With another one of the other row.
+                const o = part(k) ? "conferencePaper" : "oa";
+                await mouse(el(o), { altKey: alt });
+                await until(() => el(o).dataset[alt ? "excluded" : "selected"] === "true", k + " and " + o);
+                await wvT.sleep(60);   // fixed-wait: as above.
+                same(k + " and " + o + (alt ? " hidden" : " alone"));
+                if (!alt && !wide && k === "journalArticle") {
+                    await drawnFor(7, "the articles only online");
+                    assert.include(plain(part("oa").title), "Shown now: 7 of " + W.filter((w) => !isLib(w)).length, "in its tooltip");
+                    assert.include(plain(part("oa").getAttribute("aria-label")), "Shown now: 7 of ", "for the keyboard and a screen reader too");
+                    assert.notInclude(plain(part("oa").title), "No publications", "a click there gives some");
+                    out.push("said");
+                }
+                await mouse(part("all"));
+                await drawnFor(W.length, "all again");
+                same("all again after " + k);
             }
+            // One mark of a part alone, as the funnel chooses it.
+            wv._wvPeopleWfPick(win, "kind", ["nopdf"], null);
+            await drawnFor(6, "yours without a PDF");
+            same("a mark alone");
         }
+        assert.deepEqual(out, ["said"]);
         assert.deepEqual(bad, []);
+        await fresh();
+    });
+
+    it("the funnel's tiles say what their click gives; the buttons follow it", async function () {
         await fresh();
         await mouse(part("lib"));
         await drawnFor(6, "yours");
@@ -189,29 +303,114 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         await fresh();
     });
 
-    it("+N opens the funnel at Type, the keyboard there, from the other tab too; a type chosen there marks it", async function () {
+    it("+N opens a menu right under itself: the other types with their icon, name and number; not the funnel; Escape and a second click close it", async function () {
         await fresh();
-        wv._wvPeoplePtabSet(win, "tree");
-        await until(() => !seen(q("[data-wv-pp-wfunnel]")), "the tree's tab");
-        type("+").focus();
-        key(type("+"), "Enter");
-        await until(() => funnel() && funnel().querySelector("[data-wv-pp-fsec='type']"), "the funnel");
-        assert.isTrue(seen(q("[data-wv-pp-wfunnel]")), "the Publications' tab");
-        await wvT.sleep(500);   // fixed-wait: what is below the papers is read, and adds sections.
-        const p = funnel().getBoundingClientRect(), s = funnel().querySelector("[data-wv-pp-fsec='type']").getBoundingClientRect();
-        assert.isTrue(s.top >= p.top - 1 && s.top < p.bottom - 20, "Type in view: " + JSON.stringify([p.top, p.bottom, s.top]));
-        assert.isOk(doc.activeElement && doc.activeElement.closest("[data-wv-pp-fsec='type']"), "the keyboard on its tiles");
-        await mouse(tile("type", "thesis"));
+        await roomFor(3);
+        const b = type("+");
+        await openMenu();
+        const br = b.getBoundingClientRect(), mr = menu().getBoundingClientRect();
+        assert.isTrue(mr.top >= br.bottom - 1 && mr.top <= br.bottom + 12, "under it: " + JSON.stringify([br.bottom, mr.top]));
+        // The runner's window may be wider than its screen (1720 px on a screen of 1366, headless): Zotero then keeps the menu
+        // inside the screen, at the edge nearest to its button.
+        const edge = win.screen.availLeft + win.screen.availWidth - win.mozInnerScreenX;
+        assert.isTrue(mr.left < br.right && (mr.right > br.left || (br.left >= edge && Math.abs(mr.right - edge) <= 2)), "at its place: " + JSON.stringify([br.left, br.right, mr.left, mr.right, edge]));
+        assert.deepEqual(rows().map((m) => [m.getAttribute("data-wv-pp-ptyperow"), m.getAttribute("label"), m.getAttribute("acceltext"), m.hasAttribute("checked")]),
+            [["preprint", "Preprint", "3", false], ["thesis", "Thesis", "2", false], ["document", "Document", "1", false]]);
+        for (const m of rows()) {
+            assert.strictEqual(m.getAttribute("type"), "checkbox");
+            assert.match(m.getAttribute("image") || "", /item-type.*\.svg/, "its icon");
+            assert.match(plain(m.getAttribute("tooltiptext")), /^\S.* \(\d\)\nClick: /, "its tooltip, the buttons' own");
+        }
+        assert.strictEqual(plain(menu().getAttribute("aria-label")), "More types");
+        assert.deepEqual([b.getAttribute("aria-expanded"), b.hasAttribute("title")], ["true", false], "its button open, its tooltip not over it");
+        assert.isNull(funnel(), "not the funnel");
+        wvT.realKey(win, "Escape");
+        await until(() => !menu(), "Escape closes it");
+        assert.deepEqual([type("+").getAttribute("aria-expanded"), plain(type("+").title).split("\n")[0]], ["false", "More types"]);
+        // A second click: its press first.
+        await openMenu();
+        b.dispatchEvent(new win.PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
+        await mouse(b);
+        await until(() => !menu(), "a second click closes it");
+        await wvT.sleep(200);   // fixed-wait: nothing opens again.
+        assert.isNull(menu());
+        await fresh();
+    });
+
+    it("several types chosen in the menu, which stays open: a press shows only that one, Ctrl adds, Alt hides; the ticks, the list, its chip, the buttons and +N follow", async function () {
+        await fresh();
+        await roomFor(3);
+        await openMenu();
+        const m = menu(), b = type("+"), ACC = Zotero.isMac ? { meta: true } : { ctrl: true };
+        // The tick as it is painted, before the icon: the attribute alone draws none on an entry with an icon.
+        const ticked = (x) => { const c = win.getComputedStyle(x, "::after"); return c.backgroundImage.includes("checkmark.svg") && c.order === "-1" && parseFloat(c.width) === 16; };
+        const state = () => rows().map((x) => {
+            assert.strictEqual(ticked(x), x.getAttribute("checked") === "true", "its tick is seen: " + x.getAttribute("label"));
+            return [x.getAttribute("data-wv-pp-ptyperow"), ticked(x), x.getAttribute("data-wv-pp-fstate") || ""];
+        });
+        press(row("thesis"));
         await drawnFor(2, "the theses");
-        assert.isTrue(type("+").hasAttribute("data-wv-pp-some"), "+N marked");
-        assert.isFalse(type("journalArticle").hasAttribute("data-selected"));
-        closeFunnel();
+        await chip("Type is Thesis");
+        assert.deepEqual(state(), [["preprint", false, ""], ["thesis", true, "in"], ["document", false, ""]]);
+        const drawing = /url\("([^"]+)"\)/.exec(win.getComputedStyle(row("thesis"), "::after").backgroundImage);
+        assert.isTrue(!!drawing && (await win.fetch(drawing[1])).ok, "Zotero ships that drawing: " + (drawing && drawing[1]));
+        assert.strictEqual(menu(), m, "the same menu");
+        assert.strictEqual(m.state, "open");
+        assert.strictEqual(type("+"), b, "the same button");
+        assert.isTrue(b.hasAttribute("data-wv-pp-some"), "+N marked");
+        assert.strictEqual(b.getAttribute("aria-expanded"), "true");
+        press(row("preprint"), ACC);
+        await drawnFor(5, "and the preprints");
+        assert.deepEqual(chosen("type"), [["preprint", "thesis"], []]);
+        assert.deepEqual(state(), [["preprint", true, "in"], ["thesis", true, "in"], ["document", false, ""]]);
+        press(row("thesis"), ACC);
+        await drawnFor(3, "the theses out again");
+        press(row("preprint"));
+        await drawnFor(W.length, "the same press again: all");
+        press(row("document"), { alt: true });
+        await drawnFor(W.length - 1, "without the document");
+        assert.deepEqual(state(), [["preprint", false, ""], ["thesis", false, ""], ["document", false, "out"]]);
+        const said = row("document").querySelector("label, .menu-text, .menu-iconic-text");
+        if (said) assert.include(win.getComputedStyle(said).textDecorationLine, "line-through", "struck out");
+        assert.strictEqual(m.state, "open", "open all along");
+        // From the buttons: the menu follows.
+        await mouse(type("journalArticle"));
+        await drawnFor(12, "a button");
+        await closeMenu();
+        assert.include(plain(type("+").title), "More types");
         await mouse(part("all"));
         await drawnFor(W.length, "All");
         assert.isFalse(type("+").hasAttribute("data-wv-pp-some"));
+        await fresh();
     });
 
-    it("the Publications in their own window: the buttons filter it, and +N opens the funnel there", async function () {
+    it("the keyboard: Enter opens the menu, the arrows go through it, Enter ticks and leaves it open, Alt does not close it", async function () {
+        await fresh();
+        await roomFor(3);
+        win.focus();
+        type("+").focus();
+        key(type("+"), "Enter");
+        await until(() => menu() && menu().state === "open", "the menu");
+        wvT.realKey(win, "ArrowDown");
+        const active = () => rows().findIndex((m) => m.hasAttribute("_moz-menuactive"));
+        const first = await until(() => (active() >= 0 ? String(active()) : null), "a row under the keyboard");
+        wvT.realKey(win, "ArrowDown");
+        await until(() => active() === Number(first) + 1, "the next one");
+        const t = rows()[active()].getAttribute("data-wv-pp-ptyperow"), n = count((w) => w.as === t);
+        wvT.realKey(win, "Enter");
+        await drawnFor(n, "Enter: only " + t);
+        assert.strictEqual(menu() && menu().state, "open", "still open");
+        assert.strictEqual(row(t).getAttribute("checked"), "true");
+        wvT.realKey(win, "F13", { alt: true });
+        await wvT.sleep(150);   // fixed-wait: nothing closes it.
+        assert.strictEqual(menu() && menu().state, "open", "Alt held for an Alt+click: still open");
+        wvT.realKey(win, "Escape");
+        await until(() => !menu(), "Escape");
+        assert.strictEqual(doc.activeElement, type("+"), "the keyboard on +N");
+        await fresh();
+    });
+
+    it("the Publications in their own window: the buttons filter it, and +N opens its menu here, under itself", async function () {
         await fresh();
         let pw = null;
         try {
@@ -222,9 +421,12 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
             await mouse(type("journalArticle"));
             await until(() => pw.document.querySelector("[data-wv-pp-wfactive] [data-wv-pp-wfkey='type']"), "its chip");
             assert.strictEqual(total(), 12);
-            await mouse(type("+"));
-            await until(() => funnel(pw.document) && funnel(pw.document).querySelector("[data-wv-pp-fsec='type']"), "the funnel in that window");
-            assert.isNull(funnel(), "not on the page");
+            await roomFor(3);
+            await openMenu();
+            press(row("thesis"));
+            await until(() => total() === 2, "the theses, on the page");
+            await until(() => /Thesis/.test(txt(pw.document.querySelector("[data-wv-pp-wfactive] [data-wv-pp-wfkey='type']"))), "and in that window");
+            await closeMenu();
         }
         finally {
             if (pw) { try { wv._wvPeopleWorksFunnelClose(pw); } catch (e) {} pw.close(); await wvT.waitFor(() => (pw.closed ? true : null), 4000, 50); }
@@ -244,22 +446,48 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         await fresh();
         const h = head(), got = [];
         try {
-            for (let px = Math.round(h.getBoundingClientRect().width); px >= 280; px -= 20) {
+            for (let px = 1500; px >= 280; px -= 20) {
                 h.style.width = px + "px";
                 await wvT.sleep(100);   // fixed-wait: its ResizeObserver.
                 const all = [...["all", "lib", "oa"].map(part), ...buttons()].map((e) => e.getBoundingClientRect()), r = h.getBoundingClientRect();
                 assert.isAtMost(Math.max(...all.map((b) => b.right)), r.right + 1, px + ": in the row");
                 assert.isAtMost(Math.max(...all.map((b) => b.top)) - Math.min(...all.map((b) => b.top)), 3, px + ": one line");
                 const shown = buttons().filter((b) => b.getAttribute("data-wv-pp-ptype") !== "+").length;
-                assert.strictEqual(num(type("+")), "+" + (6 - shown), px + ": the others behind +N");
+                if (shown < 6) assert.strictEqual(num(type("+")), "+" + (6 - shown), px + ": the others behind +N");
+                assert.strictEqual(seen(type("+")), shown < 6, px + ": +N only for others");
                 got.push(h.getAttribute("data-wv-pp-scw") + shown);
             }
         }
         finally { h.style.width = ""; }
         const forms = got.filter((x, i) => x !== got[i - 1]);
-        assert.deepEqual(forms.slice(0, 4), ["words3", "words2", "words1", "words0"], "the types first: " + forms);
-        assert.isTrue(forms.slice(4).every((f) => !f.startsWith("words")), "then the words: " + forms);
+        const words = forms.filter((f) => f.startsWith("words"));
+        assert.deepEqual([words[0], words[words.length - 1]], ["words6", "words0"], "the types first: " + forms);
+        assert.deepEqual(words, words.slice().sort().reverse(), "one after the other");
+        assert.deepEqual(forms.slice(0, words.length), words, "then the words: " + forms);
         Zotero.debug("[wv-types] " + forms.join(", "));
+        await fresh();
+    });
+
+    it("text at 200 %: the same row, in its width, on one line", async function () {
+        await fresh();
+        const rt = root();
+        try {
+            const w1 = type("journalArticle").getBoundingClientRect().width;
+            rt.style.fontSize = 2 * parseFloat(win.getComputedStyle(rt).fontSize) + "px";
+            for (const px of [1300, 900, 620]) {
+                head().style.width = px + "px";
+                wv._wvPeopleScopeFit(win);
+                const all = [...["all", "lib", "oa"].map(part), ...buttons()].map((e) => e.getBoundingClientRect()), r2 = head().getBoundingClientRect();
+                assert.isAtMost(Math.max(...all.map((b) => b.right)), r2.right + 1, px + ": in the row");
+                assert.isAtMost(Math.max(...all.map((b) => b.top)) - Math.min(...all.map((b) => b.top)), 5, px + ": one line");
+                const shown = buttons().filter((b) => b !== type("+")).length;
+                assert.strictEqual(seen(type("+")), shown < 6, px + ": +N only for others");
+            }
+            head().style.width = "1300px";
+            wv._wvPeopleScopeFit(win);
+            assert.isAbove(type("journalArticle").getBoundingClientRect().width, 1.3 * w1, "larger");
+        }
+        finally { rt.style.fontSize = ""; }
         await fresh();
     });
 
@@ -296,10 +524,6 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
             await mouse(part("lib"));
             await drawnFor(5, "picture");
             await both("journal-articles-in-libraries");
-            await fresh();
-            await mouse(type("+"));
-            await wvT.sleep(500);   // fixed-wait: the funnel's reads.
-            await both("funnel-at-type");
             await fresh();
             const up = /** @type {HTMLElement} */ (head().parentElement);
             for (const px of [560, 440, 300]) {

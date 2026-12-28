@@ -253,4 +253,28 @@ describe("lib/people-record -- what a rejected identifier's record gave", () => 
             expect(shown(r, "grant"), what + ", both rejected").to.not.include("Grant 1");
         }
     });
+    it("the address moves only from the rejected profile's; a value without one is not a typed identifier's", () => {
+        const u: [string, string] = ["institution", "Both U."], url = (r: WvPpRecord) => r.lines.find((l) => l.value === "Both U.")!.url;
+        const r = rec(...profile("A1", u), ...profile("A2", u));
+        wvPpMerge(r, profile("A1", u), DAY);
+        expect(url(r)).to.equal(OA + "A1");
+        wvPpAct(r, "openalex", "A1", "reject");
+        expect(url(r)).to.equal(OA + "A2");
+        const s = rec(...profile("A1", u), ...profile("A2", u, ["institution", "Two U."]), ...profile("A3"));
+        wvPpAct(s, "institution", "Two U.", "reject");
+        wvPpAct(s, "openalex", "A3", "reject");
+        expect(url(s)).to.equal(OA + "A2");
+        const t = rec(line("openalex", "A1", "me"), line("openalex", "A2", "openalex", OA + "A2"), line("institution", "Left U.", "openalex"));
+        wvPpAct(t, "openalex", "A1", "reject");
+        expect(live(t, "institution")).to.deep.equal(["Left U."]);
+    });
+    it("an answer of several pages says itself if it is whole; a grant the iD alone had given is still the iD's once the profile gives it", () => {
+        for (const [what, first, iD, stays] of [["pages, cut", yes(gr(1, "A1")), { results: [gr(9)], whole: false }, true], ["pages, all", yes(gr(1, "A1")), { results: [gr(9)], whole: true }, false], ["the iD's alone before", yes(), null, true]] as const) {
+            const r = rec(...profile("A1"), IDL);
+            asked(r, first, yes(gr(1, "A1")));
+            asked(r, yes(gr(1, "A1")), iD);
+            wvPpAct(r, "openalex", "A1", "reject");
+            expect(shown(r, "grant").includes("Grant 1"), what).to.equal(stays);
+        }
+    });
 });

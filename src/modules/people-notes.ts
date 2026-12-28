@@ -75,19 +75,24 @@ interface EditorInstanceLike {
 type NoteEditorEl = XULElement & {
     mode: string; viewMode: string; item: WvPpNoteItem; placeholder: string;
     _id(id: string): HTMLElement | null;
-    onInit(f: () => void): void; saveSync(): void; getCurrentInstance(): EditorInstanceLike | null;
+    onInit(f: () => void): void; saveSync(): void; focus(): void; getCurrentInstance(): EditorInstanceLike | null;
 };
 
 declare const Zotero: {
     debug(s: string): void;
     Libraries: { userLibraryID: number };
 };
+declare const Services: { focus: { getFocusedElementForWindow(w: Window, deep: boolean, out: object): Element | null } };
 declare const IOUtils: { profileBeforeChange?: { addBlocker(name: string, f: () => Promise<unknown>): void; removeBlocker(f: () => Promise<unknown>): void } };
 
 /** The parts of ProseMirror's document and transaction used here (the editor page's own objects). */
-interface PmNode { type: { name: string }; attrs: { src?: string | null }; childCount: number; nodeSize: number; child(i: number): PmNode }
-interface PmTr { delete(a: number, b: number): PmTr; insertText(t: string, a: number, b: number): PmTr; addMark(a: number, b: number, m: unknown): PmTr }
-interface PmView { state: { doc: PmNode; tr: PmTr; schema: { marks: { link: { create(a: object): unknown } } } }; dispatch(tr: PmTr): void }
+interface PmNode { type: { name: string }; attrs: { src?: string | null }; childCount: number; nodeSize: number; child(i: number): PmNode;
+    resolve(p: number): { parent: { inlineContent: boolean } }; textBetween(a: number, b: number): string }
+interface PmTr { doc: PmNode; setMeta(k: string, v: unknown): PmTr; delete(a: number, b: number): PmTr; insertText(t: string, a: number, b: number): PmTr; addMark(a: number, b: number, m: unknown): PmTr }
+/** A selection as ProseMirror writes it, and its class (`fromJSON` of the base class makes any kind). */
+interface PmSelJSON { type: string; anchor: number; head?: number }
+interface PmSel { toJSON(): PmSelJSON; constructor: { fromJSON(doc: PmNode, json: object): PmSel } }
+interface PmView { hasFocus(): boolean; state: { selection: PmSel; doc: PmNode; tr: PmTr & { setSelection(s: PmSel): PmTr }; schema: { marks: { link: { create(a: object): unknown } } } }; dispatch(tr: PmTr): void }
 
 /** The pictures of `inst`'s text taken out: one with a web address becomes that address, a link. */
 function wvPpNoteNoPictures(inst: EditorInstanceLike) {
@@ -148,6 +153,13 @@ interface NoteHost { box: HTMLElement; ed: NoteEditorEl; rec: string; item: WvPp
     /** The part of the page the place scrolls with. */
     top?: Element | null; onScroll?: () => void }
 const hosts = new WeakMap<Window, NoteHost>();
+/** Where the user was in a researcher's note when Weavero ended: the selection, the scroll, whether the keys went to it. */
+export interface WvPpNoteSpot { s: PmSelJSON; y: number; f?: boolean; /** The caret stood after a space. */ sp?: boolean }
+/** The editor page's view and the box its text scrolls in. */
+const viewOf = (h: NoteHost): { view: PmView | null; box: Element | null } => {
+    const inst = h.ed.getCurrentInstance(), page = inst && inst._iframeWindow.wrappedJSObject._currentEditorInstance;
+    return { view: (page && page._editorCore && (page._editorCore as { view?: PmView }).view) || null, box: inst ? inst._iframeWindow.document.querySelector(".editor-core") : null };
+};
 /** The windows whose editor is being made, and for whom. */
 const making = new WeakMap<Window, string>();
 /** A write that failed is tried again after this long (lib/store.ts has made its own attempts by then). */
@@ -200,6 +212,9 @@ class _PeopleNotesMixin {
     declare _wvPpNoteT: unknown;
     /** The last write failed: the text is in memory only. */
     declare _wvPpNoteErr: boolean | undefined;
+    /** Where the user was in each note, by researcher: taken at this instance's end, and what the one before left. */
+    declare _wvPpNoteSpots: Record<string, WvPpNoteSpot> | undefined;
+    declare _wvPpNoteSpotsBack: Record<string, WvPpNoteSpot> | null | undefined;
 
     /** Where the notes live (a method: a spec puts its own in). */
     _wvPpNoteStore(): WvPpNoteStore { return RECORD_STORE; }
@@ -434,7 +449,7 @@ class _PeopleNotesMixin {
         };
         // This note is in no library: it may cite from each of them.
         inst._openCitationDialog = (nodeID, citation, _libraries, openedEmpty) => cls._openCitationDialog.call(inst, nodeID, citation, null, openedEmpty);
-        const ready = () => { if (hosts.get(win) === h) { this._wvPpNoteReady(h); this._wvPpNoteRead(h); } };
+        const ready = () => { if (hosts.get(win) === h) { this._wvPpNoteReady(h); this._wvPpNoteRead(h); this._wvPpNoteSpotBack(win, h); } };
         inst.reinit = async (state) => { h.last = h.given = undefined; await cls.reinit.call(inst, state); await inst._initPromise; ready(); };
         inst._initPromise.then(ready).catch((e: unknown) => dbg("ready err", e));
     }
@@ -494,13 +509,13 @@ class _PeopleNotesMixin {
             h.at = at;
             if (at) {
                 const again = () => { const P = live(); if (P) P._wvPpNotePlace(win); };
-                h.ro = new win.ResizeObserver(again);
-                h.ro.observe(at);
+                const ro: ResizeObserver = h.ro = new win.ResizeObserver(again);
+                ro.observe(at);
                 // In one column the place moves with what is above it, and with the scroll.
                 const above = at.closest(".wv-pp-tracks"), prof = above ? above.querySelector(":scope > .wv-pp-track-profile") : null;
-                if (prof) h.ro.observe(prof);
+                if (prof) ro.observe(prof);
                 h.top = at.closest(".wv-pp-ptop");
-                if (h.top) { h.ro.observe(h.top); h.onScroll = again; h.top.addEventListener("scroll", again, { passive: true }); }
+                if (h.top) { ro.observe(h.top); h.onScroll = again; h.top.addEventListener("scroll", again, { passive: true }); }
                 // The page's place for it owns the editor, for who reads the page by its structure.
                 if (!h.box.id) h.box.id = (root as HTMLElement).id + "-note";
                 at.setAttribute("aria-owns", h.box.id);
@@ -555,7 +570,55 @@ class _PeopleNotesMixin {
      *  2026-12-22: the words of the last second were lost at an update). Guard: test/zz-reload-people-note.spec.js. */
     _wvPpNoteKeepLast() {
         this._wvPpNoteKeepAll();
+        this._wvPpNoteSpotsTake();
         void this._wvPpNoteFlush();
+    }
+
+    /** Where the user is in each researcher's note open now, for the instance that comes after this one (people.ts
+     *  _wvPeopleTabsPersist): these editors are Weavero's own and go with it, a Zotero note's stays. */
+    _wvPpNoteSpotsTake() {
+        const out: Record<string, WvPpNoteSpot> = {};
+        for (const w of [...(this as unknown as NotesLive)._wvPpNotewins(), ...this._wvPpNoteWins()]) {
+            const h = hosts.get(w);
+            if (!h || (!h.own && !h.at)) continue;
+            try {
+                const { view, box } = viewOf(h);
+                if (!view) continue;
+                const j = view.state.selection.toJSON(), at = Number(j.anchor), sp = j.type === "text" && j.head === j.anchor && at > 1 && view.state.doc.textBetween(at - 1, at) === " ", el = Services.focus.getFocusedElementForWindow(w, true, {});
+                out[h.rec] = { s: { type: String(j.type), anchor: Number(j.anchor), ...(j.head === undefined ? {} : { head: Number(j.head) }) }, y: box ? box.scrollTop : 0,
+                    f: !!el && !!box && el.ownerDocument === box.ownerDocument, ...(sp ? { sp } : {}) };
+            } catch (e) { dbg("spot err", e); }
+        }
+        this._wvPpNoteSpots = out;
+    }
+
+    /** The editor of `h` just made by the instance after a reload or an update: the user is put back where they were. Once.
+     *  The keys go to it again only if nothing else has them (noteupd147, 2026-12-26: an update of Weavero showed the
+     *  Overview in place of the note being typed). Guard: test/zz-reload-people-note.spec.js. */
+    _wvPpNoteSpotBack(win: Window, h: NoteHost) {
+        const all = this._wvPpNoteSpotsBack, spot = all && all[h.rec];
+        if (!all || !spot) return;
+        delete all[h.rec];
+        try {
+            const { view, box } = viewOf(h), inst = h.ed.getCurrentInstance();
+            if (!view || !inst) return;
+            const base = Object.getPrototypeOf(view.state.selection.constructor) as PmSel["constructor"];
+            try {
+                // A space at the end of a line is not in the page made anew: the place after it is outside the line, where the
+                // next key starts a line of its own. The space just typed is put back, else the next word would touch the last one.
+                const tr = view.state.tr, line = (p: number) => { let q = Math.min(p, tr.doc.nodeSize - 2); while (q > 0 && !tr.doc.resolve(q).parent.inlineContent) q--; return q || p; };
+                const at = spot.s.anchor;
+                if (spot.sp && line(at) === at - 1) { tr.insertText(" ", at - 1, at - 1); tr.setMeta("addToHistory", false); }
+                const s = spot.s.type === "text" ? { type: "text", anchor: line(at), head: line(spot.s.head ?? at) } : spot.s;
+                view.dispatch(tr.setSelection(base.fromJSON(tr.doc, wvCloneFor(s, inst._iframeWindow) as object)));
+            } catch (e) { dbg("caret back err", e); }
+            if (box && typeof spot.y === "number") box.scrollTop = spot.y;
+            if (!spot.f || h.own || !h.at) return;
+            const t = (this as unknown as NotesLive)._wvPeopleTabOf(win), el = Services.focus.getFocusedElementForWindow(win, true, {});
+            if (!t || (win as unknown as { Zotero_Tabs: { selectedID: string } }).Zotero_Tabs.selectedID !== t.id) return;
+            if (el && /^(input|textarea|search-textbox|iframe|browser)$/i.test(el.localName)) return;
+            h.ed.focus();
+        } catch (e) { dbg("spot back err", e); }
     }
 
     /** The editors of researcher `id`'s note on the pages, taken away. */

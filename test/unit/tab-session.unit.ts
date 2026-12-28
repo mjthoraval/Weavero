@@ -2,7 +2,7 @@
 // session (MJT 2026-12-03, 29 tabs lost at a start on Zotero 11.0-beta.7). The
 // in-Zotero guard is test/people-tab-session.spec.js.
 import { expect } from "chai";
-import { wvTabContentType, wvTabSessionHooksOn, wvTabSessionHooksOff, wvTabSessionHooksAre, WV_ONLY_TAB_TYPES, wvStoppedRestoreGap, wvMissingSavedTabs, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvBootPaneStates, wvMayBeFirstWindow, wvSessionRestoreDone, wvRestoreBegin, wvRestoreEnd, wvRestoreRunning, WvSavedTab } from "../../src/lib/tab-session";
+import { wvTabContentType, wvTabSessionHooksOn, wvTabSessionHooksOff, wvTabSessionHooksAre, WV_ONLY_TAB_TYPES, wvOnlyTabType, wvStoppedRestoreGap, wvMissingSavedTabs, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvBootPaneStates, wvMayBeFirstWindow, wvSessionRestoreDone, wvRestoreBegin, wvRestoreEnd, wvRestoreRunning, WvSavedTab, wvTabSessionErrText, wvZoteroSession } from "../../src/lib/tab-session";
 
 type Hook = (tab: unknown, i: number, ctx: unknown) => Promise<unknown>;
 const fakeWin = (hooks: Record<string, Hook> = {}) => ({ Zotero_Tabs: { tabHooks: { restoreState: hooks } } });
@@ -42,7 +42,7 @@ describe("lib/tab-session — the restoreState hooks", () => {
     it("a hook that is not Weavero's is left alone, on and off", () => {
         const theirs: Hook = async () => ({ itemID: 1, id: "x" });
         const w = fakeWin({ wvpeople: theirs });
-        expect(wvTabSessionHooksOn(w, "t1")).to.deep.equal([]);
+        expect(wvTabSessionHooksOn(w, "t1")).to.deep.equal(WV_ONLY_TAB_TYPES.filter((t) => t !== "wvpeople"));
         wvTabSessionHooksOff(w);
         expect(w.Zotero_Tabs.tabHooks.restoreState.wvpeople).to.equal(theirs);
     });
@@ -88,6 +88,22 @@ describe("lib/tab-session — the restoreState hooks", () => {
         expect(wvTabSessionHooksOn(null, "t1")).to.deep.equal([]);
         expect(() => wvTabSessionHooksOff({ Zotero_Tabs: {} })).to.not.throw();
     });
+    it("undoClose: a hook per Weavero type opens the tab again; taken off, another plugin's left", async () => {
+        const theirs = async () => true;
+        const undo: Record<string, any> = { theirtab: theirs };
+        const w = { Zotero_Tabs: { tabHooks: { restoreState: {}, undoClose: undo } } };
+        const calls: unknown[] = [];
+        wvTabSessionHooksOn(w, "t1");
+        expect(Object.keys(undo), "nothing to reopen with: none").to.deep.equal(["theirtab"]);
+        wvTabSessionHooksOn(w, "t1", async (win, index, type) => { calls.push([win === w, index, type]); return true; });
+        expect(Object.keys(undo)).to.deep.equal(["theirtab", ...WV_ONLY_TAB_TYPES]);
+        expect(await undo.wvpeople({}, 3)).to.equal(true);
+        expect(calls).to.deep.equal([[true, 3, "wvpeople"]]);
+        wvTabSessionHooksOn(w, "t2", async () => { throw new Error("x"); });
+        expect(await undo.wvpeople({}, 3), "a reopen that throws").to.equal(false);
+        wvTabSessionHooksOff(w);
+        expect(undo).to.deep.equal({ theirtab: theirs });
+    });
 });
 
 const lib = (extra: Partial<WvSavedTab> = {}): WvSavedTab => ({ type: "library", title: "My Library", ...extra });
@@ -109,6 +125,12 @@ describe("lib/tab-session — wvStoppedRestoreGap()", () => {
         const saved = [lib(), rd(11), pp, rd(12)];
         const gap = wvStoppedRestoreGap(saved, [{ type: "library" }, { type: "reader-unloaded", data: { itemID: 11 } }]);
         expect(gap!.missing.map((m) => m.index)).to.deep.equal([3]);
+    });
+    it("a tab before the stop that is not there was closed since: only those after it are missing", () => {
+        const saved = [lib(), rd(11), rd(12), pp, rd(13), nt(20)];
+        const gap = wvStoppedRestoreGap(saved, [{ type: "library" }, { type: "reader-unloaded", data: { itemID: 12 } }]);
+        expect(gap!.at).to.equal(3);
+        expect(gap!.missing.map((m) => m.index)).to.deep.equal([4, 5]);
     });
     it("nothing to repair: no record Zotero could stop at", () => {
         expect(wvStoppedRestoreGap([lib(), rd(11)], [{ type: "library" }])).to.equal(null);
@@ -200,6 +222,20 @@ describe("lib/tab-session — wvStoppedRestoreGap()", () => {
         expect(wvStoppedRestoreGap([], [])).to.equal(null);
         expect(wvStoppedRestoreGap([pp], [])).to.equal(null);
     });
+    it("another plugin's tab about the same item is not the document's own tab", () => {
+        const gap = wvStoppedRestoreGap([lib(), pp, rd(11)], [{ type: "library" }, { type: "theirtab", data: { itemID: 11 } }]);
+        expect(gap!.missing.map((m) => m.index)).to.deep.equal([2]);
+    });
+    it("a saved reader record without data stops nothing", () => {
+        const gap = wvStoppedRestoreGap([lib(), pp, { type: "reader", title: "R" }, rd(12)], [{ type: "library" }]);
+        expect(gap!.missing.map((m) => m.index)).to.deep.equal([2, 3]);
+    });
+    it("a document BEFORE another plugin's tab is no sign that the loop went past it", () => {
+        const other: WvSavedTab = { type: "theirtab", title: "T" };
+        const gap = wvStoppedRestoreGap([lib(), rd(11), other, rd(12)], [{ type: "library" }, { type: "reader", data: { itemID: 11 } }], false, () => true);
+        expect(gap!.at).to.equal(2);
+        expect(gap!.missing.map((m) => m.index)).to.deep.equal([3]);
+    });
 });
 
 describe("lib/tab-session — wvBootPaneStates()", () => {
@@ -277,5 +313,28 @@ describe("lib/tab-session — the restoreState calls that run in a window", () =
         wvRestoreBegin(null);
         wvRestoreEnd(undefined);
         expect(wvRestoreRunning(null)).to.equal(false);
+    });
+});
+
+describe("lib/tab-session — Weavero's own tab types", () => {
+    it("known loaded or not; Zotero's are none of them", () => {
+        for (const t of ["wvpeople", "wvsuggested"]) for (const x of [t, t + "-unloaded", t + "-loading"]) expect(wvOnlyTabType(x), x).to.equal(true);
+        for (const x of ["library", "reader", "reader-unloaded", "note", "", null, undefined]) expect(wvOnlyTabType(x), String(x)).to.equal(false);
+    });
+});
+
+describe("lib/tab-session — small values", () => {
+    it("an error's text for the trace", () => {
+        expect(["x", new Error("full"), { message: 5 }, null].map(wvTabSessionErrText)).to.deep.equal(["x", "full", "error", "error"]);
+    });
+    it("Zotero.Session, or null", () => {
+        const g = globalThis as { Zotero?: unknown }, was = g.Zotero, S = {};
+        try {
+            g.Zotero = { Session: S };
+            expect(wvZoteroSession()).to.equal(S);
+            g.Zotero = {};
+            expect(wvZoteroSession()).to.equal(null);
+        }
+        finally { if (was === undefined) delete g.Zotero; else g.Zotero = was; }
     });
 });

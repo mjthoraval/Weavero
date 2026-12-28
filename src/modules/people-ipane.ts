@@ -28,6 +28,7 @@
 //
 // Mixed onto WeaveroPlugin.prototype after people.ts (index.ts).
 
+import type { WvRtOf } from "./retraction";
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl } from "../lib/dom";
@@ -57,7 +58,7 @@ export interface WvZItem {
 }
 interface WvZotero {
     Libraries: { userLibraryID: number };
-    Items: { get(id: number): WvZItem | false | null | undefined };
+    Items: { get(id: number): WvZItem | false | null | undefined; getLibraryAndKeyFromID(id: number): { libraryID: number; key: string } | false };
     Collections: { get(id: number): { name: string } | false | null | undefined };
     debug(s: string): void;
 }
@@ -91,6 +92,9 @@ export const wvPpMatchHow = new Map<string, string>();
  *  mark, as References draws it (citehead140 part 2). Written and cleared with wvPpMatchHow. */
 export const wvPpMatchAmb = new Map<string, number[]>();
 
+/** A publication as the retraction mark asks about it (retraction.ts): your copies when the match is sure, its DOI, its PMID. */
+export const wvPpRtOf = (r: WvPpWorkRowLike): WvRtOf => ({ ids: r.ids && !wvPpMatchAmb.has(r.w.id) ? r.ids : null, doi: r.w.doi, pmid: r.epmc ? r.epmc.pmid : null });
+
 /** A paper's mark on the researcher's lists -- Publications, Latest publications, Citing Papers, the offline list --, ONE
  *  drawing with References' (citehead140 part 2): the dot or the ring; the small library badge when no copy is in My
  *  Library; the dashes when the match is doubtful. Its words are References' then ("Only in <group>...", the papers it
@@ -102,7 +106,7 @@ export function wvPpMarkDraw(doc: Document, mk: HTMLElement, r: { kind: WvPpMark
     const amb = (r.w && wvPpMatchAmb.get(r.w.id)) || undefined;
     let away: number | null = null;
     try {
-        const libs = ids.map((id) => { const it = Zotero.Items.get(id); return it ? it.libraryID : null; }).filter((x): x is number => x != null);
+        const libs = ids.map((id) => { const at = Zotero.Items.getLibraryAndKeyFromID(id); return at ? at.libraryID : null; }).filter((x): x is number => x != null);   // known before the library is loaded
         if (libs.length && !libs.includes(Zotero.Libraries.userLibraryID)) away = libs[0];
     }
     catch (e) {}
@@ -128,7 +132,7 @@ interface WvPpIpHost {
     _wvRefsBadge(hit: WvRefsHit | null): { kind: "user" | "group"; name: string } | null;
     _wvRefsMarkTip(reader: unknown, hit: WvRefsHit | null, entry: null, selfDOIs: undefined, statusOnly: boolean): string;
     _wvRefsShowInLibrary(item: WvZItem, win: Window): Promise<boolean>;
-    _wvRefsMenu(ctx: WvPpRefsCtx, ids: number[], view: string, btn: Element, opts?: { at?: number[]; opens?: boolean; tail?: (pop: Element) => void }): void;
+    _wvRowMenu(ctx: WvPpRefsCtx, ids: number[], el: Element, o: { at?: number[] | null; tail?: (pop: Element) => void }): void;
     _wvPpFindEntry(doc: Document, pop: Element, ids: readonly number[]): void;
     _wvRefsCopyAsMenu(ctx: WvPpRefsCtx, ids: number[], btn: Element): void;
     _wvRefsAct(ctx: WvPpRefsCtx, act: string, ids: number[], view: string, btn?: Element): Promise<boolean>;
@@ -193,7 +197,7 @@ export const WV_PP_IP_CSS = `
   grid-template-rows: auto auto auto auto auto auto; column-gap: 0; align-items: start; }
 .wv-pp-wgrid > .wv-pp-works { display: contents; }
 .wv-pp-wgrid > .wv-pp-works > * { grid-column: 1; min-width: 0; }
-.wv-pp-wgrid > .wv-pp-works > .wv-pp-wtools { grid-row: 2; }
+.wv-pp-wgrid > .wv-pp-works > :is(.wv-pp-wtools, .wv-pp-tslot) { grid-row: 2; }
 .wv-pp-wgrid > .wv-pp-works > .wv-pp-wfbar { grid-row: 4; }
 .wv-pp-wgrid > .wv-pp-works > :is(.wv-pp-wnone, .wv-pp-muted) { grid-row: 5; }
 .wv-pp-wgrid > .wv-pp-works > .wv-pp-muted.wv-oa-limit { grid-row: 3; }
@@ -213,6 +217,9 @@ export const WV_PP_IP_CSS = `
   ${WV_PP_BESIDE} > .wv-pp-wgrid > .wv-split { grid-row: 1 / -1; z-index: 2; }
   ${WV_PP_BESIDE} > .wv-pp-wgrid > .wv-pp-ip { grid-row: 1 / -1; }
   ${WV_PP_BESIDE} > .wv-pp-wgrid > .wv-pp-works > .wv-pp-wlist { margin-block-end: 10px; }
+  /* The names of the tabs without their room beside the pane (people-ptabs.ts headRoom): the row over both, the pane from its line. */
+  ${WV_PP_BESIDE}[data-wv-pp-hwide] > .wv-pp-sectitle { grid-column: 1 / -1; padding-inline-end: 18px; }
+  ${WV_PP_BESIDE}[data-wv-pp-hwide] > .wv-pp-wgrid > :is(.wv-split, .wv-pp-ip) { grid-row: 2 / -1; margin-block-start: -6px; }
 }
 /* The message with no publication selected ("N publications in this view", "Select a publication...") is drawn as
    Zotero's own "N items in this view" (elements/itemMessagePane.js, a description in the item pane): that description
@@ -273,7 +280,8 @@ ${wvRefsBtnCSS(".wv-pp-whcard")}
 .wv-pp-work[role="option"] .wv-pp-wtitle:hover { text-decoration: none; }
 .wv-pp-work[aria-selected="true"], .wv-pp-work[aria-selected="true"]:hover { background: var(--color-quarternary-on-sidepane, var(--fill-quarternary, rgba(127,127,127,.25))); }
 .wv-pp-wlist:focus-within .wv-pp-work[aria-selected="true"] { background: var(--color-accent, #4072e5); color: var(--color-accent-text, #fff); }
-.wv-pp-wlist:focus-within .wv-pp-work[aria-selected="true"] :is(.wv-pp-wmeta, .wv-pp-wyear, .wv-pp-wcited) { color: inherit; }
+.wv-pp-wlist:focus-within .wv-pp-work[aria-selected="true"] :is(.wv-ref-title, .wv-ref-where, .wv-pp-wcited) { color: inherit; }
+.wv-pp-wlist:focus-within .wv-pp-work[aria-selected="true"] .wv-ref-what { -webkit-text-fill-color: currentcolor; }
 .wv-pp-work:focus { outline: none; }
 .wv-pp-work:focus-visible:not([aria-selected="true"]) { outline: 1px dotted var(--color-accent, Highlight); outline-offset: -1px; }
 `;
@@ -400,7 +408,7 @@ class _PeopleIpaneMixin {
         });
     }
 
-    /** The References menu of a work in your libraries, under its row or at the pointer (`at`). */
+    /** The menu of a work (row-menu.ts), under its row or at the pointer (`at`). */
     _wvPeopleWorkMenu(win: Window, row: HTMLElement, at: number[] | null) {
         try {
             const P = this as unknown as WvPpIpHost & _PeopleIpaneMixin;
@@ -410,7 +418,7 @@ class _PeopleIpaneMixin {
             if (!d || !d.r.ids || !d.r.ids.length) return;
             const ids = d.r.ids.slice();
             const tail = (pop: Element) => P._wvPpFindEntry(win.document, pop, ids);
-            P._wvRefsMenu(P._wvPeopleIpCtx(win), ids, "none", row, at ? { at, opens: true, tail } : { opens: true, tail });
+            P._wvRowMenu(P._wvPeopleIpCtx(win), ids, row, { at, tail });
         }
         catch (e) {}
     }
@@ -484,7 +492,7 @@ class _PeopleIpaneMixin {
         const P = this as unknown as WvPpIpHost;
         const box = wvHtmlEl(doc, "div", undefined, undefined, host);
         box.setAttribute("data-wv-pp-ip", "children");
-        let iconMod: { getCSSItemTypeIcon?: (name: string) => HTMLElement } | null = null;
+        let iconMod = null as { getCSSItemTypeIcon?: (name: string) => HTMLElement } | null;
         try { const req = (win as Window & { require?: (m: string) => unknown }).require; iconMod = req ? req("components/icons") as typeof iconMod : null; } catch (e) {}
         const canSplit = P._wvRefsCanSplit(ctx);
         const on = refsCardActs({ _wvPref: (k: string) => P._wvPref(k) });

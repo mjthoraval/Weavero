@@ -12,3 +12,10 @@ export function wvJrNeed(top: number, view: number, base: number): number {
 export function wvJrMelt(room: number, need: number): number {
     return Math.max(0, Math.min(room, need));
 }
+
+/** After the items list of a jump has loaded: the row at the top put there once more? Only when the tree changed under
+ *  it (`rebuilt`: other rows; `from` / `to`: its index then and now), never over the user's own scroll. */
+export function wvJrAgain(o: { rebuilt: boolean; from: number; to: number; scrolled: boolean }): boolean {
+    if (o.to < 0) return false;
+    return o.rebuilt || (o.from !== o.to && !o.scrolled);
+}

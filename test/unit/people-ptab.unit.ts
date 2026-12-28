@@ -1,13 +1,18 @@
 // Node-tier unit tests for the two tab rows of a researcher's page (src/lib/people-ptab.ts: which tab shows, where the
 // arrows go; pure) -- plain Node via `npm run test:unit`. The drawn tabs: test/people-ptabs.spec.js, people-notetab.spec.js.
 import { expect } from "chai";
-import { WV_PP_PTABS, WV_PP_UTABS, wvPpNoteFirstLine, wvPpPtabShown, wvPpTabKey, wvPpUtabShown, wvPpUtabsOf } from "../../src/lib/people-ptab";
+import { WV_PP_PTABS, WV_PP_UTABS, wvPpNoteFirstLine, wvPpPtabShown, wvPpPtabsOf, wvPpTabKey, wvPpUtabShown, wvPpUtabsOf } from "../../src/lib/people-ptab";
 
 const here = { works: false, tree: false };
 
 describe("lib/people-ptab -- the bottom pane's tab", () => {
     it("Publications first and by default (MJT 2026-12-22 12:44); no Notes there any more (16:07)", () => {
-        expect([...WV_PP_PTABS]).to.deep.equal(["works", "tree", "grants"]);
+        expect([...WV_PP_PTABS]).to.deep.equal(["works", "tree", "map", "grants"]);
+        // Connections is on trial: off, its tab is not there, and one chosen before counts for nothing.
+        expect(wvPpPtabsOf(true)).to.deep.equal([...WV_PP_PTABS]);
+        expect(wvPpPtabsOf(false)).to.deep.equal(["works", "tree", "grants"]);
+        expect(wvPpPtabShown({ tab: "map" }, here)).to.equal("map");
+        expect(wvPpPtabShown({ tab: "map" }, here, wvPpPtabsOf(false))).to.equal("works");
         expect(wvPpPtabShown(null, here)).to.equal("works");
         expect(wvPpPtabShown(undefined, here)).to.equal("works");
         expect(wvPpPtabShown({ tab: null }, here)).to.equal("works");
@@ -70,5 +75,8 @@ describe("lib/people-ptab -- both rows", () => {
         expect(wvPpTabKey(T, "Home", "b", false)).to.equal("a");
         expect(wvPpTabKey(T, "End", "a", false)).to.equal("c");
         expect(wvPpTabKey(T, "Enter", "a", false)).to.equal(null);
+    });
+    it("no other key moves the focus, on the second tab as on the first", () => {
+        for (const key of ["Enter", "Tab", " "]) expect(wvPpTabKey(["a", "b", "c"] as const, key, "b", false), key).to.equal(null);
     });
 });

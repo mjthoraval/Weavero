@@ -12,7 +12,9 @@
 //    windows, annotation orders and saved-search folders too (noterev141c).
 //  - the file cannot be WRITTEN (bookmarks, outlines, saved windows): a debug line only, and the edits were
 //    gone at the close. Said once now, until a write succeeds and carries them (noterev141b); annotation
-//    orders, tab sessions and the addresses kept as plain text too (noterev141d).
+//    orders, tab sessions and the addresses kept as plain text too (noterev141d); the researchers (notsame142).
+//  - the file is CHANGED by another hand while Zotero runs (a copy put back, a folder shared between two computers):
+//    the next save, an automatic one too, wrote over it. It is copied aside first (sesskeep150, 27 December 2026).
 // The runner's own files, put back at the end.
 
 describe("Weavero — bookmarks and outlines: an edit that is not saved says so, an odd file is copied aside", function () {
@@ -24,15 +26,17 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
     let edits = 0;
     const aside = async (path) => (await IOUtils.getChildren(PathUtils.parent(path)))
         .filter(p => p.startsWith(path + ".corrupt-")).sort();
+    const replaced = async (path) => (await IOUtils.getChildren(PathUtils.parent(path)))
+        .filter(p => p.startsWith(path + ".replaced-")).sort();
     const bytes = async (path) => Array.from(await IOUtils.read(path)).join(",");
 
     const STORES = [
         {
-            name: "bookmarks.json", toast: "wv-bm-unsaved-toast", title: "Bookmarks",
+            name: "bookmarks.json", toast: "wv-bm-unsaved-toast", title: "Bookmarks", outside: true,
             path: () => wv._bmFilePath(),
             reset: () => { wv._bmInitPromise = null; wv._bmDoc = null; wv._bmReadOnly = false; },
             load: () => wv._bmInit(),
-            edit: () => wv._bmReaderAdd(1, "WVEDITSX", { type: "url", url: "https://example.org/", label: "x" }),
+            edit: () => wv._bmReaderAdd(1, "WVEDITSX", { type: "url", url: "https://example.org/", label: "é 日本" }),   // more bytes than letters
             silent: () => wv._bmPersistSilent(),
             readOnly: () => wv._bmReadOnly,
             // No `bookmarks` list; a document's bookmarks intact.
@@ -42,7 +46,7 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             writeSaid: true,
         },
         {
-            name: "outlines.json", toast: "wv-ol-unsaved-toast", title: "Outline",
+            name: "outlines.json", toast: "wv-ol-unsaved-toast", title: "Outline", outside: true,
             path: () => wv._wvOutlineFilePath(),
             reset: () => { wv._wvOutlineInitPromise = null; wv._wvOutlineRoot = null; wv._wvOutlineReadOnly = false; },
             load: () => wv._wvOutlineInit(),
@@ -57,7 +61,7 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
         },
         {
             // Every write is the user's edit: no automatic one to keep quiet.
-            name: "search-folders.json", toast: "wv-sf-unsaved-toast",
+            name: "search-folders.json", toast: "wv-sf-unsaved-toast", outside: true,
             path: () => wv._wvSfPath(),
             reset: () => { wv._wvSfLoading = null; wv._wvSfDoc = null; wv._wvSfReadOnly = false; wv._wvSfUnsavedBox = null; },
             load: async () => { await wv._wvSfLoad(); wv._wvSfRefreshAll(); },
@@ -71,7 +75,7 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
         },
         {
             // Automatic: a converted annotation taking the place of the one it replaces.
-            name: "ann-order.json", toast: "wv-ann-unsaved-toast", title: "Annotation order",
+            name: "ann-order.json", toast: "wv-ann-unsaved-toast", title: "Annotation order", outside: true,
             path: () => wv._wvAnnOrderPath(),
             reset: () => { wv._wvAnnOrderDoc = null; wv._wvAnnOrderLoading = false; wv._wvAnnOrderReadOnly = false; },
             load: () => wv._wvAnnOrderReady(),
@@ -90,7 +94,7 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             writeSaid: true,
         },
         {
-            name: "tab-sessions.json", toast: "wv-sessions-unsaved-toast", title: "Tab sessions",
+            name: "tab-sessions.json", toast: "wv-sessions-unsaved-toast", title: "Tab sessions", outside: true,
             path: () => wv._wvTabSessionPath(),
             reset: () => { wv._wvTabSessionInitPromise = null; wv._wvTabSessionDoc = null; wv._wvTabSessionReadOnly = false; },
             load: () => wv._wvTabSessionInit(),
@@ -108,7 +112,7 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
         },
         {
             // Its title is the command's own name. Automatic: a note erased for good leaves the list.
-            name: "plain-addresses.json", toast: "wv-pa-unsaved-toast", title: "Keep as Plain Text",
+            name: "plain-addresses.json", toast: "wv-pa-unsaved-toast", title: "Keep as Plain Text", outside: true,
             path: () => wvT.lib().wvStorePath("plain-addresses.json"),
             reset: () => { wv._wvPa = null; wv._wvPaLoading = null; wv._wvPaReadOnly = false; wv._wvPaNewer = false; },
             load: () => wv._wvPaLoad(),
@@ -126,7 +130,18 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             writeSaid: true,
         },
         {
-            name: "saved-windows.json", toast: "wv-swin-unsaved-toast", title: "Saved Windows",
+            // Every change in Researchers goes through one save. Automatic: what a look-up kept already says, taken over.
+            name: "people.json", toast: "wv-people-unsaved-toast", title: "Researchers", outside: true,
+            path: () => wv._wvPeoplePath(),
+            reset: () => { wv._wvPeopleDB = null; wv._wvPeopleLoading = null; },
+            load: () => wv._wvPeopleLoad(),
+            edit: () => wv._wvPeopleCreate("Wvedits", "X" + (++edits)),
+            silent: () => wv._wvPeopleSave([]),
+            readOnly: () => wv._wvPeopleDB.readOnly,
+            writeSaid: true,
+        },
+        {
+            name: "saved-windows.json", toast: "wv-swin-unsaved-toast", title: "Saved Windows", outside: true,
             path: () => wv._wvSavedWindowsPath(),
             reset: () => { wv._wvSavedWinInitPromise = null; wv._wvSavedWinDoc = null; wv._wvSavedWinReadOnly = false; },
             load: () => wv._wvSavedWindowsInit(),
@@ -139,16 +154,24 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             want: [],
             writeSaid: true,
         },
+        {
+            // Not written, a window removed from the list came back at the next start and one just closed was nowhere (24 December 2026).
+            name: "recently-closed.json", toast: "wv-closed-unsaved-toast", title: "Recently Closed",
+            path: () => wv._wvRcPath(),
+            reset: () => { wv._wvRcInitP = null; wv._wvRcDoc = null; wv._wvRcLoaded = false; wv._wvRcReadOnly = ""; },
+            load: () => wv._wvRcLoad(),
+            edit: () => { wv._wvRcAdd("main", "wvedits", [{ itemID: 999999991, title: "x", isNote: false }], { saved: {} }); },
+            silent: () => wv._wvRcPersist(true),
+            readOnly: () => !!wv._wvRcReadOnly,
+            writeSaid: true,
+        },
     ];
 
     before(async function () {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
         if (!wv) wvT.absent("!wv");
-        for (const m of ["_bmInit", "_bmPersist", "_bmPersistSilent", "_wvOutlineInit", "_wvOutlinePersist", "_wvOutlinePersistSilent", "_wvTbPinSeed", "_wvSfLoad", "_wvSfPersist", "_wvAnnOrderReady", "_wvAnnOrderRekey", "_wvTabSessionInit", "_wvTabSessionPersist", "_wvPaLoad", "_wvPaFlush"]) wvT.method(m);
+        for (const m of ["_bmInit", "_bmPersist", "_bmPersistSilent", "_wvOutlineInit", "_wvOutlinePersist", "_wvOutlinePersistSilent", "_wvTbPinSeed", "_wvSfLoad", "_wvSfPersist", "_wvAnnOrderReady", "_wvAnnOrderRekey", "_wvTabSessionInit", "_wvTabSessionPersist", "_wvPaLoad", "_wvPaFlush", "_wvRcLoad", "_wvRcAdd"]) wvT.method(m);
         seededHad = Zotero.Prefs.get(SEEDED);
-        // Unset, a draw of the pins makes them and saves bookmarks.json by itself, now and then over the odd file a case has
-        // just placed (red once in five runs, 2026-12-26).
-        Zotero.Prefs.set(SEEDED, true);
     });
 
     after(() => {
@@ -161,6 +184,7 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             const toast = () => doc().getElementById(s.toast);
             /** @type {string} */ let original;
             /** @type {string[]} */ let asideBefore;
+            /** @type {string[]} */ let replacedBefore;
 
             beforeEach(async () => {
                 const left = toast(); if (left) left.click();   // another spec's edit on a read-only store
@@ -168,6 +192,7 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
                 await (s.settle || s.silent)();   // the file exists, its writes are done
                 original = await IOUtils.readUTF8(s.path());
                 asideBefore = await aside(s.path());
+                replacedBefore = await replaced(s.path());
                 wv._wvUnsavedTold = null;
             });
 
@@ -175,6 +200,7 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
                 await wvT.lib().wvStoreChain(s.path());   // a load that found an odd file writes the usable form
                 const t = toast(); if (t) t.click();
                 for (const p of await aside(s.path())) if (!asideBefore.includes(p)) await IOUtils.remove(p);
+                for (const p of await replaced(s.path())) if (!replacedBefore.includes(p)) await IOUtils.remove(p);
                 await IOUtils.writeUTF8(s.path(), original);
                 s.reset(); wv._wvUnsavedTold = null;
                 await s.load();
@@ -235,6 +261,31 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
                 assert.lengthOf(both, 2);
                 assert.strictEqual(await IOUtils.readUTF8(first[0]), text, "the first copy is not overwritten");
                 assert.strictEqual(await IOUtils.readUTF8(both.filter(p => p !== first[0])[0]), text2);
+            });
+
+            if (s.outside) it("a file changed from outside is copied aside before a save goes over it, once; the same bytes written again are no change", async () => {
+                const copies = () => replaced(s.path());
+                const had = await copies();
+                const save = () => (s.settle || s.silent)();
+                const chain = () => wvT.lib().wvStoreChain(s.path());
+                await IOUtils.writeUTF8(s.path(), original);
+                await save(); await chain();
+                assert.deepEqual(await copies(), had, "the same bytes: no copy");
+                const put = JSON.stringify(Object.assign(JSON.parse(original), { wvOutside: "put back by hand" }));
+                await IOUtils.writeUTF8(s.path(), put);
+                await save(); await chain();
+                const made = (await copies()).filter(p => !had.includes(p));
+                assert.lengthOf(made, 1, "one copy");
+                assert.match(made[0], /\.replaced-\d{13}$/);
+                assert.strictEqual(await IOUtils.readUTF8(made[0]), put, "the file as it was put there");
+                await s.edit(); await chain();
+                await save(); await chain();
+                assert.lengthOf(await copies(), had.length + 1, "Weavero's own saves make none");
+                assert.isNull(toast(), "saved");
+                await IOUtils.writeUTF8(s.path(), put);
+                await save(); await chain();
+                assert.lengthOf(await copies(), had.length + 1, "the same content again: the copy is there already");
+                assert.notInclude(await IOUtils.readUTF8(s.path()), "wvOutside", "and what is open in Zotero is saved");
             });
 
             if (s.odd) it("when the copy cannot be made, nothing is written over the odd file", async () => {
@@ -312,6 +363,27 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             await wv._wvSfPersist();
         }
     });
+
+    for (const [file, load, save] of [["relations.json", "_wvTrStoreGet", "_wvTrSave"], ["nondup.json", "_wvNdStoreGet", "_wvNdSave"], ["ref-choices.json", "_wvRcStoreGet", "_wvRcSave"]])
+        it(file + " changed from outside: copied aside before a save goes over it, once", async () => {
+            for (const m of [load, save]) wvT.method(m);
+            const path = wvT.lib().wvStorePath(file);
+            await wv[load](); await wv[save]();
+            const original = await IOUtils.readUTF8(path), had = await replaced(path);
+            const made = async () => (await replaced(path)).filter(p => !had.includes(p));
+            const put = JSON.stringify(Object.assign(JSON.parse(original), { wvOutside: "put back by hand" }));
+            try {
+                await IOUtils.writeUTF8(path, put);
+                await wv[save]();
+                const copies = await made();
+                assert.lengthOf(copies, 1, "one copy");
+                assert.strictEqual(await IOUtils.readUTF8(copies[0]), put, "the file as it was put there");
+                assert.notInclude(await IOUtils.readUTF8(path), "wvOutside", "and what is open in Zotero is saved");
+                await wv[save]();
+                assert.lengthOf(await made(), 1, "Weavero's own saves make none");
+            }
+            finally { for (const p of await made()) await IOUtils.remove(p); }
+        });
 
     // Review j7-upgrade 7 (2026-12-24). The page says a read-only file itself (people-tab.spec.js): no notice here.
     it("people.json without its list: copied aside before any write; not copied, never written over", async () => {

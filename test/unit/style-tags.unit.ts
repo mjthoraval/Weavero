@@ -3,7 +3,7 @@
 // $tagColorsLookup) and the selected coloured fill of its tag selector
 // (scss/components/_tagSelector.scss `.colored.selected:not(.emoji)`).
 import { expect } from "chai";
-import { wvTagPaint, wvFilterTagRules, wvFilterTileRules } from "../../src/lib/style";
+import { wvTagPaint, wvFilterTagRules, wvFilterTileRules, wvViewIdSel, wvViewIdsCss } from "../../src/lib/style";
 
 describe("lib/style -- wvTagPaint() (Zotero's tag colour tokens)", () => {
     const rows: Array<[unknown, string | null]> = [
@@ -68,5 +68,21 @@ describe("lib/style -- wvFilterTagRules() (the coloured tag chips)", () => {
         expect(tagMedia).to.match(/@media \(prefers-color-scheme: dark\)\{#q \.wv-filter-opt\.wv-filter-tag-colored\[data-selected="true"\]/);
         expect(wvFilterTagRules("", "none").join("\n")).not.to.include("wv-ui-dark");
         expect(wvFilterTagRules("", "none").join("\n")).not.to.include("@media");
+    });
+    it("the tiles' dark selection: by the media query, or not at all", () => {
+        const media = wvFilterTileRules("", "media").join("\n"), none = wvFilterTileRules("", "none").join("\n");
+        expect(media).to.include("@media (prefers-color-scheme: dark){.wv-filter-opt[data-selected=\"true\"]{");
+        expect(media).not.to.include("wv-ui-dark");
+        expect(none).not.to.include("wv-ui-dark");
+        expect(none).not.to.include("@media");
+    });
+});
+
+describe("lib/style -- the library view's ids in every library tab", () => {
+    it("an id becomes a list of its three forms; a longer id is left alone; a table's rows are kept out", () => {
+        expect(wvViewIdSel("zotero-items-tree")).to.equal('#zotero-items-tree, [id^="zotero-items-tree-tab-"], #zotero-items-tree-zotero-pane');
+        expect(wvViewIdsCss("#zotero-items-tree .x{}")).to.equal(':is(#zotero-items-tree,[id^="zotero-items-tree-tab-"],#zotero-items-tree-zotero-pane) .x{}');
+        expect(wvViewIdsCss("#collection-tree{}")).to.equal(':is(#collection-tree,[id^="collection-tree-tab-"]:not(.row),#collection-tree-zotero-pane){}');
+        expect(wvViewIdsCss("#zotero-items-tree-other{}")).to.equal("#zotero-items-tree-other{}");
     });
 });

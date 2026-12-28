@@ -30,6 +30,7 @@ import { wvGhAwards } from "../lib/people-holder";
 import { WV_PP_AWARDS_MAX, WV_PP_AWARDS_PAGE, WV_PP_EPMC_MAX, WvPpAwards, WvPpEpmcList, wvPpAwardsCut, wvPpAwardsJoin, wvPpAwardsNext, wvPpAwardsRead, wvPpEpmcCut, wvPpEpmcMore, wvPpEpmcUpto } from "../lib/people-part";
 import { WvPpRecord, wvPpIds, wvPpLiveLines, wvPpMerge, wvPpToday } from "../lib/people-record";
 import { WV_PP_WORKS_MAX, WV_PP_WORKS_PAGE, WV_PP_YEAR_NONE, WvPpCut, wvPpCutOf, wvPpGrantsOver, wvPpReach, wvPpWalkLeft, wvPpWalkNext, wvPpWalkSplit, wvPpWorksRest } from "../lib/people-rest";
+import { wvReadable } from "../lib/answers";
 import { WV_PP_API, WvPpWork, wvPpKeepAbstracts, wvPpWorks, wvPpWorksCount, wvPpWorksHidden } from "../lib/people-sources";
 import { wvMainWins } from "../lib/windows";
 import { wvPpPaperGrantsSet } from "./people-grants";
@@ -68,7 +69,8 @@ interface Rest { busy: boolean; stop: boolean; read: number; total: number; why:
  *  from the page, which ends it when it is left. */
 export interface WvPpRestAsk { start?: number; fresh?: boolean; page?: boolean }
 /** The Publications' box on a page, with what makes its list grow in place (people.ts _wvPeopleRenderWorks). */
-export type WvPpWorksBox = HTMLElement & { _wvWorksMore?: () => Promise<void> };
+/** `_wvWorksLate`: more was read while it was still being made. */
+export type WvPpWorksBox = HTMLElement & { _wvWorksMore?: () => Promise<void>; _wvWorksLate?: boolean };
 
 interface RestHost {
     _wvPpRest?: Map<string, Rest>;
@@ -154,7 +156,7 @@ class _PeopleRestMixin {
             // Its failure after Stop is nobody's.
             asked.catch(() => {});
             const a = await Promise.race([asked, halted]);
-            return stopped() ? null : a;
+            return stopped() ? null : wvReadable(a);
         };
         P._wvPeopleRestDraw(id);
         try {
@@ -261,7 +263,7 @@ class _PeopleRestMixin {
             // Its failure after Stop is nobody's.
             asked.catch(() => {});
             const w = await Promise.race([asked, halted]);
-            return over() ? null : w;
+            return over() ? null : wvReadable(w);
         };
         try {
             // Each walk read to its end leaves less to read; the profiles are few.
@@ -339,8 +341,11 @@ class _PeopleRestMixin {
             if (!v || v.sel !== id) continue;
             if (v.src) other = true;
             for (const w of [m, wvPpPopOf(m)]) {
-                const box = w ? w.document.querySelector<WvPpWorksBox>("[data-wv-pp-record='" + id + "'] .wv-pp-works") : null;
-                if (box && box._wvWorksMore) { try { await box._wvWorksMore(); } catch (e) { say("draw err: " + wvCoWhy(e).text); } }
+                // Two while a page takes the place of another (people.ts _wvPeopleWorksHold).
+                for (const box of w ? Array.from(w.document.querySelectorAll<WvPpWorksBox>("[data-wv-pp-record='" + id + "'] .wv-pp-works")) : []) {
+                    if (!box._wvWorksMore) { box._wvWorksLate = true; continue; }
+                    try { await box._wvWorksMore(); } catch (e) { say("draw err: " + wvCoWhy(e).text); }
+                }
             }
         }
         if (other) P._wvPeopleRenderAll();
@@ -432,5 +437,5 @@ class _PeopleRestMixin {
 }
 
 const _restDescriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(_PeopleRestMixin.prototype);
-delete _restDescriptors.constructor;
+delete (_restDescriptors as { constructor?: unknown }).constructor;
 export const peopleRestMethods = _restDescriptors;

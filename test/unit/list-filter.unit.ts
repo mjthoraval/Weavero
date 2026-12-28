@@ -10,6 +10,13 @@ import type { WvLfRow, WvLfChipsOn, WvLfQuery, WvLfOrderSpec } from "../../src/l
 const row = (o: Partial<WvLfRow> & { order: number }): WvLfRow => ({ hay: "", year: 0, type: "", pdf: false, lib: false, added: 0, cites: 0, title: "", first: "", ...o });
 const chips = (o: Partial<WvLfChipsOn> = {}): WvLfChipsOn => ({ ...wvLfChipsNone(), ...o });
 
+describe("lib/list-filter -- the joined letters and the hyphens of a PDF's text", () => {
+    it("\"film\" finds \"\uFB01lm\", its mark on the two joined letters", () => {
+        expect(wvLfFold("Thin \uFB01lm \uFB02ow, o\uFB00set, e\uFB03cient, ba\uFB04e, co\u2010flow, co\u2011flow")).to.equal("thin film flow, offset, efficient, baffle, co-flow, co-flow");
+        expect(wvLfMarks("Thin \uFB01lm", ["film"])).to.deep.equal([[5, 8]]);
+    });
+});
+
 describe("lib/list-filter -- wvLfFold()", () => {
     const rows: Array<[string, string]> = [["Élan Šimek", "elan simek"], ["Straße Søren Łódź", "strasse soren lodz"], ["“A–B” l’été", "“a-b” l'ete"], ["", ""]];
     for (const [s, want] of rows) it(JSON.stringify(s), () => expect(wvLfFold(s)).to.equal(want));
@@ -36,6 +43,12 @@ describe("lib/list-filter -- wvLfParse()", () => {
         expect(wvLfQueryEmpty(wvLfParse("  "))).to.equal(true);
         expect(wvLfQueryEmpty(wvLfParse("1999"))).to.equal(false);
         expect(wvLfMarkWords(wvLfParse("drop -solid drop jet"))).to.deep.equal(["drop", "jet"]);
+    });
+    it("an unknown field is no order; an ascending spec stays ascending; a long dash leaves a word out", () => {
+        expect(wvLfSortParse({ field: "bogus", dir: "asc" } as unknown as WvLfOrderSpec)).to.equal(null);
+        expect(wvLfSortParse("bogus:asc")).to.equal(null);
+        expect(wvLfSortParse({ field: "title", dir: "asc" })).to.deep.equal({ field: "title", dir: "asc" });
+        expect(wvLfParse("–solid")).to.deep.equal({ words: [{ neg: true, text: "solid" }], years: [] });
     });
 });
 
@@ -74,6 +87,13 @@ describe("lib/list-filter -- wvLfPass()", () => {
         expect(wvLfChipsActive(null)).to.equal(false);
         expect(wvLfChipsActive(chips({ lib: "out" }))).to.equal(true);
     });
+    it("a chip alone filters: type, year, PDF, in library", () => {
+        const rs = [row({ order: 0, type: "journalArticle" }), row({ order: 1, type: "book" })];
+        expect(wvLfOrder(rs, wvLfParse(""), chips({ types: ["book"] }), "paper", "paper")).to.deep.equal([1]);
+        for (const c of [{ types: ["book"] }, { since: 2020 }, { pdf: true }]) expect(wvLfChipsActive(chips(c)), JSON.stringify(c)).to.equal(true);
+        expect(wvLfPass(row({ order: 0 }), wvLfParse(""), chips({ lib: "in" }))).to.equal(false);
+        expect(wvLfPass(row({ order: 0 }), wvLfParse(""), chips({ lib: "out" }))).to.equal(true);
+    });
 });
 
 describe("lib/list-filter -- the orders", () => {
@@ -86,6 +106,8 @@ describe("lib/list-filter -- the orders", () => {
         ["paper:desc", { field: "paper", dir: "asc" }],
         [{ field: "paper", dir: "desc" }, { field: "paper", dir: "asc" }],
         [{ field: "title", dir: "desc" }, { field: "title", dir: "desc" }],
+        // Nor has "the user's papers first".
+        ["mine", { field: "mine", dir: "asc" }], [{ field: "mine", dir: "desc" }, { field: "mine", dir: "asc" }],
         ["bogus", null], ["year:up", null], ["", null], [null, null],
     ];
     for (const [v, want] of parse) it("wvLfSortParse(" + JSON.stringify(v) + ")", () => expect(wvLfSortParse(v)).to.deep.equal(want));
@@ -130,6 +152,11 @@ describe("lib/list-filter -- the orders", () => {
         expect(by("relevance:asc")).to.deep.equal([5, 0, 4, 2, 1, 3]);
     });
 
+    it("mine: the user's papers first, then the others, each newest first, unknown years last; a tie keeps the list's order", () => {
+        const rs = [row({ order: 0, year: 2024 }), row({ order: 1, lib: true, year: 0 }), row({ order: 2, lib: true, year: 2001 }), row({ order: 3, year: 0 }), row({ order: 4, lib: true, year: 2010 }), row({ order: 5, year: 2024 }), row({ order: 6, lib: true, year: 2010 })];
+        expect(wvLfOrder(rs, wvLfParse(""), chips(), "mine", "paper")).to.deep.equal([4, 6, 2, 1, 0, 5, 3]);
+    });
+
     it("filters then orders; the natural order is not sorted again; a bad sort is the natural order", () => {
         expect(wvLfOrder(rows, wvLfParse("2010"), chips(), "cited:desc", "paper")).to.deep.equal([3, 0]);
         expect(wvLfOrder(rows, wvLfParse(""), chips(), "year:desc", "year:desc")).to.deep.equal([0, 1, 2, 3]);
@@ -146,6 +173,20 @@ describe("lib/list-filter -- the orders", () => {
         expect(yields).to.equal(2 + 1);
         expect(r.value).to.deep.equal(wvLfOrder(many, wvLfParse("odd"), chips(), "year:asc", "paper"));
         expect(r.value.length).to.equal(4500 / 2);
+    });
+    it("by how many papers of a set, by the paper's order, and the ties", () => {
+        const by = (rs: WvLfRow[], sort: string, natural = "paper") => wvLfOrder(rs, wvLfParse(""), chips(), sort, natural);
+        const set = [row({ order: 0, set: 1, year: 2010 }), row({ order: 1, set: 3, year: 2005 }), row({ order: 2, year: 2020 }), row({ order: 3, set: 3, year: 2015 })];
+        expect(by(set, "set:desc")).to.deep.equal([3, 1, 0, 2]);
+        expect(by(set, "set:asc")).to.deep.equal([2, 0, 3, 1]);
+        expect(by([2, 0, 1].map((order) => row({ order })), "paper", "year:desc")).to.deep.equal([1, 2, 0]);
+        // One author: the oldest first, whichever way the names go; no year last.
+        const one = [2015, 2010, 0].map((year, order) => row({ order, year, first: "smith" }));
+        for (const s of ["author:asc", "author:desc"]) expect(by(one, s), s).to.deep.equal([1, 0, 2]);
+        // No year: the papers you have first, then the list's own order.
+        expect(by([1, 1, 0].map((tie, order) => row({ order, tie })), "year:desc")).to.deep.equal([2, 0, 1]);
+        // Nothing known of either: the list's own order, not the one the rows come in.
+        for (const s of ["cited:desc", "relevance:desc"]) expect(by([row({ order: 1 }), row({ order: 0 })], s), s).to.deep.equal([1, 0]);
     });
 });
 
@@ -167,6 +208,16 @@ describe("lib/list-filter -- wvLfChips()", () => {
         expect([wvLfChips(mixed, false, false).pdf, wvLfChips(mixed, false).inLib]).to.deep.equal([-1, -1]);
         expect(wvLfChips([], true).since).to.equal(null);
     });
+    it("no chip for nothing; the most common types first; Since only where it cuts", () => {
+        const none = wvLfChips([row({ order: 0 }), row({ order: 1 })], true);
+        expect([none.pdf, none.inLib, none.outLib]).to.deep.equal([-1, -1, -1]);
+        const types = ["thesis", "book", "book", "webpage", "journalArticle", "journalArticle", "journalArticle"].map((type, order) => row({ order, type }));
+        expect(wvLfChips(types, false).types).to.deep.equal([{ type: "journalArticle", count: 3 }, { type: "book", count: 2 }, { type: "thesis", count: 1 }]);
+        const since = (...years: number[]) => wvLfChips(years.map((year, order) => row({ order, year })), false).since;
+        expect(since(2024, 2019, 2018, 2013, 2009, 2007, 2003, 2001, 1998)).to.deep.equal({ year: 2015, count: 3 });
+        expect(since(2024, 2023, 2022, 2021, 2021, 2020), "2020 would keep them all").to.deep.equal({ year: 2023, count: 2 });
+        expect(since(2012, 0, 0), "one year only").to.equal(null);
+    });
 });
 
 describe("lib/list-filter -- wvLfMarks()", () => {
@@ -185,6 +236,10 @@ describe("lib/list-filter -- wvLfMarks()", () => {
         ["nothing here", ["drop"], []],
         ["", ["drop"], []],
         ["drop", [], []],
+        // Typed in another order than the text's: every one marked, in the text's order.
+        ["Drop impact on viscous films", ["films", "drop"], [[0, 4], [23, 28]]],
+        // A word that is not in this text (it is in the row's other line): the others are marked all the same.
+        ["Drop impact on viscous films", ["splash", "drop"], [[0, 4]]],
     ];
     for (const [t, w, want] of rows) it(JSON.stringify(t) + " / " + w.join(","), () => expect(wvLfMarks(t, w)).to.deep.equal(want));
 });
@@ -198,5 +253,12 @@ describe("lib/list-filter -- the filter by source", () => {
         expect(pass(sel(["pdf", "openalex"], []))).to.deep.equal([true, true, true]);
         expect(pass(sel([], ["pdf"]))).to.deep.equal([false, false, true]);
         expect(pass(sel(["pdf"], ["openalex"]))).to.deep.equal([true, false, false]);
+    });
+});
+
+describe("lib/list-filter -- the mark of a word that ends in an accent", () => {
+    it("holds the accent when it is a character of its own", () => {
+        expect(wvLfMarks("Re\u0301sume\u0301 of tests", ["resume"])).to.deep.equal([[0, 8]]);
+        expect(wvLfMarks("R\u00e9sum\u00e9 of tests", ["resume"])).to.deep.equal([[0, 6]]);
     });
 });

@@ -88,6 +88,7 @@ describe("Weavero — Researchers: profiles on other sites, found at an update o
     };
 
     before(async function () {
+        calls.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleGet", "_wvPeopleClipText", "_wvPeopleProfileAsk", "_wvPeopleProfileSet", "_wvPeopleRefresh", "_launchURL"]) wvT.method(m);
         win = Zotero.getMainWindow();
@@ -96,7 +97,8 @@ describe("Weavero — Researchers: profiles on other sites, found at an update o
         // The clipboard fills a field on its focus event, which a window that is not the active one never sends.
         assert.isOk(await wvT.waitFor(() => { if (Services.focus.activeWindow === win) return true; win.focus(); return null; }, 5000, 100), "fixture: the window active");
         stub("_wvPeopleGet", async (url) => { calls.push(url); const a = answer(url); if (!a) { const e = /** @type {any} */ (new Error("HTTP 404")); e.status = 404; throw e; } return a; });
-        stub("_wvOaGet", async (url) => { calls.push(url); return { results: [], meta: { count: 0 } }; });
+        // As when OpenAlex is turned off in Settings: nothing taken from it, nothing said (an empty list is no answer for a profile).
+        stub("_wvOaGet", async (url) => { calls.push(url); throw Object.assign(new Error("OpenAlex is off in Settings"), { wvOff: "openalex" }); });
         stub("_wvPeopleGetText", async (url) => { calls.push(url); throw new Error("not in this spec"); });
         stub("_wvPeopleClipText", () => clip);
         stub("_launchURL", (url) => { launched.push(url); });
@@ -319,7 +321,7 @@ describe("Weavero — Researchers: profiles on other sites, found at an update o
         await until(() => q("[data-wv-pp-gsq='" + GS + "'] [data-wv-pp-gsa='yes']"), "is it theirs");
         assert.isFalse(bare.lines.some((l) => l.fact === "scholar"), "asked first");
         q("[data-wv-pp-gsq='" + GS + "'] [data-wv-pp-gsa='yes']").click();
-        await until(() => q("[data-wv-pp-act='gs-read']") && values("scholar").length, "known, and a line of the Identifiers");
+        await until(() => !q("[data-wv-pp-gsq]") && values("scholar").length, "known, and a line of the Identifiers");
         assert.deepEqual(bare.lines.filter((l) => l.fact === "scholar").map((l) => [l.value, l.source, l.status]), [[GS, "me", "chosen"]]);
         assert.deepEqual(calls.filter((c) => /scholar\.google|researchgate|scholarmate|cnki|baidu|aminer|scopus|webofscience/.test(c)), ["https://scholar.google.com/citations?user=" + GS + "&hl=en"], "nothing asked of these sites but the page of the profile given, once");
     });

@@ -43,6 +43,8 @@ export interface WvLfRow {
     first: string;
     /** Its relevance, the feeds' 0 to 99 (modules/feeds.ts _wvFdRank); -1 or absent: none (sorted last). */
     rel?: number;
+    /** In the lists of a set of papers (modules/set-lists.ts): how many of them cite it, or it cites. Absent: 0. */
+    set?: number;
 }
 
 /** The orders a list could be shown in until 1.2.1-lfsort.1, each a field and a
@@ -54,8 +56,8 @@ export const WV_LF_SORTS: WvLfSort[] = ["paper", "newest", "oldest", "cited", "t
  *  bar's design (MJT 2026-11-22): a field, picked from the dropdown chip's menu,
  *  and its direction, the arrow chip beside it -- `asc` drawn ↑, `desc` ↓, as the
  *  reader draws them (reader-panels.ts _wvAnnSortBarEnsure). */
-export type WvLfField = "paper" | "year" | "cited" | "relevance" | "title" | "author" | "added";
-export const WV_LF_FIELDS: WvLfField[] = ["paper", "year", "cited", "relevance", "title", "author", "added"];
+export type WvLfField = "mine" | "paper" | "set" | "year" | "cited" | "relevance" | "title" | "author" | "added";
+export const WV_LF_FIELDS: WvLfField[] = ["mine", "paper", "set", "year", "cited", "relevance", "title", "author", "added"];
 export type WvLfDir = "asc" | "desc";
 export interface WvLfOrderSpec { field: WvLfField; dir: WvLfDir }
 /** A spec, or a stored string ("year:asc", or an old order such as "newest"). */
@@ -64,14 +66,15 @@ export type WvLfSortLike = WvLfOrderSpec | string;
 /** Each field's direction when it is picked (the reader's rule: switching to a
  *  field takes its default, re-picking the field keeps its direction): the
  *  newest years and dates, the most cited and the most relevant first, titles and names A to Z. */
-export const WV_LF_FIELD_DIR: Record<WvLfField, WvLfDir> = { paper: "asc", year: "desc", cited: "desc", relevance: "desc", title: "asc", author: "asc", added: "desc" };
+export const WV_LF_FIELD_DIR: Record<WvLfField, WvLfDir> = { mine: "asc", paper: "asc", set: "desc", year: "desc", cited: "desc", relevance: "desc", title: "asc", author: "asc", added: "desc" };
 
 /** Does `field` have a direction? Not the paper's order: it is the list as the
  *  paper prints it -- an arrangement, not a scale, as the reader's Manual order
  *  has no arrow either -- and the default header stays one chip lighter in a
- *  narrow pane (lfsort.1). */
+ *  narrow pane (lfsort.1). Nor "mine", the user's papers first, then the others,
+ *  each newest first (the Connections section's lists). */
 export function wvLfFieldHasDir(field: WvLfField): boolean {
-    return field !== "paper";
+    return field !== "paper" && field !== "mine";
 }
 
 /** What an old one-word order stood for (until 1.2.1-lfsort.1). */
@@ -97,13 +100,14 @@ export function wvLfSortParse(v: WvLfSortLike | null | undefined): WvLfOrderSpec
     }
     const s = String(v).trim();
     if (Object.prototype.hasOwnProperty.call(OLD_ORDERS, s)) { const o = OLD_ORDERS[s as WvLfSort]; return { field: o.field, dir: o.dir }; }
+    if (s === "mine") return { field: "mine", dir: "asc" };
     const m = s.match(/^([a-z]+):(asc|desc)$/);
     if (!m || WV_LF_FIELDS.indexOf(m[1] as WvLfField) < 0) return null;
     const field = m[1] as WvLfField;
     return { field, dir: wvLfFieldHasDir(field) ? (m[2] as WvLfDir) : "asc" };
 }
 
-/** The stored form of `spec`: "paper", or "<field>:<dir>". */
+/** The stored form of `spec`: "paper", "mine", or "<field>:<dir>". */
 export function wvLfSortStr(spec: WvLfOrderSpec): string {
     return wvLfFieldHasDir(spec.field) ? spec.field + ":" + spec.dir : spec.field;
 }
@@ -133,9 +137,10 @@ export function wvLfChipsActive(c: WvLfChipsOn | null | undefined): boolean {
 /** Letters NFD does not take apart, and the marks typed for a dash or a quote. */
 const FOLD_EXTRA: Record<string, string> = {
     "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i",
-    "ς": "σ", "’": "'", "‘": "'", "–": "-", "—": "-",
+    "ς": "σ", "’": "'", "‘": "'", "–": "-", "—": "-", "\u2010": "-", "\u2011": "-",
+    "\uFB00": "ff", "\uFB01": "fi", "\uFB02": "fl", "\uFB03": "ffi", "\uFB04": "ffl",
 };
-const FOLD_EXTRA_RX = /[ßæœøłđðþıς’‘–—]/g;
+const FOLD_EXTRA_RX = /[ßæœøłđðþıς’‘–—\u2010\u2011\uFB00-\uFB04]/g;
 const MARKS_RX = /[̀-ͯ]/g;
 
 /** `s` without accents, in lower case ("Élan Šimek" -> "elan simek"). */
@@ -289,8 +294,10 @@ function cmpOf(spec: WvLfOrderSpec): (a: WvLfRow, b: WvLfRow) => number {
     const descKnown = (x: number, y: number) => (x === y ? 0 : !x ? 1 : !y ? -1 : y - x);
     const tie = (a: WvLfRow, b: WvLfRow) => (a.tie || 0) - (b.tie || 0);
     switch (spec.field) {
+        case "mine": return (a, b) => Number(b.lib) - Number(a.lib) || descKnown(a.year, b.year) || a.order - b.order;
         case "year": return (a, b) => num(a.year, b.year) || tie(a, b) || a.order - b.order;
         case "cited": return (a, b) => (up ? a.cites - b.cites : b.cites - a.cites) || tie(a, b) || descKnown(a.year, b.year) || a.order - b.order;
+        case "set": return (a, b) => (up ? (a.set || 0) - (b.set || 0) : (b.set || 0) - (a.set || 0)) || tie(a, b) || descKnown(a.year, b.year) || a.order - b.order;
         case "relevance": return (a, b) => {
             // 0 is a score; none is none, last both ways. A tie: the list's own order, whoever has the paper.
             const x = a.rel ?? -1, y = b.rel ?? -1;
@@ -368,7 +375,9 @@ export function wvLfMarks(text: string, words: string[]): Array<[number, number]
         for (let k = f.indexOf(w); k >= 0; k = f.indexOf(w, k + w.length)) {
             const a = at[k], lastAt = at[k + w.length - 1];
             const cp = s.codePointAt(lastAt) as number;
-            spans.push([a, lastAt + (cp > 0xffff ? 2 : 1)]);
+            let end = lastAt + (cp > 0xffff ? 2 : 1);
+            while (end < s.length && s[end] >= "\u0300" && s[end] <= "\u036f") end++;
+            spans.push([a, end]);
         }
     }
     spans.sort((x, y) => x[0] - y[0] || x[1] - y[1]);

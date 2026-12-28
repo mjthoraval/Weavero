@@ -60,4 +60,10 @@ describe("lib/sdt -- a pack read in steps (wvSdtMaterializeSteps)", () => {
         const bare = { materialize: () => rd.materialize() };
         assert.deepEqual(await wvSdtMaterializeSteps(bare, async () => {}, () => false), await rd.materialize());
     });
+    it("an empty chunk is not read", async () => {
+        const clock = { t: 0 }, rd = fakeReader(2, 3, clock);
+        rd.index.chunkBlockStarts.splice(1, 0, 3);   // 0, 3, 3, 6
+        assert.deepEqual(await wvSdtMaterializeSteps(rd, async () => {}, () => false, 8, () => clock.t), await rd.materialize());
+        assert.equal(rd.reads, 2);
+    });
 });

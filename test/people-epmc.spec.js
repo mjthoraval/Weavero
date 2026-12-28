@@ -54,6 +54,9 @@ describe("Weavero — Researchers: Europe PMC", function () {
         if (url.startsWith("https://api.openalex.org/works")) return { meta: { count: WORKS.length }, results: JSON.parse(JSON.stringify(WORKS)) };
         if (url.startsWith("https://api.openalex.org/awards")) return { meta: { count: 0 }, results: [] };
         if (url.startsWith("https://api.openalex.org/")) return { id: "https://openalex.org/A5000000001", display_name: "Ute Ondarra", orcid: "https://orcid.org/" + ORCID, meta: { count: 0 }, results: [] };
+        // Nothing there, as each of the two says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (url.startsWith("https://pub.orcid.org/")) return { person: {}, "activities-summary": {} };
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const cache = () => wv._wvPeopleCacheRead(rec.id);
@@ -174,7 +177,8 @@ describe("Weavero — Researchers: Europe PMC", function () {
         assert.strictEqual(n.textContent.replace(/[⁨⁩]/g, ""), "+ 2 not in OpenAlex");
         assert.include(n.getAttribute("title"), "Europe PMC", "where they are from: in the tooltip");
         assert.strictEqual(n.tabIndex, 0, "which the keyboard reaches");
-        assert.isNull(main().querySelector(".wv-pp-muted[data-wv-pp-nooa]"), "none left by the author's name alone");
+        assert.strictEqual(n.getAttribute("data-wv-pp-nooa"), "2", "all the list has besides OpenAlex's");
+        assert.deepEqual(n.getAttribute("title").replace(/[\u2068\u2069]/g, "").split("\n").slice(0, 2), ["From Europe PMC and in your libraries: 1", "Only from Europe PMC: 1"], "none left by the author's name alone");
         const p = wv._wvPeopleWtProbe(win);
         assert.deepEqual(p.items[p.ids.indexOf("epmc-MED-40000005")], [item.id]);
         // The choice over the overview counts the row in no library, and does not call it OpenAlex's.
@@ -263,7 +267,8 @@ describe("Weavero — Researchers: Europe PMC", function () {
             wv._wvPeopleSrcfClose(win);
             await by(["openalex"], [], ["W1", "W2", "W3"], null);
             // In the library too: still there by the user's own copy.
-            await by([], ["epmc"], ["W1", "W2", "W3", E5], null);
+            // Listed by it and by Europe PMC, not by OpenAlex: counted, so that the numbers add up (pubsfrom142).
+            await by([], ["epmc"], ["W1", "W2", "W3", E5], "1");
             await by([], ["epmc", "items"], ["W1", "W2", "W3"], null);
         }
         finally { wv._wvPeopleSrcfClose(win); wv._wvPeopleSrcfSet(win, rec.id, null); }
@@ -301,6 +306,22 @@ describe("Weavero — Researchers: Europe PMC", function () {
         assert.deepEqual(why, { 429: "busy", 503: "busy", 500: "failed" });
     });
 
+    // G42 (2026-12-27): every asking put today's day on all of them, and half a year never came.
+    it("a work it had no abstract of keeps the day it was asked for, when another is asked for later", async function () {
+        const real = wv._wvPeopleGet, was = await cache();
+        const ago = (days) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10), old = ago(170);
+        try {
+            await wv._wvPeopleCacheWrite(rec.id, { ...was, epmcabs: { date: old, none: ["MED/40000009"] } });
+            wv._wvHostHold = {};
+            wv._wvPeopleGet = async () => ({ resultList: { result: [] } });
+            assert.deepEqual(await wv._wvPeopleEpmcAbsRead(rec.id, ["MED/40000004"], new Map(), () => false), { asked: 1, got: 0, left: 0, why: "" });
+            const kept = (await cache()).epmcabs;
+            assert.sameMembers(kept.none, ["MED/40000009", "MED/40000004"]);
+            assert.deepEqual(kept.days, { "MED/40000009": old }, "ten days later it is asked for again");
+        }
+        finally { wv._wvPeopleGet = real; wv._wvHostHold = {}; await wv._wvPeopleCacheWrite(rec.id, was); }
+    });
+
     it("Look Up What Is Missing: the abstracts in one request, for the works without one, shown with their source", async function () {
         this.timeout(120000);
         await wv._wvPeopleSourcesComplete(win, rec.id);
@@ -327,6 +348,32 @@ describe("Weavero — Researchers: Europe PMC", function () {
         assert.deepEqual(ep().filter((u) => u.includes("resultType=core")), []);
         const now = await cache();
         assert.deepEqual([now.works.map((w) => w.absSrc), now.epmc.works.filter((e) => e.abs).length], [["epmc", "epmc", undefined], 1]);
+    });
+
+    // Review 2026-12-27: a "<" of a comparison cost an abstract all up to the next ">"; the ones kept so stay cut in the caches.
+    it("an abstract kept before it was kept whole: shown until the next Look Up What Is Missing, which asks for it once more; the rest of the cache as it was", async function () {
+        this.timeout(120000);
+        const before = JSON.parse(JSON.stringify(await cache())), PART = "Aim A drop on a hot 3 mm.";
+        const cut = JSON.parse(JSON.stringify(before));
+        for (const w of cut.works) if (w.id === "W1") { w.abstract = PART; delete w.absWhole; }
+        for (const e of cut.epmc.works) if (e.id === "40000005") { e.abs = PART; delete e.absWhole; }
+        assert.notDeepEqual(cut, before, "two kept as an earlier Weavero kept them");
+        await wv._wvPeopleCacheWrite(rec.id, cut);
+        wv._wvPeopleWorksForget(rec.id);
+        calls = [];
+        await show();
+        const ip = await pick("W1");
+        assert.include(ip.textContent, PART, "still shown");
+        assert.deepEqual(calls, [], "opening the page asks nothing");
+        await wv._wvPeopleSourcesComplete(win, rec.id);
+        const core = ep().filter((u) => u.includes("resultType=core"));
+        assert.lengthOf(core, 1, "one request");
+        assert.sameMembers([...decodeURIComponent(core[0]).matchAll(/EXT_ID:(\w+)/g)].map((m) => m[1]), ["40000001", "40000005"], "the two, no other");
+        const now = JSON.parse(JSON.stringify(await cache()));
+        assert.deepEqual([now.works, now.epmc, now.epmcabs.none], [before.works, before.epmc, before.epmcabs.none], "whole again, nothing else changed");
+        calls = [];
+        await wv._wvPeopleSourcesComplete(win, rec.id);
+        assert.deepEqual(ep().filter((u) => u.includes("resultType=core")), [], "once");
     });
 
     // The review of 2026-12-23 (r3-lineage.md, 2): a list stays theirs only while the id it was asked by is.

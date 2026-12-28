@@ -109,7 +109,7 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
         await reset("p-nt-2");
         const names = (sel) => Array.from(root().querySelectorAll(sel + " [role='tab']")).map((b) => [b.textContent, b.getAttribute("aria-selected"), b.getAttribute("tabindex")]);
         assert.deepEqual(names(".wv-pp-upane > .wv-pp-uhead"), [["Overview", "true", "0"], ["Notes", "false", "-1"]], "the column's row");
-        assert.deepEqual(names(".wv-pp-bpane").map((x) => x[0]), ["Publications", "Academic Family Tree", "Grants"], "the bottom pane's");
+        assert.deepEqual(names(".wv-pp-bpane").map((x) => x[0]), ["Publications", "Academic Family Tree", "Connections", "Grants"], "the bottom pane's");
         assert.isOk(q(".wv-pp-uhead > [role='tablist']").getAttribute("aria-label"), "named");
         for (const t of ["overview", "notes"]) assert.isOk(doc.getElementById(tabOf(t).getAttribute("aria-controls")), t + ": its panel");
         assert.strictEqual(tabOf("overview").getAttribute("title"), "Overview\nIn your libraries, by author name", "how it counts for a researcher never looked up");
@@ -131,7 +131,7 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
         finally { win.resizeTo(...size); }
         assert.isFalse(seen(q(".wv-pp-overview")), "the Overview away");
         assert.isTrue(seen(q(".wv-pp-bpane .wv-pp-wgrid")), "the publications still there");
-        assert.isTrue(seen(q(".wv-pp-bpane > .wv-pp-sectitle > .wv-pp-popbtn")), "with their window button");
+        assert.isTrue(seen(q(".wv-pp-bpane .wv-pp-popbtn[data-wv-pp-popof='works']")), "with their window button");
         const idoc = frame().contentDocument;
         assert.isOk(idoc.querySelector(".toolbar"), "Zotero's toolbar");
         assert.isOk(await wvT.waitFor(() => (idoc.getElementById("weavero-note-editor-styles") && idoc._wvNoteLinksWired === wv ? true : null), 10000, 100), "wired by Weavero's own path");
@@ -239,15 +239,15 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
     it("the names of both rows in every language, at the narrowest page: none pushed out or squeezed to nothing, the tooltip has the whole name", async function () {
         await reset("p-nt-2");
         const TABS = ["works", "tree", "overview", "notes"], IDS = TABS.map((t) => "weavero-people-sec-" + t);
-        const m = q(".wv-pp-main[data-wv-pp-record]");
         const report = [];
         try {
             for (const px of [900, 480, 371]) {
-                m.style.flex = "none"; m.style.minWidth = "0"; m.style.maxWidth = m.style.width = px + "px";
+                wvT.pageWidth(win, px);
                 for (const loc of ["en-US", "de", "es-ES", "fr-FR", "it-IT", "zh-CN"]) {
                     const names = new win.Localization(["weavero.ftl"], true, undefined, [loc]).formatValuesSync(IDS.map((id) => ({ id })));
                     TABS.forEach((t, i) => { tabOf(t).querySelector(".wv-pp-ptablab").textContent = names[i]; });
-                    const mr = m.getBoundingClientRect(), y = new Set(), cr = col().getBoundingClientRect();
+                    await wvT.sleep(80);   // fixed-wait: the lower row beside the paper's pane, or over it, by its names (people-ptabs.ts headRoom).
+                    const mr = q(".wv-pp-main[data-wv-pp-record]").getBoundingClientRect(), y = new Set(), cr = col().getBoundingClientRect();
                     for (const t of TABS) {
                         const b = tabOf(t).getBoundingClientRect(), l = tabOf(t).querySelector(".wv-pp-ptablab"), at = loc + " " + px + " " + t;
                         y.add(Math.round(b.top));
@@ -262,7 +262,7 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
         }
         finally {
             Zotero.debug("[wv-test] notetab names: " + report.join(", "));
-            for (const k of ["flex", "minWidth", "maxWidth", "width"]) m.style[k] = "";
+            wvT.pageWidth(win, 0);
             wv._wvPeopleTabRender(win);
         }
         for (const t of TABS) assert.isOk(tabOf(t).getAttribute("title").startsWith(tabOf(t).textContent), t + ": the whole name in the tooltip");
@@ -554,12 +554,12 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
             win.resizeTo(1500, 800);
             await reset("p-nt-2");
             await notesOf("p-nt-2");
-            const m = q(".wv-pp-main[data-wv-pp-record]"), box = () => ed().parentElement.getBoundingClientRect();
+            const box = () => ed().parentElement.getBoundingClientRect();
             const text = () => frame().contentDocument.querySelector(".primary-editor").getBoundingClientRect().width;
             const say = [];
             // [the page's width, one column]
             for (const [w, one] of [[2200, false], [1300, false], [940, false], [760, true], [480, true]]) {
-                m.style.flex = "none"; m.style.minWidth = "0"; m.style.maxWidth = m.style.width = w + "px";
+                wvT.pageWidth(win, w);
                 top().scrollTop = 0;
                 await wvT.sleep(250);   // fixed-wait: the page's container queries and the editor's own layout.
                 const pr = q(".wv-pp-track-profile").getBoundingClientRect(), c = col().getBoundingClientRect(), t = top().getBoundingClientRect();
@@ -600,6 +600,7 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
             Zotero.debug("[wv-test] notetop widths: " + say.join("; "));
         }
         finally {
+            wvT.pageWidth(win, 0);
             rec("p-nt-2").lines.length = 0;
             win.resizeTo(size[0], size[1]);
             await wvT.sleep(300);   // fixed-wait: the window's size back.

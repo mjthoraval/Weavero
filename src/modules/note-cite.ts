@@ -18,7 +18,7 @@
 // dialog offers (editorInstance.js openCitationPopup: [libraryID]); a
 // researcher's note (people-notes.ts, `wvOwn`) is in none and cites from each.
 
-import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
+import { wvMenuItem, wvMenuSeparator, wvMenuTip } from "../lib/menu";
 import { wvStr } from "../lib/l10n";
 import { wvLivePlugin } from "../lib/live";
 import { wvPrErrText } from "../lib/prefs-reset";
@@ -33,6 +33,9 @@ interface NcPlan { ok: boolean; why?: string; html?: string; load?: number; earl
 function ncLibOf(ne: { item?: { wvOwn?: boolean; libraryID?: number } | null }): number | null | undefined {
     return ne.item && (ne.item.wvOwn ? null : ne.item.libraryID);
 }
+
+/** Zotero's `<note-editor>`, what is read of it here. */
+export interface NoteEditorEl extends Element { mode?: string; item?: { wvOwn?: boolean; libraryID?: number } | null }
 
 /** A link of the note as the page gives it. */
 interface NcAt { href: string; insertAt: number }
@@ -194,6 +197,31 @@ class _NoteCiteMixin {
         return String(n);
     }
 
+    /** "Add Citation After Link" for the Zotero link at (`x`, `y`) of the note's
+     *  page, null when there is none: one rule for the note's own menu and for
+     *  Weavero's menu of a link (note-editor.ts _openNoteLinkContextMenu, which
+     *  opens instead of it on such a link and gives the link's `href`). Greyed
+     *  with the reason when nothing can be added. */
+    _wvNcLinkEntry(doc: Document, ne: NoteEditorEl, iframe: Element, x: number, y: number, href?: string): Element | null {
+        if (!this._wvNoteCiteOn()) return null;
+        const scope = { mode: "at", x, y, href };
+        const at = this._wvNcLinks(iframe, scope);
+        const link = at.links && at.links[0];
+        if (!link) return null;
+        const plan: NcPlan = ne.mode !== "edit" || at.readOnly ? { ok: false, why: wvStr("weavero-note-cite-why-readonly") }
+            : this._wvNcPlan(link, ncLibOf(ne), !!at.underline);
+        const mi: Element = wvMenuItem(doc, { l10n: { id: "weavero-menu-note-cite-link" }, attrs: { id: "wv-note-cite-link" },
+            disabled: !plan.ok, onCommand: () => { const p = wvLivePlugin(); if (p) p._wvNcRun(ne, scope); } });
+        if (!plan.ok && plan.why) wvMenuTip(mi, plan.why);
+        return mi;
+    }
+
+    /** How many of these links can get a citation; with none, why not the first. */
+    _wvNcCount(found: any, noteLib: number | null | undefined): { n: number; why?: string } {
+        const plans: NcPlan[] = found.links.map((l: any) => this._wvNcPlan(l, noteLib, !!found.underline));
+        return { n: plans.filter((p) => p.ok).length, why: plans.map((p) => (p.ok ? "" : p.why)).find((w) => !!w) };
+    }
+
     /** The citation entries of the note's own menu (from note-nav.ts
      *  _wvNnOnMenuShowing): on a right-clicked Zotero link, "Add Citation
      *  After Link", and with a selection holding Zotero links, "Add Citations
@@ -212,25 +240,16 @@ class _NoteCiteMixin {
             const roWhy = wvStr("weavero-note-cite-why-readonly");
             const top: any[] = [];
             if (st && st.ctxX != null && Date.now() - st.ctxAt <= 3000) {
-                const at = this._wvNcLinks(iframe, { mode: "at", x: st.ctxX, y: st.ctxY });
-                const link = at.links && at.links[0];
-                if (link) {
-                    const ro = ne.mode !== "edit" || at.readOnly;
-                    const plan = ro ? { ok: false, why: roWhy } : this._wvNcPlan(link, noteLib, !!at.underline);
-                    const scope = { mode: "at", x: st.ctxX, y: st.ctxY };
-                    const mi = wvMenuItem(doc, { l10n: { id: "weavero-menu-note-cite-link" }, attrs: { id: "wv-note-cite-link" },
-                        disabled: !plan.ok, onCommand: () => run(scope) });
-                    if (!plan.ok && plan.why) mi.setAttribute("tooltiptext", plan.why);
-                    top.push(mi);
-                }
+                const mi = this._wvNcLinkEntry(doc, ne, iframe, st.ctxX, st.ctxY);
+                if (mi) top.push(mi);
             }
             const selRes = this._wvNcLinks(iframe, { mode: "sel" });
             if (selRes.links && selRes.links.length) {
                 const ro = ne.mode !== "edit" || selRes.readOnly;
-                const n = ro ? 0 : selRes.links.filter((l: any) => this._wvNcPlan(l, noteLib, !!selRes.underline).ok).length;
+                const { n, why } = ro ? { n: 0, why: roWhy } : this._wvNcCount(selRes, noteLib);
                 const mi = wvMenuItem(doc, { l10n: { id: "weavero-menu-note-cite-sel", args: { n } }, attrs: { id: "wv-note-cite-sel" },
                     disabled: !n, onCommand: () => run({ mode: "sel" }) });
-                if (ro) mi.setAttribute("tooltiptext", roWhy);
+                if (!n && why) wvMenuTip(mi, why);
                 top.push(mi);
             }
             if (top.length) {
@@ -242,11 +261,11 @@ class _NoteCiteMixin {
             const all = this._wvNcLinks(iframe, { mode: "all" });
             if (all.links && all.links.length) {
                 const ro = ne.mode !== "edit" || all.readOnly;
-                const n = ro ? 0 : all.links.filter((l: any) => this._wvNcPlan(l, noteLib, !!all.underline).ok).length;
+                const { n, why } = ro ? { n: 0, why: roWhy } : this._wvNcCount(all, noteLib);
                 wvMenuSeparator(doc, menu).id = "wv-note-cite-all-sep";
                 const mi = wvMenuItem(doc, { l10n: { id: "weavero-menu-note-cite-all", args: { n } }, attrs: { id: "wv-note-cite-all" },
                     disabled: !n, onCommand: () => run({ mode: "all" }) }, menu);
-                if (ro) mi.setAttribute("tooltiptext", roWhy);
+                if (!n && why) wvMenuTip(mi, why);
             }
         }
         catch (er) { Zotero.debug("[Weavero] note citation menu err: " + er); }

@@ -279,4 +279,98 @@ describe("Weavero — several items open in one new window", function () {
             wv._wvSetupMultiOpenConsolidation(win);
         }
     });
+
+    // The window of tabs is Zotero 10's: Zotero 11 has its own.
+    it("tabs moved to a new reader window: one alone is grouped too, and none closes that did not open there", async function () {
+        if (wvT.nativeWindows()) this.skip();   // version: a Zotero with its own windows moves the tabs to a main window itself
+        const names = ["_wvOpenFreshReaderWindowAndWait", "_wvWTMountTab", "_wvTabGroupNewFromDeckTabs"], own = names.filter((k) => Object.prototype.hasOwnProperty.call(wv, k)), was = Object.fromEntries(names.map((k) => [k, wv[k]]));
+        const Reader = /** @type {any} */ (Zotero.Reader), open = Reader.open;
+        let closed = [], grouped = [], dead = [], deck = true;
+        const src = { Zotero_Tabs: { _tabs: [pdf1, pdf2, epub1].map((x, i) => ({ id: "wv-t" + i, type: "reader", data: { itemID: x.id } })), close: (id) => { closed.push(id); } } };
+        const run = async (ids, group) => { closed = []; grouped = []; await wv._wvMoveTabsToNewReaderWindow(src, ids, group); return { closed, grouped }; };
+        wv._wvOpenFreshReaderWindowAndWait = async (id) => (deck && !dead.includes(id) ? { focus() {}, _wvWT: { tabs: [{ id: "native", itemID: id }] } } : null);
+        wv._wvWTMountTab = async (w, id) => { if (dead.includes(id)) return null; w._wvWT.tabs.push({ id: "m" + id, itemID: id }); return "m" + id; };
+        wv._wvTabGroupNewFromDeckTabs = (_w, ids) => { grouped.push(ids.length); };
+        Reader.open = async (id) => { if (dead.includes(id)) throw new Error("WV-TEST: does not open"); };
+        try {
+            assert.deepEqual(await run(["wv-t0"], true), { closed: ["wv-t0"], grouped: [1] }, "one tab, a new group");
+            assert.deepEqual(await run(["wv-t0"], false), { closed: ["wv-t0"], grouped: [] }, "one tab, no group");
+            assert.deepEqual(await run(["wv-t0", "wv-t1", "wv-t2"], true), { closed: ["wv-t0", "wv-t1", "wv-t2"], grouped: [3] });
+            dead = [pdf2.id];
+            assert.deepEqual(await run(["wv-t0", "wv-t1", "wv-t2"], true), { closed: ["wv-t0", "wv-t2"], grouped: [2] }, "the second did not open: it stays");
+            for (const group of [true, false]) assert.deepEqual(await run(["wv-t1"], group), { closed: [], grouped: [] }, "alone and not opened: it stays");
+            deck = false;
+            assert.deepEqual(await run(["wv-t0", "wv-t1"], true), { closed: ["wv-t0"], grouped: [] }, "a window each: the one that did not open stays");
+        }
+        finally {
+            for (const k of names) { if (own.includes(k)) wv[k] = was[k]; else delete wv[k]; }
+            Reader.open = open;
+        }
+    });
+
+    // Review of dev.350, J8: several items opened with Shift in Zotero 10, reader-window tabs on. Two or more documents went
+    // into one window and the rest was opened nowhere. Nothing is launched here: Zotero's own open is a recorder.
+    describe("Shift on several items: one window for the documents, Zotero's own way for the rest", function () {
+        this.timeout(60000);
+        /** @type {any} */
+        let word = null;
+        /** @type {any} */
+        let web = null;
+        /** @type {any} */
+        let away = null;
+
+        before(async () => {
+            const path = PathUtils.join(PathUtils.tempDir, "wv-several-" + Date.now() + ".docx");
+            await IOUtils.writeUTF8(path, "WV-TEST not a real document");
+            word = await Zotero.Attachments.importFromFile({ file: Zotero.File.pathToFile(path) });
+            await IOUtils.remove(path);
+            assert.isNotOk(word.attachmentReaderType, "fixture: a type Zotero does not read");
+            web = await wvT.createItem("webpage", { title: "WV-TEST several web", url: "https://example.com/several" });
+            away = await wvT.createTestPDFItem("wv-several-away");
+            await IOUtils.remove(await away.getFilePathAsync());
+        });
+        after(() => wvT.erase(...[word, web, away].filter(Boolean)));
+
+        /** What went into the one window and what Zotero was given, for `items` opened with Shift. */
+        async function opened(items) {
+            const Z = win.ZoteroPane, realOrig = Z._wvOrigViewItems, saved = Object.getOwnPropertyDescriptor(wv, "_wvOpenItemsInOneReaderWindow");
+            const event = { target: null, shiftKey: true }, options = { noLocateOnMissing: false };
+            /** @type {{ merged: number[], zotero: number[] }} */
+            const got = { merged: [], zotero: [] };
+            Z._wvOrigViewItems = async function (its, e, o) {
+                assert.isTrue(this === Z && e === event && o === options, "Zotero's own call, as it was asked");
+                got.zotero.push(...its.map((x) => x.id));
+            };
+            wv._wvOpenItemsInOneReaderWindow = async (o) => { got.merged.push(...o.map((x) => x.id)); return null; };
+            try {
+                wv._wvSetupMultiOpenConsolidation(win);
+                await wvT.withPref("weavero.compactTitleBar", true, () => wvT.withPref("weavero.compactTitleBarReader", true, () => Z.viewItems(items, event, options)));
+            }
+            finally {
+                Z._wvOrigViewItems = realOrig;
+                if (saved) Object.defineProperty(wv, "_wvOpenItemsInOneReaderWindow", saved); else delete wv._wvOpenItemsInOneReaderWindow;
+                wv._wvSetupMultiOpenConsolidation(win);
+            }
+            return got;
+        }
+        const ids = (...its) => its.map((x) => x.id);
+        /** On Zotero 11 every window is Zotero's: all goes its way. */
+        const expected = (merged, zotero) => (wvT.nativeWindows() ? { merged: [], zotero: null } : { merged: ids(...merged), zotero: ids(...zotero) });
+        async function check(items, merged, zotero, what) {
+            const got = await opened(items), want = expected(merged, zotero);
+            assert.deepEqual(got, { merged: want.merged, zotero: want.zotero || ids(...items) }, what);
+        }
+
+        it("two PDFs, a Word file and a web item: all four are opened", () => check([pdf1, word, pdf2, web], [pdf1, pdf2], [word, web], "the PDFs in one window, the others by Zotero"));
+
+        it("a PDF whose file is not here goes Zotero's way, which fetches it", async () => {
+            await check([pdf1, away, pdf2], [pdf1, pdf2], [away], "with two that are here");
+            await check([pdf1, away], [], [pdf1, away], "with one: no window to share");
+        });
+
+        it("PDFs set to open in another program do", () => wvT.withPref("fileHandler.pdf", "system", async () => {
+            await check([pdf1, pdf2], [], [pdf1, pdf2], "PDFs");
+            await check([note1, pdf1, note2], [note1, note2], [pdf1], "two notes and a PDF");
+        }));
+    });
 });

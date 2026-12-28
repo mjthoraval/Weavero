@@ -100,7 +100,8 @@ describe("Weavero — Researchers: is this their Google Scholar profile", functi
         winSize = [win.outerWidth, win.outerHeight];
         try { win.resizeTo(Math.max(win.outerWidth, 1500), Math.max(win.outerHeight, 1000)); } catch (e) {}
         stub("_wvPeopleGet", async (url) => { const a = answer(String(url)); if (!a) throw Object.assign(new Error("HTTP 404"), { status: 404 }); return a; });
-        stub("_wvOaGet", async () => ({ results: [], meta: { count: 0 } }));
+        // As when OpenAlex is turned off in Settings: nothing taken from it, nothing said.
+        stub("_wvOaGet", async () => { throw Object.assign(new Error("OpenAlex is off in Settings"), { wvOff: "openalex" }); });
         stub("_wvPeopleGetText", async (url) => {
             reads.push(String(url));
             const p = pages[new URL(String(url)).searchParams.get("user")];
@@ -154,7 +155,6 @@ describe("Weavero — Researchers: is this their Google Scholar profile", functi
         await lookup(r);
         await until(() => asked(wdGives), "asked");
         assert.isNull(q(".wv-pp-gs"), "someone else's figures, maybe: not shown");
-        assert.isNull(q("[data-wv-pp-act='gs-read']"));
         assert.deepEqual(lines(r), [wdGives + " wikidata suggested"]);
         const box = asked(wdGives);
         assert.strictEqual(box.getAttribute("aria-label"), "Is this their Google Scholar profile?");
@@ -203,7 +203,7 @@ describe("Weavero — Researchers: is this their Google Scholar profile", functi
         await until(() => asked(orcidGives), "asked");
         assert.include(line(orcidGives), "Given by ORCID.");
         assert.deepEqual(lines(a), [orcidGives + " orcid confirmed"]);
-        assert.isOk(q("[data-wv-pp-act='gs-read']"), "used meanwhile");
+        assert.isOk(q("[data-wv-pp-sec='ids'] [data-wv-pp-fact='scholar'] .wv-pp-vtext"), "used meanwhile");
         act(orcidGives, "yes").click();
         await until(() => !asked(orcidGives) && q(".wv-pp-gs"), "settled");
         assert.deepEqual(lines(a), [orcidGives + " orcid chosen"]);
@@ -212,7 +212,7 @@ describe("Weavero — Researchers: is this their Google Scholar profile", functi
         reads = [];
         await lookup(b);
         assert.lengthOf(reads, 1, "refused");
-        await until(() => q("[data-wv-pp-act='gs-read']"), "used");
+        await until(() => q("[data-wv-pp-sec='ids'] [data-wv-pp-fact='scholar'] .wv-pp-vtext"), "used");
         assert.isNull(asked(orcidGives), "no question for that");
         assert.deepEqual(lines(b), [orcidGives + " orcid confirmed"]);
     });
@@ -264,7 +264,7 @@ describe("Weavero — Researchers: is this their Google Scholar profile", functi
         await paste("wvGsRefusedA");
         await until(() => asked("wvGsRefusedA"), "asked: pasted again on purpose");
         act("wvGsRefusedA", "yes").click();
-        await until(() => q("[data-wv-pp-act='gs-read']"), "kept");
+        await until(() => q("[data-wv-pp-sec='ids'] [data-wv-pp-fact='scholar'] .wv-pp-vtext") && !asked("wvGsRefusedA"), "kept");
         assert.include(lines(r), "wvGsRefusedA me chosen");
     });
 

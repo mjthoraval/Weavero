@@ -17,7 +17,7 @@
 // defineProperties (see modules/annotation.ts for the pattern).
 
 import { wvDoiUrl } from "../lib/text";
-import { winOf, wvSetBoolAttr, wvHtmlEl, wvIsHiddenOrCollapsed, wvTouch } from "../lib/dom";
+import { winOf, wvSetBoolAttr, wvHtmlEl, wvIsHiddenOrCollapsed, wvTouch, wvInPopup } from "../lib/dom";
 import { wvLivePlugin } from "../lib/live";
 import { wvFoldForSearch } from "../lib/fold";
 import { wvOpenedInstance } from "../lib/compat";
@@ -25,28 +25,34 @@ import { wvInjectStyle, wvRemoveStyle, wvTagPaint } from "../lib/style";
 import { wvOutsideClick, wvDismissOff } from "../lib/dismiss";
 import { wvAltPress, wvPopupEscape, wvPopupEscapeOff } from "../lib/popup-keys";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
+import { wvClosedPop, wvClosedStamp, wvClosedOursFirst } from "../lib/closed-order";
 import { wvListen, wvListener, wvUnlisten } from "../lib/listen";
 import { wvStoreWrite, wvStoreRead, wvStoreRemove } from "../lib/store";
 import type { WvStoreReadResult } from "../lib/store";
-import type { WvWindowStoreEntry, WvWindowStoreHold } from "../lib/windows";
-import { WvUnsaved, wvStoreSave, wvUnsavedAfter, wvUnsavedNotice, wvUnsavedOver, wvUnsavedRefused } from "../lib/unsaved";
+import type { WvWindowStoreHold } from "../lib/windows";
+import { wvClosedBack, wvMainPartFrom, wvStoreEntryItems } from "../lib/closed-windows";
+import { WvUnsaved, wvStoreSave, wvUnsavedAfter, wvUnsavedNotice, wvUnsavedOver, wvUnsavedPref, wvUnsavedRefused } from "../lib/unsaved";
 import { wvTimeout, wvSleep } from "../lib/timers";
 import { wvTabItemRef } from "../lib/load-items";
-import { wvSavedWindowShownIn } from "../lib/saved-windows";
+import { wvSavedDocs, wvSavedEntryKey, wvSavedIsDoc, wvSavedOrder, wvSavedResolve, wvSavedTabKeyed, wvSavedWindowShownIn, type WvSavedDocTab } from "../lib/saved-windows";
+import { wvSavedKeyRest, wvSavedLoad, wvSavedLook } from "./saved-look";
 import { wvMenuItem, wvMMRegister, wvMMUnregister } from "../lib/menu";
-import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLastMainWindow, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvWindowArgs, wvWindowPutAway, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
-import { wvTabSessionHooksOn, wvRestoreBegin, wvRestoreEnd, wvZoteroSession, wvBootPaneStates, wvMissingSavedTabs, wvStoppedRestoreGap, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvTabContentType, wvTabSessionErrText, wvMayBeFirstWindow, WvBootPaneState, WvSavedTab, WvRepairTabs } from "../lib/tab-session";
+import { wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLastMainWindow, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvSelectLibraryTab, wvStoredFromSaved, wvTabsToCome, wvWindowArgs, wvWindowPutAway, wvWinType, wvZoteroPinsLibraryTabs, wvZoteroPinsTabs } from "../lib/windows";
+import { wvActedEnd, wvActedIn, wvActedWatch, type WvActed } from "../lib/user-acted";
+import { wvStartRepairBegin, type WvStartRepair } from "../lib/start-repair";
+import { wvTabSessionHooksOn, wvRestoreBegin, wvRestoreEnd, wvZoteroSession, wvBootPaneStates, wvMissingSavedTabs, wvStoppedRestoreGap, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvTabContentType, wvOnlyTabType, wvTabSessionErrText, wvMayBeFirstWindow, wvSavedTabGone, WvBootPaneState, WvSavedTab, WvRepairTabs } from "../lib/tab-session";
 import { wvAccel } from "../lib/keys";
 import { WV_BL_PLUGIN_ID } from "./backlinks";
 import { wvSvgEl } from "../lib/svg";
 import { wvIsWebURL } from "../lib/links";
 import { WV_GROUPLIB_BADGE_SVG } from "../lib/library-badge";
-import { wvTabsMenuItemOf, wvTabsMenuUnloadedRow, wvTabsMenuItemless } from "../lib/tabs-rows";
+import { wvTabsFileName, wvTabsMenuItemOf, wvTabsMenuUnloadedRow, wvTabsMenuItemless } from "../lib/tabs-rows";
 import { wvTmParse, wvTmMatch, wvTmBoldRanges, wvTmMakeFields, WvTmIndex, wvTmRunPass, wvTmTagNames } from "../lib/tabs-match";
 import type { WvTmQuery, WvTmResult, WvTmFolds, WvTmFields, WvTmFieldsInput, WvTmWhy } from "../lib/tabs-match";
 import { wvTtActive, wvTtPasses, wvTtCollect, wvTtCompare, wvTtShown, WV_TT_FIELD_FROM } from "../lib/tabs-tags";
 import type { WvTtFilter, WvTtTab, WvTtChip } from "../lib/tabs-tags";
 import { WV_FUNNEL_DATA_URI } from "./constants";
+import { wvAttachmentFileKind } from "./filter";
 import { wvRcOnStackPush, wvRcOnStackTaken } from "./recently-closed";
 import { wvL10n, wvStr, wvDataLabel } from "../lib/l10n";
 
@@ -74,15 +80,21 @@ interface WvSavedMainEntry {
  *  or a group (tab-groups.ts). */
 interface WvClosedStackEntry {
     kind?: string;
-    tabs?: Array<{ itemID?: number; isNote?: boolean; grp?: string | null }>;
+    /** `missing`: could not come back into the window before it was closed (reader.ts). */
+    tabs?: Array<{ itemID?: number; isNote?: boolean; grp?: string | null; missing?: boolean }>;
     groupIds?: string[];
     groupID?: string;
     name?: string;
     color?: string;
     members?: Array<{ libraryID: number; itemKey: string }>;
+    /** A group that was all of a reader window, and that window's name (lib/group-close.ts). */
+    ownWindow?: { name: string };
     /** Its place in the stack (_wvClosedPush). */
     seq?: number;
 }
+
+/** After this long, Zotero has given up a reader whose page did not come (1000 turns of 10 ms, reader.js _waitForReader). */
+const WV_READER_GIVEN_UP_MS = 15000;
 
 /** When each window's place last changed (ms), for the taskbar badge's drag
  *  test (_wvOvDragLive). Keyed by window, so a closed one is not kept. */
@@ -142,26 +154,11 @@ export const WV_TAB_MENU_ENTRIES: WvTabMenuEntry[] = [
         // Zotero.launchFile, the API Open PDF uses: it hands off to the OS app
         // unconditionally (viewAttachment(..., true) honours the
         // fileHandler.<kind> prefs and can keep the file inside a Zotero tab).
-        // Never a program (`_wvMayLaunchExternal`, url.ts; guard
-        // test/open-guard.spec.js).
-        run: async (p, item) => {
-            const att = item && p._wvGetBestAttachmentSync(item);
-            if (!att) return;
-            let path = null;
-            try { path = await att.getFilePathAsync(); } catch (e) {}
-            if (!path || !(await p._wvMayLaunchExternal(att, String(path)))) return;
-            Zotero.launchFile(path);
-        },
+        // Never a program, a file not here fetched or said: the items list's
+        // opener (pane.ts; guard test/open-guard.spec.js).
+        run: async (p, item) => { if (item) await p._wvOpenItemsExternal([item]); },
     },
 ];
-
-/** The items of a windows.json entry: a window is recognised by them. */
-function wvStoreEntryItems(en: WvWindowStoreEntry): number[] {
-    const has = (x: number | undefined): x is number => x != null;
-    if (en.kind === "main-dev" || en.kind === "main-anchor") return (en.tabs || []).map((t) => t.data && t.data.itemID).filter(has);
-    if (en.kind === "reader") return [en.nativeItemID, ...(en.extras || []).map((x) => x.itemID)].filter(has);
-    return (en.tabs || []).map((x) => x.itemID).filter(has);
-}
 
 /** A window as the restore/quit trace names it: its kind and its window id,
  *  never its title -- a reader window's title is the item's. */
@@ -268,6 +265,9 @@ let TABS_FUNNEL_SIG: string | null = null;
 
 /** A button of List All Tabs that opens a popup; `_wvKbOpen`: its last click came from the keyboard. */
 type WvTmBtn = HTMLButtonElement & { _wvKbOpen?: boolean };
+
+/** The id of the tab an element of the bar stands for: a tab, or the icon of a pinned one. */
+const wvTabIdOf = (el: Element): string | null => el.getAttribute("data-id") || el.getAttribute("data-tab-id");
 
 class _TabsMixin {
     /** The rows of the tabs Zotero's list left out (wvTabsMenuItemless), in
@@ -507,7 +507,7 @@ class _TabsMixin {
             inp.tags!.push(...tagsOf(parent, "parent"));
         }
         inp.itemTitles!.push(item.getDisplayTitle());
-        if (item.isAttachment()) inp.fileName = String(item.attachmentFilename || "");
+        if (item.isAttachment()) inp.fileName = wvTabsFileName(item);
         if (src) {
             inp.creators = src.getCreators();
             // Unformatted: without the bidi isolates (tabs' titles drop them on Windows, item.js getTabTitle).
@@ -626,12 +626,12 @@ class _TabsMixin {
     _wvTmLabelRow(panel, name, title: string, res: WvTmResult, folds: WvTmFolds) {
         const doc = name.ownerDocument;
         const old = name.querySelector(":scope > label");
-        let lab = null;
+        let lab: HTMLElement | null = null;
         if (res.whole && typeof panel.createLabel === "function") {
             try { lab = panel.createLabel(title); } catch (e) {}
         }
         if (!lab) {
-            lab = doc.createElement("label");
+            lab = doc.createElement("label") as HTMLElement;
             let at = 0;
             for (const [a, b] of wvTmBoldRanges(title, res.titleWords, folds)) {
                 if (a > at) lab.appendChild(doc.createTextNode(title.slice(at, a)));
@@ -707,7 +707,7 @@ class _TabsMixin {
                 const scope = row.parentElement && row.parentElement.closest(".wv-winscope");
                 if (scope && scope.classList.contains("wv-win-collapsed") && scope.firstElementChild !== row) continue;
                 let tabId = "";
-                let win = null;
+                let win: Window | null = null;
                 if (row._wvSrcWin && row._wvSrcTabId != null) {
                     win = row._wvSrcWin;
                     tabId = String(row._wvSrcTabId);
@@ -885,7 +885,7 @@ class _TabsMixin {
                 if (itemless.length && lp0 && lp0._wvTabsMenuItemlessRows) lp0._wvTabsMenuItemlessRows(panel, itemless, search);
                 if (search && lp0 && lp0._wvTmDecorateRows) lp0._wvTmDecorateRows(panel, search);
             } catch (e) {}
-            try { if (self._getEnableTabsLibraryFilter()) self._groupTabsMenuByLibrary(panel); }
+            try { self._groupTabsMenuByLibrary(panel); }
             catch (e) {
                 Zotero.debug("[Weavero] tabs-menu library sort err: " + e);
             }
@@ -1002,6 +1002,7 @@ class _TabsMixin {
                     "#wv-tabs-menu-settings-popup");
                 if (gearPopup) gearPopup.remove();
                 delete p._wvFileTypeFilterInstalled;
+                delete p._wvRowDnDWiredBy;
                 // The filter field's clear button, and its `input` listener on
                 // Zotero's own field: only the next instance's setup took that
                 // off, so after a disable every keystroke in the tabs menu's
@@ -1016,8 +1017,12 @@ class _TabsMixin {
                     try { delete input._wvClearInputListener; } catch (_) {}
                     if (h) { try { input.removeEventListener("input", h); } catch (_) {} }
                 }
-                // The list's re-fit observer (the same story).
-                this._wvTabsMenuFitObsOff(p._tabsList || p.querySelector("#zotero-tabs-menu-list"));
+                // The list's re-fit observer (the same story), and the height it
+                // kept: Zotero's own list stayed as tall as the last one drawn
+                // (review 2026-12-27; guard tabs-menu-funnel-focus.spec.js).
+                const list: HTMLElement | null = p._tabsList || p.querySelector("#zotero-tabs-menu-list");
+                this._wvTabsMenuFitObsOff(list);
+                if (list) for (const s of ["height", "overflow-y"]) list.style.removeProperty(s);
             }
             wvDismissOff(this, "_wvFileTypeOutsideClose");
             wvDismissOff(this, "_wvSettingsOutsideClose");
@@ -1112,10 +1117,11 @@ class _TabsMixin {
             }
         } catch (e) {}
 
-        // If "Sort by Library" is off, the user wants the upstream
-        // flat list. Apply only the file-type filter (per-row) and
+        // If "Sort by Library" is off, or the library headers are switched off in
+        // Settings (its option is asked here, after the marks above, which are no
+        // part of it: review 2026-12-27), the user wants the upstream flat list. Apply only the file-type filter (per-row) and
         // leave sorting / headers alone.
-        if (this._tabsMenuGroupByLibrary === false) {
+        if (this._tabsMenuGroupByLibrary === false || !this._getEnableTabsLibraryFilter()) {
             panel.classList.remove("wv-tabs-menu-grouped");
             // Per-row: file-type filter AND the funnel's library filter (each row is
             // stamped with `data-wv-library`), so the user can filter My Library vs
@@ -1145,10 +1151,11 @@ class _TabsMixin {
                         if (it) {
                             if (it.libraryID != null && !row.getAttribute("data-wv-library")) row.setAttribute("data-wv-library", String(it.libraryID));
                             if (it.getItemTypeIconName) row.setAttribute("data-wv-itemtype", it.getItemTypeIconName(true));
+                            row.setAttribute("data-wv-itemid", String(it.id));
                         }
                     } catch (e) {}
                 }
-                const passesFt = this._rowPassesFileTypeFilter(row.getAttribute("data-wv-itemtype"));
+                const passesFt = this._wvRowPassesFileTypes(row);
                 const libRaw = row.getAttribute && row.getAttribute("data-wv-library");
                 const passesLib = (libRaw == null) ? true : libVisible(Number(libRaw));
                 if (passesFt && passesLib) row.classList.remove("wv-tabs-menu-row-hidden");
@@ -1161,7 +1168,7 @@ class _TabsMixin {
         // (it's the meta-tab that switches between them). Pull it
         // aside; the rest get grouped by their item's libraryID.
         let libraryPaneRow = null;
-        const dataRows = [];
+        const dataRows: HTMLElement[] = [];
         for (const row of allRows) {
             if (wvIsLibraryTabID(row.dataset.tabId)) libraryPaneRow = row;
             else dataRows.push(row);
@@ -1178,9 +1185,9 @@ class _TabsMixin {
         };
 
         const groupByLib = new Map();
-        const orderedLibs = [];
+        const orderedLibs: Array<number | string> = [];
         for (const row of dataRows) {
-            let libID: number | string = libraryForTab(row.dataset.tabId);
+            let libID: number | string | null = libraryForTab(row.dataset.tabId);
             if (libID == null) libID = "__unknown__";
             if (!groupByLib.has(libID)) {
                 groupByLib.set(libID, []);
@@ -1287,6 +1294,8 @@ class _TabsMixin {
         const filterState = this._tabsMenuLibraryFilter;
         const anyIncluded = [...filterState.values()].includes("include");
         const isLibVisible = (libID) => {
+            // "Other": tabs of no library, which no library choice hides (_wvTabsFunnelPassesTab).
+            if (libID === "__unknown__") return true;
             const v = filterState.get(libID);
             if (v === "exclude") return false;
             if (anyIncluded) return v === "include";
@@ -1333,41 +1342,45 @@ class _TabsMixin {
             count.textContent = String(groupByLib.get(grp.id).length);
             header.appendChild(count);
 
-            // Tickbox at the right end of the header — tri-state
+            // Tickbox at the right end of the header, "Other" has none (no library
+            // to choose: its tick changed nothing but its own rows, review
+            // 2026-12-27; guard tabs-menu-funnel-focus.spec.js) — tri-state
             // include / exclude / off, same gesture as the items-
             // tree filter chips: click toggles include, Alt+click
             // toggles exclude. Pointer-events on the tickbox alone
             // (header itself stays click-through) so the surrounding
             // header doesn't capture stray clicks.
-            const tick = doc.createElement("button");
-            tick.type = "button";
-            tick.className = "wv-tabs-menu-library-tick";
+            const tick = grp.id === "__unknown__" ? null : doc.createElement("button");
             const cur = filterState.get(grp.id);
             // Kept by _wvTmScopes, rows or none, while its choice is on or
             // any library is included (the group added above).
             if (cur || anyIncluded) header.setAttribute("data-wv-lib-kept", "true");
-            if (cur === "include") tick.dataset.selected = "true";
-            else if (cur === "exclude") tick.dataset.excluded = "true";
-            tick.title = tickTip;
-            tick.addEventListener("click", (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                const prev = filterState.get(grp.id);
-                if (e.altKey) {
-                    if (prev === "exclude") filterState.delete(grp.id);
-                    else filterState.set(grp.id, "exclude");
-                }
-                else {
-                    if (prev === "include") filterState.delete(grp.id);
-                    else filterState.set(grp.id, "include");
-                }
-                // Zotero's pass again: the funnel's choices decide which
-                // native tabs it draws (plan H1), so a regroup of the
-                // rows already there could not bring back a tab a looser
-                // choice now passes (review 2026-12-12, blocker).
-                this._wvTabsMenuFunnelChanged(panel);
-            });
-            header.appendChild(tick);
+            if (tick) {
+                tick.type = "button";
+                tick.className = "wv-tabs-menu-library-tick";
+                if (cur === "include") tick.dataset.selected = "true";
+                else if (cur === "exclude") tick.dataset.excluded = "true";
+                tick.title = tickTip;
+                tick.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    const prev = filterState.get(grp.id);
+                    if (e.altKey) {
+                        if (prev === "exclude") filterState.delete(grp.id);
+                        else filterState.set(grp.id, "exclude");
+                    }
+                    else {
+                        if (prev === "include") filterState.delete(grp.id);
+                        else filterState.set(grp.id, "include");
+                    }
+                    // Zotero's pass again: the funnel's choices decide which
+                    // native tabs it draws (plan H1), so a regroup of the
+                    // rows already there could not bring back a tab a looser
+                    // choice now passes (review 2026-12-12, blocker).
+                    this._wvTabsMenuFunnelChanged(panel);
+                });
+                header.appendChild(tick);
+            }
 
             tabsList.appendChild(header);
 
@@ -1463,8 +1476,8 @@ class _TabsMixin {
             // under the focus (data-wv-fkey, _wvTabsFilterPopupToggle), every
             // kind of control (round 2 S3).
             const doc = panel.ownerDocument;
-            const had = doc && (doc.activeElement as HTMLElement | null);
-            const popup = had && typeof had.closest === "function" ? had.closest("#wv-tabs-menu-filetype-popup") : null;
+            const had: HTMLElement | null = doc && (doc.activeElement as HTMLElement | null);
+            const popup: Element | null = had && typeof had.closest === "function" ? had.closest("#wv-tabs-menu-filetype-popup") : null;
             const fkey = popup && had ? had.getAttribute("data-wv-fkey") : null;
             const tag = popup && had && had.dataset ? had.dataset.tag : undefined;
             const wasField = !!(popup && had && had.closest(".wv-tabs-tag-field"));
@@ -1604,7 +1617,7 @@ class _TabsMixin {
                         }
                     } catch (e) {}
                 }
-                const passesFt = row.hasAttribute("data-wv-home") || this._rowPassesFileTypeFilter(row.getAttribute("data-wv-itemtype"));
+                const passesFt = row.hasAttribute("data-wv-home") || this._wvRowPassesFileTypes(row);
                 const libRaw = row.getAttribute && row.getAttribute("data-wv-library");
                 const passesLib = (libRaw == null) ? true : libVisible(Number(libRaw));
                 const passesTag = !tagOn || this._rowPassesTagFilter(row, index);
@@ -2155,12 +2168,15 @@ class _TabsMixin {
             // inert after a hot reload). Re-wire when a new instance takes over;
             // the old listeners self-disable via the `self !== livePlugin()`
             // check at the top of each handler below.
-            if (panel._wvRowDnDWiredBy === this) return;
-            panel._wvRowDnDWiredBy = this;
+            // The instance's wire tag, never the instance itself: Zotero's panel kept
+            // every reloaded-away one alive (as the list did, _wvTabsMenuFitListHeight).
+            const wiredBy = this._wvWireTag();
+            if (panel._wvRowDnDWiredBy === wiredBy) return;
+            panel._wvRowDnDWiredBy = wiredBy;
             // Keyed (lib/listen.ts): a reload replaces the previous instance's
             // five listeners instead of leaving them on the persistent list
             // (the reload audit found them, merged suite 2026-10-21).
-            const on = wvListener(this._wvWireTag());
+            const on = wvListener(wiredBy);
             // Main panel → #zotero-tabs-menu-list; reader-window clone → #wv-wtl-list.
             const list = panel._tabsList || panel.querySelector("#zotero-tabs-menu-list")
                 || panel.querySelector("#wv-wtl-list");
@@ -2169,7 +2185,7 @@ class _TabsMixin {
             // Stale when a newer instance re-wired the panel OR no live plugin
             // remains -- the `|| self` fallback kept a dead instance's drag
             // state answering after a disable (survey 2026-10-06 §3.2).
-            const isStale = () => panel._wvRowDnDWiredBy !== self || !wvLivePlugin();
+            const isStale = () => panel._wvRowDnDWiredBy !== wiredBy || !wvLivePlugin();
             const doc = list.ownerDocument;
             const panelWin = winOf(panel);
             const livePlugin = (): any => wvLivePlugin();
@@ -2413,7 +2429,7 @@ class _TabsMixin {
                         }
                     } catch (er) {}
                     clearDropInto();   // outline classes only — keep ghost (anti-flicker)
-                    if (!shouldIntercept(res, drag) || !res.container) {
+                    if (!res || !shouldIntercept(res, drag) || !res.container) {
                         // GAP OSCILLATION guard: showing the ghost opens a gap the
                         // cursor falls into (resolving to the empty scope, not a
                         // row) — but the cursor didn't actually MOVE, the layout
@@ -2512,7 +2528,7 @@ class _TabsMixin {
                     }
                     self._wvPopupOverRes = null; self._wvPopupOverY = null;
                     self._wvDnDLastSwitchY = null; self._wvDnDLastOverSig = null;
-                    if (!shouldIntercept(res, drag)) return;   // no resolvable target — drop is a no-op
+                    if (!res || !shouldIntercept(res, drag)) return;   // no resolvable target — drop is a no-op
                     e.preventDefault(); e.stopPropagation();
                     lp._wvPopupRowDrag = null;
                     const target: any = res.target;
@@ -2543,7 +2559,7 @@ class _TabsMixin {
                                 } else {
                                     const Z: any = target.win.Zotero_Tabs;
                                     if (Z && Z._tabs) {
-                                        if (pos.anchorTabId == null) target.index = 1;   // front (after library)
+                                        if (pos.anchorTabId == null) target.index = wvFirstMovableIndex(Z);   // front: a library tab holds it only on an older Zotero
                                         else { const ai = Z._tabs.findIndex((t: any) => t && t.id === pos.anchorTabId); if (ai >= 0) target.index = ai + 1; }
                                     }
                                 }
@@ -2893,13 +2909,13 @@ class _TabsMixin {
     }
 
     /** Overlay a small group-library badge on a tab row's item icon when the tab's
-     *  item lives in a group library AND Sort-by-Library is off (so the lost library
+     *  item lives in a group library AND the list has no library headers (so the lost library
      *  grouping is still hinted). Idempotent; removes the badge when not applicable. */
     _wvDecorateGroupLibBadge(row: any, win: any) {
         try {
             const prev = row.querySelector(".wv-grouplib-badge");
             if (prev) prev.remove();
-            if (this._tabsMenuGroupByLibrary !== false) return;   // only when sort is OFF
+            if (this._tabsMenuGroupByLibrary !== false && this._getEnableTabsLibraryFilter()) return;   // only without the library headers
             const tabId = row.dataset && row.dataset.tabId;
             if (!tabId || wvIsLibraryTabID(tabId)) return;
             const Zotero_Tabs = win && win.Zotero_Tabs;
@@ -3885,7 +3901,7 @@ class _TabsMixin {
                 if (!desc || !desc.get || !desc.set) return;
                 Object.defineProperty(doc, "title", {
                     configurable: true,
-                    get() { return desc.get.call(this); },
+                    get() { return desc.get ? desc.get.call(this) : undefined; },
                     set(v: any) {
                         let out = String(v == null ? "" : v);
                         try {
@@ -3893,7 +3909,7 @@ class _TabsMixin {
                                 && (Zotero as any).Weavero.plugin;
                             if (live && !live._wvDestroyed) out = live._wvGlyphizeTitle(win, out);
                         } catch (e) {}
-                        desc.set.call(this, out);
+                        if (desc.set) desc.set.call(this, out);
                     },
                 });
                 doc._wvTitleGlyphWired = true;
@@ -5101,6 +5117,8 @@ class _TabsMixin {
         if (!tb.item && !tb.unloaded && tb.iconFullClass) row.setAttribute("data-wv-home", "true");
         // A tab with no item (Researchers): the filters and the keys find it by this (safe140, 2026-12-22).
         if (tb.itemless) row.setAttribute("data-wv-itemless", "true");
+        // A saved tab whose document is not found: said in its title, nothing to open.
+        if (tb.missing) { row.setAttribute("data-wv-missing", "true"); row.style.cursor = "default"; }
         // Full title as a tooltip so an ellipsised row reveals its full name on
         // hover — same as the tab header.
         try { if (tb.title) row.setAttribute("title", tb.title); } catch (e) {}
@@ -5159,6 +5177,7 @@ class _TabsMixin {
         row.addEventListener("click", (e: any) => {
             try {
                 e.stopPropagation();
+                if (tb.missing) return;
                 try { panel.hidePopup(); } catch (er) {}
                 if (typeof tb.onClick === "function") tb.onClick();
             } catch (er) {}
@@ -5390,19 +5409,16 @@ class _TabsMixin {
         if (!tab || wvIsLibraryTabID(String(tab.id))) return true;
         const itemID = Number(tab.data && tab.data.itemID);
         let libID: number | null = null;
-        let kind: string | null = null;
+        let item: Zotero.Item | false = false;
         if (itemID > 0) {
             try {
-                const item = Zotero.Items.get(itemID);
-                if (item) {
-                    libID = item.libraryID;
-                    kind = (item as unknown as { getItemTypeIconName(noLinkMode: boolean): string }).getItemTypeIconName(true);
-                }
+                item = Zotero.Items.get(itemID);
+                if (item) libID = item.libraryID;
             }
             catch (e) {}
         }
         if (libID != null && !this._wvTabsLibVisible(libID)) return false;
-        if (!this._rowPassesFileTypeFilter(kind)) return false;
+        if (this._wvTabItemPassesFileTypes(item) === false) return false;
         const tf: WvTtFilter | undefined = this._tabsMenuTagFilter;
         if (wvTtActive(tf)) {
             if (!(itemID > 0)) return wvTtPasses(null, tf);
@@ -5435,7 +5451,7 @@ class _TabsMixin {
         const Zotero_Tabs = win.Zotero_Tabs;
         if (!Zotero_Tabs || !Array.isArray(Zotero_Tabs._tabs)) return;
 
-        const hiddenIds = [];
+        const hiddenIds: string[] = [];
         if (this._wvTabsFilterTabBarOn() && this._wvTabsFilterAnyActive()) {
             const index: WvTmIndex | null = wvTtActive(this._tabsMenuTagFilter) ? (panel ? this._wvTmPanelIndex(panel) : this._wvTmLooseIndex()) : null;
             for (const tab of Zotero_Tabs._tabs) {
@@ -5655,7 +5671,7 @@ class _TabsMixin {
     }
 
     _pinnedTabsSet(arr) {
-        try { Zotero.Prefs.set("weavero.pinnedTabs", JSON.stringify(arr || [])); } catch (e) {}
+        wvUnsavedPref(this, "pins", "weavero-unsaved-title-pins", "weavero.pinnedTabs", JSON.stringify(arr || []));
     }
 
     _pinnedTabsHas(libraryID, itemKey) {
@@ -5697,8 +5713,8 @@ class _TabsMixin {
                 (e: any) => !(e && e.libraryID === libraryID && e.itemKey === itemKey));
             if (on) arr.push({ libraryID, itemKey });
             while (arr.length > 200) arr.shift();
-            Zotero.Prefs.set("weavero.pinnedTabNames", JSON.stringify(arr));
-        } catch (e) {}
+            wvUnsavedPref(this, "pins", "weavero-unsaved-title-pins", "weavero.pinnedTabNames", JSON.stringify(arr));
+        } catch (e) { Zotero.logError(e as Error); }
     }
 
     /** A library tab's own "Show Tab Name" choice: true, false, or undefined for
@@ -5876,6 +5892,28 @@ class _TabsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvSetTabPinned err: " + e); return false; }
     }
 
+    /** The pin pass met a tab whose item gives no key (`_tabPinKey`): not known to
+     *  Zotero yet, or deleted. Load it, and pass again in the windows that asked
+     *  once it is there. A deleted item stays on the list, so it is asked for once:
+     *  the pass ran again whatever the load brought, without end for a tab whose
+     *  item is gone (review 2026-12-27; guard pin-gone-item.spec.js). */
+    _wvPinAskItem(win: Window, iid: number | undefined) {
+        if (!iid) return;
+        const self = this as unknown as { _wvPinAsked?: Map<number, Set<Window>> };
+        const asked = self._wvPinAsked || (self._wvPinAsked = new Map());
+        const waiting = asked.get(iid);
+        if (waiting) { if (waiting.size) waiting.add(win); return; }
+        const wins = new Set<Window>([win]);
+        asked.set(iid, wins);
+        Zotero.Items.getAsync(iid).then((item) => {
+            const again = [...wins];
+            wins.clear();
+            if (!item) return;
+            asked.delete(iid);
+            for (const w of again) if (!w.closed) this._applyPinnedTabs(w);
+        }).catch((e) => { asked.delete(iid); Zotero.logError(e); });
+    }
+
     /** Reconcile the tab strip with the persisted pin list. THIS RUNS ON
      *  EVERY TAB-BAR MUTATION (the observer above), so it MUST NOT force
      *  positions — Zotero's tab order is the source of truth for ordering
@@ -5959,29 +5997,7 @@ class _TabsMixin {
                 }
                 const k = this._tabPinKey(tab);
                 if (!k) {
-                    // `_tabPinKey` returns null when the underlying item
-                    // isn't in the cache yet. On restart, Zotero re-creates
-                    // tab DOM nodes from session before warming items —
-                    // reader tabs self-load when the reader bootstraps,
-                    // but a note tab can sit with its item un-cached
-                    // indefinitely (until the user clicks it), leaving
-                    // the pin pref unable to match → the tab renders
-                    // expanded among the icon-only pins. Kick off an
-                    // async load so we can re-fire once the item lands.
-                    const iid = tab.data && tab.data.itemID;
-                    if (iid) {
-                        if (!(this as any)._wvPinPendingIIDs) {
-                            (this as any)._wvPinPendingIIDs = new Set<number>();
-                        }
-                        const pending: Set<number> = (this as any)._wvPinPendingIIDs;
-                        if (!pending.has(iid)) {
-                            pending.add(iid);
-                            Zotero.Items.getAsync(iid).then(() => {
-                                pending.delete(iid);
-                                try { this._applyPinnedTabs(win); } catch (_) {}
-                            }).catch(() => { pending.delete(iid); });
-                        }
-                    }
+                    this._wvPinAskItem(win, tab.data && tab.data.itemID);
                     continue;
                 }
                 const kk = k.libraryID + ":" + k.itemKey;
@@ -6042,7 +6058,7 @@ class _TabsMixin {
             // back (sessions.ts _wvTabSessionPinsTake).
             // So are the tabs of windows a start could not read (_wvWindowStoreRead).
             const restoring = !!(this as any)._wvTabGroupRestoreGuard || !!(this as unknown as WvWindowStoreHold)._wvWindowStoreUnread
-                || ((this as any)._wvSessionPinsUntil || 0) > Date.now();
+                || !!(this as any)._wvTabSessionHold;
             const newPref: Array<{ libraryID: number, itemKey: string }> = pinnedOpenInOrder
                 .map(p => ({ libraryID: p.libraryID, itemKey: p.itemKey }));
             const carried = new Set<string>();   // belt: a stored dupe never survives a rebuild
@@ -6142,16 +6158,7 @@ class _TabsMixin {
                     if (!t || wvIsLibraryTabID(t.id)) continue;
                     const k = this._tabPinKey(t);
                     if (!k) {
-                        // Item not cached yet (a restored note tab): apply again once it is.
-                        const iid = t.data && t.data.itemID;
-                        if (iid) {
-                            const pending: Set<number> = (this as any)._wvPinPendingIIDs || ((this as any)._wvPinPendingIIDs = new Set<number>());
-                            if (!pending.has(iid)) {
-                                pending.add(iid);
-                                Zotero.Items.getAsync(iid).then(() => { pending.delete(iid); try { this._applyPinnedTabs(win); } catch (_) {} })
-                                    .catch(() => { pending.delete(iid); });
-                            }
-                        }
+                        this._wvPinAskItem(win, t.data && t.data.itemID);
                         continue;
                     }
                     const kk = k.libraryID + ":" + k.itemKey;
@@ -6409,7 +6416,7 @@ class _TabsMixin {
             // tab-bar MutationObserver re-runs this method on every childList
             // mutation → INFINITE LOOP (fresh Zotero unresponsive at 3.8 GB
             // within a minute, 2026-07-03). Steady state must be zero-mutation.
-            let prev = null;
+            let prev: Element | null = null;
             for (const tid of tabIDs) {
                 const m = cont.querySelector('.wv-pinned-mirror[data-tab-id="' + tid + '"]');
                 if (!m) continue;
@@ -6609,7 +6616,7 @@ class _TabsMixin {
      *  keep its ORIGINAL id across a no-reload swap (the swap re-homes onto a
      *  donor with a fresh id; this renames it back once the source id is free).
      *  A tab id lives in: the model `_tabs[].id`, the deck panel element
-     *  `<tab-content id=…>` (tabs.js add:652-654), `_selectedID`, the reader
+     *  `<tab-content id=…>` (tabs.js add:652-654), `_selectedID`, `_prevSelectedID`, the reader
      *  instance's `.tabID`, and Weavero's multi-select set. Update all, then
      *  `_update()` to re-render. No-op on a missing tab or an id collision. */
     _wvRenameTab(win, oldId, newId) {
@@ -6637,6 +6644,8 @@ class _TabsMixin {
             } catch (e) {}
             tab.id = newId;
             if (ZT._selectedID === oldId) ZT._selectedID = newId;
+            // Zotero goes back to this one when the selected tab closes, and its close() fails on an id that names no tab.
+            if (ZT._prevSelectedID === oldId) ZT._prevSelectedID = newId;
             try {
                 const R: any = Zotero.Reader;
                 const r = (R._readers || []).find((x: any) => x && x.tabID === oldId);
@@ -6758,16 +6767,14 @@ class _TabsMixin {
     /** Poll a freshly-opened donor until its shell (iframe + content window +
      *  tab container) is ready for a docshell swap. Returns false on timeout,
      *  and at once for a donor Zotero opened in another window than the target
-     *  (the swap would re-home the reader on a window not holding its tab). */
+     *  (the swap would re-home the reader on a window not holding its tab).
+     *  Here and in the two swaps below: the plugin's clock (wvSleep), never a window's own timer, which a swap can stop
+     *  (reader.ts _wvWTSwapInReader). */
     async _wvSwapWaitShell(donor, targetWin) {
-        const sleep = (ms: number) => new Promise<void>((res) => {
-            try { if (targetWin.setTimeout) targetWin.setTimeout(res, ms); else setTimeout(res, ms); }
-            catch (e) { setTimeout(res, ms); }
-        });
         for (let i = 0; i < 90; i++) {
             if (donor && donor._window && donor._window !== targetWin) return false;
             if (donor && donor._iframe && donor._iframe.contentWindow && donor.tabID && donor._tabContainer) return true;
-            await sleep(120);
+            await wvSleep(120);
         }
         return false;
     }
@@ -6788,15 +6795,11 @@ class _TabsMixin {
         const Reader: any = Zotero.Reader;
         const itemID = payload && payload.itemID;
         const liveInner = S && S._internalReader;
-        const sleep = (ms: number) => new Promise<void>((res) => {
-            try { if (targetWin.setTimeout) targetWin.setTimeout(res, ms); else setTimeout(res, ms); }
-            catch (e) { setTimeout(res, ms); }
-        });
         const donorTabId = donor.tabID;
         try {
             const oldSIframe = S._iframe;
             S._iframe.swapDocShells(donor._iframe);
-            await sleep(120);
+            await wvSleep(120);
 
             // Re-home S onto the donor's shell (target window). Callbacks read
             // this._window / this._iframeWindow dynamically, so updating the
@@ -6938,7 +6941,7 @@ class _TabsMixin {
             try { this._wvForgetTabGroupForItem(itemID); } catch (e) {}
 
             // Position + pin at the drop slot (mirror the classic place()).
-            await sleep(150);
+            await wvSleep(150);
             const Z: any = targetWin.Zotero_Tabs;
             if (Z && Z._tabs && typeof Z.move === "function") {
                 const tab = Z._tabs.find((t: any) => t && t.id === donorTabId);
@@ -7032,21 +7035,23 @@ class _TabsMixin {
         // The re-homed ReaderTab is about to live in a Zotero_Tabs-less window;
         // make sure the prototype safety wrappers are in place first.
         try { (this as any)._wvEnsureReaderTabWindowSafety(); } catch (e) {}
-        const sleep = (ms: number) => new Promise<void>((res) => {
-            try { if (srcWin && srcWin.setTimeout) srcWin.setTimeout(res, ms); else setTimeout(res, ms); }
-            catch (e) { setTimeout(res, ms); }
-        });
+        // Zotero 10 has one reader window for a document, whatever `allowDuplicate` says: the donor was the window the user
+        // had it in, whose page went for the tab's (2026-12-26). The caller's classic way gives that window, as it is.
+        // Guard: test/reader-window-saved-tabs.spec.js.
+        if (this._wvReaderWindowOwn(itemID)) return false;
         let donor: any = null;
-        try {
-            donor = wvOpenedInstance(await Reader.open(itemID, null, { openInWindow: true, allowDuplicate: true }));
-        } catch (e) { Zotero.debug("[Weavero] tear-off donor open err: " + e); return false; }
-        if (!donor) return false;
+        const watch = this._wvReaderWindowOpenWatched(itemID);
+        try { donor = wvOpenedInstance(await watch.opening); }
+        catch (e) { Zotero.debug("[Weavero] tear-off donor open err: " + e); }
+        if (!donor) { watch.stop(); return false; }
         // Wait for the donor WINDOW shell (its DOMContentLoaded sets these async).
         let ready = false;
-        for (let i = 0; i < 90; i++) {
+        for (let i = 0; i < 90 && !watch.asked(); i++) {
             if (donor._window && donor._iframe && donor._iframe.contentWindow && donor._popupset) { ready = true; break; }
-            await sleep(120);
+            await wvSleep(120);
         }
+        watch.stop();
+        if (watch.asked()) return false;   // the user's window too now: neither closed nor used
         if (!ready) { try { if (donor.close) donor.close(); } catch (e) {} return false; }
 
         const liveInner = S._internalReader;
@@ -7056,7 +7061,7 @@ class _TabsMixin {
         const sourceTabId = S.tabID;
         try {
             S._iframe.swapDocShells(donor._iframe);
-            await sleep(120);
+            await wvSleep(120);
 
             // S was a tab: drop its main-window listeners. A reader window has no
             // Zotero_Tabs, so its pointer handlers would throw — don't re-add.
@@ -7381,7 +7386,8 @@ class _TabsMixin {
 
             // Assign each tab its drop-slot index in source order.
             const baseIdx = (typeof targetIndex === "number") ? targetIndex : 1;
-            payloads.forEach((p: any, i: number) => { p._idx = baseIdx + i; });
+            // Each one placed among the pins and pinned moves their end by one.
+            payloads.forEach((p: any, i: number) => { p._idx = baseIdx + i; p._maxPinned = maxOtherPinned + i; });
 
             const Reader: any = Zotero.Reader;
             const resolveSrc = (tabId: any) => {
@@ -7438,7 +7444,7 @@ class _TabsMixin {
                 for (const job of swapJobs) {
                     if (job.ready && job.donor) {
                         try {
-                            await this._wvSwapCommitDonor(srcWin, targetWin, job.S, job.donor, job.pl, job.pl._idx, maxOtherPinned);
+                            await this._wvSwapCommitDonor(srcWin, targetWin, job.S, job.donor, job.pl, job.pl._idx, job.pl._maxPinned);
                             // The id the tab has now: the commit gives it its
                             // original id back (_wvRenameTab), and the donor's
                             // names no tab -- with it the dragged tab was never
@@ -7448,14 +7454,14 @@ class _TabsMixin {
                             if (job.pl.sourceTabId === activeId) activeNewId = job.S.tabID;
                         } catch (e) {}
                     } else {
-                        try { this._wvClassicMoveTabBetweenMains(srcWin, targetWin, job.pl, job.pl._idx, maxOtherPinned); } catch (e) {}
+                        try { this._wvClassicMoveTabBetweenMains(srcWin, targetWin, job.pl, job.pl._idx, job.pl._maxPinned); } catch (e) {}
                     }
                 }
             }
 
             // Classic moves (notes / swap-off / no live source).
             for (const pl of classicPls) {
-                try { this._wvClassicMoveTabBetweenMains(srcWin, targetWin, pl, pl._idx, maxOtherPinned); } catch (e) {}
+                try { this._wvClassicMoveTabBetweenMains(srcWin, targetWin, pl, pl._idx, pl._maxPinned); } catch (e) {}
             }
 
             // PHASE 3 — reveal. Select the dragged tab (now holding its live
@@ -7593,8 +7599,12 @@ class _TabsMixin {
                     if (!Z_Tabs) return;
                     const zotTab = Z_Tabs._tabs.find((t: any) => t && t.id === tabID);
                     if (!zotTab) return;
+                    // What an earlier drag or move left: a tab closed by its drop ends in no
+                    // dragend here, and a tear-off of several tabs asks to skip the next one
+                    // after its own (reader.ts _wvMainTearOffTabs). This tab then stayed put.
+                    for (const p of [self, wvLivePlugin()] as ({ _wvSuppressNextTearOff?: boolean; _wvTabDrag?: unknown; _wvPageTabDrag?: unknown } | null)[]) if (p) { p._wvSuppressNextTearOff = false; p._wvTabDrag = p._wvPageTabDrag = null; }
                     const k = self._tabPinKey(zotTab);
-                    if (!k) return;
+                    if (!k) { self._wvPtDragStart(win, zotTab, e); return; }
                     self._wvTabDrag = {
                         tabID,
                         libraryID: k.libraryID,
@@ -7719,25 +7729,10 @@ class _TabsMixin {
             // Drop-position helpers (shared by the cross-main branch): the
             // Z_Tabs index a drop at clientX targets, and the rightmost OTHER
             // currently-pinned slot (≤ it → land in the pinned region → pin).
-            const dropTargetIndex = (clientX: number) => {
-                const Z_Tabs: any = (win as any).Zotero_Tabs;
-                let targetIndex = (Z_Tabs && Z_Tabs._tabs) ? Z_Tabs._tabs.length : 1;
-                try {
-                    const tabNodes = Array.from(doc.querySelectorAll(
-                        "#tab-bar-container .tab[data-id]")) as any[];
-                    for (let i = 0; i < tabNodes.length; i++) {
-                        const r = tabNodes[i].getBoundingClientRect();
-                        const mid = r.left + r.width / 2;
-                        if (clientX < mid) {
-                            const did = tabNodes[i].getAttribute("data-id");
-                            const z = Z_Tabs && Z_Tabs._tabs
-                                ? Z_Tabs._tabs.findIndex((t: any) => t && t.id === did) : i;
-                            targetIndex = z >= 0 ? z : i;
-                            break;
-                        }
-                    }
-                } catch (er) {}
-                return targetIndex;
+            // `icons`: among the pinned icons too; not for a page tab, which is never pinned.
+            const dropTargetIndex = (clientX: number, icons = true): number => {
+                const at = self._wvTabIndexFromX(win, clientX, icons);
+                return at === null ? win.Zotero_Tabs._tabs.length : at;
             };
             const rightmostOtherPinned = () => {
                 const Z_Tabs: any = (win as any).Zotero_Tabs;
@@ -7788,25 +7783,13 @@ class _TabsMixin {
                             const regulars: any = doc.querySelector(
                                 "#tab-bar-container .tabs-wrapper .tabs");
                             if (!regulars) return;
-                            // Figure out the drop position by comparing the
-                            // cursor's clientX against tab midpoints. The
-                            // result is "insert before tab N" (an element
-                            // ref) or null = drop at the end.
-                            const tabNodes = Array.from(regulars.querySelectorAll(
-                                ".tab[data-id]:not(.wv-merge-ghost)")) as any[];
-                            let insertBefore: any = null;
-                            for (let i = 0; i < tabNodes.length; i++) {
-                                const r = tabNodes[i].getBoundingClientRect();
-                                const mid = r.left + r.width / 2;
-                                if (e.clientX < mid) { insertBefore = tabNodes[i]; break; }
-                            }
                             // Find ghost (create if first time). Populate
                             // its contents to mirror what a real merged tab
                             // would look like: the item's type icon on the
                             // left and the tab's title text. Payload sits on
                             // `_wvMergeDragInfo` (set by reader dragstart;
                             // dragover can't getData() the MIME).
-                            let ghost: any = regulars.querySelector(".wv-merge-ghost");
+                            let ghost: any = doc.querySelector("#tab-bar-container .wv-merge-ghost");
                             // Read mergeInfo from the LIVE plugin instance via
                             // Zotero.Weavero.plugin — not via the captured `self`
                             // closure. Plugin reload swaps the WeaveroPlugin
@@ -7851,29 +7834,17 @@ class _TabsMixin {
                                         const n = it && it.getItemTypeIconName && it.getItemTypeIconName(true);
                                         if (n) itemType = n;
                                     }
+                                    else if (info.icon) itemType = info.icon;   // a page tab
                                 } catch (er4) {}
                                 iconNode.setAttribute("data-item-type", itemType);
                             }
                             if (nameNode) nameNode.textContent = info.title || "";
-                            // Decide pin vs regular style: pinned if dropped
-                            // BEFORE OR AT the last currently-pinned tab.
-                            const Z_Tabs: any = (win as any).Zotero_Tabs;
-                            let maxPinnedIdx = 0;
-                            try {
-                                for (let i = wvFirstDocTab(Z_Tabs._tabs); i < Z_Tabs._tabs.length; i++) {
-                                    const t = Z_Tabs._tabs[i];
-                                    const k = self._tabPinKey(t);
-                                    if (k && ((win as any)._wvPinnedTabIDs instanceof Set ? (win as any)._wvPinnedTabIDs.has(t.id) : self._pinnedTabsHas(k.libraryID, k.itemKey))) maxPinnedIdx = i;
-                                }
-                            } catch (er3) {}
-                            // Translate the insertBefore DOM node to a Z_Tabs index.
-                            let targetIdx = Z_Tabs && Z_Tabs._tabs ? Z_Tabs._tabs.length : 1;
-                            if (insertBefore) {
-                                const did = insertBefore.getAttribute("data-id");
-                                const z = Z_Tabs._tabs.findIndex((t: any) => t && t.id === did);
-                                if (z >= 0) targetIdx = z;
-                            }
-                            const wouldPin = targetIdx <= maxPinnedIdx;
+                            // It goes before `before`, a tab or the icon of a pinned one, or at the
+                            // end; with the pins' look when the drop would pin it.
+                            const page = info.itemID == null && !!info.icon;
+                            const slot = self._wvTabSlotAtX(win, e.clientX, !page);
+                            const before: any = slot.els[slot.i] || null;
+                            const wouldPin = !page && dropTargetIndex(e.clientX) <= rightmostOtherPinned();
                             ghost.classList.toggle("wv-merge-ghost-pin", wouldPin);
                             ghost.classList.toggle("wv-merge-ghost-regular", !wouldPin);
                             // The stack a same-window multi-drag shows on the held
@@ -7898,14 +7869,8 @@ class _TabsMixin {
                                 else ghost.removeAttribute("data-wv-stack");
                             } catch (erS) {}
                             // Position the ghost.
-                            if (insertBefore && insertBefore.parentNode === regulars) {
-                                if (ghost.nextSibling !== insertBefore || ghost.parentNode !== regulars) {
-                                    regulars.insertBefore(ghost, insertBefore);
-                                }
-                            }
-                            else if (ghost.parentNode !== regulars || ghost.nextSibling) {
-                                regulars.appendChild(ghost);
-                            }
+                            const row: any = before ? before.parentNode : regulars;
+                            if (ghost.parentNode !== row || ghost.nextSibling !== before) row.insertBefore(ghost, before);
                             return;   // skip pin-preview logic for cross-window drag
                         }
                     } catch (er2) {}
@@ -7997,6 +7962,8 @@ class _TabsMixin {
             };
             on(container, "tabBarDrag:drop", "drop", (e: any) => {
                 try {
+                    // Measured while the preview stands: without it the bar closes up, and the same X was one tab further (2026-12-27).
+                    const at = dropTargetIndex(e.clientX), atPage = dropTargetIndex(e.clientX, false);
                     clearMergeMarkers();
                     const types = e.dataTransfer && e.dataTransfer.types;
                     const arr = types ? (Array.from(types) as string[]) : [];
@@ -8016,10 +7983,14 @@ class _TabsMixin {
                             let payload: any = null;
                             try { payload = JSON.parse(e.dataTransfer.getData("application/x-weavero-tab-move")); }
                             catch (er) {}
-                            if (payload && payload.itemID != null
+                            if (payload && payload.page) {
+                                const to = Math.max(atPage, rightmostOtherPinned() + 1);
+                                // The source window's dragend first: its tab must still be there to hear it.
+                                win.setTimeout(() => { wvLivePlugin()?._wvPtMove(srcWin, payload.sourceTabId, win, to); }, 0);
+                            }
+                            else if (payload && payload.itemID != null
                                     && typeof live._wvMoveTabBetweenMains === "function") {
-                                const targetIndex = dropTargetIndex(e.clientX);
-                                const maxOtherPinned = rightmostOtherPinned();
+                                const targetIndex = at, maxOtherPinned = rightmostOtherPinned();
                                 // Multi-select: move the whole selection together.
                                 const ids = (live._wvTabMultiSelTargets && payload.sourceTabId != null)
                                     ? live._wvTabMultiSelTargets(srcWin, payload.sourceTabId) : null;
@@ -8050,32 +8021,7 @@ class _TabsMixin {
                     // paths can reposition (previously the multi-tab path returned
                     // early and the tab always landed at the end).
                     const Z_Tabs: any = (win as any).Zotero_Tabs;
-                    let targetIndex = (Z_Tabs && Z_Tabs._tabs) ? Z_Tabs._tabs.length : 1;
-                    try {
-                        const tabNodes = Array.from(doc.querySelectorAll(
-                            "#tab-bar-container .tab[data-id]")) as any[];
-                        for (let i = 0; i < tabNodes.length; i++) {
-                            const r = tabNodes[i].getBoundingClientRect();
-                            const mid = r.left + r.width / 2;
-                            if (e.clientX < mid) {
-                                const did = tabNodes[i].getAttribute("data-id");
-                                const z = Z_Tabs && Z_Tabs._tabs
-                                    ? Z_Tabs._tabs.findIndex((t: any) => t && t.id === did)
-                                    : i;
-                                targetIndex = z >= 0 ? z : i;
-                                break;
-                            }
-                        }
-                    } catch (er) {}
-                    let maxOtherPinned = 0;
-                    try {
-                        for (let i = wvFirstDocTab(Z_Tabs._tabs); i < Z_Tabs._tabs.length; i++) {
-                            const t = Z_Tabs._tabs[i];
-                            const k = self._tabPinKey(t);
-                            if (!k) continue;
-                            if ((win as any)._wvPinnedTabIDs instanceof Set ? (win as any)._wvPinnedTabIDs.has(t.id) : self._pinnedTabsHas(k.libraryID, k.itemKey)) maxOtherPinned = i;
-                        }
-                    } catch (er) {}
+                    const targetIndex = at, maxOtherPinned = rightmostOtherPinned();
 
                     // The movers create the new tab behind a deferred setTimeout
                     // (they let the closing reader flush state first), so poll for
@@ -8120,7 +8066,7 @@ class _TabsMixin {
                             const ids = (live._wvWTMultiSelTargets)
                                 ? live._wvWTMultiSelTargets(srcWin, data.sourceTabId) : [data.sourceTabId];
                             if (ids && ids.length > 1 && typeof live._wvWTMoveSelectionToMain === "function") {
-                                try { live._wvWTMoveSelectionToMain(srcWin, ids, win, data.sourceTabId); } catch (er) {}
+                                try { live._wvWTMoveSelectionToMain(srcWin, ids, win, data.sourceTabId, { targetIndex, maxOtherPinned }); } catch (er) {}
                                 return;
                             }
                             // Pass THIS window: the movers default to the anchor
@@ -8184,15 +8130,19 @@ class _TabsMixin {
                     // path would then see no drag — every dragend bailed and tabs
                     // never tore out. (On a hot-reload `self` is the old instance,
                     // so it survived; that's why this only bit after a restart.)
-                    const drag = self._wvTabDrag || (liveEnd && liveEnd._wvTabDrag);
+                    const drag = self._wvTabDrag || (liveEnd && (liveEnd._wvTabDrag || liveEnd._wvPageTabDrag));
                     if (liveEnd) {
                         liveEnd._wvSuppressNextTearOff = false;
                         liveEnd._wvMainTabDragSourceWin = null;
                         liveEnd._wvMergeDragInfo = null;
                         liveEnd._wvTabDrag = null;   // mirror cleared (see dragstart)
+                        liveEnd._wvPageTabDrag = null;
                     }
                     self._wvTabDrag = null;
                     if (!drag || suppress) return;
+                    // Esc: nothing moves. Gecko sends dragend for a cancel too, wherever the pointer is, and over the page
+                    // that read as a tear-off (2026-12-27). The order is put back by tab-groups.ts `_wvTabGroupDnDDragEnd`.
+                    if (e.dataTransfer && e.dataTransfer.mozUserCancelled) return;
                     const Z_Tabs: any = (win as any).Zotero_Tabs;
                     if (!Z_Tabs) return;
                     const tab = Z_Tabs._tabs.find((t: any) => t && t.id === drag.tabID);
@@ -8250,7 +8200,7 @@ class _TabsMixin {
                             // moveToNewWindow hook (preserves the tab's reader state).
                             try {
                                 const lp: any = wvLivePlugin();
-                                const targets = (lp && lp._wvTabMultiSelTargets)
+                                const targets = (lp && lp._wvTabMultiSelTargets && !drag.page)
                                     ? lp._wvTabMultiSelTargets(win, tab.id) : [tab.id];
                                 if (lp && targets && targets.length > 1) {
                                     lp._wvMainTearOffTabs(win, targets);
@@ -8313,12 +8263,9 @@ class _TabsMixin {
      *  edge of the last tab when appending. Null if there are no tabs. */
     _wvTabDropIndicatorX(win: any, clientX: number): number | null {
         try {
-            const tabEls = this._wvVisibleTabEls(win);
-            if (!tabEls.length) return null;
-            const idx = this._wvTabIndexFromX(win, clientX);
-            if (idx == null) return null;
-            if (idx >= tabEls.length) return tabEls[tabEls.length - 1].getBoundingClientRect().right;
-            return tabEls[idx].getBoundingClientRect().left;
+            const { els, i } = this._wvTabSlotAtX(win, clientX);
+            if (!els.length) return null;
+            return i < els.length ? els[i].getBoundingClientRect().left : els[i - 1].getBoundingClientRect().right;
         } catch (e) { return null; }
     }
 
@@ -8377,10 +8324,14 @@ class _TabsMixin {
     /** Drop a library item (or a multi-selection) onto the main-window tab bar
      *  → open each item's best attachment in a new reader tab at the drop
      *  position. Mirrors double-click / the items-menu "Open … in". Items with
-     *  no openable attachment (incl. notes) are skipped. Zotero's tab bar has no
-     *  drop handler of its own — its `handleTabBarDragOver` always preventDefaults
-     *  (for tab-reorder), so a `drop` does fire here; we only act on `zotero/item`
-     *  drags and leave `zotero/tab` (reorder) drags to Zotero. Wired once/window. */
+     *  no openable attachment are skipped. We only act on `zotero/item` drags and
+     *  leave `zotero/tab` (reorder) drags to Zotero. Wired once/window.
+     *  Zotero 9/10 have no such drop: the drag over the bar, its line and the drop are
+     *  all Weavero's. Zotero 11 has it (tabs.js `_onOpenDrop`, tabBar.jsx) and does
+     *  more: an item with nothing to open is shown in its library, an annotation opens
+     *  its file there, a tab held under the pointer comes to the front. There Weavero
+     *  takes a drop INSIDE a tab group alone, which joins the group; the drag over the
+     *  bar and every other drop are Zotero's. Guard: test/tab-bar-item-drop.spec.js. */
     _wvWireItemDropOnTabBar(win: any) {
         try {
             const doc = win && win.document;
@@ -8395,8 +8346,9 @@ class _TabsMixin {
                     return has("zotero/item") && !has("zotero/tab");
                 } catch (er) { return false; }
             };
+            const zoteroOpens = typeof (win.Zotero_Tabs && win.Zotero_Tabs._onOpenDrop) === "function";
             const onDragOver = (e: any) => {
-                if (!isItemDrag(e)) return;
+                if (zoteroOpens || !isItemDrag(e)) return;
                 e.preventDefault();
                 try { e.dataTransfer.dropEffect = "copy"; } catch (er) {}
                 e.stopPropagation();
@@ -8416,8 +8368,15 @@ class _TabsMixin {
             const onDrop = (e: any) => {
                 try { this._wvHideTabDropIndicator(win); } catch (er) {}
                 if (!isItemDrag(e)) return;
+                if (zoteroOpens && !this._wvGroupIdAtTabBarX(win, e.clientX)) return;
                 e.preventDefault();
                 e.stopPropagation();
+                // Zotero's bar never hears of this drop: told that the drag left, it takes its
+                // line away and forgets the tab held under the pointer.
+                if (zoteroOpens) {
+                    const strip = bar.querySelector(".tabs-wrapper .tabs");
+                    if (strip) strip.dispatchEvent(new win.DragEvent("dragleave", { bubbles: true }));
+                }
                 let ids: any[] = [];
                 try {
                     const dd = (Zotero as any).DragDrop.getDataFromDataTransfer(e.dataTransfer);
@@ -8511,28 +8470,37 @@ class _TabsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvOpenItemsFromTabBarDrop err: " + e); }
     }
 
-    /** Tab index at drop X — never before the first movable index
-     *  (`wvFirstMovableIndex`: past Zotero 9/10's fixed library tab, past
-     *  Zotero 11's pinned tabs); end of the strip if dropped past the last tab. */
-    _wvTabIndexFromX(win: any, clientX: number) {
+    /** The place of a drop at X among the tabs SEEN: it goes before `els[i]`, after the last at `els.length`. Never before a
+     *  tab that keeps the start of the bar (`wvFirstMovableIndex`: Zotero 9/10's fixed library tab, Zotero 11's pinned tabs).
+     *  `icons`: before the icon of a pinned tab too, for a tab of another window, which is pinned there. */
+    _wvTabSlotAtX(win: any, clientX: number, icons = false): { els: any[]; i: number } {
+        const els = this._wvVisibleTabEls(win, icons), tabs: any[] = win.Zotero_Tabs._tabs, first = wvFirstMovableIndex(win.Zotero_Tabs);
+        const i = els.findIndex((el: any) => {
+            const r = el.getBoundingClientRect();
+            return clientX < r.left + r.width / 2 && tabs.findIndex((t: any) => t && t.id === wvTabIdOf(el)) >= first;
+        });
+        return { els, i: i < 0 ? els.length : i };
+    }
+
+    /** The index in `Zotero_Tabs._tabs` of a drop at X; end of the strip past the last tab. Not the place among the tabs seen:
+     *  a tab pinned behind its icon and those of a collapsed group count here too (they were forgotten, and the drop landed
+     *  that many tabs too far left, 2026-12-27). */
+    _wvTabIndexFromX(win: any, clientX: number, icons = false): number | null {
         try {
-            const tabEls = this._wvVisibleTabEls(win);
-            let idx = tabEls.length;
-            for (let i = 0; i < tabEls.length; i++) {
-                const r = tabEls[i].getBoundingClientRect();
-                if (clientX < r.left + r.width / 2) { idx = i; break; }
-            }
-            return Math.max(wvFirstMovableIndex(win.Zotero_Tabs), idx);
+            const tabs: any[] = win.Zotero_Tabs._tabs, { els, i } = this._wvTabSlotAtX(win, clientX, icons);
+            if (i >= els.length) return tabs.length;
+            return tabs.findIndex((t: any) => t && t.id === wvTabIdOf(els[i]));
         } catch (e) { return null; }
     }
 
     /** The visible tab elements in DOM order, EXCLUDING zero-width placeholders
      *  (the tab bar can hold a hidden duplicate `zotero-pane` element, which would
-     *  otherwise offset the DOM index from the logical Zotero_Tabs index by one). */
-    _wvVisibleTabEls(win: any): any[] {
+     *  otherwise offset the DOM index from the logical Zotero_Tabs index by one).
+     *  `icons`: with the icons of the pinned tabs, which lead the bar. */
+    _wvVisibleTabEls(win: any, icons = false): any[] {
         try {
             return Array.prototype.slice.call(
-                win.document.querySelectorAll("#tab-bar-container .tab[data-id]"))
+                win.document.querySelectorAll("#tab-bar-container .tab[data-id]" + (icons ? ", #tab-bar-container .wv-pinned-mirror[data-tab-id]" : "")))
                 .filter((el: any) => { try { return el.getBoundingClientRect().width > 0; } catch (e) { return false; } });
         } catch (e) { return []; }
     }
@@ -8542,13 +8510,12 @@ class _TabsMixin {
      *  or — when between tabs — the group shared by both sides. */
     _wvGroupIdAtTabBarX(win: any, clientX: number): string | null {
         try {
-            const els = this._wvVisibleTabEls(win);
+            const { els, i } = this._wvTabSlotAtX(win, clientX);
             for (const el of els) {
                 const r = el.getBoundingClientRect();
                 if (clientX >= r.left && clientX <= r.right) return el.getAttribute("data-wv-group") || null;
             }
-            const idx = this._wvTabIndexFromX(win, clientX);
-            const a = (idx != null) ? els[idx - 1] : null, b = (idx != null) ? els[idx] : null;
+            const a = els[i - 1], b = els[i];
             const ga = a && a.getAttribute && a.getAttribute("data-wv-group");
             const gb = b && b.getAttribute && b.getAttribute("data-wv-group");
             if (ga && ga === gb) return ga;
@@ -9374,7 +9341,7 @@ class _TabsMixin {
             // members by their items, and the People tab has none.
             const ZG: any = win && win.Zotero_Tabs;
             const ids = (targets || []).filter((t: any) => t && !wvIsFixedLibraryTab(t)
-                && !(ZG && ZG._tabs && ZG._tabs.some((x: any) => x && x.id === t && /^wvpeople(-|$)/.test(String(x.type || "")))));
+                && !(ZG && ZG._tabs && ZG._tabs.some((x: any) => x && x.id === t && wvOnlyTabType(x.type))));
             if (!ids.length) return;
             // A tab already in a group has nothing to gain here: this entry
             // only ever makes a NEW group, so offering it for grouped tabs
@@ -9406,8 +9373,10 @@ class _TabsMixin {
                 const sv = popup.querySelector(":scope > [data-wv-key^='split']");
                 const mv = findMove();
                 const before = (sv && (!mv || (sv.compareDocumentPosition(mv) & 4))) ? sv : mv;
-                if (before && before.parentNode === popup) popup.insertBefore(mi, before);
-                else popup.appendChild(mi);
+                const next = before && before.parentNode === popup ? before : null;
+                // Only when it is elsewhere: an entry taken out and put back after it was chosen, before its command
+                // comes (150 ms and more), loses that command (2026-12-25, tabsel-filter-hidden.spec.js).
+                if (mi.parentNode !== popup || mi.nextSibling !== next) popup.insertBefore(mi, next);
             };
             place();
             // Re-place on a settle tick: the popup is still being assembled
@@ -9444,10 +9413,10 @@ class _TabsMixin {
             // never leaves its window (moveToWindow returns null for it).
             const tids = ((targets && targets.length) ? targets.slice() : []).filter((id: any) => {
                 const t = Zm && Zm._tabs && Zm._tabs.find((x: any) => x && x.id === id);
-                // Nor the People tab (people.ts): one per window, not moved in v1.
-                return !(t && (t.movable === false || t.pinned || /^wvpeople(-|$)/.test(String(t.type || ""))));
+                // Nor a page tab, to a group or a reader window: page-tabs.ts below.
+                return !(t && (t.movable === false || t.pinned || wvOnlyTabType(t.type)));
             });
-            if (!tids.length) { try { sep.remove(); } catch (e) {} return; }
+            if (!tids.length) { if (!this._wvPtMoveTargets(win, submenu, targets, before)) sep.remove(); return; }
             const onPick = (target: any) => {
                 try {
                     // "New Reader/Main Window" move ALL the tabs into one new window.
@@ -10118,6 +10087,8 @@ class _TabsMixin {
             // Signal that the clean start (closeAll + restore/selectLibrary) is done,
             // so a caller opening a tab into this window can wait it out.
             try { win._wvDevInitDone = true; } catch (e) {}
+            // At the start its last repair is still to come: what the person does here until then stays.
+            if (this._wvAtZoteroStart() && !this._wvManagedReconciled) wvActedWatch(win, this._wvWireTag());
             // The session tracking held its captures until now (_wvDevWindowsPending).
             try { (this as any)._wvTabSessionTrackingUpdate(); } catch (e) {}
         };
@@ -10175,7 +10146,9 @@ class _TabsMixin {
      *  (_wvWindowStoreWrite) nor recorded in the session (sessions.ts), and the next start opens
      *  them. It was read as "no store": the first save, a second later, replaced it with the
      *  windows there were, and the others were lost (review j7-upgrade 1, 2026-12-24).
-     *  After a reload everything it lists is open already (`_wvWindowsKnown`): nothing to hold.
+     *  After a reload everything it lists is open already (`_wvWindowsKnown`): nothing to hold. Not so after
+     *  a disable, which closed the windows (_wvDisableCloseExtraWindows takes the mark off); and a start reads
+     *  the file twice: when only the first read worked, the second is answered with what the first one had.
      *  Guard: test/window-store-unread.spec.js. */
     async _wvWindowStoreRead(): Promise<WvStoreReadResult> {
         const h = this as unknown as WvWindowStoreHold, run = Zotero as unknown as { _wvWindowsKnown?: boolean };
@@ -10186,9 +10159,11 @@ class _TabsMixin {
             if (r.status !== "io-error") run._wvWindowsKnown = true;
             else if (!run._wvWindowsKnown) {
                 h._wvWindowStoreUnread = true;
+                h._wvWindowStoreUnreadGroups = null;
                 wvUnsavedNotice(this, "windows", "weavero-windows-unread");
             }
             if (r.status === "ok") h._wvWindowStoreLast = r.doc;
+            else if (r.status === "io-error" && h._wvWindowStoreLast) return { status: "ok", doc: h._wvWindowStoreLast };
             if (r.status !== "missing") return r;
             const old = await wvStoreRead(PathUtils.join(this._wvWindowStoreDir(), "session.json"), { onParseError: "keep" });
             return old.status === "ok" ? old : r;
@@ -10353,7 +10328,7 @@ class _TabsMixin {
                 // hook for its type, and its restoreState destructures what the
                 // no-op hook answers (tabs.js restoreState) -- one such record in
                 // its session aborts the restore of every tab after it.
-                try { if (Array.isArray(state)) state = state.filter((t: any) => !(t && /^wvpeople(-|$)/.test(String(t.type || "")))); } catch (e) {}
+                try { if (Array.isArray(state)) state = state.filter((t: any) => !(t && wvOnlyTabType(t.type))); } catch (e) {}
                 try {
                     for (const t of (state || [])) {
                         if (t && typeof t.type === "string" && t.type.endsWith("-loading")) {
@@ -10434,14 +10409,31 @@ class _TabsMixin {
      *  in that state saved the library and the real selection was lost
      *  (2026-09-16, two-quick-restarts leg). Write the deferred item as the
      *  selected tab of a captured state. */
-    _wvApplyDeferredSelectionToState(w: any, tabs: any[]) {
+    _wvApplyDeferredSelectionToState(w: any, tabs: any[] | null) {
         try {
             const dsel = w && w._wvDeferredSelectItemID;
             if (!tabs || dsel == null) return tabs;
-            const idx = tabs.findIndex((t: any) => t && t.data && t.data.itemID === dsel);
+            // Which copy of a document open twice: by its place first, as _wvDeferSelect.
+            const at = w._wvDeferredSelectIndex, is = (t: any) => t && t.data && t.data.itemID === dsel;
+            const idx = at != null && is(tabs[at]) ? at : tabs.findIndex(is);
             if (idx >= 0) tabs.forEach((t: any, i: number) => { if (t) t.selected = (i === idx); });
         } catch (e) {}
         return tabs;
+    }
+
+    /** A main window's entry: its tabs in full (the "normalize" layer), its place, and its library-view state
+     *  (selected collection, columns, sort), which `_wvInitDevMainWindow` applies. A managed window's stable id too: its
+     *  items-tree columns are bound to it at the next start. The first window, closed beside another, gets one: without
+     *  it the start took its tabs for those of the first managed window (_wvReconcileManagedWindows). */
+    _wvWindowStoreMainEntry(w: any, kind: string) {
+        let tabs: any[] | null = null, ms: any, wvMainState: any;
+        try { tabs = this._wvApplyDeferredSelectionToState(w, w.Zotero_Tabs.getState()); } catch (e) {}
+        if (!tabs) return null;
+        try {
+            ms = (this as any)._wvTabSessionCaptureMainState ? (this as any)._wvTabSessionCaptureMainState(w) : null;
+            if (ms && (ms.collection || ms.columnPrefs || ms.hiddenColl || ms.sfOpen || ms.bmPane || ms.collFunnel || ms.title || typeof ms.tagsAuto === "boolean" || ms.pinnedPane || ms.paneOpen || ms.glyph != null || ms.paneSizes)) wvMainState = ms;
+        } catch (e) {}
+        return { kind, tabs, ...(kind === "main-dev" ? { wvWinId: w._wvWindowId != null ? w._wvWindowId : this._wvNextWindowId() } : {}), geom: (this as any)._wvWindowGeom(w), wvMainState };
     }
 
     _wvWindowStoreCaptureDevWindows() {
@@ -10457,29 +10449,11 @@ class _TabsMixin {
                 if (!w || !w._wvManagedWindow || w === anchor || wvWindowPutAway(w)) continue;
                 // Opened by the start, its saved tabs not back in it yet: as it was saved.
                 if (w._wvDevComing && !w._wvDevInitDone && this._wvDevWindowsPending()) { groups.push(w._wvDevComing); continue; }
-                let tabs = null;
-                try {
-                    const Z = w.Zotero_Tabs;
-                    tabs = Z && Z.getState();   // full, normalized (the "normalize" layer)
-                    tabs = this._wvApplyDeferredSelectionToState(w, tabs);
-                } catch (e) {}
                 // A window holding only its library tab is captured too: a
                 // restart reopens what was open (MJT 2026-10-26, after one
                 // vanished), and its own view state is not nothing.
-                if (!tabs || !tabs.length) continue;
-                // Persist the window's stable id so its items-tree column layout
-                // can be re-bound to the same window on the next restart. Also
-                // the library-view state (selected collection + column/sort) —
-                // `_wvInitDevMainWindow` already applies `wvMainState`, the
-                // capture just never provided it outside session-switches.
-                let wvMainState: any;
-                try {
-                    const ms = (this as any)._wvTabSessionCaptureMainState
-                        ? (this as any)._wvTabSessionCaptureMainState(w) : null;
-                    if (ms && (ms.collection || ms.columnPrefs || ms.hiddenColl || ms.sfOpen || ms.bmPane || ms.collFunnel || ms.title || typeof ms.tagsAuto === "boolean" || ms.pinnedPane || ms.paneOpen || ms.glyph != null || ms.paneSizes)) wvMainState = ms;
-                } catch (e) {}
-                groups.push({ kind: "main-dev", tabs, wvWinId: (w._wvWindowId != null ? w._wvWindowId : null),
-                    geom: (this as any)._wvWindowGeom(w), wvMainState });
+                const entry = this._wvWindowStoreMainEntry(w, "main-dev");
+                if (entry && entry.tabs.length) groups.push(entry);
             }
         } catch (e) { Zotero.debug("[Weavero] _wvWindowStoreCaptureDevWindows err: " + e); }
         return groups;
@@ -10493,15 +10467,20 @@ class _TabsMixin {
         if (h._wvWindowStoreUnread) return;   // _wvWindowStoreRead
         // No main window open: the last one closed on a Mac, where Zotero runs on, or at a quit that did not say so. What
         // the file has of it stays, for Zotero opens it again.
-        if (!wvMainWins().some((w) => !wvWindowPutAway(w))) {
-            const last = h._wvWindowStoreLast;
+        if (!wvMainWins().some((w) => !wvWindowPutAway(w) && !wvTabsToCome(w))) {   // opened again, its tabs still to come: as none
+            // As noted at its close (window-closing.ts); not noted (its start was not over), the file has it right.
+            const last = h._wvWindowStoreGone || h._wvWindowStoreLast;
             if (!last) return;
-            for (const k of Object.keys(last)) if (k.startsWith("anchor")) doc[k] = last[k];
-            if (!doc.windows.some((g: WvWindowStoreEntry) => g.kind === "main-anchor")) doc.windows.unshift(...(last.windows || []).filter((g) => g && g.kind === "main-anchor"));
+            wvMainPartFrom(doc, last);
         }
+        else h._wvWindowStoreGone = null;
         h._wvWindowStoreLast = doc;
         try {
-            this._wvWindowStoreWriteChain = wvStoreWrite(this._wvWindowStorePath(), doc);
+            // Not written: said once, while Zotero stays open; a write that lands carries it all and closes the notice.
+            this._wvWindowStoreWriteChain = wvStoreWrite(this._wvWindowStorePath(), doc, { report: true }).then((out) => {
+                if (out.ok) wvUnsavedOver(this, "windows");
+                else if (!(this as unknown as { _wvQuitting?: boolean })._wvQuitting && !Services.startup.shuttingDown) wvUnsavedNotice(this, "windows", "weavero-windows-unsaved");
+            });
             return this._wvWindowStoreWriteChain;
         } catch (e) { Zotero.debug("[Weavero] _wvWindowStoreWrite err: " + e); }
     }
@@ -10551,16 +10530,8 @@ class _TabsMixin {
             // (aligned 2026-07-15).
             const w: any = (Zotero.getMainWindows() || []).find((x: any) => !wvWindowPutAway(x));
             if (!w || !w.Zotero_Tabs) return null;
-            const Z = w.Zotero_Tabs;
-            const tabs = this._wvApplyDeferredSelectionToState(w, Z.getState());
-            if (!tabs || tabs.length < 2) return null;
-            let wvMainState: any;
-            try {
-                const ms = (this as any)._wvTabSessionCaptureMainState
-                    ? (this as any)._wvTabSessionCaptureMainState(w) : null;
-                if (ms && (ms.collection || ms.columnPrefs || ms.hiddenColl || ms.sfOpen || ms.bmPane || ms.collFunnel || ms.title || typeof ms.tagsAuto === "boolean" || ms.pinnedPane || ms.paneOpen || ms.glyph != null || ms.paneSizes)) wvMainState = ms;
-            } catch (e) {}
-            return { kind: "main-anchor", tabs, geom: (this as any)._wvWindowGeom(w), wvMainState };
+            const entry = this._wvWindowStoreMainEntry(w, "main-anchor");
+            return entry && entry.tabs.length > 1 ? entry : null;
         } catch (e) { return null; }
     }
 
@@ -10572,9 +10543,10 @@ class _TabsMixin {
      *  anchor tab restore (pane.ts, "Hidden collections"). The quit flush
      *  used to build its document by hand without these two fields, so a
      *  clean quit lost both while a crash kept them (survey 2026-10-06). */
-    _wvWindowStoreBuildDoc(windows: any[]) {
+    _wvWindowStoreBuildDoc(windows: any[], of?: any) {
         // The window whose entry is the anchor's (_wvWindowStoreCaptureAnchor), not one put away before it.
-        const mains: any[] = Zotero.getMainWindows() || [], a0 = mains.find((w) => !wvWindowPutAway(w)) || mains[0];
+        // `of`: one that closes, in no list any more.
+        const mains: any[] = Zotero.getMainWindows() || [], a0 = of || mains.find((w) => !wvWindowPutAway(w)) || mains[0];
         let anchorHidden: any, anchorTitle: any, anchorTagsAuto: any;
         try { anchorHidden = a0 && (this as any)._wvHidCapture ? (this as any)._wvHidCapture(a0) : undefined; } catch (e) {}
         try { anchorTitle = (a0 && a0._wvWindowTitle) || undefined; } catch (e) {}
@@ -10674,7 +10646,7 @@ class _TabsMixin {
         const p: any = this as any;
         if (p._wvSavedWinInitPromise) return p._wvSavedWinInitPromise;
         p._wvSavedWinInitPromise = (async () => {
-            const r = await wvStoreRead(this._wvSavedWindowsPath());
+            const r = await wvStoreRead(this._wvSavedWindowsPath(), { guard: true });
             const doc = r.doc;
             if (r.status === "io-error") p._wvSavedWinReadOnly = true;
             const usable = r.status === "ok" && !!doc && Array.isArray(doc.windows);
@@ -10763,6 +10735,8 @@ class _TabsMixin {
                 count = tabs.filter((t: any) => t && t.type !== "library").length;
                 if (!count) { Services.prompt.alert(win, "Weavero", wvStr("weavero-window-save-no-documents")); return; }
             }
+            const look = this._wvSavedLook();
+            tabs = tabs.map((t: WvSavedDocTab) => wvSavedTabKeyed(t, look));   // whose document, on any computer
             // No name prompt (user request 2026-07-15) — the window's
             // existing name carries over; rename beforehand if needed.
             // A default name is stored in the UI language (`named` unset:
@@ -10824,22 +10798,40 @@ class _TabsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvSaveAndCloseWindow err: " + e); }
     }
 
+    _wvSavedLook() { return wvSavedLook(); }
+    _wvSavedKeyRest(): Promise<boolean> { return wvSavedKeyRest(this._wvSavedWindowsList(), wvSavedLook()); }
+
     /** Reopen a saved window (and unpark it). Mains ride the managed
      *  spawn queue — the same path that restores dev windows at startup;
      *  readers seed from the first reader tab and lazy-add the rest,
      *  like the fast window conversion. */
     async _wvSavedWindowReopen(id: any) {
+        let kept = true;   // still in the list: a window that does not open is said
+        const failed = () => { if (kept) Zotero.alert(Zotero.getMainWindow(), "Weavero", wvStr("weavero-savedwin-reopen-failed")); };
         try {
             await this._wvSavedWindowsInit();
             const p: any = this as any;
-            const entry = this._wvSavedWindowsList().find((x: any) => x && x.id === id);
-            if (!entry) return;
+            const saved = this._wvSavedWindowsList().find((x: any) => x && x.id === id);
+            if (!saved) return;
+            // Its documents here (lib/saved-windows.ts): what is not found stays saved.
+            await wvSavedLoad(saved.tabs || []);
+            if (await this._wvSavedKeyRest()) this._wvSavedWindowsPersist(true);
+            const { open: entry, left } = wvSavedResolve(saved, this._wvSavedLook());
+            if (!entry) {
+                Zotero.alert(Zotero.getMainWindow(), "Weavero", wvStr("weavero-savedwin-reopen-gone"));
+                return;
+            }
             // The parked entry goes ONLY once a window exists for it: deleted
             // up front, a notes-only entry or a failed open destroyed the
             // saved window while the alert implied it was still there (survey
             // 2026-10-06).
             const forget = () => {
-                p._wvSavedWinDoc.windows = this._wvSavedWindowsList().filter((x: any) => x.id !== id);
+                kept = false;
+                if (left) {
+                    saved.tabs = (saved.tabs as WvSavedDocTab[]).filter((t) => !wvSavedIsDoc(t) || left.includes(t));
+                    saved.count = left.length;
+                }
+                else p._wvSavedWinDoc.windows = this._wvSavedWindowsList().filter((x: any) => x.id !== id);
                 this._wvSavedWindowsPersist();
             };
             const sleep = (ms: number) => (Zotero as any).Promise.delay(ms);
@@ -10863,17 +10855,21 @@ class _TabsMixin {
                 // spawn-main-window.spec.js reads every site's own source for it
                 // (a helper hid it, 2026-12-20, red on Zotero 10).
                 const s = this._wvSpawnMainWindowStart(this._wvSavedMainState(entry));
-                if (!s) return;
+                if (!s) { failed(); return; }
                 forget();
                 await this._wvSavedMainDress(s, entry);
                 return;
             }
-            // Reader window: seed with the first reader tab.
-            const seed = (entry.tabs || []).find((t: any) => !t.isNote && t.itemID != null);
+            // Reader window: seed with its first reader tab, the documents that are gone
+            // left out above (seeded with an erased one, it never opened: 2026-12-26).
+            const there = ((entry.tabs || []) as Array<{ itemID?: number | null; isNote?: boolean; title?: string }>).filter((t) => t.itemID != null);
+            const readable = there.filter((t) => !t.isNote);
+            // Not a document that has a window of its own: Zotero 10 gives that one back, and the saved
+            // window went into it (2026-12-27). Guard: test/saved-window-docs.spec.js.
+            const seed = readable.find((t) => !this._wvReaderWindowOwn(Number(t.itemID)));
             if (!seed) {
-                const mw: any = Zotero.getMainWindow();
-                Services.prompt.alert(mw as any, "Weavero",
-                    wvStr("weavero-savedwin-reopen-notes-only"));
+                Zotero.alert(Zotero.getMainWindow(), "Weavero",
+                    wvStr(readable.length ? "weavero-savedwin-reopen-open" : "weavero-savedwin-reopen-notes-only"));
                 return;
             }
             const rd: any = await (Zotero.Reader as any).open(seed.itemID, null,
@@ -10882,17 +10878,22 @@ class _TabsMixin {
             while (rd && Date.now() - t1 < 8000
                 && !(rd._window && rd._iframe && rd._iframe.contentWindow)) { await sleep(120); }
             const newWin: any = rd && rd._window;
-            if (!newWin) return;
+            if (!newWin) { failed(); return; }
             forget();
             if (entry.glyph != null) { try { this._wvStampGlyphIdx(newWin, entry.glyph); } catch (e) {} }   // skip on colour collision
             const t2 = Date.now();
             while (!(newWin as any)._wvWT && Date.now() - t2 < 4000) { await sleep(80); }
-            for (const m of (entry.tabs || [])) {
-                if (m === seed || m.itemID == null) continue;
+            for (const m of there) {
+                if (m === seed) continue;
                 try {
-                    if (m.isNote) { (this as any)._wvWTMountTab(newWin, m.itemID, { allowDuplicate: true, select: false }); }
+                    if (m.isNote) { await (this as any)._wvWTMountTab(newWin, m.itemID, { allowDuplicate: true, select: false }); }
                     else { (this as any)._wvWTAddLazyReaderTab(newWin, m.itemID, m.title); }
                 } catch (e) {}
+            }
+            // The one it opened with is not always the first: in the order they were saved.
+            if (there[0] !== seed && newWin._wvWT) {
+                newWin._wvWT.tabs = wvSavedOrder(newWin._wvWT.tabs, there.map((t) => Number(t.itemID)));
+                try { this._wvWTRenderStrip(newWin); } catch (e) {}
             }
             try {
                 const g = entry.geom;
@@ -10913,7 +10914,7 @@ class _TabsMixin {
                 try { (this as any)._wvWindowSetCustomTitle(newWin, entry.name); } catch (e) {}
             }
             try { newWin.focus(); } catch (e) {}
-        } catch (e) { Zotero.debug("[Weavero] _wvSavedWindowReopen err: " + e); }
+        } catch (e) { Zotero.debug("[Weavero] _wvSavedWindowReopen err: " + e); failed(); }
     }
 
     /** The spawn state of a Zotero 10 managed main window from a saved-window
@@ -11093,28 +11094,38 @@ class _TabsMixin {
         try {
             const P = this as unknown as { _wvGetEnableTabSessions(): boolean; _wvTabSessionList(): Array<{ id: string }>; _wvTabSessionGetActiveId(): string | null };
             const listed = P._wvGetEnableTabSessions() ? P._wvTabSessionList().map((s) => s.id) : [], current = P._wvTabSessionGetActiveId();
+            const look = this._wvSavedLook();
             const entries = this._wvSavedWindowsList()
                 .filter((e: any) => wvSavedWindowShownIn(e.sessionId, current, listed) === (sessionId || null));
             for (const e of entries) {
                 const tabs: any[] = [];
-                for (const r of (e.tabs || [])) {
+                const docs = wvSavedDocs(e.tabs || [], look);
+                for (const [i, r] of (e.tabs || []).entries()) {
                     const isMainRec = e.kind === "main";
-                    if (isMainRec && r.type === "library") continue;
-                    const iid = isMainRec ? (r && r.data && r.data.itemID) : r.itemID;
-                    if (iid == null) continue;
-                    const item = wvTabsMenuItemOf(iid);
-                    if (!item) continue;
+                    if (!wvSavedIsDoc(r)) continue;
+                    const found = docs[i], item = found && wvTabsMenuItemOf(found.itemID);
+                    const iid = found && item ? found.itemID : null;
                     const unloaded = item === "unloaded";
                     const isNote = isMainRec ? String(r.type || "").indexOf("note") === 0 : !!r.isNote;
                     const rec = r;
                     const entryId = e.id;
                     tabs.push({
-                        ...(unloaded ? wvTabsMenuUnloadedRow(iid, r.title) : { item }),
-                        title: r.title || (unloaded ? "" : (item as any).getDisplayTitle()),
+                        ...(unloaded ? wvTabsMenuUnloadedRow(iid, r.title) : { item: item || null }),
+                        // Not found here: a row that says so, and opens nothing.
+                        ...(iid == null ? { itemless: true, missing: true } : {}),
+                        title: iid == null ? wvStr("weavero-savedwin-tab-gone", { title: r.title || "", named: r.title ? "yes" : "no" })
+                            : r.title || (unloaded ? "" : (item as any).getDisplayTitle()),
                         // Additive single-document open, like the session tab
                         // rows — the saved window itself stays parked.
-                        onClick: () => {
+                        onClick: async () => {
                             try {
+                                if (iid == null) return;
+                                // Known by its number alone while its library was not loaded: checked first.
+                                if (found && !found.sure) {
+                                    await wvSavedLoad([r]);
+                                    await this._wvSavedKeyRest();
+                                    if (!wvSavedDocs(e.tabs || [], look)[(e.tabs || []).indexOf(r)]) { Zotero.alert(Zotero.getMainWindow(), "Weavero", wvStr("weavero-savedwin-tab-gone", { title: r.title || "", named: r.title ? "yes" : "no" })); return; }
+                                }
                                 if (isNote) {
                                     const mw: any = Zotero.getMainWindow();
                                     if (mw && mw.ZoteroPane) mw.ZoteroPane.openNote(iid, { openInWindow: false });
@@ -11200,6 +11211,7 @@ class _TabsMixin {
                 "  opacity: 0; cursor: pointer; user-select: none; font-size: 11px;",
                 "}",
                 ".row:hover > .wv-row-close { opacity: 0.6; }",
+                ".row[data-wv-missing] > .title { opacity: 0.55; }",
                 ".wv-row-close:hover { opacity: 1 !important; }",
             ].join("\n");
             // Replaced when its text differs, never with the same text: List all tabs
@@ -11359,10 +11371,19 @@ class _TabsMixin {
             // pre-tagging save would silently vanish while a session is on.
             try {
                 let migrated = false;
+                const look = this._wvSavedLook();
                 for (const e of this._wvSavedWindowsList()) {
                     if (!("sessionId" in e)) { (e as any).sessionId = activeId; migrated = true; }
+                    if (wvSavedEntryKey(e, look)) migrated = true;   // stored before the keys (lib/saved-windows.ts)
                 }
                 if (migrated) this._wvSavedWindowsPersist(true);
+                // Those whose document was renamed since are checked in the database: the list is drawn again with them.
+                this._wvSavedKeyRest().then((any) => {
+                    const lp = wvLivePlugin() as unknown as _TabsMixin | null;
+                    if (!any || !lp) return;
+                    lp._wvSavedWindowsPersist(true);
+                    lp._wvTabsMenuRefreshOpenPanel();
+                }).catch((e: unknown) => Zotero.logError(e as Error));
             } catch (e) {}
             const body = list.querySelector(".wv-cursess-scope > .wv-sess-body");
             const container = body || list;
@@ -11508,6 +11529,8 @@ class _TabsMixin {
                             if (w && (w as any)._wvManagedWindow) { try { w.close(); closedMains++; } catch (e) {} }
                         }
                     } catch (e) {}
+                    // Only the file has them now: the next enable must not take them for open ones.
+                    if (closedReaders || closedMains) delete (Zotero as unknown as { _wvWindowsKnown?: boolean })._wvWindowsKnown;
                     try {
                         wvStoreWrite(markerPath, { version: 1, closedReaders, closedMains, keptReaders, unpark: liveGroups }, { pretty: null });
                     } catch (e) {}
@@ -11820,27 +11843,19 @@ class _TabsMixin {
             const w0: any = Zotero.getMainWindow();
             const setT = wvTimeout;
             const anchor: any = (this as any)._wvAnchorWindow() || w0;
-            const EVS = ["mousedown", "keydown", "wheel"];
-            const onUser = () => {
-                try {
-                    // Live-resolve: the plugin may have reloaded under this
-                    // listener; the latch must land on the CURRENT instance.
-                    const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                    if (lp) lp._wvBootUserActed = true;
-                } catch (e) {}
-                unwire();
-            };
-            const unwire = () => {
-                try { for (const ev of EVS) anchor.removeEventListener(ev, onUser, true); } catch (e) {}
-            };
-            try { for (const ev of EVS) anchor.addEventListener(ev, onUser, true); } catch (e) {}
+            // Until the last repair, not only until the guard ends: that one comes later (lib/user-acted.ts).
+            wvActedWatch(anchor, (this as any)._wvWireTag(), () => {
+                // Live-resolve: the plugin may have reloaded under this
+                // listener; the latch must land on the CURRENT instance.
+                const lp: any = wvLivePlugin();
+                if (lp) lp._wvBootUserActed = true;
+            });
             let ticks = 0;
             const tick = () => {
                 ticks++;
                 if ((this as any)._wvBootUserActed || (this as any)._wvAnchorReconciled
                         || ticks > 60 || (this as any)._wvDestroyed) {
                     (this as any)._wvBootSelGuardOn = false;
-                    unwire();
                     return;
                 }
                 try { this._wvEnforceAnchorSelectionFromStore("guard"); } catch (e) {}
@@ -11872,8 +11887,12 @@ class _TabsMixin {
      *  An item that is genuinely gone stays dropped. `onLive(st, i)` runs
      *  for every saved entry a live copy answers (the anchor rebuild
      *  re-stamps those), `onAdded(st, i, at)` after each re-add; `tag` is
-     *  the trace prefix. Returns the number of tabs put back. */
-    async _wvReaddDroppedTabs(Z: any, saved: any[], opts?: { tag?: string; onLive?: (st: any, i: number) => void; onAdded?: (st: any, i: number, at: number) => void }): Promise<number> {
+     *  the trace prefix. `acted` answers what was open when the person last
+     *  acted in the window (lib/user-acted.ts): a copy that was there then is
+     *  not put back, they closed it. `owed` loses each entry that is settled, and
+     *  nothing more is put back once `over` (lib/start-repair.ts). With `liveOnly`
+     *  nothing is put back: only `onLive` runs. Returns the number of tabs put back. */
+    async _wvReaddDroppedTabs(Z: any, saved: any[], opts?: { tag?: string; owed?: Set<object>; over?: () => boolean; liveOnly?: boolean; acted?: () => WvActed | null; onLive?: (st: any, i: number) => void; onAdded?: (st: any, i: number, at: number) => void }): Promise<number> {
         const o = opts || {};
         const live = new Map<any, number>();
         for (const t0 of Z._tabs) { const id0 = t0 && t0.data && t0.data.itemID; if (id0 != null) live.set(id0, (live.get(id0) || 0) + 1); }
@@ -11885,14 +11904,18 @@ class _TabsMixin {
             const iid = st && st.data && st.data.itemID;
             if (iid == null) continue;
             if (liveHasCopy(iid)) {   // per copy, not per item
+                if (o.owed) o.owed.delete(st);
                 if (o.onLive) { try { o.onLive(st, i); } catch (e) {} }
                 continue;
             }
             const base = String(st.type || "").replace(/-(unloaded|loading)$/, "");
-            if (base !== "reader" && base !== "note") continue;
+            if (o.liveOnly || (base !== "reader" && base !== "note")) continue;
             try {
                 await Zotero.Items.getAsync(iid);          // force the item into the cache
-                if (!Zotero.Items.exists(iid)) continue;   // genuinely gone -> stays dropped
+                if (o.over && o.over()) break;
+                if (!Zotero.Items.exists(iid)) { if (o.owed) o.owed.delete(st); continue; }   // genuinely gone -> stays dropped
+                const there = o.acted && o.acted();
+                if (there && (there.get(iid) || 0) >= (seenCopies.get(iid) || 0)) { if (o.owed) o.owed.delete(st); continue; }   // closed by the person
                 let at = i;
                 for (let j = 0; j < saved.length; j++) {
                     const sj = saved[j];
@@ -11901,6 +11924,7 @@ class _TabsMixin {
                     if (!(lt && lt.data && lt.data.itemID === iid)) { at = j; break; }
                 }
                 const addedTab: any = Z.add({ type: base + "-unloaded", title: st.title || "", index: Math.min(at, Z._tabs.length), data: st.data, select: false });
+                if (o.owed) o.owed.delete(st);   // one that fails before this stays owed
                 try { const nt = addedTab && addedTab.id ? Z._tabs.find((x: any) => x.id === addedTab.id) : null; if (nt && !(st.data && st.data.wvGroupId)) nt._wvGroupExcluded = true; } catch (e) {}
                 live.set(iid, (live.get(iid) || 0) + 1);
                 added++;
@@ -11954,7 +11978,7 @@ class _TabsMixin {
             }
             // Selection is enforced below from Weavero's OWN store, captured
             // atomically at quit-request (the re-add never selects).
-            const added = await this._wvReaddDroppedTabs(Z, saved);
+            const added = await this._wvReaddDroppedTabs(Z, saved, { acted: () => wvActedIn(anchor) });
             // A re-add can put a COPY back before the surviving one: re-assert the
             // captured selection by position now that the list is complete.
             if (added) { try { (this as any)._wvEnforceAnchorSelectionFromStore("post-reconcile"); } catch (e) {} }
@@ -12116,19 +12140,27 @@ class _TabsMixin {
      *  is simply GONE (run 13 lost a grouped note this way). Group stamps ride
      *  along in tab.data.wvGroupId, so re-adding restores membership too. */
     async _wvReconcileManagedWindows() {
+        let repair: WvStartRepair | null = null;
         try {
             if (this._wvManagedReconciled) return;
             this._wvManagedReconciled = true;
             const doc = (this as any)._wvBootWindowStoreDoc;
             const entries = ((doc && doc.windows) || []).filter((g: any) =>
                 g && (g.kind === "main-dev" || g.kind === "main-anchor") && Array.isArray(g.tabs));
-            for (const entry of entries) {
-                const win: any = (Zotero.getMainWindows() || []).find((w: any) => (entry.kind === "main-anchor")
-                    ? (this as any)._wvIsAnchorWindow(w)
-                    : (w._wvManagedWindow && (entry.wvWinId == null || w._wvWindowId === entry.wvWinId)));
-                if (!win || !win.Zotero_Tabs) continue;
+            const found = (entries as Array<typeof doc>).map((entry) => ({ entry, win: (Zotero.getMainWindows() || []).find((w: any) => (entry.kind === "main-anchor")
+                ? (this as any)._wvIsAnchorWindow(w)
+                : (w._wvManagedWindow && (entry.wvWinId == null || w._wvWindowId === entry.wvWinId))) as typeof doc }))
+                .filter(({ win }) => win && win.Zotero_Tabs);
+            // A change of session waits for this one, and records what it still owes (lib/start-repair.ts).
+            const mine = repair = this._wvStartRepair = wvStartRepairBegin(found.map(({ entry, win }) => ({ win, saved: entry.tabs, live: win.Zotero_Tabs._tabs, acted: wvActedIn(win) })), this._wvStartRepairMs);
+            const owedOf = mine.wins.map((x) => x.owed);
+            for (const [n, { entry, win }] of found.entries()) {
+                if (win.closed) continue;
+                // What the person has done in a window since stays done (lib/user-acted.ts).
                 const Z = win.Zotero_Tabs;
-                const added = await this._wvReaddDroppedTabs(Z, entry.tabs, { tag: "reconcile (managed window)" });
+                const added = await this._wvReaddDroppedTabs(Z, entry.tabs, { tag: "reconcile (managed window)", acted: () => wvActedIn(win), owed: owedOf[n], over: () => mine.over || !!win.closed });
+                if (mine.over) return;
+                if (win.closed) continue;
                 if (added) {
                     try { (this as any)._wvTabGroupStabilize(win); (this as any)._applyTabGroups(win); } catch (e) {}
                 }
@@ -12140,7 +12172,8 @@ class _TabsMixin {
                 // the deferred activate-time select behind the library
                 // placeholder instead of loading content now.
                 try {
-                    const selSt = (entry.tabs || []).find((t: any) => t && t.selected);
+                    const acted = wvActedIn(win) || (entry.kind === "main-anchor" && this._wvBootUserActed);
+                    const selSt = !acted && (entry.tabs || []).find((t: any) => t && t.selected);
                     if (selSt) {
                         const sBase = String(selSt.type || "").replace(/-(unloaded|loading)$/, "");
                         const wantIID = (sBase === "library") ? null : (selSt.data && selSt.data.itemID);
@@ -12156,13 +12189,14 @@ class _TabsMixin {
                             // may never re-fire); background windows defer.
                             let focusedHere = false;
                             try { focusedHere = Services.focus.activeWindow === win; } catch (e) {}
-                            const t2 = Z._tabs.find((x: any) => x.data && x.data.itemID === wantIID);
+                            const at = entry.tabs.indexOf(selSt), is = (x: any) => x && x.data && x.data.itemID === wantIID;
+                            const t2 = is(Z._tabs[at]) ? Z._tabs[at] : Z._tabs.find(is);   // open twice: the copy at its place
                             if (focusedHere && t2) {
                                 Z.select(t2.id);
                                 (this as any)._wvTrace("reconcile: " + entry.kind + " selection enforced (item " + wantIID + ")");
                             } else {
                                 if (!wvIsLibraryTabID(Z.selectedID)) Z.select("zotero-pane");
-                                (this as any)._wvDeferSelect(win, wantIID);
+                                (this as any)._wvDeferSelect(win, wantIID, at);
                                 (this as any)._wvTrace("reconcile: " + entry.kind + " selection re-deferred to item " + wantIID);
                             }
                         }
@@ -12170,6 +12204,10 @@ class _TabsMixin {
                 } catch (e) {}
             }
         } catch (e) { Zotero.debug("[Weavero] _wvReconcileManagedWindows err: " + e); }
+        finally {
+            if (repair) repair.running = false;
+            for (const w of wvMainWins()) wvActedEnd(w);
+        }
     }
 
     /** RESTORE TAKEOVER, boot half: the anchor's tab set from the store's
@@ -12255,7 +12293,12 @@ class _TabsMixin {
                 } catch (e) {}
             }
             const added = await this._wvReaddDroppedTabs(Z, entry.tabs, {
-                tag: "restore",
+                tag: "restore", acted: () => wvActedIn(win),
+                // At an update, a reload, an enable the window kept its tabs: one missing now was
+                // closed by the user since Weavero ended (or while it was off). It came back 1.5 s
+                // later, selected, on Zotero 9 and 10 (noteupd147, 2026-12-27; as the two reconciles,
+                // 2026-07-03). Guard: test/zz-reload-note-window.spec.js.
+                liveOnly: !this._wvAtZoteroStart(),
                 // NATIVELY-restored tab: Zotero's restoreState hooks rebuild
                 // `data` fresh and DROP the group stamp, so these tabs sat
                 // ungrouped until the claim pass after the restore guard
@@ -12309,6 +12352,7 @@ class _TabsMixin {
                 (this as any)._wvBootStampMapAt = Date.now();
                 (this as any)._wvTrace("restore: boot stamp map armed for " + bootMap.size + " member tab(s)");
             }
+            if (wvActedIn(win)) selectNow = deferItem = null;   // the person has chosen since
             if (selectNow != null) {
                 try {
                     const atIdx = (deferIndex != null && Z._tabs[deferIndex] && Z._tabs[deferIndex].data && Z._tabs[deferIndex].data.itemID === selectNow) ? Z._tabs[deferIndex] : null;
@@ -12482,7 +12526,7 @@ class _TabsMixin {
                 // the hook API isn't there (older Zotero).
                 if (Z.tabHooks && Z.parseTabType && Z._getHook) {
                     const itemIDs: any[] = [];
-                    const failed: Array<{ tab: any; i: number }> = [];
+                    let failed: Array<{ tab: any; i: number }> = [];
                     // What Zotero's own loop does around each hook, kept in this
                     // copy (tabs.js restoreState): one `context` shared by the
                     // tabs, a tab saved as pinned pinned again where Zotero pins
@@ -12513,6 +12557,10 @@ class _TabsMixin {
                     }
                     // Every tab had its turn: nothing for the startup repair (_wvRepairStoppedRestore).
                     wvTabSessionListRan(tabs);
+                    // A tab whose item is no longer in the library: nothing to wait for (it
+                    // held every start and reopened window up 1.5 s). Guard: test/restore-gone-item.spec.js.
+                    const gone = await Promise.all(failed.map((f) => wvSavedTabGone(f.tab)));
+                    failed = failed.filter((_f, n) => !gone[n]);
                     if (failed.length) {
                         await new Promise((res) => { try { win.setTimeout(res, 1500); } catch (e) { res(null); } });
                         // Retried tabs go back to their SAVED slot, in ascending
@@ -12622,13 +12670,20 @@ class _TabsMixin {
             // 6 s after its select, the load hook died silently (e.g. the
             // Notes.open wrong-window bug, patched separately, or any future
             // wedge) — reset to `-unloaded` and re-drive the select once.
+            // A tab with a READER in it is another matter: its page is there and
+            // Zotero goes on with it, or it is late and Zotero still waits for it,
+            // 1000 turns of 10 ms, then never tries again (reader.js
+            // _waitForReader). A load before that put two readers in the tab, the
+            // one without a page first in Zotero's list (shown with the page
+            // withheld, both Zoteros): so only past that time, and the dead reader
+            // goes first. Guard: reader-late-page.spec.js.
             wvWrap(Z, "select", "trace", tag, (orig: any) => {
             const origSelect = orig.bind(Z);
             return function (id: any, reopening?: any, opts?: any, ...rest: any[]) {
                 const r = origSelect(id, reopening, opts, ...rest);
                 if (!LP()) return r;   // plugin gone — pass through only
                 try {
-                    win.setTimeout(() => {
+                    const look = () => {
                         try {
                             const p = LP();
                             if (!p) return;   // disabled since the select
@@ -12636,6 +12691,13 @@ class _TabsMixin {
                             if (!t || Z.selectedID !== id) return;
                             if (!String(t.type).endsWith("-loading")) return;
                             if (t._wvWatchdogRetried) return;   // one retry only
+                            const reader = t.type === "reader-loading" ? Zotero.Reader.getByTabID(id) as unknown as { _isReaderInitialized?: boolean } | undefined : undefined;
+                            if (reader && reader._isReaderInitialized) return;
+                            // This load's own age: the timer may be an earlier select's, and
+                            // a click in the strip passes no wrap (seen here first, then).
+                            if (!t._wvLoadSeen) t._wvLoadSeen = Date.now();
+                            const left = Number(t._wvLoadSeen) + (reader ? WV_READER_GIVEN_UP_MS : 6000) - Date.now();
+                            if (left > 0) { win.setTimeout(look, left); return; }
                             t._wvWatchdogRetried = true;
                             t.type = String(t.type).replace(/-loading$/, "-unloaded");
                             // A retry can only succeed when THIS window is the most
@@ -12645,17 +12707,27 @@ class _TabsMixin {
                             const front = (() => { try { return Services.wm.getMostRecentWindow("navigator:browser") === win; } catch (e) { return true; } })();
                             // Not every window has one (a torn-off reader): select throws then.
                             const home = (Z._tabs.find((x: any) => wvIsLibraryTabID(x.id)) || {}).id;
+                            if (home) origSelect(home);
+                            // Zotero's own unload (tabs.js: the tab closed, and added again under its id): the dead reader goes with it.
+                            if (reader && home) {
+                                t.type = "reader";
+                                Z.unload(id);
+                                const again = Z._tabs.find((x: { id: string }) => x.id === id);
+                                if (again === t) t.type = "reader-unloaded";
+                                else if (again) again._wvWatchdogRetried = true;
+                            }
                             if (front) {
                                 trace("watchdog[" + name() + "]: tab " + id + " stuck — retrying load");
-                                if (home) origSelect(home);
                                 win.setTimeout(() => { try { origSelect(id); } catch (e) {} }, 80);
                             } else {
                                 trace("watchdog[" + name() + "]: tab " + id + " stuck in a background window — re-deferring to activate");
-                                if (home) origSelect(home);
                                 try { p._wvDeferSelect(win, t.data && t.data.itemID); } catch (e) {}
                             }
                         } catch (e) {}
-                    }, 6000);
+                    };
+                    const t = Z._tabs.find((x: { id: string }) => x.id === id);
+                    if (t && String(t.type).endsWith("-loading") && !t._wvLoadSeen) t._wvLoadSeen = Date.now();
+                    win.setTimeout(look, 6000);
                 } catch (e) {}
                 return r;
             }; });
@@ -13299,7 +13371,11 @@ class _TabsMixin {
                     // press on a window still raising itself is taken back
                     // once; a second press after its grace, or one inside the
                     // page, sticks.
-                    const press = (how: string) => {
+                    // A press inside an open popup claims, but does not raise
+                    // the window: raising one that is not in front closes its
+                    // popups on Windows, before the press reaches its target
+                    // (the Add popup's tree, 2026-12-26).
+                    const press = (how: string, e: Event) => {
                         try {
                             // Set on the LIVE instance (an event in dispatch can outlive us).
                             const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
@@ -13310,7 +13386,7 @@ class _TabsMixin {
                                 lp._wvBgPress = { win: w, until: Date.now() + BG_PRESS_MS };
                                 if (first) try { lp._wvTrace("bg-restore: user claimed " + wvTraceWin(w) + " (" + how + ") — redirect target"); } catch (e3) {}
                             }
-                            w.focus();
+                            if (!wvInPopup(e.target)) w.focus();
                         } catch (e2) {}
                     };
                     const release = () => {
@@ -13319,7 +13395,7 @@ class _TabsMixin {
                             if (lp && lp._wvBgPress && lp._wvBgPress.win === w) lp._wvBgPress = null;
                         } catch (e2) {}
                     };
-                    for (const type of BG_PRESS_TYPES) wvListen(w, "boot:bgClaim:" + type, type, () => press(type), { capture: true }, tag);
+                    for (const type of BG_PRESS_TYPES) wvListen(w, "boot:bgClaim:" + type, type, (e: Event) => press(type, e), { capture: true }, tag);
                     for (const type of BG_RELEASE_TYPES) wvListen(w, "boot:bgClaim:" + type, type, release, { capture: true }, tag);
                     // Alt / the Windows key going down in a Zotero window, for
                     // userSwitchEvidence; its release, when Zotero sees it.
@@ -13678,7 +13754,7 @@ class _TabsMixin {
             this._wvClosedInSeries = this._wvClosedInSeries
                 .filter((e: any) => now - e.t < 60000)
                 .slice(-7);
-            this._wvClosedInSeries.push({ t: now, entry, parkedGroupIds: parkedGroupIds || [] });
+            this._wvClosedInSeries.push({ t: now, entry, parkedGroupIds: parkedGroupIds || [], had: this._wvWindowClosingHad() });
             this._wvTrace && this._wvTrace("closed-in-series: noted " + entry.kind
                 + (parkedGroupIds && parkedGroupIds.length ? " (parked " + parkedGroupIds.join(",") + ")" : ""));
         } catch (e) {}
@@ -13718,38 +13794,41 @@ class _TabsMixin {
         // upstream's 2 Sep fix ("don't clear the saved session if startup
         // fails"), one level down: don't drop what has not been restored.
         try {
-            const bootDoc: any = (this as any)._wvBootWindowStoreDoc;
             const map: any = (this as any)._wvWTRestoreMap || {};
             const pending = new Set(Object.keys(map).map(k => Number(k)));
-            const headOf = (en: any) => en && (en.kind === "reader" ? en.nativeItemID
-                : (en.kind === "reader-orphan" && en.tabs && en.tabs[0] ? en.tabs[0].itemID : null));
-            const liveHeads = new Set(live.map(headOf).filter((x: any) => x != null));
-            if ((this as any)._wvWTRestoreActive && pending.size && bootDoc && Array.isArray(bootDoc.windows)) {
-                for (let en of bootDoc.windows) {
-                    const head = headOf(en);
-                    if (head == null || !pending.has(head) || liveHeads.has(head)) continue;
+            // Captured already: the window that starts with the document an entry waits under and has all the entry's
+            // others. The first document alone is not enough, two windows can have the same one (2026-12-25).
+            const captured = live.filter((en) => en && en.kind !== "main-dev" && en.kind !== "main-anchor").map((en) => wvStoreEntryItems(en));
+            const covered = (head: number) => this._wvWTClaimed(head, true) || captured.some((l) => l[0] === head
+                && ((map[head].extras || []) as Array<{ itemID: number }>).every((t) => l.includes(t.itemID) || !Zotero.Items.exists(t.itemID)));
+            if ((this as any)._wvWTRestoreActive) {
+                for (const head of pending) {
+                    // Two can have the same first document (reader.ts _wvWTRestoreMapFill).
+                    const boot: any[] = (this._wvWTBootOf && this._wvWTBootOf.get(map[head])) || [];
+                    if (!boot.length || covered(head)) continue;
                     // Keep the BOOT entry's geometry: an unadopted window that
                     // already exists still has Zotero's persisted size (the
                     // last closed reader window's), not its own -- reading
                     // it live handed R2 R1's 1000x700 (2026-09-16).
-                    live.push(en);
-                    liveHeads.add(head);
-                    this._wvTrace && this._wvTrace("quit-flush: kept unrestored " + en.kind + " entry for item " + head);
+                    live.push(...boot);
+                    pending.delete(head);
+                    this._wvTrace && this._wvTrace("quit-flush: kept unrestored " + boot[0].kind + " entry for item " + head);
                 }
             }
             // And those a session switch has asked for: not in the boot store.
             for (const head of pending) {
-                if (liveHeads.has(head) || !Zotero.Items.exists(head)) continue;
+                if (covered(head) || !Zotero.Items.exists(head)) continue;
                 live.push({ kind: "reader", nativeItemID: head, ...map[head] });
-                liveHeads.add(head);
             }
             for (const q of ((this as any)._wvDevSpawnQueue || [])) {
                 if (!q || q.kind !== "main-dev" || !Array.isArray(q.tabs) || !q.tabs.length) continue;
                 const qIds = new Set(wvStoreEntryItems(q));
-                // A library-only entry has no item to recognise it by:
-                // its window id does (a spawned window keeps the queued one).
+                // By its window id (a spawned window keeps the queued one): two windows can
+                // have a document in common, and the one still waiting was then lost
+                // (2026-12-27). By the documents only when one of the two has no id.
                 const represented = live.some((en: any) => en.kind === "main-dev"
-                    && (qIds.size ? wvStoreEntryItems(en).some((i: any) => qIds.has(i)) : (q.wvWinId != null && en.wvWinId === q.wvWinId)));
+                    && (q.wvWinId != null && en.wvWinId != null ? en.wvWinId === q.wvWinId
+                        : wvStoreEntryItems(en).some((i: any) => qIds.has(i))));
                 if (represented) continue;
                 live.push(q);
                 this._wvTrace && this._wvTrace("quit-flush: kept queued managed window (" + q.tabs.length + " tabs)");
@@ -13759,7 +13838,7 @@ class _TabsMixin {
 
     /** The authoritative FINAL capture at quit: cancel pending debounced saves,
      *  capture every still-open window, fold in windows closed in the final
-     *  series (last 20 s) that the live capture no longer sees, un-park the
+     *  series (last 20 s; lib/closed-windows.ts wvClosedBack), un-park the
      *  groups those closes parked, write once — then FREEZE the store so no
      *  teardown-triggered save can clobber the result. */
     _wvWindowStoreQuitFlush() {
@@ -13780,17 +13859,12 @@ class _TabsMixin {
                 ...this._wvWindowStoreCaptureDevWindows(),
                 ...(this as any)._wvWindowStoreCaptureReaderWindows(),
             ];
-            const liveSets = live.map((en: any) => new Set(wvStoreEntryItems(en)));
-            const now = Date.now();
             const unparkIds: string[] = [];
             const comeBack: number[][] = [];
-            for (const rec of (this._wvClosedInSeries || [])) {
-                if (now - rec.t > 20000) continue;             // not part of this quit
-                const recIds = wvStoreEntryItems(rec.entry);
-                const represented = liveSets.some((s: any) => recIds.some((i: any) => s.has(i)));
-                if (represented) continue;
+            const mainOpen = wvMainWins().some((w) => !wvWindowPutAway(w)), gone = (this as unknown as WvWindowStoreHold)._wvWindowStoreGone;
+            for (const rec of wvClosedBack(this._wvClosedInSeries || [], Date.now(), mainOpen || !gone ? live : [...live, ...(gone.windows || [])], mainOpen)) {
                 live.push(rec.entry);
-                comeBack.push(recIds);
+                comeBack.push(wvStoreEntryItems(rec.entry));
                 for (const gid of (rec.parkedGroupIds || [])) unparkIds.push(gid);
                 this._wvTrace && this._wvTrace("quit-flush: merged closed-in-series " + rec.entry.kind);
             }
@@ -13872,14 +13946,14 @@ class _TabsMixin {
     // Zotero natively tracks closed MAIN-WINDOW TABS (Zotero_Tabs.undoClose,
     // Ctrl+Shift+T via zoteroPane.js captureKeyDown, "Reopen Closed Tab" menu).
     // Weavero adds the things Zotero misses: closed separate READER WINDOWS and
-    // closed GROUPS. A small LIFO stack; Ctrl+Shift+T reopens Weavero's newest
-    // entry first, FALLING THROUGH to Zotero's tab-undo when our stack is empty.
+    // closed GROUPS. A small LIFO stack; Ctrl+Shift+T reopens the last closed, from
+    // this stack or, FALLING THROUGH, by Zotero's tab-undo (lib/closed-order.ts).
 
     _wvClosedPush(entry: any) {
         try {
             if (!entry) return;
             const stack: any[] = ((this as any)._wvClosedStack = (this as any)._wvClosedStack || []);
-            entry.seq = ((this as any)._wvClosedSeq = ((this as any)._wvClosedSeq || 0) + 1);
+            wvClosedStamp(this, entry);
             stack.push(entry);
             // The same object goes into Recently Closed (kept on disk): reopened from
             // either place, it leaves the other (recently-closed.ts).
@@ -13959,10 +14033,10 @@ class _TabsMixin {
 
     /** Menu label for the top entry, or null if nothing of ours to reopen. */
     /** The reopen entry's weavero.ftl message for the top of the closed
-     *  stack, or null when there is nothing of Weavero's to reopen. */
-    _wvClosedTopL10n(): { id: string, args?: any } | null {
+     *  stack, or null when there is nothing of Weavero's to reopen (`win`: or when a tab of its own was closed since). */
+    _wvClosedTopL10n(win?: Window): { id: string, args?: any } | null {
         const top = this._wvClosedPeek();
-        if (!top) return null;
+        if (!top || (win && !wvClosedOursFirst(top, win))) return null;
         if (top.kind === "group") return { id: "weavero-menu-tab-reopen-closed-group" };
         if (top.kind === "readerWindow") {
             const n = (top.tabs || []).filter((t: any) => { try { return Zotero.Items.exists(t.itemID); } catch (e) { return false; } }).length;
@@ -14040,14 +14114,18 @@ class _TabsMixin {
                 const reopening = this._wvReopeningGroups() as Set<string>;
                 const parked = setSaved(top.groupIds || [], false);
                 for (const id of parked) reopening.add(id);
-                let came: unknown = null;
+                let came: Window | null = null;
+                const there = entries.filter((t) => !t.missing);
                 try {
                     // Zotero 11 has no reader windows: one closed on Zotero 10 opens as a window of tabs.
                     came = wvNativeWindows()
                         ? await this._wvOpenStoredWindow({ kind: "reader-orphan", activeIndex: 0,
                             tabs: entries.map((t) => ({ itemID: t.itemID, grp: t.grp || null })),
                             wvMainState: top.name ? { title: top.name } : {} })
-                        : await this._wvOpenItemsInNewReaderWindow(entries);
+                        : await this._wvOpenItemsInNewReaderWindow(there.length ? there : entries);
+                    if (came && there.length && there.length < entries.length && !wvNativeWindows()) {
+                        await this._wvWTMissingBack(came, entries.filter((t) => t.missing)).catch((e: unknown) => { Zotero.logError(e as Error); });   // the window is there
+                    }
                 }
                 finally {
                     for (const id of parked) reopening.delete(id);
@@ -14067,9 +14145,19 @@ class _TabsMixin {
                         for (const m of (top.members || [])) (this as any)._tabGroupAddKey(gid, { libraryID: m.libraryID, itemKey: m.itemKey });
                     } catch (e) { return false; }
                 }
-                const target = (this._wvTabGroupIsReaderWin && this._wvTabGroupIsReaderWin(win)) ? win : Zotero.getMainWindow();
-                await this._wvTabGroupOpenInWindow(target, gid);
-                if (this._wvTabGroupOpenCount(gid) > 0) return true;
+                if (top.ownWindow && gid) {
+                    // As its window, the group in it. One made anew is parked first, as the window's opening expects it.
+                    const groups = this._tabGroupsGet() as Array<{ id: string; saved?: boolean }>;
+                    for (const x of groups) if (x.id === gid) x.saved = true;
+                    this._tabGroupsSet(groups);
+                    const tabs = (top.members || []).map((m) => ({ itemID: Number(Zotero.Items.getIDFromLibraryAndKey(m.libraryID, m.itemKey)) || 0, grp: gid }));
+                    if (await this._wvClosedReopenEntry({ kind: "readerWindow", tabs, groupIds: [gid], name: top.ownWindow.name }, win)) return true;
+                }
+                else {
+                    const target = (this._wvTabGroupIsReaderWin && this._wvTabGroupIsReaderWin(win)) ? win : Zotero.getMainWindow();
+                    await this._wvTabGroupOpenInWindow(target, gid);
+                    if (this._wvTabGroupOpenCount(gid) > 0) return true;
+                }
                 // Nothing came (a library that does not load, a window closed meanwhile): the entry
                 // stays, and a group made for it goes again -- it had no tab, no chip and no row
                 // (review 2026-12-23, j4-tabs 3). Guard: test/saved-group-unloaded.spec.js.
@@ -14080,8 +14168,8 @@ class _TabsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvClosedReopenEntry err: " + (e instanceof Error ? e.message : "?")); return false; }
     }
 
-    /** Ctrl/Cmd+Shift+T → reopen last closed. Weavero entries take priority; an
-     *  empty stack lets the event fall through to Zotero's native tab-undo (main
+    /** Ctrl/Cmd+Shift+T → reopen last closed. When that is not Weavero's newest entry
+     *  (lib/closed-order.ts), the event falls through to Zotero's native tab-undo (main
      *  window). WINDOW-level CAPTURE runs before Zotero's document-level
      *  captureKeyDown (zoteroPane.js), so suppressing it stops the double-handle.
      *  Keyed, instance-tagged (lib/listen.ts): a reload replaces the previous
@@ -14100,18 +14188,18 @@ class _TabsMixin {
                     const accel = wvAccel(e);
                     if (!accel || !e.shiftKey || e.altKey) return;
                     if (String(e.key || "").toLowerCase() !== "t") return;
-                    // 1) Weavero's closed reader-window / group stack (priority).
-                    if (lp._wvClosedPeek()) { suppress(e); lp._wvClosedReopenLast(win); return; }
+                    // 1) Weavero's closed reader-window / group stack, when its newest was closed last.
+                    if (wvClosedOursFirst(lp._wvClosedPeek(), win)) { suppress(e); lp._wvClosedReopenLast(win); return; }
                     // 2) Reader window: its own closed-TAB stack (no native undo here).
                     try {
                         if (lp._wvTabGroupIsReaderWin && lp._wvTabGroupIsReaderWin(win) && win._wvWTClosed && win._wvWTClosed.length) {
                             suppress(e);
-                            const last = win._wvWTClosed.pop();
-                            if (last && last.itemID != null) lp._wvWTMountTab(win, last.itemID, { allowDuplicate: true, select: true });
+                            const last = wvClosedPop(win._wvWTClosed as Array<{ itemID?: number }>, (id) => !!Zotero.Items.exists(id));
+                            if (last) lp._wvWTMountTab(win, last.itemID, { allowDuplicate: true, select: true });
                             return;
                         }
                     } catch (er) {}
-                    // 3) Main window, empty Weavero stack → fall through to Zotero's
+                    // 3) Main window, a tab or window of Zotero's closed last → fall through to Zotero's
                     //    native captureKeyDown (reopen closed tab). Do nothing here.
                 } catch (er) {}
             };
@@ -14310,7 +14398,8 @@ class _TabsMixin {
             const garbage = Object.keys(persist).filter((k) =>
                 /::wv\d/.test(k) || /::win-\d+-/.test(k) || k.startsWith("null::"));
             if (!garbage.length) return;
-            try { await Zotero.File.putContentsAsync(path + ".bak", JSON.stringify(persist)); } catch (e) {}
+            // No copy, no cleaning: refused, it leaves by the catch below.
+            await Zotero.File.putContentsAsync(path + ".bak", JSON.stringify(persist));
             for (const k of garbage) delete persist[k];
             await Zotero.File.putContentsAsync(path, JSON.stringify(persist));
             Zotero.debug("[Weavero] cleaned " + garbage.length + " orphaned treePrefs key(s): " + garbage.join(", "));
@@ -14472,10 +14561,14 @@ class _TabsMixin {
      *  (lib/wrap.ts, "selectGuard"), over the Group Libraries fold's layer
      *  on the window's CollectionTree class (group-fold.ts), which goes on
      *  first: a layer captures the notify below it once, and one captured
-     *  before the class layer would skip it for good (1.2.1-grpfold.1). */
+     *  before the class layer would skip it for good (1.2.1-grpfold.1).
+     *  Not on a Zotero with its own windows: its notify selects the new row in the
+     *  window used last alone, focused or not (collectionTree.jsx, c5b271dd05). This
+     *  guard asks for the focus, so with another program in front it kept the new
+     *  collection from being selected anywhere (new-collection-select.spec.js). */
     _wvGuardCollectionSelectCrossWindow(win: any) {
         try {
-            if (!win || !win.ZoteroPane) return;
+            if (!win || !win.ZoteroPane || wvNativeWindows()) return;
             const cv: any = win.ZoteroPane.collectionsView;
             if (!cv || typeof cv.notify !== "function") return;
             // A build before the layer: its hand-written wrap goes first.
@@ -14947,10 +15040,10 @@ class _TabsMixin {
 
         const userLibID = (Zotero.Libraries
             && Zotero.Libraries.userLibraryID);
-        const groupTabs = [];
+        const groupTabs: Array<{ id: string; libName: string }> = [];
         for (const tab of Zotero_Tabs._tabs) {
             if (!tab || wvIsLibraryTabID(tab.id)) continue;
-            let libID = null;
+            let libID: number | null = null;
             try {
                 const item = Zotero.Items.get(
                     tab.data && tab.data.itemID);
@@ -15253,7 +15346,7 @@ class _TabsMixin {
             libID = tabItem ? tabItem.libraryID : null;
         }
         catch (e) {}
-        let lib = null;
+        let lib: ReturnType<typeof Zotero.Libraries.get> | null = null;
         if (libID != null) {
             try { lib = Zotero.Libraries.get(libID); }
             catch (e) {}
@@ -16021,12 +16114,23 @@ class _TabsMixin {
         btn.classList.toggle("wv-active", this._wvTabsFilterAnyActive());
     }
 
+    /** Does the item of a tab pass the funnel's file types? The items filter's own test (filter.ts
+     *  `_attachmentMatchesFileTypeList`): Linked File is the linked files, with a type beside it those of that type, on
+     *  Alt+click as well. Zotero's kind of an item never says "linked", and the tile hid every document (2026-12-27).
+     *  Note is a choice of its own beside them. null: not known, no item or one not loaded. */
+    _wvTabItemPassesFileTypes(item: Zotero.Item | false | null | undefined): boolean | null {
+        const f: { include: Set<string>; exclude: Set<string> } | null | undefined = this._tabsMenuFileTypeFilter;
+        if (!f || (!f.include.size && !f.exclude.size)) return true;
+        const kind = item ? wvAttachmentFileKind(item) : "";
+        if (!kind) return null;
+        const among = (l: Set<string>): boolean => (kind === "note" ? l.has("note") : this._attachmentMatchesFileTypeList(item, [...l].filter((v) => v !== "note")));
+        return !among(f.exclude) && (!f.include.size || among(f.include));
+    }
+
     /** Predicate: does the tab pass the current file-type filter?
      *  Always returns true when no filter is set, or when the tab
-     *  is the meta "Library" tab (`zotero-pane` has no item). For
-     *  other tabs, looks up the item's `getItemTypeIconName(true)`
-     *  (camelCase, link-mode-stripped) and compares against the
-     *  include / exclude sets. */
+     *  is the meta "Library" tab (`zotero-pane` has no item). A tab
+     *  whose item is not known does not. */
     _tabPassesFileTypeFilter(win, tabId) {
         const f = this._tabsMenuFileTypeFilter;
         if (!f || (!f.include.size && !f.exclude.size)) return true;
@@ -16035,34 +16139,17 @@ class _TabsMixin {
         if (!Zotero_Tabs) return true;
         const tab = Zotero_Tabs._tabs.find(t => t.id === tabId);
         if (!tab) return true;
-        let kind = null;
-        try {
-            const item = Zotero.Items.get(tab.data && tab.data.itemID);
-            if (item && typeof item.getItemTypeIconName === "function") {
-                // zotero-types declares `getItemTypeIconName()` with 0 args
-                // but Zotero 7+ accepts a `noLinkMode` boolean (camelCase
-                // form, used to skip the LinkMode lookup for attachments).
-                kind = (item as any).getItemTypeIconName(true);
-            }
-        }
+        let item: Zotero.Item | false = false;
+        try { item = Zotero.Items.get(tab.data && tab.data.itemID); }
         catch (e) {}
-        if (!kind) return false;
-        if (f.exclude.has(kind)) return false;
-        if (f.include.size && !f.include.has(kind)) return false;
-        return true;
+        return this._wvTabItemPassesFileTypes(item) === true;
     }
 
-    /** Row-based file-type filter (works for ANY window's row): checks an
-     *  item-type string (`attachmentPDF` / `note` / …) against the include/
-     *  exclude sets. Unclassifiable rows (library/meta rows with no type) pass,
-     *  so they're never hidden by a file-type filter. */
-    _rowPassesFileTypeFilter(kind: any): boolean {
-        const f = this._tabsMenuFileTypeFilter;
-        if (!f || (!f.include.size && !f.exclude.size)) return true;
-        if (!kind) return true;
-        if (f.exclude.has(kind)) return false;
-        if (f.include.size && !f.include.has(kind)) return false;
-        return true;
+    /** The same for a row of the list, ANY window's. A row without a known item (library/meta rows, a tab not loaded yet)
+     *  passes, so it is never hidden by a file type. */
+    _wvRowPassesFileTypes(row: Element): boolean {
+        const id = Number(row.getAttribute("data-wv-itemid"));
+        return this._wvTabItemPassesFileTypes(id > 0 && Zotero.Items.get(id)) !== false;
     }
 
     /** Does a row pass the tag chips (issue #78 C)? Its item's tag names, its
@@ -16095,8 +16182,8 @@ class _TabsMixin {
      *  their items' tag names through the panel's index. Never the list's
      *  rows: a session's rows exist only when drawn, saved windows' would
      *  count, and the search removes rows. Items not loaded give no chip. */
-    _wvTabsTagTabs(index: WvTmIndex): Array<WvTtTab & { kind: string | null }> {
-        const out: Array<WvTtTab & { kind: string | null }> = [];
+    _wvTabsTagTabs(index: WvTmIndex): Array<WvTtTab & { item: Zotero.Item }> {
+        const out: Array<WvTtTab & { item: Zotero.Item }> = [];
         const add = (itemID: unknown) => {
             const iid = Number(itemID);
             if (!(iid > 0)) return;
@@ -16104,14 +16191,7 @@ class _TabsMixin {
             if (!got || got === "unloaded") return;
             const fields = index.get(iid);
             if (!fields) return;
-            let kind: string | null = null;
-            try {
-                // zotero-types declares no argument; Zotero 7+ takes `noLinkMode`.
-                const it = got as unknown as { getItemTypeIconName(noLinkMode: boolean): string };
-                kind = it.getItemTypeIconName(true) || null;
-            }
-            catch (e) {}
-            out.push({ libraryID: got.libraryID, names: wvTmTagNames(fields).slice(), kind });
+            out.push({ libraryID: got.libraryID, names: wvTmTagNames(fields).slice(), item: got });
         };
         try {
             for (const w of Zotero.getMainWindows()) {
@@ -16150,7 +16230,7 @@ class _TabsMixin {
         const tabs = this._wvTabsTagTabs(index);
         const live = new Set<string>();
         for (const t of tabs) {
-            if (!this._rowPassesFileTypeFilter(t.kind) || !this._wvTabsLibVisible(t.libraryID)) continue;
+            if (this._wvTabItemPassesFileTypes(t.item) === false || !this._wvTabsLibVisible(t.libraryID)) continue;
             for (const n of t.names) live.add(n);
         }
         const userLib = Zotero.Libraries.userLibraryID;

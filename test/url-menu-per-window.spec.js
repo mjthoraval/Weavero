@@ -47,7 +47,7 @@ describe("Weavero — the Copy Link menu in every main window", function () {
         assert.isTrue(await rightClickLink(win), "the menu in the first window");
         w2 = await wvT.openMainWindow();
         assert.ok(w2, "fixture: a second main window");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         await wvT.waitFor(() => w2._wvTreeDelegate || null, 15000, 100);
         await sleep(500);
         assert.isTrue(await rightClickLink(w2), "the menu in the second window too");

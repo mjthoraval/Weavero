@@ -13,7 +13,7 @@
 // Before: Weavero kept every library tab at index 0 in its own model. Once My
 // Library had moved (Zotero allows it), its pinned icons stayed in front of it
 // even after Move to Start, a drag could not bring it back, and the tab-order
-// pass redrew the bar in a loop (24 moves in 3 s, D:/tmp/wv-libtab-probe.txt).
+// pass redrew the bar in a loop (24 moves in 3 s, <tmp>/wv-libtab-probe.txt).
 //
 // An older Zotero keeps its fixed first library tab: the whole file is skipped.
 // So is a Zotero that pins library tabs itself (zotero 49b48f5d08, the beta after

@@ -90,17 +90,23 @@ What keeps them durable as AI tools, Zotero and the plugin ecosystem change:
 ## The test layers
 
 From the cheapest to the most expensive; a change runs every layer that
-covers it, cheapest first. The static and unit times were measured on the
-maintainer's Windows machine (2026-11-29); the other rows name their source.
+covers it, cheapest first. [TESTING.md](../TESTING.md) describes each layer:
+its command, how long it takes, what it cannot show. This table says which
+skill uses it, and when.
 
-| Layer | For | How | Time | Which change uses it |
-|---|---|---|---|---|
-| Static checks | types; the feature registry against the code (prefs, specs, docs it names) | `npm run typecheck`, `npm run check:features` -- both run by `prebuild`, so by every `npm run build`; the Stop hook runs the typecheck after a `.ts` edit. `check:any` (the `any` ratchet on `src/`) joins them when the strict1 branch lands | seconds each | every change |
-| Unit (Node) | pure logic in `src/lib/` and pure helpers: parsers, matchers, scores, sorts, filters, retention rules | `npm run test:unit` (`test/unit/*.unit.ts`, mocha + tsx, no Zotero); in CI on pushes and PRs to main that touch code, and weekly (`test.yml`, the Ubuntu beta jobs) and in `test-build.yml` | ~3 s for the whole tier | a pure-logic change: its case first, red then green (`skills/verify` §5) |
-| In-Zotero specs | the plugin in a real Zotero: UI, menus, popups, Zotero data, the wiring | `npm test -- --exit-on-finish` (`test/*.spec.js`, the scaffold's runner, a temp profile); `npm run test:pick -- --list` picks a change's specs; CI: Ubuntu, Windows, macOS x Zotero release and beta, sharded | full suite ~25-30 min per CI job, in two shards (`test.yml` comments, the 2026-11-28 runs); picked specs, minutes | day to day: the picked specs on Zotero 11 beta and 10; at a merge, the merge tier (`npm run test:fast`: specs of at most 30 s plus the picked ones, Zotero 11); the full suite once a day on the dev line and at a release (`skills/verify` §5, `skills/branch` §3) |
-| Compat | Weavero beside other plugins (pinned companion XPIs) | `npm run test:compat` (the whole suite with the companions installed); `test:compat:check` verifies the pins; `test:compat:bump` moves them to the latest releases | a full suite run | a change to a surface other plugins also touch; before a release |
-| Live / bridge, manual | what only a real library or real hands show: filter cascades on real data, multi-window, restart, gestures, trusted events | `test/live/run-all.js` in a running dev-profile Zotero through the MCP bridge (`core` ~5-8 min, `full` ~10-20 min, per `test/live/README.md`); the protocols in `docs/*-testing.md`; a bridge check of the change itself (`skills/verify` §4) | minutes; manual protocols as long as they take | filter / search / reader-filter machinery; anything a spec cannot drive (needs-human-hands) |
-| Benchmarks, accuracy sets | speed (filter, reader load, window machinery) and how often a heuristic is right (reference identification, outlines, Cited by) | `bench/*.js` in a running Zotero, compared with the last baseline (>1.5x is flagged); the feature's gold set | minutes per bench | a change to a hot path or to a heuristic (`skills/verify` §5, "Speed and accuracy") |
+| Layer | For | How | Which change uses it |
+|---|---|---|---|
+| Static checks | types, the feature registry, the ratchets (a count per file that may not go up), the Settings page, the built add-on | `npm run build` runs them all; the Stop hook runs the typecheck after a `.ts` edit | every change |
+| New Zotero, from its files | which of the Zotero names `src/` relies on have gone or changed between two builds (about ten seconds, no Zotero started) | `npm run check:zotero -- --zotero <new> --against <old>` | none: a new Zotero, before its specs (`skills/upstream-check`) |
+| Unit (Node) | pure logic: `src/lib/` and the scripts | `npm run test:unit` | a pure-logic change: its case first, red then green (`skills/verify` §5) |
+| Mutation testing | rules of `src/lib/` that could disappear with every unit test still green | `npm run test:mutation -- --files <list>` or `--since <commit>`, installed apart ([tools/mutation](../tools/mutation/README.md)) | none has to: a list to read when writing tests, never a gate or a grade |
+| In-Zotero specs | the plugin in a real Zotero: UI, menus, popups, Zotero data, the wiring | `npm test`; `npm run test:pick -- --list` names a change's specs, `npm run test:fast` the merge tier's | day to day, the picked specs on Zotero 11 and 10; at a merge, the merge tier on Zotero 11; the full suite once a day on the dev line and at a release (`skills/verify` §5, `skills/branch` §3) |
+| Weakened tests | tests and assertions a branch removed or relaxed | `npm run test:diff` | every merge (`skills/branch` §3) |
+| Companions | Weavero beside other plugins (pinned XPIs) | `npm run test:compat`; `test:compat:check` verifies the pins, `test:compat:bump` moves them | a change to a surface other plugins also touch; a release (`skills/release` §3) |
+| Upgrade, quit | the user's data across an update of Weavero, and across a quit during a save | `npm run test:upgrade`, `npm run test:quit` | a change to a store; the upgrade test at every release (`skills/release` §3) |
+| Live / bridge, manual | what only a real library or real hands show: filter cascades on real data, multi-window, restart, gestures, trusted events | `test/live/run-all.js` in a running dev-profile Zotero through the MCP bridge; the protocols in `docs/*-testing.md`; a bridge check of the change itself (`skills/verify` §4) | filter / search / reader-filter machinery; anything a spec cannot drive |
+| Benchmarks, accuracy sets | speed (filter, reader load, window machinery) and how often a heuristic is right (reference identification, outlines, Cited by) | `bench/*.js` in a running Zotero, compared with the last baseline (>1.5x is flagged); the feature's gold set | a change to a hot path or to a heuristic (`skills/verify` §5, "Speed and accuracy") |
+| CI | the full suite on Ubuntu, Windows and macOS, on Zotero's current release and Zotero 10, in parts | `.github/workflows/test.yml` | every push to `main` and pull request that touches more than documentation; `release.yml` requires it green |
 
 ## Changing this structure — migration rules
 

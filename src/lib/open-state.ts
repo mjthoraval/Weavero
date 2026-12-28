@@ -8,7 +8,10 @@
 // opened in the UI or not, and make it easy to reach that tab, instead of
 // opening a new one." Design: work/open-state-2026-12-05.md.
 //
-// The rule: an open document is REACHED, never duplicated. The button that
+// The rule: an open document is REACHED, never duplicated -- but New Window always
+// gives a window: a document open only in the button's own window gets a second one,
+// its tab stays (MJT 2026-12-26, on New Window's "Go to the open tab": "This should
+// open in a new window. Why is it opening in a tab?"). The button that
 // reaches it takes Zotero's "selected" look (scss/components/_toolbarbutton.scss
 // `[selected]`, --fill-quarternary), and which one says where the document is:
 //   Tab     open in a tab of this window (not beside this paper)
@@ -167,8 +170,8 @@ function inHere(list: WvOpenPlace[]): WvOpenPlace | null {
 
 /** The place `act`'s click reaches, or null (nothing to reach: the button's own
  *  open). Tab: this window first, else another window (question 1 of the
- *  design, "go there"). Window: another window first, else this one (Zotero's
- *  Window goes to an open tab, xpcom/reader.js 3036-3051). Split: only the side
+ *  design, "go there"). Window: another window only -- open in this window alone,
+ *  nothing to reach: a new window (MJT 2026-12-26). Split: only the side
  *  already beside this paper; a tab elsewhere is moved there by the split's
  *  own open, and one only in another window gets a tab here, as before. */
 export function wvOpenPick(places: WvOpenPlace[], act: WvOpenAct): WvOpenPlace | null {
@@ -177,7 +180,7 @@ export function wvOpenPick(places: WvOpenPlace[], act: WvOpenAct): WvOpenPlace |
     const here = all.filter((p) => p.here);
     const others = all.filter((p) => !p.here);
     if (act === "split") return here.find((p) => p.beside) || null;
-    if (act === "window") return others.length ? inOthers(others) : inHere(here);
+    if (act === "window") return inOthers(others);
     return here.length ? inHere(here) : inOthers(others);
 }
 

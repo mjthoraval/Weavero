@@ -89,6 +89,22 @@ export function wvPpOnce(works: readonly WvPpWork[]): WvPpWork[] {
     return [...by.values()];
 }
 
+/** The works of a list as a later one is compared with it: null when there was none. `from`: the oldest year read while it is
+ *  cut (0: whole). */
+export interface WvPpHad { ids: ReadonlySet<string>; dois: ReadonlySet<string>; from: number }
+export function wvPpWorksHad(cache: Kept | null | undefined): WvPpHad | null {
+    const works = cache && Array.isArray(cache.works) ? (cache.works as Array<WvPpWork | null>).filter((w): w is WvPpWork => !!w) : [];
+    if (!works.length) return null;
+    const cut = wvPpCutOf(cache);
+    return { ids: new Set(works.map((w) => w.id)), dois: new Set(works.map((w) => String(w.doi || "").toLowerCase()).filter(Boolean)), from: cut ? cut.from : 0 };
+}
+/** How many works of `cache` the list of before had not, by OpenAlex's id and by DOI (OpenAlex gives a work another id when it
+ *  joins two). One of a year that list was not read back to is not new: it was not looked for. */
+export function wvPpWorksMore(had: WvPpHad | null, cache: Kept | null | undefined): number {
+    const works = had && cache && Array.isArray(cache.works) ? cache.works as Array<WvPpWork | null> : [];
+    return works.filter((w) => !!w && !!had && !had.ids.has(w.id) && !(w.doi && had.dois.has(String(w.doi).toLowerCase())) && (!had.from || yearOf(w) > had.from)).length;
+}
+
 /** What a look-up keeps of its first pages: `got`, the newest works; `total`: OpenAlex's count of them all, less those left out
  *  (0: it did not say); `whole`: the pages reached the end. `was`: the list of before (as lib/people-asked.ts reads it), `same`: asked by these very
  *  profiles, `wasYear`: the year it was read in.
@@ -131,7 +147,12 @@ function first(got: readonly WvPpWork[], o: { total: number; whole: boolean; sho
     // No gap between the two only when the list of before was read after the year these stop at.
     const joined = old.some((w) => yearOf(w) <= start) && !!o.same && (o.wasYear || 0) > start, cut = joined ? wvPpCutOf(o.was) : null;
     const worksFrom = !joined ? start : cut ? Math.min(cut.from, start) : 0;
-    return { works, worksCount: !worksFrom ? works.length : o.total && Math.max(works.length, o.total), worksFrom: o.total && o.total <= works.length ? 0 : worksFrom, older: old.length > 0, start };
+    // As many as OpenAlex has, all just read: that is all of them. With works of before among them it says nothing: some may be
+    // gone from OpenAlex, and how many are left to read is not known (review 12271328-2, M1; people-rest.unit.ts).
+    // But for a whole list of 1.3.x, which does not say by whom it was read: with as many as OpenAlex has, whole still.
+    const unsaid = !!o.was && !Array.isArray(o.was.worksBy) && o.was.worksFrom === undefined && !wvPpCutOf(o.was) && (o.wasYear || 0) > start;
+    const all = o.total > 0 && o.total <= (unsaid ? works : now).length;
+    return { works, worksCount: !worksFrom || all ? works.length : o.total > works.length ? o.total : 0, worksFrom: all ? 0 : worksFrom, older: old.length > 0, start };
 }
 
 /** The works of `cache` a reading by the profiles `who` of the years up to `start` gives again (`in`), and the others (`out`): of

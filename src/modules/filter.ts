@@ -34,6 +34,8 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via
 // defineProperties.
 
+import { wvAnnotationAuthor } from "../lib/ann-author";
+import { wvCommentBlank } from "../lib/text";
 import { wvFilterChipEl } from "../lib/filter-chip";
 import { winOf, wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvHtmlEl } from "../lib/dom";
 import { wvFilterIconTile } from "../lib/filter-tile";
@@ -42,9 +44,10 @@ import { wvAltPress } from "../lib/popup-keys";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
-import { wvTraceFilePush } from "../lib/trace-file";
+import { wvTraceFilePrepare, wvTraceFilePush } from "../lib/trace-file";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLibraryViews, wvMainWins, wvNativeWindows, wvViewEl, wvViewEls } from "../lib/windows";
+import { wvItemsViewOfRow } from "../lib/row-view";
 import { wvSvgEl } from "../lib/svg";
 import { wvDataColor, wvTagPaint } from "../lib/style";
 import { wvExternalLinkGlyphEl } from "../lib/link-glyph";
@@ -53,6 +56,8 @@ import { WV_BL_ICON_CONTEXT } from "./backlinks";
 import { WV_LK_ICON_CONTEXT } from "./links";
 import { WV_FILTER_DIMS, wvDimSet, wvDimDefaults, wvDimLevels, wvDimChildFields, wvDimNoFeed, wvDimNoFeedDefaults } from "./filter-facets";
 import type { WvDim } from "./filter-facets";
+import { wvFreshAdded, wvFreshBeforeSelect, wvFreshHolds, wvFreshKeep, wvFreshNoteSelection, wvFreshQuiet, wvFreshSelected } from "./filter-fresh";
+import type { WvFreshHost } from "./filter-fresh";
 import {
     wvRibbonEl, WV_FUNNEL_PATH, wvFunnelStemEl,
 } from "./constants";
@@ -170,6 +175,7 @@ const WV_FILTER_RP_MEMBERS: Array<[string, string]> = [
     ["expandAllRows", "_wvOrigExpandAllRows"],
     ["collapseAllRows", "_wvOrigCollapseAllRows"],
     ["expandToItem", "_wvOrigExpandToItem"],
+    ["_addRow", "_wvOrigAddRow"],
 ];
 
 // PubMed identifiers live in the Extra field by Zotero convention
@@ -235,6 +241,10 @@ function wvTrace(ev: string, data?: any) {
  *  `extensions.zotero.weavero.filterTrace` = false (docs/filter-rules.md).
  *  Guard: test/filter-trace-file.spec.js. */
 let WV_FTRACE_ON = true, WV_FTRACE_AT = 0;
+/** At the plugin's start: the trace's file is ready before the first gesture. Nothing when the trace is off. */
+export function wvFilterTraceReady() {
+    if (Zotero.Prefs.get("weavero.filterTrace") !== false) wvTraceFilePrepare("filter-trace", "").catch(Zotero.logError);
+}
 function wvFilterDiskTrace(ev: string, data?: any, urgent?: boolean) {
     try {
         const now = Date.now();
@@ -285,7 +295,11 @@ function wvEvictFacets(ids: any[]) {
             const iid = typeof raw === "number"
                 ? raw
                 : parseInt(String(raw).split("-")[0], 10);
-            if (!isNaN(iid)) WV_FACETS.delete(iid);
+            if (isNaN(iid)) continue;
+            WV_FACETS.delete(iid);
+            // The paper's facts too: trashing its PDF names the PDF alone (Zotero.Items.trash, 2026-12-26).
+            const it = Zotero.Items.get(iid);
+            if (it && it.parentItemID) WV_FACETS.delete(it.parentItemID);
         }
     } catch (e) { WV_FACETS.clear(); }
 }
@@ -359,7 +373,7 @@ function wvItemHasPubmedId(item: any, field: string, re: RegExp): boolean {
 // item: `has` for a tri-state, `val` (one value) or `vals` (several, e.g. an
 // item's creators) for a list, or custom `inc` / `exc` for a list matched as
 // a whole (file types, outline tokens). `ready` gates a dimension whose data
-// may not be loaded yet (a cold cache passes rows through). The five row
+// may not be loaded yet, for this row (a cold cache passes rows through). The five row
 // checks (_rowPassesFilters, _rowHasOwnKindMatch, _kindOK, the tree join and
 // its root checks) loop over these instead of a ladder each.
 // Guard: test/filter-facets.spec.js (tests <-> table) and
@@ -370,13 +384,13 @@ interface WvDimTest {
     vals?: (p: any, it: any) => any[];
     inc?: (p: any, it: any, list: any[]) => boolean;
     exc?: (p: any, it: any, list: any[]) => boolean;
-    ready?: (p: any) => boolean;
+    ready?: (p: any, it: Zotero.Item) => boolean;
 }
 const WV_DIM_TESTS: Record<string, WvDimTest> = {
     annotationColor: { val: (_p, it) => it.annotationColor },
     annotationType: { val: (_p, it) => it.annotationType },
     annotationHasComment: {
-        has: (_p, it) => { const t = it.annotationComment; return !!(t && String(t).trim().length); },
+        has: (_p, it) => !wvCommentBlank(it.annotationComment),
     },
     // Embedded in the PDF (`annotationIsExternal`) vs made in Zotero Reader.
     annotationSource: { has: (_p, it) => !!it.annotationIsExternal },
@@ -427,7 +441,7 @@ const WV_DIM_TESTS: Record<string, WvDimTest> = {
     readStatus: { val: (p, it) => p._wvReadStatusOf(it) },
     // Via the precomputed linked-relations cache; a COLD cache passes rows
     // through (degraded, never wrong-way filtering).
-    inOtherLibrary: { has: (p, it) => p._wvItemInAnyOtherLib(it), ready: (p) => p._wvLinkedLibCacheWarm() },
+    inOtherLibrary: { has: (p, it) => p._wvItemInAnyOtherLib(it), ready: (p, it) => p._wvLinkedLibReady(it) },
     // From the feeds' score cache (feeds.ts); before the first pass, rows pass.
     feedNotInLibrary: { has: (p, it) => p._wvFdNotInLibrary(it), ready: (p) => p._wvFdIndexReady() },
 };
@@ -492,14 +506,14 @@ function wvDimRowIs(item: any, rows: string): boolean {
  *  the tri-state ("tri") of dimension `f` in `g`? */
 function wvDimSat(p: any, f: WvDim, item: any, g: any, which: "inc" | "exc" | "tri"): boolean {
     const t = f.test as WvDimTest;
-    if (which === "tri") return !!t.has(p, item, g) === g[f.id];
-    const list = which === "inc" ? g[f.id] : g[f.idX];
+    if (which === "tri") return !!(t.has && t.has(p, item, g)) === g[f.id];
+    const list = which === "inc" ? g[f.id] : f.idX ? g[f.idX] : [];
     if (t[which]) return t[which](p, item, list);
     if (t.vals) {
         const vs = t.vals(p, item) || [];
         return which === "inc" ? list.every((v: any) => vs.includes(v)) : !list.some((v: any) => vs.includes(v));
     }
-    const v = t.val(p, item);
+    const v = t.val ? t.val(p, item) : undefined;
     return which === "inc" ? list.includes(v) : !list.includes(v);
 }
 
@@ -509,7 +523,7 @@ function wvDimSetBits(f: WvDim, g: any): number {
     let s: number;
     if (f.shape === "tri") s = g[f.id] == null ? 0 : 4;
     else {
-        const a = g[f.id], x = g[f.idX];
+        const a = g[f.id], x = f.idX ? g[f.idX] : null;
         s = (a && a.length ? 1 : 0) | (x && x.length ? 2 : 0);
     }
     // A dormant dimension (filter-facets.ts `dormant`) counts as unset.
@@ -520,7 +534,7 @@ function wvDimSetBits(f: WvDim, g: any): number {
  *  bits): rows of other kinds relax through. */
 function wvDimRowPasses(p: any, f: WvDim, item: any, g: any, s: number, k: number): boolean {
     const t = f.test as WvDimTest;
-    if (t.ready && !t.ready(p)) return true;
+    if (t.ready && !t.ready(p, item)) return true;
     if (!(k & (f.rowsBit as number))) return true;
     if (s & 4) return wvDimSat(p, f, item, g, "tri");
     if ((s & 1) && !wvDimSat(p, f, item, g, "inc")) return false;
@@ -533,7 +547,7 @@ function wvDimRowPasses(p: any, f: WvDim, item: any, g: any, s: number, k: numbe
  *  non-yellow annotation primary) or the tri-state. */
 function wvDimOwnMatch(p: any, f: WvDim, item: any, g: any, s: number, k: number): boolean {
     const t = f.test as WvDimTest;
-    if (t.ready && !t.ready(p)) return false;
+    if (t.ready && !t.ready(p, item)) return false;
     if (!(k & (f.rowsBit as number))) return false;
     if (s & 4) return wvDimSat(p, f, item, g, "tri");
     return (!!(s & 1) && wvDimSat(p, f, item, g, "inc"))
@@ -558,7 +572,7 @@ function wvDimRootOK(p: any, f: WvDim, root: any, isReg: boolean, g: any): boole
     const s = wvDimSetBits(f, g);
     if (!s) return true;
     const t = f.test as WvDimTest;
-    if (t.ready && !t.ready(p)) return true;
+    if (t.ready && !t.ready(p, root)) return true;
     if (s & 4) return (isReg && !!t.has!(p, root, g)) === g[f.id];
     const v = isReg ? t.val!(p, root) : "";
     if ((s & 1) && !g[f.id].includes(v)) return false;
@@ -1448,10 +1462,15 @@ class _FilterMixin {
                 return rp._wvOrigGetLevel(r);
             });
         }
-        // The container probes call `this.getRow(idx)` internally --
-        // method-dispatch on `rp.getRow` (the translating wrapper). Set SELF
-        // for the duration of the original call so the inner getRow sees
-        // the raw real index instead of translating a second time.
+        // Zotero appends a new top-level row at getRowCount(), the FILTERED count here: it landed among an open paper's
+        // rows and was lost with them (test/filter-add-row.spec.js). That place only is put right; any other is the caller's.
+        // The view is void from there on: Zotero then closes that paper to sort, and with as many rows as before the old view was trusted.
+        wvWrap(rp, "_addRow", "filter", tag, (orig: (row: { level?: number }, at: number, skip?: boolean) => void) => function (this: Record<string, unknown>, row: { level?: number }, at: number, skip?: boolean) {
+            const append = !this[SELF] && !stale() && !!row && !row.level && at === rp._wvFilterView.keep.length;
+            if (append) { at = rp._rows.length; rp._wvFilterView = null; rp._wvKeepRowsLen = -1; }
+            return orig.call(this, row, at, skip);
+        });
+        // The container probes call `this.getRow(idx)` (the translating wrapper): under SELF it sees the real index.
         const wrapProbe = function (origFn, fallback) {
             return function (this: any, idx) {
                 if (this[SELF] || stale()) return origFn.call(this, idx);
@@ -1582,7 +1601,7 @@ class _FilterMixin {
             const before = selBefore();
             const wasFlag = this[SELF];
             this[SELF] = true;
-            const queued = [];
+            const queued: unknown[][] = [];
             const origListeners = rp.runListeners;
             rp.runListeners = function (...args) { queued.push(args); };
             try {
@@ -1600,11 +1619,8 @@ class _FilterMixin {
             }
         };
         if (rp._wvOrigToggleOpenState) {
-            // Pass-through goes to `orig` (the layer below: the manual-expand
-            // tracker), so a toggle in a stale window is still tracked. The
-            // translated call goes to the NATIVE: this layer records the
-            // toggle itself (the pre-layer wrapper replaced
-            // the tracker outright, so that is the behaviour kept).
+            // Pass-through goes to `orig` (the manual-expand tracker below), so a toggle in a stale window is still
+            // tracked. The translated call goes to the NATIVE: this layer records the toggle itself.
             wvWrap(rp, "toggleOpenState", "filter", tag, (orig: any) => function (this: any, filteredIdx, skipRowMapRefresh) {
                 if (this[SELF] || stale()) return orig.call(this, filteredIdx, skipRowMapRefresh);
                 const realIdx = rp._wvFilterView.keep[filteredIdx];
@@ -2667,7 +2683,7 @@ class _FilterMixin {
                     // We walk `_rows` maintaining a parent stack and
                     // drop any row whose `parentItemID` doesn't match
                     // the row currently above it at the expected
-                    // level. Same pass also dedupes by item id.
+                    // level. Same pass also drops repeated rows.
                     try {
                         if (this._rows && this._rows.length) {
                             const seenIds = new Set();
@@ -2689,9 +2705,7 @@ class _FilterMixin {
                                 // followed its spacer — i.e. every library
                                 // section except the first (user report
                                 // 2026-07-16). They're not items; keep them
-                                // verbatim and out of seenIds (whose ids are
-                                // itemIDs — a Library id could also collide
-                                // with a real item's id).
+                                // verbatim and out of seenIds.
                                 // `this` here is the ROW PROVIDER (this
                                 // is its patched refresh), not the plugin:
                                 // the 2026-07-31 refactor wrote
@@ -2712,7 +2726,10 @@ class _FilterMixin {
                                     kept.push(row);
                                     continue;
                                 }
-                                if (seenIds.has(id)) {
+                                // Zotero's key of a row (57, "C57", "S57"): in the Trash a collection or a saved
+                                // search can have a paper's number, and is no repeat of it (2026-12-27).
+                                const key = row.ref.treeViewID ?? id;
+                                if (seenIds.has(key)) {
                                     droppedDetails.push({
                                         i: rowIdx, id,
                                         reason: "duplicate",
@@ -2747,7 +2764,7 @@ class _FilterMixin {
                                     });
                                     continue;
                                 }
-                                seenIds.add(id);
+                                seenIds.add(key);
                                 kept.push(row);
                                 stack.push({id, level: lvl});
                             }
@@ -3069,7 +3086,7 @@ class _FilterMixin {
                     const active = !!(state && self._wvUserFilterActive(state));
                     return { on, eff, state, active };
                 };
-                try { pass = (self._wvWithFilterWin && win) ? self._wvWithFilterWin(win, read) : read(); }
+                try { pass = win ? self._wvWithFilterWin(win, read) : read(); }
                 catch (e) { pass = { on: false, eff: null, state: null, active: false }; }
                 Promise.resolve().then(() => { pass = null; });
                 return pass;
@@ -3084,7 +3101,7 @@ class _FilterMixin {
                 // Nothing to gate: no kind narrowing, no filter (the common
                 // Select All) -- no per-row work at all.
                 if (p && p.on && (p.eff || p.active)) {
-                    let row = null;
+                    let row: { ref?: Zotero.Item } | null = null;
                     try { row = itemsView.getRow(index); } catch (e) {}
                     const item = row && row.ref;
                     if (item) {
@@ -4696,15 +4713,14 @@ class _FilterMixin {
      *  Both are OR within (any of the selected collections /
      *  searches matches), AND across the two filters. Empty filter
      *  → trivially passes. Annotations/attachments inherit their
-     *  enclosing regular item's collection membership for the
+     *  top item's collection membership for the
      *  purpose of this check (so collection-filtering keeps
      *  whole subtrees together). */
     _rowPassesGlobalFilters(item, state) {
         if (!item || !state) return true;
         if (state.collSetMode && !this._wvCollSetPasses(item, state.collSetMode)) return false;
-        const owner = (item.isRegularItem && item.isRegularItem())
-            ? item
-            : this._getEnclosingRegularItem(item);
+        // The top item: a PDF or a note of its own is in a collection too (2026-12-26).
+        const owner = wvTopItem(item);
         const itemCols = owner && owner.getCollections
             ? owner.getCollections()
             : [];
@@ -4771,12 +4787,8 @@ class _FilterMixin {
      *  account, and "(local)" for the local user (no createdByUserID). */
     _getAnnotationAuthor(ann) {
         try {
-            if (ann.annotationAuthorName) return ann.annotationAuthorName;
-            const uid = ann.createdByUserID;
-            if (uid != null && Zotero.Users && Zotero.Users.getName) {
-                const n = Zotero.Users.getName(uid);
-                if (n) return n;
-            }
+            const n = wvAnnotationAuthor(ann, true);
+            if (n) return n;
         } catch (e) {}
         return "(local)";
     }
@@ -4899,32 +4911,33 @@ class _FilterMixin {
      *  its prototype via the first existing annotation row in the
      *  active items view, then monkey-patch. Idempotent.
      *
+     *  Asked for by the pass over the drawn rows (pane.ts _markCellLinks), which
+     *  runs at every change of a tree, whatever the filter does. Until 2026-12-26
+     *  the filter's own watch asked: never with the filter off, not while a
+     *  collection was being changed, and not again in a list of as many rows as
+     *  the last one looked through, so a group opened first showed no names.
+     *  Guard: test/added-by-first.spec.js.
+     *
      *  PER WINDOW: each main window loads its own `zotero/itemTreeRow`, so
      *  each has its own AnnotationItemTreeRow class. The window is the one
      *  the caller binds (its tree observer); the patch was looked up in the
      *  FOCUSED window and stamped plugin-wide, so only the first window's
      *  annotation rows ever got the added-by badge (align review 2026-11-11;
      *  guard per-window-state.spec.js). */
-    _ensureAnnotationRowPatched() {
-        const win = this._wvFilterTargetWin();
+    _ensureAnnotationRowPatched(win: any = this._wvFilterTargetWin()) {
         if (!win) return;
         const done: WeakMap<any, any> = (this as any)._wvAnnRowProtoByWin
             || ((this as any)._wvAnnRowProtoByWin = new WeakMap());
         if (done.get(win)) return;
-        const itemsView = win.ZoteroPane && win.ZoteroPane.itemsView;
+        // No annotation row drawn: nothing to find, and no walk over a long list at
+        // each scroll or selection (2026-11-21 profile).
+        const drawn = win.document && win.document.querySelector(".annotation-row");
+        if (!drawn) return;
+        const itemsView = wvItemsViewOfRow(drawn);
         const rp = itemsView && itemsView.rowProvider;
         if (!rp || !rp._rows) return;
-        // With no annotation row in the list, the walk below covered every row on
-        // each tree change (a scroll, a selection): walk again only once the row
-        // count moved (2026-11-21 profile).
-        const scanned: WeakMap<any, number> = (this as any)._wvAnnRowScanLen
-            || ((this as any)._wvAnnRowScanLen = new WeakMap());
-        if (scanned.get(win) === rp._rows.length) return;
-        let annRow = null;
-        for (const r of rp._rows) {
-            if (r && r.type === "annotation") { annRow = r; break; }
-        }
-        if (!annRow) { scanned.set(win, rp._rows.length); return; }
+        const annRow = rp._rows.find((r) => r && r.type === "annotation");
+        if (!annRow) return;
         const proto = Object.getPrototypeOf(annRow);
         if (!proto || typeof proto.renderRow !== "function") return;
         if (proto._wvRenderRowOrig) {
@@ -5125,7 +5138,7 @@ class _FilterMixin {
      *  annotation author (group-library user). For other items: the
      *  item's creators (authors), formatted as "First Last". */
     _getItemAuthors(item) {
-        const out = [];
+        const out: string[] = [];
         if (!item) return out;
         try {
             if (item.isAnnotation && item.isAnnotation()) {
@@ -5646,7 +5659,8 @@ class _FilterMixin {
             return true;
         }
         if (isReg) {
-            const noteActive = group.itemNote != null;
+            // Included only: an exclusion asks for no note (it hid every paper, 2026-12-26).
+            const noteActive = group.itemNote === true;
             // Attachment-LEVEL constraint: same-level OR between
             // `attachmentFileType` and `itemNote` (Rule 1, both at
             // the attachment tree level). The reg's tree satisfies
@@ -6393,8 +6407,10 @@ class _FilterMixin {
             }
             if (was === tabID) return;
             const states = win._wvFilterViewStates || (win._wvFilterViewStates = new Map());
-            if (was != null) states.set(was, { state: this._filterState, pills: (this as any)._pillOrder });
+            // With it, the library it was last applied in: collections and searches are one library's, and the other tab may show another.
+            if (was != null) states.set(was, { state: this._filterState, pills: (this as any)._pillOrder, lib: win._wvLastLibraryID });
             const next = states.get(tabID);
+            win._wvLastLibraryID = next ? next.lib : undefined;
             this._filterState = (next && next.state) || { groups: [this._emptyFilterGroup()], activeGroupIndex: 0 };
             (this as any)._pillOrder = (next && next.pills) || [];
             win._wvFilterViewTab = tabID;
@@ -6427,6 +6443,8 @@ class _FilterMixin {
             win.setTimeout(() => { if (!(this as any)._wvDestroyed) this._setupItemsListFilter(win); }, 1000);
             return;
         }
+        // The filter made here is this tab's: with no tab named, the first tab change or second window emptied it (2026-12-26).
+        if (wvNativeWindows()) win._wvFilterViewTab ??= win.ZoteroPane?.libraryView?.tabID;
         // Collapse-to-quick-search rides on this window pass because it wraps
         // the per-window ZoteroPane; it is independent of the filter panel
         // below and self-guards on Zotero 9 (no advanced-search deck).
@@ -6662,10 +6680,7 @@ class _FilterMixin {
             // Drop any in-memory caches so dynamic-list pickers
             // (tags, authors) re-fetch from SQL on each fresh open
             // and search inputs reset to empty.
-            this._cachedAnnotationTags = null;
-            this._cachedAnnotationAuthors = null;
-            this._cachedAddedByUsers = null;
-            this._cachedPublications = null;
+            this._wvPanelValues = null;
             // Linked-libraries cache: refreshed in the BACKGROUND rather
             // than nulled like the lists above. Nulling it made the In
             // Multiple Libraries tile's first click apply a pass-through
@@ -6979,13 +6994,10 @@ class _FilterMixin {
                         && Date.now() < (this as any)._suppressTreeObserverUntil) {
                         return;
                     }
+                    // The rows Zotero draws for a change: put right by filter-fresh.ts, judged by the ladder.
+                    if (wvFreshQuiet(win)) return;
                     this._applyItemsListFilter();
-                    // Patch the annotation row class as soon as the
-                    // first annotation row exists in `_rows`. Idempotent
-                    // — re-checks on every tree mutation but only
-                    // installs once.
-                    try { this._ensureAnnotationRowPatched(); } catch (e) {}
-                    // Same story for the regular-item row class: the
+                    // The regular-item row class: the
                     // initial init call may run before any rows exist,
                     // so retry on every tree mutation. Self-bails once
                     // the prototype is patched.
@@ -7317,6 +7329,7 @@ class _FilterMixin {
                     const throughFilter = (only: boolean): Promise<number> | "hidden" | null => {
                         try {
                             const lp = wvLivePlugin();
+                            if (lp) wvFreshBeforeSelect(lp, win);
                             return lp && ids && ids.length
                                 ? lp._wvSelectThroughFilter(itemsView, ids, only, (x: number[]) => origSelect(x, only, noScroll)) : null;
                         } catch (e) {
@@ -7328,7 +7341,9 @@ class _FilterMixin {
                     if (through && through !== "hidden") return through;
                     // Hidden by the filter: Zotero's call would select another item. The check
                     // below clears the filter and asks again.
-                    let result = through === "hidden" ? 0 : await origSelect(ids, noRecurse, noScroll);
+                    const asked = through === "hidden" ? 0 : origSelect(ids, noRecurse, noScroll);
+                    wvFreshNoteSelection(wvLivePlugin(), itemsView, ids);
+                    let result = await asked;
                     try {
                         // Resolve the LIVE plugin instance at call time —
                         // this closure survives plugin reloads, so a
@@ -7360,7 +7375,7 @@ class _FilterMixin {
                             // v9 has no rowProvider — fall back to
                             // the itemsView accessors its patches
                             // live on.
-                            const missed = (() => {
+                            const missed: number[] = (() => {
                                 try {
                                     const rp = itemsView.rowProvider;
                                     const getN = (rp && typeof rp.getRowCount === "function")
@@ -7369,7 +7384,7 @@ class _FilterMixin {
                                     const getR = (rp && typeof rp.getRow === "function")
                                         ? (i: number) => rp.getRow(i)
                                         : (i: number) => itemsView.getRow(i);
-                                    const want = new Set(ids);
+                                    const want: Set<number> = new Set(ids);
                                     const seen = new Set();
                                     const n = getN();
                                     for (let i = 0; i < n; i++) {
@@ -7380,10 +7395,16 @@ class _FilterMixin {
                                             if (seen.size === want.size) break;
                                         }
                                     }
-                                    return seen.size < want.size;
-                                } catch (e) { return false; }
+                                    return [...want].filter((id) => !seen.has(id));
+                                } catch (e) { return []; }
                             })();
-                            if (!missed) return false;
+                            if (!missed.length) return false;
+                            // Just added: shown with the filter, never a reason to take it off (filter-fresh.ts).
+                            if (wvFreshAdded(live, missed)) {
+                                live._wvLastApplySig = null;
+                                live._wvPinnedApply(win, () => live._applyItemsListFilterInner({ cascade: false }));
+                                return true;
+                            }
                             dbg("[Weavero][filter] selectItems missed "
                                 + "under active filter — clearing the "
                                 + "Weavero filter and retrying once "
@@ -7742,8 +7763,8 @@ class _FilterMixin {
             }
             // An active In Multiple Libraries with a COLD cache (e.g. right
             // after a window re-wire) filters nothing; warm it and re-apply.
-            if (eg.inOtherLibrary != null && !this._wvLinkedLibCacheWarm()) {
-                try { this._wvEnsureLinkedLibCache(winOf(bar), true); } catch (e) {}
+            if (eg.inOtherLibrary != null && !this._wvLinkedLibCacheWarm(this._wvSelectedLibraryID(winOf(bar)))) {
+                try { this._wvEnsureLinkedLibCache(winOf(bar)); } catch (e) {}
             }
         }
 
@@ -8126,27 +8147,85 @@ class _FilterMixin {
         return map;
     }
 
-    /** True when `_cachedLinkedLibraries` is usable as-is. Row predicates
-     *  are synchronous, so a cold cache means "don't filter on this
-     *  dimension yet" — never a half-answer. */
-    _wvLinkedLibCacheWarm() {
-        return !!(this._cachedLinkedLibraries && this._cachedLinkedLibraries.map);
+    /** True when `libraryID`'s linked items are known. Row predicates are
+     *  synchronous, so a cold library means "don't filter on this dimension
+     *  yet" — never a half-answer. ONE map PER library (`_linkedLibMaps`): a
+     *  single one kept the answers of the library it was made for after a
+     *  change of library, and two windows on two libraries shared it
+     *  (2026-12-26). */
+    _wvLinkedLibCacheWarm(libraryID: number | null | undefined): boolean {
+        return libraryID != null && !!this._linkedLibMaps && this._linkedLibMaps.has(libraryID);
     }
 
-    /** True when the cached map shows a linked copy in ANY other library —
-     *  the whole question the In Multiple Libraries tile asks. */
-    _wvItemInAnyOtherLib(item) {
-        try {
-            const c = this._cachedLinkedLibraries;
-            if (!c || !c.map || !item) return false;
-            for (const set of c.map.values()) {
-                if (set.has(item.id)) return true;
-            }
-        } catch (e) {}
+    /** May `item`'s row be judged? Its OWN library's map is asked for; a
+     *  missing one is started, and the filter applied again as it lands. */
+    _wvLinkedLibReady(item: Zotero.Item): boolean {
+        if (this._wvLinkedLibCacheWarm(item.libraryID)) return true;
+        // Asked for every row: one start per build (2026-12-26).
+        if (!(this._linkedLibBuilds && this._linkedLibBuilds.has(item.libraryID))) {
+            this._wvWarmLinkedLib(item.libraryID).catch(() => { /* ignored: _wvBuildLinkedLib has logged it */ });
+        }
         return false;
     }
 
-    /** Background refresh (popup open): rebuild the cache for the current
+    /** True when the map of the item's library shows a linked copy in ANY
+     *  other library — the whole question the In Multiple Libraries tile
+     *  asks. */
+    _wvItemInAnyOtherLib(item) {
+        const map = item && this._linkedLibMaps && this._linkedLibMaps.get(item.libraryID);
+        if (!map) return false;
+        for (const set of map.values()) {
+            if (set.has(item.id)) return true;
+        }
+        return false;
+    }
+
+    /** Make (or make again) one library's map; the stale one keeps answering
+     *  meanwhile. One build at a time per library. */
+    _wvBuildLinkedLib(libraryID: number): Promise<Map<string, Set<number>>> {
+        const builds: Map<number, Promise<Map<string, Set<number>>>> = this._linkedLibBuilds || (this._linkedLibBuilds = new Map());
+        const underWay = builds.get(libraryID);
+        if (underWay !== undefined) return underWay;
+        const p = this._wvCollectLinkedLibraries(libraryID).then((map: Map<string, Set<number>>) => {
+            (this._linkedLibMaps || (this._linkedLibMaps = new Map())).set(libraryID, map);
+            return map;
+        }).catch((e: Error) => {
+            // Here, so once, whoever asked for it (2026-12-26).
+            Zotero.logError(e);
+            throw e;
+        }).finally(() => { builds.delete(libraryID); });
+        builds.set(libraryID, p);
+        return p;
+    }
+
+    /** A library's map has changed: apply again in every main window whose
+     *  filter asks the question. */
+    _wvLinkedLibsReapply() {
+        if (this._wvDestroyed) return;
+        // The verdicts too: rows judged while the map was missing are "no match" in it, and stayed hidden (2026-12-26).
+        this._wvVerdictCache = null;
+        this._wvApplyMemoInvalidate();
+        for (const w of wvMainWins()) {
+            this._wvWithFilterWin(w, () => {
+                const s = this._filterState;
+                if (!(s && s.groups && s.groups.some((g) => g && g.inOtherLibrary != null))) return;
+                try {
+                    this._applyItemsListFilter({ cascade: true });
+                    this._renderFilterBar();
+                } catch (e) { Zotero.logError(e as Error); }
+            });
+        }
+    }
+
+    /** The map of a library that has none, then the filter again. Who finds
+     *  the build under way leaves the second part to who started it. */
+    async _wvWarmLinkedLib(libraryID: number): Promise<void> {
+        const mine = !(this._linkedLibBuilds && this._linkedLibBuilds.has(libraryID));
+        await this._wvBuildLinkedLib(libraryID);
+        if (mine) this._wvLinkedLibsReapply();
+    }
+
+    /** Background refresh (popup open): rebuild the map of the current
      *  library while the STALE one keeps answering, then swap. Re-applies
      *  the filter only when an In Multiple Libraries condition is active
      *  AND membership actually changed — anything more eager re-pays the
@@ -8155,55 +8234,29 @@ class _FilterMixin {
         try {
             const libraryID = this._wvSelectedLibraryID(win);
             if (libraryID == null) return;
-            if (this._linkedLibBuildBusy) return;
-            this._linkedLibBuildBusy = true;
-            let map;
-            try { map = await this._wvCollectLinkedLibraries(libraryID); }
-            finally { this._linkedLibBuildBusy = false; }
-            const prev = this._cachedLinkedLibraries;
+            // Under way already: its starter applies the filter.
+            if (this._linkedLibBuilds && this._linkedLibBuilds.has(libraryID)) return;
+            const prev = this._linkedLibMaps && this._linkedLibMaps.get(libraryID);
+            const map = await this._wvBuildLinkedLib(libraryID);
             // Membership signature — set SIZES per library. A same-size
             // swap of members slips through until the next refresh; fine
             // for a UI cache.
-            const sig = (m) => [...m.entries()]
+            const sig = (m: Map<string, Set<number>>) => [...m.entries()]
                 .map(([k, s]) => k + ":" + s.size).sort().join("|");
-            const changed = !(prev && prev.libraryID === libraryID
-                && prev.map && sig(prev.map) === sig(map));
-            this._cachedLinkedLibraries = { libraryID, map };
-            if (!changed) return;
-            const s = this._filterState;
-            const live = !!(s && s.groups
-                && s.groups.some((g) => g && g.inOtherLibrary != null));
-            if (live) {
-                try { this._applyItemsListFilter({ cascade: true }); } catch (e) {}
-            }
+            if (!prev || sig(prev) !== sig(map)) this._wvLinkedLibsReapply();
         } catch (e) {
             dbg("[Weavero][filter] _wvRefreshLinkedLibCache err: " + e);
         }
     }
 
-    /** Build (or reuse) the cache for the window's selected library;
-     *  optionally re-apply the filter once fresh data lands. */
-    async _wvEnsureLinkedLibCache(win, reapply) {
+    /** The map of the window's selected library, made when missing; the
+     *  filter is applied again once it lands. */
+    async _wvEnsureLinkedLibCache(win) {
         try {
             const libraryID = this._wvSelectedLibraryID(win);
-            if (libraryID == null) return null;
-            const c = this._cachedLinkedLibraries;
-            if (c && c.libraryID === libraryID && c.map) return c.map;
-            if (this._linkedLibBuildBusy) return null;
-            this._linkedLibBuildBusy = true;
-            try {
-                const map = await this._wvCollectLinkedLibraries(libraryID);
-                this._cachedLinkedLibraries = { libraryID, map };
-                if (reapply) {
-                    try { this._applyItemsListFilter({ cascade: true }); } catch (e) {}
-                    try { this._renderFilterBar(); } catch (e) {}
-                }
-                return map;
-            }
-            finally { this._linkedLibBuildBusy = false; }
+            if (libraryID != null && !this._wvLinkedLibCacheWarm(libraryID)) await this._wvWarmLinkedLib(libraryID);
         } catch (e) {
             dbg("[Weavero][filter] _wvEnsureLinkedLibCache err: " + e);
-            return null;
         }
     }
 
@@ -9050,12 +9103,22 @@ class _FilterMixin {
             return [...all].sort((a, b) => String(a).localeCompare(String(b)));
         };
 
+        // Read once per opening, kept with their library: two windows' panels, or a slow read that
+        // ends after the panel was opened on another library, listed the wrong library's (2026-12-26).
+        const valuesOf = async <T>(kind: string, read: () => Promise<T[]>): Promise<T[]> => {
+            const kept: Map<string, T[]> = this._wvPanelValues || (this._wvPanelValues = new Map());
+            const key = kind + "|" + (feedLibs || [libraryID]).join();
+            let v = kept.get(key);
+            if (!v) kept.set(key, v = await read());
+            return v;
+        };
+
         // Mode definitions. Each mode supplies async value-loading +
         // selection accessors. `ranked` enables the exact / prefix /
         // substring tiering used by Tag / Author / Added By.
         // `label` is the mode menu entry's text (`l10n`, its message), also
         // the search box's placeholder and the pills' kind name.
-        const modes = [];
+        const modes: Array<Record<string, any>> = [];
         modes.push({
             key: "tag",
             l10n: "weavero-menu-filter-mode-tag",
@@ -9064,12 +9127,7 @@ class _FilterMixin {
             emptyAll: wvStr("weavero-filter-tag-empty-all"),
             emptyFiltered: wvStr("weavero-filter-tag-empty-match"),
             ranked: true,
-            getValues: async () => {
-                if (this._cachedAnnotationTags) return this._cachedAnnotationTags;
-                const t = await this._collectAnnotationTags(libraryID);
-                this._cachedAnnotationTags = t;
-                return t;
-            },
+            getValues: () => valuesOf("tag", () => this._collectAnnotationTags(libraryID)),
             getSelectedSet: () => new Set(
                 (this._activeGroup() && this._activeGroup().annotationTag) || []),
             getExcludedSet: () => new Set(
@@ -9156,12 +9214,7 @@ class _FilterMixin {
             emptyAll: wvStr("weavero-filter-publication-empty-all"),
             emptyFiltered: wvStr("weavero-filter-publication-empty-match"),
             ranked: true,
-            getValues: async () => {
-                if (this._cachedPublications) return this._cachedPublications;
-                const t = await fromLibs((lid) => this._collectPublications(lid));
-                this._cachedPublications = t;
-                return t;
-            },
+            getValues: () => valuesOf("publication", () => fromLibs((lid) => this._collectPublications(lid))),
             getSelectedSet: () => new Set(
                 (this._activeGroup() && this._activeGroup().publication) || []),
             getExcludedSet: () => new Set(
@@ -9191,12 +9244,7 @@ class _FilterMixin {
             emptyAll: wvStr("weavero-filter-author-empty-all"),
             emptyFiltered: wvStr("weavero-filter-author-empty-match"),
             ranked: true,
-            getValues: async () => {
-                if (this._cachedAnnotationAuthors) return this._cachedAnnotationAuthors;
-                const a = await fromLibs((lid) => this._collectAnnotationAuthors(lid));
-                this._cachedAnnotationAuthors = a;
-                return a;
-            },
+            getValues: () => valuesOf("author", () => fromLibs((lid) => this._collectAnnotationAuthors(lid))),
             getSelectedSet: () => new Set(
                 (this._activeGroup() && this._activeGroup().annotationAuthor) || []),
             getExcludedSet: () => new Set(
@@ -9231,12 +9279,7 @@ class _FilterMixin {
                 emptyAll: wvStr("weavero-filter-added-by-empty-all"),
                 emptyFiltered: wvStr("weavero-filter-added-by-empty-match"),
                 ranked: true,
-                getValues: async () => {
-                    if (this._cachedAddedByUsers) return this._cachedAddedByUsers;
-                    const u = await this._collectAddedByUsers(libraryID);
-                    this._cachedAddedByUsers = u;
-                    return u;
-                },
+                getValues: () => valuesOf("addedBy", () => this._collectAddedByUsers(libraryID)),
                 getSelectedSet: () => new Set(
                     (this._activeGroup() && this._activeGroup().addedBy) || []),
                 getExcludedSet: () => new Set(
@@ -9563,7 +9606,7 @@ class _FilterMixin {
 
         const SUGGEST_LIMIT = 10;
         const rankFn = (all, q) => {
-            const exact = [], pre = [], sub = [], acr = [];
+            const exact: unknown[] = [], pre: unknown[] = [], sub: unknown[] = [], acr: unknown[] = [];
             for (const v of all) {
                 const label = mode.valueLabel(v);
                 const lc = label.toLowerCase();
@@ -9578,7 +9621,7 @@ class _FilterMixin {
             return [...exact, ...pre, ...sub, ...acr];
         };
 
-        let cached = null;
+        let cached: any[] | null = null;
         // The list is waiting to be built until the box is shown (renderButtons).
         let listStale = false;
         // Keyboard navigation of the suggestion list (ArrowUp/Down + Enter).
@@ -9586,7 +9629,7 @@ class _FilterMixin {
         // it resets on every re-render (the box is rebuilt) — see renderButtons.
         let kbActive = -1;
         const kbButtons = () => Array.from(
-            box.querySelectorAll("button.wv-filter-opt")) as any[];
+            box.querySelectorAll("button.wv-filter-opt") as NodeListOf<HTMLElement>);
         const kbSetActive = (i) => {
             const btns = kbButtons();
             btns.forEach((b) => b.classList.remove("wv-filter-opt-active"));
@@ -9708,7 +9751,7 @@ class _FilterMixin {
             // from stable key → {mode, id, isExclude}.
             const activeMap = new Map();
             for (const m of modes) {
-                let sel = null, exc = null;
+                let sel: Set<string | number> | null = null, exc: Set<string | number> | null = null;
                 try { sel = m.getSelectedSet(); } catch (e) {}
                 try {
                     if (m.getExcludedSet) exc = m.getExcludedSet();
@@ -10134,7 +10177,7 @@ class _FilterMixin {
         box.style.display = "none";
         opts.appendChild(box);
 
-        let cached = null;
+        let cached: Array<{ id?: string; name?: string; separator?: boolean }> | null = null;
         // A feed view: the three types a feed item can have (WV_FEED_ITEM_TYPES),
         // as the tiles AND the list; the library's MRU is neither read nor
         // bumped there.
@@ -10182,7 +10225,7 @@ class _FilterMixin {
                 const zMru = (String(Zotero.Prefs.get(
                     "newItemTypeMRU")) || "").split(",").filter(Boolean);
                 const seen = new Set();
-                const out = [];
+                const out: string[] = [];
                 for (const name of [...wvMru, ...zMru]) {
                     if (seen.has(name) || !valid.has(name)) continue;
                     seen.add(name);
@@ -10265,8 +10308,8 @@ class _FilterMixin {
             // RENDERED tiles only (2026-08-19): the fit pass trims
             // tiles, and a selected type whose tile was trimmed must
             // fall back to a chip or its state becomes invisible.
-            const inMru = new Set([...mruRow.querySelectorAll(
-                ".icon-item-type")].map((i: any) => i.dataset.itemType));
+            const inMru = new Set([...(mruRow.querySelectorAll(
+                ".icon-item-type") as NodeListOf<HTMLElement>)].map((i) => i.dataset.itemType));
             for (const id of sel) {
                 if (!inMru.has(id)) selectedRow.appendChild(buildSelectedChip(id, false));
             }
@@ -10282,9 +10325,9 @@ class _FilterMixin {
             const sel = new Set((g && g.itemType) || []);
             const exc = new Set((g && g.itemTypeExclude) || []);
             const isPicked = (id) => sel.has(id) || exc.has(id);
-            const list = [];
+            const list: typeof cached = [];
             let lastWasItem = false;
-            let pendingSep = null;
+            let pendingSep: { id?: string; name?: string } | null = null;
             for (const v of cached) {
                 if (v.separator) { pendingSep = v; continue; }
                 if (isPicked(v.id)) continue;
@@ -10334,6 +10377,8 @@ class _FilterMixin {
                     renderSelected();
                     renderList();
                     renderMru();
+                    // The header's Clear buttons, as for a tile.
+                    this._wvPanelRefreshHeader?.();
                 });
                 box.appendChild(btn);
             }
@@ -11311,8 +11356,8 @@ class _FilterMixin {
             // The predicate answers from an async-built cache; make sure
             // it's warm (or being warmed) the moment the tile activates.
             (next) => {
-                if (next != null && !this._wvLinkedLibCacheWarm()) {
-                    try { this._wvEnsureLinkedLibCache(winOf(section), true); } catch (e) {}
+                if (next != null && !this._wvLinkedLibCacheWarm(this._wvSelectedLibraryID(winOf(section)))) {
+                    try { this._wvEnsureLinkedLibCache(winOf(section)); } catch (e) {}
                 }
             });
         // Not In Your Library (feeds.ts): a membership tile too, shown in a feed
@@ -12022,7 +12067,7 @@ class _FilterMixin {
             + "AND i.itemID NOT IN (SELECT itemID FROM deletedItems)";
         try {
             const names = await Zotero.DB.columnQueryAsync(sql, [libraryID]);
-            let tagColors = null;
+            let tagColors: Map<unknown, { color: string; position: number }> | null = null;
             try { tagColors = Zotero.Tags.getColors(libraryID); }
             catch (e) {}
             try {
@@ -12066,7 +12111,7 @@ class _FilterMixin {
                 + "WHERE i.libraryID = ? "
                 + "AND i.itemID NOT IN (SELECT itemID FROM deletedItems)";
             const creators = await Zotero.DB.queryAsync(creatorSql, [libraryID]);
-            for (const r of creators) {
+            for (const r of creators || []) {
                 const n = ((r.firstName || "") + " " + (r.lastName || "")).trim();
                 if (n) names.add(n);
             }
@@ -12086,7 +12131,7 @@ class _FilterMixin {
                 + "AND i.libraryID = ? "
                 + "AND i.itemID NOT IN (SELECT itemID FROM deletedItems)";
             const rows = await Zotero.DB.queryAsync(annSql, [libraryID]);
-            for (const r of rows) {
+            for (const r of rows || []) {
                 if (r.authorName) {
                     names.add(r.authorName);
                     continue;
@@ -13299,6 +13344,7 @@ class _FilterMixin {
                     }
                     // Too many to copy at every change: the old copy goes, or a filter click would select the papers of before (2026-12-26).
                     else if (P && coherent && count > CAP) P._wvSafeSelMap().delete(itemsView);
+                    if (P) wvFreshSelected(P, P._wvWinOfRowProvider(rp));
                 } catch (e) {}
                 return orig(selection, debounce);
             };
@@ -13436,7 +13482,8 @@ class _FilterMixin {
                 try { primary = this._rowIsPrimary(row.ref, state); }
                 catch (e) {}
             }
-            if (primary) idxById.set(row.ref.id, i);
+            // A new row the filter only tolerates keeps its selection (filter-fresh.ts).
+            if (primary || wvFreshHolds(win, row.ref.id)) idxById.set(row.ref.id, i);
         }
         // `untrusted` => targetIdx stays empty => the selection is cleared
         // below (see the reasoning at the top of this method).
@@ -13529,7 +13576,9 @@ class _FilterMixin {
                     qsTag = "|s?" + Math.random();
                 }
             }
-            return lib + "|" + view + "|" + qs + qsTag + "|"
+            // Show Items from Subcollections widens a picked collection (_wvCollFilterIds, 2026-12-26).
+            const rec = Zotero.Prefs.get("recursiveCollections") ? "r|" : "";
+            return lib + "|" + view + "|" + qs + qsTag + "|" + rec
                 + JSON.stringify(this._filterState);
         } catch (e) {
             // Unique => never matches => caches disabled, never wrong.
@@ -13605,10 +13654,19 @@ class _FilterMixin {
                         wvTrace("notify", { ev: _ev, type, n: (ids && ids.length) || 0 });
                         const lp: any = (Zotero as any).Weavero
                             && (Zotero as any).Weavero.plugin;
+                        // A feed item's add or modify cannot move a verdict while no window shows a
+                        // feed: the verdicts and the memos stay, only its own go (it has no children).
+                        // Guard: test/filter-data-change-ladder.spec.js.
+                        const feedOnly = !!lp && typeof lp._wvNotifyFeedItemsOnly === "function"
+                            && lp._wvNotifyFeedItemsOnly(type, ids, extra);
+                        if (feedOnly && lp._wvVerdictCache) {
+                            const vc: { map?: Map<number, unknown>; match?: Map<number, unknown>; desc?: Map<number, unknown> } = lp._wvVerdictCache;
+                            for (const raw of ids) for (const m of [vc.map, vc.match, vc.desc]) if (m) m.delete(parseInt(String(raw), 10));
+                        }
                         // The no-op memo of EVERY view (per view since
                         // 2026-11-11): nulling `_wvLastApplySig` reached
                         // the focused window's alone.
-                        if (lp) {
+                        if (lp && !feedOnly) {
                             // The sources' and saved searches' results are of
                             // before this change (a repaint changes nothing).
                             if (_ev !== "redraw") lp._wvFilterDataGen = (lp._wvFilterDataGen || 0) + 1;
@@ -13787,6 +13845,22 @@ class _FilterMixin {
             const handle = wvTimeout(() => pass(0), spaced(350));
             timers.set(win, handle);
         } catch (e) {}
+    }
+
+    /** Feed items only, with no main window showing a feed? Then no verdict any window holds can move.
+     *  A deleted one is placed by its extraData; anything it cannot tell counts as "no". */
+    _wvNotifyFeedItemsOnly(type: string, ids: (number | string)[], extra?: Record<string, { libraryID?: number } | undefined>): boolean {
+        try {
+            if (type !== "item" || !Array.isArray(ids) || !ids.length) return false;
+            if (wvMainWins().some((w) => w && !w.closed && this._wvFilterWinIsFeed(w))) return false;
+            const items = Zotero.Items as unknown as { getLibraryAndKeyFromID(id: number): { libraryID: number } | false };
+            const libs = Zotero.Libraries as unknown as { get(id: number): { libraryType?: string } | false };
+            return ids.every((raw) => {
+                const lk = items.getLibraryAndKeyFromID(parseInt(String(raw), 10)), x = extra && extra[String(raw)];
+                const lib = lk ? lk.libraryID : x && x.libraryID, L = lib != null && libs.get(lib);
+                return !!L && L.libraryType === "feed";
+            });
+        } catch (e) { return false; }
     }
 
     /** Can a notification change what `win`'s filtered view keeps? Feed
@@ -14426,10 +14500,15 @@ class _FilterMixin {
         // and reset both filters, picks and exclusions.
         // Per WINDOW: a plugin-global "last library" wiped a window's
         // collection filter whenever applies alternated between two
-        // windows on different libraries (#10).
+        // windows on different libraries (#10). On Zotero 11 per library TAB
+        // (_wvFilterViewShown). Not asked while the tab on screen still loads
+        // (no library yet, or the filter is still the tab's before): the lists
+        // of the tab left would go. Guard: test/filter-tab-library.spec.js.
         try {
             const curLib = this._wvSelectedLibraryID(win);
-            if (win._wvLastLibraryID !== undefined
+            const shown = wvNativeWindows() ? win.ZoteroPane.libraryView?.tabID : null, own = win._wvFilterViewTab;
+            const settled = curLib !== null && (shown == null || own == null || shown === own);
+            if (settled && win._wvLastLibraryID !== undefined
                 && win._wvLastLibraryID !== curLib
                 && this._filterState) {
                 // The excluded ones too: their chips named the library left.
@@ -14440,7 +14519,7 @@ class _FilterMixin {
                 }
                 try { this._renderFilterBar(); } catch (e) {}
             }
-            win._wvLastLibraryID = curLib;
+            if (settled) win._wvLastLibraryID = curLib;
         } catch (e) {
             dbg("[Weavero][filter] library-change check err: " + e);
         }
@@ -14952,7 +15031,7 @@ class _FilterMixin {
                 let depth = 0;
                 const MAX_DEPTH = 8;
                 while (depth++ < MAX_DEPTH) {
-                    const toOpen = [];
+                    const toOpen: number[] = [];
                     const total = origGetRowCount();
                     for (let i = 0; i < total; i++) {
                         let row;
@@ -15355,53 +15434,9 @@ class _FilterMixin {
         // state — Zotero selects the new item but our filter has
         // dropped its row, so itemBox can't find it. We also walk up
         // and keep ancestor rows so the tree path stays valid.
-        // Force-include items added in the last RECENT_WINDOW_MS.
-        // Was a session-lifetime `Set` — items the user created at
-        // any point during the session stayed visible regardless of
-        // filter match, which confused testing of newly-built items
-        // (e.g. a "Has Related" filter showing items with zero
-        // related items, because the items had been created earlier
-        // in the same session). A short timestamped window covers
-        // the original "itemBox can't find a just-created item"
-        // race without lingering past the user's attention.
-        const recentIDs: any = this._wvRecentlyAddedItemIDs;
-        const RECENT_WINDOW_MS = 10000;
-        const isRecentMap = recentIDs && typeof recentIDs.get === "function";
-        if (recentIDs && recentIDs.size) {
-            const cutoff = Date.now() - RECENT_WINDOW_MS;
-            // Drop expired entries up-front so the set doesn't grow
-            // unboundedly across long sessions.
-            if (isRecentMap) {
-                for (const [id, ts] of recentIDs) {
-                    if (ts < cutoff) recentIDs.delete(id);
-                }
-            }
-            const isFresh = (id) => {
-                if (!isRecentMap) return recentIDs.has(id);
-                const ts = recentIDs.get(id);
-                return ts !== undefined && ts >= cutoff;
-            };
-            if (recentIDs.size) {
-                for (let j = 0; j < total; j++) {
-                    let row;
-                    try { row = origGetRow(j); } catch (e) { continue; }
-                    if (!row || !row.ref) continue;
-                    if (!isFresh(row.ref.id)) continue;
-                    pushKeep(j);
-                    let lvl = row.level || 0;
-                    for (let k = j - 1; k >= 0 && lvl > 0; k--) {
-                        let kr;
-                        try { kr = origGetRow(k); } catch (e) { continue; }
-                        if (!kr) continue;
-                        const kLvl = kr.level || 0;
-                        if (kLvl < lvl) {
-                            pushKeep(k);
-                            lvl = kLvl;
-                        }
-                    }
-                }
-            }
-        }
+        // Items added in the last 10 s: filter-fresh.ts, which also applies the
+        // filter once more when their time is over.
+        wvFreshKeep(this as unknown as WvFreshHost, ctx.win, total, origGetRow, keepSet, pushKeep);
         _mark("pass2");
         // ---- Quick-search scope enforcement (final gate) ----
         // Whatever keep-rule above admitted a row, an active quick-
@@ -15459,7 +15494,7 @@ class _FilterMixin {
         // Materialise the deduped keep set as a sorted array. The
         // rest of the apply logic (`getRow` patch etc.) consumes
         // this as the row-index translation table.
-        const keep = [...keepSet].sort((a: number, b: number) => a - b);
+        const keep = [...(keepSet || [])].sort((a: number, b: number) => a - b);
         // Cheap FNV-1a over the kept indices (plus lengths) — when the
         // rebuild lands on an IDENTICAL answer, the final
         // tree.invalidate() (~100-200ms of pure re-render) is skipped.
@@ -16059,10 +16094,14 @@ class _FilterMixin {
         return true;
     }
 
-    /** Wrap `ZoteroPane.toggleAdvancedSearchState` so the collapse button
-     *  returns to the quick search whenever the search can say the same
-     *  thing. Zotero 9 has no in-window advanced search, so this no-ops
-     *  there. Idempotent: a repeated setup pass must not stack wrappers. */
+    /** Wrap `toggleAdvancedSearchState` so the collapse button returns to the
+     *  quick search whenever the search can say the same thing. Zotero 9 has no
+     *  in-window advanced search, so this no-ops there. On the library view on
+     *  screen where Zotero has one per library tab (called again as each comes on
+     *  screen: window-wiring.ts _wvLibraryViewActivated), else on ZoteroPane. The
+     *  original is kept on what is wrapped: kept on ZoteroPane, the window's first
+     *  library tab alone had the wrapper (2026-12-26). Idempotent: a repeated setup
+     *  pass must not stack wrappers. Guard: test/collapse-quick-search-tabs.spec.js. */
     _wvInstallCollapseToQuickSearch(win: any) {
         try {
             const doc = win && win.document;
@@ -16071,12 +16110,12 @@ class _FilterMixin {
             if (!wvViewEl(doc, "zotero-advanced-search-pane-deck")) return;
             if (typeof ZP.toggleAdvancedSearchState !== "function"
                 || typeof ZP.setAdvancedSearchState !== "function") return;
-            if (ZP._wvOrigToggleAdvancedSearchState) return;
             // zotero#6035: the search box calls the library view itself, past a
             // wrap on ZoteroPane (a forwarder there).
             const host: any = (ZP.libraryView && typeof ZP.libraryView.toggleAdvancedSearchState === "function") ? ZP.libraryView : ZP;
+            if (host._wvOrigToggleAdvancedSearchState) return;
             const orig = host.toggleAdvancedSearchState;
-            ZP._wvOrigToggleAdvancedSearchState = orig;
+            host._wvOrigToggleAdvancedSearchState = orig;
             const self: any = this;
             host.toggleAdvancedSearchState = async function (state: string) {
                 try {
@@ -16098,15 +16137,16 @@ class _FilterMixin {
     }
 
     _wvUninstallCollapseToQuickSearch(win: any) {
-        try {
-            const ZP = win && win.ZoteroPane;
-            if (!ZP || !ZP._wvOrigToggleAdvancedSearchState) return;
-            const view: any = ZP.libraryView;
-            if (view && Object.prototype.hasOwnProperty.call(view, "toggleAdvancedSearchState")) delete view.toggleAdvancedSearchState;
-            else ZP.toggleAdvancedSearchState = ZP._wvOrigToggleAdvancedSearchState;
-            delete ZP._wvOrigToggleAdvancedSearchState;
+        for (const host of [...wvLibraryViews(win), win && win.ZoteroPane]) {
+            try {
+                if (!host || !host._wvOrigToggleAdvancedSearchState) continue;
+                // A library view's own is its class's method, ZoteroPane's an own property.
+                delete host.toggleAdvancedSearchState;
+                if (host.toggleAdvancedSearchState !== host._wvOrigToggleAdvancedSearchState) host.toggleAdvancedSearchState = host._wvOrigToggleAdvancedSearchState;
+                delete host._wvOrigToggleAdvancedSearchState;
+            }
+            catch (e) {}
         }
-        catch (e) {}
     }
 }
 

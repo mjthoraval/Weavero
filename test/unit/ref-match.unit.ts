@@ -50,6 +50,12 @@ describe("lib/ref-match -- wvRefCompact()", () => {
     it("is idempotent", () => {
         for (const [s] of rows) expect(wvRefCompact(wvRefCompact(s))).to.equal(wvRefCompact(s));
     });
+
+    // Plain text takes a shorter way (refslearn147): the same answer as with an accented letter after it, which takes the long one.
+    it("reads plain text as it reads the rest", () => {
+        const plain = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("");
+        for (const t of [plain, "Pine, A. B. (2019) Rain-on ROOFS, 12(3): 45--67.", "x_y^2", "a\tb\nc"]) expect(wvRefCompact(t) + "e").to.equal(wvRefCompact(t + "\u00e9"));
+    });
 });
 
 describe("lib/ref-match -- DOIs", () => {
@@ -132,6 +138,14 @@ describe("lib/ref-match -- years", () => {
         ["", []],
     ];
     for (const [s, want] of rows) it("wvRefYears(" + JSON.stringify(s) + ")", () => expect(wvRefYears(s)).to.deep.equal(want));
+    it("a day of reading among long runs of blanks: no time (2.5 s for 660 characters, 2026-12-27)", () => {
+        const t0 = Date.now();
+        for (const w of ["cited", "accessed", "consult\u00e9 le", "\u95b2\u89a7"]) for (const b of [" ", "\t", "\u00a0", " \n"]) for (const n of [320, 4000]) {
+            expect(wvRefYears("Pine 1999. " + b.repeat(n) + w + b.repeat(n) + "z"), w + n).to.deep.equal(["1999"]);
+            expect(wvRefYears("Pine 1999. (" + w + b.repeat(n) + "2018-02-15)"), w + n).to.deep.equal(["1999"]);
+        }
+        expect(Date.now() - t0).to.be.below(500);
+    });
 
     it("the memo returns a copy: a caller's change does not leak into the next answer", () => {
         const a = wvRefYears("Smith 2001");
@@ -859,5 +873,513 @@ describe("lib/ref-match -- a long title, a long Extra", () => {
             const h = hit(put({ title: t }), "Doe J. Bouncing droplets on surfaces. J. Fluid Mech. 2020.");
             expect(h && h[0], t).to.equal(1);
         }
+    });
+});
+
+describe("lib/ref-match -- the other edition of a title (refslearn147)", () => {
+    const items: ItemIn[] = [
+        { id: 201, title: "Channel systems in the tidal waters of a made-up estuary", first: "Van Doorn", date: "2002" },
+        { id: 202, title: "Channel Systems in the Tidal Waters of a Made-up Estuary1", first: "van Doorn", date: "2005", volume: "216", pages: "1107-1120" },
+    ];
+    const y = (n: number) => "Van Doorn, J., Van der Laan, A. & Zomer, T. (" + n + "). Channel systems in the tidal waters of a made-up estuary. Journal of Invented Coasts, 21(6).";
+    it("the record of the entry's year, its title a footnote mark off, before the exact title of another year", () => {
+        expect(hit(indexOf(items), y(2005))).to.deep.equal([202, "approx"]);
+        expect(hit(indexOf(items), y(2002))).to.deep.equal([201, "title"]);
+    });
+    it("no record of the entry's year: the other edition, as before", () => {
+        expect(hit(indexOf([items[0]]), y(2005))).to.deep.equal([201, "title"]);
+        expect(hit(indexOf(items), y(2012))).to.deep.equal([201, "title"]);
+    });
+    it("never another part, another author, or another volume and page", () => {
+        const at = (title: string, more: Partial<ItemIn>, part = "") => hit(indexOf([{ ...items[0], title: items[0].title + part }, { ...items[1], volume: "", pages: "", title, ...more }]),
+            "Van Doorn, J. (2005). Channel systems in the tidal waters of a made-up estuary" + part + ". Journal of Invented Coasts, 21(6), 40-52.");
+        const slip = "Channel systems in tidal waters of a made-up estuary";
+        expect(at(slip, {})).to.deep.equal([202, "approx"]);
+        expect(at(slip, { first: "Smit" })).to.deep.equal([201, "title"]);
+        expect(at(slip, { volume: "9", pages: "700-712" })).to.deep.equal([201, "title"]);
+        expect(at(slip + " 1998", {}, " 1997")).to.deep.equal([201, "title"]);
+        expect(at(slip + ", part 2", {}, ", part 1")).to.deep.equal([201, "title"]);
+    });
+});
+
+describe("lib/ref-match -- a Letter's page its record writes without the letter (refslearn147)", () => {
+    const it0: ItemIn = { id: 211, title: "Effects of an invented opacity on solar structure", first: "Guzman", date: "1991", volume: "381", pages: "333" };
+    const e = (x: string) => "Guzman, J. A., & Coxon, A. N. " + x;
+    it("L333 finds 333, R333 too", () => {
+        expect(hit(indexOf([it0]), e("1991, ApJ, 381, L333"))).to.deep.equal([211, "volpage"]);
+        expect(hit(indexOf([it0]), e("1991, Phys. Rev. A 381, R333"))).to.deep.equal([211, "volpage"]);
+    });
+    it("the record that has the letter wins over the volume's own page 333, in either order", () => {
+        const letter: ItemIn = { ...it0, id: 212, title: "Another invented letter by the same author", pages: "L333" };
+        expect(hit(indexOf([it0, letter]), e("1991, ApJ, 381, L333"))).to.deep.equal([212, "volpage"]);
+        expect(hit(indexOf([letter, it0]), e("1991, ApJ, 381, L333"))).to.deep.equal([212, "volpage"]);
+    });
+    it("never another author, a year off, no year, or a supplement's page", () => {
+        expect(hit(indexOf([it0]), "Coxon, A. N., & Guzman, J. A. 1991, ApJ, 381, L333")).to.equal(null);
+        expect(hit(indexOf([it0]), e("1992, ApJ, 381, L333"))).to.equal(null);
+        expect(hit(indexOf([it0]), e("ApJ, 381, L333"))).to.equal(null);
+        expect(hit(indexOf([it0]), e("1991, Invented J. 381, S333"))).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- Annalen der Physik's two volume numbers (refslearn147)", () => {
+    const J = "Annalen der Physik";
+    const items: ItemIn[] = [
+        { id: 221, title: "Ueber eine erfundene Reibung", first: "Mayer", date: "1866", volume: "203", pages: "253-281", publicationTitle: J },
+        { id: 222, title: "Ueber eine erfundene Reibung", first: "Mayer", date: "1866", volume: "203", pages: "353-382", publicationTitle: J },
+        { id: 223, title: "Ueber erfundene Salze", first: "Wagener", date: "1883", volume: "254", pages: "259-289", DOI: "10.1002/andp.18832549999" },
+        { id: 224, title: "Zur erfundenen Bewegung", first: "Steiner", date: "1905", volume: "17", pages: "891", publicationTitle: J },
+        { id: 225, title: "Berechnung erfundener Konstanten", first: "Brugman", date: "1935", volume: "416", pages: "636", publicationTitle: J },
+        { id: 226, title: "Ueber eine fruehe Erfindung", first: "Poggen", date: "1832", volume: "100", pages: "41", publicationTitle: J },
+    ];
+    const ix = indexOf(items);
+    it("the series' own volume finds the record that counts them in one run, a roman one too", () => {
+        expect(hit(ix, "7. O. E. Mayer, Pogg. Annalen, CXXVII, p 253.")).to.deep.equal([221, "volpage"]);
+        expect(hit(ix, "8. O. E. Mayer, Pogg. Annalen, CXXVII, p 353.")).to.deep.equal([222, "volpage"]);
+        expect(hit(ix, "J. Wagener, Wied. Ann. 18, 259 (1883).")).to.deep.equal([223, "volpage"]);
+        expect(hit(ix, "D. Brugman, Ann. Phys. (Leipzig) 24, 636 (1935).")).to.deep.equal([225, "volpage"]);
+        expect(hit(ix, "J. Poggen, Ann. Phys. Chem. 24, 41 (1832).")).to.deep.equal([226, "volpage"]);
+    });
+    it("and the reverse: the record has the series' own volume, the entry the publisher's", () => {
+        expect(hit(ix, "A. Steiner, Ann. Phys. 322, 891 (1905).")).to.deep.equal([224, "volpage"]);
+        expect(hit(ix, "A. Steiner, Ann. Phys. 17, 891 (1905).")).to.deep.equal([224, "volpage"]);
+    });
+    it("never another page, another author, another volume, or another journal's volume", () => {
+        expect(hit(ix, "7. O. E. Mayer, Pogg. Annalen, CXXVII, p 254.")).to.equal(null);
+        expect(hit(ix, "7. Kundert, Pogg. Annalen, CXXVII, p 253.")).to.equal(null);
+        expect(hit(ix, "7. O. E. Mayer, Pogg. Annalen, CXXVIII, p 253.")).to.equal(null);
+        const other = indexOf([{ ...items[0], publicationTitle: "Annals of Invented Physics" }]);
+        expect(hit(other, "7. O. E. Mayer, Pogg. Annalen, CXXVII, p 253.")).to.equal(null);
+        const late = indexOf([{ ...items[0], date: "1966" }]);
+        expect(hit(late, "7. O. E. Mayer, Ann. Phys. 127, 253.")).to.equal(null);
+    });
+    it("a roman numeral before a page: no part's, chapter's or initials'", () => {
+        expect(wvRefVolPages("Phil. Mag., XXXIV., p. 13")).to.include("34|13");
+        for (const t of ["Treatise, Part II, p. 13", "Treatise, chapter IV, p. 13", "Treatise, IIX, p. 13", "Smith, C., p. 13"]) expect(wvRefVolPages(t), t).to.deep.equal([]);
+    });
+});
+
+describe("lib/ref-match -- misspelt, the rest agreeing (refslearn147)", () => {
+    it("a colon before a page opens no subtitle", () => {
+        const ix = indexOf([{ id: 231, title: "Invented Lubricants", first: "Lockwood", date: "1918" }]);
+        expect(hit(ix, "*L. B. Ivockwood, Invented Lubricants: p. 214; 1918.")).to.deep.equal([231, "title"]);
+        expect(hit(ix, "*L. B. Ivockwood, Invented Lubricants: Properties; 1918.")).to.equal(null);
+        expect(hit(ix, "*L. B. Ivockwood, Invented Lubricants: p. 214; 1928.")).to.equal(null);
+    });
+    it("Band and S. are a volume and a page", () => {
+        expect(wvRefVolPages("Z. f. a. M. M., Band I, Nr. 4, 1921, S. 252.")).to.include("1|252");
+        expect(wvRefVolPages("Z. f. a. M. M., Bd. 13, 1933, S. 174.")).to.include("13|174");
+        const ix = indexOf([{ id: 232, title: "Zur erfundenen Integration der Grenzschicht", first: "Pohlmann", date: "1921", volume: "1", pages: "252-290" }]);
+        expect(hit(ix, "9. Pohlmaun, K.: Zur erfimdenen Intcgratiou der Grcnzschioht. Z. f. a. M. M., Band I, Nr. 4, 1921, S. 252.")).to.deep.equal([232, "volpage"]);
+        expect(hit(ix, "9. Pohlmaun, K.: Zur erfimdenen Intcgratiou der Grcnzschioht. Z. f. a. M. M., Band II, Nr. 4, 1922, S. 252.")).to.equal(null);
+    });
+    it("a lost ffi or ffl in a name is one sign", () => {
+        const ix = indexOf([{ id: 233, title: "Invented settling in stars", first: "Proffitt", date: "1991", volume: "380", pages: "238" }]);
+        expect(hit(ix, "Pro tt, C. R., & Michaud 1991, ApJ, 380, 238")).to.deep.equal([233, "volpage"]);
+        const no = indexOf([{ id: 234, title: "Invented settling in stars", first: "Prokontt", date: "1991", volume: "380", pages: "238" }]);
+        expect(hit(no, "Pro tt, C. R., & Michaud 1991, ApJ, 380, 238")).to.equal(null);
+    });
+    it("a near title with the volume, page and exact year overrules the author's name; never with one of them off", () => {
+        const it0: ItemIn = { id: 235, title: "Experiments in nearly invented turbulent shear flow with a uniform temperature gradient", first: "Tavolaris", date: "1981", volume: "104", pages: "311-347" };
+        const e = (v: string, y: string, t = "Experiments in nearly inventel turbulent shear flow with a unifom temperature gradient") => "9 Tovalarison, S. and Corrson, S., \"" + t + ",\" Journal of Invented Mechanics, Vol. " + v + ", " + y + ", pp.311-347.";
+        const ix = indexOf([it0]);
+        expect(hit(ix, e("104", "1981"))).to.deep.equal([235, "volpage"]);
+        expect(hit(ix, e("105", "1981"))).to.equal(null);
+        expect(hit(ix, e("104", "1982"))).to.equal(null);
+        expect(hit(ix, e("104", "1981", "Measurements of decaying invented turbulence behind a grid"))).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- a note that names a journal and no author (refslearn147)", () => {
+    const rec = (publicationTitle: string, over: Partial<ItemIn> = {}): ItemIn => ({ id: 241, title: "The Invented Viscosities of Mixtures", first: "Rhoder", date: "1923", volume: "15", pages: "850-852", publicationTitle, ...over });
+    const note = "8 Ind. and Eng.Chem., vol. 15, p. 850, 1923.";
+    it("the journal, volume, first page and year name the work", () => {
+        expect(hit(indexOf([rec("Industrial &amp; Engineering Chemistry")]), note)).to.deep.equal([241, "volpage"]);
+        expect(hit(indexOf([rec("The Journal of Physical Chemistry", { volume: "27", pages: "701-738" })]), "4 J.Phys.Chem., vol. 27, p. 701, 1923.")).to.deep.equal([241, "volpage"]);
+        expect(hit(indexOf([rec("Zeitschrift für anorganische und allgemeine Chemie", { volume: "145", pages: "394-396", date: "1925" })]), "» Zeit.Anorg.Chem., vol. 145, p. 394, 1925.")).to.deep.equal([241, "volpage"]);
+        expect(hit(indexOf([rec("Mathematische Zeitschrift", { volume: "8", pages: "171-181", date: "1920" })]), "(14) Dans ce cas, le théorème inventé (Mathematische Zeitschrift, t. VIII (1920), p. 171-181) et le suivant.")).to.deep.equal([241, "volpage"]);
+        expect(hit(indexOf([rec("Mathematische Zeitschrift", { volume: "12", pages: "44-51", date: "1931" })]), "(15) Dans ce cas, le théorème inventé (Mathematische Zeitschrift, tome 12, 1931, p. 44) et le suivant.")).to.deep.equal([241, "volpage"]);
+    });
+    it("never another journal with the same three numbers, nor a section of it", () => {
+        for (const j of ["Journal of Chemical Physics", "Industrial Chemistry", "Indian Journal of Engineering", "Industrial & Engineering Chemistry A", ""]) expect(hit(indexOf([rec(j)]), note), j).to.equal(null);
+        expect(hit(indexOf([rec("Journal of Physical Chemistry")]), "8 J. Phys., vol. 15, p. 850, 1923.")).to.equal(null);
+    });
+    it("never with the year, the volume or the page off, nor when the entry names another author", () => {
+        const ix = indexOf([rec("Industrial & Engineering Chemistry")]);
+        for (const t of ["8 Ind. and Eng.Chem., vol. 15, p. 850, 1924.", "8 Ind. and Eng.Chem., vol. 16, p. 850, 1923.", "8 Ind. and Eng.Chem., vol. 15, p. 851, 1923.", "8 Tomson, K., Ind. and Eng.Chem., vol. 15, p. 850, 1923."]) expect(hit(ix, t), t).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- a title alone, its author in another column (refslearn147)", () => {
+    const T = "Drop-splashing characteristics of some invented straight and swept roofs at high rain speeds";
+    const it0: ItemIn = { id: 251, title: T, first: "Purster", date: "1950-05" };
+    it("a long exact title that opens the entry, of the exact year", () => {
+        expect(hit(indexOf([it0]), T + ". INV RM L50C01. May, 1950.")).to.deep.equal([251, "title"]);
+    });
+    it("never another year, a second work of that title, another author after it, or a title further on", () => {
+        expect(hit(indexOf([it0]), T + ". INV RM L50C01. May, 1951.")).to.equal(null);
+        expect(hit(indexOf([it0, { ...it0, id: 252, first: "Stoner" }]), T + ". INV RM L50C01. May, 1950.")).to.equal(null);
+        for (const a of [" A. Stoner, INV RM L50C01, 1950.", " Stoner, A., INV RM, 1950.", " By Stoner, 1950."]) expect(hit(indexOf([it0]), T + "." + a), a).to.equal(null);
+        expect(hit(indexOf([it0]), "Stoner, A. " + T + ". INV RM L50C01. May, 1950.")).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- a page inside the article (refslearn147)", () => {
+    const it0: ItemIn = { id: 261, title: "The Invented Flow of Air Through Tubes", first: "Rappel", date: "1913", volume: "2", pages: "363-382", publicationTitle: "Physical Review" };
+    it("the author, journal, volume and exact year, the page within the article", () => {
+        for (const x of ["» I. M. Rappel, Physical Review, 2, p. 369; 1913.", "9 I. M. Rappel, Phys. Rev., 2, p. 382; 1913."]) expect(hit(indexOf([it0]), x), x).to.deep.equal([261, "volpage"]);
+        expect(hit(indexOf([{ ...it0, pages: "363-82" }]), "I. M. Rappel, Phys. Rev., 2, p. 369; 1913.")).to.deep.equal([261, "volpage"]);
+    });
+    it("never past the article, another year, volume, journal or author, nor one of two", () => {
+        for (const x of ["I. M. Rappel, Phys. Rev., 2, p. 383; 1913.", "I. M. Rappel, Phys. Rev., 2, p. 369; 1914.", "I. M. Rappel, Phys. Rev., 3, p. 369; 1913.",
+            "I. M. Rappel, Phil. Mag., 2, p. 369; 1913.", "I. M. Stone, Phys. Rev., 2, p. 369; 1913."]) expect(hit(indexOf([it0]), x), x).to.equal(null);
+        expect(hit(indexOf([it0, { ...it0, id: 262, title: "Another invented paper of that year", pages: "365-370" }]), "I. M. Rappel, Phys. Rev., 2, p. 369; 1913.")).to.equal(null);
+        expect(hit(indexOf([{ ...it0, pages: "1-900" }]), "I. M. Rappel, Phys. Rev., 2, p. 369; 1913.")).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- two records of one title, whatever the index's order (refslearn147)", () => {
+    const both = (a: ItemIn, b: ItemIn, x: string) => [hit(indexOf([a, b]), x), hit(indexOf([b, a]), x)];
+    const title = "Invented conditions at the edge of a rain drop for simulations";
+    const talk: ItemIn = { id: 477, title, first: "Gilder", date: "1989", DOI: "10.5555/talk.1" };
+    const article: ItemIn = { id: 447, title, first: "Gilder", date: "1990", DOI: "10.5555/article.1", volume: "28", pages: "2050-2058", publicationTitle: "Journal of Rain" };
+    it("the exact year, though the entry prints a wrong volume and page", () => {
+        for (const h of both(talk, article, "Gilder, M., " + title + ", J. Rain, 12, 1990, pp. 250-2058.")) expect(h).to.deep.equal([447, "title"]);
+    });
+    it("the same year: the one whose journal the entry names, else the one it does not contradict", () => {
+        const t90 = { ...talk, date: "1990" };
+        for (const h of both(t90, article, "Gilder, M., " + title + ", Journal of Rain, 12, 1990, pp. 250-2058.")) expect(h).to.deep.equal([447, "title"]);
+        for (const h of both(t90, article, "Gilder, M., " + title + ", Proc. Invented Conf. on Drops, 12, 1990, pp. 250-2058.")) expect(h).to.deep.equal([477, "title"]);
+    });
+    it("no volume and page in the entry: the book before a journal's piece of that title", () => {
+        const book: ItemIn = { id: 490, title: "The invented theory of rain and roads", first: "Alder", date: "1967", DOI: "10.5555/book.1" };
+        const piece: ItemIn = { ...book, id: 410, DOI: "10.5555/piece.1", volume: "4", pages: "11-19", publicationTitle: "Journal of Rain" };
+        for (const h of both(book, piece, "Alder, A. (1967). The invented theory of rain and roads. Elm Press.")) expect(h![0]).to.equal(490);
+    });
+});
+
+describe("lib/ref-match -- two styles of volume and page (refslearn147)", () => {
+    it("46(2). 187-242 and 32. 273-300, after a journal's name", () => {
+        expect(wvRefVolPages("Cole, Ada. 2015. Drops of rain. Rain Inquiry 46(2). 187–242.")).to.include("46|187");
+        expect(wvRefVolPages("Cole, Ada. 2022. Drops of rain. Journal of Rain Studies 32. 273–300.")).to.include("32|273");
+    });
+    it("never a sentence's number, a year, a chapter's, or one page alone", () => {
+        for (const x of ["Cole, A. Rain in 2015. 187–242.", "Cole, A. Rain and roads, chapter 3. 187–242.", "Cole, A. The roads of 46. 187–242.", "Cole, A. Rain Inquiry 46. 187 drops of rain."]) expect(wvRefVolPages(x), x).to.deep.equal([]);
+    });
+    it("92 (1988), no. 3, 509-526: the volume, never the issue", () => {
+        expect(wvRefVolPages("Alder and Birch, Surfaces de pluie, Invent. Rain. 92 (1988), no. 3, 509–526.")).to.deep.equal(["92|509"]);
+        expect(wvRefVolPages("Alder, Rain, Rev. Rain Phys. 2 no. 3, 251-353")).to.include("2|251");
+    });
+});
+
+describe("lib/ref-match -- the entry's own edition, recorded with a subtitle (refslearn147)", () => {
+    const T = "From the invented drop to the rain of roofs";
+    const later: ItemIn = { id: 501, title: T, first: "Pinewood", date: "1991", DOI: "10.5555/later.1" };
+    const own: ItemIn = { id: 502, title: T + ": closing the roads of an invented town", first: "Pinewood", date: "1988", DOI: "10.5555/own.1" };
+    const x = "Pinewood, A. (1988): " + T + ". Elm.";
+    it("the entry's year wins over another year, or none", () => {
+        expect(hit(indexOf([later, own]), x)![0]).to.equal(502);
+        expect(hit(indexOf([{ ...later, date: "" }, own]), x)![0]).to.equal(502);
+    });
+    it("of two such records, the same one whatever the index's order", () => {
+        const two: ItemIn = { ...own, id: 503, title: T + ": the towns and their gutters", DOI: "10.5555/own.2" };
+        for (const l of [[later, own, two], [two, own, later]]) expect(hit(indexOf(l), x)![0]).to.equal(502);
+    });
+    it("never another author's, a longer title that is no subtitle, or another year's", () => {
+        expect(hit(indexOf([later, { ...own, first: "Stoner" }]), x)![0]).to.equal(501);
+        expect(hit(indexOf([later, { ...own, title: T + " and roads of an invented town" }]), x)![0]).to.equal(501);
+        expect(hit(indexOf([later, { ...own, date: "1975" }]), x)![0]).to.equal(501);
+        expect(hit(indexOf([{ ...later, date: "1988" }, own]), x)![0]).to.equal(501);
+    });
+});
+
+describe("lib/ref-match -- the record of a journal is not the article in it (refslearn147)", () => {
+    const journal: ItemIn = { id: 511, title: "Journal of Invented Rain Policy", first: "", date: "" };
+    it("never the journal, the series or the publisher of the work cited", () => {
+        for (const x of ["Pinewood, A., Birch, B. (2007). Hidden drops: the roads of rain for all, Journal of Invented Rain Policy 17(1): 19-32.",
+            "Pinewood A, Hidden drops: the roads of rain for all, Journal of Invented Rain Policy, 17 (2007) 19-32.",
+            "Pinewood, A., 1995: Hidden drops and the roads of rain. Journal of Invented Rain Policy. Elm. Birch Press."])
+            for (const date of ["", "1991"]) expect(hit(indexOf([{ ...journal, date }]), x), x).to.equal(null);
+        const office: ItemIn = { id: 512, title: "Central Archive of Invented Rain Research", first: "Pinewood", date: "1979" };
+        expect(hit(indexOf([office]), "Pinewood, A. (Ed.), 1987: Infrastructure of invented rain. Elm: Central Archive of Invented Rain Research.")).to.equal(null);
+    });
+    it("a report without author stays found: right after the year, or of the entry's year", () => {
+        const report: ItemIn = { id: 513, title: "Invented Rain Development Report", first: "", date: "2010" };
+        for (const x of ["Rain Office (2010). Invented Rain Development Report. Elm.", "Rain Office. Invented Rain Development Report. Elm, 2010.",
+            "Rain Office (2010). Department of roofs and roads, Invented Rain Development Report. Elm."]) expect(hit(indexOf([report]), x), x).to.deep.equal([513, "title"]);
+        expect(hit(indexOf([{ ...report, date: "" }]), "Rain Office (2010). Invented Rain Development Report. Elm.")).to.deep.equal([513, "title"]);
+    });
+});
+
+describe("lib/ref-match -- the end of a longer title is another work (refslearn147)", () => {
+    const it0: ItemIn = { id: 521, title: "Rain of the invented towns", first: "Pinewood", date: "1997" };
+    it("the same author's, of no year or another one", () => {
+        for (const y of ["forthcoming", "1998"]) expect(hit(indexOf([it0]), "Pinewood, H.-P./G. Elm, " + y + ': "Family roofs and growth in the rain of the invented towns". Oxford.'), y).to.equal(null);
+    });
+    it("found: of the item's year, or after names with no mark", () => {
+        expect(hit(indexOf([it0]), 'Pinewood, H.-P., 1997: "Family roofs and growth in the rain of the invented towns". Oxford.')![0]).to.equal(521);
+        expect(hit(indexOf([it0]), "Pinewood A, van der Elm B Rain of the invented towns. Oxford; 1998.")![0]).to.equal(521);
+    });
+});
+
+describe("lib/ref-match -- an organisation's long name as the author (refslearn147)", () => {
+    const ORG = "Ministry of Rain and Roofs of the Invented Isles", it0: ItemIn = { id: 531, title: "Drops and roofs", first: ORG, date: "2018" };
+    it("a short title, by a name of any number of words", () => {
+        for (const x of ["60. " + ORG + ". Drops and roofs. Elm: MRR; 2018.", ORG + ". (2018a, 14 April). Drops and roofs. Retrieved from https://rain.example"])
+            expect(hit(indexOf([it0]), x), x).to.deep.equal([531, "title"]);
+        expect(hit(indexOf([{ ...it0, first: ORG + " (MRRII)" }]), "7. " + ORG + " (MRRII). Drops and roofs. 2018.")).to.deep.equal([531, "title"]);
+    });
+    it("never by another organisation, its name begun alike or cut short", () => {
+        for (const x of ["Ministry of Rain and Roofs of the Other Isles. Drops and roofs. Elm; 2018.", "Ministry of Rain. A year of drops and roofs. Elm; 2018."])
+            expect(hit(indexOf([it0]), x), x).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- a short title that ends inside a word (refslearn147)", () => {
+    const it0: ItemIn = { id: 541, title: "Early rains Elm", first: "Pinewood", date: "2020" };
+    it("is not in the entry", () => {
+        expect(hit(indexOf([it0]), "PINEWOOD. Rain Board. Advice no. 27, on the early rains. Elmwood, 2020.")).to.equal(null);
+    });
+    it("found: whole, or a long one with the next word joined on", () => {
+        expect(hit(indexOf([it0]), "PINEWOOD. Early rains, Elm. Elmwood, 2020.")).to.deep.equal([541, "title"]);
+        expect(hit(indexOf([{ ...it0, title: "Early rains and late roofs of Elm" }]), "Pinewood, A. Early rains and late roofs of Elmin the north. 2020.")).to.deep.equal([541, "title"]);
+    });
+});
+
+describe("lib/ref-match -- a record titled with an organisation's name (refslearn147)", () => {
+    const org: ItemIn = { id: 551, title: "Invented Office for Rain and Roofs", first: "IORR", date: "2020" };
+    it("is not the work it wrote or published", () => {
+        for (const x of ["7 Invented Office for Rain and Roofs - IORR. Towns and streets: Elm [Internet]. Birch: Invented Office for Rain and Roofs; 2020 [cited 2020 May 31].",
+            "IORR. Rain estimates of 2019. New Elm: Invented Office for Rain and Roofs (IORR), 2020.",
+            "24. Pinewood, A. Drops over the north. In: IORR. Plans. Rain series, v2. Elm, BI: Invented Office for Rain and Roofs, 2020. p. 126-45."])
+            expect(hit(indexOf([org]), x), x).to.equal(null);
+    });
+    it("is not the start of a longer title", () => {
+        const it0: ItemIn = { id: 552, title: "Office of Rain", first: "Birchland", date: "2020" };
+        expect(hit(indexOf([it0]), "3. BIRCHLAND, 2020. Office of Rain announces new roofs for the towns. Elm.")).to.equal(null);
+        for (const x of ["BIRCHLAND. Office of Rain. Elm, 2020.", "BIRCHLAND, 2020. Office of Rain vol. 2. Elm.", "BIRCHLAND, 2020. Office of Rain in Elm Bulletin 6."]) expect(hit(indexOf([it0]), x), x).to.deep.equal([552, "title"]);
+    });
+    it("is the work cited before what kind of text it is, its edition or where it is found, no stop between", () => {
+        const it0: ItemIn = { id: 554, title: "Falling waves", first: "Fir", date: "1992" };
+        for (const x of ["phd thesis.", "PhD thesis, Elm.", "doctoral dissertation.", "master's thesis.", "third edition.", "second ed. Elm.", "arXiv preprint.", "working paper 12.", "technical report 3.",
+            "unpublished manuscript.", "forthcoming.", "submitted to J. Rain.", "available at https://example.org/f.", "retrieved from Elm.", "https://example.org/f"])
+            expect(hit(indexOf([it0]), "Fir, J. (1992). Falling waves " + x), x).to.deep.equal([554, "title"]);
+        for (const x of ["third wave of storms.", "working with roofs.", "technical notes for towns.", "available to towns."]) expect(hit(indexOf([it0]), "Fir, J. (1992). Falling waves " + x), x).to.equal(null);
+    });
+    it("found as the work cited, and a title after its author and a colon", () => {
+        expect(hit(indexOf([org]), "IORR. Invented Office for Rain and Roofs. Elm: IORR; 2020.")).to.deep.equal([551, "title"]);
+        const it0: ItemIn = { id: 553, title: "Drops and roofs of Elm", first: "Pinewood", date: "2018" };
+        for (const x of ["A. Pinewood, B. Birch and C. Elmwood: Drops and roofs of Elm, 2018.", "Pinewood A, Birch B, Elmwood C: Drops and roofs of Elm, 2018."]) expect(hit(indexOf([it0]), x), x).to.deep.equal([553, "title"]);
+    });
+});
+
+// refslearn147: the cited chapter is in no library, the book it is in is: the book is the answer, and says so.
+describe("lib/ref-match -- the book a cited chapter is in", () => {
+    const BOOK = { id: 91, title: "Handbook of Invented Droplet Dynamics", first: "Quill", date: "2008", type: "book" };
+    const CHAPTER = { id: 92, title: "Wetting of felted wool under slow rain", first: "Zed", date: "2008", type: "bookSection" };
+    const ENTRY = "Zed, Q. (2008). Wetting of felted wool under slow rain. In: Quill, A. (Ed.), Handbook of Invented Droplet Dynamics, pp. 41-60. Invented Press.";
+    it("is marked with the book, told apart from a citation of the book itself", () => {
+        const ix = indexOf([BOOK]);
+        expect(wvRefMatch(ix, ENTRY)).to.deep.equal({ ids: [91], how: "title", book: true });
+        expect(wvRefMatch(ix, ENTRY, { year: 2015 }), "through the later-year guard").to.deep.equal({ ids: [91], how: "title", book: true });
+        expect(wvRefMatch(ix, "Quill, A. (Ed.) (2008). Handbook of Invented Droplet Dynamics. Invented Press.")).to.deep.equal({ ids: [91], how: "title" });
+    });
+    it("the editors' mark written out, or names in capitals alone, says so too; a journal's name does not (cause 67)", () => {
+        const ix = indexOf([BOOK]);
+        const T = "Handbook of Invented Droplet Dynamics. Lisboa: Invented Press; 2008. p. 41-60.";
+        for (const by of ["Quill A, Rosa e Lima AB, editores.", "Quill A. , editores.", "Quill A, Costa MB, Lima Pinto CV, organizadores.", "Quill A, coordenadora.",
+            "Quill A, éditeurs.", "Quill A, Herausgeber.", "QUILL, A.", "QUILL, A. B.; TIMIR, S.", "QUILL, Ana; LIMA SOUSA, João de.", "QUILL, A.; TIMIR, S. et al."])
+            expect(wvRefMatch(ix, "Zed Q. Wetting of felted wool under slow rain. In: " + by + " " + T), by).to.deep.equal({ ids: [91], how: "title", book: true });
+        // The work itself: its own author in capitals, no "In:" before; a venue in capitals, no names.
+        for (const e of ["QUILL, A.; TIMIR, S. " + T, "Quill A, Costa MB, organizadores. " + T])
+            expect(wvRefMatch(ix, e), e).to.deep.equal({ ids: [91], how: "title" });
+        const other = wvRefMatch(ix, "QUILL, A. In: PROC. RAIN 12, Session B, " + T);
+        expect(!!(other && other.book)).to.equal(false);
+    });
+    it("is the chapter's own item when you have it", () => {
+        expect(wvRefMatch(indexOf([BOOK, CHAPTER]), ENTRY)).to.deep.equal({ ids: [92], how: "title" });
+    });
+});
+
+describe("lib/ref-match -- a record's last bracket; the same web address (refslearn147)", () => {
+    const put = (...its: Array<Partial<WvRefItem>>) => { const ix = wvRefIndexNew(); its.forEach((it, k) => wvRefIndexPut(ix, { id: k + 1, lib: 1, title: "", ...it } as WvRefItem)); return ix; };
+    const ids = (ix: ReturnType<typeof put>, t: string) => { const m = wvRefMatch(ix, t); return m ? m.ids : null; };
+    const B = (title: string) => put({ title, first: "Alder", date: "2009" });
+
+    it("the record's title ends in a series number the entry leaves out", () => {
+        const ix = B("Higher Rain Theory (WET-170)");
+        expect(ids(ix, "Alder, J. (2009). Higher Rain Theory. Birch: Invented University Press.")).to.deep.equal([1]);
+        expect(ids(ix, "J. Alder. Higher rain theory, volume 170 of Annals of Wet Studies. Invented Press, 2009.")).to.deep.equal([1]);
+    });
+    it("not of another year or author, not a longer title, not one part of several", () => {
+        const ix = B("Higher Rain Theory (WET-170)");
+        expect(ids(ix, "Alder, J. (2012). Higher Rain Theory. Birch: Invented University Press.")).to.equal(null);
+        expect(ids(ix, "Birch, J. (2009). Higher Rain Theory. Birch: Invented University Press.")).to.equal(null);
+        expect(ids(ix, "Alder, J. (2009). Higher Rain Theory: a second course for roofs. Birch: Invented Press.")).to.equal(null);
+        expect(ids(ix, "Alder, J. (2009). Higher Rain Theory of roofs. Birch: Invented Press.")).to.equal(null);
+        for (const t of ["Higher Rain Theory (Part II)", "Higher Rain Theory [Vol. 2]", "Higher Rain Theory (IV)"]) {
+            expect(ids(B(t), "Alder, J. (2009). Higher Rain Theory. Birch: Invented Press."), t).to.equal(null);
+        }
+    });
+    it("two such records of the same year: no guess", () => {
+        const ix = put({ title: "Higher Rain Theory (WET-170)", first: "Alder", date: "2009" }, { title: "Higher Rain Theory (notes)", first: "Alder", date: "2009" });
+        expect(ids(ix, "Alder, J. (2009). Higher Rain Theory. Birch: Invented Press.")).to.equal(null);
+    });
+
+    const U = (url: string) => put({ title: "wet: Various Coefficients of Roof Agreement", first: "Alder", date: "2019", url });
+    it("the same address with a path, the author and the year agreeing", () => {
+        const ix = U("https://rain.example.org/web/packages/wet/wet.pdf");
+        expect(ids(ix, "Alder, M., Birch, J., 2019. Package 'wet'. https://rain.example.org/web/packages/wet/wet.pdf. (Accessed 4 May 2020).")).to.deep.equal([1]);
+        expect(ids(ix, "Alder, M., 2019. Package 'wet'. URL http://rain.example.org/web/pack- ages/wet/wet.pdf")).to.deep.equal([1]);
+    });
+    it("not a home page, a page below or above it, another author or year", () => {
+        expect(ids(U("https://rain.example.org/"), "Alder, M., 2019. Package 'wet'. https://rain.example.org/")).to.equal(null);
+        expect(ids(U("https://rain.example.org/web/packages"), "Alder, M., 2019. Package 'wet'. https://rain.example.org/web/packages/wet/wet.pdf")).to.equal(null);
+        const ix = U("https://rain.example.org/web/packages/wet/wet.pdf");
+        expect(ids(ix, "Alder, M., 2019. Package 'wet'. https://rain.example.org/web/packages/wet")).to.equal(null);
+        expect(ids(ix, "Birch, M., 2019. Package 'wet'. https://rain.example.org/web/packages/wet/wet.pdf")).to.equal(null);
+        expect(ids(ix, "Alder, M., 2011. Package 'wet'. https://rain.example.org/web/packages/wet/wet.pdf")).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- the author after the title (refslearn147)", () => {
+    const ix = indexOf([{ id: 1, title: "Regenteiler für hohe Dächer: Teil II. Der Rinnenteiler", first: "Raspe", date: "1937", volume: "31", pages: "732-748", publicationTitle: "Archiv für Regentechnik" }]);
+    it("the volume, the first page, the exact year and the journal, the author anywhere in the entry", () => {
+        expect(hit(ix, "[17] Regenteiler für hohe Dach-Rinnen, RASPE, Archiv für Regentechnik, vol. 31, p. 732 (1937).")).to.deep.equal([1, "volpage"]);
+        expect(hit(ix, "[17] Regenteiler für hohe Dach-Rinnen, RASPE, Arch. für Regentechnik, vol. 31, p. 732 (1937).")).to.deep.equal([1, "volpage"]);
+    });
+    it("not with another journal, year, volume or page, nor without the author", () => {
+        for (const t of ["Regenteiler für hohe Dach-Rinnen, RASPE, Zeitschrift für Dachbau, vol. 31, p. 732 (1937).",
+            "Regenteiler für hohe Dach-Rinnen, RASPE, Archiv für Regentechnik, vol. 31, p. 732 (1938).",
+            "Regenteiler für hohe Dach-Rinnen, RASPE, Archiv für Regentechnik, vol. 32, p. 732 (1937).",
+            "Regenteiler für hohe Dach-Rinnen, RASPE, Archiv für Regentechnik, vol. 31, p. 752 (1937).",
+            "Regenteiler für hohe Dach-Rinnen, BIRKE, Archiv für Regentechnik, vol. 31, p. 732 (1937)."]) expect(hit(ix, "[17] " + t), t).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- a record without an author, its long title misspelt (refslearn147)", () => {
+    const T = "Drains and associated gutter deposits of some invented slate roof bodies in southeastern Elmland";
+    const one = (title = T, first = "") => indexOf([{ id: 1, title, first, date: "1946" }]);
+    const E = (title: string, y = 1946) => "Pine, G. C., and Walnut, M. S., Jr., " + y + ", " + title + ": Elm Geol. Survey Bull. 947-D, p. 65-84.";
+    it("a letter or two wrong, the exact year: found", () => {
+        expect(hit(one(), E("Drains and associated gutter deposits of some invented slatte roof bodies in southeastern Elmland"))).to.deep.equal([1, "approx"]);
+    });
+    it("not of another year, not with another number in it, not a short title, not a record by someone else", () => {
+        const wrong = E("Drains and associated gutter deposits of some invented slatte roof bodies in southeastern Elmland", 1948);
+        expect(hit(one(), wrong)).to.equal(null);
+        expect(hit(one(T + ", part 3"), E(T + ", part 4"))).to.equal(null);
+        expect(hit(one("Drains of invented slate roofs in Elmland"), E("Drains of invented slatte roofs in Elmland"))).to.equal(null);
+        expect(hit(one(T, "Oak"), E("Drains and associated gutter deposits of some invented slatte roof bodies in southeastern Elmland"))).to.equal(null);
+    });
+    it("not the volume a paper is in", () => {
+        const v = "Universal access to invented rain and roof interaction. Coping with wet diversity";
+        for (const sep of [" in ", " In: ", " In "]) {
+            expect(hit(one(v), "Pine A., Walnut G. On some aspects of mobile drains." + sep + "Universal acess to invented rain and roof interaction. Coping with wet diversity. 1946. Elmtown: Invented Press.")).to.equal(null);
+        }
+    });
+});
+
+describe("lib/ref-match -- the record's first author is a group, its subtitle left out (refslearn147)", () => {
+    const T = "Care of invented slate roofs in towns presenting with persistent autumn rain and wind";
+    const ix = (o: any = {}) => indexOf([{ id: 1, title: T, first: "Authors/Rain Force Members", date: "2008-12-01", volume: "29", pages: "2909-2945", publicationTitle: "Elm Roof Journal", ...o }]);
+    const E = (tail: string) => "22. Van der Elm F, Birch J, Cole A (2008) " + T + ": the Rain Force on the Care of Slate Roofs of the Elm Society. " + tail;
+    it("the long title, the volume, the first page and the year all agree", () => {
+        expect(hit(ix(), E("Elm Roof J 29:2909–2945"))![0]).to.equal(1);
+    });
+    it("not with another page, volume or year, nor a short title", () => {
+        expect(hit(ix(), E("Elm Roof J 29:2809–2845"))).to.equal(null);
+        expect(hit(ix(), E("Elm Roof J 28:2909–2945"))).to.equal(null);
+        expect(hit(ix({ date: "2007" }), E("Elm Roof J 29:2909–2945"))).to.equal(null);
+        expect(hit(ix({ title: "Care of invented slate roofs" }), "22. Van der Elm F (2008) Care of invented slate roofs: the Rain Force on them. Elm Roof J 29:2909–2945")).to.equal(null);
+    });
+});
+
+describe("lib/ref-match -- the authors printed as initials alone (refslearn147)", () => {
+    const T = "Clinical features of invented roofs soaked by the great autumn rain in Elmtown, Birchland";
+    const rec = (id: number, o: any = {}) => ({ id, title: T, first: "Holly", date: "2020-02", volume: "395", pages: "497-506", publicationTitle: "The Drop", ...o });
+    const E = (who: string, y = 2020) => who + " (" + y + "). " + T + ", . Drop, 30183-30185. doi:10.9999/S0140-6736 (20)";
+    it("the long title, the exact year and the first author's letter: found", () => {
+        expect(hit(indexOf([rec(1)]), E("X, H. C. W. Y. L."))![0]).to.equal(1);
+    });
+    it("not without that letter, with a name, in another year, or with two works of that title", () => {
+        expect(hit(indexOf([rec(1)]), E("X, A. C. W. Y. L."))).to.equal(null);
+        expect(hit(indexOf([rec(1)]), E("Oak, H. C."))).to.equal(null);
+        expect(hit(indexOf([rec(1)]), E("X, H. C. W. Y. L.", 2016))).to.equal(null);
+        expect(hit(indexOf([rec(1), rec(2, { first: "Hazel", volume: "12", pages: "1-9", publicationTitle: "Roof Letters", DOI: "10.9999/other" })]), E("X, H. C. W. Y. L."))).to.equal(null);
+    });
+});
+
+describe("a page that only starts with the item's page is another page (B2, refslearn147)", () => {
+    const T = "Drop impact on a heated plate with a rough surface";
+    const at = (volume: string, pages: string, date: string) => indexOf([{ id: 1, title: T, first: "Vexler", date, volume, pages }]);
+    for (const [pages, page] of [["40-51", "153-158"], ["1-12", "153-158"], ["1", "1047-1053"], ["15-20", "153-158"], ["12-19", "1204-1210"]]) {
+        it("same title, 7 years apart, volume 3 page " + pages + " against volume 12 page " + page + ": another work", () => {
+            expect(hit(at("3", pages, "2010"), "Vexler, J. 2003. " + T + ". Proc. Invented Conf. 12, " + page + ".")).to.equal(null);
+        });
+    }
+    it("a range whose dash was lost, and a first page that is right, still agree", () => {
+        expect(hit(at("27", "1047-1053", "2004"), "Vexler, J. 1999 " + T + ". J. Test 27(5):104753.")).to.deep.equal([1, "title"]);
+        expect(hit(at("27", "153-8", "2004"), "Vexler, J. 1999 " + T + ". J. Test 27(5):1538.")).to.deep.equal([1, "title"]);
+        expect(hit(at("27", "1-12", "2004"), "Vexler, J. 2004 " + T + ". J. Test 27, 1-12.")).to.deep.equal([1, "title"]);
+    });
+});
+
+describe("a title with no creator after a note's \"See\" (B5, refslearn147)", () => {
+    const ix = () => indexOf([{ id: 1, title: "Vexler v. Orme", date: "1803" }]);
+    it("is found as without it", () => {
+        for (const lead of ["", "See ", "See also ", "12 See ", "Voir "]) expect(hit(ix(), lead + "Vexler v. Orme, 5 T.S. 137 (1803)."), lead).to.deep.equal([1, "title"]);
+    });
+    it("not inside a longer title, whose words go before it", () => {
+        for (const t of ["See The story of Vexler v. Orme, 5 T.S. 137 (1803).", "See Cole, A. The end of Vexler v. Orme and the law, 5 T.S. 137 (1803)."]) expect(hit(ix(), t), t).to.equal(null);
+    });
+});
+
+describe("a short title after its year in brackets, or in single quotes (refslearn147)", () => {
+    const jets = () => indexOf([{ id: 1, title: "Icy jets", first: "Vexler", date: "2015" }]);
+    it("is found", () => {
+        for (const t of ["Vexler, R. Icy jets. In ICTV, 2015.", "Vexler R (2015) Icy jets. In: Proc. ICTV, pp 1-8", "Vexler, R. (2015). ‘Icy jets’. In: Proc. ICTV, pp 1-8", "Vexler, R. 2015. ‘Icy jets’, Proc. ICTV, pp 1-8"])
+            expect(hit(jets(), t), t).to.deep.equal([1, "title"]);
+    });
+    it("not inside a longer title, nor for another author or year", () => {
+        for (const t of ["Vexler R (2015) Icy jets over warm roads. In: Proc. ICTV, pp 1-8", "Orme R (2015) Icy jets. In: Proc. ICTV, pp 1-8", "Vexler R (2009) Icy jets. In: Proc. ICTV, pp 1-8"])
+            expect(hit(jets(), t), t).to.equal(null);
+    });
+});
+
+describe("a surname that starts with one letter of its own (refslearn147)", () => {
+    it("is the first author, after initials or before them", () => {
+        for (const [name, entry] of [["'t Vorden", "G. 't Vorden and B. Cole, 1974"], ["’t Vorden", "G. ’t Vorden and B. Cole, 1974"], ["Ó Vexla", "C. Ó Vexla and B. Cole, 1974"], ["'t Vorden", "'t Vorden, G. and Cole, B. 1974"], ["Ó Vexla", "Ó Vexla, C. and Cole, B. 1974"]])
+            expect(wvRefFirstAuthorIs(entry, name), entry).to.equal(true);
+        expect(wvRefFirstAuthorIs("B. Cole and G. 't Vorden, 1974", "'t Vorden")).to.equal(false);
+        expect(wvRefFirstAuthorIs("T. Vorden and B. Cole, 1974", "'t Vorden")).to.equal(false);
+    });
+    it("is found by volume and page, the year one off", () =>
+        expect(hit(indexOf([{ id: 1, title: "On the breakup of invented jets", first: "'t Vorden", date: "1975", volume: "26", pages: "155-184" }]), "'t Vorden, G. 1974 J. Test 26, 155-184.")).to.deep.equal([1, "volpage"]));
+    it("is written in for the next entry's dash", () => expect(wvRefDittoText("'t Vorden, G. 1974. A.", "—. 1980. B.")).to.match(/^'t Vorden/));
+});
+
+describe("a Chinese surname of one character (refslearn147)", () => {
+    const zh = "液滴撞击液膜过程的数值模拟研究与分析", wrong = "液滴撞击液膜过程的数值摸拟研究与分析";
+    const at = (first: string) => indexOf([{ id: 1, title: zh, first, date: "2015" }]);
+    it("is enough for a title with one wrong character", () => {
+        for (const first of ["奎艾", "奎"]) expect(hit(at(first), "奎艾达. " + wrong + "[J]. 虚构学报, 2015, 7: 5-9."), first).to.deep.equal([1, "approx"]);
+    });
+    it("not another surname, nor another year", () => {
+        expect(hit(at("龚"), "奎艾达. " + wrong + "[J]. 虚构学报, 2015, 7: 5-9.")).to.equal(null);
+        expect(hit(at("奎"), "奎艾达. " + wrong + "[J]. 虚构学报, 2009, 7: 5-9.")).to.equal(null);
+    });
+    it("is the first author", () => {
+        expect(wvRefFirstAuthorIs("奎艾达. " + zh + "[J]. 虚构学报, 2015, 7: 5-9.", "奎")).to.equal(true);
+        expect(wvRefFirstAuthorIs("龚艾达. " + zh + "[J]. 虚构学报, 2015, 7: 5-9.", "奎")).to.equal(false);
+    });
+});
+
+describe("volume and page of a co-author's own paper (refslearn147)", () => {
+    const other = (first: string) => indexOf([{ id: 1, title: "On the breakup of invented jets", first, date: "2010", volume: "5", pages: "101-110", journal: "J. Test" } as never]);
+    const t = "Vexler, Cole, and Orme, J. Test 5, 101 (2010).";
+    it("the first author's is the work, the second's is not", () => {
+        expect(hit(other("Vexler"), t)).to.deep.equal([1, "volpage"]);
+        expect(hit(other("Cole"), t)).to.equal(null);
+        expect(hit(indexOf([{ id: 1, title: "On the breakup of invented jets", first: "Cole", date: "2010", volume: "5", pages: "101-110" }]), t)).to.equal(null);
     });
 });

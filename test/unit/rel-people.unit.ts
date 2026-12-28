@@ -83,6 +83,21 @@ describe("lib/rel-people — folding, rejection, refs", () => {
         expect(v).to.have.length(1);
         expect(v[0].lines).to.have.length(2);
     });
+    it("two relations between the same people are two views", () => {
+        const v = wvTrPeopleViews([
+            rec("px", ORC_X, link("link.advisor", "Y", ORC_Y)),
+            rec("py", ORC_Y, link("link.lab", "X", ORC_X)),
+        ]);
+        expect(v.map((w) => w.type)).to.deep.equal(["advisorOf", "colleague"]);
+    });
+    it("X with Y and Y with Z are two views of a symmetric relation", () => {
+        const v = wvTrPeopleViews([
+            rec("px", ORC_X, link("link.lab", "Y", ORC_Y)),
+            rec("py", ORC_Y, link("link.lab", "Z", ORC_Z)),
+            rec("pz", ORC_Z),
+        ]);
+        expect(v.map(ends)).to.deep.equal([[P("px"), P("py")], [P("py"), P("pz")]]);
+    });
     it("a rejected line gives no view", () => {
         const v = wvTrPeopleViews([rec("px", ORC_X, link("link.advisor", "Y", ORC_Y, { status: "rejected" })), rec("py", ORC_Y)]);
         expect(v).to.deep.equal([]);
@@ -117,5 +132,21 @@ describe("lib/rel-people — folding, rejection, refs", () => {
     });
     it("facts that are not links give no view", () => {
         expect(wvTrPeopleViews([{ id: "px", lines: [{ fact: "position", value: "Professor", source: "me", status: "chosen" }] }])).to.deep.equal([]);
+    });
+    it("two people without a record are two views; a line without ids gives one too", () => {
+        const v = wvTrPeopleViews([
+            rec("px", ORC_X, link("link.lab", "Z", ORC_Z), link("link.lab", "W", "0000-0001-0000-0009")),
+        ]);
+        expect(v.map((w) => (w.to as { name: string }).name)).to.deep.equal(["Z", "W"]);
+        const bare: WvPpLine = { fact: "link.lab", value: "V", source: "me", status: "chosen" };
+        expect(wvTrPeopleViews([rec("px", ORC_X, bare)])).to.have.length(1);
+    });
+    it("the first record with an id wins; the second line's silence keeps role co; its years are taken", () => {
+        const two = wvTrPeopleViews([rec("px", ORC_X, link("link.advisor", "Y", ORC_Y)), rec("p1", ORC_Y), rec("p2", ORC_Y)]);
+        expect(two[0].from).to.deep.equal(P("p1"));
+        const co = wvTrPeopleViews([rec("px", ORC_X, link("link.coadvisor", "Y", ORC_Y)), rec("py", ORC_Y, link("link.student", "X", ORC_X))]);
+        expect(co.map((v) => v.role)).to.deep.equal(["co"]);
+        const lab = wvTrPeopleViews([rec("px", ORC_X, link("link.lab", "Y", ORC_Y)), rec("py", ORC_Y, link("link.lab", "X", ORC_X, { years: "2019–" }))]);
+        expect(lab.map((v) => v.years)).to.deep.equal(["2019–"]);
     });
 });

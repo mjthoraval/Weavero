@@ -15,6 +15,8 @@
 // A part that is none of these (a remark, an address, an acknowledgement) is left out. When in
 // doubt two works stay two entries: a note under the wrong work is worse than a work listed twice.
 
+import { wvRefVolPages } from "./ref-match";
+
 /** A notes section's heading, alone on its line: "Notes", "NOTES", "Endnotes", "Notes:", also
  *  numbered. Never "Notes and references" (a reference list: lib/ref-list.ts TITLES), nor a table's
  *  "Notes: t-statistics in parentheses". */
@@ -162,9 +164,11 @@ function maskOf(t: string): Uint8Array {
 /** Words that send the reader to a work, the work right after them. With a capital only where a sentence starts:
  *  "Ann Author, See Below (...)" is a title. */
 const CUE_OF = (s: string, q: string, c: string, f: string, p: string, v: string, w: string, i: string) => "(?:" + s + "ee(?: also)?(?:,? (?:for (?:example|instance)|e\\.g\\.),?)?|"
-    + q + "uoted in|" + c + "ited in|" + f + "f\\.|" + p + "ompare|" + v + "oir(?: aussi)?|" + w + "gl\\.|" + i + "iehe)";
+    + q + "uoted in|" + c + "ited in|" + f + "f\\.|" + p + "ompare|" + v + "oir(?: aussi)?|" + w + "gl\\.(?: auch)?|" + i + "iehe(?: auch)?)";
 const CUE = CUE_OF("[Ss]", "[Qq]", "[Cc]", "[Cc]", "[Cc]", "[Vv]", "[Vv]", "[Ss]");
 const CUE_RX = new RegExp("(?:^\\s*(?:" + CUE + "|For (?:example|instance)|E\\.g\\.)|[\\s,;(]" + CUE_OF("s", "q", "c", "c", "c", "v", "v", "s") + "),?\\s+(?=[“\"‘«]?\\p{Lu}|https?:)", "gu");
+/** Such a word at the start of a text. */
+const CUE_FIRST = new RegExp("^(?:" + CUE + "|E\\.g\\.),?\\s+", "u");
 /** After a title's closing quote, a new sentence only before one of these ("...’.” Nations and Nationalism 10"
  *  goes on). */
 const NEW_SENTENCE = new RegExp("^(?:" + CUE + "|On|For|In|The|This|These|It|He|She|They|Yet|However)\\s", "u");
@@ -172,38 +176,211 @@ const NEW_SENTENCE = new RegExp("^(?:" + CUE + "|On|For|In|The|This|These|It|He|
 const SAME_WORK = /^\s*(?:https?:|www\.|doi\b|accessed\b|last accessed\b|first published\b|reprint(?:ed)?\b|repr\.|hereafter\b)/i;
 
 /** Abbreviations a sentence does not end with. */
-const ABBR = /(?:^|[^\p{L}])(?:trans|transl|trad|eds?|vols?|nos?|univ|dept|assoc|illus|suppl|proc|hrsg|herausg|repr|chaps?|figs?|approx|prof|[Ss]t|[Ii]bid|[Cc]f)\.$/u;
+const ABBR = /(?:^|[^\p{L}])(?:trans|transl|trad|comp|introd|pref|annot|eds?|vols?|nos?|univ|dept|assoc|illus|suppl|proc|hrsg|herausg|repr|chaps?|figs?|approx|prof|[Ss]t|[Ii]bid|[Cc]f)\.$/u;
+
+/** What follows an abbreviated word when both are of a journal's name, up to its volume ("J. Comput." | "Phys. 12, 101",
+ *  "Environ." | "Sci. Technol. 40"): the next word is abbreviated too, a number after at most five more. */
+const JOURNAL_REST = /^(?!(?:Ibid|Idem|Id|Op|Cf|Vol|No)\.)\p{Lu}\p{L}{0,9}\.\s+(?:(?:\p{Lu}\p{L}*[.,]?|of|and|&)\s+){0,5}\d/u;
+
+/** "Author, A. (Year). Title. ...": what a part that starts so says. `end`: where its title starts; `stop`: the last
+ *  character of what no cut may split, the title's own full stop included; `sure`: its authors are printed as no
+ *  sentence prints them. */
+interface YearHead { end: number; stop: number; sure: boolean; surname: string; names: string[]; year: string; title: string; quoted: boolean }
+
+/** As many characters as may stand before the year (a paper of a hundred authors), and as many as a title may have. */
+const WHO_MAX = 1500;
+const TITLE_MAX = 400;
+/** ... and as many as are read to tell that a part starts so. */
+const READ_MAX = WHO_MAX + 2 * TITLE_MAX;
+const ONE_YEAR = "(?:1[5-9]|20)\\d\\d";
+/** A month or a season, by its first letters: English, French, German, Spanish, Italian. */
+const MONTH = "(?:[Jj]an|[Ff][eé]v?b?|[Mm][aäe]r|[Aa]pr|[Aa]vr|[Aa]br|[Mm]a[iyg]|[Jj]u[iln]|[Aa]ug|[Aa]o[uû]|[Aa]go|[Ss]e[pt]|[Oo][ckt]t|[Nn]ov|[Dd][eéi][czc]|[Ee]ne|[Gg]e[n]|[Gg]iu|[Ll]ug|[Ss]pring|[Ss]ummer|[Aa]utumn|[Ff]all|[Ww]inter)\\p{Ll}{0,7}\\.?";
+/** The year alone in its bracket: "(1994)", "(1994a)", "(1920/1994)", "(1994–5)", "(1994, May 3)", "(3. Mai 1994)", "(03.05.1994)",
+ *  "(c. 1994)", "(1994 [1920])", "(n.d.)", "(in press)"; "(eds)" may follow in one of its own. */
+const DAY = "\\d{1,2}(?:\\.|er|st|nd|rd|th|º)?";
+const YEAR_ALONE = new RegExp("\\(\\s?(?:(?:[Cc]a?\\.\\s?|circa\\s)?(?:" + ONE_YEAR + "\\s?[/,]\\s?)?" + ONE_YEAR + "(?:[‐-―-]\\d{1,4})?\\s?[a-z]?(?:\\s?\\[" + ONE_YEAR + "\\])?"
+    + "(?:,\\s?(?:(?:" + DAY + "\\s(?:de\\s)?)?" + MONTH + "(?:\\s\\d{1,2}(?:\\s?[‐-―-]\\s?\\d{1,2})?)?(?:\\s?[‐-―/-]\\s?" + MONTH + "(?:\\s\\d{1,2})?)?|\\d{1,2}(?:st|nd|rd|th) ed\\.|[Ii]n press))?"
+    + "|(?:" + DAY + "\\s(?:de\\s)?)?" + MONTH + "\\s(?:del?\\s)?" + ONE_YEAR + "|\\d{1,2}[./]\\d{1,2}[./]" + ONE_YEAR + "|" + ONE_YEAR + "-\\d\\d-\\d\\d|[Nn]\\.\\s?[Dd]\\.|[Ii]n press|[Ff]orthcoming)\\s?\\)(?:\\s?\\((?:[Ee]ds?|[Hh]rsg|[Hh]g)\\.?\\))?", "u");
+/** A year with anything after it: "(1994, p. 6)". */
+const YEAR_FIRST = /\((?:1[5-9]|20)\d\d(?!\d)[^()]{0,60}\)/;
+const EDITORS = /[\s,]\(?(?:[Ee]ds?|[Ee]ditors?|[Hh]rsg|[Hh]g|[Dd]irs?|[Cc]oords?|[Tt]rans|[ÜüUu]bers|[Tt]rad)\.?\)?[.,]?$/u;
+const ET_AL = /[\s,](?:et\sal\.?|and\sothers|u\.\s?a\.)[.,]?$/u;
+/** "A.", "A. B.", "J.-P.", "Y.-c.", "D. van", "AB", "A B". */
+const DOTTED = /^\p{Lu}\p{Ll}?\.(?:[\s‐-―-]?\p{L}\p{Ll}?\.)*(?:\s\p{Lu})?(?:\s(?:van|von|der|den|de|da|di|an|zu)){0,3}$/u;
+const BARE = /^\p{Lu}(?:[\s‐-―-]?\p{Lu}){0,2}$/u;
+const isInitials = (x: string): boolean => DOTTED.test(x) || BARE.test(x);
+const NAME_WORD = /^(?:\p{Lu}[\p{L}\p{M}.’'ʼ‐-―-]*|of|the|for)$/u;
+
+/** The authors before the year's bracket when nothing but names stands there: the first one's surname, the words of
+ *  that name (the surname last), and whether they are printed as no sentence prints them ("Holm, G.", "Water Office."). */
+function namesBefore(t: string, bracket: RegExp): { surname: string; names: string[]; sure: boolean; at: number; end: number; year: string } | null {
+    const m = bracket.exec(t.slice(0, WHO_MAX));
+    if (!m) return null;
+    let who = t.slice(0, m.index).trim();
+    for (const rx of [EDITORS, ET_AL]) who = who.replace(rx, "").trim();
+    // "Holm, G., Fox, E., ... Birch, T."
+    who = who.replace(/,?\s?(?:\.\s?\.\s?\.|…)\s?/u, ", ");
+    if (!who || /[()[\]“”"«»:?!\d]/.test(who) || CUE_FIRST.test(who)) return null;
+    const people = who.split(/[,;]/).map((x) => x.trim().replace(/^(?:and|&|et|und|y|e)\s/u, "").trim()).filter(Boolean).flatMap((x) => x.split(/\s(?:and|&|et|und|y|e)\s/u));
+    const isName = (x: string, i: number): boolean => {
+        if (isInitials(x)) return true;
+        const ws = x.split(/\s+/);
+        return ws.length <= 8 && (!NO_NAME.has(ws[0].toLowerCase()) || (i > 0 && isInitials(people[i + 1] || ""))) && /^\p{Lu}/u.test(ws[ws.length - 1]) && ws.every((w) => PARTICLE.test(w) || NAME_WORD.test(w));
+    };
+    if (!people.length || !people.every(isName) || DOTTED.test(people[0]) || people[0].length < 2) return null;
+    const inverted = people.length > 1 && isInitials(people[1]);
+    // "Water Office. (1994).": a full stop that is no initial's.
+    const stopped = /\p{L}{3,}\.$/u.test(who);
+    let first = people[0].split(/\s+/), given = inverted ? wordsOf(people[1]) : [];
+    // "Holm G, Fox E", "Holm G. B.": the initials after the surname.
+    let after = first.length;
+    while (!inverted && after > 1 && (/^(?:\p{Lu}\p{Ll}?\.[‐-―-]?)+$/u.test(first[after - 1]) || /^\p{Lu}{1,3}$/u.test(first[after - 1]))) after--;
+    const dotted = after < first.length && first[after].endsWith(".");
+    if (after < first.length) { given = wordsOf(first.slice(after).join(" ")); first = first.slice(0, after); }
+    const names = given.concat(wordsOf(first.join(" ")));
+    return { surname: wordsOf(first[first.length - 1])[0] || "", names, sure: inverted || stopped || dotted, at: m.index, end: m.index + m[0].length, year: (m[0].match(YEARS) || []).pop() || "" };
+}
+
+/** Its volume and pages are printed at its end: the citation ends there, not only its title. */
+const PAGES_LAST = /\d\s?\)?[,:]\s?(?:pp?\.\s?)?\d{1,6}\s?[‐-―-]\s?\d{1,6}$/;
+
+/** A title in quotation marks, or in the square brackets of a translated one. */
+const QUOTED_FIRST = /^(?:“[^“”]{3,300}”|"[^"]{3,300}"|«[^«»]{3,300}»|»[^«»]{3,300}«|„[^„“”]{3,300}[“”]|‘[^‘’]{3,300}(?:’\p{L}[^‘’]*)*’|\[[^[\]]{3,300}\])[.,]?/u;
+
+/** After a semicolon, a small letter that goes on with the title: no word that sends to another work, or adds to this one. */
+const MORE_TITLE = /^\s+(?!(?:see|cf|vgl|siehe|voir|compare|quoted|cited|also|and|und|et|for|but|as|ibid|repr|pp?|nos?|vols?|eds?|trans)(?!\p{L}))\p{Ll}/u;
+
+/** The title that starts `t`: its text and the place of its last character; `over`: the citation ends with it.
+ *  `sure`: YearHead's. */
+function titleOf(t: string, sure: boolean): { text: string; stop: number; quoted: boolean; over: boolean } {
+    const q = QUOTED_FIRST.exec(t);
+    // "“Sand” in moving water": a word of the title.
+    if (q && (/[.,;]$|[.,?!][”"»«“’\]]$/.test(q[0]) || /^\s*(?:$|[;(]|in(?::\s|\s\p{Lu})|\p{Lu})/u.test(t.slice(q[0].length)))) return { text: q[0], stop: q[0].length - 1, quoted: q[0][0] !== "[", over: false };
+    let depth = 0;
+    const n = Math.min(t.length, TITLE_MAX);
+    for (let i = 0; i < n; i++) {
+        const c = t[i];
+        if (c === "(" || c === "[") depth++;
+        else if ((c === ")" || c === "]") && depth) depth--;
+        if (depth || !/[.?!;]/.test(c)) continue;
+        const text = t.slice(0, i);
+        if (c === ";") {
+            // "Sand; a study."
+            if (sure && MORE_TITLE.test(t.slice(i + 1, i + 14))) continue;
+            return { text, stop: i - 1, quoted: false, over: PAGES_LAST.test(text) };
+        }
+        // "What is sand?’ In E. Fox": past the mark that closes.
+        const next = i + 1 + /^[’'”"»]*/.exec(t.slice(i + 1, i + 4))![0].length;
+        if (next < t.length && !/^\s+(?:[“"‘«»„([]?\p{Lu}|https?:|doi\b)/u.test(t.slice(next, next + 11))) continue;
+        const tail = t.slice(Math.max(0, i + 1 - TAIL), i + 1);
+        if (ABBR.test(tail) || /(?:^|[\s.(‐-―-])\p{Lu}\.$/u.test(tail)) continue;
+        const over = PAGES_LAST.test(text);
+        return { text, stop: over ? i - 1 : i, quoted: false, over };
+    }
+    return { text: t.slice(0, n), stop: 0, quoted: false, over: PAGES_LAST.test(t.slice(0, n)) };
+}
+
+/** After a title, where it was published: "Annals of Water, 9(2), 1", "London: Reed", "In E. Fox (Ed.)", an address. */
+const VENUE = [/^(?:In:?\s)?\p{Lu}[^;()\d]{1,120}\d{1,4}\s?(?:\([^()]{1,15}\)\s?)?[,:]\s?(?:[Nn]o\.\s?\d{1,4},\s?)?(?:pp?\.\s?)?\p{L}?\d/u,
+    /^\p{Lu}[^.;:()\d]{0,80}(?<!\p{L})(?:Press|Verlag|Publishers?|Publishing|Books|Éditions|Editorial)\.?\s*$/u, /^\p{Lu}[^.;:()\d]{1,80}\.\s(?:https?:|doi\b)/iu,
+    /^\p{Lu}[\p{L}.’'-]{0,30}(?:,?\s\p{Lu}[\p{L}.’'-]{0,30}){0,4}:\s\p{Lu}/u, /^In:?\s[^;()]{3,200}\([Ee]ds?\.?\)/, /^(?:https?:|doi\b)/i];
+/** What a sentence about the work named before it starts with, more often than a title does. */
+const REMARK = /^(?:This|These|That|It|He|She|They|We|Yet|However|But|See|Also|Here)\s/;
+/** ... and what is no title when nothing after it tells where it was published: a sentence with its verb ("The claim is an
+ *  old one"), whose translation it is, a chapter. */
+const STATED = /^(?:(?:The|A|An|On|In|His|Her|Their|Its|Our|My|Some|Most|All|Both|Such|There)\s[^.?!]{0,200}?\s(?:is|are|was|were|has|have|had|does|do|did|differs?|says?|shows?|argues?|gives?)(?!\p{L})|(?:My|Our|Own|Personal|Private|Author[’']s)\s(?:own\s)?(?:translations?|emphas[ie]s|italics|communications?|calculations?|count)(?!\p{L})|(?:Italics|Emphasis)\s\p{Ll}|(?:Chapters?|Kapitel|Chapitre|Sections?|Appendix|Vol\.|Volume|Part|Teil|Table|Figure|Fig\.)\s[\dA-Z])/u;
+/** Another work printed inside, with its own year: "Karl Holm, Glass Under Rain (Oslo: Reed, 1968)", "Annals of Water 11 (1942)". */
+const OTHER_WORK = /\([^():]{1,60}:\s[^()]{0,60}(?:1[5-9]|20)\d\d\)|\d\s\((?:\p{L}+\s)?(?:1[5-9]|20)\d\d\):/u;
+/** A word that sends to another work, inside a sentence. */
+const SENDS = new RegExp("(?:^|[\\s,;(])" + CUE + "\\s+[“\"‘«]?\\p{Lu}", "u");
+/** A journal, its volume and pages at the end of what has no full stop before them: "Water for all, Policy Review 4: 1-9". */
+const JOURNAL_LAST = /[,.:?!”"]\s\p{Lu}[\p{L}.’'-]*(?:\s(?:\p{Lu}[\p{L}.’'-]*|of|the|and|&|for|in|on|de|des|du|la|le|et|für|und|der)){0,9},?\s(?:[Vv]ol\.\s)?\d{1,4}\s?(?:\(\d[^()]{0,12}\))?[,:]\s?(?:pp?\.\s?)?\d{1,6}\s?[‐-―-]\s?\d{1,6}$/u;
+
+/** Where the data are, with their address after it: "The data are at the archive. https://..." names no other work. */
+const DATA_KEPT = /^(?:The|All|Our|These|Their)\s(?:[\p{L}-]+\s){0,3}(?:data|codes?|scripts?|materials?|files?)\s(?:is|are|was|were|can)\s/u;
+
+/** Does `t` start with authors, their year alone in brackets, and a title? Printed as no sentence prints them, or
+ *  with where the work was published after its title: "Dunn (2016). The claim is an old one." only names a work. */
+function yearHead(t: string): YearHead | null {
+    const who = namesBefore(t, YEAR_ALONE);
+    if (!who) return null;
+    const mark = /^\s?[.,:]?\s*/.exec(t.slice(who.end))![0], end = who.end + mark.length, rest = t.slice(end, end + 2 * TITLE_MAX);
+    // After a full stop or a colon a title may start with a small letter, a sentence does not.
+    const opens = who.sure && /[.:]/.test(mark) ? /^(?!(?:see|cf|pp?|vols?|nos?|in|and|or)\b)[^\s.,;:)]/u : /^(?:[“"‘«»„]\p{L}|[[¿¡]?[\p{Lu}\d])/u;
+    if (!opens.test(rest) || ONLY_PAGES.test(rest) || /^\d{4}\s?;\s?\d/.test(rest)) return null;
+    // "Harbours (1952), 3. See also ...": its pages.
+    if (PAGES_FIRST.test(rest) && (!who.sure || mark[0] === ",")) return null;
+    // "Dunn, J. (2016). Birch, T. (1987).": the next author.
+    const next = namesBefore(rest, YEAR_ALONE);
+    if (next && (next.sure || !who.sure || !mark.startsWith("."))) return null;
+    const title = titleOf(rest, who.sure), after = rest.slice(title.stop + 1).trimStart();
+    if (CUE_FIRST.test(rest) && YEAR.test(rest)) return null;
+    const venue = !CUE_FIRST.test(after) && VENUE.some((rx) => rx.test(after)), stated = STATED.test(title.text), other = SENDS.test(title.text) && YEAR.test(title.text) || OTHER_WORK.test(title.text);
+    if (other || (stated && !venue && !(who.sure && URL_RX.test(after)) && !(title.over && JOURNAL_LAST.test(title.text)))) return null;
+    if (!who.sure || REMARK.test(rest)) {
+        if (title.over ? !JOURNAL_LAST.test(title.text) : !venue || (stated && !VENUE[0].test(after))) return null;
+    }
+    return { end, stop: end + title.stop, sure: who.sure, surname: who.surname, names: who.names, year: who.year, quoted: title.quoted, title: DATA_KEPT.test(title.text) ? "" : title.text.replace(/\s\([^()]*\)$|\s\[[^[\]]*\]$/, "") };
+}
+
+/** In a part that starts so, what still belongs to its work after a full stop. */
+const GOES_ON = /^(?:In:?\s+[“"]?\p{Lu}|DOI\b|Retrieved\b|Available\b|Accessed\b)/u;
 
 /** As many characters as tell how a sentence ends (the longest of ABBR, a page in Roman figures). */
 const TAIL = 24;
 
+/** Initials only, or nothing: no title ("Smith, J. (1994)", between the author and the bracket). */
+const noTitle = (ws: string[]): boolean => ws.every((w) => /^\p{L}$/u.test(w));
+
+/** "a. a. O.", German for "op. cit.": a work named before, printed as initials are. */
+const SAID_BEFORE = /(?<!\p{L})a\.\s?a\.\s?O\./u;
+
+/** What stands before a part's author: "; and Fox, E. (2001). ...". */
+const AND_FIRST = /^\s*(?:(?:and|und|et|y)\s+(?=\p{Lu}))?/u;
+
 /** Where the parts of a note's text start: after a semicolon, and after a sentence that ends as a citation (a
- *  page, a bracket, an address) or is a remark of its own -- never after an initial or an abbreviation. */
+ *  page, a bracket, an address) or is a remark of its own -- never after an initial or an abbreviation, nor between
+ *  the authors, their year in brackets and the title after it. */
 function cuts(t: string): number[] {
     const m = maskOf(t);
     const out = [0];
-    for (let i = 1; i < t.length - 1; i++) {
+    const sent = new Set<number>();
+    for (const x of t.matchAll(CUE_RX)) sent.add(x.index! + x[0].length);
+    // Where a part starts, or the work a word sends to: past the authors, the year and the title.
+    let head: YearHead | null = null;
+    const enter = (at: number): number => {
+        let from = at + AND_FIRST.exec(t.slice(at, at + 20))![0].length;
+        from += CUE_FIRST.exec(t.slice(from, from + 40))?.[0].length || 0;
+        head = yearHead(t.slice(from, from + READ_MAX));
+        return head ? from + head.stop : -1;
+    };
+    for (let i = Math.max(1, enter(0) + 1); i < t.length - 1; i++) {
+        if (!head && sent.has(i) && !m[i]) { const to = enter(i); if (to > i) { i = to; continue; } }
         const c = t[i], closes = c === "”" || c === "\"" || c === "»";
         if (!closes && c !== ";" && c !== "." && c !== "?" && c !== "!") continue;
         if (m[i] && !(m[i + 1] === 0 && closes)) continue;
         const rest = t.slice(i + 1, i + 60);
         if (c === ";") {
-            if (/^\s/.test(rest) && !SAME_WORK.test(rest)) out.push(i + 1);
+            if (/^\s/.test(rest) && !SAME_WORK.test(rest)) { out.push(i + 1); i = Math.max(i, enter(i + 1)); }
             continue;
         }
         if (!/^\s+[“"‘«]?\p{Lu}/u.test(rest)) continue;
         const next = rest.trimStart();
         if (closes) {
-            if (/[.?!]/.test(t[i - 1]) && NEW_SENTENCE.test(next)) out.push(i + 1);
+            if (/[.?!]/.test(t[i - 1]) && NEW_SENTENCE.test(next)) { out.push(i + 1); i = Math.max(i, enter(i + 1)); }
             continue;
         }
         const left = t.slice(out[out.length - 1], i + 1);
         // How it ends is read from its last characters and its last word: a long note is not read again at every stop.
         const tail = left.slice(-TAIL);
         if (ABBR.test(tail)) continue;
-        if (/(?:\d[a-z]?|[)\]”"»]|,\s[ivxlc]+)\.$/.test(tail) || /https?:\S+\.$/.test(left.slice(left.lastIndexOf(" ") + 1))
+        // The next work starts in the same form.
+        const more = c === "." && !/(?:^|[\s.‐-―-])\p{Lu}\.$/u.test(tail) && yearHead(t.slice(i + 1, i + 1 + READ_MAX).trimStart().replace(CUE_FIRST, ""))?.sure;
+        // "(2nd ed.). London: Reed", "In E. Fox (Ed.), Cold places (pp. 3-9). London: Reed": the same work.
+        if (head && !more && (GOES_ON.test(next) || (/[)\]]\.$/.test(tail) && !NEW_SENTENCE.test(next)))) continue;
+        if (more || /(?:\d[a-z]?|[)\]”"»]|,\s[ivxlc]+)\.$/.test(tail) || /https?:\S+\.$/.test(left.slice(left.lastIndexOf(" ") + 1))
             || (/\p{Ll}{4,}[.?!]$/u.test(tail) && (NEW_SENTENCE.test(next)
-                || (c === "." && left.trim().length >= 40 && !YEAR.test(left) && !/[“"«]/.test(left))))) out.push(i + 1);
+                || (c === "." && !JOURNAL_REST.test(next) && left.trim().length >= 40 && !YEAR.test(left) && !/[“"«]/.test(left))))) { out.push(i + 1); i = Math.max(i, enter(i + 1)); }
     }
     return out;
 }
@@ -212,9 +389,11 @@ function cuts(t: string): number[] {
 const NO_NAME = new Set(["on", "in", "for", "the", "see", "this", "these", "that", "yet", "however", "according", "a", "an", "as", "it", "its", "at", "by",
     "from", "there", "here", "when", "while", "although", "though", "but", "and", "also", "he", "she", "they", "we", "i", "my", "our", "his", "her",
     "their", "some", "many", "most", "all", "both", "one", "two", "to", "of", "with", "after", "before", "since", "such", "translated", "quoted",
-    "cited", "reprinted", "ibid", "ibid.", "idem", "technically", "transliteration", "estimated", "name", "names"]);
+    "cited", "reprinted", "ibid", "ibid.", "idem", "ebenda", "ebd", "ebd.", "ebda", "ebda.", "technically", "transliteration", "estimated", "name", "names"]);
 const PARTICLE = /^(?:van|von|der|den|de|da|di|du|la|le|del|della|dos|das|ten|ter|bin|ben|ibn|al|el|zu|y|e|et|al\.)$/;
 
+/** "3.", "101n4.", "3, 7, and 9.", before anything else. */
+const PAGES_FIRST = /^(?:pp?\.\s?)?\d{1,4}(?:n\d*)?(?:(?:,?\s(?:and|und|et|&)\s|[\s,‐-―-]{1,3})\d{1,4}(?:n\d*)?)*[.;](?:\s|$)/;
 const ONLY_PAGES = /^\s*(?:pp?\.\s*)?[\divxlc][\divxlcn\s,‐-―-]*\.?\s*$/;
 
 /** The authors a part starts with -- "Ann B. Author", "Author and Other Name", "Name, Name, and Name, eds." --
@@ -242,6 +421,10 @@ function authorsOf(t: string): { first: string; end: number } | null {
         const pair = people.length > 1 && whole(first) && people.every(whole);
         const more = /^\s*(?:and|&|et|und)\s/u.test(m[1]) || pair || people.length === 1 && /^[^“"«(]{0,160}?,\s+(?:and|&)\s+[^,(“"«]{3,60},/u.test(rest);
         if (!more) break;
+        // Nothing after the two names but the publication's bracket or the pages: they were the title ("Ann Cole, Old
+        // Rivers and New Roads (London: Reed, 1987), 4.": refslearn147, 2026-12-26).
+        const after = t.slice(at + m[0].length);
+        if (pair && !m[1].trim() && (/^\s*\([^()]*:\s*[^()]*\)/.test(after) || ONLY_PAGES.test(after))) break;
         end = at + m[0].length;
         if (/^\s*(?:and|&|et|und)\s/u.test(m[1]) || people.length > 1) {
             const ed = /^\s*eds?\.,/.exec(t.slice(end));
@@ -268,6 +451,9 @@ const PAIR = /(\p{Lu}[\p{L}\p{M}’'-]+)(?:\s+et\s+al\.?|\s+(?:and|&)\s+\p{Lu}[\
 const MONTHS = new Set(["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
     "spring", "summer", "autumn", "fall", "winter", "in", "since", "until", "by", "from", "the"]);
 
+/** After the authors: a title, a town, a press, the year, and the pages or nothing. */
+const PLAIN_BOOK = /^\s*(\p{Lu}[^,()\d“"«;]{2,150}),\s*\p{Lu}[^,()\d;]{1,30},\s*(\p{Lu}[^,()\d;]{1,40}),\s*(?:1[5-9]|20)\d\d(?:,\s*(?:pp?\.\s*)?[\d\s,‐-―-]+)?\.?$/u;
+
 /** The parts of a note's text (its number off) that cite a work, in order. */
 export function wvEndnoteParts(note: string): WvEndnotePart[] {
     const out: WvEndnotePart[] = [];
@@ -280,7 +466,7 @@ export function wvEndnoteParts(note: string): WvEndnotePart[] {
         // after a word in quotation marks too, when an author follows ("On “Glass,” see Ann Author, ...").
         let inside: Uint8Array | null = null;
         let cue = -1, quoteAt = -1, pubAt = -1, sent = "";
-        for (const m of t.matchAll(CUE_RX)) {
+        if (!yearHead(t.trimStart())) for (const m of t.matchAll(CUE_RX)) {
             const to = m.index! + m[0].length;
             if (!inside) { inside = maskOf(t); quoteAt = t.search(/[“"«]/); pubAt = t.search(PUB); }
             if (inside[m.index!] && !/[”"»]/.test(t[m.index!])) continue;
@@ -288,10 +474,15 @@ export function wvEndnoteParts(note: string): WvEndnotePart[] {
             if (quoteAt < 0 || m.index! <= quoteAt || authorsOf(t.slice(to))) { cue = to; sent = m[0]; }
         }
         if (cue > 0) { start += cue; t = t.slice(cue); }
-        const lead = /^\s*/.exec(t)![0].length;
+        const and = AND_FIRST.exec(t)![0].length, lead = /^\s*(?:and|und|et|y)\s/.test(t) && yearHead(t.slice(and)) ? and : /^\s*/.exec(t)![0].length;
         start += lead;
         t = t.slice(lead).replace(/\s*;?\s*$/, "");
         if (t.length < 4) continue;
+        const head = yearHead(t), said = head ? wordsOf(head.title).filter(tells) : [];
+        if (head && !noTitle(said)) {
+            out.push({ text: t, pub: "", titleAt: head.end, cue: sent, start, end: start + t.length, surname: head.surname, names: head.names, title: said, quoted: head.quoted, year: head.year, pairs: [], kind: "full" });
+            continue;
+        }
         const who = authorsOf(t);
         const pub = PUB.exec(t);
         const quote = quotedIn(t);
@@ -304,16 +495,33 @@ export function wvEndnoteParts(note: string): WvEndnotePart[] {
         const body = t.slice(who ? who.end : 0, pub && pub.index > (who ? who.end : 0) ? pub.index : t.length)
             .replace(/https?:\S+/g, " ").trim().split(/\s+/);
         while (body.length > 1 && /^(?:pp?\.|\d[\dn,.‐-―-]*|[ivxlc]+[,.]?)$/.test(body[body.length - 1])) body.pop();
-        const title = wordsOf(quote || body.join(" ")).filter(tells);
         const city = !!pub && /:\s*\S/.test(pub[0]);
-        const base = { text: t, pub: city ? pub![0] : "", titleAt: who ? who.end : 0, cue: sent, start, end: start + t.length, surname, names, title, quoted: !!quote, year, pairs: [] as WvEndnotePart["pairs"] };
-        if (title.length && (city || (year && quote) || (pub && who && pub.index > who.end + 1)) || url) { out.push({ ...base, kind: "full" }); continue; }
+        const read = wordsOf(quote || body.join(" ")).filter(tells);
+        const title = !quote && !city && ((noTitle(read) && !SAID_BEFORE.test(t)) || DATA_KEPT.test(body.join(" ").replace(/^[^()]{0,60}\([^()]*\)[.:]?\s*/, ""))) ? [] : read;
+        // A journal's article printed without quotation marks: "T. Author et al., Some title, Journal, Vol. 380, p. 11, 2021."
+        const article = !!who && !!year && read.length > SHORT_TITLE && wvRefVolPages(t).some((v) => !/^(?:1[5-9]|20)\d\d\|/.test(v));
+        // The form without brackets: "Tom Birch, Towns, Leeds, Quay, 2003." -- the title is the first field, the press no
+        // author (refslearn147).
+        const plain = who && !pub && !quote && /\s/.test(who.first) ? PLAIN_BOOK.exec(t.slice(who.end)) : null;
+        const book = !!plain && !MONTHS.has(plain[2].trim().toLowerCase()) && wordsOf(plain[1]).filter(tells).length > 0;
+        const base = { text: t, pub: city ? pub![0] : "", titleAt: who ? who.end : 0, cue: sent, start, end: start + t.length, surname, names, title: book ? wordsOf(plain![1]).filter(tells) : title, quoted: !!quote, year, pairs: [] as WvEndnotePart["pairs"] };
+        if (title.length && (city || (year && quote) || (pub && who && pub.index > who.end + 1)) || article || book || url) { out.push({ ...base, kind: "full" }); continue; }
         const pairs: WvEndnotePart["pairs"] = [];
         for (const m of t.matchAll(PAIR)) if (!MONTHS.has(m[1].toLowerCase())) pairs.push({ surname: wordsOf(m[1])[0] || "", year: m[2] });
+        // "Dunn, J. (2016, p. 6)": an author and a year too, the initials between them.
+        const by = pairs.length || title.length ? null : namesBefore(t, YEAR_FIRST);
+        if (by) pairs.push({ surname: by.surname, year: by.year });
         if (pairs.length) { out.push({ ...base, kind: "dated", pairs }); continue; }
         if (!year && title.length && title.length <= 25 && t.length <= 200 && (who || quote || /^\p{Lu}.*,\s*(?:pp?\.\s*)?\d[\dn\s,‐-―-]*\.?$/u.test(t))) out.push({ ...base, kind: "short" });
     }
     return out;
+}
+
+/** Does a note point to a work or a document that can be found: a year, an address, an author and a title with its page?
+ *  One that only comments ("In plain words ...") or sends to another note ("See note 16.") is no reference (MJT
+ *  2026-12-25 and 2026-12-26; a web address alone is one). In doubt it counts. */
+export function wvEndnotePoints(note: string): boolean {
+    return YEAR.test(note) || URL_RX.test(note) || wvEndnoteParts(note).some((p) => p.kind !== "short" || (!!p.surname && /\d/.test(p.text)));
 }
 
 /** A bibliography's entry as a work. `before`: the entry above it, whose author a dash stands for ("———. Title"). */

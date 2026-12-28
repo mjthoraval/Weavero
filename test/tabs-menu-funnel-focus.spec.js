@@ -82,6 +82,7 @@ describe("Weavero -- List all Tabs: the funnel keeps its focus and its controls 
     };
 
     before(async function () {
+        tabIds.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvTabsMenuFunnelChanged", "_toggleTabsMenuFileTypePopup"]) wvT.method(m);
@@ -123,8 +124,7 @@ describe("Weavero -- List all Tabs: the funnel keeps its focus and its controls 
         savedSort = wv._tabsMenuGroupByLibrary;
         fresh();
         // A real Enter presses a button in the active window only, and the runner's is not active when this file runs first.
-        win.focus();
-        assert.isOk(await wvT.waitFor(() => Services.focus.activeWindow === win, 5000), "fixture: the window is active");
+        assert.isOk(await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 5000, 100), "fixture: the window is active");
         panel.openPopup(doc.getElementById("tab-bar-container"), "after_start", 0, 0, false, false);
         assert.isOk(await wvT.waitFor(() => panel.state === "open", 5000), "the panel opened");
     });
@@ -426,5 +426,54 @@ describe("Weavero -- List all Tabs: the funnel keeps its focus and its controls 
         click(again, { altKey: true });
         assert.isFalse(wv._tabsMenuLibraryFilter.has(g), "undone from its chip");
         assert.include(drawnIds(), tabIds[2], "its tab back");
+    });
+
+    it("the plugin's teardown gives Zotero's list its own height back, and leaves no plugin on its panel", async function () {
+        assert.isOk(await wvT.waitFor(() => list().style.height, 3000), "fixture: the list is fitted to the screen");
+        assert.isString(panel._wvRowDnDWiredBy, "the panel names the instance, it does not hold it");
+        try {
+            wv._teardownTabsMenuLibrarySort(win);
+            assert.strictEqual(list().style.height + list().style.overflowY, "", "nothing of Weavero's on the list");
+            assert.isFalse("_wvRowDnDWiredBy" in panel, "nor on its panel");
+        }
+        finally { wv._setupTabsMenuLibrarySort(win); }
+    });
+
+    it("the library headers switched off in Settings: the rows keep their marks, and no redraw brings a header", async function () {
+        const KEY = "weavero.enableTabsLibraryFilter", had = wv._getEnableTabsLibraryFilter();
+        const row = () => list().querySelector('.row[data-tab-id="' + tabIds[2] + '"]');
+        const flat = (what) => {
+            assert.isNull(list().querySelector(".wv-tabs-menu-library-header[data-wv-lib]"), what + ": no library header");
+            assert.isOk(row() && row().querySelector(".wv-grouplib-badge"), what + ": the group's tab says its library");
+        };
+        try {
+            Zotero.Prefs.set(KEY, false);
+            grouped(true); // Sort by Library itself stays on
+            flat("drawn");
+            wv._wvRegroupTabsMenu(panel);
+            flat("redrawn");
+        }
+        finally { Zotero.Prefs.set(KEY, had); }
+        grouped(true);
+        assert.isOk(libHdr(group.libraryID), "switched on again: the headers are back");
+        assert.isNull(row().querySelector(".wv-grouplib-badge"), "and the mark goes");
+    });
+
+    it("Other (the Researchers tab) has no tick, and a library chosen by its own leaves its row", async function () {
+        if (!wv._wvPeopleOn()) wvT.absent("enablePeople on by default");
+        wv._wvPeopleTabOpen(win, { select: false });
+        const id = wv._wvPeopleTabOf(win).id;
+        try {
+            grouped(true);
+            const other = () => list().querySelector('.wv-tabs-menu-library-header[data-wv-lib="__unknown__"]');
+            assert.isOk(other(), "fixture: its header");
+            assert.isNull(other().querySelector(".wv-tabs-menu-library-tick"), "no tick on it");
+            click(tick(parent.libraryID));
+            assert.strictEqual(wv._tabsMenuLibraryFilter.get(parent.libraryID), "include", "My Library included");
+            assert.notInclude(drawnIds(), tabIds[2], "fixture: the group's tab is out");
+            const row = list().querySelector('.row[data-tab-id="' + id + '"]');
+            assert.isOk(row && !row.classList.contains("wv-tabs-menu-row-hidden"), "its row is still shown");
+        }
+        finally { wv._wvPeopleTabClose(win); }
     });
 });

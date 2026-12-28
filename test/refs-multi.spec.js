@@ -74,13 +74,14 @@ describe("Weavero — References / Cited by: several rows selected at once on th
         async translate(opts) {
             lookups.push(Object.assign({}, this.id));
             if (/wv-rm-fail/.test(this.id.DOI || "")) throw new Error("WV-TEST lookup failed");
+            // Asked for the record alone, which Weavero then saves (a printed DOI, compared with its reference first).
+            if (!opts.libraryID) return [{ itemType: "journalArticle", title: "WV-TEST multi added " + (this.id.DOI || this.id.arXiv || ""), DOI: this.id.DOI, creators: [], tags: [], notes: [], attachments: [] }];
             const it = /** @type {any} */ (new Zotero.Item("journalArticle"));
             it.libraryID = opts.libraryID;
             it.setField("title", "WV-TEST multi added " + (this.id.DOI || this.id.arXiv || ""));
             if (this.id.DOI) it.setField("DOI", this.id.DOI);
             if (opts.collections) it.setCollections(opts.collections);
             await it.saveTx();
-            made.push(it);
             return [it];
         }
     }
@@ -99,6 +100,7 @@ describe("Weavero — References / Cited by: several rows selected at once on th
         C = await article("WV-TEST multi C");
         origSearch = Zotero.Translate.Search;
         Zotero.Translate.Search = FakeSearch;
+        wv._wvAmLookup = async function (...a) { const r = await Object.getPrototypeOf(wv)._wvAmLookup.apply(this, a); made.push(...r); return r; };
         // Since addpdf140 an Add without a PDF runs Zotero's Find Full Text on the item (the DOI's page): never the
         // network here -- a stand-in that finds nothing (test/add-pdf.spec.js covers the PDF step).
         origFind = Zotero.Attachments.addAvailableFile;
@@ -124,7 +126,7 @@ describe("Weavero — References / Cited by: several rows selected at once on th
         for (const name of Object.keys(hadOwn)) { if (hadOwn[name] === undefined) delete wv[name]; else wv[name] = hadOwn[name]; delete hadOwn[name]; }
         win.ZoteroPane.viewItems = origView;
         win.ZoteroPane.selectItems = origSelect;
-        for (const id of ["wv-rm-menu", "wv-refs-menu", "wv-am-panel"]) { const p = doc.getElementById(id); if (p) { try { p.hidePopup(); } catch (e) {} try { p.remove(); } catch (e) {} } }
+        for (const id of ["wv-rm-menu", "wv-refs-menu", "wv-row-menu", "wv-am-panel"]) { const p = doc.getElementById(id); if (p) { try { p.hidePopup(); } catch (e) {} try { p.remove(); } catch (e) {} } }
     });
 
     // safe140 (review140 area 3, minor, 2026-12-22): the changed items were forgotten before they were read.
@@ -172,6 +174,7 @@ describe("Weavero — References / Cited by: several rows selected at once on th
 
     after(async function () {
         Zotero.Translate.Search = origSearch;
+        delete wv._wvAmLookup;
         Zotero.Attachments.addAvailableFile = origFind;
         try { wv._wvAmFoldReset(); } catch (e) {}
         win.ZoteroPane.viewItems = origView;
@@ -406,9 +409,9 @@ describe("Weavero — References / Cited by: several rows selected at once on th
         finally { await close(m2, "wv-rm-menu"); }
         // Outside the selection: the row alone, its own reference menu.
         rightClick(rows[2]);
-        const one = await menuUp("wv-refs-menu");
+        const one = await menuUp("wv-row-menu");
         try { assert.deepEqual(selOf(list), [2], "the right-clicked row alone"); }
-        finally { await close(one, "wv-refs-menu"); }
+        finally { await close(one, "wv-row-menu"); }
     });
 
     // Zotero 10 and 11's getSelectedLibraryID() throws with several collections selected: the menu then knew no current
@@ -495,12 +498,12 @@ describe("Weavero — References / Cited by: several rows selected at once on th
         assert.deepEqual(selOf(list), [0, 1]);
         assert.isFalse(wv._wvRmApplies(wv._wvRmSelected(list)), "no entry would apply");
         rightClick(rows[1]);
-        const one = await menuUp("wv-refs-menu");
+        const one = await menuUp("wv-row-menu");
         try {
             assert.isNull(doc.getElementById("wv-rm-menu"), "no empty menu for several");
             assert.deepEqual(selOf(list), [1], "the right-clicked row alone");
         }
-        finally { await close(one, "wv-refs-menu"); }
+        finally { await close(one, "wv-row-menu"); }
     });
 
     // MJT 2026-12-20 22:33: "the ⋯ goes, a click on the dot opens the reference menu, as on the paper ...
@@ -553,16 +556,16 @@ describe("Weavero — References / Cited by: several rows selected at once on th
             rows[1].setAttribute("tabindex", "-1");
             rows[1].focus();
             key(rows[1], k, mods);
-            const m = await menuUp("wv-refs-menu");
+            const m = await menuUp("wv-row-menu");
             try {
                 assert.ok(m.querySelector("menuitem[data-wv-refs-act='report']"), k + ": the right-click's menu, Report a Problem included");
                 assert.deepEqual(selOf(list), [1], k + ": the row alone, as a right-click");
                 // The native contextmenu the key may send right after: no second menu.
                 rightClick(rows[1]);
                 await wvT.sleep(150); // fixed-wait: a second opening would replace the menu now
-                assert.strictEqual(doc.getElementById("wv-refs-menu"), m, k + ": the same menu, not opened again");
+                assert.strictEqual(doc.getElementById("wv-row-menu"), m, k + ": the same menu, not opened again");
             }
-            finally { await close(m, "wv-refs-menu"); }
+            finally { await close(m, "wv-row-menu"); }
             await wvT.sleep(650); // fixed-wait: past the key's guard against its own contextmenu
         }
         click(rows[0]);

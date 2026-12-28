@@ -71,6 +71,8 @@ describe("Weavero — Citing my work: the diff at the end of Cited by's pass", f
         await Promise.allSettled([...inflight]);
         delete wv._wvCitingAfterPass;
         await wv._wvCitingStoreRemove(you.id);
+        // What an earlier spec erased leaves the index before it is set aside: spent on this spec's own, it would stay in it for good.
+        await wv._wvRefsFlush();
         ixSaved = wv._wvCbIx; passedSaved = wv._wvCbPassedGen; rixSaved = wv._wvRefsIx;
         ix = lib.wvCbIndexNew();
         lib.wvCbPut(ix, 980001, { s: "ft:1:1", src: "ft", p: C1.id, l: C1.libraryID, g: 1, c: [[0, M.id]] });

@@ -49,6 +49,9 @@ describe("Weavero — Researchers: the grants that are probably theirs", functio
         if (url.startsWith("https://api.openalex.org/works?")) return { meta: { count: 6 }, results: own() };
         if (url.startsWith("https://api.openalex.org/")) return { id: "https://openalex.org/" + OA, display_name: "Ute Ondarra" };
         if (url.startsWith("https://query.wikidata.org/")) return { results: { bindings: [] } };
+        // Nothing there, as each of the two says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (url.startsWith("https://pub.orcid.org/")) return { person: {}, "activities-summary": {} };
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     /** The page's Grants tab shown, its last group (the papers' ones) opened. */
@@ -78,6 +81,7 @@ describe("Weavero — Researchers: the grants that are probably theirs", functio
     };
 
     before(async function () {
+        launched.length = undo.length = 0; calls = []; NAMED[2].no = "SILT-7";   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleGrantSay", "_wvPeoplePtabSet", "_wvPpGtProbe", "_wvPeopleGrantsSaid", "_wvPeopleRefresh", "_wvPeopleGet", "_wvPeopleTabOpen", "_launchURL"]) wvT.method(m);
         win = Zotero.getMainWindow();

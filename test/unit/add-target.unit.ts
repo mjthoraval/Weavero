@@ -60,6 +60,7 @@ describe("lib/add-target — the default target (brief rule 2)", () => {
         ["a saved search: My Library", { kind: "search", libraryID: 7, editable: true }, { libraryID: MY, collectionID: null }],
         ["the trash: My Library", { kind: "trash", libraryID: MY, editable: true }, { libraryID: MY, collectionID: null }],
         ["a collection row with no id: My Library", { kind: "collection", libraryID: 7, collectionID: null, editable: true }, { libraryID: MY, collectionID: null }],
+        ["a trash row with a collection id: My Library", { kind: "trash", libraryID: 7, collectionID: 42, editable: true }, { libraryID: MY, collectionID: null }],
     ];
     for (const [name, row, want] of rows) {
         it(name, () => expect(wvAtDefaultTarget(row, MY)).to.deep.equal(want));
@@ -143,5 +144,20 @@ describe("lib/add-target — recent targets", () => {
         expect(wvAtParseRecents('["L1","C2","x"]')).to.deep.equal(["L1", "C2"]);
         expect(wvAtParseRecents("{")).to.deep.equal([]);
         expect(wvAtParseRecents(undefined)).to.deep.equal([]);
+    });
+});
+
+describe("lib/add-target — a second Done touches only what was taken out", () => {
+    it("a tag still typed stays on the item", () => {
+        const a = wvAtTagEdit([], [], ["one"]);
+        expect(wvAtTagEdit(a.tags, a.put, ["one", "two"]).tags).to.deep.equal([{ tag: "one" }, { tag: "two" }]);
+    });
+    it("a tag the item had by hand stays the user's once taken out of the field", () => {
+        const a = wvAtTagEdit([{ tag: "both" }], [], ["both"]);
+        expect(wvAtTagEdit(a.tags, a.put, []).tags).to.deep.equal([{ tag: "both" }]);
+    });
+    it("an automatic tag taken out leaves the others as they are", () => {
+        const a = wvAtTagEdit([{ tag: "jets", type: 1 }, { tag: "mine" }], [], ["jets"]);
+        expect(wvAtTagEdit(a.tags, a.put, []).tags).to.deep.equal([{ tag: "jets", type: 1 }, { tag: "mine" }]);
     });
 });

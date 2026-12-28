@@ -95,6 +95,7 @@ type WvBmtHost = WvBmHost & {
     _wvBmpSetFolderOpen(win: WvBmWin, id: string, open?: boolean): void;
     _bmLocate(id: string): { entry?: WvBmNode } | null;
     _bmTargetMissing(bm: WvBmNode): boolean;
+    _bmShownLabel(bm: WvBmNode): string | null;
     _bmRowParts(doc: Document, win: WvBmWin, bm: WvBmNode): { icon: Element; label: Element; labelText: string; missing: boolean; badge: Element | null };
     _bmFolderParts(doc: Document, bm: WvBmNode): { icon: Element; label: Element };
     _bmActivateBookmark(bm: WvBmNode, event: unknown, win: WvBmWin): unknown;
@@ -218,7 +219,7 @@ function bmtBuild(p: WvBmtHost, win: WvBmWin, cv: WvCv): WvCtRow[] {
                         if (r.isOpen) walk(bm.children || [], level + 1);
                     }
                     else {
-                        out.push(bmtRow(cv, "header", BMT_ID + bm.id, String(bm.label || ""), level, { kind: "bm", bmId: bm.id }));
+                        out.push(bmtRow(cv, "header", BMT_ID + bm.id, p._bmShownLabel(bm) || String(bm.label || ""), level, { kind: "bm", bmId: bm.id }));
                     }
                 }
             };
@@ -420,7 +421,7 @@ function bmtDecorate(cv: WvCv, index: number, div: Element | null) {
             if (text) {
                 text.textContent = parts.labelText;
                 // The link colour of a URL bookmark (the label's classes, but its own).
-                for (const c of Array.from(parts.label.classList)) if (c !== "wv-bm-label") text.classList.add(c);
+                for (const c of Array.from(parts.label.classList)) if (c && c !== "wv-bm-label") text.classList.add(c);
                 const sub = parts.label.querySelector(".wv-bm-sublabel");
                 if (sub) text.appendChild(sub);
                 text.setAttribute("title", parts.label.getAttribute("title") || parts.labelText);
@@ -641,7 +642,7 @@ export const bmLayoutTree: WvBmLayout = {
             try {
                 el.removeAttribute("data-wv-bmt");
                 el.removeAttribute("data-wv-bm-id");
-                for (const c of Array.from(el.classList)) if (c.startsWith("wv-bml-tree-")) el.classList.remove(c);
+                for (const c of Array.from(el.classList)) if (c && c.startsWith("wv-bml-tree-")) el.classList.remove(c);
             } catch (e) {}
         }
         try { wvUnlisten(win.document, BMT_MENU_KEY); } catch (e) {}

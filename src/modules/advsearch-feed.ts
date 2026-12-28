@@ -8,7 +8,7 @@
 // Advanced Search offers only the conditions below; every other view keeps Zotero's menu.
 // The view is read from the library view's selected rows, never from the search: on the
 // Feeds row the search holds the pane's previous library or My Library
-// (WV-TEMP-advsrchcollapse, upstream-fixes.ts; advancedSearchPane.js refresh 236-239).
+// (advancedSearchPane.js refresh 236-239).
 //
 // Where Zotero builds the menu: each `zoterosearchcondition` row builds its own field menu
 // from Zotero.SearchConditions.getStandardConditions() in init() (elements/zoteroSearch.js,

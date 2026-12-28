@@ -72,6 +72,17 @@ describe("lib/feeds-follow -- before and after the switch-over", () => {
         expect(wvFdRecName(rec("p", "Lostrel", "Dorvin"))).to.equal("Lostrel, Dorvin");
         expect(wvFdRecName(rec("p", "孙鹏宁", ""))).to.equal("孙鹏宁");
     });
+    it("blank lines never count; another spelling of a reviewed or ★ name is not a second person", () => {
+        const s = lists({ followed: ["Lostrel, Dorvin", "  "], myNames: ["Thoranel, M.", ""] });
+        expect(wvFdFollows([], s).map((f) => f.name)).to.deep.equal(["Lostrel, Dorvin"]);
+        expect(wvFdIdentity([], s)).to.deep.equal(["Thoranel, M."]);
+        const seen = Object.assign({}, MOVE, { seen: ["Lostrel, Dorvin"] });
+        expect(wvFdUnreviewed(lists({ followed: ["Dorvin Lostrel"], move: seen })).followed).to.deep.equal([]);
+        const star = [rec("p1", "Lostrel", "Dorvin", { followed: true })];
+        expect(wvFdFollows(star, lists({ followed: ["Dorvin Lostrel"], move: MOVE })).map((f) => f.id)).to.deep.equal(["p1"]);
+        const ask = Object.assign({}, MOVE, { ask: ["Birrel, J."] });
+        expect(wvFdFollows([], lists({ followed: ["Birrel, J."], move: ask })).map((f) => f.name)).to.deep.equal(["Birrel, J."]);
+    });
 });
 
 describe("lib/feeds-follow -- a feed item's followed authors", () => {
@@ -87,6 +98,10 @@ describe("lib/feeds-follow -- a feed item's followed authors", () => {
     it("a plain typed name matches as the typed list did", () => {
         const f = [{ id: null, name: "Villerond, E.", forms: [] }];
         expect(wvFdFollowedIn(f, authors("Emeric Villerond"))).to.deep.equal(["Villerond, E."]);
+    });
+    it("an author that is no name is passed over", () => {
+        const f = [{ id: "p1", name: "Lostrel, Dorvin", forms: [] }];
+        expect(wvFdFollowedIn(f, authors("-", "D. Lostrel"))).to.deep.equal(["Lostrel, Dorvin"]);
     });
 });
 
@@ -131,6 +146,46 @@ describe("lib/feeds-follow -- the one-time move (Review)", () => {
         const p = wvFdMovePlan([], lists({ followed: ["Zed, Q.", " ", "Zed,  Q."] }));
         expect(p.create).to.deep.equal(["Zed, Q."]);
     });
+    it("every form is tried, and a form that does not fit takes nothing away", () => {
+        const recs = [
+            rec("p1", "Yarvell", "A. L.", { lines: [form("Quist, Ann"), form("Yarvell, Alaric L.")] }),
+            rec("p2", "Smith", "John", { lines: [form("Quist, John")] }),
+            rec("p3", "Sandvik", "Ingrid", { lines: [form("Moen, Ingrid")] }),
+        ];
+        const p = wvFdMovePlan(recs, lists({ followed: ["Alaric L. Yarvell", "Smith, J.", "Moen, I."] }));
+        expect(p.follow).to.deep.equal([{ name: "Alaric L. Yarvell", id: "p1" }]);
+        expect(p.ask).to.deep.equal([{ name: "Smith, J.", ids: ["p2"] }, { name: "Moen, I.", ids: ["p3"] }]);
+        expect(p.create).to.deep.equal([]);
+    });
+    it("a record starred, made or completed since the Review is not done again", () => {
+        const me = rec("p9", "Thoranel", "Mette-Jane", { self: true });
+        const recs = [rec("p1", "Birrel", "Jamis C."), rec("p2", "Lostrel", "Dorvin"), me];
+        const p = wvFdMovePlan(recs, lists({ followed: ["Lostrel, Dorvin", "Zed, Quentel"], myNames: ["Thoranel, M."] }));
+        recs[1].followed = true;
+        recs.push(rec("p5", "Zed", "Quentel"));
+        me.lines!.push(Object.assign(form("Thoranel, M.", "chosen"), { source: "me" }));
+        const m = wvFdMoveApply(recs, p, MOVE.at, () => "pn");
+        expect([m.starred, m.created, m.forms]).to.deep.equal([["p5"], [], []]);
+        expect(recs.filter((r) => r.last === "Zed").map((r) => [r.id, r.followed])).to.deep.equal([["p5", true]]);
+        expect(me.lines).to.have.length(1);
+    });
+    it("the ★ and the To check marks go to the records of the plan", () => {
+        const recs = [rec("p1", "Birrel", "Jamis C."), rec("p2", "Lostrel", "Dorvin"), rec("p3", "Josserel", "Cristan"), rec("p4", "Josserel", "Cristan")];
+        const m = wvFdMoveApply(recs, wvFdMovePlan(recs, lists({ followed: ["Lostrel, Dorvin", "Josserel, Cristan"] })), MOVE.at, () => "pn");
+        expect([m.starred, m.checked]).to.deep.equal([["p2"], ["p3", "p4"]]);
+        expect(recs.map((r) => r.followed)).to.deep.equal([false, true, false, false]);
+        expect(recs.map((r) => r.check === true)).to.deep.equal([false, false, true, true]);
+    });
+    it("two spellings of one typed name are one; a name in both lists is noted once", () => {
+        const recs: WvFdFollowRec[] = [];
+        const p = wvFdMovePlan(recs, lists({ followed: ["Zed, Quentel", "Quentel Zed"], myNames: ["Zed, Quentel"] }));
+        expect(p.create).to.deep.equal(["Zed, Quentel"]);
+        expect(wvFdMoveApply(recs, p, MOVE.at, () => "pn").seen).to.deep.equal(["Zed, Quentel"]);
+    });
+    it("a form rejected on This Is Me is not offered back", () => {
+        const me = rec("p9", "Thoranel", "Mette-Jane", { self: true, lines: [form("Thoranel, M.", "rejected")] });
+        expect(wvFdMovePlan([me], lists({ myNames: ["Thoranel, M."] })).forms).to.deep.equal([]);
+    });
 });
 
 describe("lib/feeds-follow -- Undo", () => {
@@ -148,6 +203,27 @@ describe("lib/feeds-follow -- Undo", () => {
         expect(u.unstar).to.deep.equal(["p1", "p3"]);
         expect(u.remove).to.deep.equal(["p2"]);
         expect(u.forms).to.deep.equal([{ id: "p9", value: "Thoranel, M." }]);
+    });
+    it("Undo takes off the ★, the form and the check mark, and names each changed record once", () => {
+        const mine = Object.assign(form("Lostrel, D.", "chosen"), { source: "me" });
+        const recs = [
+            rec("p1", "Lostrel", "Dorvin", { followed: true, check: true, lines: [mine] }),
+            rec("p3", "Ash", "Ann", { followed: true, modified: "2026-12-17T09:00:00.000Z" }),
+        ];
+        const m = Object.assign({}, MOVE, { starred: ["p1", "p3"], created: ["p3"], forms: [{ id: "p1", value: "Lostrel, D." }], checked: ["p1"] });
+        const u = wvFdMoveUndo(recs, m);
+        expect(u.changed.map((r) => r.id)).to.deep.equal(["p1", "p3"]);
+        expect(u.removed).to.deep.equal([]);
+        expect([recs[0].followed, recs[0].check, recs[0].lines, recs[1].followed]).to.deep.equal([false, false, [], false]);
+    });
+    it("nothing to undo where the user did it already, or where the record is gone", () => {
+        const recs = [
+            rec("p1", "Lostrel", "Dorvin", { check: false }),
+            rec("p2", "Zed", "Quentel", { followed: true, check: true, modified: MOVE.at }),
+            rec("p9", "Thoranel", "Mette-Jane", { self: true }),
+        ];
+        const m = Object.assign({}, MOVE, { starred: ["p1", "p404"], created: ["p2"], forms: [{ id: "p9", value: "Thoranel, M." }], checked: ["p1", "p2", "p404"] });
+        expect(wvFdMoveUndoPlan(recs, m)).to.deep.equal({ unstar: [], remove: ["p2"], forms: [], uncheck: [] });
     });
 });
 
@@ -221,6 +297,15 @@ describe("lib/feeds-follow -- down and up again (master 2026-12-16 02:43)", () =
         expect(recs).to.have.length(1);
         expect(recs[0].followed).to.equal(false);
     });
+    it("a second Review adds to the first mark; its Undo removes the record the second one made", () => {
+        const recs = [rec("p1", "Lostrel", "Dorvin", { lines: [form("Moen, Dorvin")] })];
+        const prev = Object.assign({}, MOVE, { starred: ["p1"], seen: ["Lostrel, Dorvin"] });
+        const s = lists({ followed: ["Lostrel, Dorvin", "Moen, Dorvin", "Zed, Quentel"], move: prev });
+        const m = wvFdMoveApply(recs, wvFdMovePlan(recs, s), "2026-12-20T10:00:00.000Z", () => "pz", prev);
+        expect([m.at, m.starred, m.created]).to.deep.equal([MOVE.at, ["p1"], ["pz"]]);
+        const u = wvFdMoveUndoPlan(recs, m);
+        expect([u.unstar, u.remove]).to.deep.equal([["p1"], ["pz"]]);
+    });
 });
 
 describe("lib/feeds-follow -- stored shapes", () => {
@@ -255,6 +340,13 @@ describe("lib/feeds-follow -- stored shapes", () => {
         expect(wvFdMoved(s)).to.equal(true);
         expect(wvFdFollows(recs, s).map((f) => [f.id, f.name])).to.deep.equal([["p1", "Lostrel, Dorvin"], [null, "Birrel, Jamis C."]]);
         expect(wvFdMoveUndoPlan(recs, m)).to.deep.include({ unstar: [], remove: [], forms: [] });
+    });
+    it("the signature: not a plain record's name, but a ★ record that becomes This Is Me; a mark of another version is none", () => {
+        const a = [rec("p1", "Lostrel", "Dorvin", { followed: true }), rec("p2", "Birrel", "Jamis")];
+        const base = wvFdFollowSig(a);
+        expect(wvFdFollowSig([a[0], rec("p2", "Birrel", "Jim")])).to.equal(base);
+        expect(wvFdFollowSig([Object.assign({}, a[0], { self: true }), a[1]])).to.not.equal(base);
+        expect(wvFdMoveNorm(Object.assign({}, MOVE, { v: 2 }))).to.equal(null);
     });
 });
 
@@ -494,6 +586,14 @@ describe("lib/feeds-follow -- Which one? (DEC-48 Q3; master 2026-12-16 04:3x, po
         expect(wvFdMoveNorm(MOVE)!.checked || []).to.deep.equal([]);
         expect(wvFdMoveEmpty("2026-12-16T04:40:00.000Z").checked || []).to.deep.equal([]);
     });
+    it("a mark the user took off is not taken off again; You is the record marked, wherever it stands", () => {
+        const a = rec("p1", "Lostrel", "Dorvin", { check: false }), b = rec("p2", "Lostrel", "Dorvin", { check: true, followed: true });
+        const m = Object.assign({}, MOVE, { ask: ["Lostrel, Dorvin"], checked: ["p1", "p2"] });
+        expect(wvFdAskSettle([a, b], m).uncheck).to.deep.equal(["p2"]);
+        const me = rec("p9", "Thoranel", "Mette-Jane", { self: true });
+        expect(wvFdYou([a, me], lists({ move: MOVE }))).to.deep.equal({ kind: "self", name: "Thoranel, Mette-Jane" });
+        expect(wvFdYou([a], lists({ move: MOVE }))).to.deep.equal({ kind: "none" });
+    });
 });
 
 describe("lib/feeds-follow -- Undo offered once a typed name was reviewed (master 2026-12-16 04:4x)", () => {
@@ -531,5 +631,13 @@ describe("lib/feeds-follow -- wvFdRefusalOf(): why a move, its Undo or an answer
         expect(of({ wvFdWriteFailed: "people.json" })).to.deep.equal({ why: "write", file: "people.json" });
         expect(of({ wvFdNotCand: true })).to.deep.equal({ why: "gone", file: "" });
         for (const e of [new Error("x"), of, null, undefined, "x"]) expect(wvFdRefusalOf(e)).to.equal(null);
+    });
+});
+
+describe("feeds-follow -- a followed person typed by initials", () => {
+    it("is told as already followed only, not as joining too", () => {
+        const rec = (id: string, last: string, first: string) => ({ id, last, first, followed: true, lines: [] }) as unknown as Parameters<typeof wvFdMovePlan>[0][0];
+        const p = wvFdMovePlan([rec("p1", "Tamsen", "Orvil"), rec("p2", "Quill", "Ada")], { myNames: [], followed: ["Tamsen, O."] });
+        expect([p.already, p.joins]).to.deep.equal([[{ name: "Tamsen, O.", id: "p1" }], ["p2"]]);
     });
 });

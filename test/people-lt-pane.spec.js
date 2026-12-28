@@ -19,7 +19,7 @@ describe("Weavero — People: the family tree's left pane, and the mentors and t
     const focusKey = () => { const v = q(T + ".wv-pp-lt-view"); return v && v.getAttribute("data-wv-lt-focus"); };
     const names = (dir) => qa(T + "[data-wv-lt-group='" + dir + "'] .wv-pp-lt-prow").map((r) => r.querySelector(".wv-pp-lt-pwho").textContent);
     const rowOf = (name) => qa(T + ".wv-pp-lt-prow").find((r) => r.querySelector(".wv-pp-lt-pwho").textContent === name);
-    const toggle = () => q(T + "[data-wv-lt-act='pane']");
+    const toggle = () => q(".wv-pp-bpane [data-wv-lt-act='pane']");   // on the tabs' line (taboneline150)
     const key = (el, k) => el.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
     const facts = () => q("[data-wv-pp-sec='facts'] > .wv-pp-facts");
     const chips = (dir) => qa("[data-wv-pp-sec='facts'] [data-wv-lt-sum='" + dir + "'] .wv-pp-lt-chip").map((c) => c.querySelector(".wv-pp-coname").textContent);
@@ -181,6 +181,8 @@ describe("Weavero — People: the family tree's left pane, and the mentors and t
 
     it("two mentors: each row has its branch's bar at its start and no other line, wherever it falls between two pixels", async function () {
         await tree("p-lp-8");
+        // Sixty pictures of the same two rows: the page must not be drawn again under them (what an earlier file saved).
+        assert.isOk(await wvT.waitFor(() => (!wv._wvPpLibT && !wv._wvPpLibBuilding && !wv._wvPpLibStale && !wv._wvPpRenderPending ? true : null), 20000, 20), "the page at rest");
         const rows = () => qa(T + ".wv-pp-lt-prow[data-wv-lt-branch]");
         assert.strictEqual(rows().length, 2, "a branch each");
         const canvas = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
@@ -242,7 +244,7 @@ describe("Weavero — People: the family tree's left pane, and the mentors and t
     it("the button folds and brings back the pane, the tree takes its room; the edge gives its width, a double-click folds; both kept", async function () {
         await tree("p-lp-1");
         const w0 = q(T + ".wv-pp-lt-view").getBoundingClientRect().width;
-        assert.strictEqual(q(T + ".wv-pp-lt-bar").firstElementChild, toggle(), "first of the tools");
+        assert.strictEqual(q(".wv-pp-bpane .wv-pp-lt-bar [data-wv-lt-act]"), toggle(), "first of the tools");
         assert.strictEqual(toggle().getAttribute("aria-expanded"), "true");
         toggle().doCommand();
         assert.isFalse(seen(pane()));

@@ -135,4 +135,9 @@ describe("lib/people-store -- format 5 (srcmore140)", () => {
         r.lines.push(line({ fact: "zbmath", value: "ondarra.ute", source: "me", status: "chosen" }));
         expect([REC.wvPpRecordIsV3(r), REC.wvPpRecordIsV4(r), REC.wvPpRecordIsV5(r)]).to.deep.equal([false, false, true]);
     });
+    it("a homepage that is a profile's address is that profile; another kind's address is no page; an id twice is one", () => {
+        const a = author({ external_ids: [ext("orcid", ORCID), ext("wikidata", "Q999"), ext("wikidata", "Q999"), ext("homepage", "https://cv.hal.science/ute-ondarra"), ext("mgp", "https://genealogy.example.org/id.php?id=265000")] });
+        expect(short(SRC.wvPpFromZbmath(found(a), { orcid: ORCID }))).to.deep.equal([["zbmath", "ondarra.ute"], ["orcid", ORCID], ["wikidata", "Q999"], ["hal", "ute-ondarra"]]);
+        expect(SRC.wvPpFromZbmath(found(author({ external_ids: [ext("isni", ORCID)] })), { orcid: ORCID }), "the number under another kind").to.deep.equal([]);
+    });
 });

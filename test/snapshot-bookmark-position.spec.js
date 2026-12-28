@@ -110,4 +110,32 @@ describe("Weavero — snapshot position bookmarks anchor to the click", () => {
             assert.isNull(wv._wvSnapshotPointToSelector(readerWith("snapshot", {}), click));
         });
     });
+
+    // Review of 26 Dec 2026, J16: the pin was drawn at the start of the next line.
+    it("an EPUB, after the last word of a wrapped line: the bookmark keeps that it is that line's end", async () => {
+        const stubs = {
+            _wvReaderAtt: () => ({ libraryID: 1, itemKey: "WVTESTAA" }),
+            _wvCaptureReaderLocation: () => ({ label: "WV-TEST", location: { cfi: "epubcfi(/6/4!/4/2)" } }),
+            _wvCaptureReaderPosition: () => null,
+            _wvReaderRevealBookmark: () => {},
+            _bmReaderAdd: async (_lib, _key, rec) => { kept = rec; return { id: "wv-test", ...rec }; },
+        };
+        let kept = null;
+        const own = Object.keys(stubs).filter((k) => Object.prototype.hasOwnProperty.call(wv, k)), was = Object.fromEntries(own.map((k) => [k, wv[k]])), had = Object.getOwnPropertyDescriptor(wv, "_wvDomPointToAnchor");
+        Object.assign(wv, stubs);
+        try {
+            const add = async (end) => {
+                kept = null;
+                wv._wvDomPointToAnchor = () => ({ cfi: "epubcfi(/6/4!/4/2/1:16)", ...(end ? { wvEnd: true } : {}) });
+                await wv._wvReaderAddCurrentBookmark({ _type: "epub", _internalReader: {} }, null, click);
+                return kept && kept.location;
+            };
+            assert.deepEqual(await add(true), { cfi: "epubcfi(/6/4!/4/2/1:16)", wvEnd: true });
+            assert.deepEqual(await add(false), { cfi: "epubcfi(/6/4!/4/2/1:16)" }, "elsewhere: nothing more");
+        }
+        finally {
+            for (const k of Object.keys(stubs)) { if (own.includes(k)) wv[k] = was[k]; else delete wv[k]; }
+            if (had) Object.defineProperty(wv, "_wvDomPointToAnchor", had); else delete wv._wvDomPointToAnchor;
+        }
+    });
 });

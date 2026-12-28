@@ -23,14 +23,13 @@ import { wvPpCacheOf } from "../lib/people-asked";
 import { WV_PP_SOURCES, WvPpLine, WvPpRecord, WvPpSource, wvPpAct, wvPpEdit, wvPpScholarOf, wvPpToday } from "../lib/people-record";
 import { WV_PP_API, WvPpScholar, WvPpWork, wvPpScholarFigures, wvPpScholarLinks } from "../lib/people-sources";
 import { WvPpScholarAsk, WvPpScholarCheck, WvPpScholarPage, wvPpScholarAgainst, wvPpScholarAsks, wvPpScholarBack, wvPpScholarCheck, wvPpScholarGave, wvPpScholarNot, wvPpScholarPage, wvPpScholarSettle, wvPpScholarTell, wvPpScholarVerdict } from "../lib/people-gscheck";
+import { WV_PP_SCHOLAR_PAGES, WvPpGsStatus } from "../lib/people-look-two";
 
 declare const Zotero: {
     debug(s: string): void;
     Items: { getAsync(ids: number[]): Promise<Array<{ getField(f: string): string }>> };
 };
 
-/** Pages read for one look-up, at most (Wikidata can hold several profiles). */
-const PAGES_MAX = 2;
 /** Titles of the libraries' items compared, at most. */
 const ITEMS_MAX = 2000;
 
@@ -47,7 +46,7 @@ interface ScHost {
     _wvPeopleRootOf(win: Window): HTMLElement | null;
     _wvPeopleSourcesClose(win: Window): void;
     _wvPeopleIdLinesReveal(win: Window): void;
-    _wvPpGsStatus?: Map<string, { busy: boolean; msg: string }>;
+    _wvPpGsStatus?: Map<string, WvPpGsStatus>;
 }
 type ScLive = ScHost & _PeopleScholarMixin;
 const live = (): ScLive | null => wvLivePlugin() as ScLive | null;
@@ -156,12 +155,14 @@ class _PeopleScholarMixin {
     }
 
     /** After a look-up the user clicked for researcher `id`: the profile it gave, checked. Null when there is none to check;
-     *  `on`: called before a page is read. */
-    async _wvPeopleScholarArrived(id: string, on?: () => void): Promise<WvPpScholarGot | null> {
+     *  `on`: called with a profile before its page is read, and again when Google Scholar refused it (`refused`): it is not
+     *  asked for another one then, a robot check is for every page. */
+    async _wvPeopleScholarArrived(id: string, on?: (user: string, refused?: boolean) => void): Promise<WvPpScholarGot | null> {
         const P = this as unknown as ScLive;
         const rec = P._wvPeopleGetRec(id);
         const st = P._wvPpGsStatus || (P._wvPpGsStatus = new Map());
-        if (!rec || (st.get(id) && st.get(id)!.busy)) return null;
+        const was = st.get(id);
+        if (!rec || (was && was.busy)) return null;
         const cache = await P._wvPeopleCacheRead(id);
         const had = (cache && cache.scholarChecks) || {};
         const users = wvPpScholarAsks(rec, had).map((q) => q.user);
@@ -169,20 +170,22 @@ class _PeopleScholarMixin {
         // One that ORCID gives, not checked yet. The user's own word is never checked behind them.
         if (own && !users.length && !rec.lines.some((l) => l.fact === "scholar" && l.value === own && (l.status === "chosen" || l.check))) users.push(own);
         if (!users.length || (!wvNetOn("scholar") && !users.some((u) => had[u] && !had[u].none))) return null;
-        let read = 0, out: WvPpScholarGot | null = null;
+        let read = 0, refused = false, out: WvPpScholarGot | null = null;
         for (const user of users) {
             const h = had[user];
             let c: WvPpScholarCheck | null = null;
             // Its page was read before: compared again with what is known now, nothing asked.
             if (h && !h.none) c = Object.assign(wvPpScholarCheck(h, rec, await this._wvPeopleScholarKnown(rec), user, h.date), h.fig ? { fig: h.fig } : {});
             // Turned off in Settings (netset141): no page is read.
-            else if (read < PAGES_MAX && wvNetOn("scholar")) {
+            else if (!refused && read < WV_PP_SCHOLAR_PAGES && wvNetOn("scholar")) {
                 read++;
-                if (on) on();
-                st.set(id, { busy: true, msg: "" });
+                if (on) on(user);
+                st.set(id, { busy: true, msg: "", last: was });
                 P._wvPeopleScholarRedraw(id);
                 const r = await this._wvPeopleScholarCheck(id, user);
                 c = r && r.check;
+                refused = !!c && c.none === "refused";
+                if (refused && on) on(user, true);
             }
             const lp = live() || P;
             if (!c || !lp._wvPeopleGetRec(id)) break;
@@ -193,7 +196,7 @@ class _PeopleScholarMixin {
             out = [...(c.none ? [{ what: c.none === "refused" ? "refused" : "failed" }] : []), ...(asked ? [{ what: "profile" }] : c.fig ? [{ what: "figures" }] : [])];
         }
         const lp = live() || P;
-        (lp._wvPpGsStatus || (lp._wvPpGsStatus = new Map())).set(id, { busy: false, msg: "" });
+        (lp._wvPpGsStatus || (lp._wvPpGsStatus = new Map())).set(id, refused ? { busy: false, msg: wvStr("weavero-people-gs-failed", { why: "refused", error: "" }, null), date: wvPpToday() } : { busy: false, msg: "" });
         lp._wvPeopleScholarRedraw(id);
         return out && out.length ? out : null;
     }
@@ -363,5 +366,5 @@ class _PeopleScholarMixin {
 }
 
 const _gsDescriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(_PeopleScholarMixin.prototype);
-delete _gsDescriptors.constructor;
+delete (_gsDescriptors as { constructor?: unknown }).constructor;
 export const peopleScholarMethods = _gsDescriptors;

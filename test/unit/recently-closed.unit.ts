@@ -6,7 +6,7 @@ import { expect } from "chai";
 import {
     WV_RC_CAP, WvRcEntry, wvRcNormalize, wvRcStartRun, wvRcAdd, wvRcRemove, wvRcNewestFirst,
     wvRcClosedBeforeQuit, wvRcCut, wvRcEntryLabel, wvRcWhen, wvRcTabsOfPaneTabs, wvRcTabsOfZState,
-    wvRcZStateHasTabs, wvRcIsWindow, wvRcNewer,
+    wvRcZStateHasTabs, wvRcIsWindow, wvRcNewer, wvRcNewId,
 } from "../../src/lib/recently-closed";
 
 function entry(id: string, closedAt: number, over?: Partial<WvRcEntry>): WvRcEntry {
@@ -47,10 +47,21 @@ describe("lib/recently-closed -- the store's document", () => {
         expect(doc.entries[0].id).to.equal("e6");
         expect(doc.entries[WV_RC_CAP - 1].id).to.equal("e30");
     });
+    it("a window's splits are read back with it", () => {
+        const splits = [{ l: "a", r: "b" }];
+        const doc = wvRcNormalize({ entries: [entry("a", 1, { splits }), entry("b", 2, { splits: [] }), entry("c", 3, { splits: "x" as never })] });
+        expect(doc.entries.map((e) => e.splits)).to.deep.equal([splits, undefined, undefined]);
+    });
     it("each start is a new run", () => {
         const doc = wvRcNormalize({ run: 4, entries: [] });
         expect(wvRcStartRun(doc)).to.equal(5);
         expect(wvRcStartRun(wvRcNormalize(null))).to.equal(1);
+    });
+    it("a null entry or tab is dropped like any damaged one; a note stays a note", () => {
+        const doc = wvRcNormalize({ entries: [null, entry("a", 1, { tabs: [null, { itemID: 5, title: "N", isNote: true }] as never })] });
+        expect(doc.entries.map((e) => e.id)).to.deep.equal(["a"]);
+        expect(doc.entries[0].tabs).to.deep.equal([{ itemID: 5, title: "N", isNote: true }]);
+        expect(wvRcTabsOfPaneTabs([null, { type: "reader", title: "P", data: { itemID: 6 } }])).to.deep.equal([{ itemID: 6, title: "P", isNote: false }]);
     });
 });
 
@@ -82,6 +93,9 @@ describe("lib/recently-closed -- add, remove, order", () => {
         const list = [entry("a", 1), entry("c", 3), entry("b", 2)];
         expect(wvRcNewestFirst(list).map((e) => e.id)).to.deep.equal(["c", "b", "a"]);
         expect(list.map((e) => e.id)).to.deep.equal(["a", "c", "b"]);
+    });
+    it("a new id: the time and a random part", () => {
+        expect(wvRcNewId(36, 0.5)).to.equal("rc-10-apsw");
     });
 });
 
@@ -133,6 +147,11 @@ describe("lib/recently-closed -- labels", () => {
         const lastYear = wvRcWhen(new Date(2025, 2, 4, 9, 5).getTime(), now, "en-GB");
         expect(lastYear).to.match(/2025/);
         expect(wvRcWhen(0, now, "en-GB")).to.equal("");
+    });
+    it("the same day of another month, or of another year, is a date", () => {
+        const now = new Date(2026, 11, 19, 23, 30).getTime();
+        expect(wvRcWhen(new Date(2026, 2, 19, 9, 5).getTime(), now, "en-GB")).to.match(/Mar/).and.not.match(/09:05/);
+        expect(wvRcWhen(new Date(2025, 11, 19, 9, 5).getTime(), now, "en-GB")).to.match(/2025/);
     });
 });
 

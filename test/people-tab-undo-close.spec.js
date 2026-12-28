@@ -1,5 +1,5 @@
 /* global describe, it, before, assert, Zotero, wvT */
-// Ctrl+Shift+T reopens a closed Researchers (People) tab (GUI exploration A3, 2026-12-13, mjt
+// Ctrl+Shift+T reopens a closed Researchers (People) tab (GUI exploration A3, 2026-12-13, linux-a
 // station, Zotero 11.0-beta.10 + Weavero 1.3.3): File > Researchers, Ctrl+W, Ctrl+Shift+T -- nothing
 // reopened, twice, while a reader tab came back. Zotero keeps every tab closed without
 // `skipHistory` for undoClose and reopens it through the hook of its type (tabs.js

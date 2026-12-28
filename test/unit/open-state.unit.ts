@@ -183,9 +183,22 @@ describe("lib/open-state — wvOpenPick()", () => {
         const other = pl({ here: false, winKey: "2", tabID: "x" });
         expect(wvOpenPick([here, other], "window")).to.equal(other);
     });
-    it("Window: open here only, the tab here (Zotero's own Window goes to it, reader.js 3036-3051)", () => {
-        const here = pl({ tabID: "a" });
-        expect(wvOpenPick([here], "window")).to.equal(here);
+    it("Window: open in this window only, nothing to reach: the click gives a window (MJT 2026-12-26, \"This should open in a new window\")", () => {
+        for (const here of [pl({ tabID: "a" }), pl({ tabID: "a", selected: true }), pl({ tabID: "a", beside: true }), pl({ tabID: "a", loaded: false })]) {
+            expect(wvOpenPick([here], "window"), JSON.stringify(here)).to.equal(null);
+        }
+        expect(wvOpenPick([pl({ tabID: "a" }), pl({ tabID: "b", order: 4 })], "window")).to.equal(null);
+    });
+    it("the mark, the tooltip and the click of Window agree: all three, or none", () => {
+        const here = pl({ tabID: "a", selected: true }), other = pl({ here: false, winKey: "2", tabID: "x" });
+        const rw = pl({ here: false, winKey: "9", tabID: null });
+        for (const ps of [[], [here], [other], [here, other], [rw], [here, rw]]) {
+            const marked = wvOpenMarkAttr(wvOpenMarkOf(ps), "window") !== null;
+            const reached = wvOpenPick(ps, "window");
+            const said = wvOpenTipArgs(ps, "window");
+            expect(!!reached, JSON.stringify(ps)).to.equal(marked);
+            expect(said ? said.place : null, JSON.stringify(ps)).to.equal(reached);
+        }
     });
     it("Window: a Zotero 10 reader window is a window like another", () => {
         const rw = pl({ here: false, winKey: "9", tabID: null, lastActivated: 5 });
@@ -239,9 +252,8 @@ describe("lib/open-state — wvOpenTipArgs()", () => {
         expect(t.id).to.equal("weavero-open-go-tab-in");
         expect(t.args).to.deep.equal({ title: "Paper A", window: "Window 2" });
     });
-    it("Window, open here only: go to the open tab, never \"new\"", () => {
-        const t = wvOpenTipArgs([pl({ title: "Paper A" })], "window")!;
-        expect(t.id).to.equal("weavero-open-go-tab");
+    it("Window, open in this window only: null, its own words (\"Open in a new window\"), which is what the click does", () => {
+        expect(wvOpenTipArgs([pl({ title: "Paper A" })], "window")).to.equal(null);
     });
     it("Window, a Zotero 10 reader window", () => {
         const t = wvOpenTipArgs([pl({ here: false, winKey: "9", tabID: null, winName: "Reader window" })], "window")!;
@@ -293,5 +305,15 @@ describe("lib/open-state — wvOpenTipArgs()", () => {
         const w = wvOpenTipArgs([here, w2a, w3], "window")!;
         expect(w.place).to.equal(w2a);
         expect(w.also.map((p) => p.winKey)).to.deep.equal(["1", "3"]);
+    });
+});
+
+describe("lib/open-state — the first in tab order, listed first", () => {
+    it("in this window, in another one, and for Split", () => {
+        const a = pl({ tabID: "a", order: 1 }), b = pl({ tabID: "b", order: 4 });
+        expect(wvOpenPick([a, b], "tab")).to.equal(a);
+        expect(wvOpenSplitPick([a, b], "src")).to.equal(a);
+        const x = pl({ here: false, winKey: "2", tabID: "x", order: 1 }), y = pl({ here: false, winKey: "2", tabID: "y", order: 4 });
+        expect(wvOpenPick([x, y], "tab")).to.equal(x);
     });
 });

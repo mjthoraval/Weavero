@@ -67,6 +67,18 @@ export function wvMenuItem(doc: any, spec: WvMenuItemSpec, parent?: any): any {
     return mi;
 }
 
+/** Give a XUL `menuitem` or `menu` a tooltip of its own, one its Fluent message does not have. Fluent translates the entry a
+ *  moment after it is built and removes such a tooltip, so the entry gives up its Fluent id, its words being written already
+ *  (wvL10n). The id stays readable in `data-wv-l10n-id` (test/menus-l10n.spec.js). Guard: test/greyed-reason-kept.spec.js. */
+export function wvMenuTip(el: Element, tip: string): void {
+    for (const a of ["id", "args"]) {
+        const v = el.getAttribute("data-l10n-" + a);
+        if (v !== null) el.setAttribute("data-wv-l10n-" + a, v);
+        el.removeAttribute("data-l10n-" + a);
+    }
+    el.setAttribute("tooltiptext", tip);
+}
+
 /** An item icon URL from Zotero (`item.getImageSrc()`,
  *  `Zotero.ItemTypes.getImageSrc(type)`) made loadable. Zotero's kebab-case
  *  conversion puts no dash between two capital runs, so `attachmentPDFLink` /
@@ -99,6 +111,21 @@ export function wvItemIconURL(item: { getImageSrc?: () => string } | null | unde
 const wvMenuImgEntries = new WeakSet<Element>();
 /** The window listener's key (wvMenuIconsWire). */
 const WV_MENU_ICONS_KEY = "menuIconsEager";
+
+/** Labels in one column: in a menu where an entry has an icon, the entries without one keep the icon's
+ *  room, with nothing drawn in it. A bookmark's menu put Go to / Show Only / Show All Sections, Pin to
+ *  Toolbar and Remove from Toolbar ~23 px left of the entries with an icon (G-20261220-18). Gecko's own
+ *  gutter (toolkit menupopup.js, `needsgutter`; "always": not recomputed at popupshowing): menu.css then lays
+ *  out every entry's icon box, on Zotero 11 hidden ("avoids showing the broken image border"), on 10 a XUL
+ *  image without a source. Not the iconic class: on Zotero 11 it draws that border, an empty square. Not on
+ *  macOS, whose menus are native. Guard: test/bookmark-menu-guifix.spec.js, test/row-menu.spec.js. */
+export function wvMenuAlign(menu: Element) {
+    try {
+        if (Zotero.isMac) return;
+        if (menu.querySelector(":scope > :is(.menuitem-iconic, .menu-iconic)")) menu.setAttribute("needsgutter", "always");
+    }
+    catch (e) { Zotero.logError(e as Error); }
+}
 
 /** THE way Weavero gives a XUL `menu` / `menuitem` its `image` icon (the
  *  `*-iconic` class stays the caller's). Zotero 11 (Firefox 153) draws the
@@ -336,7 +363,7 @@ const MM_RENDERED = "zotero-custom-menu-item";
  *  entry keeps its `data-l10n-id` of weavero.ftl, which is unlinked at the disable, and
  *  the item menu's next build rejects at `document.l10n.translateFragment(menu)`
  *  (locateMenu.js buildContextMenu): after a disable, a right-click on an item opened no
- *  menu at all (GUI exploration B-01, marjane, 2026-12-13). The one way Weavero
+ *  menu at all (GUI exploration B-01, linux-b, 2026-12-13). The one way Weavero
  *  unregisters a MenuManager menu. Guard: test/zzz-disable-item-menu.spec.js. */
 export function wvMMUnregister(MM: { unregisterMenu?: (key: string) => unknown } | null | undefined, key: unknown): boolean {
     let ok = false;

@@ -55,7 +55,9 @@ describe("Weavero — references: the card keeps its place when its abstract ope
     }
     /** The collapsed menu's height and how far its top is from the point it opens at. */
     async function measure(at, it) {
-        const y = win.screen.availTop + 60;
+        // Inside the window: at a point over it, Zotero 11 opens the menu at the window's top edge (a window in the middle
+        // of the screen, 2026-12-28: 162 px too far, and the cases below asked for the wrong places).
+        const y = Math.max(win.screen.availTop + 60, Math.round(/** @type {any} */ (win).mozInnerScreenY) + 60);
         const m = await openAt(y, at, it);
         try { const p = place(m); return { h: p.bottom - p.top, off: p.top - y }; }
         finally { await closeMenu(m); }

@@ -49,4 +49,8 @@ describe("lib/dead-rows -- wvDeadLibraryRows()", () => {
         const rows = [row("header", 0), row("group", 1, null), row("separator", 0)];
         expect(wvDeadLibraryRows(rows, () => false, true)).to.deep.equal([]);
     });
+    it("an erased group never takes the Feeds row; no Feeds row: nothing more to drop", () => {
+        expect(wvDeadLibraryRows(tree().slice(0, 11), (id) => id !== 7, false)).to.deep.equal([4, 5, 6]);
+        expect(wvDeadLibraryRows([row("library", 0), row("feed", 1, 11)], () => false, false)).to.deep.equal([1]);
+    });
 });

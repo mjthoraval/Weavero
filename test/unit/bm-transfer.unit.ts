@@ -40,6 +40,12 @@ describe("bm-transfer: a folder divided over the two sections", () => {
         expect(split(F("A", F("E"), G("1")))).to.deep.equal([null, { A: [{ E: [] }, "1"] }]);
         expect(split(F("A", F("E", F("E2")), G("1"), L("2")))).to.deep.equal([{ A: [{ E: [{ E2: [] }] }, "2"] }, { A: ["1"] }]);
     });
+    it("a subfolder with empty folders only goes with what there is, marked at every level", () => {
+        const r = wvBmSplitFolder(F("A", F("E", F("E2")), G("1")), sectionOf, copy);
+        expect([shape(r.local), shape(r.global)]).to.deep.equal([null, { A: [{ E: [{ E2: [] }] }, "1"] }]);
+        const e = ((r.global as Rec).children as Rec[])[0];
+        expect([e._section, (e.children as Rec[])[0]._section]).to.deep.equal(["global", "global"]);
+    });
 });
 
 describe("bm-transfer: the source of a place", () => {

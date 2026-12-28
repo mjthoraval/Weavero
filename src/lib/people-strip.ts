@@ -66,6 +66,8 @@ export interface WvPsHit {
 export const WV_PS_MIN = 3;
 /** The same in Chinese characters, of a whole name: many have two. */
 const WV_PS_HAN_MIN = 2;
+/** Characters, a rare one ("𠮷") as one. */
+const signs = (s: string): number => Array.from(s).length;
 
 /** Whether the words name this form of a name, and how. */
 function matchForm(words: string[], last: string, first: string): "exact" | "likely" | null {
@@ -76,7 +78,7 @@ function matchForm(words: string[], last: string, first: string): "exact" | "lik
     const han = wvHanName(last + first);
     if (han) {
         const w = wvHanName(words.join(""));
-        return w === han ? "exact" : w.length >= WV_PS_HAN_MIN && han.startsWith(w) ? "likely" : null;
+        return w === han ? "exact" : signs(w) >= WV_PS_HAN_MIN && han.startsWith(w) ? "likely" : null;
     }
     const usedL = new Set<number>(), usedF = new Set<number>();
     let likely = false, lastHit = false;
@@ -103,12 +105,18 @@ function matchForm(words: string[], last: string, first: string): "exact" | "lik
     return likely ? "likely" : "exact";
 }
 
+/** Whether `words` can name somebody at all: a word of three letters, or two Chinese characters in all. The strip asks this
+ *  before it reads anything, the matcher before it compares: one rule for both (guard test/unit/people-strip.unit.ts). */
+export function wvPsCanName(words: readonly string[]): boolean {
+    return words.some((w) => signs(w) >= WV_PS_MIN) || signs(wvHanName(words.join(""))) >= WV_PS_HAN_MIN;
+}
+
 /** The people `words` name, exact matches first (each person once, at its best
  *  form). Likely matches -- a word still being typed -- only when no more than
  *  `max` people are named that way (a half-typed "tho" flashes nobody). */
 export function wvPsMatch(words: string[], people: WvPsPerson[], max = 3): WvPsHit[] {
     const ws = (words || []).filter(Boolean);
-    if (!ws.some((w) => w.length >= WV_PS_MIN) && wvHanName(ws.join("")).length < WV_PS_HAN_MIN) return [];
+    if (!wvPsCanName(ws)) return [];
     const exact: WvPsHit[] = [], likely: WvPsHit[] = [];
     for (const p of people || []) {
         let best: "exact" | "likely" | null = null;

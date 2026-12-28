@@ -11,6 +11,7 @@ import { WvPpFrom, WvPpFromWords, wvPpFromEach, wvPpFromLines, wvPpFromText, wvP
 import { wvNetOn } from "../lib/net-gate";
 import { wvNetName } from "../lib/net-sources";
 import { WV_PS_LOOKUP } from "../lib/people-srcstat";
+import { WV_PP_LOOK_TWO } from "../lib/people-look-two";
 import { WV_PP_SRC_LINE } from "./people-pane";
 
 declare const Zotero: { locale?: string };
@@ -51,8 +52,9 @@ export const wvPpAndList = (names: string[]): string => {
     try { return new Intl.ListFormat(Zotero.locale || undefined, { type: "conjunction" }).format(names); } catch (e) { return names.join(", "); }
 };
 
-/** The names of the services a lookup asks, in the table's order: not the ones turned off. */
-export const wvPpLookNames = (): string[] => WV_PS_LOOKUP.filter((k) => wvNetOn(k)).map(wvNetName);
+/** The names of the services a lookup asks, in the table's order: not the ones turned off. `one`: the look-up of one
+ *  researcher, on a click, which asks two more after them (lib/people-look-two.ts). */
+export const wvPpLookNames = (one = false): string[] => [...WV_PS_LOOKUP, ...(one ? WV_PP_LOOK_TWO : [])].filter((k) => wvNetOn(k)).map(wvNetName);
 
 const WORDS: WvPpFromWords = {
     name: (s) => wvPpSrcMark(s, wvPpSrcName(s)),

@@ -2,10 +2,10 @@
 // years wins, a post at the PhD's university is said, a rejection goes everywhere at once. Invented people, places and grants.
 import { expect } from "chai";
 import { wvPpPlaceAct, wvPpPlaceRows, wvPpPlaces, WvPpPlacesInput } from "../../src/lib/people-places";
-import { WvPpLine, WvPpRecord, wvPpAct, wvPpEdit, wvPpIds, wvPpMerge, wvPpNewRecord, wvPpNormalizeRecord, wvPpShown } from "../../src/lib/people-record";
-import { wvPpFromOrcid } from "../../src/lib/people-sources";
+import { WvPpLine, WvPpRecord, wvPpAct, wvPpEdit, wvPpIds, wvPpMerge, wvPpNewRecord, wvPpNormalizeRecord, wvPpShown, wvPpGrantLed, wvPpMatchLines, wvPpOrcidOff } from "../../src/lib/people-record";
+import { wvPpFromOrcid, wvPpOrcidIsPhd, wvPpYears } from "../../src/lib/people-sources";
 import { wvPpInfos } from "../../src/lib/people-list";
-import { WvPpPaperGrant, wvPpGrantCard, wvPpGrantSay, wvPpGrantsFromAwards, wvPpGrantsFromOrcid, wvPpIdGrantsLost } from "../../src/lib/people-grants";
+import { WvPpPaperGrant, wvPpGrantCard, wvPpGrantSay, wvPpGrantsFromAwards, wvPpGrantsFromOrcid, wvPpIdGrantsLost, wvPpIdGrantUnsaid } from "../../src/lib/people-grants";
 import { wvPpGtRows } from "../../src/lib/people-gtable";
 import { wvGhAwards } from "../../src/lib/people-holder";
 import { wvAnrLines, wvAnrMine } from "../../src/lib/people-anr";
@@ -110,6 +110,17 @@ describe("facts141 -- a post where they took their PhD", () => {
         wvPpPlaceAct(k, qs[0], "restore", DAY, qs);
         expect(k.lines.map((l) => [l.source, l.status])).to.deep.equal([["orcid", "chosen"]]);
     });
+    it("ORCID's post there is no PhD line; two posts of INSPIRE's are one line; one begun before the PhD is said", () => {
+        const seen = (from: WvPpPlacesInput) => wvPpPlaces(from).map((p) => [p.phd, p.runs]);
+        expect(seen({ orcid: orcid([job("Peat University", 2006, 2010)], [phd("Peat University", 2000, 2004)]) })).to.deep.equal([[false, [[2006, 2010]]]]);
+        expect(seen({ orcid: orcid([], [phd("", 2000, 2004)]) })).to.deep.equal([]);
+        expect(seen({ orcid: peat(), inspire: [...post(2010, 2014), ...post(2014, null)] })).to.deep.equal([[false, [[2010, null]]], [true, [[2000, 2004]]]]);
+        expect(seen({ orcid: peat(), inspire: post(1995, 2002) })).to.deep.equal([[true, [[2000, 2004]]], [false, [[1995, 2002]]]]);
+    });
+    it("a line of before that does not say which, of the post's source, is on the post", () => {
+        expect(list(rec(line("place", "Peat University", "inspire", "rejected")), { orcid: peat(), inspire: post(2010, null) }))
+            .to.deep.equal(["Peat University|SE|2000–2004|", "Peat University|SE|2010–|rejected"]);
+    });
 });
 
 describe("facts141 -- a place removed is removed everywhere", () => {
@@ -170,6 +181,28 @@ describe("facts141 -- a place removed is removed everywhere", () => {
         wvPpPlaceAct(r, ps[0], "reject", DAY, ps);
         expect(of(r, "institution")).to.equal("Peat University");
         expect(list(r, from)).to.deep.equal(["Peat University|SE||", "Peat University|SE|2000–2004|rejected"]);
+    });
+    it("only what belongs to the place goes with it", () => {
+        const no = line("place", "Silt Institute", "orcid", "rejected"), silt = line("institution", "Silt Institute", "orcid", "confirmed");
+        // INSPIRE's short name of the same university.
+        expect(of(rec(line("place", "Fjord University", "orcid", "rejected"), line("institution", "Fjord University", "orcid", "confirmed"), line("institution", "Fjord U.", "inspire")), "institution")).to.equal("");
+        // But its near-namesake stays (review 12271328-1, I1), and goes with its own.
+        const state = line("place", "Fjord State University", "orcid", "rejected"), short = line("institution", "Fjord U.", "inspire");
+        expect(of(rec(state, line("institution", "University of Fjord", "openalex"), short), "institution")).to.not.equal("");
+        expect(wvPpMatchLines(rec(state, short)).filter((l) => l.fact === "institution").map((l) => l.value)).to.deep.equal(["Fjord U."]);
+        const music = line("place", "Dune Institute of Music and Sand", "orcid", "rejected"), dune = line("institution", "Dune Inst.", "inspire"), science = line("institution", "Dune Institute of Science", "openalex");
+        expect(wvPpMatchLines(rec(music, science, dune)).filter((l) => l.fact === "institution").map((l) => l.value), "the nearest name's").to.deep.equal(["Dune Institute of Science", "Dune Inst."]);
+        // The user's own, set aside since by another of theirs.
+        const own = rec(no, line("institution", "Silt Institute", "me", "alternative"), line("institution", "Fjord University", "me", "chosen"));
+        expect(wvPpMatchLines(own).filter((l) => l.fact === "institution").map((l) => l.value)).to.deep.equal(["Silt Institute", "Fjord University"]);
+        // Rejected, then typed back: the title there stays.
+        expect(of(rec({ ...silt, status: "rejected" }, line("institution", "Silt Institute", "me", "chosen"), line("position", "Professor of Mud", "orcid", "confirmed", { at: ["Silt Institute"] })), "position")).to.equal("Professor of Mud");
+        // What they work on is of no place.
+        expect(of(rec(no, line("institution", "Silt Institute", "scholar"), line("topics", "Mud", "scholar")), "topics")).to.equal("Mud");
+        // Another source's institution does not hold ORCID's country.
+        expect(of(rec(no, silt, line("country", "SE", "orcid", "confirmed"), line("institution", "Moss Academy", "wikidata")), "country")).to.equal("");
+        // A title at an institution the record has no line of.
+        expect(of(rec(no, silt, line("position", "Reader", "orcid", "confirmed", { at: ["Moss Academy"] })), "position")).to.equal("Reader");
     });
 });
 
@@ -234,6 +267,36 @@ describe("facts141 -- the grants of a rejected ORCID iD", () => {
         wvPpAct(r, "openalex", "A1", "reject");
         expect(rows(again(r))).to.deep.equal(["probable Award 1 co"]);
     });
+    it("only an iD that no line holds any more is refused", () => {
+        expect(wvPpOrcidOff([line("position", "Reader", "orcid", "rejected")])).to.deep.equal([]);
+        const no = { ...id(W, "orcid"), status: "rejected" as const };
+        expect(wvPpOrcidOff([no])).to.deep.equal([page(W)]);
+        expect(wvPpOrcidOff([no, id(W, "me")])).to.deep.equal([]);
+        const g = line("grant", "Mud", "openalex", "suggested", { grant: { by: "Mud Fund", iD: "only" } });
+        expect([wvPpGrantLed([no, g], g), wvPpGrantLed([no, id(R, "me"), g], g)]).to.deep.equal([false, true]);
+    });
+    it("of a record of before: which iD found a grant is said only when the cache can tell", () => {
+        const old = () => { const r = rec(); wvPpMerge(r, [id(W, "orcid"), ...wvPpGrantsFromOrcid(funds(fund("Mud", "M-1"), fund("Clay", "M-2")), page(W)), ...anr(W, "ANR-19-CE30-0001"), ...wvPpGrantsFromAwards(wvGhAwards(null, { results: [aw(1, W)] }, r, []), [])], DAY);
+            for (const l of r.lines) if (l.fact === "grant") delete l.of; return r; };
+        const cache = (iD: string, ...g: unknown[]) => ({ raw: { orcid: { "orcid-identifier": { path: iD }, ...funds(...g) } } });
+        expect(wvPpOldTaken(old(), cache(W, fund("Mud", "M-1"))), "no iD rejected").to.equal(false);
+        const b = swap(old());
+        expect(wvPpOldTaken(b, { raw: {} }), "no ORCID record kept").to.equal(false);
+        expect(rows(b)).to.have.length(4);
+        const c = swap(old());
+        wvPpOldTaken(c, cache(R, fund("Clay, renamed", "M-2")));
+        expect(rows(c), "the right iD lists it, by its number").to.include("sure Clay listed");
+        const d = old();
+        wvPpAct(d, "orcid", W, "reject");
+        wvPpOldTaken(d, cache(W, fund("Mud", "M-1"), fund("Clay", "M-2")));
+        wvPpMerge(d, [id(R, "openalex")], DAY);
+        wvPpAct(d, "orcid", R, "keep");
+        expect(rows(d), "the only iD there was found them all").to.deep.equal([]);
+    });
+    it("only an undecided grant that does not say its iD", () => {
+        const ls = [line("grant", "Mud", "orcid"), line("institution", "Silt Institute", "orcid"), line("grant", "Mud", "orcid", "chosen"), line("grant", "Mud", "orcid", "rejected"), line("grant", "Mud", "orcid", "confirmed", { of: [page(W)] })];
+        expect(ls.map(wvPpIdGrantUnsaid)).to.deep.equal([true, false, false, false, false]);
+    });
 });
 
 describe("facts141 -- the Grants tab", () => {
@@ -262,5 +325,48 @@ describe("facts141 -- the Grants tab", () => {
         try { c = wvPpGrantCard(r, named); } finally { String.prototype.normalize = was; }
         expect([c.openalex.length, c.papers.length, c.openalex.filter((x) => x.papers).length]).to.deep.equal([400, 390, 10]);
         expect(n).to.be.below(8000);
+    });
+});
+
+describe("lib/people-record -- the lines of one linked person", () => {
+    const X = "0000-0002-1825-0097", Y = "0000-0000-0007-1010";
+    const ln = (value: string, source: WvPpLine["source"], ref: WvPpLine["ref"]): WvPpLine => ({ fact: "link.advisor", value, source, status: "suggested", ref });
+    const shown = (...ls: WvPpLine[]) => wvPpShown(rec(...ls), "link.advisor").length;
+    it("one person in every order: by the name with one line, by the id with another", () => {
+        const a = ln("Dorvin Lostrel", "thesesfr", { idref: "12345678X" }), b = ln("Dorvin Lostrel", "wikidata", { orcid: X }), c = ln("D. Lostrel", "me", { orcid: X });
+        for (const o of [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]]) expect(shown(...o), o.map((l) => l.source).join(" ")).to.equal(1);
+    });
+    it("two people of one name, told apart by their ids, are not joined through a line without one", () => {
+        const a = ln("Dorvin Lostrel", "orcid", { orcid: X }), b = ln("Dorvin Lostrel", "wikidata", { orcid: Y }), c = ln("Dorvin Lostrel", "me", {});
+        for (const o of [[a, b, c], [b, a, c]]) expect(shown(...o)).to.equal(2);
+    });
+});
+
+describe("lib/people-sources -- a doctorate on ORCID", () => {
+    it("a post-doctoral or pre-doctoral stay is none", () => {
+        for (const role of ["Post-doctoral training", "Post doctoral fellow", "Post-doctorat", "Pre-doctoral stay", "Stage pré-doctoral", "Prédoctoral", "Postdoctoral", "Post-PhD fellow"]) expect(wvPpOrcidIsPhd(role), role).to.equal(false);
+        for (const role of ["PhD", "Ph.D.", "Doctorat", "DPhil", "Dr. rer. nat.", "Thèse de doctorat", "PhD and post-doctoral training", "Doctoral degree"]) expect(wvPpOrcidIsPhd(role), role).to.equal(true);
+    });
+    it("ORCID's PhD: its place, its country, its year, once; another degree is none", () => {
+        const msc = phd("Reed School", 1998, 2000, "NO");
+        msc.summaries[0]["education-summary"]["role-title"] = "MSc";
+        const got = wvPpFromOrcid(orcid([], [msc, phd("Peat University", 2000, 2004), phd("Peat University", 2000, 2004)]), W);
+        expect(got.filter((l) => l.fact.startsWith("phd.")).map((l) => [l.fact, l.value])).to.deep.equal([["phd.institution", "Peat University"], ["phd.country", "SE"], ["phd.year", "2004"]]);
+    });
+    it("wvPpYears()", () => {
+        expect([wvPpYears(2012, 2018), wvPpYears(2013, 2013), wvPpYears(2013, null), wvPpYears(null, 2013), wvPpYears(null, null), wvPpYears(2015, null, true), wvPpYears(null, null, true)])
+            .to.deep.equal(["2012–2018", "2013", "2013", "2013", "", "2015–", ""]);
+    });
+
+    it("two posts in one place written two ways: one institution, one country, said to be there once; a post without a start has no years", () => {
+        const got = wvPpFromOrcid(orcid([job("silt institute", 2009, null), job("Far Hall", null, null, "NO"), job("Silt Institute", 2015, null)]), W);
+        expect(got.filter((l) => l.fact === "institution" || l.fact === "country").map((l) => [l.fact, l.value, l.years, l.at])).to.deep.equal([
+            ["institution", "Silt Institute", "2015–", undefined], ["country", "SE", undefined, ["Silt Institute"]],
+            ["institution", "Far Hall", undefined, undefined], ["country", "NO", undefined, ["Far Hall"]]]);
+    });
+    it("an institution keeps the ROR id ORCID gives", () => {
+        const g = job("Silt Institute", 2011, null);
+        g.summaries[0]["employment-summary"].organization["disambiguated-organization"] = { "disambiguated-organization-identifier": "https://ror.org/01abcde23", "disambiguation-source": "ROR" } as never;
+        expect(JSON.stringify(wvPpFromOrcid(orcid([g]), W).find((l) => l.fact === "institution")!.ref)).to.include("01abcde23");
     });
 });

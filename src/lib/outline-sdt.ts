@@ -35,8 +35,9 @@
 // heading run into its paragraph) -> a point at the block's top-left, where the
 // title search starts.
 
-import { WvOlNode, WvOlBlock, WvOlMeta, wvOlPosFromPageRects, wvOlBlockText, wvOlLead, wvOlLostSpaces, wvOlNorm, wvOlCharBoxes, wvOlItems, wvOlGoodBookmarks, wvOlSpaceGaps, wvOlGlyphWidths, wvOutlineBuild } from "./outline-build";
+import { WvOlNode, WvOlBlock, WvOlMeta, wvOlPosFromPageRects, wvOlBlockText, wvOlLead, wvOlLostSpaces, wvOlNorm, wvOlCharBoxes, wvOlItems, wvOlGoodBookmarks, wvOlSpaceGaps, wvOlGlyphWidths, wvOlRefListStartOf, wvOutlineBuild } from "./outline-build";
 import { wvOutlineURL } from "./links";
+import { wvRefList } from "./ref-list";
 
 export type { WvOlNode };
 export { wvOlPosFromPageRects };
@@ -240,7 +241,9 @@ export async function wvOutlineFromSdt(rd: any, meta?: WvOlMeta): Promise<WvOlSd
     // Only in a document where some heading shows a strong lost space.
     if (!strong) for (const s of summary) delete s.lost;
     const notes: string[] = [];
-    const extracted = wvOutlineBuild(items, summary, pages, meta || {}, notes);
+    const extracted = wvOutlineBuild(items, summary, pages, meta || {}, notes,
+        // Rule 16, only where nothing else gave a "References" entry: the paper's own list, as the reader reads it.
+        () => wvOlRefListStartOf(wvRefList({ content: all, catalog: cat }, { title: meta && meta.title }).entries, summary));
     // Safety net (outline2.13, MJT 2026-11-24): GOOD bookmarks that Extracted
     // disagrees with badly -- fewer than half of them with an Extracted entry
     // on their page -- make Embedded the PDF's first source (reader-panels).

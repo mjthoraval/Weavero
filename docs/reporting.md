@@ -114,7 +114,7 @@ In order of value:
 1. the shortest steps, on an empty library or with one made-up item;
 2. the line you suspect, as a link to your version (`.../blob/v1.3.7/src/...#L120`), and why;
 3. a test that fails because of the bug:
-   - logic that needs no Zotero: a case in `test/unit/`, run with `npm run test:unit`, in seconds;
+   - logic that needs no Zotero: a case in `test/unit/`, run with `npm run test:unit`, in about a minute;
    - anything else: a spec in `test/`. `npm test` starts a Zotero of its own with a temporary profile, so your library is not touched; tell it [which Zotero to start](developing-with-ai#two-zotero-versions-side-by-side) with `ZOTERO_PLUGIN_ZOTERO_BIN_PATH`. To run one file, set `WV_TEST_ENTRIES` first, for example `WV_TEST_ENTRIES=test/popups.spec.js npm test` (PowerShell: `$env:WV_TEST_ENTRIES="test/popups.spec.js"; npm test`).
 
 ### 4. Write the report: facts first, AI text last

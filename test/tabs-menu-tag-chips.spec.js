@@ -109,7 +109,7 @@ describe("Weavero — tabs funnel: tag chips", function () {
             assert.deepEqual(got.map((t) => t.libraryID), [a.libraryID, b.libraryID], "one entry per item tab");
             assert.sameMembers(got[0].names, [TA, TS], "the item's tags");
             assert.sameMembers(got[1].names, [TS]);
-            assert.strictEqual(got[0].kind, a.getItemTypeIconName(true), "the kind the file-type tiles read");
+            assert.strictEqual(got[0].item, a, "the item the file-type tiles read");
         }
         finally { wv._wvTmPanelDrop(scratch); }
     });
@@ -184,8 +184,8 @@ describe("Weavero — tabs funnel: tag chips", function () {
         wv._tabsMenuTagFilter.include.add("gone");
         wv._tabsMenuFileTypeFilter.include.add("attachmentPDF");
         const tabs = [
-            { libraryID: U(), names: ["pdfonly"], kind: "attachmentPDF" },
-            { libraryID: U(), names: ["bookonly"], kind: "book" },
+            { libraryID: U(), names: ["pdfonly"], item: { getItemTypeIconName: () => "attachmentPDF" } },
+            { libraryID: U(), names: ["bookonly"], item: { getItemTypeIconName: () => "book" } },
         ];
         withMainPopup(tabs, {}, (pop) => {
             assert.isOk(chip(pop, "gone"), "the picked tag keeps its chip");

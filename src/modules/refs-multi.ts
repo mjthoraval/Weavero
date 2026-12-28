@@ -20,8 +20,8 @@
 //     item-menu-viewAttachment, its args as locateMenu.js ViewItem gives them, the default place
 //     first) running Zotero's ViewItem.handleItems (ZoteroPane.viewItems with the alternate-window
 //     flag), "Show in Library" (general-show-in-library: ZoteroPane.selectItems), Copy As (Weavero's
-//     items-list submenu, url.ts), then "Add N to “<target>”" for the selected references in none of
-//     your libraries that write an identifier (add-missing.ts _wvAmAddMany). An entry that applies
+//     items-list submenu, url.ts) -- the parts of one row's menu, row-menu.ts --, then "Add N to “<target>”" for the selected references in none of
+//     your libraries that write an identifier (add-missing.ts _wvAmAddMany). "Open N in Browser", after the Open entries: refs-multi-web.ts. An entry that applies
 //     to none of them is absent.
 // The row buttons act on their own row only, as a row's cell buttons in Zotero's items list do
 // (virtualized-table.jsx _captureMouseUpDown: "Prevent clicks on buttons in cells from selecting
@@ -41,22 +41,30 @@
 // Mixed onto WeaveroPlugin.prototype (index.ts).
 
 import { wvLivePlugin } from "../lib/live";
-import { wvStr, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
-import { wvPopupHost, winOf } from "../lib/dom";
+import { wvStr } from "../lib/l10n";
+import { winOf } from "../lib/dom";
+import { wvFocusRow, wvSecLeave, wvSecTake } from "../lib/pane-hold";
 import { wvAccel, wvAccelAny } from "../lib/keys";
-import { wvMenuImage, wvMenuItem, wvMenuSeparator } from "../lib/menu";
+import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { WvRsState, wvRsClick, wvRsEmpty, wvRsKey } from "../lib/row-select";
 import { WvAtIds, wvAtLookupText } from "../lib/add-target";
+import { wvPvForAdd } from "./pubver";
+import { wvRowCopyAs, wvRowLibraryEntry, wvRowMenuPop, wvRowMenuShow, wvRowOpenEntry } from "./row-menu";
+import { wvRmWebEntry, wvRmWebPlan, type WvRmWeb, type WvRmWebRow } from "./refs-multi-web";
 
 /** What a row stands for: its kind, its key in the list, the copies you have (best first; none
  *  for a reference in none of your libraries), the pane's context, and for a reference you do not
- *  have, its identifiers and the words the user saw. */
+ *  have, its identifiers and the words the user saw. `many`: what its list adds to the menu for several rows (their
+ *  elements given), null when it has nothing to add for them. */
 export interface WvRmInfo {
     kind: "ref" | "cb";
     key: string;
     ids: number[];
     reader: unknown;
     add?: { ids: WvAtIds | null; hint: string } | null;
+    /** Its page, for a paper you do not have (refs-multi-web.ts). */
+    web?: WvRmWeb | null;
+    many?: (rows: Element[]) => ((pop: Element) => void) | null;
 }
 
 interface RmKept { scope: string; keys: Set<string>; anchor: string; focus: string }
@@ -86,8 +94,6 @@ type RmHost = {
     _wvRefsItemLoad(id: number): Promise<RmItem | null>;
     _wvOpenActWin?(from?: unknown): unknown;
     _wvWireTag(): string;
-    _wvBuildCopyAsSubmenu?(doc: Document, sub: Element, getItems: () => unknown): void;
-    _menuItemIconURL?: string;
     _wvAmTarget?(win: unknown): { libraryID: number; collectionID: number | null };
     _wvAmTargetName?(t: unknown): string;
     _wvAmEntryImage?(win: unknown): string;
@@ -107,6 +113,8 @@ function opensExternally(type: string): boolean {
 function addKey(m: WvRmInfo | undefined): string {
     const ids = m && m.kind === "ref" && !m.ids.length && m.add ? m.add.ids : null;
     if (!ids) return "";
+    const pub = wvPvForAdd(ids);
+    if (pub) return "DOI:" + pub.doi;
     if (ids.doi) return "DOI:" + ids.doi.toLowerCase();
     if (ids.arxiv) return "arXiv:" + ids.arxiv.toLowerCase();
     const t = wvAtLookupText(ids);
@@ -123,7 +131,7 @@ class RefsMultiMixin {
             list.setAttribute("data-wv-rm-scope", scope);
             const host = list.parentElement || list;
             const k = kept.get(host);
-            if (!k || k.scope !== scope) kept.set(host, { scope, keys: new Set(), anchor: "", focus: "" });
+            if (!k || k.scope !== scope) kept.set(host, (!k && wvSecTake<RmKept>(list, "rm:" + scope.charAt(0), scope)) || { scope, keys: new Set(), anchor: "", focus: "" });
             // Shift / Ctrl+click select rows, not the text between them (Zotero's rows hold no text
             // selection either).
             list.addEventListener("mousedown", (e: Event) => {
@@ -134,6 +142,14 @@ class RefsMultiMixin {
             });
         }
         catch (e) {}
+    }
+
+    /** The lists of a section's `body` are going: what is selected in them is there in the section Zotero builds anew. */
+    _wvRmLeave(body: Element) {
+        for (const list of Array.from(body.querySelectorAll(LIST_SEL))) {
+            const k = kept.get(list.parentElement || list);
+            if (k && k.keys.size) wvSecLeave(body, "rm:" + k.scope.charAt(0), k.scope, k);
+        }
     }
 
     /** A row of such a list: what it stands for, and its selected state as kept. The list's Tab stop (lib/row-stop.ts) reads the
@@ -212,7 +228,7 @@ class RefsMultiMixin {
             const f = st.focus >= 0 ? rows[st.focus] as HTMLElement | undefined : undefined;
             if (focus && f) {
                 f.setAttribute("tabindex", "-1");
-                try { f.focus({ preventScroll: false }); } catch (e) { f.focus(); }
+                wvFocusRow(f);
             }
         }
         catch (e) { Zotero.debug("[Weavero] refs multi apply err: " + (e instanceof Error ? e.message : "?")); }
@@ -315,7 +331,7 @@ class RefsMultiMixin {
         return rows.some((r) => {
             const info = rowInfo.get(r);
             return !!info && (info.ids.length > 0 || !!addKey(info));
-        });
+        }) || wvRmWebPlan(this._wvRmWebRows(rows, [])).sure > 0;
     }
 
     /** The items the selected rows stand for that you have, once each, in order: each row's copy in
@@ -341,6 +357,15 @@ class RefsMultiMixin {
         }
         const got = await Promise.all(want.map(async (id) => { try { return await P._wvRefsItemLoad(id); } catch (e) { return null; } }));
         return got.filter((it): it is RmItem => !!it && !it.deleted);
+    }
+
+    /** The rows as "Open N in Browser" takes them: the copy of `items` a row stands for, else its page. */
+    _wvRmWebRows(rows: Element[], items: RmItem[]): WvRmWebRow[] {
+        const own = new Map(items.map((it) => [it.id, it as unknown as Zotero.Item]));
+        return rows.map((el) => {
+            const info = rowInfo.get(el);
+            return { el, item: (info && info.ids.length && own.get(info.ids[0])) || null, web: (info && !info.ids.length && info.web) || null, reader: info ? info.reader : null };
+        });
     }
 
     /** Show in Library's items: Zotero selects items of ONE library only (collectionTree.jsx
@@ -400,7 +425,7 @@ class RefsMultiMixin {
     async _wvRmMenu(list: Element, rows: Element[], at: number[]): Promise<boolean> {
         const P = this as unknown as RmHost;
         try {
-            const doc = list.ownerDocument as Document & { createXULElement(n: string): Element };
+            const doc = list.ownerDocument;
             const win = doc.defaultView;
             if (!win) return false;
             const zp = this._wvRmPane(rows[0]);
@@ -422,15 +447,10 @@ class RefsMultiMixin {
             const missing = rows.map((r) => rowInfo.get(r)).filter((x): x is WvRmInfo => !!x && x.kind === "ref" && !x.ids.length && !!x.add);
             const addable = new Set<string>();
             for (const m of missing) { const k = addKey(m); if (k) addable.add(k); }
-            if (!usable.length && !items.length && !addable.size) return false;
-            const old = doc.getElementById(MENU_ID) as (Element & { hidePopup?(): void }) | null;
-            if (old) { try { if (old.hidePopup) old.hidePopup(); } catch (e) {} old.remove(); }
-            const pop = doc.createXULElement("menupopup");
-            pop.id = MENU_ID;
-            pop.setAttribute("data-wv-tag", P._wvWireTag());
+            const webRows = this._wvRmWebRows(rows, items), web = wvRmWebPlan(webRows);
+            if (!usable.length && !items.length && !addable.size && !web.sure) return false;
+            const pop = wvRowMenuPop(doc, MENU_ID, P._wvWireTag());
             pop.setAttribute("data-wv-rm-count", String(rows.length));
-            wvPopupHost(doc).appendChild(pop);
-            pop.addEventListener("popuphidden", (ev: Event) => { if (ev.target === pop) { try { pop.remove(); } catch (e) {} } });
             const groups: Array<() => void> = [];
             // Open PDFs in New Tab / in New Window: Zotero's two entries, the default place first
             // (locateMenu.js ViewItem). Zotero's external viewer setting is honoured as there: the
@@ -438,7 +458,11 @@ class RefsMultiMixin {
             // in another program (fileHandler.<type>), and the other place is shown only when some selected
             // file opens in Zotero's reader (canHandleItem's "alternateWindowBehavior" rule, any
             // item: _addViewOptions).
-            if (usable.length && zp) groups.push(() => {
+            if ((usable.length && zp) || web.pages.length) groups.push(() => {
+                if (usable.length && zp) openEntries(zp);
+                wvRmWebEntry(doc, pop, list, webRows, web);
+            });
+            const openEntries = (zp: RmPane): void => {
                 const types = new Set(usable.map((u) => String(u.attachmentReaderType || "")));
                 const type = types.size === 1 ? Array.from(types)[0] : "mixed";
                 const external = opensExternally(type);
@@ -448,44 +472,19 @@ class RefsMultiMixin {
                 for (const alt of [false, true]) {
                     if (alt && !anyInReader) continue;
                     const where = external && !alt ? "external" : (alt ? !inWindow : inWindow) ? "window" : "tab";
-                    const iconClass = type === "pdf" ? "zotero-menuitem-attachments-pdf" : type === "epub" ? "zotero-menuitem-attachments-epub"
-                        : type === "snapshot" ? "zotero-menuitem-attachments-snapshot" : where === "window" ? "zotero-menuitem-new-window" : "zotero-menuitem-new-tab";
-                    const mi = wvMenuItem(doc, {
-                        iconClass,
-                        attrs: { "data-wv-rm-act": where },
-                        onCommand: () => zp.viewItems ? zp.viewItems(usable, null, { noLocateOnMissing: false, forceAlternateWindowBehavior: alt }) : null,
-                    }, pop);
-                    wvZoteroLabel(mi, wvStr("item-menu-viewAttachment", { attachmentType: type, numAttachments: usable.length, openIn: where }, "label"));
+                    wvRowOpenEntry(doc, pop, "data-wv-rm-act", type, usable.length, where, () => zp.viewItems ? zp.viewItems(usable, null, { noLocateOnMissing: false, forceAlternateWindowBehavior: alt }) : null);
                 }
-            });
+            };
             // Show in Library: the items selected in the items list (ZoteroPane.selectItems), in one
             // library (_wvRmShowLibrary).
             if (show && show.ids.length && zp) groups.push(() => {
                 const ids = show.ids;
-                const mi = wvMenuItem(doc, {
-                    iconClass: "zotero-menuitem-show-in-library",
-                    attrs: { "data-wv-rm-act": "library", "data-wv-rm-lib": String(show.libraryID) },
-                    onCommand: () => zp.selectItems ? zp.selectItems(ids) : null,
-                }, pop);
-                wvZoteroLabel(mi, wvZoteroText("general-show-in-library"));
+                wvRowLibraryEntry(doc, pop, { "data-wv-rm-act": "library", "data-wv-rm-lib": String(show.libraryID) }, () => zp.selectItems ? zp.selectItems(ids) : null);
             });
             // Copy As: the items list's submenu, for these items.
-            if (items.length && typeof P._wvBuildCopyAsSubmenu === "function") groups.push(() => {
-                const menu = doc.createXULElement("menu");
-                menu.setAttribute("data-wv-rm-act", "copy-as");
-                menu.setAttribute("label", wvStr("weavero-menu-copy-as", null, "label"));
-                const icon = P._menuItemIconURL;
-                if (icon) { menu.classList.add("menu-iconic"); wvMenuImage(menu, icon); }
-                const sub = doc.createXULElement("menupopup");
-                menu.appendChild(sub);
-                sub.addEventListener("popupshowing", (ev: Event) => {
-                    if (ev.target !== sub) return;
-                    while (sub.firstChild) sub.firstChild.remove();
-                    const lp = live();
-                    if (lp && lp._wvBuildCopyAsSubmenu) lp._wvBuildCopyAsSubmenu(doc, sub, () => items);
-                });
-                pop.appendChild(menu);
-            });
+            if (items.length) groups.push(() => { wvRowCopyAs(doc, pop, "data-wv-rm-act", items); });
+            const own = rowInfo.get(rows[0]), more = own && own.many ? own.many(rows) : null;
+            if (more) groups.push(() => more(pop));
             // Add N to “<target>”: the references in none of your libraries that write an identifier.
             if (addable.size && typeof P._wvAmAddMany === "function" && P._wvAmTarget && P._wvAmTargetName) groups.push(() => {
                 const target = P._wvAmTargetName!(P._wvAmTarget!(win));
@@ -499,7 +498,7 @@ class RefsMultiMixin {
                 }, pop);
             });
             groups.forEach((g, i) => { if (i) wvMenuSeparator(doc, pop); g(); });
-            (pop as Element & { openPopupAtScreen(x: number, y: number, ctx: boolean): void }).openPopupAtScreen(at[0], at[1], true);
+            wvRowMenuShow(pop, list, at);
             return true;
         }
         catch (e) {

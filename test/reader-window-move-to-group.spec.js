@@ -74,7 +74,7 @@ describe("Weavero — Move Tab in a reader window lists that window's tab groups
         for (const p of PREFS) saved[p] = Zotero.Prefs.get(p);
         for (const p of PREFS) Zotero.Prefs.set(p, true);
         await sleep(1500);   // fixed-wait: the prefs' observers settle the reader-window chrome
-        for (const k of ["A", "B", "C", "D", "E", "F", "M", "H", "K", "L"]) items[k] = await wvT.createTestPDFItem("wv-i91-" + k);
+        for (const k of ["A", "B", "C", "D", "E", "F", "M", "H", "K", "L", "P", "Q"]) items[k] = await wvT.createTestPDFItem("wv-i91-" + k);
         // E, H, K, L: tabs of the MAIN window, opened before the reader window exists.
         for (const k of ["E", "H", "K", "L"]) await wvT.openReaderTab(items[k].id);
         const known = new Set(readerWins());
@@ -287,5 +287,30 @@ describe("Weavero — Move Tab in a reader window lists that window's tab groups
         const grpOf = (k) => rec.extras.filter(e => e.itemID === items[k].id).map(e => e.grp || null);
         for (const k of ["B", "C", "D", "E", "K", "L"]) assert.deepEqual(grpOf(k), [group.id], k + " keeps its group in the record");
         assert.sameMembers(grpOf("F"), [group.id, null], "of F's two tabs, only the chosen one is in the group");
+    });
+
+    // Review of 1.4.0-dev.349, G11: it stayed, listed as closed, and one of its documents opened later joined it.
+    it("a group of this window alone goes with its last tab, and not before", async () => {
+        const mine = lp._tabGroupCreate("WV-TEST last tab", "red"), there = () => lp._tabGroupsGet().some(g => g.id === mine.id);
+        const cross = (k) => win.document.querySelector('.wv-window-tab[data-wv-tab-id="' + tabOf(k).id + '"] .wv-window-tab-close');
+        try {
+            for (const k of ["P", "Q"]) {
+                await lp._wvWTMountTab(win, items[k].id, { select: false, await: true });
+                lp._wvReaderStampTabGroup(win, tabOf(k).id, mine.id);
+            }
+            lp._wvWTRenderStrip(win);
+            assert.deepEqual([groupOf("P"), groupOf("Q")], [mine.id, mine.id], "fixture: both in it");
+            cross("P").click();
+            await wvT.waitFor(() => groupOf("P") === "gone", 5000);
+            lp._wvTabGroupApplyEverywhere();
+            assert.isTrue(there(), "one tab is left: the group stays");
+            cross("Q").click();
+            await wvT.waitFor(() => groupOf("Q") === "gone", 5000);
+            lp._wvTabGroupApplyEverywhere();
+            await wvT.waitFor(() => !there(), 5000);
+            assert.isFalse(there(), "its last tab closed: no group");
+            assert.isTrue(lp._tabGroupsGet().some(g => g.id === group.id), "the other group stays");
+        }
+        finally { if (there()) lp._tabGroupDelete(mine.id); }
     });
 });

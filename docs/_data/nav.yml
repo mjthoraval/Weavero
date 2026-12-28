@@ -1,4 +1,4 @@
-# The documentation's left navigation: five groups (MJT 2026-12-10, Q7). Developer pages are not listed here:
+# The documentation's left navigation: five groups by what the reader wants to do (2026-12-27). Developer pages are not listed here:
 # they are linked from the Development page only (Q8); `nav_parent` in _config.yml's defaults marks their place.
 - group: Start
   pages:
@@ -6,17 +6,29 @@
       url: /
     - title: Weavero's philosophy
       url: /philosophy
-- group: Reading and citing
+    - title: Every feature
+      url: /features/all
+- group: Read a paper
   pages:
-    - title: References and Cited by
+    - title: References and Citing Papers
       url: /features/references
-    - title: Links and relations
-      url: /features/links
+    - title: The Connections window
+      url: /features/connections
     - title: Reader outline
       url: /features/outline
+    - title: Links and relations
+      url: /features/links
     - title: Notes
       url: /features/notes
-- group: Finding your way
+- group: Find papers and people
+  pages:
+    - title: Suggested papers
+      url: /features/suggested
+    - title: Researchers and Citing My Work
+      url: /features/researchers
+    - title: Feeds
+      url: /features/feeds
+- group: Keep your library in order
   pages:
     - title: Filters
       url: /features/filters
@@ -24,21 +36,17 @@
       url: /features/bookmarks
     - title: Tabs and windows
       url: /features/tabs-and-windows
-- group: More features
-  pages:
     - title: Default attachment
       url: /features/default-attachment
-    - title: Feeds
-      url: /features/feeds
-    - title: Researchers and Citing My Work
-      url: /features/researchers
-    - title: Extras
+    - title: Lists, columns and panes
       url: /features/extras
-- group: About
+- group: Help
   pages:
-    - title: Report a problem
-      url: /reporting
+    - title: Works with Weavero
+      url: /features/works-with
     - title: Settings, backups and beta versions
       url: /features/settings-and-backups
+    - title: Report a problem
+      url: /reporting
     - title: Development
       url: /features/development

@@ -4,7 +4,7 @@
 // marks on "图1", "表2", "式(3)" (lib/cite-find.ts). Every text here is invented, in the shape those journals
 // print. The Latin counterparts stand beside them: what must NOT change.
 import { expect } from "chai";
-import { wvCbTextEntries } from "../../src/lib/ref-citedby";
+import { wvCbTextEntries, wvCbChunks } from "../../src/lib/ref-citedby";
 import { wvRefList, wvRefListTextUnreadable } from "../../src/lib/ref-list";
 import { wvOaBeforeNote, wvOaFind, wvOaIsNote, wvOaNotes } from "../../src/lib/ref-other-article";
 import { wvTextAbsent, wvTextUnreadable } from "../../src/lib/text-unreadable";
@@ -34,6 +34,26 @@ describe("chinese papers -- the full text's list (Cited by)", () => {
     it("entries the text ran into one line are cut after an entry's end", () => {
         const t = BODY + "参考文献\n" + [1, 2, 3].map((n) => la(n, `[ ${n} ] `)).join("\n") + " " + [4, 5].map((n) => la(n, `[ ${n} ] `)).join(" ") + "\n" + la(6, "[ 6 ] ");
         expect(starts(t)).to.deep.equal(upTo(6));
+    });
+    it("no heading: labels that do not start at 1, or print no year, are no list", () => {
+        const none = { how: "none", entries: [] };
+        expect(wvCbTextEntries(BODY + "[3] 的方法在2001年提出。\n[4] 的方法在2003年提出。\n[5] 的方法在2005年提出。\n")).to.deep.equal(none);
+        expect(wvCbTextEntries(BODY + "[ 1 ]铺展阶段的液滴。\n[ 2 ]回缩阶段的液滴。\n[ 3 ]静止阶段的液滴。\n")).to.deep.equal(none);
+    });
+    it("one entry alone, its label with no space", () => {
+        expect(wvCbChunks(zh(7, "[7]"))).to.deep.equal([zh(7, "[7]")]);
+    });
+    it("a list of the Chinese standard is cut at its labels only; at its names too when a label is lost", () => {
+        const book = "[ 3 ] 甲乙, 丙丁. 液滴的力学[M]. Quill, A., trans. Nowhere Press, 2003.";
+        expect(starts(BODY + "参考文献\n" + [la(1, "[ 1 ] "), la(2, "[ 2 ] "), book, la(4, "[ 4 ] ")].join("\n"))).to.deep.equal(upTo(4));
+        const e = (n: number) => (n === 5 ? "" : `[${n}]`) + `Quill, A.B., Drop number ${n} on a wall[J]. Journal of Tests, ${1980 + n}, ${n}: 1-9.`;
+        const es = wvCbTextEntries("References\n" + [1, 2, 3, 4, 5, 6, 7].map(e).join("\n")).entries;
+        expect(es.map((x) => (x.match(/Drop number/g) || []).length)).to.deep.equal([1, 1, 1, 1, 1, 1, 1]);
+    });
+    it("a label stays with its entry after an initial; a very short entry stays apart", () => {
+        const e = (n: number) => `[${n}]X. Quill, Y. Orme, Drop number ${n} on a wall, J. Tests ${n}, 5 (200${n}).`;
+        expect(starts("References\n" + [1, 2, 3, 4].map(e).join("\n"))).to.deep.equal(upTo(4));
+        expect(starts("References\n" + [e(1), "[2]甲乙.水论,2001", e(3), e(4)].join("\n"))).to.deep.equal(upTo(4));
     });
 });
 
@@ -126,6 +146,14 @@ describe("chinese papers -- another article's list on the last page", () => {
     it("a third list starting at 1 is a book's: nothing is taken away", () => {
         const L = [1, 2, 3, 1, 2, 3, 1, 2, 3].map((n, i) => ({ n, page: i, at: i }));
         expect(wvOaFind(L, [], { lastPage: 8, han: true, between: () => "" })).to.equal(null);
+    });
+    it("full text: only the \"goes on from\" note; a blank page at the end; both lists on one page", () => {
+        const from = BODY + "\f参考文献\n" + own(1, 6) + "\n\f" + other(5) + "\n(上接第43页)\n" + own(7, 8);
+        expect([others(from), starts(from)]).to.deep.equal([0, upTo(8)]);
+        const blank = BODY + "\f参考文献\n" + own(1, 6) + "\n\f" + BODY.slice(0, 200) + "\n参考文献\n" + other(4) + "\n\f \n";
+        expect([others(blank), starts(blank)]).to.deep.equal([0, upTo(6)]);
+        const page = BODY + "\f参考文献\n" + own(1, 6) + "\n" + other(5) + "\n" + own(7, 8);
+        expect([others(page), starts(page)]).to.deep.equal([0, upTo(8)]);
     });
 });
 
@@ -253,11 +281,16 @@ describe("chinese papers -- a text that cannot be read", () => {
         ["run together", "thedropspreadsonthewallandrecoilsthen.".repeat(60)],
         ["a table of numbers with its words", "Drop size 1.25 2.50 (3.75) speed 4.00 5.10; ".repeat(60)],
         ["a short text", signs.slice(0, 400)],
+        ["a table of numbers with its Chinese words", "液滴 (1) = 2.5, (3) = 4.5; ".repeat(60)],
+        ["a table of numbers and signs with its Latin words", "Drop (1) = 2.5, (3) = 4.5; ".repeat(60)],
     ];
     for (const [name, t] of fine) it("readable, or nothing to say: " + name, () => expect(wvTextUnreadable(t)).to.equal(false));
     it("the structure's text is judged the same", () => {
         const doc = (t: string) => ({ content: [{ type: "paragraph", content: [{ text: t }] }] });
         expect([wvRefListTextUnreadable(doc(signs)), wvRefListTextUnreadable(doc(BODY)), wvRefListTextUnreadable(null)]).to.deep.equal([true, false, false]);
+    });
+    it("letters lost among the signs are no words: unreadable", () => {
+        expect(wvTextUnreadable("a'()*+,-.b /012()3'4c5 d67+89(k ".repeat(60))).to.equal(true);
     });
 });
 
@@ -313,5 +346,10 @@ describe("chinese papers -- figures, tables and equations", () => {
     it("the structure's captions too", () => {
         const s = { content: [{ type: "caption", anchor: { pageRects: [[4, 50, 100, 300, 110]] }, content: [{ text: "图3 液滴的回缩" }] }] };
         expect(wvCfDocTargets(s).map((f) => [f.kind, f.key, f.pos.pageIndex])).to.deep.equal([["figure", "3", 4]]);
+    });
+    it("a figure named inside a line, a title's word after it; the structure's two captions of one figure", () => {
+        expect(marks(["由图1 试验数据得到压力。"])).to.deep.equal([["figure", "图1", "1", 3]]);
+        const t = wvCfFindTargets([], { captions: [{ text: "图1 试验装置", pageIndex: 3, rects: [[50, 100, 300, 110]] }, { text: "Fig.1 Experimental set-up", pageIndex: 3, rects: [[50, 86, 300, 96]] }] });
+        expect(t.figure.get("1")).to.deep.include({ pageIndex: 3 });
     });
 });

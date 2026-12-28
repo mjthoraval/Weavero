@@ -21,13 +21,16 @@
 //              P184, doctoral student P185, ORCID P496, IdRef P269, OpenAlex
 //              P10283 (CC0; research doc 2: WDQS rate-limited this month)
 
+import { wvDegreeOf } from "./people-degree";
+import { wvPostState } from "./people-when";
+import { wvPpToday } from "./people-record";
 import { wvHanName } from "./people-han";
 import { WvPpLine, WvPpRecord, WvPpRef, wvPpFormLines, wvPpGroups, wvPpMatchLines, wvPpNameJoin, wvPpNameMatch, wvPpNormId, wvPpSplitName, wvPpIds, wvPpSame } from "./people-record";
 import { wvPpRorId } from "./people-org";
 import { wvPpGrantsFromOrcid } from "./people-grants";
 import { WV_PP_PROFILES, WV_PP_PROFILE_OTHER, wvPpProfileId, wvPpProfileOfOrcid, wvPpProfileRead } from "./people-profiles";
 import { wvFdIsAlertsDoc } from "./feed-score";
-import { wvOaAbstract, wvOaAuthorName, wvOaNobodys, wvOaNobodysName } from "./openalex";
+import { wvOaAbstract, wvOaAuthorName, wvOaNobodys, wvOaNobodysName, wvOaPages } from "./openalex";
 import { wvApsTalkURL } from "./aps-talk";
 
 // The forms of a researcher's name each source gives (people4, the Other
@@ -52,6 +55,9 @@ const encPath = (s: string) => {
     const t = String(s || "").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
     return /(?:^|\/)\.{1,2}(?:\/|$)/.test(t) ? enc(t) : t.split(/([/:])/).map((p, i) => (i % 2 ? p : enc(p))).join("");
 };
+/** Several DOIs as one value of OpenAlex's filter: any of them. A comma parts two filters and "|" two values, unless the value is quoted:
+ *  one such DOI, and the whole request is refused. */
+export const wvPpAnyDoi = (dois: readonly string[]): string => dois.map((d) => (/[,|]/.test(d) ? "%22" + encPath(d) + "%22" : encPath(d))).join("|");
 
 /** The requests, one place (the specs' stub matches on these). */
 export const WV_PP_API = {
@@ -83,15 +89,28 @@ export const WV_PP_API = {
     openalexGrants: (ids: string[]) => "https://api.openalex.org/awards?filter=id:" + ids.map(encPath).join("|") + "&per_page=100&select=id,funded_outputs_count,start_year,end_year,lead_investigator,landing_page_url",
     /** Who signs the papers naming these grants, one page of 200 (nsfc140). */
     openalexGrantWorks: (ids: string[]) => "https://api.openalex.org/works?filter=awards.id:" + ids.map(encPath).join("|") + "&per_page=200&select=id,authorships,awards",
-    /** A work's OpenAlex id and how often it is cited, by its DOI (Citing Papers' online part,
-     *  citefmt140: modules/cited-by.ts _wvCbOnlineLoad). */
-    openalexWorkId: (doi: string) => "https://api.openalex.org/works/doi:" + encPath(doi) + "?select=id,doi,cited_by_count",
+    /** A work's OpenAlex id, how often it is cited and the ids of the works similar to it, by its DOI (Citing Papers' online
+     *  part, citefmt140: modules/cited-by.ts _wvCbOnlineLoad; lib/similar.ts). */
+    openalexWorkId: (doi: string) => "https://api.openalex.org/works/doi:" + encPath(doi) + "?select=id,doi,cited_by_count,related_works",
+    /** The ids of the works similar to each of 100 papers at most, by their DOIs (lib/suggest.ts wvSgRelated). `locations`:
+     *  a preprint that has been published comes under the journal's DOI, the preprint among its places. */
+    openalexRelated: (dois: string[]) => "https://api.openalex.org/works?filter=doi:" + wvPpAnyDoi(dois) + "&per_page=100&select=id,doi,related_works,locations",
+    /** How often each of 100 papers at most is cited, by their DOIs or by OpenAlex's ids (lib/work-totals.ts). */
+    openalexTotals: (dois: string[]) => "https://api.openalex.org/works?filter=doi:" + wvPpAnyDoi(dois) + "&per_page=100&select=id,doi,cited_by_count",
+    /** The references of each of 100 papers at most, as OpenAlex's ids; then what 100 works are (lib/online-lists.ts). */
+    openalexRefs: (dois: string[]) => WV_PP_API.openalexTotals(dois).replace(/cited_by_count$/, "referenced_works"),
+    openalexNamesById: (ids: string[]) => WV_PP_API.openalexTotalsById(ids).replace(/cited_by_count$/, "display_name,publication_year,authorships"),
+    openalexTotalsById: (ids: string[]) => "https://api.openalex.org/works?filter=ids.openalex:" + ids.map(encPath).join("|") + "&per_page=100&select=id,doi,cited_by_count",
+    /** The works `ids` (OpenAlex's, 100 at most) in one list request: the similar papers' words (modules/connections-similar.ts).
+     *  Filter and page size: help.openalex.org, read 2026-12-26. */
+    openalexWorksById: (ids: string[]) => "https://api.openalex.org/works?filter=ids.openalex:" + ids.map(encPath).join("|")
+        + "&per_page=100&select=id,doi,display_name,publication_year,primary_location,authorships,is_retracted,biblio,abstract_inverted_index",
     /** The works citing work `id` (an OpenAlex W id), newest first, 200 a page: `next`, a page number ("#2") or
      *  OpenAlex's cursor ("*" for the first page), which it gives only to a key (lib/cited-online.ts wvCoAsk). `abs`:
      *  their abstracts too, for their relevance (relsort141: only while Rank by Relevance is on; twice the bytes). */
     openalexCiting: (id: string, next: string, abs = false) => "https://api.openalex.org/works?filter=cites:" + encPath(id)
         + "&per_page=200&" + (/^#\d+$/.test(next) ? "page=" + next.slice(1) : "cursor=" + enc(next || "*"))
-        + "&select=id,doi,display_name,publication_year,primary_location,authorships,type" + (abs ? ",abstract_inverted_index" : "") + "&sort=publication_year:desc",
+        + "&select=id,doi,display_name,publication_year,primary_location,authorships,type,biblio" + (abs ? ",abstract_inverted_index" : "") + "&sort=publication_year:desc",
     orcidRecord: (orcid: string) => "https://pub.orcid.org/v3.0/" + orcid + "/record",
     thesesSearch: (name: string) => "https://theses.fr/api/v1/personnes/recherche/?q=" + enc(name) + "&debut=0&nombre=200",
     thesesPerson: (ppn: string) => "https://theses.fr/api/v1/personnes/personne/" + ppn,
@@ -180,9 +199,9 @@ export function wvPpAuthorOfWork(json: any, last: string, first: string): { id: 
         const au = a && a.author;
         const name = wvOaAuthorName(a);
         const parts = name.trim().split(/\s+/);
-        // OpenAlex writes "First Last": try every split, last words as the last name.
+        // OpenAlex writes "First Last": try every split, last words as the last name; all of them for a name in one word.
         let ok = false;
-        for (let k = 1; k < parts.length && !ok; k++) {
+        for (let k = 0; k < parts.length && !ok; k++) {
             if (wvPpNameMatch(parts.slice(k).join(" "), parts.slice(0, k).join(" "), last, first)) ok = true;
         }
         if (ok && au && au.id) fits.push(a);
@@ -201,7 +220,7 @@ export interface WvPpS2Paper { externalIds?: { DOI?: string } | null; abstract?:
 /** Does a name as Semantic Scholar writes it ("G. Wilson") fit the researcher's? Every split of its words tried. */
 function s2NameFits(name: string, last: string, first: string): boolean {
     const parts = String(name || "").trim().split(/\s+/);
-    for (let k = 1; k < parts.length; k++) if (wvPpNameMatch(parts.slice(k).join(" "), parts.slice(0, k).join(" "), last, first)) return true;
+    for (let k = 0; k < parts.length; k++) if (wvPpNameMatch(parts.slice(k).join(" "), parts.slice(0, k).join(" "), last, first)) return true;
     return false;
 }
 
@@ -437,6 +456,8 @@ export interface WvPpWork {
      *  to a library item. */
     absSrc?: "s2" | "aps" | "epmc";
     absDate?: string;
+    /** Europe PMC's, kept whole (people-epmc.ts wvPpEpmcAbsOld). */
+    absWhole?: boolean;
     /** Its abstract, rebuilt from OpenAlex's `abstract_inverted_index` of the same works request (lib/openalex.ts
      *  wvOaAbstract), shown by the Researchers tab's item pane for a work none of your libraries holds (pabs140).
      *  Absent when OpenAlex has none, and in a cache written before 1.4.0-pabs140.1 (a Refresh writes it). */
@@ -523,14 +544,6 @@ export function wvPpWorkListType(w: { id?: string; type?: string; venue?: string
     return w.venue || w.doi ? "journalArticle" : "document";
 }
 
-/** The pages of a citation from OpenAlex `biblio`: one number when the two
- *  ends are the same (an article number, "105944"), else "first–last". */
-function biblioPages(b: any): string {
-    const f = String((b && b.first_page) || "").trim(), l = String((b && b.last_page) || "").trim();
-    if (!f) return "";
-    return l && l !== f ? f + "–" + l : f;
-}
-
 /** A work whose title is nothing but a DOI -- its own, or any: a publisher's
  *  supplementary file (AIP's "10.1063/5.9912942.8": Crossref holds them as
  *  datasets titled by their DOI, OpenAlex copies them as works). Never listed,
@@ -599,7 +612,7 @@ export function wvPpWorks(json: any, self: readonly string[] = []): WvPpWork[] {
             oaType: w.type ? String(w.type).replace(/^https:\/\/openalex\.org\/types\//, "") : undefined,
             volume: String((w.biblio && w.biblio.volume) || "").trim() || undefined,
             issue: String((w.biblio && w.biblio.issue) || "").trim() || undefined,
-            pages: biblioPages(w.biblio) || undefined,
+            pages: wvOaPages(w.biblio) || undefined,
             cited: typeof w.cited_by_count === "number" && Number.isFinite(w.cited_by_count) ? w.cited_by_count : undefined,
         });
         // Only when there is one: the cache keeps no empty field for each of a person's hundreds of works.
@@ -632,7 +645,7 @@ export function wvPpKeepAbstracts(works: WvPpWork[], prev: readonly WvPpWork[] |
     for (const w of prev || []) if (w && w.absSrc && w.abstract) { had.set(w.id, w); if (w.doi) had.set(w.doi.toLowerCase(), w); }
     for (const w of had.size ? works : []) {
         const p = w.abstract ? undefined : (w.doi && had.get(w.doi.toLowerCase())) || had.get(w.id);
-        if (p) { w.abstract = p.abstract; w.absSrc = p.absSrc; w.absDate = p.absDate; }
+        if (p) { w.abstract = p.abstract; w.absSrc = p.absSrc; w.absDate = p.absDate; if (p.absWhole) w.absWhole = true; }
     }
     return works;
 }
@@ -644,9 +657,8 @@ export function wvPpWorksCount(json: any): number {
 
 // ---- ORCID --------------------------------------------------------------------
 
-const PHD_RE = /\b(ph\.?\s?d|d\.?\s?phil|doctor|doctorat|doctorate|doctoral|dr\.?\s?rer|th[eè]se)\b/i;
-/** Whether a role on ORCID reads as a doctorate. */
-export const wvPpOrcidIsPhd = (role: unknown): boolean => PHD_RE.test(typeof role === "string" ? role : "");
+/** Whether a role on ORCID reads as a research doctorate (lib/people-degree.ts). */
+export const wvPpOrcidIsPhd = (role: unknown): boolean => wvDegreeOf(role) === "phd";
 
 /** An ORCID record's affiliations of one group ("employments"), each as ORCID wrote it. */
 export function wvPpOrcidAffs(json: any, group: string, inner: string): any[] {
@@ -660,11 +672,11 @@ export function wvPpOrcidAffs(json: any, group: string, inner: string): any[] {
 const yearOf = (d: any) => { const v = d && d.year && d.year.value; return v ? Number(v) || null : null; };
 
 /** A person's ORCID record's lines (confirmed: ORCID is a confirmed source):
- *  the CURRENT position(s) and institution(s) -- employments without an end
- *  -- and the country of each (its organization.address.country, people3);
+ *  the CURRENT position(s) and institution(s) -- employments that run on the
+ *  day `today` (lib/people-when.ts) -- and the country of each (its organization.address.country, people3);
  *  the PhD (an education or qualification whose role reads as a doctorate:
  *  its institution, its country, its end year), the web pages. */
-export function wvPpFromOrcid(json: any, orcid: string): WvPpLine[] {
+export function wvPpFromOrcid(json: any, orcid: string, today = wvPpToday()): WvPpLine[] {
     const url = WV_PP_WEB.orcid(orcid);
     const out: WvPpLine[] = [{ fact: "orcid", value: orcid, source: "orcid", url, status: "confirmed" }];
     // The institution's ROR id, where ORCID gives one ("disambiguated-organization"; its other registries are not ours).
@@ -684,10 +696,10 @@ export function wvPpFromOrcid(json: any, orcid: string): WvPpLine[] {
         out.push(l);
     };
     const countryOf = (e: any) => wvPpCountryOf(e && e.organization && e.organization.address && e.organization.address.country);
-    // The open posts, the one that started last first; one without a start last.
-    const open = wvPpOrcidAffs(json, "employments", "employment-summary").filter((e) => !e["end-date"]);
+    // The posts of today, the one that started last first; one without a start last.
+    const open = wvPpOrcidAffs(json, "employments", "employment-summary").filter((e) => wvPostState(e, today) === "now");
     for (const e of open.sort((a, b) => (yearOf(b["start-date"]) || 0) - (yearOf(a["start-date"]) || 0))) {
-        const y = wvPpYears(yearOf(e["start-date"]), null, true);
+        const since = yearOf(e["start-date"]), end = yearOf(e["end-date"]), y = since ? wvPpYears(since, end, !end) : "";
         if (e["role-title"]) add("position", e["role-title"], y);
         add("institution", e.organization && e.organization.name, y, rorOf(e));
         add("country", countryOf(e));
@@ -773,14 +785,18 @@ const IDREF_JOB = /^(?!direct(?:eur|rice) de thèse)(?:professeure?|ma[iî]tre(?
 /** A birth or a death: the year of such a note is no post's ("Physicien né en 1950"). */
 const IDREF_LIFE = /(?<!\p{L})(?:née?|naissance|morte?|décédée?|décès)(?!\p{L})/iu;
 
+/** What stands before a year and is no part of the post: any word after a bracket or "depuis", else a month, a season, "vers". */
+const IDREF_DATED = new RegExp("^(.+?)(?:[\\s,;]*\\(\\s*(depuis|en)?\\s*(?:\\p{L}+\\s+)?|[\\s,;]+(?:(depuis)\\s+(?:\\p{L}+\\s+)?|(?:en\\s+)?(?:(?:janv(?:ier)?|f[ée]v(?:r(?:ier)?)?|mars|avr(?:il)?|mai|juin|juil(?:let)?|ao[uû]t"
+    + "|sept(?:embre)?|oct(?:obre)?|nov(?:embre)?|d[ée]c(?:embre)?|printemps|été|automne|hiver|début|fin|vers|environ)\\.?\\s+)?))((?:19|20)\\d\\d)(?:\\s*[-–]\\s*((?:19|20)\\d\\d))?\\)?$", "iu");
+
 /** A dated note's text and its years, null when it ends with no date: "… (en 2002)", "…, 2009", "… (2010-2015)",
  *  "… depuis septembre 2018". */
 function idrefDated(text: string): { value: string; years: string; last: number } | null {
     const t = text.replace(/\s+/g, " ").trim().replace(/\.$/, "");
-    const m = /^(.+?)[\s,;(]+(depuis|en)?\s*(?:\p{L}+\s+)?((?:19|20)\d\d)(?:\s*[-–]\s*((?:19|20)\d\d))?\)?$/iu.exec(t);
+    const m = IDREF_DATED.exec(t);
     if (!m) return null;
-    const open = /^depuis$/i.test(m[2] || "");
-    return { value: m[1].trim(), years: m[3] + (open ? "–" : m[4] ? "–" + m[4] : ""), last: Number(m[4] || m[3]) };
+    const [, value, how, since, from, to] = m, open = /^depuis$/i.test(how || since || "");
+    return { value: value.trim(), years: from + (open ? "–" : to ? "–" + to : ""), last: Number(to || from) };
 }
 
 /** What IdRef's notice `ppn` says: the ids it carries (confirmed: MJT's answer 3), and, suggested, the year of birth and
@@ -856,6 +872,9 @@ export function wvPpWikidataQuery(by: { qid?: string; orcid?: string }): string 
     const qid = wvPpNormId("wikidata", by.qid || ""), orcid = wvPpNormId("orcid", by.orcid || "");
     if (!qid && !orcid) return null;
     const who = qid ? "VALUES ?p { wd:" + qid + " }" : "?p wdt:P496 \"" + orcid + "\" .";
+    // Named in each part: the QLever mirror reads an OPTIONAL or a branch of a UNION on its own, and one without the person
+    // for the whole of Wikidata (its 30 s limit ended the request, measured 2026-12-26).
+    const linked = who + " ?p wdt:P184|wdt:P185 ?o .";
     // The person's names (people4: aliases in every language, the English,
     // "mul" or Chinese label) and their links are two branches of one UNION, so their rows
     // add up instead of multiplying (a name per row, a link per row; the same
@@ -867,25 +886,26 @@ export function wvPpWikidataQuery(by: { qid?: string; orcid?: string }): string 
         "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>",
         "SELECT ?p ?pOrcid ?pIdref ?pOa ?pBirth ?pName ?idp ?idv ?rel ?o ?oLabel ?oOrcid ?oIdref ?oOa WHERE {",
         "  " + who,
-        "  OPTIONAL { ?p wdt:P496 ?pOrcid }",
-        "  OPTIONAL { ?p wdt:P269 ?pIdref }",
-        "  OPTIONAL { ?p wdt:P10283 ?pOa }",
-        "  OPTIONAL { ?p wdt:P569 ?pBirth }",
+        "  OPTIONAL { " + who + " ?p wdt:P496 ?pOrcid }",
+        "  OPTIONAL { " + who + " ?p wdt:P269 ?pIdref }",
+        "  OPTIONAL { " + who + " ?p wdt:P10283 ?pOa }",
+        "  OPTIONAL { " + who + " ?p wdt:P569 ?pBirth }",
         "  OPTIONAL {",
-        "    { ?p skos:altLabel ?pName }",
+        "    { " + who + " ?p skos:altLabel ?pName }",
         "    UNION",
-        "    { ?p rdfs:label ?pName FILTER(LANG(?pName) = \"en\" || LANG(?pName) = \"mul\" || STRSTARTS(LANG(?pName), \"zh\")) }",
+        "    { " + who + " ?p rdfs:label ?pName FILTER(LANG(?pName) = \"en\" || LANG(?pName) = \"mul\" || STRSTARTS(LANG(?pName), \"zh\")) }",
         "    UNION",
         // One row an id: a branch of the union too.
-        "    { VALUES ?idp { " + WV_PP_PROFILES.filter((d) => d.wd).map((d) => "wdt:" + d.wd).join(" ") + " } ?p ?idp ?idv }",
+        "    { " + who + " VALUES ?idp { " + WV_PP_PROFILES.filter((d) => d.wd).map((d) => "wdt:" + d.wd).join(" ") + " } ?p ?idp ?idv }",
         "    UNION",
         "    {",
+        "      " + who,
         "      VALUES ?rel { wdt:P184 wdt:P185 }",
         "      ?p ?rel ?o .",
-        "      OPTIONAL { ?o rdfs:label ?oLabel FILTER(LANG(?oLabel) = \"en\" || LANG(?oLabel) = \"mul\") }",
-        "      OPTIONAL { ?o wdt:P496 ?oOrcid }",
-        "      OPTIONAL { ?o wdt:P269 ?oIdref }",
-        "      OPTIONAL { ?o wdt:P10283 ?oOa }",
+        "      OPTIONAL { " + linked + " ?o rdfs:label ?oLabel FILTER(LANG(?oLabel) = \"en\" || LANG(?oLabel) = \"mul\") }",
+        "      OPTIONAL { " + linked + " ?o wdt:P496 ?oOrcid }",
+        "      OPTIONAL { " + linked + " ?o wdt:P269 ?oIdref }",
+        "      OPTIONAL { " + linked + " ?o wdt:P10283 ?oOa }",
         "    }",
         "  }",
         "} LIMIT 400",

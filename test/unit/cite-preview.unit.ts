@@ -35,6 +35,9 @@ describe("cite-preview: the lines of a page", () => {
     it("a sideways text is a run of its own", () => {
         expect(wvCpSegs([ch(0, 0), ch(5, 0, false, 270), ch(10, 0)]).map((x) => x.rot)).to.deep.equal([0, 270, 0]);
     });
+    it("a very short last line is a line of its own", () => {
+        expect(wvCpSegs([ch(0, 0), ch(5, 0, true), ch(0, 12, true)]).map((x) => x.rect)).to.deep.equal([[0, 0, 10, 10], [0, 12, 5, 22]]);
+    });
 });
 
 describe("cite-preview: what is drawn", () => {
@@ -284,6 +287,87 @@ describe("cite-preview: what is drawn", () => {
         expect(wvCpCrop([], [box(300, 300, 340)], [], PAGE)!.crop[2]).to.be.greaterThan(500);
         expect(wvCpCrop([], [], [], PAGE)).to.equal(null);
     });
+    /** The left and right edges of the picture drawn for the citation `t`. */
+    const sides = (page: WvCpSeg[], t: number[]) => { const c = wvCpCrop(page, [t], [], PAGE)!.crop; return [c[0], c[2]]; };
+    it("narrow lines beside a figure, full lines above or below: the narrow lines' width", () => {
+        const down = col(72, 300, 80, 10).concat(col(72, 540, 200, 30));
+        expect(sides(down, box(100, 80 + 12 * 7, 130)), "three full lines within five rows").to.deep.equal([64, 308]);
+        expect(sides(down, box(100, 80 + 12 * 3, 130)), "the full lines six rows down and more").to.deep.equal([64, 308]);
+        const up = col(72, 540, 80, 30).concat(col(72, 300, 440, 10));
+        expect(sides(up, box(100, 440 + 12 * 6, 130)), "above").to.deep.equal([64, 308]);
+    });
+    it("an indented quotation and a short line alone get the column's width; a heading a little wider than a narrow column does not widen it", () => {
+        const quote = col(72, 540, 60, 10).concat(col(84, 528, 192, 4), col(72, 540, 252, 10));
+        expect(sides(quote, box(150, 204, 180))).to.deep.equal([64, 548]);
+        const alone = col(72, 540, 60, 10).concat([seg(72, 196, 200)], col(72, 540, 224, 10));
+        expect(sides(alone, box(150, 196, 180))).to.deep.equal([64, 548]);
+        expect(sides(col(72, 192, 80, 20).concat([seg(72, 336, 220)]), box(100, 284, 130))).to.deep.equal([64, 200]);
+    });
+    it("an equation without a number, just past the next column's edge, stays out", () => {
+        const y = 326, right = col(316, 558, 80, 20).concat(col(316, 558, y + 18, 20));
+        const left = col(54, 296, 80, 20).concat(col(54, 296, y + 18, 20));
+        expect(sides(left.concat(right, [seg(120, y, 322)]), box(100, 296, 130))).to.deep.equal([46, 304]);
+        const cut = left.flatMap((s) => [seg(54, s.rect[1], 150), seg(168, s.rect[1], 296)]);
+        expect(sides(cut.concat(right, [seg(240, y, 372)]), box(400, 296, 430))).to.deep.equal([308, 566]);
+        const ragged = left.map((s, i) => seg(54, s.rect[1], i % 2 ? 290 : 296));
+        expect(sides(ragged.concat(right, [seg(292, y, 420)]), box(400, 296, 430))).to.deep.equal([308, 566]);
+    });
+    it("an equation overhanging the column, no text beside it, does not widen it", () => {
+        const L = col(54, 296, 80, 20), R = col(316, 558, 80, 20);
+        expect(sides(L.concat([seg(150, 336, 330)]), box(100, 296, 130))).to.deep.equal([46, 304]);
+        expect(sides(R.concat([seg(280, 336, 460)]), box(400, 296, 430))).to.deep.equal([308, 566]);
+        expect(sides(L.concat([seg(250, 330, 330), seg(350, 330, 360)]), box(100, 260, 130))).to.deep.equal([46, 304]);
+        expect(sides(R.concat([seg(282, 330, 362), seg(252, 330, 262)]), box(400, 260, 430))).to.deep.equal([308, 566]);
+    });
+    it("loose gaps are crossed to the left too; not by a line with a piece on another row, nor by a page-wide abstract", () => {
+        const loose = Array.from({ length: 40 }, (_, i) => {
+            const a = 350 + 23 * (i % 4), b = a + 60 + 11 * (i % 3), y = 80 + 12 * i;
+            return [seg(316, y, a), seg(a + 18, y, b), seg(b + 18, y, 558)];
+        }).flat();
+        expect(sides(col(54, 298, 80, 40).concat(loose), box(535, 320, 555))).to.deep.equal([308, 566]);
+        const two = col(54, 296, 80, 40).concat(col(316, 558, 80, 40));
+        expect(sides(two.concat([seg(230, 572, 400), seg(420, 596, 440)]), box(100, 536, 130))).to.deep.equal([46, 304]);
+        const abs = [250, 262].flatMap((y) => [seg(54, y, 420), seg(438, y, 558)]);
+        expect(sides(abs.concat(col(54, 296, 300, 30), col(316, 558, 300, 30)), box(100, 324, 130))).to.deep.equal([46, 304]);
+    });
+    it("line numbers, labels on every row, an equation's number by a narrow gutter, a stray mark", () => {
+        const nums = Array.from({ length: 40 }, (_, i) => seg(40, 60 + 12 * i, 50));
+        expect(sides(col(72, 540, 60, 40).concat(nums), box(100, 300, 130)), "line numbers are not drawn").to.deep.equal([64, 548]);
+        const labels = Array.from({ length: 30 }, (_, i) => [seg(306, 80 + 12 * i, 314), seg(318, 80 + 12 * i, 558)]).flat();
+        expect(sides(col(54, 296, 80, 30).concat(labels), box(400, 200, 430)), "labels are drawn").to.deep.equal([301, 566]);
+        const ends = [296, 270, 288, 262, 291, 279, 296, 268, 284, 275];
+        const ragged = Array.from({ length: 40 }, (_, i) => seg(54, 80 + 12 * i, ends[i % 10])).filter((_, i) => i !== 20).concat([seg(130, 320, 230), seg(286, 320, 296)]);
+        expect(sides(ragged.concat(col(310, 558, 80, 40)), box(400, 320, 430)), "number").to.deep.equal([303, 566]);
+        const gap = col(316, 558, 80, 40).filter((_, i) => i !== 18);
+        expect(sides(col(54, 296, 80, 40).concat(gap, [seg(306, 80 + 12 * 18, 314)]), box(400, 200, 430)), "mark").to.deep.equal([308, 566]);
+    });
+    it("the height: from the paragraph's own line step, half the white kept, the column's own rows", () => {
+        const list = Array.from({ length: 16 }, (_, k) => col(72, 540, 60 + 40 * k, 2)).flat();
+        for (const y of [380, 392]) {
+            const c = wvCpCrop(list, [box(100, y, 130)], [], PAGE)!.crop;
+            expect(c[1], "top, line at " + y).to.be.closeTo(335.8, 0.01);
+            expect(c[3], "bottom, line at " + y).to.be.closeTo(446.2, 0.01);
+        }
+        expect(wvCpCrop(col(72, 540, 60, 50), [box(300, 300, 340)], [], PAGE)!.crop).to.deep.equal([64, 251, 548, 359]);
+        const c = wvCpCrop(col(54, 296, 400, 20).concat(col(316, 558, 80, 47)), [box(100, 412, 130)], [], PAGE)!.crop;
+        expect(c[1]).to.be.closeTo(395.8, 0.01);
+    });
+    it("the citation's parts elsewhere, the other column's citation, sideways text, a box off the page, a running head", () => {
+        const t = [box(270, 300, 296), box(316, 312, 340)];
+        expect(wvCpCrop(col(54, 296, 80, 19).concat(col(316, 558, 312, 20)), t, [], PAGE)!.tints, "next column, one line lower").to.deep.equal([t[0]]);
+        const f = [box(500, 192, 540), box(72, 500, 100)];
+        expect(wvCpCrop(col(72, 540, 60, 12).concat(col(72, 540, 500, 20)), f, [], PAGE)!.crop[3], "a figure between its two lines").to.be.lessThan(500);
+        const up = [box(100, 700, 130), box(400, 80, 430)];
+        expect(wvCpCrop(col(72, 540, 60, 5).map((s) => ({ ...s, rot: 270 })), up, [], PAGE)!.tints).to.deep.equal([up[0]]);
+        const two = col(54, 296, 80, 40).concat(col(316, 558, 80, 40)), a = box(100, 200, 130);
+        expect(wvCpCrop(two, [a], [box(400, 200, 430)], PAGE)!.tints).to.deep.equal([a]);
+        const side = Array.from({ length: 20 }, (_, i): WvCpSeg => ({ rect: [100 + 12 * i, 100, 110 + 12 * i, 700], fs: 10, rot: 270 }));
+        expect(wvCpCrop(side, [[160, 300, 170, 340]], [], PAGE)!.crop).to.deep.equal([92, 244, 346, 396]);
+        expect(wvCpCrop([], [box(300, 900, 340)], [], PAGE)).to.equal(null);
+        expect(wvCpCrop(col(700, 900, 60, 20), [box(750, 180, 780)], [], PAGE)).to.equal(null);
+        expect(sides(col(72, 540, 80, 50).concat([seg(60, 30, 552)]), box(100, 440, 130))).to.deep.equal([64, 548]);
+        expect(sides(col(54, 296, 80, 50).concat([seg(300, 30, 400)]), box(100, 320, 130))).to.deep.equal([46, 304]);
+    });
 });
 
 describe("cite-preview: the band of the page drawn", () => {
@@ -355,8 +439,32 @@ describe("cite-preview: where the picture goes", () => {
         expect([p.side, p.x, p.w]).to.deep.equal(["right", 428, 364]);
         expect(wvCpPlace(size, [[8, 8, 600, 392]], [100, 300], small, false)).to.equal(null);
     });
+    it("a menu and the list opened from it: never over either, wherever there is room (MJT 2026-12-26 23:01, his picture's places)", () => {
+        // The card 440-974, its list 967-1483, in a window 1631 wide: the picture went left of the list, behind the card.
+        const card = [440, 233, 974, 516], list = [967, 366, 1483, 478], both = [440, 233, 1483, 516], all = [card, list];
+        const p = wvCpPlace({ w: 640, h: 190 }, [both, ...all], [1230, 410], [8, 8, 1623, 651], false, all)!;
+        for (const b of all) expect(over(p, b)).to.equal(false);
+        // Without the boxes to keep clear of, it is over the card: what this guards.
+        expect(over(wvCpPlace({ w: 640, h: 190 }, [list], [1230, 410], [8, 8, 1623, 651], false)!, card)).to.equal(true);
+        // No room beside, over or under them: none.
+        expect(wvCpPlace({ w: 640, h: 190 }, [[8, 8, 1500, 640]], [700, 300], [8, 8, 1623, 651], false, [[8, 8, 1500, 640]])).to.equal(null);
+    });
+    it("a small window: beside the list and under the menu it was opened from, before no picture at all", () => {
+        // Measured 2026-12-26 23:12, window 1000 x 600: there was room under the menu, left of its list, and no picture came.
+        const menu = [242, 182, 650, 315], list = [645, 218, 1112, 552], both = [242, 182, 1112, 552], all = [menu, list];
+        for (const w of [600, 641]) {
+            const p = wvCpPlace({ w, h: 167 }, [both, ...all], [870, 340], [8, 8, 992, 592], false, all)!;
+            for (const b of all) expect(over(p, b)).to.equal(false);
+            expect([p.y, p.w]).to.deep.equal([323, Math.min(w, 629)]);
+        }
+    });
     it("a picture taller than the window is as tall as the window", () => {
         expect(wvCpPlace({ w: 300, h: 2000 }, [[300, 200, 720, 620]], [400, 600], view, false)!.h).to.equal(884);
+    });
+    it("a window narrower than the picture: below, cut to the window; of two cut sides the wider", () => {
+        expect(wvCpPlace(size, [[20, 60, 380, 300]], [100, 200], [8, 8, 408, 892], false)).to.deep.equal({ side: "below", x: 8, y: 308, w: 400, h: 180 });
+        const p = wvCpPlace(size, [[300, 8, 520, 392]], [400, 200], [8, 8, 900, 400], false)!;
+        expect([p.side, p.x, p.w]).to.deep.equal(["right", 528, 372]);
     });
 });
 
@@ -395,5 +503,10 @@ describe("cite-preview: the crop of a band known by its pixels (the library's pi
     });
     it("nothing drawn: the citation and the whole height", () => {
         expect(wvCpInkCrop(new Uint8Array(W * H), W, H, [100, 60, 115, 68], 1)).to.deep.equal([96, 0, 119, H]);
+    });
+    it("one line in each column: its word gaps are no gutter; a dark scan keeps the whole height", () => {
+        const c = wvCpInkCrop(band([[50, 56, 296], [314, 56, 560]]), W, H, [400, 56, 415, 64], 1);
+        expect([c[0], c[2]]).to.deep.equal([310, 563]);
+        expect(wvCpInkCrop(new Uint8Array(W * H).fill(1), W, H, [100, 60, 115, 68], 1)).to.deep.equal([0, 0, W, H]);
     });
 });

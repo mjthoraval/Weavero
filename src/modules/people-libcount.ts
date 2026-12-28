@@ -9,14 +9,22 @@
 
 import { WvPpLibIndex, WvPpLibStat, wvPpLibStatOf } from "../lib/people-list";
 import { WvPpRecord, wvPpFold, wvPpNameForms, wvPpRejectedForms } from "../lib/people-record";
+import { WvPpWork } from "../lib/people-sources";
 import { WvPwKey, wvPwCount, wvPwKeyOf } from "../lib/people-works";
 import { wvTimeout } from "../lib/timers";
+import { wvMainWins } from "../lib/windows";
+import { wvPpMatchAmb } from "./people-ipane";
+import { wvPmWinOf } from "./people-mapwin";
 import { wvPpPopMainOf, wvPpPopOf } from "./people-popwin";
 
-/** An item of a researcher's: what tells its work, and whether it is in the user's own library. */
-export type WvPpIdent = WvPwKey & { mine: boolean };
+/** An item of a researcher's, or any (people-map-net.ts): what tells its work, its library (0: gone), and whether that is the user's own. */
+export type WvPpIdent = WvPwKey & { mine: boolean; lib: number };
 /** The library index as people.ts keeps it. */
 export interface WvPpLibCur { ix: WvPpLibIndex; ver: number; idents: Map<number, WvPpIdent> }
+
+/** A row of the Publications shown (people.ts WvPpWorkRow). */
+interface ShownRow { w: WvPpWork; ids: number[] | null; noOa?: boolean }
+type Counts = ReadonlyMap<string, { sig: string; stat: WvPpLibStat }>;
 
 /** The items asked for in one query, and the longest the window is held (ms). */
 const CHUNK = 500;
@@ -60,6 +68,11 @@ class _PeopleLibcountMixin {
     declare _wvPaShown: (win: Window) => void;
     declare _wvPeopleAllSync: () => WvPpRecord[];
     declare _wvPeopleRenderAll: () => void;
+    declare _wvPeopleViewOf: (win: Window) => { sel: string | null; src?: unknown; pageEdit?: boolean } | null;
+    declare _wvPeopleGetRec: (id: string | null) => WvPpRecord | null;
+    declare _wvPeopleWorksRowsOf: (win: Window) => ShownRow[] | null;
+    declare _wvPeopleWorksInLib: (works: WvPpWork[]) => Promise<Map<string, number[]>>;
+    declare _wvRefsFlush: () => Promise<number>;
 
     /** What tells the works of the items `ids`, into `into`. The fields are the item type's own for each base field, as
      *  item.js getField reads them with includeBaseMapped (a thesis's university is its publisher). Read-only. */
@@ -114,13 +127,13 @@ class _PeopleLibcountMixin {
             for (const id of part) {
                 const g = got.get(id);
                 // An item gone since the index was read: a paper of its own, never asked for again.
-                if (!g) { into.set(id, { doi: "", title: "", type: "", venue: "", mine: false }); continue; }
+                if (!g) { into.set(id, { doi: "", title: "", type: "", venue: "", mine: false, lib: 0 }); continue; }
                 const y = parseInt(String(g.v.date || "").slice(0, 4), 10);
                 const dm = g.v.DOI ? null : /^\s*DOI:\s*(\S+)/im.exec(g.v.extra || "");
                 into.set(id, Object.assign(wvPwKeyOf({
                     doi: g.v.DOI || (dm ? dm[1] : ""), title: g.v.title || "", year: y > 0 ? y : null, type: typeOf(g.type).name,
                     venue: g.v.publicationTitle || g.v.publisher || "",
-                }, fold), { mine: g.lib === userLib }));
+                }, fold), { mine: g.lib === userLib, lib: g.lib }));
                 if (breath.due()) await breath.pause();
             }
         }
@@ -130,10 +143,10 @@ class _PeopleLibcountMixin {
     // Researchers tab open cost Zotero's window more than a second of work, 0.3 s of it in one block, also with the tab
     // behind another one. Guard for the four parts below: test/people-bgwork.spec.js.
 
-    /** The People tab is on screen in `win`: selected, or beside the selected tab in a split; or its Publications are, in
-     *  their own window. What is not on screen is brought up to date when it comes back (_wvPeopleShownAgain). */
+    /** The People tab is on screen in `win`: selected, or beside the selected tab in a split; or its Publications or its Connections
+     *  are, in their own window. What is not on screen is brought up to date when it comes back (_wvPeopleShownAgain). */
     _wvPeopleShown(win: Window): boolean {
-        if (wvPpPopOf(win) || wvPpPopMainOf(win)) return true;
+        if (wvPpPopOf(win) || wvPpPopMainOf(win) || wvPmWinOf(win)) return true;
         const t = this._wvPeopleTabOf(win);
         if (!t) return false;
         const P = this as unknown as { _wvTabSplitVisible?(w: Window, id: string): boolean };
@@ -167,17 +180,56 @@ class _PeopleLibcountMixin {
             for (const id of wvPpLibStatOf(r, cur.ix).items || []) need.add(id);
             if (breath.due()) await breath.pause();
         }
-        const read: number[] = [];
-        for (const id of need) {
-            const x = was && !(dirty && dirty.has(id)) ? was.get(id) : undefined;
-            if (x) cur.idents.set(id, x); else read.push(id);
-        }
+        // All that was read, the other people's papers too (people-map-net.ts).
+        for (const [id, x] of was || []) if (!(dirty && dirty.has(id))) cur.idents.set(id, x);
+        const read = Array.from(need).filter((id) => !cur.idents.has(id));
         if (read.length) await this._wvPpLibIdentsRead(read, cur.idents);
         for (const r of all) {
             const stat = wvPpLibCountOf(r, cur);
             if (!stat.counting) memo.set(r.id, { sig: wvPpLibSig(r, cur.ver), stat });
             if (breath.due()) await breath.pause();
         }
+    }
+
+    /** Whether every Researchers tab shows a researcher's page that would be the same drawn again with the index just
+     *  read: every researcher's counts as before (`had`, `now`), none of the items changed (`dirty`) theirs or held by one
+     *  of their items, and each publication shown found in your libraries as it was. An item saved anywhere had the page
+     *  drawn again 2 s later (2026-12-24). In doubt, false: another view, the page of the You record (what cites its
+     *  papers), a page still being read, an item that is gone. Guard: test/people-redraw-blank.spec.js. */
+    async _wvPpLibSame(was: WvPpLibCur | null, had: Counts | null, now: Counts, dirty: ReadonlySet<number>): Promise<boolean> {
+        try {
+            const cur = this._wvPpLibIx, wins = wvMainWins().filter((w) => !!this._wvPeopleTabOf(w));
+            if (!was || !had || !cur || !wins.length) return false;
+            const pages: Array<{ rows: ShownRow[]; theirs: Set<number> }> = [];
+            for (const win of wins) {
+                const v = this._wvPeopleViewOf(win), rec = v && !v.src && !v.pageEdit ? this._wvPeopleGetRec(v.sel) : null;
+                const rows = rec && !rec.self ? this._wvPeopleWorksRowsOf(win) : null;
+                if (!rec || !rows) return false;
+                pages.push({ rows, theirs: new Set([was.ix, cur.ix].flatMap((ix) => wvPpLibStatOf(rec, ix).items || []).concat(rows.flatMap((r) => r.ids || []))) });
+            }
+            for (const r of this._wvPeopleAllSync()) {
+                const a = had.get(r.id), b = now.get(r.id);
+                if (!a || !b || JSON.stringify(a.stat) !== JSON.stringify(b.stat)) return false;
+            }
+            for (const id of dirty) {
+                // The item, and what holds it: a file and its annotations are their paper's.
+                for (let at: number | false = id; at;) {
+                    const it: { parentItemID?: number | false } | false = Zotero.Items.get(at) as { parentItemID?: number | false } | false;
+                    if (!it || pages.some((p) => p.theirs.has(Number(at)))) return false;
+                    at = it.parentItemID || false;
+                }
+            }
+            // One of them may be a publication shown that you did not have, or make one doubtful.
+            if (typeof this._wvRefsFlush === "function") await this._wvRefsFlush();
+            for (const p of pages) {
+                const rows = p.rows.filter((r) => !r.noOa), amb = rows.map((r) => String(wvPpMatchAmb.get(r.w.id) || ""));
+                const got = await this._wvPeopleWorksInLib(rows.map((r) => r.w));
+                if (rows.some((r, i) => String(got.get(r.w.id) || "") !== String(r.ids || "") || String(wvPpMatchAmb.get(r.w.id) || "") !== amb[i])) return false;
+            }
+            // Something else changed meanwhile: these pages are no longer the ones looked at.
+            return wins.every((win, i) => !win.closed && this._wvPeopleWorksRowsOf(win) === pages[i].rows);
+        }
+        catch (e) { Zotero.debug("[Weavero] people library same err: " + (e instanceof Error ? e.message : "")); return false; }
     }
 
     /** The items of a researcher added or renamed since the index was read: what tells them, then the list again. One

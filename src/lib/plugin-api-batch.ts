@@ -22,15 +22,37 @@
  * `keep: false` (Weavero's end, index.ts destroy): the picks of the user during that refresh are not followed
  * (select-keep.ts): a plugin that is off listens to nothing and moves no selection.
  *
+ * One refresh of the lists at a time. While one runs, the row selected is not the user's: the rows are built anew with
+ * every parent closed, so a child's row is its parent's, until the selection is put back. A second refresh asked for in
+ * between notes THAT row as the selection and keeps it. An update of Weavero asks for one at the old build's end and one
+ * at the new build's start; on a slow machine they met: another item was selected afterwards, and a child note being
+ * typed lost the keyboard (noteupd147, 2026-12-26; guard test/zz-reload-note-child.spec.js). So a batch waits for the
+ * refresh under way (`_wvRefreshing` on Zotero's column manager, seen by the next build, gone when it settles; a list
+ * that says it is busy, for an older build's), at most WAIT_MS. Weavero's end waits for nothing.
+ *
+ * A refresh is over when Zotero has GIVEN the notification to every list, not when `_refresh()` settles: while something
+ * is written to the database, Zotero.Notifier.trigger() only queues it and returns; the lists hear of it after the write.
+ * A child note saved during the update (the save comes 1 s after the last key) lost the keyboard that way, in 19 of 40
+ * updates (noteupd147, 2026-12-26; same guard). See wvRefreshGiven.
+ *
  * Only for synchronous work: a registration after an `await` inside `fn` happens after the give-back and sends
  * its own notification.
  */
 
-import { wvKeepUserSelection } from "./select-keep";
+import { wvKeepTypedNote } from "./note-pane-keep";
+import { wvLivePlugin } from "./live";
+import { wvKeepUserSelection, wvListsRefreshing } from "./select-keep";
+import { wvClearTimeout, wvSleep, wvTimeout } from "./timers";
 
 interface WvApiManager {
     _refresh?: (ids?: unknown[], extraData?: Record<string, unknown>) => unknown;
+    /** Weavero's: the columns' refresh under way; it does not reject. */
+    _wvRefreshing?: Promise<unknown>;
 }
+
+const WAIT_MS = 15000;
+/** A notification never given (the write lasts, Zotero closes): as long as note-pane-keep.ts holds the item pane. */
+const GIVEN_MS = 8000;
 
 /** The plugin-API managers whose notifications refresh a whole tree or pane. */
 function wvApiManagers(): WvApiManager[] {
@@ -53,6 +75,53 @@ function wvApiManagers(): WvApiManager[] {
 function wvColumnManager(): WvApiManager | null {
     try { return (Zotero as unknown as { ItemTreeManager?: { _columnManager?: WvApiManager } }).ItemTreeManager?._columnManager || null; }
     catch (e) { return null; }
+}
+
+/** Is a refresh of the items lists under way? */
+function wvListsBusy(m: WvApiManager): boolean {
+    try { return m._wvRefreshing !== undefined || wvListsRefreshing(); }
+    catch (e) { Zotero.logError(e as Error); return false; }
+}
+
+/** Resolves when no refresh of the items lists runs any more. */
+async function wvListsSettled(m: WvApiManager): Promise<void> {
+    const end = Date.now() + WAIT_MS;
+    for (let quiet = 0; quiet < 2 && Date.now() < end;) {
+        if (m._wvRefreshing !== undefined) { await Promise.race([m._wvRefreshing, wvSleep(end - Date.now())]); quiet = 0; }
+        else quiet = wvListsRefreshing() ? 0 : quiet + 1;
+        if (quiet < 2) await wvSleep(50);
+    }
+}
+
+/** Sends the columns' notification; resolves when every items list has done its refresh. Zotero's observers run one after
+ *  the other, by priority: one that comes last hears of it when the lists are done. */
+function wvRefreshGiven(m: WvApiManager): Promise<unknown> {
+    let id = "", cap = 0;
+    const leave = () => { if (id) Zotero.Notifier.unregisterObserver(id); id = ""; };
+    const off = () => { wvClearTimeout(cap); leave(); };
+    // Gone once it has heard: `_refresh()` never ends when its window closes meanwhile (Zotero 11, 2026-12-28; guard
+    // test/zzz-start-no-main-window.spec.js), so the limit is over both.
+    const given = new Promise<void>((resolve) => {
+        const notify = (event: string, type: string) => { if (event === "refresh" && type === "itemtree") { leave(); resolve(); } };
+        try { id = Zotero.Notifier.registerObserver({ notify }, ["itemtree"], "weavero-columns", 100000); }
+        catch (e) { Zotero.logError(e as Error); }
+    });
+    const late = new Promise((resolve) => { cap = wvTimeout(resolve, GIVEN_MS); });
+    const sent = Promise.resolve(m._refresh && m._refresh());
+    // Without the observer: as good as `_refresh()` says.
+    return Promise.race([id ? sent.then(() => given) : sent, late]).then(off, off);
+}
+
+/** The one notification of a batch. */
+function wvSendRefresh(m: WvApiManager, columns: boolean, keep: boolean): void {
+    if (!columns) { Promise.resolve(m._refresh && m._refresh()).catch(() => {}); return; }
+    const done = wvRefreshGiven(m);
+    const off = () => { if (m._wvRefreshing === mark) delete m._wvRefreshing; };
+    const mark: Promise<unknown> = m._wvRefreshing = done.then(off, off);
+    // A note being typed in the item pane keeps the keyboard, at Weavero's end too.
+    wvKeepTypedNote(done);
+    // The columns' notification refreshes the items lists: a row picked meanwhile stays picked.
+    if (keep) wvKeepUserSelection(done).catch(() => {});
 }
 
 let wvBatchDepth = 0;
@@ -89,11 +158,17 @@ export function wvPluginApiBatch<T>(fn: () => T, opts?: { keep?: boolean }): T {
             }
             catch (e) {}
             if (rec.asked) {
+                const keep = !(opts && opts.keep === false);
                 try {
-                    const done = Promise.resolve(rec.m._refresh && rec.m._refresh());
-                    done.catch(() => {});
-                    // The columns' notification refreshes the items lists: a row picked meanwhile stays picked.
-                    if (rec.columns && !(opts && opts.keep === false)) wvKeepUserSelection(done).catch(() => {});
+                    if (rec.columns && keep && wvListsBusy(rec.m)) {
+                        const p = wvLivePlugin();
+                        // A wait that fails (a promise of the build before, its scope gone: "dead object") sends it all the same.
+                        wvListsSettled(rec.m).catch((e: unknown) => Zotero.logError(e as Error)).then(() => {
+                            // Ended meanwhile: its end has sent one.
+                            if (!p || wvLivePlugin() === p) wvSendRefresh(rec.m, true, true);
+                        }).catch((e: unknown) => Zotero.logError(e as Error));
+                    }
+                    else wvSendRefresh(rec.m, rec.columns, keep);
                 }
                 catch (e) {}
             }

@@ -407,6 +407,41 @@ describe("Weavero — collections-pane toggle button", () => {
         finally { Zotero.Prefs.set("weavero.paneDragNoCollapse", saved === undefined ? true : !!saved); }
     });
 
+    // Zotero 11 gives each library tab after the first its own splitters, their ids suffixed: until 1.4.0-dev.351 the
+    // setting reached the first tab's alone, and a drag in a further tab still snapped its pane shut.
+    it("the splitters of a library tab after the window's first stop there too (Zotero 11)", async function () {
+        this.timeout(60000);
+        if (!wvT.nativeWindows() || typeof win.ZoteroPane.newLibraryTab !== "function") return;   // Zotero 10: one of each, guarded above
+        const T = win.Zotero_Tabs, first = T.selectedID, had = new Set(T._tabs.map(t => t.id)), PREF = "weavero.paneDragNoCollapse";
+        const saved = Zotero.Prefs.get(PREF);
+        let tab = null;
+        try {
+            Zotero.Prefs.set(PREF, true);
+            await win.ZoteroPane.newLibraryTab();
+            tab = await wvT.waitFor(() => T._tabs.find(t => !had.has(t.id) && String(t.type).startsWith("library")) || null, 10000);
+            T.select(tab.id);
+            const view = await wvT.waitFor(() => { const v = win.ZoteroPane.getLibraryView(tab.id); return v && v.loaded && v.collectionsView ? v : null; }, 15000);
+            assert.ok(view, "fixture: a second library tab, its view loaded");
+            const cs = view.getElement("zotero-collections-splitter"), is = view.getElement("zotero-items-splitter");
+            assert.ok(cs && is && cs !== doc.getElementById("zotero-collections-splitter") && is !== doc.getElementById("zotero-items-splitter"), "fixture: splitters of its own");
+            const snap = () => [cs, is].map(x => x.getAttribute("collapse") || "stops").join(" ");
+            const snaps = async (want, msg) => { await wvT.waitFor(() => snap() === want, 5000).catch(() => {}); assert.equal(snap(), want, msg); };
+            await snaps("stops stops", "on, a tab opened since");
+            Zotero.Prefs.set(PREF, false);
+            await snaps("before after", "off: Zotero's snap back");
+            T.select(first);
+            Zotero.Prefs.set(PREF, true);
+            await snaps("stops stops", "on again, from the first tab");
+            wv._wvTeardownPaneDragNoCollapse();
+            assert.equal(snap(), "before after", "Weavero gone: Zotero's snap back");
+        }
+        finally {
+            Zotero.Prefs.set(PREF, saved === undefined ? true : !!saved);
+            wv._wvApplyPaneDragNoCollapse(win);
+            try { T.select(first); if (tab) T.close(tab.id); } catch (e) {}
+        }
+    });
+
     // Issue #63 (2026-11-04, GNOME, Zotero 11.0-beta.3): "After enabling
     // Weavero, a gap appears between Collections Pane and top bar of middle
     // pane." Zotero's _splitter.scss makes the open collections splitter

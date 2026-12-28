@@ -192,8 +192,11 @@ describe("Weavero — the bookmarks' library surfaces act on their own window", 
             assert.ok(menu, "fixture: the collections menu");
             menu.dispatchEvent(new w.Event("popupshowing"));
             try {
+                // The entry is made for the row selected at that moment: a red says which one that was.
+                const cv = w.ZoteroPane.collectionsView, tr = cv && cv.selectedTreeRow;
                 assert.ok(w.document.getElementById("wv-collectionmenu-bookmark"),
-                    (w === A ? "window A" : "window B") + ": the menu's Bookmark entry is there after B was wired");
+                    (w === A ? "window A" : "window B") + ": the menu's Bookmark entry is there after B was wired; row selected: "
+                    + (tr ? tr.type + " " + tr.id : "none") + ", rows " + (cv ? cv.rowCount : "no tree") + ", index " + (cv && cv.selection ? cv.selection.focused : "?"));
             }
             finally { menu.dispatchEvent(new w.Event("popuphidden")); }
             assert.isNull(w.document.getElementById("wv-collectionmenu-bookmark"), "the entry goes with the menu");

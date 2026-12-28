@@ -253,7 +253,10 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
             assert.fail("Q's three references (section " + !!libSec() + ", hidden " + (libSec() && libSec().hidden) + ", rows " + libRows().length + "): " + await diag());
         }
         assert.deepEqual(kinds(), ["pdf", "nopdf", "web"], "X with its PDF, Y without, W in none of your libraries");
-        assert.match(libRows()[0].querySelector(".wv-refs-sec-text").textContent, /Adams, J\., Brown, K\./, "the entry's own text");
+        assert.match(libRows()[2].querySelector(".wv-ref-what").textContent, /^\[\d\] \S/, "one you do not have: its number first");
+        assert.equal(libRows()[2].querySelector(".wv-ref-who").textContent, "Quinn 2017", "read from what the paper prints");
+        assert.equal(libRows()[2].querySelector(".wv-ref-title").textContent, "Capillary waves on a stretched liquid sheet at high speed");
+        assert.deepEqual([2, 0].map((i) => libRows()[i].querySelector(".wv-refs-sec-text").dataset.wvRef), ["full", "full"], "yours and it in the same form");
         const lab = libRows()[0].querySelector(".wv-refs-sec-label");
         assert.equal(lab && lab.textContent, "[1]", "its number apart, as the structure's rows show it");
         const cs = libSec().querySelector("collapsible-section");

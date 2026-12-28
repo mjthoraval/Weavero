@@ -32,8 +32,8 @@ async function wvApiMkGroup(name) {
 
 describe("Weavero — the public API for other plugins (Zotero.Weavero.api)", () => {
     let wv, api, item, att;
-    const ENTRIES = ["apiVersion", "buildLink", "canOpenLink", "declareCommentRenderer", "entries", "getBacklinks", "getLinksFrom", "getReaderSidebarView", "isReady", "linkColors", "linkKind", "openLink", "parseLink", "version", "withdrawCommentRenderer"];
-    const CALLS = { buildLink: 1, canOpenLink: 1, declareCommentRenderer: 1, getBacklinks: 1, getLinksFrom: 1, getReaderSidebarView: 1, isReady: 1, linkColors: 1, linkKind: 1, openLink: 2, parseLink: 1, withdrawCommentRenderer: 1 };
+    const ENTRIES = ["apiVersion", "buildLink", "canOpenLink", "declareCommentRenderer", "entries", "getBacklinks", "getCitedBy", "getLinksFrom", "getReaderSidebarView", "getReferences", "isReady", "linkColors", "linkKind", "openLink", "parseLink", "version", "withdrawCommentRenderer"];
+    const CALLS = { buildLink: 1, canOpenLink: 1, declareCommentRenderer: 1, getBacklinks: 1, getCitedBy: 1, getLinksFrom: 1, getReaderSidebarView: 1, getReferences: 1, isReady: 1, linkColors: 1, linkKind: 1, openLink: 2, parseLink: 1, withdrawCommentRenderer: 1 };
 
     before(async function () {
         this.timeout(30000);

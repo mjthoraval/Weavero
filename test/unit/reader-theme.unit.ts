@@ -88,4 +88,19 @@ describe("reader-theme: the pixels", () => {
         for (const i of [2, 3, 4]) expect(turn(hue(blue[i]), hue(px(DARK, ...ink))), "blue at " + i + ": " + blue[i]).to.be.at.most(40);
     });
     it("a theme whose colours cannot be read changes nothing", () => near(px({ background: "x", foreground: "y" }, 9, 8, 7), [9, 8, 7], 0));
+    const line = (...cs: number[][]): number[][] => {
+        const d = new Uint8ClampedArray(cs.flatMap((c) => [...c, 255]));
+        wvThemePixels(d, DARK, cs.length);
+        return cs.map((_, i) => Array.from(d.slice(4 * i, 4 * i + 3)));
+    };
+    it("two coloured inks side by side: each its own", () => {
+        const inks = [[0, 0, 200], [0, 0, 200], [200, 0, 200], [200, 0, 200]];
+        line(...inks).forEach((c, i) => near(c, px(DARK, ...inks[i]), 1, "pixel " + i));
+    });
+    it("a grey pixel between coloured ones stays grey ink", () => near(line([0, 0, 200], [120, 120, 120], [0, 0, 200])[1], [136, 142, 153], 1));
+    it("a thin black stem whose edge colours even out exactly", () => {
+        const [a, b] = line([255, 191, 127], [127, 191, 255]);
+        near(a, [46, 95, 149], 1);
+        near(b, [131, 95, 64], 1);
+    });
 });

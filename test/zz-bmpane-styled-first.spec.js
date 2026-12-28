@@ -40,7 +40,7 @@ describe("Weavero — the left pane's Bookmarks list is never drawn before its s
     };
 
     // The hook asks only for the plugin: test 2 also runs on OLDER trees (1.3.0-beta.2, dev.123), overlaid for the
-    // reload-time comparison, which lack the pane's methods (the tl5 run on mjt, 2026-12-06: a hook that required
+    // reload-time comparison, which lack the pane's methods (the tl5 run on linux-a, 2026-12-06: a hook that required
     // `_wvBmpDropPanes` stopped both tests there and no round ran). Test 1 asks for its methods itself.
     before(async function () {
         wv = wvT.plugin();

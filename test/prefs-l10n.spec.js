@@ -151,11 +151,15 @@ describe("Weavero — Settings pane strings come from weavero.ftl", () => {
         // The words a description takes on a Zotero with its own windows
         // (prefs/index.ts bindNativeWindows swaps them in; 2026-11-26).
         for (const el of ms.querySelectorAll("[data-wv-native-l10n]")) inHtml.add(el.getAttribute("data-wv-native-l10n"));
+        // The words the search of Settings finds an option by, without showing them: Zotero reads this list, comma-separated.
+        const inSearch = [...ms.querySelectorAll("[data-search-strings]")].flatMap((el) => el.getAttribute("data-search-strings").split(",")).map((id) => id.trim()).filter(Boolean);
+        for (const id of inSearch) inHtml.add(id);
         const inJs = new Set([...js.matchAll(/["'](weavero-pref-[a-z0-9-]+)["']/g)].map((m) => m[1]));
         assert.isAbove(inFtl.length, 200, "weavero.ftl holds the pane's messages");
         assert.deepEqual(inFtl.filter((id) => !inHtml.has(id) && !inJs.has(id)), [], "messages nothing uses");
         const missing = [...inJs].filter((id) => !fmt(id, { count: 2, px: 13, mode: "fixed" }));
         assert.deepEqual(missing, [], "ids prefs.js sets that weavero.ftl lacks");
+        assert.deepEqual(inSearch.filter((id) => inFtl.indexOf(id) < 0), [], "ids the search of Settings reads that weavero.ftl lacks");
     });
 
     // The "Up to N lines / levels" units follow the number in their box. Zotero

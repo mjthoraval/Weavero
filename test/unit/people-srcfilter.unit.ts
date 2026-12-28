@@ -106,4 +106,13 @@ describe("lib/people-srcfilter", () => {
             { key: "hal", values: 0, papers: 0, abs: 0, figures: 0 },
         ]);
     });
+    it("two hidden one after the other; a source has one line; a value set aside stays so beside the kept one; the talks' abstracts", () => {
+        expect(wvSfClick(hide("orcid"), "wikidata", true)).to.deep.equal(hide("orcid", "wikidata"));
+        expect(wvSfLines({ sources: [{ key: "s2", values: 0, date: "", kinds: [] }] } as unknown as WvPsStats, only("s2"))).to.have.length(1);
+        const r = person([["phd.year", "2001", "orcid"], ["phd.year", "2002", "thesesfr"], ["country", "SE", "scholar"]]);
+        wvPpAct(r, "phd.year", "2001", "keep"); wvPpAct(r, "country", "SE", "reject");
+        expect(wvSfRec(r, only("orcid", "thesesfr")).lines.map((l) => l.value + " " + l.status).sort()).to.deep.equal(["2001 chosen", "2002 alternative"]);
+        expect(shown(wvSfRec(r, only("scholar")))).to.deep.equal([]);
+        expect(wvSfRowSources({ w: { id: "W1", abstract: "Words.", absSrc: "aps" } })).to.deep.equal(["openalex", "aps"]);
+    });
 });

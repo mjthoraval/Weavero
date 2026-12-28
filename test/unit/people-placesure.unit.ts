@@ -97,4 +97,30 @@ describe("lib/people-places -- which places of the papers have enough behind the
         expect(sure("rejected"), "by somebody else's record").to.deep.equal(["Moss Academy"]);
         expect(wvPpPlaceNames(rec(id, no, hidden), [])).to.deep.equal([]);
     });
+    it("several papers in the last year are no move when every author has the place", () => {
+        const works = [1, 2, 3].map((n) => work(n, 2024, ["I1", "I2"], ["I2"]));
+        expect(few(wvPpPlaces({ openalex: [author(FJORD, at("I2", "Dune College", [2024]))], works }))).to.deep.equal(["Dune College"]);
+    });
+    it("a parent stays: beside a child with too few papers, and with two papers of its own", () => {
+        const names = (ps: ReturnType<typeof wvPpPlaces>) => ps.filter((p) => !p.part).map((p) => p.name).sort();
+        const soc = at("I8", "Silt Society", [2016, 2020, 2024]), lab = at("I9", "Silt Institute of Mud", [2020, 2024], "SE", ["I8"]);
+        expect(names(wvPpPlaces({ openalex: [author(FJORD, soc, lab)], works: [work(1, 2016, ["I8"]), work(2, 2020, ["I8", "I9"]), work(3, 2024, ["I8", "I9"])] })))
+            .to.deep.equal(["Fjord University", "Silt Institute of Mud", "Silt Society"]);
+        const uni = at("I1", "Fjord University", [2020, 2024]), joint = at("I7", "Fjord Centre for Mud", [2020, 2024], "NO", ["I1"]);
+        const works = [work(1, 2020, ["I1"]), work(2, 2024, ["I1"]), work(3, 2020, ["I1", "I7"]), work(4, 2024, ["I1", "I7"]), work(5, 2024, ["I1", "I7"])];
+        expect(names(wvPpPlaces({ openalex: [author(uni, joint)], works }))).to.deep.equal(["Fjord Centre for Mud", "Fjord University"]);
+    });
+    it("the last one named since the posts ended: an older place or a later PhD changes nothing; a topic names no place", () => {
+        const old = wvPpPlaces({ orcid: orcid([job("Fjord University", 2004, 2020)]), openalex: [author(at("I5", "Silt Institute", [1998, 2000]), at("I3", "Reed School", [2022]), at("I4", "Moss Academy", [2024]))] });
+        expect(few(old)).to.deep.equal(["Reed School"]);
+        const phd = { summaries: [{ "education-summary": { "role-title": "PhD", "start-date": date(2018), "end-date": date(2024), organization: { name: "Peat University" } } }] };
+        expect(few(wvPpPlaces({ orcid: orcid([job("Fjord University", 2010, 2016)], [phd]), openalex: [author(at("I2", "Dune College", [2020]))] }))).to.deep.equal([]);
+        const cache = { raw: { openalex: { A5000000001: author(FJORD, at("I2", "Dune College", [2010])) } } }, id = { fact: "openalex", value: "A5000000001", source: "me", status: "chosen" };
+        expect(few(wvPpPlacesOf(rec(id, { fact: "topics", value: "Dune College", source: "wikidata", status: "suggested" }), cache, 2026))).to.deep.equal(["Dune College"]);
+    });
+    it("papers long after the PhD, from its place: not in the PhD's tooltip, and no part of it", () => {
+        const phd = { summaries: [{ "education-summary": { "role-title": "PhD", "start-date": date(2000), "end-date": date(2004), organization: { name: "Peat University" } } }] };
+        const ys = [2003, 2004, 2012, 2013, 2014], ps = wvPpPlaces({ orcid: orcid([], [phd]), openalex: [author(at("I7", "Peat University", ys))], works: ys.map((y, i) => work(i, y, ["I7"])) });
+        expect(ps.map((p) => [p.phd, p.seen, p.part])).to.deep.equal([[false, [[2012, 2014]], ""], [true, [[2003, 2004]], ""]]);
+    });
 });

@@ -5,7 +5,14 @@
 // The in-Zotero normalize.spec.js remains as the thin adapter check
 // (verifies the plugin methods delegate here correctly).
 import { expect } from "chai";
-import { normalize, makeInvisibleRe, TRAILING_RE, WHITE_CHARS, wvDoiUrl, wvTrimTrailing } from "../../src/lib/text";
+import { wvCommentBlank, normalize, makeInvisibleRe, TRAILING_RE, WHITE_CHARS, wvDoiUrl, wvTrimTrailing } from "../../src/lib/text";
+
+describe("lib/text — wvCommentBlank()", () => {
+    it("tags with nothing between them are no comment; a sign, a letter or an unknown tag is", () => {
+        for (const c of ["", null, undefined, " \n", "<p></p>", "<p> </p>", "<p><br></p>", "<div><br/></div>", "<P class=\"a\"></P>", "<p>&nbsp;</p>", "<b></b><i>\u200b</i>"]) expect(wvCommentBlank(c), String(c)).to.equal(true);
+        for (const c of ["a", "<p>a</p>", "<3", "<", "?", "<img src=\"a\">", "x < y > z", "<pre></pre>"]) expect(wvCommentBlank(c), c).to.equal(false);
+    });
+});
 
 describe("lib/text — wvDoiUrl()", () => {
     it("what would end or change the address is escaped, once; the rest is as written", () => {

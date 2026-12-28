@@ -85,6 +85,10 @@ describe("lib/nondup — pairs and the store", () => {
         expect(ok.readOnly).to.equal(false);
         expect(wvNdCount(ok.store)).to.equal(1);
     });
+    it("a later version's file: nothing read, never written over", () => {
+        const r = wvNdStoreFromRead({ status: "ok", doc: { format: "weavero-nondup", version: 2, libraries: { u: { pairs: [{ a: "K1", b: "K2" }] } } } });
+        expect([r.readOnly, wvNdCount(r.store)]).to.deep.equal([true, 0]);
+    });
     it("pairs among a list: n(n-1)/2, duplicates ignored", () => {
         expect(wvNdPairsAmong(["a", "b", "c", "d", "a"])).to.have.length(6);
     });
@@ -147,6 +151,35 @@ describe("lib/nondup — the A-B-C regrouping (plan section 4)", () => {
         expect(wvNdDoiKey("doi:10.1/x")).to.equal("");
         expect(wvNdDoiKey(null)).to.equal("");
     });
+    it("an item linked to two groups goes to the one it has more links with", () => {
+        // 1-4 marked; 7 has one link to 1's group, two to 4's.
+        const links: Array<[number, number]> = [[1, 2], [1, 3], [1, 7], [4, 5], [4, 6], [5, 6], [4, 7], [5, 7]];
+        expect(wvNdRegroupSet([1, 2, 3, 4, 5, 6, 7], links, marks([1, 4]))).to.deep.equal([[1, 2, 3], [4, 5, 6, 7]]);
+    });
+    it("a link of an item to itself, a marked one, or one to an item outside the set counts for nothing", () => {
+        expect(wvNdRegroupSet([1, 2, 3], [[1, 3], [2, 3], [2, 2]], marks([1, 2]))).to.deep.equal([[1, 3]]);
+        expect(wvNdRegroupSet([1, 2, 3, 4], [[1, 3], [2, 3], [1, 2], [2, 4]], marks([1, 2], [2, 4]))).to.deep.equal([[1, 3]]);
+        expect(wvNdRegroupSet([1, 2, 3], [[1, 3], [2, 3], [2, 9]], marks([1, 2]))).to.deep.equal([[1, 3]]);
+    });
+    it("marked again later: the first date stays; a pair removed can be marked again, the others not twice", () => {
+        const s = wvNdEmptyStore();
+        wvNdMark(s, "u", ["K1", "K2", "K3"], "2026-12-04");
+        wvNdMark(s, "u", ["K1", "K2", "K3"], "2026-12-05");
+        expect(s.libraries.u.pairs.map((p) => p.t)).to.deep.equal(["2026-12-04", "2026-12-04", "2026-12-04"]);
+        wvNdUnmark(s, "u", ["K1", "K2"]);
+        expect(wvNdMark(s, "u", ["K1", "K2", "K3"], "2026-12-06")).to.have.length(1);
+        expect(wvNdCount(s)).to.equal(3);
+    });
+    it("two marks that meet in their second item are one group", () => {
+        expect(wvNdComponents([[1, 2], [3, 2]])).to.deep.equal([[1, 2, 3]]);
+    });
+    it("a set no mark touches needs no links; a set of one is not shown", () => {
+        expect(wvNdRegroup([[1, 2], [3, 4], [5]], [], marks([1, 3]))).to.deep.equal([[1, 2], [3, 4]]);
+    });
+    it("version 0 is no store; group 0 is no library", () => {
+        expect(wvNdParseStore({ format: "weavero-nondup", version: 0, libraries: {} })).to.equal(null);
+        for (const g of [0, -5, ""]) expect(wvNdLibKeyOf("group", g), String(g)).to.equal(null);
+    });
 });
 
 describe("lib/nondup — Not Duplicates and Both", () => {
@@ -175,6 +208,7 @@ describe("lib/nondup — Zoplicate's format", () => {
         const r = wvNdImport(back, wvNdParseZoplicate(JSON.parse(JSON.stringify(f))), "t");
         expect(r).to.deep.equal({ added: 4, already: 0 });
         expect(back.libraries.u.pairs.map((p) => p.a + p.b)).to.deep.equal(s.libraries.u.pairs.map((p) => p.a + p.b));
+        expect(f.libraries.map((l) => l.libraryName)).to.deep.equal(["My Library", "Test group"]);
     });
     it("import merges, never replaces: pairs already there are counted", () => {
         const s = wvNdEmptyStore();

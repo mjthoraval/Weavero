@@ -41,11 +41,11 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // in every build since (MJT 2026-12-08), as EXPECTED records them.
         const pre = /-/.test(String(wv._version || "")) && !/-rc\.\d+$/.test(String(wv._version));
         const beta = /-beta\.\d+$/.test(String(wv._version || ""));
-        const want = Object.assign({}, EXPECTED, { collectionsSearchFolders: pre && !beta, collectionsSearchFoldersNames: pre && !beta });
+        const want = Object.assign({}, EXPECTED, { collectionsSearchFolders: pre && !beta, collectionsSearchFoldersNames: pre && !beta, connectionsWindow: pre, peopleMap: pre, suggestedTab: pre, abstractFourLines: pre && !beta });
         assert.deepEqual(got, want);
     });
 
-    it("a trial's default follows the build: dev on, public beta on except the folders, release off", function () {
+    it("a trial's default follows the build: dev on, public beta on except those kept off it, release off", function () {
         const d = (k, v) => wv._wvPrefDefault(k, v);
         for (const k of ["collectionsSearchFolders", "collectionsSearchFoldersNames"]) {
             assert.isTrue(d(k, "1.3.0-dev.106"), k + " on a dev build");
@@ -53,6 +53,8 @@ describe("Weavero — default-branch registrations (characterization)", () => {
             assert.isFalse(d(k, "1.3.0-beta.1"), k + " off in a public beta");
         }
         assert.isTrue(d("collectionsSearchFolders", "1.3.0-collfunnel.7"), "a branch build is not a public beta");
+        // The Connections window, the Suggested tab and a researcher's Connections tab: in a public beta too.
+        for (const k of ["connectionsWindow", "suggestedTab", "peopleMap"]) assert.deepEqual(["1.4.0-dev.360", "1.4.0-beta.4", "1.4.0"].map((v) => d(k, v)), [true, true, false], k);
         // People and the collections funnel left the trials at 1.3.0 (MJT 2026-12-08, "W1:
         // Researchers on in 1.3.0", "Funnel on too"): on by default on every build, the release included.
         for (const k of ["collectionsFunnel", "enablePeople"]) {
@@ -141,6 +143,7 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "sources.epmc": true,
         "sources.inspire": true,
         "sources.anr": true,
+        "sources.ads": true,
         "sources.scholar": true,
         "updates.lastCheck": "s:",
         "updates.lastResult": "s:",
@@ -167,6 +170,13 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // on by default in a pre-release build only (the override in the test above).
         "collectionsSearchFolders": true,
         "collectionsSearchFoldersNames": true,
+        "connectionsLegend": "s:",
+        "connectionsOpened": "i:0",
+        "connectionsView": "s:matters cited ways linked",
+        "connectionsWindow": true,
+        "peopleMap": true,
+        "suggestedTab": true,
+        "abstractFourLines": true,
         "collectionsStickyMax": "i:7",
         "collectionsStickyParents": true,
         "compactTitleBar": true,
@@ -261,6 +271,11 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "hideNativeAnnSelector": false,
         "inlineLinks": true,
         "itemCountBreakdown": true,
+        "itemPaneConnections": "s:four",
+        "itemPaneConnections.folded": "s:suggested",
+        "itemPaneConnections.locked": "s:",
+        "itemPaneConnections.order": "s:",
+        "itemPaneConnections.shown": "s:",
         // Pinned section headers in the item pane (2026-11-03).
         "itemPaneStickyHeaders": true,
         // The collections column's Feeds tab (feeds-tab.ts, 1.3.0-lefttabs.4): the same default on
@@ -273,6 +288,9 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "leftTabFeedsChoice": "i:-1",
         // The long item-pane lists' sort, per section (list-filter.ts, citations M4).
         "listSort.citedBy": "s:newest",
+        // The same lists in the Connections section (connections-sort.ts, secsort149).
+        "listSort.connCiting": "s:mine",
+        "listSort.connReferences": "s:mine",
         "listSort.references": "s:paper",
         // The local file links opened after Weavero's question (1.2.3).
         "localFileLinksOpened": "s:",
@@ -350,6 +368,9 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // columns (JSON, 1.3.0-peoplenet.15); the right pane's width and state
         // (JSON, 1.3.0-peoplenet.16).
         // A researcher's page: its cards folded to their heads, a comma list ("" = all open; ipcolor140 cut 2).
+        // The Data Sources page, two parts one above the other (90df4169f).
+        "people.dsplit": "i:236",
+        "people.dsplit.state": "s:",
         "people.cards.folded": "s:",
         // "Why relevant" folded to its header line ("fold"; whyrel140).
         "feedsWhyFolded": "s:",
@@ -391,6 +412,8 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         // The Researchers button in the collections pane's toolbar (people-toolbar.ts,
         // 1.3.0-rsbtn, MJT 2026-11-27).
         "peopleToolbarButton": true,
+        // The Suggested button beside it (suggested-toolbar.ts, MJT 2026-12-26 11:20).
+        "suggestedToolbarButton": true,
         // (peopleButtonPlace, the 4-place trial of 2026-12-05, ended 2026-12-07 ~17:5x: "Row 1 end, trial ends
         // (Recommended)"; its value cleared at startup, index.ts.)
         // TRIAL (bm-layouts.ts WV_BM_LAYOUT_IDS, MJT 2026-12-05): the bookmarks layout. "Button and
@@ -424,6 +447,7 @@ describe("Weavero — default-branch registrations (characterization)", () => {
         "feedsKeywords": true,
         "feedsOwnPapers": true,
         "referencesCitedBy": true,
+        "referencesSetLists": true,
         "referencesSection": true,
         "remoteFileLinks": false,
         "remoteFileLinksOpened": "s:",

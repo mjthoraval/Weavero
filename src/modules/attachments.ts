@@ -66,6 +66,7 @@
 
 import { wvMainWins } from "../lib/windows";
 import { wvL10n, wvStr, wvAttr } from "../lib/l10n";
+import { wvItemsRefused, wvItemsSaved } from "../lib/unsaved";
 import { wvHtmlEl, wvPopupHost } from "../lib/dom";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
@@ -2218,7 +2219,7 @@ class _AttachmentsMixin {
                 // menu opening and the command.
                 const p: any = wvLivePlugin();
                 if (!p) return;
-                p._wvDefChildMenuRun(child, marked);
+                p._wvDefChildMenuRun(child, marked, doc.defaultView);
             } catch (e) {
                 const p: any = wvLivePlugin();
                 p && p._wvDefAttTrace("menu:command:throw", { e: String(e) });
@@ -2235,8 +2236,11 @@ class _AttachmentsMixin {
      *  snapshot from when the menu opened; if the marker changes while the
      *  menu is open (incoming sync, a second window, the tag selector), a
      *  toggle would invert the shown action -- "Set as Default" would clear.
-     *  Set/clear are idempotent, so acting on the snapshot is always safe. */
-    _wvDefChildMenuRun(child: any, marked: boolean): Promise<any> {
+     *  Set/clear are idempotent, so acting on the snapshot is always safe.
+     *
+     *  Refused by Zotero, the child is still what it was (a failed save reads
+     *  the item again): said in `win`. */
+    _wvDefChildMenuRun(child: any, marked: boolean, win?: unknown): Promise<any> {
         this._wvDefAttTrace("menu:command", { key: child && child.key, wasMarked: marked, live: true });
         const act: Promise<any> = marked ? this._wvClearDefaultChild(child) : this._wvSetDefaultChild(child);
         return act.then(() => {
@@ -2244,6 +2248,8 @@ class _AttachmentsMixin {
                 key: child.key, did: marked ? "clear" : "set",
                 nowMarked: this._wvIsDefaultChild(child),
             });
+            if (this._wvIsDefaultChild(child) !== marked) wvItemsSaved("defatt");
+            else wvItemsRefused(this, { store: "defatt", title: wvStr("weavero-defatt-result-title"), items: [child], win });
         }).catch((e: any) => {
             this._wvDefAttTrace("menu:command:err", { e: String(e) });
         });

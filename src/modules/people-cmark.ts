@@ -24,31 +24,24 @@
 // Guard: test/people-cmark.spec.js.
 
 import { wvLivePlugin } from "../lib/live";
-import { wvStr } from "../lib/l10n";
-import { wvHtmlEl } from "../lib/dom";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvMainWins } from "../lib/windows";
-import { wvPpDisplayName } from "../lib/people-record";
-import { WV_PP_ICON_SOLID } from "./people";
+import { WV_PP_MARK, wvPpMark, wvPpMarkCSS } from "../lib/people-mark";
+import { wvPpNameFinder } from "../lib/people-list";
 
 declare const Zotero: any;
 
-const MARK = "wv-pp-cmark";
+const MARK = WV_PP_MARK;
 const STYLE_ID = "wv-pp-cmark-style";
 const LAYER = "ppCmark";
 const KEY_DOWN = "lazy:ppCmark:mousedown";
 const KEY_CLICK = "lazy:ppCmark:click";
 
 const CSS = `
-info-box .meta-label > .${MARK} {
-  flex: none; align-self: center; box-sizing: content-box; width: 16px; height: 16px; padding: 1px; margin-inline: auto 4px; border-radius: 4px;
-  background: url("${WV_PP_ICON_SOLID}") center / 16px 16px no-repeat; -moz-context-properties: fill; fill: var(--accent-blue, #1a73e8); cursor: pointer;
-}
-info-box .meta-label > .${MARK}:hover { background-color: var(--fill-quinary, rgba(127,127,127,.15)); }
-info-box .meta-label > .${MARK}[data-wv-match="initials"] { opacity: 0.5; }
-`;
+info-box .meta-label > .${MARK} { flex: none; align-self: center; margin-inline: auto 4px; }
+${wvPpMarkCSS("info-box .meta-label > ." + MARK)}`;
 const SEL = "info-box .meta-label > ." + MARK;
 
 const live = (): any => wvLivePlugin();
@@ -127,6 +120,8 @@ class _PeopleCmarkMixin {
                 return;
             }
             const doc = box.ownerDocument;
+            // Thousands of authors, once "more" is pressed: an index of the researchers, made at the first author of a drawing.
+            let find: ReturnType<typeof wvPpNameFinder> | null = null;
             for (const nb of Array.from(box.querySelectorAll(".creator-name-box")) as any[]) {
                 const last = nb.querySelector(".creator-last-name");
                 const idx = last && /^itembox-field-value-creator-(\d+)-lastName$/.exec(String(last.id || ""));
@@ -134,7 +129,7 @@ class _PeopleCmarkMixin {
                 let c: any = null;
                 if (idx) { try { c = item.getCreator(Number(idx[1])); } catch (e) {} }
                 const ln = c ? String(c.lastName || "").trim() : "";
-                const hit = ln ? this._wvPeopleFindByName(ln, String(c.firstName || "").trim())[0] : null;
+                const hit = ln ? (find = find || wvPpNameFinder(this._wvPeopleAllSync()))(ln, String(c.firstName || "").trim())[0] : null;
                 // The row's label cell: Zotero's drag handle, then the creator type's label.
                 const row = nb.closest(".meta-row");
                 const cell = row && row.querySelector(":scope > .meta-label");
@@ -143,16 +138,9 @@ class _PeopleCmarkMixin {
                 // A mark left in the name box by an earlier build (peoplenet.21) goes.
                 for (const old of Array.from(nb.querySelectorAll(":scope > ." + MARK)) as any[]) old.remove();
                 if (!hit || !label) { if (mark) mark.remove(); continue; }
-                if (!mark) {
-                    mark = wvHtmlEl(doc, "span", MARK);
-                    mark.setAttribute("role", "button");
-                }
+                mark = wvPpMark(doc, hit.rec, hit.match === "exact" ? "exact" : "initials", mark);
                 // Right before the label.
                 if (label.previousElementSibling !== mark) cell.insertBefore(mark, label);
-                mark.setAttribute("data-wv-person", hit.rec.id);
-                mark.setAttribute("data-wv-match", hit.match);
-                const name = wvPpDisplayName(hit.rec);
-                mark.setAttribute("title", wvStr(hit.match === "exact" ? "weavero-people-cmark-tip" : "weavero-people-cmark-tip-maybe", { name }));
             }
         } catch (e) { Zotero.debug("[Weavero] researchers marks err: " + e); }
     }

@@ -104,6 +104,25 @@ describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)",
         return res;
     }
 
+    // The one row whose count grows: with a key SciX says how many requests are left, once asked, and the words beside it lose that room.
+    it("SciX's row stays on one line beside the requests made today, and with a key those left, in every language", async function () {
+        const doc = pw.document, bad = [], figs = [];
+        for (const loc of LOCALES) {
+            await speak(loc);
+            const words = new Localization(["weavero.ftl"], true, undefined, [loc]);
+            const gives = doc.getElementById("wv-src-g-ads"), today = gives.parentElement.querySelector(".wv-src-today");
+            for (const source of ["ads", "adskey"]) {
+                gives.textContent = words.formatValueSync("weavero-pref-source-gives", { source });
+                today.textContent = source === "ads" ? words.formatValueSync("weavero-pref-source-today", { n: 1110 }) : words.formatValueSync("weavero-pref-source-left", { n: 1110, left: 3890 });
+                const m = measure(gives);
+                figs.push(loc + " " + source + " " + m.text + "/" + m.box);
+                if (m.lines !== 1) bad.push(loc + " " + source + " (" + m.lines + " lines, " + m.text + " px in " + m.box + ")");
+            }
+        }
+        this.test.title += " [" + figs.join(", ") + "]";
+        assert.deepEqual(bad, []);
+    });
+
     for (const loc of LOCALES) it("every Settings description and info paragraph is one line at the default 800-px window: " + loc, async function () {
         await speak(loc);
         const doc = pw.document;

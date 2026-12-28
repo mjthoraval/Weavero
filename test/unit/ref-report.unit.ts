@@ -96,3 +96,10 @@ describe("lib/ref-report -- the address", () => {
 		expect(wvRefReportCut("abc", 4)).to.equal("abc");
 	});
 });
+
+describe("lib/ref-report -- a cut inside a character of two units", () => {
+	it("drops the whole character", () => {
+		expect(wvRefReportCut("a".repeat(68) + "\u{1D465} flows", 70)).to.equal("a".repeat(68) + "…");
+		expect(wvRefReportCut("a".repeat(67) + "\u{1D465} flows", 70)).to.equal("a".repeat(67) + "\u{1D465}…");
+	});
+});

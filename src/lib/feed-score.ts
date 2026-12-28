@@ -11,6 +11,7 @@
 
 import { wvRefCleanDOI, wvRefCompact } from "./ref-match";
 import { CB_PARTICLES } from "./ref-citedby";
+import { WV_ANY_TAG } from "./tag-re";
 
 /** The weights, ONE table (MJT 2026-11-22: "Consolidate later based on the
  *  new features being developed"). A raw score is their sum; `half` is the
@@ -110,7 +111,7 @@ export function wvFdStem(w: string): string {
 export function wvFdPlainText(s: any): string {
     const t = String(s || ""), end = t.lastIndexOf(">") + 1;
     // Tags up to the last ">" only: after it, each "<" would be read to the text's end for nothing.
-    return (t.slice(0, end).replace(/<[^>]*>/g, " ") + t.slice(end))
+    return (t.slice(0, end).replace(/<[!?][^>]*>/g, " ").replace(WV_ANY_TAG, " ") + t.slice(end))
         .replace(/&(?:[a-z][a-z0-9]*|#[0-9]+|#x[0-9a-f]+);/gi, " ")
         .replace(/(?:\b[a-z][a-z0-9+.-]{0,30}:)?\/\/[^\s"'<>]+/gi, " ")
         .replace(/\bwww\.[^\s"'<>]+/gi, " ")
@@ -177,16 +178,18 @@ function words(text: any): string[] {
 
 /** A correction notice, not a paper: "<title> – CORRIGENDUM" (Cambridge),
  *  "Erratum: <title>" (APS), "Corrigendum to ..." (Elsevier), "Retraction Note:
- *  ..." / "Correction to: ..." (Springer). Its text is the paper's title and
+ *  ..." / "Correction to: ..." (Springer), "Author Correction: ..." (Nature), "RETRACTED: ..." (Elsevier), "... (Erratum)". Its text is the paper's title and
  *  little else, so it is left out of the closeness (score fix 3). A title that
- *  merely begins with "Retraction of ..." is physics (a film's retraction) and
+ *  merely begins with "Correction to “Stokes” drag" or "Retraction of ..." is physics (a film's retraction) and
  *  stays. */
 export function wvFdIsNotice(title: any): boolean {
     const t = String(title || "").trim();
     if (!t) return false;
-    if (/[-–—]\s*(?:corrigendum|corrigenda|erratum|errata|retraction|addendum|correction|expression of concern)\s*$/i.test(t)) return true;
-    if (/^(?:corrigendum|corrigenda|erratum|errata|addendum|expression of concern)\b/i.test(t)) return true;
-    return /^(?:retraction(?: note| notice)?|correction|notice of retraction)\s*(?:to\s*)?:/i.test(t);
+    // (No dash: a hyphen in a word, "self-correction"; an en dash between small letters, "prediction–correction".)
+    const m = /(\s-\s*|-\s+|\s–\s*|–\s+|—\s*|–)(?:corrigendum|corrigenda|erratum|errata|retraction|addendum|correction|expression of concern)\s*$/i.exec(t);
+    if (m && (m[1] !== "–" || /^\p{Lu}/u.test(m[0].slice(1)))) return true;
+    if (/[([](?:corrigendum|corrigenda|erratum|errata)[)\]]$/i.test(t) || /^(?:corrigendum|corrigenda|erratum|errata|addendum|expression of concern)\b/i.test(t)) return true;
+    return /^(?:retraction(?: note| notice)?|retracted(?: article)?|(?:(?:author|publisher)(?:['’]s)? )?correction|notice of retraction)\s*(?:(?:to\s*)?:|to\s*["“«‘'].*["”»’']\s*(?:[[(].*|,?\s*by\s.*)?\.?$)/i.test(t);
 }
 
 /** The text's terms: stemmed words without stopwords, then the adjacent-word
@@ -321,8 +324,8 @@ export function wvFdNeighbours(c: WvFdCorpus, vec: WvFdVec, k: number, skip?: Se
 /** A person's name as it is compared: the surname's letters (particles and
  *  hyphens kept together, "belmandezsarchez", "vanderwaals"), the initials of
  *  the given names ("mj") and the given names' parts ("mette", "jane"; an
- *  initial is a one-letter part). */
-export interface WvFdName { last: string; inits: string; given?: string[] }
+ *  initial is a one-letter part). `written`: the parts as they stand, where capitals were read as initials (`named`). */
+export interface WvFdName { last: string; inits: string; given?: string[]; written?: string[] }
 
 // Letters of every script (feeds-6: "Иванов, Пётр" and 孙鹏宁 parsed to null).
 const letters = (s: string) => wvFdFold(s).replace(/[^\p{L}\p{M}]+/gu, "");
@@ -338,6 +341,12 @@ const initialsOf = (given: string) => givenParts(given).map((w) => (/^./u.exec(w
 const cjkName = (s: string): WvFdName | null => {
     const l = letters(s);
     return l && Array.from(l).every(isCjk) ? { last: l, inits: "", given: [] } : null;
+};
+/** The name of these two parts. Two or three capitals together beside a surname in small letters are initials ("Thoranel,
+ *  MJ"), or a short name ("Quill, ADA"): `written` keeps it; in "THORANEL, BO" there is no telling. */
+const named = (sur: string, given: string): WvFdName | null => {
+    const last = letters(sur), g = /\p{Ll}/u.test(sur) ? given.replace(/(?<![\p{L}\p{M}.'’-])\p{Lu}{2,3}(?![\p{L}\p{M}.'’-])/gu, (m) => Array.from(m).join(" ")) : given;
+    return last ? { last, inits: initialsOf(g), given: givenParts(g), ...(g === given ? {} : { written: givenParts(given) }) } : null;
 };
 const hasFull = (n: WvFdName) => !!(n.given && n.given.some((p) => p.length > 1));
 
@@ -366,15 +375,12 @@ export function wvFdNameParse(s: any): WvFdName | null {
     const comma = t.indexOf(",");
     if (comma >= 0) {
         const [g, sur] = particlesToSurname(t.slice(comma + 1), t.slice(0, comma));
-        const last = letters(sur);
-        return last ? { last, inits: initialsOf(g), given: givenParts(g) } : null;
+        return named(sur, g);
     }
     const ws = t.split(" ");
     let i = ws.length - 1;
     while (i > 0 && /^\p{Ll}/u.test(ws[i - 1]) && !/\.$/.test(ws[i - 1])) i--;
-    const last = letters(ws.slice(i).join(""));
-    const g = ws.slice(0, i).join(" ");
-    return last ? { last, inits: initialsOf(g), given: givenParts(g) } : null;
+    return named(ws.slice(i).join(""), ws.slice(0, i).join(" "));
 }
 
 /** A Zotero creator ({ lastName, firstName } or a one-field name). */
@@ -384,8 +390,7 @@ export function wvFdCreatorName(c: { lastName?: string; firstName?: string; name
         const cn = cjkName((c.lastName || "") + c.firstName);
         if (cn) return cn;
         const [g, sur] = particlesToSurname(c.firstName, c.lastName || "");
-        const last = letters(sur);
-        return last ? { last, inits: initialsOf(g), given: givenParts(g) } : null;
+        return named(sur, g);
     }
     return wvFdNameParse(c.lastName || c.name || "");
 }
@@ -410,7 +415,7 @@ function particlesToSurname(given: string, last: string): [string, string] {
  *  García" / "Márquez" -> "garciamarquez", given "gabriel"; feeds-7). Without
  *  `n` itself; none for initials or a CJK name. */
 function surnameVariants(n: WvFdName): WvFdName[] {
-    const g = n.given || [];
+    const g = n.written || n.given || [];
     const out: WvFdName[] = [];
     for (let k = 1; k <= 2 && k <= g.length; k++) {
         const moved = g.slice(g.length - k);
@@ -442,8 +447,18 @@ export function wvFdNameMatches(a: WvFdName | null, b: WvFdName | null): boolean
     return false;
 }
 
+/** The readings of `n` beside `other`: as written, and capitals as initials -- not where they begin the one given name of
+ *  `other` ("AB", "Abel"). */
+function readings(n: WvFdName, other: WvFdName): WvFdName[] {
+    if (!n.written) return [n];
+    const as: WvFdName = { last: n.last, inits: n.written.map((p) => (/^./u.exec(p) || [""])[0]).join(""), given: n.written };
+    const one = (other.written || other.given || []), w = n.written.join("");
+    return one.length === 1 && one[0].length > w.length && one[0].startsWith(w) ? [as] : [as, n];
+}
+
 /** Two names of one surname: their given names agree (wvFdNameMatches). */
-function sameHolder(a: WvFdName, b: WvFdName): boolean {
+const sameHolder = (a: WvFdName, b: WvFdName): boolean => readings(a, b).some((x) => readings(b, a).some((y) => agree(x, y)));
+function agree(a: WvFdName, b: WvFdName): boolean {
     if (!a.inits || !b.inits) return true;
     if (hasFull(a) && hasFull(b)) return sameGiven(a.given as string[], b.given as string[]);
     const n = Math.min(a.inits.length, b.inits.length);
@@ -574,9 +589,15 @@ export function wvFdWatchedAt(lines: string[], doi: string, title: string): numb
         if (!l) continue;
         const toks = l.split(" ");
         if (d && toks.some((x) => doiTok(x) === d)) return i;
-        if (t && (l === t || (!d && toks[0].startsWith("10.") && toks.slice(1).join(" ") === t))) return i;
+        if (t && (l === t || (!d && doiTok(toks[0]).startsWith("10.") && toks.slice(1).join(" ") === t))) return i;
     }
     return -1;
+}
+
+/** The watched lines without any that names the paper, by either rule (wvFdWatchedAt, wvFdWatchedIs): it can stand
+ *  in two, its DOI line and a title line an imported alerts file brought (review 2026-12-27). */
+export function wvFdWatchedWithout(lines: string[], doi: string, title: string): string[] {
+    return lines.filter((l) => wvFdWatchedAt([l], doi, title) < 0 && wvFdWatchedIs([l], doi, title) === null);
 }
 
 /** A watched line's DOI (cleaned) and its title compacted as the libraries' titles are
@@ -606,15 +627,19 @@ export function wvFdWatchedIs(lines: string[], doi: string, title: string): stri
 }
 
 /** The watched lines, a line that is the same paper as an earlier one left out (wvFdWatchedIs;
- *  the first line kept, a title the later one adds to a DOI-only line taken along). */
+ *  the first line kept, with the title a later one adds to a DOI alone, or the DOI it adds to a title; the joined line again). */
 export function wvFdWatchedUnique(lines: string[]): string[] {
     const out: string[] = [];
-    for (const line of lines) {
-        const k = watchedParts(line);
-        const same = wvFdWatchedIs(out, k.doi, k.label);
-        if (same === null) { out.push(line); continue; }
-        const s = watchedParts(same);
-        if (s.doi && !s.label && k.label) out[out.indexOf(same)] = wvFdWatchedLine(s.doi, k.label);
+    for (let line of lines) {
+        let at = out.length;
+        for (;;) {
+            const k = watchedParts(line), same = wvFdWatchedIs(out, k.doi, k.label);
+            if (same === null) { out.splice(at, 0, line); break; }
+            const s = watchedParts(same), i = out.indexOf(same);
+            line = (!s.doi && k.doi) || (!s.label && k.label) ? wvFdWatchedLine(s.doi || k.doi, s.label || k.label) : same;
+            out.splice(i, 1);
+            at = Math.min(at, i);
+        }
     }
     return out;
 }
@@ -863,6 +888,13 @@ export function wvFdImportAlerts(doc: any): { followed: string[]; citedPersons: 
     return out;
 }
 
+/** Two names of a list that are one person: a bare surname is nobody in particular; a name in CJK characters has no
+ *  initials, and is whole ("奎艾达", "奎, 艾达"). */
+function samePerson(a: WvFdName | null, b: WvFdName | null): boolean {
+    const whole = (n: WvFdName) => !!n.inits || Array.from(n.last).every(isCjk);
+    return !!(a && b && whole(a) && whole(b) && wvFdNameMatches(a, b));
+}
+
 /** `add` merged into `base`: no repeats (the same person for names, the same
  *  folded text otherwise), `base`'s order first. */
 export function wvFdMergeList(base: string[], add: string[], names: boolean): string[] {
@@ -871,8 +903,7 @@ export function wvFdMergeList(base: string[], add: string[], names: boolean): st
         const same = (o: string) => {
             if (wvFdFold(o).trim() === wvFdFold(s).trim()) return true;
             if (!names) return false;
-            const a = wvFdNameParse(o), b = wvFdNameParse(s);
-            return !!(a && b && a.inits && b.inits && wvFdNameMatches(a, b));
+            return samePerson(wvFdNameParse(o), wvFdNameParse(s));
         };
         if (!out.some(same)) out.push(s);
     }
@@ -888,7 +919,8 @@ function watchedParts(line: string): { doi: string; label: string } {
     let label = String(line);
     if (doi) {
         const at = label.toLowerCase().indexOf(doi);
-        if (at >= 0) label = label.slice(0, at) + label.slice(at + doi.length);
+        // "https://doi.org/10.1234/abc", "doi:10.1234/abc": what stands before the DOI is its address, no title.
+        if (at >= 0) label = label.slice(0, at).replace(/(?:(?:https?:\/\/)?(?:dx\.)?doi\.org\/|\bdoi:\s*)$/i, "") + label.slice(at + doi.length);
     }
     label = label.replace(/^[\s:;,.\-–—]+|[\s:;,\-–—]+$/g, "").replace(/\s+/g, " ");
     return { doi, label };
@@ -921,8 +953,7 @@ export function wvFdExportDoc(s: WvFdLists, now: Date, prev?: any): any {
     };
     const personIs = (e: any, n: string) => {
         if (same(e.name, n) || same(e.scholar_name, n)) return true;
-        const a = wvFdNameParse(n), b = wvFdNameParse(e.name);
-        return !!(a && b && a.inits && b.inits && wvFdNameMatches(a, b));
+        return samePerson(wvFdNameParse(n), wvFdNameParse(e.name));
     };
     // One person once in a list, one paper once (counts140): two spellings of one person, or a
     // DOI line and a DOI + title line of one paper, are one entry -- the first, as the ranking
@@ -931,12 +962,7 @@ export function wvFdExportDoc(s: WvFdLists, now: Date, prev?: any): any {
         const out: string[] = [];
         for (const n of names) {
             const a = wvFdNameParse(n);
-            const isN = (o: string) => {
-                if (same(o, n)) return true;
-                const b = wvFdNameParse(o);
-                return !!(a && b && a.inits && b.inits && wvFdNameMatches(a, b));
-            };
-            if (!out.some(isN)) out.push(n);
+            if (!out.some((o) => same(o, n) || samePerson(a, wvFdNameParse(o)))) out.push(n);
         }
         return out;
     };
@@ -946,7 +972,7 @@ export function wvFdExportDoc(s: WvFdLists, now: Date, prev?: any): any {
     const surnames: string[] = [];
     for (const n of s.myNames) {
         const t = String(n).trim();
-        const sur = t.includes(",") ? t.slice(0, t.indexOf(",")).trim() : t.split(/\s+/).slice(-1)[0];
+        const sur = t.includes(",") ? t.slice(0, t.indexOf(",")).trim() : particlesToSurname(t.split(/\s+/).slice(0, -1).join(" "), t.split(/\s+/).slice(-1)[0])[1];
         if (sur && surnames.indexOf(sur) < 0) surnames.push(sur);
     }
     const followed = person("followed_authors", s.followed);

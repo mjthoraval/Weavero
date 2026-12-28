@@ -281,7 +281,7 @@ describe("Weavero — Researchers: the Publications funnel on attachments, notes
         press(tile("acolor", "#ff6666"));
         await until(() => rowOf(A.red.id), "open on it");
         wv._wvPeopleTabRender(win);
-        await until(() => works().length === 1 && rowOf(A.red.id), "still");
+        await until(() => works().length === 1 && rowOf(A.red.id) && !doc.querySelector("[data-wv-pp-held]"), "still");
         await clear();
         const w = wv._wvPpPopOpen(win);
         try {

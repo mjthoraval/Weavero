@@ -25,7 +25,7 @@ import { wvPpFromTipMe } from "./people-srctip";
 import { wvMenuItem } from "../lib/menu";
 import {
     WvPpContact, WvPpCustom, WvPpRecord, WV_PP_CONTACT_KINDS, WV_PP_CONTACT_LABELS,
-    wvPpContactCheck, wvPpContactNorm, wvPpContactSorted, wvPpCustomLabels, wvPpCustomNorm, wvPpEventLink,
+    wvPpContactCheck, wvPpContactNorm, wvPpContactSorted, wvPpCustomLabels, wvPpCustomNorm, wvPpEventLink, wvPpTel,
 } from "../lib/people-record";
 
 declare const Zotero: any;
@@ -36,7 +36,7 @@ const MENU_ROW = "wv-pp-row-menu";
 
 /** The form being filled, per window: a contact detail or a custom field,
  *  new (`id` null) or edited; kept across a redraw. */
-interface CardEdit { card: "contact" | "custom"; rec: string; id: string | null; kind: string; label: string; custom: string; value: string; err: string }
+export interface CardEdit { card: "contact" | "custom"; rec: string; id: string | null; kind: string; label: string; custom: string; value: string; err: string }
 const edits = new WeakMap<any, CardEdit | null>();
 
 /** The label as shown: Work / Home / Mobile / Other in the UI's words, the
@@ -49,6 +49,8 @@ class _PeopleCardsMixin {
     [k: string]: any;
 
     _wvPeopleCardEdit(win: any): CardEdit | null { return edits.get(win) || null; }
+    /** The form of a page that comes from another window, or that left (page-tabs.ts): nothing is drawn here. */
+    _wvPeopleCardPut(win: Window, e: CardEdit | null): void { edits.set(win, e); }
 
     /** The page is in its edit mode (people.ts, the Edit pencil). */
     _wvPeopleCardEditMode(win: any): boolean {
@@ -132,7 +134,7 @@ class _PeopleCardsMixin {
             wvHtmlEl(doc, "span", "wv-pp-evdate", wvStr("weavero-people-contact-kind", { kind: c.kind }, null), row);
             const body = wvHtmlEl(doc, "span", "wv-pp-evbody", undefined, row);
             body.setAttribute("title", wvPpFromTipMe());
-            const url = c.kind === "email" ? "mailto:" + c.value : c.kind === "phone" ? "tel:" + c.value.replace(/[^\d+]/g, "") : c.kind === "web" ? c.value : "";
+            const url = c.kind === "email" ? "mailto:" + c.value : c.kind === "phone" ? wvPpTel(c.value) : c.kind === "web" ? c.value : "";
             const v = wvHtmlEl(doc, "span", url ? "wv-pp-evlink wv-pp-cval" : "wv-pp-cval", c.value, body);
             if (c.kind === "address") v.classList.add("wv-pp-caddr");
             if (url) this._wvPeopleCardLink(v, url);
@@ -337,7 +339,8 @@ class _PeopleCardsMixin {
         const rec: WvPpRecord | null = this._wvPeopleGetRec(ed.rec);
         if (!rec) { this._wvPeopleCardSetEdit(win, null); return false; }
         if (ed.card === "contact") {
-            const label = ed.label === "custom" ? ed.custom.trim() : ed.label;
+            // Mobile is a phone's: what is made something else is saved as the form shows it, Other.
+            const label = ed.label === "custom" ? ed.custom.trim() : ed.label === "mobile" && ed.kind !== "phone" ? "other" : ed.label;
             const bad = wvPpContactCheck(ed.kind, ed.value);
             if (bad || !label) {
                 ed.err = wvStr("weavero-people-contact-bad", { why: !label ? "label" : bad }, null);

@@ -41,6 +41,7 @@ describe("Weavero — Researchers: the page's lists say how many more there are,
         "Proceedings of the Imaginary Society", "Mock Mechanics", "Sham Splashes", "Notional Notes on Liquids", "Unreal Reviews"];
 
     before(async function () {
+        colls.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleTabRender", "_wvPeopleRootOf", "_wvPeopleCacheWrite", "_wvPeopleWtProbe",
             "_wvPeopleLibIndexBuild", "_wvPeopleViewOf", "_wvPeoplePaneWkFill", "_wvPeoplePaneWorksSec"]) wvT.method(m);
@@ -258,9 +259,13 @@ describe("Weavero — Researchers: the page's lists say how many more there are,
         const ps = page().getAttribute("data-wv-pp-pstate");
         try {
             for (const [label, w] of [["wide", 0], ["910", 910], ["480", 480]]) {
-                const m = page();
-                m.style.flex = w ? "0 0 " + w + "px" : ""; m.style.minWidth = m.style.maxWidth = w ? w + "px" : "";
-                await wvT.sleep(300);   // fixed-wait: the container queries' relayout, the chart's redraw
+                // Set again when a redraw put a new page in its place meanwhile, as wide as before.
+                for (let i = 0; i < 6; i++) {
+                    const m = page();
+                    m.style.flex = w ? "0 0 " + w + "px" : ""; m.style.minWidth = m.style.maxWidth = w ? w + "px" : "";
+                    await wvT.sleep(300);   // fixed-wait: the container queries' relayout, the chart's redraw
+                    if (page() === m) break;
+                }
                 for (const state of ["short", "open"]) {
                     if (state === "open") for (const k of ["coauthors", "venues", "collections"]) plus(k).click();
                     for (const k of ["coauthors", "venues", "collections"]) {

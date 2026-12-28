@@ -44,6 +44,9 @@ export interface WvRcEntry {
     zState?: unknown;
     saved?: unknown;
     stack?: unknown;
+    /** The main window's split views and locked tab (tab-split.ts _wvTabSplitRecords):
+     *  no Zotero's state holds them. */
+    splits?: unknown[];
 }
 
 export interface WvRcDoc {
@@ -84,6 +87,7 @@ function normEntry(x: unknown): WvRcEntry | null {
     if (x.zState !== undefined) e.zState = x.zState;
     if (x.saved !== undefined) e.saved = x.saved;
     if (x.stack !== undefined) e.stack = x.stack;
+    if (Array.isArray(x.splits) && x.splits.length) e.splits = x.splits;
     // Nothing to reopen it with: dropped.
     if (e.zState === undefined && e.saved === undefined && e.stack === undefined) return null;
     return e;

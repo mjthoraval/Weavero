@@ -48,11 +48,12 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvMainWins } from "../lib/windows";
 import { wvStr } from "../lib/l10n";
-import { wvHtmlEl, wvTitleInto } from "../lib/dom";
+import { wvHtmlEl } from "../lib/dom";
+import { wvRefDraw, wvRefOfPub } from "./ref-line";
 import { wvFocusKeep } from "../lib/focus-keep";
+import { wvCaretOff } from "../lib/caret-off";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvSplitTip } from "../lib/split-handle";
-import { wvSvgEl } from "../lib/svg";
 import { wvAccelAny } from "../lib/keys";
 import { WvPpRecord, WV_PP_FACTS_SHOWN, WV_PP_ID_KEYS, WV_PP_ID_ROWS, WV_PP_LINKS, WV_PP_SOURCES, WvPpSource, wvPpLastKey, wvPpNameAs, wvPpNameForms, wvPpIds, wvPpRejectedForms, wvPpScholarOf, wvPpShown, wvPpSplitName, wvPpFiguresDate, wvPpWorksDate, wvPpLiveLines } from "../lib/people-record";
 import type { WvPpLibCur } from "./people-libcount";
@@ -60,17 +61,18 @@ import { WV_PP_PANE_MIN, WvPpPanePrefs, wvPpConflictOf, wvPpHasNotes, wvPpInitia
 import { WV_NET_PEOPLE, WV_NET_SOURCES, WvNetSource } from "../lib/net-sources";
 import { wvPpProfile } from "../lib/people-profiles";
 import { wvPpNoteFormatted, wvPpNoteSetText } from "../lib/people-note";
-import { wvPwCollName } from "./people-scope";
-import { WV_PW_TAB_CAPS, WvPwCaps, WvPwFitList, WvPwItem, WvPwSummary, wvPwBarPath, wvPwBars, WV_PW_PLOT, wvPwFit, wvPwGrid, wvPwGridMost, wvPwListExtra, wvPwListSteps, wvPwAxisYears, wvPwSummarize } from "../lib/people-works";
-import { WvRichTip, wvRichTipHead, wvRichTipKeep, wvRichTipSet } from "../lib/rich-tip";
+import { wvPwCollName, wvScFromSay } from "./people-scope";
+import { WV_PW_TAB_CAPS, WvPwCaps, WvPwFitList, WvPwItem, WvPwSummary, WV_PW_PLOT, wvPwFit, wvPwListExtra, wvPwListSteps, wvPwSummarize } from "../lib/people-works";
+import { wvScCoKey } from "../lib/people-scope";
+import { wvRichTipHead, wvRichTipSet } from "../lib/rich-tip";
 import { WV_PP_API, WV_PP_WEB, WvPpWork, wvPpMetrics, wvPpWorkIsDoiOnly } from "../lib/people-sources";
-import { WvPpWorkRowLike, wvPpMarkDraw, wvPpWorkRowOf } from "./people-ipane";
-import { WV_REFS_GREEN, WV_REFS_GREY, wvRefsDrawMark } from "./refs";
+import { WvPpWorkRowLike, wvPpMarkDraw, wvPpRtOf, wvPpWorkRowOf } from "./people-ipane";
+import { wvRtInto } from "./retraction";
 import { wvOpenHow, wvOpenTip } from "../lib/open-how";
 import { wvPpCacheOf } from "../lib/people-asked";
-import { WvPpCut, wvPpHatch } from "../lib/people-rest";
+import { WvPpCut } from "../lib/people-rest";
 import { wvPpCutSay } from "./people-rest";
-import { wvPpWtCite } from "./people-wtable";
+import { wvPpChartHold, wvPpWorksChartDraw, WV_WORKS_CHART_CSS } from "./works-chart";
 import { wvPpPopOf } from "./people-popwin";
 import { wvPpFromTipFor, wvPpFromTipMe, wvPpFromTipOa, wvPpSubLine, wvPpTipStop } from "./people-srctip";
 
@@ -121,22 +123,11 @@ function wkCaps(win: Window, id: string, caps: WvPwCaps): WvPwCaps {
 /** What the pane's "N more" buttons have opened for the researcher shown
  *  (people.ts WvPpView.paneMore). */
 interface WvPpPaneMore { id: string; links: string[]; }
-/** The line at the works chart's top where the tallest bar's count is written (ppage140, MJT 2026-12-20 21:53 "Peak + 2
- *  gridlines"), over the bars' area (lib/people-works.ts WV_PW_PLOT); the count's 9-px figures (CHART_FONT) sit on a
- *  baseline 1 px above the peak's top, the gridlines' labels the same. Under the bars the baseline (1 px), then the year
- *  labels: ~56 px in all at the lowest, at Zotero's default font size. */
-const CHART_LBL = 10;
 /** What the Data Sources page reads of a researcher's cache (people.ts _wvPeopleCacheRead). */
 interface WvPpMetricsCache {
     works?: unknown[]; date?: unknown; worksDate?: unknown; raw?: { openalex?: Record<string, unknown> };
     s2?: { h?: unknown; url?: unknown; date?: unknown }; scholar?: { user?: unknown; h?: unknown; date?: unknown };
 }
-const CHART_FONT = 9;
-/** The figures' own height at CHART_FONT (digits ~0.7 em): how far apart two gridlines, or a gridline and the peak's
- *  top, must be for their labels not to overlap (lib/people-works.ts wvPwGrid). */
-const CHART_INK = 7;
-/** The least room between two year labels on the chart's axis (ppage140 cut 3b, master 22:49: "at least ~8 px"). */
-const AXIS_GAP = 8;
 
 /** What the pane reads of a Zotero item (zotero-types are not loaded here). */
 interface WvZItem {
@@ -151,32 +142,6 @@ interface WvZItem {
     getCollections(): number[];
 }
 
-/** A latest work's authors and journal, short, for its one line (ppcols140 part 13): the first three authors' last
- *  names, ", …" when there are more (the Publications rows' shape, people.ts _wvPeopleWorkRow); the journal --
- *  publicationTitle and the fields Zotero maps on it (proceedings, book, website title) -- with its volume, issue
- *  and pages as the Publications rows write them ("Journal 12 (3), 45–67"), cut at the line's end when they do
- *  not fit. */
-function wvPpLatestBy(it: WvZItem): { authors: string; venue: string } {
-    let authors = "", venue = "";
-    try {
-        let primary = -1;
-        try { primary = Zotero.CreatorTypes.getPrimaryIDForType(it.itemTypeID); } catch (e) {}
-        const all = it.getCreators() || [];
-        const main = all.filter((c) => c.creatorTypeID === primary);
-        const names = (main.length ? main : all).map((c) => String(c.lastName || c.firstName || "").trim()).filter(Boolean);
-        authors = names.slice(0, 3).join(", ") + (names.length > 3 ? ", …" : "");
-        const f = (k: string) => { try { return String(it.getField(k, false, true) || "").trim(); } catch (e) { return ""; } };
-        venue = f("publicationTitle");
-        const vol = f("volume"), iss = f("issue"), pages = f("pages");
-        if (venue) {
-            if (vol) venue += " " + vol;
-            if (iss) venue += " (" + iss + ")";
-            if (pages) venue += ", " + pages;
-        }
-    } catch (e) {}
-    return { authors, venue };
-}
-
 /** The height the works chart of the page had last in a window: held before the next one is drawn, so that a page
  *  drawn again does not jump. */
 const chartPlots = new WeakMap<Window, number>();
@@ -184,11 +149,6 @@ const chartPlots = new WeakMap<Window, number>();
  *  which changes elsewhere too (safe140: a field only looked at put its older text back over the note's newer words). */
 const noteGiven = new WeakMap<Element, string>();
 
-/** The box `host` holds the height of a chart with a bars' area of `plotH` px (with its baseline and its axis, `.wv-pp-wkaxis`: 1.25 of 0.85 em and 3 px). */
-function wvPpChartHold(host: HTMLElement, plotH: number): void {
-    host.setAttribute("data-wv-pp-plot", String(plotH));
-    host.style.minHeight = "calc(" + (plotH + CHART_LBL + 4) + "px + 1.0625em)";
-}
 
 /** The room (px) the part above the Publications leaves free on a researcher's page under the chart's column, less what
  *  that column has `grown` past its lowest (yearhigh140, fillroom140): used up, nothing that fits at the lowest goes out of
@@ -225,6 +185,10 @@ function wvPpWkFit(host: HTMLElement): { plot: number; lists: Array<{ b: HTMLEle
     const blocks: HTMLElement[] = [], lists: WvPwFitList[] = [];
     let grown = Math.max(0, (Number(host.getAttribute("data-wv-pp-plot")) || 0) - WV_PW_PLOT.min);
     const view = host.ownerDocument.defaultView;
+    // A folded list is measured open: the room it leaves is not given to the chart over it, which would push down, under the
+    // pointer, the head just clicked. Nothing is painted meanwhile.
+    const shut = Array.from(host.parentElement ? host.parentElement.querySelectorAll(":scope > .wv-pp-wkblock[data-wv-pp-folded]") : []);
+    for (const b of shut) b.removeAttribute("data-wv-pp-folded");
     for (const el of host.parentElement && view ? Array.from(host.parentElement.children) : []) {
         const b = el as HTMLElement, d = wkDrawn.get(b);
         const row = d && d.kind !== "coauthors" ? b.querySelector(".wv-pp-wkrow") : null;
@@ -241,7 +205,9 @@ function wvPpWkFit(host: HTMLElement): { plot: number; lists: Array<{ b: HTMLEle
         blocks.push(b);
         lists.push(l);
     }
-    const fit = wvPwFit(wvPpRoom(host, grown) ?? -1, lists);
+    const room = wvPpRoom(host, grown);
+    for (const b of shut) b.setAttribute("data-wv-pp-folded", "true");
+    const fit = wvPwFit(room ?? -1, lists);
     return { plot: fit.plot, lists: blocks.map((b, i) => {
         const at = wvPwListSteps(lists[i])[fit.steps[i]];
         return { b, n: at.n, more: fit.steps[i] && lists[i].box != null ? fit.steps[i] * lists[i].rowH : 0 };
@@ -250,148 +216,6 @@ function wvPpWkFit(host: HTMLElement): { plot: number; lists: Array<{ b: HTMLEle
 
 /** A part's tooltip at the moment it shows: what it was given, and the filter's words where it filters. */
 const tipNow = (win: Window) => (el: Element) => { const lp = live(); return lp ? lp._wvPeopleWfTip(win, el) : null; };
-
-/** The works chart of `years` drawn in `host` at `width` px, its bars in `plotH` px (whole pixels:
- *  the SVG's viewBox is its size; lib/people-works.ts wvPwBars): a bar per
- *  year with works, an empty slot for a year without, in the colours of the
- *  papers' marks (green yours, grey the others); each
- *  slot's readout its year and works (lib/rich-tip.ts); the
- *  first and last years under it. A module function, not a method: the
- *  pane's ResizeObserver calls it again at a new width, and holds no plugin.
- *  `cut`: OpenAlex's list was read in part: its years not read, or not whole, are hatched. */
-function wvPpWorksChartDraw(doc: Document, host: HTMLElement, years: Array<{ year: number; n: number; lib?: number }>, width: number, plotH: number, drawn?: () => void, cut?: WvPpCut | null) {
-    host.textContent = "";
-    wvPpChartHold(host, plotH);
-    // The bars leave the top line to the peak's count (CHART_LBL).
-    const H = plotH + CHART_LBL;
-    const g = wvPwBars(years, width, plotH);
-    host.setAttribute("data-wv-pp-w", String(width));
-    if (!g.bars.length) return;
-    // How many of a bar's works are in your libraries, where the works are not all (people-scope.ts).
-    const libOf = (b: { from: number; to: number; n: number }): number => years.reduce((n, y) => n + (y.year >= b.from && y.year <= b.to ? (y.lib === undefined ? y.n : y.lib) : 0), 0);
-    const yearsOf = (b: { from: number; to: number }) => b.from === b.to ? String(b.from) : b.from + "–" + b.to;
-    // Its readout's lines: under the year and its number, how they are shared.
-    const tipOf = (b: { from: number; to: number; n: number }) => {
-        const lib = libOf(b), t: WvRichTip = { head: wvRichTipHead(yearsOf(b)), count: wvStr("weavero-people-pane-wk-count", { count: b.n }, null) };
-        if (lib && lib < b.n) {
-            const say = wvStr("weavero-people-scope-share", { lib, online: b.n - lib }, null);
-            // Each part after its mark, the dot and the ring (every locale writes the two with " + " between).
-            const two = say.split(" + "), mark = (kind: "pdf" | "web") => (at: HTMLElement) => { wvRefsDrawMark(at.ownerDocument, at, kind, { width: 8, height: 8 }, null); };
-            t.more = [two.length === 2 ? [{ text: two[0] + " + ", draw: mark("pdf") }, { text: two[1], draw: mark("web") }] : say];
-        }
-        if (cut && b.from <= cut.from) t.notes = [wvStr("weavero-people-scope-unread", { part: b.to < cut.from && !cut.lack ? "none" : "some" }, null)];
-        return t;
-    };
-    const sayOf = (b: { from: number; to: number; n: number }) => wvStr("weavero-people-pane-wk-year", { year: yearsOf(b), count: b.n }, null);
-    const svg = wvSvgEl(doc, "svg", { width: g.width, height: H + 1, viewBox: "0 0 " + g.width + " " + (H + 1), class: "wv-pp-wkbars", role: "img" }, host);
-    // An inherited stroke would thicken every bar (src-ts-ui.md, inline SVG).
-    svg.style.stroke = "none";
-    svg.setAttribute("aria-label", wvStr("weavero-people-pane-wk-chart", { list: g.bars.filter((b) => b.n).map(sayOf).join("; ") }, null)
-        + (cut ? ". " + wvPpCutSay(cut) : ""));
-    const unread = cut ? g.bars.filter((b) => b.from <= cut.from) : [];
-    if (cut && unread.length) {
-        const last = unread[unread.length - 1];
-        wvSvgEl(doc, "path", { d: wvPpHatch(0, 0, Math.round(last.sx + last.slot), H, 5), class: "wv-pp-wkunread", "data-wv-pp-unread": cut.from }, svg);
-    }
-    wvSvgEl(doc, "rect", { x: 0, y: H, width: g.width, height: 1, class: "wv-pp-wkbase" }, svg);
-    // What the heights are worth (ppage140, MJT 2026-12-20 21:52: "How can I get a faster understanding of what numbers
-    // correspond to the heights displayed?", 21:53 "Peak + 2 gridlines"): a few faint lines at round values
-    // under the peak (lib/people-works.ts wvPwGrid; none for a peak of 1 or 2), behind the bars, in Zotero's
-    // separator colour; each value written small at the left end, above its line, over the bars but never in the way
-    // of their hover and clicks (pointer-events: none, the slots' hit areas whole). Their own group, out of the slots:
-    // the tooltips and the page's filter marks (people-wfilter.ts) see the slots alone.
-    // A figure's height (CHART_INK) clear of the peak and of each other: peak 29 keeps 10 and 20 (its 20 line 9.3 px
-    // under the top, the two 10.3 px apart).
-    const grid = wvPwGrid(g.max, plotH, CHART_INK, wvPwGridMost(plotH));
-    const lineY = (v: number) => H - Math.round(v / g.max * plotH);
-    const gl = wvSvgEl(doc, "g", { class: "wv-pp-wkgrid", "aria-hidden": "true" }, svg);
-    for (const v of grid) wvSvgEl(doc, "rect", { x: 0, y: lineY(v), width: g.width, height: 1, class: "wv-pp-wkgridline", "data-wv-pp-grid": v }, gl);
-    for (const b of g.bars) {
-        const slot = wvSvgEl(doc, "g", { class: "wv-pp-wkslot", "data-wv-pp-year": b.from, "data-wv-pp-year-to": b.to, "data-wv-pp-n": b.n }, svg);
-        // Its readout's lines (people-wfilter.ts _wvPeopleChartTipWire shows them); no <title>: Gecko would show it too.
-        wvRichTipKeep(slot, tipOf(b));
-        if (b.n) {
-            // Yours from the baseline up, the others on them, a line of the background between where there is room.
-            const lib = libOf(b), hl = lib === b.n ? b.h : !lib ? 0 : Math.max(1, Math.min(b.h - 1, Math.round(b.h * lib / b.n)));
-            const gap = hl && b.h - hl > 2 ? 1 : 0;
-            if (hl < b.h) wvSvgEl(doc, "path", { d: wvPwBarPath(b.x, H - b.h, b.w, b.h - hl - gap), class: "wv-pp-wbar wv-pp-wbar-oa", "data-wv-pp-n": b.n - lib }, slot);
-            if (hl) wvSvgEl(doc, "path", { d: hl < b.h ? "M" + b.x + " " + H + "V" + (H - hl) + "H" + (b.x + b.w) + "V" + H + "Z" : wvPwBarPath(b.x, H - hl, b.w, hl), class: "wv-pp-wbar", "data-wv-pp-n": lib }, slot);
-        }
-        // The hover target is the whole slot, the full height (dataviz: bigger than the mark).
-        wvSvgEl(doc, "rect", { x: b.sx, y: 0, width: b.slot, height: H + 1, class: "wv-pp-whit" }, slot);
-    }
-    // The labels last (painted over the bars), out of the pointer's way.
-    const labels = wvSvgEl(doc, "g", { class: "wv-pp-wklabels", "aria-hidden": "true" }, svg);
-    const gridLbls: Array<{ v: number; el: { remove(): void } }> = [];
-    for (const v of grid) {
-        const t = wvSvgEl(doc, "text", { x: 0, y: lineY(v) - 1, class: "wv-pp-wkgridlbl", "data-wv-pp-grid": v }, labels);
-        t.textContent = String(v);
-        gridLbls.push({ v, el: t });
-    }
-    // The tallest bar's count just above it (the first of equal ones), centred on it, held inside the chart at its
-    // ends: figures ~0.6 em wide at CHART_FONT (tabular), the measure the anchor is chosen from.
-    // A label's box: its left and right ends (px) for a figure string centred on `cx`, held inside the chart.
-    const box = (s: string, cx: number) => {
-        const w = s.length * CHART_FONT * 0.6;
-        const x0 = Math.min(Math.max(0, cx - w / 2), Math.max(0, g.width - w));
-        return { x0, x1: x0 + w, w };
-    };
-    const put = (b: { x0: number; x1: number }, y: number, s: string, cls: string, attr: string, year: number) => {
-        // The anchor from the box: start at the left end, end at the right end, else centred.
-        const anchor = b.x0 <= 0 ? "start" : b.x1 >= g.width ? "end" : "middle";
-        const x = anchor === "start" ? 0 : anchor === "end" ? g.width : (b.x0 + b.x1) / 2;
-        const t = wvSvgEl(doc, "text", { x, y, "text-anchor": anchor, class: cls, [attr]: year }, labels);
-        t.textContent = s;
-    };
-    const peak = g.bars.find((b) => b.n === g.max && b.n > 0);
-    // The most recent year's count above its bar too (ppage140 cut 3a, MJT 2026-12-20 22:25: "Also show a number above
-    // the most recent year"): not for 0, and one label when that bar is the peak. Its baseline 1 px above the tallest
-    // bar under its figures (a narrow bar's count is wider than it), so it never sits on a bar; beside the peak's count
-    // when the two would meet (the peak's moved left, the last one keeps its place over its bar); a gridline's label
-    // it would touch is dropped (its line stays).
-    const lastBar = g.bars[g.bars.length - 1];
-    const peakS = peak ? String(peak.n) : "";
-    let peakBox = peak ? box(peakS, peak.x + peak.w / 2) : null;
-    const peakY = peak ? H - peak.h - 1 : 0;
-    if (lastBar && lastBar !== peak && lastBar.n > 0) {
-        const s = String(lastBar.n), lb = box(s, lastBar.x + lastBar.w / 2);
-        let top = 0;
-        for (const b of g.bars) if (b.sx < lb.x1 && b.sx + b.slot > lb.x0) top = Math.max(top, b.h);
-        const y = H - top - 1;
-        if (peakBox && Math.abs(y - peakY) < CHART_INK && peakBox.x1 + 2 > lb.x0) {
-            const x1 = lb.x0 - 3;
-            peakBox = { x0: Math.max(0, x1 - peakBox.w), x1: Math.max(0, x1 - peakBox.w) + peakBox.w, w: peakBox.w };
-        }
-        for (const { v, el } of gridLbls) {
-            const gy = lineY(v) - 1, gw = String(v).length * CHART_FONT * 0.6;
-            if (Math.abs(gy - y) < CHART_INK && gw + 2 > lb.x0) el.remove();
-        }
-        put(lb, y, s, "wv-pp-wklast", "data-wv-pp-last", lastBar.from);
-    }
-    if (peak && peakBox) put(peakBox, peakY, peakS, "wv-pp-wkpeak", "data-wv-pp-peak", peak.from);
-    const axis = wvHtmlEl(doc, "div", "wv-pp-wkaxis", undefined, host);
-    axis.style.width = g.width + "px";
-    const first = g.bars[0].from, last = g.bars[g.bars.length - 1].to;
-    wvHtmlEl(doc, "span", "wv-pp-wkaxis0", String(first), axis);
-    // Round years between them (ppage140 cut 3b, MJT 2026-12-20 22:49: "I need more than the first and last years"):
-    // every 5, 10, 20... years, the step from the chart's width so no two labels come within a label's width (8 px at
-    // least; lib/people-works.ts wvPwAxisYears), each centred under its year with a 1-px tick from the baseline. The
-    // label's width from the axis's font (tabular figures, ~0.6 em each), the same estimate as the counts above.
-    let fs = 0;
-    try { fs = parseFloat(doc.defaultView!.getComputedStyle(axis).fontSize); } catch (e) {}
-    if (!(fs > 0)) fs = 11;
-    for (const { year, cx } of wvPwAxisYears(g.bars, String(last).length * fs * 0.6, AXIS_GAP)) {
-        const tick = wvHtmlEl(doc, "span", "wv-pp-wktick", undefined, axis);
-        tick.style.left = Math.round(cx - 0.5) + "px";
-        tick.setAttribute("aria-hidden", "true");
-        const t = wvHtmlEl(doc, "span", "wv-pp-wkaxism", String(year), axis);
-        t.style.left = cx + "px";
-        t.setAttribute("data-wv-pp-axis", String(year));
-    }
-    if (last !== first) wvHtmlEl(doc, "span", "wv-pp-wkaxis1", String(last), axis);
-    // The page's filters marked on the new bars (people-wfilter.ts, part 10).
-    if (drawn) { try { drawn(); } catch (e) {} }
-}
 
 /** The outside sources of a researcher's data, in the one order (lib/net-sources.ts: their names, home pages and what
  *  their terms ask to be said). Shown on the Data Sources page (ppage140, MJT 2026-12-20 21:38: "I should probably
@@ -477,43 +301,19 @@ export const WV_PP_PANE_CSS = `
 .wv-pp-wkhead > span { white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .wv-pp-wkhead > span::before { content: "·"; display: inline-block; width: 15px; text-align: center; color: var(--fill-secondary, GrayText); font-weight: normal; }
 .wv-pp-wkn { font-weight: 600; }
-.wv-pp-wkspan, .wv-pp-wkcount, .wv-pp-cocount, .wv-pp-wkyear, .wv-pp-wkaxis { font-variant-numeric: tabular-nums; }
-.wv-pp-wksplit, .wv-pp-wkcount, .wv-pp-cocount, .wv-pp-wkyear, .wv-pp-wkaxis { color: var(--fill-secondary, GrayText); }
-/* The chart: the papers in your libraries in the green of their dot, the others in the grey of their ring (pplook141;
-   MJT 2026-12-23 21:29, of a green dot over a blue square: "Same name with 2 different colors and shape. Why?"): the
-   choice of papers right above names both, so no legend. A hairline baseline, a stronger bar under the pointer; the
-   slots' hit areas are transparent. */
-/* Its height held before it is drawn: the pane's scrollbar is then there when the chart's width is read. */
-.wv-pp-wkchart { margin: 4px 0 2px; min-height: calc(${WV_PW_PLOT.min + CHART_LBL + 4}px + 1.0625em); }
-.wv-pp-wkbars { display: block; }
-.wv-pp-wbar { --wv-pp-bar: ${WV_REFS_GREEN}; fill: var(--wv-pp-bar); }
-.wv-pp-wbar.wv-pp-wbar-oa { --wv-pp-bar: ${WV_REFS_GREY}; }
-/* On the dark page the ring's grey is brighter than the green: the bars take a darker one (3.3:1 on #1e1e1e), so that the
-   green, what one looks for, stands out (master, 2026-12-23 21:47). */
-@media (prefers-color-scheme: dark) { .wv-pp-wbar.wv-pp-wbar-oa { --wv-pp-bar: #6e6e6e; } }
-@media (forced-colors) { .wv-pp-wbar { --wv-pp-bar: CanvasText; } .wv-pp-wbar.wv-pp-wbar-oa { --wv-pp-bar: GrayText; } }
-.wv-pp-wkbase { fill: var(--fill-quarternary, GrayText); }
-.wv-pp-whit { fill: transparent; }
-/* The bar under the pointer: darker on a light page, lighter on a dark one (towards the text's colour), and readable
-   too where the filter has faded it. Each part keeps its own hue. */
-.wv-pp-wkslot:hover > .wv-pp-wbar { fill: color-mix(in srgb, var(--wv-pp-bar) 60%, var(--fill-primary, CanvasText)); }
-/* The peak's count and the gridlines (ppage140, MJT 2026-12-20 21:53 "Peak + 2 gridlines"): the lines in the colour of
-   Zotero's section separators (_collapsibleSection.scss, --fill-quinary), the figures small and in the secondary grey;
-   none of them takes the pointer. */
-.wv-pp-wkgrid, .wv-pp-wklabels { pointer-events: none; }
-.wv-pp-wkgridline { fill: var(--fill-quinary, rgba(127,127,127,.3)); }
-.wv-pp-wkpeak, .wv-pp-wklast, .wv-pp-wkgridlbl { font-size: ${CHART_FONT}px; fill: var(--fill-secondary, GrayText); font-variant-numeric: tabular-nums; }
-.wv-pp-wkaxis { position: relative; height: calc(1.25em + 2px); font-size: 0.85em; margin-top: 1px; }
-.wv-pp-wkaxis > span:not(.wv-pp-wktick) { position: absolute; top: 2px; white-space: nowrap; line-height: 1.25em; }
-.wv-pp-wkaxis0 { left: 0; }
-.wv-pp-wkaxis1 { right: 0; }
-.wv-pp-wkaxism { transform: translateX(-50%); }
-.wv-pp-wktick { position: absolute; top: 0; width: 1px; height: 2px; background: var(--fill-quarternary, GrayText); }
+.wv-pp-wkspan, .wv-pp-wkcount, .wv-pp-cocount, .wv-pp-wkaxis { font-variant-numeric: tabular-nums; }
+.wv-pp-wksplit, .wv-pp-wkcount, .wv-pp-cocount, .wv-pp-wkaxis { color: var(--fill-secondary, GrayText); }
+${WV_WORKS_CHART_CSS}
 .wv-pp-wksub { display: flex; align-items: center; gap: 4px; font-size: 0.92em; color: var(--fill-secondary, GrayText); margin: 10px 0 3px; }
 /* Each list's icon (headicons140, MJT 2026-12-22 16:39: "Some icons in front of each category would make it easier to
    navigate"): Zotero's own files at the 16 px they are drawn for; a journal is the book ("Why relevant" has it too), the
    paper being a publication's; the collection in its list's colours; the gap, the one of the items list's icon and
    title (_item-tree.scss, 4px). */
+/* On a researcher's page they fold as the cards beside them (people.ts _wvPeopleCardFoldPlace), with the same letters. */
+.wv-pp-main[data-wv-pp-psplit] .wv-pp-wksub { margin: 12px 0 4px; font-size: calc(1em * 15 / 13); font-weight: 600; color: var(--fill-primary, CanvasText); }
+.wv-pp-main[data-wv-pp-psplit] .wv-pp-wksub > .wv-pp-ptwisty { margin-inline-end: 0; }
+.wv-pp-main[data-wv-pp-psplit] .wv-pp-wksub > .wv-pp-wkic { fill: var(--fill-secondary, currentColor); }
+.wv-pp-main[data-wv-pp-psplit] .wv-pp-wksub > :is(.wv-pp-wkcount, .wv-pp-wkread) { margin-inline-start: 2px; font-size: calc(0.92em * 13 / 15); font-weight: normal; color: var(--fill-secondary, GrayText); font-variant-numeric: tabular-nums; }
 .wv-pp-wkic { flex: none; width: 16px; height: 16px; background: center / 16px 16px no-repeat; -moz-context-properties: fill; fill: currentColor; }
 .wv-pp-wkic[data-wv-pp-ic="coauthors"] { background-image: url("chrome://zotero/skin/16/universal/group.svg"); }
 .wv-pp-wkic[data-wv-pp-ic="venues"] { background-image: url("chrome://zotero/skin/16/universal/book.svg"); }
@@ -555,41 +355,29 @@ export const WV_PP_PANE_CSS = `
 /* The count's share of the block's largest (ppage140 cut 5): a 2-px bar along the row's foot, in Zotero's accent:
    how many of the papers shown, wherever they are. */
 .wv-pp-wkshare { position: absolute; left: 0; bottom: 1px; height: 2px; border-radius: 1px; background: var(--color-accent, AccentColor); opacity: 0.75; pointer-events: none; }
-.wv-pp-wkname, .wv-pp-wktitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wv-pp-wkname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Room for a first letter that starts left of its place ("J"), which the cut would clip. */
 .wv-pp-wkname { padding-inline-start: 2px; margin-inline-start: -2px; }
-.wv-pp-wkcount, .wv-pp-wkyear, .wv-pp-wkdup { flex: none; }
+.wv-pp-wkcount, .wv-pp-wkdup { flex: none; }
 .wv-pp-wkrow[role="link"] > .wv-pp-wkname { color: var(--wv-link-http, LinkText); cursor: pointer; }
 .wv-pp-wkrow[role="link"]:hover > .wv-pp-wkname { text-decoration: underline; }
-.wv-pp-wkyear:not(:empty)::after { content: " ·"; }
-/* The latest works (the side pane only since ppage140) on two lines (MJT 2026-12-20 21:44: "In the researcher pane,
-   probably better use a 2 lines format"): the year, then a column of two lines -- the title and its ×2, the authors
-   and the journal muted under the title's start. Each line one unbroken line (nowrap, never wrapped): the title
-   takes the "…" and the ×2 stays right after it; on line 2 the journal gives way first, then the authors (a part
-   that must not shrink yet is flex-shrink 0, capped by max-width: 100% of its line, so the next part takes the whole
-   cut: shrink factors on siblings took a fraction of a pixel from each and Gecko drew "…" on both, ppcols140).
-   Until ppage140 the title's box shared the class of the works' header (.wv-pp-wkhead): its flex-wrap and its "·"
-   before each part sent the ×2 to a line of its own as "· ×2" (MJT 2026-12-20 21:44, "These look wrong").
-   A "·" only BETWEEN the authors and the journal, never at a line's start. */
+/* The latest works (the side pane only since ppage140): the paper as every list draws it (modules/ref-line.ts), its ×2
+   after it. */
 .wv-pp-wklatest { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 2px 0; border-radius: 4px; cursor: default; outline: none; }
 /* Selected by a click or the keys, the Publications rows' look (people-ipane.ts), 4 px past the text on both sides:
    a shadow, which takes no room (nothing past the section's edge, no sideways scroll). */
 .wv-pp-wklatest[aria-selected="true"] { --wv-lt-sel: var(--color-quarternary-on-sidepane, var(--fill-quarternary, rgba(127,127,127,.25))); background: var(--wv-lt-sel); box-shadow: -4px 0 0 var(--wv-lt-sel), 4px 0 0 var(--wv-lt-sel); }
 .wv-pp-wkblock:focus-within > .wv-pp-wklatest[aria-selected="true"] { --wv-lt-sel: var(--color-accent, #4072e5); color: var(--color-accent-text, #fff); }
-.wv-pp-wkblock:focus-within > .wv-pp-wklatest[aria-selected="true"] :is(.wv-pp-wkyear, .wv-pp-wkauth, .wv-pp-wkvenue, .wv-pp-wkadd) { color: inherit; }
-.wv-pp-wkmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.wv-pp-wkthead, .wv-pp-wkrest { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
-.wv-pp-wkauth, .wv-pp-wkvenue { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fill-secondary, GrayText); }
-.wv-pp-wkauth { flex: 0 0 auto; max-width: 100%; }
-.wv-pp-wkvenue { flex: 0 1 auto; }
-.wv-pp-wkauth + .wv-pp-wkvenue::before { content: "· "; }
+.wv-pp-wkblock:focus-within > .wv-pp-wklatest[aria-selected="true"] :is(.wv-ref-title, .wv-ref-where, .wv-pp-wkadd) { color: inherit; }
+.wv-pp-wkblock:focus-within > .wv-pp-wklatest[aria-selected="true"] .wv-ref-what { -webkit-text-fill-color: currentcolor; }
+.wv-pp-wkmain { flex: 1 1 auto; min-width: 0; }
 /* A Latest works row you lack (ppage140 cut 3): the References' Add button at its end, hidden at rest and kept in
    its place (nothing moves on hover), shown under the pointer or the keyboard's focus. */
 .wv-pp-wkadd { flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 4px; visibility: hidden; color: var(--fill-secondary, GrayText); cursor: default; }
 .wv-pp-wklatest:hover > .wv-pp-wkadd, .wv-pp-wklatest:focus-within > .wv-pp-wkadd { visibility: inherit; }
 .wv-pp-wkadd:hover { background: var(--fill-quinary); color: var(--fill-primary, CanvasText); }
 .wv-pp-wkadd .wv-fill { fill: currentColor; }
-/* The mark at the row's end, on the first line (the year's), centred on it; never shrunk. */
+/* The mark at the row's end, on the first line, centred on it; never shrunk. */
 .wv-pp-wklatest > .wv-pp-wmark { flex: none; align-self: flex-start; margin-top: calc((1lh - 10px) / 2); }
 .wv-pp-wkdup { font-size: 0.85em; padding: 0 4px; border-radius: 6px; background: var(--fill-quinary); color: var(--fill-secondary, GrayText); }
 .wv-pp-pane-hint, .wv-pp-pane-count { color: var(--fill-secondary, GrayText); padding: 24px 4px 8px; text-align: center; }
@@ -882,6 +670,7 @@ class _PeoplePaneMixin {
             if (v.paneRO) { try { v.paneRO.disconnect(); } catch (e) {} v.paneRO = null; }
             v.paneDraw = null;
             pane.textContent = "";
+            wvCaretOff(win);
             pane.removeAttribute("data-wv-pp-person");
             // The pane's toggle, at its top corner while it is open (WV_PP_PANE_CSS).
             if (!this._wvPeoplePaneShut(win)) wvHtmlEl(doc, "div", "wv-pp-panetg", undefined, pane).appendChild(this._wvPeoplePaneToggleBtn(win, "pane"));
@@ -1401,18 +1190,20 @@ class _PeoplePaneMixin {
         const line = wvHtmlEl(doc, "div", "wv-pp-wkheadrow", undefined, lib);
         const head = wvHtmlEl(doc, "div", "wv-pp-wkhead", undefined, wvHtmlEl(doc, "div", "wv-pp-wkheadclip", undefined, line));
         head.setAttribute("data-wv-pp-wkhead", "true");
-        head.setAttribute("title", wvStr("weavero-people-scope-how", null, null));
         // At least so many, while OpenAlex's list was read in part and its papers are among those shown.
         const cut: WvPpCut | null = this._wvPeopleScopeCut(win, rec.id, true);
+        const from = sum.from || {}, inLib = (from.oalib || 0) + (from.lib || 0) + (from.epmclib || 0), oa = (from.oalib || 0) + (from.oa || 0);
+        const tip = [wvStr("weavero-people-scope-how", null, null), ...wvScFromSay(from)];
+        if (sum.mine || sum.groups) tip.push(wvStr("weavero-people-pane-wk-split", { mine: sum.mine, groups: sum.groups }, null));
+        if (cut) tip.push(wvPpCutSay(cut));
         wvHtmlEl(doc, "span", "wv-pp-wkn", cut ? wvStr("weavero-people-scope-least", { count: sum.works }, null) : wvStr("weavero-people-pane-wk-count", { count: sum.works }, null), head).setAttribute("data-wv-pp-scn", String(sum.works));
         if (sum.first != null) wvHtmlEl(doc, "span", "wv-pp-wkspan", sum.first === sum.last ? String(sum.first) : sum.first + "–" + sum.last, head);
         // The choice of papers over the block names the chart's two parts (people-scope.ts); the legend, what it does not.
         const legend = sum.years.length > 0 && !!cut;
-        if (sum.mine || sum.groups) {
-            // Beside the legend they give way first (people-scope.ts, the CSS): a box of their own.
-            const at = legend ? wvHtmlEl(doc, "div", "wv-pp-wkhead wv-pp-wksplits", undefined, line) : head;
-            for (const part of wvStr("weavero-people-pane-wk-split", { mine: sum.mine, groups: sum.groups }, null).split(" · ")) wvHtmlEl(doc, "span", "wv-pp-wksplit", part, at);
-        }
+        // Where they come from, beside their number (MJT 2026-12-25 18:21); which of your libraries, in the tooltip.
+        const parts: Array<[string, number]> = [["oa", oa], ["lib", inLib]];
+        for (const [part, count] of parts) if (count) wvHtmlEl(doc, "span", "wv-pp-wksplit", wvStr("weavero-people-scope-source", { part, count }, null), head).setAttribute("data-wv-pp-from", part);
+        head.setAttribute("title", tip.join("\n"));
         if (legend) {
             const u = wvHtmlEl(doc, "span", undefined, wvStr("weavero-people-scope-part", { part: "unread" }, null), wvHtmlEl(doc, "div", "wv-pp-wklegend", undefined, line));
             u.setAttribute("data-wv-pp-part", "unread");
@@ -1454,7 +1245,13 @@ class _PeoplePaneMixin {
         const ic = wvHtmlEl(doc, "span", "wv-pp-wkic", undefined, sub);
         ic.setAttribute("data-wv-pp-ic", kind);
         ic.setAttribute("aria-hidden", "true");
-        wvHtmlEl(doc, "span", undefined, wvStr(listed ? WK_HEAD_LISTED[kind] : WK_HEAD[kind], null, null), sub);
+        const title = wvStr(listed ? WK_HEAD_LISTED[kind] : WK_HEAD[kind], null, null);
+        wvHtmlEl(doc, "span", undefined, title, sub);
+        // On the page, where it folds (people.ts _wvPeopleCardFoldPlace), its head says how many there are, folded or not.
+        if (wf) {
+            sub.setAttribute("data-wv-pp-cardname", title);
+            wvHtmlEl(doc, "span", "wv-pp-wkcount", String(sum.totals[kind]), sub);
+        }
         // The co-authors and the journals of what was read, while OpenAlex's list is cut; the collections are your libraries' own.
         const cut: WvPpCut | null = listed && kind !== "collections" ? this._wvPeopleScopeCut(win, rec.id, true) : null;
         if (cut) {
@@ -1576,12 +1373,13 @@ class _PeoplePaneMixin {
         }
         for (const c of sum.coauthors) {
             const chip = wvHtmlEl(doc, "span", "wv-pp-cochip", undefined, chips);
-            chip.setAttribute("data-wv-pp-coauthor", c.last + ", " + c.first);
-            // An initials-only form that fits two people ("Wang J.": Jing and Jun) names no one.
-            const hits: Array<{ rec: WvPpRecord; match: string }> = c.ambiguous || !known.has(wvPpLastKey(c.last, c.first)) ? [] : this._wvPeopleFindByName(c.last, c.first).filter((h: { rec: WvPpRecord }) => h.rec.id !== rec.id);
+            chip.setAttribute("data-wv-pp-coauthor", wvScCoKey(c));
+            // An initials-only form that fits two people ("Wang J.": Jing and Jun) names no one; nor does the name of two who sign together.
+            const hits: Array<{ rec: WvPpRecord; match: string }> = c.ambiguous || c.twin || !known.has(wvPpLastKey(c.last, c.first)) ? [] : this._wvPeopleFindByName(c.last, c.first).filter((h: { rec: WvPpRecord }) => h.rec.id !== rec.id);
             const who = hits.length && (hits[0].match === "exact" || hits.length === 1) ? hits[0].rec : null;
-            const name = wvPpNameAs(c, "first");
+            const name = wvPpNameAs(c, "first") + (c.twin ? " (" + c.twin + ")" : "");
             wvRichTipSet(chip, { head: wvRichTipHead(name), count: wvStr("weavero-people-pane-wk-coauthor-tip", { count: c.n }, null),
+                notes: c.also ? [wvStr("weavero-people-pane-wk-coauthor-also", { count: c.also }, null)] : [],
                 hints: who ? [wvStr("weavero-people-pane-wk-coauthor-open", null, null)] : [] }, tipNow(win));
             if (wf) {
                 // A filter: a click shows their publications only, Alt+click hides them; their page is in the
@@ -1596,7 +1394,7 @@ class _PeoplePaneMixin {
                     av.style.setProperty("--wv-pp-hue", String(this._wvPeopleHue(who.last + " " + who.first)));
                     chip.setAttribute("data-wv-pp-person", who.id);
                 }
-                this._wvPeopleWfWire(win, chip, "coauthor", [c.last + ", " + c.first], openPage, openPage ? (pop: Element) => {
+                this._wvPeopleWfWire(win, chip, "coauthor", [wvScCoKey(c)], openPage, openPage ? (pop: Element) => {
                     const lp = live();
                     if (lp) lp._wvPeopleWfMenuItem(win, pop, "weavero-people-wf-open-page", "open-page", openPage);
                 } : null);
@@ -1732,7 +1530,7 @@ class _PeoplePaneMixin {
             if (!it) continue;
             const lp = live();
             const r = lp ? lp._wvPeopleWorkInfo({ id: "item-" + it.id, doi: "", title: w.title, year: w.year, venue: "", authors: [], nAuthors: 0 }, w.ids) : null;
-            if (r) this._wvPeoplePaneLatestRow(win, list, { title: w.title, year: w.year, ids: w.ids, r, workId: "", item: it, w: null });
+            if (r) this._wvPeoplePaneLatestRow(win, list, { ids: w.ids, r, workId: "", item: it, w: null });
         }
         if (!list.firstChild) sec.hidden = true;
         // OpenAlex's latest, read after the pane is drawn.
@@ -1766,20 +1564,20 @@ class _PeoplePaneMixin {
                 const r = lp._wvPeopleWorkInfo(w, ids);
                 let it: WvZItem | null = null;
                 try { it = ids && ids.length ? Zotero.Items.get(ids[0]) || null : null; } catch (e) {}
-                this._wvPeoplePaneLatestRow(win, list, { title: w.title || w.doi || w.id, year: w.year, ids: ids || [], r, workId: w.id, item: it, w, venue: wvPpWtCite(r), from: wvPpFromTipOa(day) });
+                this._wvPeoplePaneLatestRow(win, list, { ids: ids || [], r, workId: w.id, item: it, w, from: wvPpFromTipOa(day) });
             }
             list.setAttribute("data-wv-pp-latest-src", "openalex");
             sec.hidden = !list.firstChild;
         })().catch((e: unknown) => Zotero.debug("[Weavero] people pane latest err: " + (e instanceof Error ? e.message : "")));
     }
 
-    /** One Latest works row (_wvPeoplePaneLatest): the year, then two lines -- the title (x N for copies) and the
-     *  authors and journal, muted --, the mark at the row's end on the year's line. It acts as a Publications row does
+    /** One Latest works row (_wvPeoplePaneLatest): the paper as every list draws it (modules/ref-line.ts), x N for
+     *  copies, the mark at the row's end on the first line. It acts as a Publications row does
      *  (citehead140 part 2, one double-click everywhere; until then one click left the page): a click selects it, a
      *  double-click or Enter opens the paper's file, or its page when you lack it, a middle-click opens it in the
      *  background, a right-click its menu (Show in Library in it). A work you have (`item`): its card under the pointer.
      *  A work you lack: the Add button at the row's end on hover. */
-    _wvPeoplePaneLatestRow(win: Window, list: HTMLElement, d: { title: string; year: number | null; ids: number[]; r: WvPpWorkRowLike; workId: string; item: WvZItem | null; w: WvPpWork | null; venue?: string; from?: string }) {
+    _wvPeoplePaneLatestRow(win: Window, list: HTMLElement, d: { ids: number[]; r: WvPpWorkRowLike; workId: string; item: WvZItem | null; w: WvPpWork | null; from?: string }) {
         const doc = win.document;
         const row = wvHtmlEl(doc, "div", "wv-pp-wklatest", undefined, list);
         row.setAttribute("role", "option");
@@ -1797,27 +1595,13 @@ class _PeoplePaneMixin {
         // Built unattached (appended last), through the one HTML builder (lib/dom.ts; guard: test/lib-helpers.spec.js).
         const mk = wvHtmlEl(doc, "span", "wv-pp-wmark");
         wvPpMarkDraw(doc, mk, { kind: d.r.kind, ids: d.ids, w: d.w || undefined });
-        wvHtmlEl(doc, "span", "wv-pp-wkyear", d.year != null ? String(d.year) : "", row);
-        const main = wvHtmlEl(doc, "span", "wv-pp-wkmain", undefined, row);
-        const head = wvHtmlEl(doc, "span", "wv-pp-wkthead", undefined, main);
-        wvTitleInto(wvHtmlEl(doc, "span", "wv-pp-wktitle", undefined, head) as HTMLElement, d.title);
+        // As every list draws a paper: your copy's words when you have it, else OpenAlex's.
+        const box = wvRefDraw(wvHtmlEl(doc, "span", "wv-pp-wkmain", undefined, row) as HTMLElement, wvRefOfPub(d.r, d.item), "full");
+        wvRtInto(box, d.w ? wvPpRtOf({ ...d.r, w: d.w, ids: d.ids.length ? d.ids : null }) : { ids: d.ids });
         if (d.ids.length > 1) {
-            const dup = wvHtmlEl(doc, "span", "wv-pp-wkdup", "×" + d.ids.length, head);
+            const dup = wvHtmlEl(doc, "span", "wv-pp-wkdup", "×" + d.ids.length, row);
             // No title: the row's card names every copy and its library (a title would rise over it).
             dup.setAttribute("aria-label", wvStr("weavero-people-pane-wk-copies", { count: d.ids.length }, null));
-        }
-        // The authors and the journal, muted (ppcols140 part 13), on the second line: your copy's when you have it, else
-        // OpenAlex's, as the Publications rows write them.
-        let by = { authors: "", venue: "" };
-        if (d.item) by = wvPpLatestBy(d.item);
-        else if (d.w) {
-            const names = (d.w.authors || []).map((a) => wvPpSplitName(a).last || a);
-            by = { authors: names.slice(0, 3).join(", ") + (d.w.nAuthors > 3 || names.length > 3 ? ", …" : ""), venue: d.venue || "" };
-        }
-        if (by.authors || by.venue) {
-            const rest = wvHtmlEl(doc, "span", "wv-pp-wkrest", undefined, main);
-            if (by.authors) wvHtmlEl(doc, "span", "wv-pp-wkauth", by.authors, rest);
-            if (by.venue) wvHtmlEl(doc, "span", "wv-pp-wkvenue", by.venue, rest);
         }
         const url = d.r.url;
         const how = wvOpenHow({ ids: d.ids, url });

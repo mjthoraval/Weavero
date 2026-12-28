@@ -2,7 +2,7 @@
 // 16:21). Every name is invented.
 import { expect } from "chai";
 import { WV_LT_AFT, wvLtCardFroms, wvLtCredited, wvLtCreditLines, wvLtFromsMerge, wvLtFromsSort, wvLtLicenceUrl } from "../../src/lib/people-tree-src";
-import { wvLtDedupe, wvLtLayout } from "../../src/lib/people-tree";
+import { wvLtDedupe, wvLtLayout, wvLtCsv, wvLtRelType } from "../../src/lib/people-tree";
 import type { WvLtEdge } from "../../src/lib/people-tree";
 
 const WD = { source: "wikidata", date: "2026-12-22" }, TH = { source: "thesesfr", date: "2026-12-21" }, AFT = { source: WV_LT_AFT, date: "" };
@@ -63,5 +63,28 @@ describe("lib/people-tree-src", () => {
     it("the picture's credit cut into lines between two sources, never inside one", () => {
         expect(wvLtCreditLines("Sources: A · B · C", 14)).to.deep.equal(["Sources: A · B", "C"]);
         expect(wvLtCreditLines("a long one · B", 3)).to.deep.equal(["a long one", "B"]);
+    });
+    it("a PhD, then a postdoc with the same mentor: one path, the second kind once; a link's source without a list of them", () => {
+        const all = [E("A", "F", undefined, { from: "wikidata" }), E("A", "F", undefined, { type: "postdoc", years: "1995", src: "aft" }), E("B", "F", undefined)];
+        const lay = wvLtLayout({ mentorsOf: (k) => all.filter((e) => e.trainee === k), traineesOf: (k) => all.filter((e) => e.mentor === k) }, "F", { up: 1, down: 1, w: 10, h: 10, gx: 1, gy: 1 });
+        expect(lay.edges.map((e) => [e.mentor, e.type, e.srcs, (e.also || []).map((x) => [x.type, x.years])])).to.deep.equal([
+            ["A", "phd", ["wikidata", "aft"], [["postdoc", "1995"]]], ["B", "phd", ["people"], []]]);
+    });
+    it("the tree as CSV: a row a link, two for a PhD and a postdoc with the same person", () => {
+        const all = [E("F", "S", undefined, { years: "2001–2005", inst: "Fictional ETH" }), E("F", "S", undefined, { type: "postdoc", years: "2006", src: "aft" })];
+        const lay = wvLtLayout({ mentorsOf: (k) => all.filter((e) => e.trainee === k), traineesOf: (k) => all.filter((e) => e.mentor === k) }, "F", { up: 1, down: 1, w: 10, h: 10, gx: 1, gy: 1 });
+        const who = (k: string) => (k === "F" ? { name: "Fennimore", inst: "Imaginary Institute", aft: "11" } : { name: "Selby", inst: "", aft: "" });
+        const csv = wvLtCsv(lay, who, (e) => ({ source: e.src, read: "2026-12-22" })).replace(/"/g, "").split("\r\n");
+        expect(csv.slice(1)).to.deep.equal(["Fennimore,Imaginary Institute,0,11,Selby,,1,,phd,2001–2005,Fictional ETH,,people,2026-12-22",
+            "Fennimore,Imaginary Institute,0,11,Selby,,1,,postdoc,2006,,,aft,2026-12-22", ""]);
+        expect(csv[0].split(",")).to.have.length(14);
+    });
+    it("the Academic Family Tree's relation codes", () => {
+        expect([0, 1, 2, 3, 4, 7].map((n) => wvLtRelType(n))).to.deep.equal(["ra", "phd", "postdoc", "research", "other", "other"]);
+    });
+    it("an older day does not replace the last one; a trainee's card leaves out their own trainees' sources; a short credit is one line", () => {
+        expect(wvLtFromsMerge([WD], [{ source: "wikidata", date: "2026-12-20" }])).to.deep.equal([WD]);
+        expect(wvLtCardFroms([{ mentor: "F", trainee: "S", froms: [WD] }, { mentor: "S", trainee: "T", froms: [TH] }], "S", 1, false)).to.deep.equal([WD]);
+        expect(wvLtCreditLines("Sources: A · B", 80)).to.deep.equal(["Sources: A · B"]);
     });
 });

@@ -2,7 +2,7 @@
 
 // Weavero's outline beside another plugin that takes the reader sidebar's
 // Outline slot (Jasminum 1.1.48 at its defaults, measured 2026-11-24 in a
-// throwaway Zotero 10.0.8, D:/tmp/coex/c-jas10): it hides Zotero's Outline button
+// throwaway Zotero 10.0.8, <tmp>/coex/c-jas10): it hides Zotero's Outline button
 // (`#viewOutline`, an inline `display: none`, its pref disableZoteroOutline),
 // adds its own tabs to the sidebar's tab strip (`.sidebar-toolbar .start`) and
 // its own panels under `#sidebarContent` (plus a toolbar in `#sidebarContainer`),

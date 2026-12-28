@@ -32,6 +32,16 @@ describe("lib/people-grants", () => {
         expect(years("A", "B")).to.deep.equal(["2015–2018", "2010–2013"]);
     });
 
+    it("more than two periods of one grant: their whole span, however many", () => {
+        const y = (...ps: Array<[string, string]>) => (grants(SRC.wvPpFromOrcid(orcid(...ps.map(([a, b]) => funding("Discovery Grant", "", a, b))), O)) as { years?: string }[]).map((l) => l.years);
+        const ps: Array<[string, string]> = [["2010", "2013"], ["2014", "2016"], ["2017", "2020"], ["2021", "2024"], ["2025", "2026"]];
+        expect([2, 3, 4, 5].map((n) => y(...ps.slice(0, n)))).to.deep.equal([["2010–2013, 2014–2016"], ["2010–2020"], ["2010–2024"], ["2010–2026"]]);
+    });
+
+    it("a grant they lead, with neither funder nor number", () => {
+        expect(wvPpGrantsFromAwards({ results: [award("G2", "Dunes", "", 2023, null, { funder: null, lead: true })] }, []).map((l) => l.grant)).to.deep.equal([{ lead: true }]);
+    });
+
     it("OpenAlex's awards: suggested, prizes out, one ORCID already lists (its number) not said twice", () => {
         const held = grants(SRC.wvPpFromOrcid(orcid(funding("Pebbles that fall", "WRC 1", "2021", "2025")), O)) as never[];
         const ls = wvPpGrantsFromAwards({ results: [award("G1", "Falling pebbles", "wrc-1", 2021, 2025), award("G2", "Dunes", "GR-7", 2023, null, { landing_page_url: "https://gravel.example/7" }),
@@ -117,5 +127,43 @@ describe("lib/people-grants", () => {
         const none = old("suggested");
         wvPpGrantsLost(none, now);
         expect(none.lines.some((l) => l.of), "no profile rejected: nothing is said").to.equal(false);
+    });
+    it("one year, one period twice, three periods; the number whichever entry has it, never the programme's", () => {
+        const g = (...f: unknown[]) => (grants(SRC.wvPpFromOrcid(orcid(...f), O)) as WvPpLine[])[0], F = (no: string, a: string, b: string | null) => funding("Discovery Grant", no, a, b);
+        expect(g(F("", "2021", "2021")).years).to.equal("2021");
+        expect(g(F("", "", null), F("", "2020", null)).years).to.equal("2020");
+        expect(g(F("", "2015", "2018"), F("", "2015", "2018")).years).to.equal("2015–2018");
+        expect(g(F("", "2015", "2018"), F("", "2010", "2013"), F("", "2020", "2022")).years).to.equal("2010–2022");
+        expect([g(F("A 1", "2015", null), F("", "2010", null)), g(F("", "2015", null), F("A 1", "2010", null))].map((l) => l.grant!.no)).to.deep.equal(["A 1", "A 1"]);
+        const f = F("S-1", "2020", null);
+        f["funding-summary"][0]["external-ids"]["external-id"].unshift({ "external-id-type": "grant_number", "external-id-value": "P-9", "external-id-url": null, "external-id-relationship": "part-of" });
+        expect(g(f).grant!.no).to.equal("S-1");
+    });
+    it("an award with no title and no number is none; a year out of range is none; an ANR grant ORCID has is not said twice", () => {
+        const held = [{ fact: "grant", value: "Gouttes", source: "orcid", status: "confirmed", grant: { by: "Agence Nationale de la Recherche", no: "19-CE30-0001" } }] as WvPpLine[];
+        const ls = wvPpGrantsFromAwards({ results: [award("G1", "", "", 2020, null), award("G2", "Dunes", "", 2021, 9999, { funder: null }), award("G3", "Drops", "ANR-19-CE30-0001", 2019, null)] }, held);
+        expect(ls).to.deep.equal([{ fact: "grant", value: "Dunes", source: "openalex", url: "https://openalex.org/G2", status: "suggested", years: "2021" }]);
+        expect(wvPpGrantsOfWorks([{ results: [{ awards: [named("G3", null, "")] }] }])).to.deep.equal([]);
+    });
+    it("OpenAlex's grants no profile gives any more: another source's, one of a profile still there, a refused one and a renamed one stay", () => {
+        const url = (a: string) => "https://openalex.org/" + a, g = (value: string, no: string, more: object = {}) => ({ fact: "grant", value, source: "openalex", status: "suggested", url: "https://fund.example/" + no, grant: { by: "A Fund", no, ...more } }) as WvPpLine;
+        const id = (value: string, status: string) => ({ fact: "openalex", value, source: "openalex", status, url: url(value) }) as WvPpLine;
+        const old = (st = "rejected") => { const r = wvPpNewRecord("p1", "Ondarra", "Ute"); r.lines.push(id("A1", st), id("A2", "suggested"), g("Grant 1", "N-1"), g("Grant 2", "N-2"), g("Grant 3", "N-3", { iD: "only" }), g("Grant 4", "N-4", { paper: true }), { ...g("Grant 5", "N-5"), status: "chosen" }); return r; };
+        const now = [g("Grant 2", "N-2")];
+        const more = old();
+        more.lines.push({ ...g("Grant 6", "N-6"), source: "orcid" }, { ...g("Grant 7", "N-7"), of: [url("A2")] }, { ...g("Grant 8", "N-8"), status: "rejected" }, g("Renamed since", "N-2"));
+        const rest = () => JSON.stringify(more.lines.filter((l) => l.value !== "Grant 1")), before = rest();
+        wvPpGrantsLost(more, now);
+        expect(rest()).to.equal(before);
+    });
+    it("a refused country is no profile that still stands", () => {
+        const url = (a: string) => "https://openalex.org/" + a, g = (value: string, no: string, more: object = {}) => ({ fact: "grant", value, source: "openalex", status: "suggested", url: "https://fund.example/" + no, grant: { by: "A Fund", no, ...more } }) as WvPpLine;
+        const id = (value: string, status: string) => ({ fact: "openalex", value, source: "openalex", status, url: url(value) }) as WvPpLine;
+        const old = (st = "rejected") => { const r = wvPpNewRecord("p1", "Ondarra", "Ute"); r.lines.push(id("A1", st), id("A2", "suggested"), g("Grant 1", "N-1"), g("Grant 2", "N-2"), g("Grant 3", "N-3", { iD: "only" }), g("Grant 4", "N-4", { paper: true }), { ...g("Grant 5", "N-5"), status: "chosen" }); return r; };
+        const now = [g("Grant 2", "N-2")];
+        const c = old("suggested");
+        c.lines.push({ fact: "country", value: "SE", source: "orcid", status: "rejected" });
+        wvPpGrantsLost(c, now);
+        expect(c.lines.some((l) => l.of)).to.equal(false);
     });
 });

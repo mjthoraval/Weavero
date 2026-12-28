@@ -41,9 +41,10 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvMainWins } from "../lib/windows";
 import { wvStorePath, wvStoreRead, wvStoreWrite } from "../lib/store";
-import { wvStr, wvL10n } from "../lib/l10n";
+import { wvStr, wvL10n, wvZoteroText } from "../lib/l10n";
+import { wvItemsSaved, wvItemsUndone } from "../lib/unsaved";
 import { wvHtmlEl, wvSetBoolAttr, winOf } from "../lib/dom";
-import { wvMenuItem, wvMenuImage } from "../lib/menu";
+import { wvMenuItem, wvMenuImage, wvMenuTip } from "../lib/menu";
 import { wvStageNativeUndo } from "./undo";
 import { wvNdLibKey } from "./nondup";
 import { wvTabSessionErrText } from "../lib/tab-session";
@@ -55,6 +56,8 @@ import {
 import { WvTrInferItem, WV_TR_PART_TYPES, WV_TR_WHOLE_TYPES, wvTrInferMatch, wvTrInferPart } from "../lib/rel-infer";
 
 interface WvTrItem {
+    isEditable?(): boolean;
+    reload?(types: string[], unchanged: boolean): Promise<unknown>;
     id: number;
     key: string;
     libraryID: number;
@@ -333,7 +336,7 @@ class _RelationsMixin {
         if (STORE) return STORE;
         if (LOADING === null) {
             LOADING = (async () => {
-                const r = await wvStoreRead(wvStorePath(FILE), { onParseError: "move-aside" });
+                const r = await wvStoreRead(wvStorePath(FILE), { onParseError: "move-aside", guard: true });
                 const got = wvTrStoreFromRead(r, { nowMs: Date.now() });
                 if (got.readOnly) {
                     READ_ONLY = true;
@@ -496,7 +499,7 @@ class _RelationsMixin {
         // comes later, as after a relation change): until then the rows are another item's.
         // Write nothing then. Re-appended, they woke the pane's observer (a .row added), which
         // called this pass again on the same rows: a microtask loop that starved Zotero's
-        // render, ~1 GB/min (trel1m3 and trel1hang on mjt, 2026-12-09). Zotero's render
+        // render, ~1 GB/min (trel1m3 and trel1hang on linux-a, 2026-12-09). Zotero's render
         // replaces the rows, and the observer brings this pass back.
         if (rows.length !== order.length || items.some((it) => !it)) return;
         const itemOf = new Map<Element, WvTrItem | null>(rows.map((row, i) => [row, items[i]]));
@@ -717,8 +720,10 @@ class _RelationsMixin {
         if (last && last.localName !== "menuseparator") popup.appendChild(doc.createXULElement("menuseparator"));
         const typeLabel = (k: WvTrRowKey) => wvStr(TYPE_L10N[k]);
         if (t.inferred) {
-            wvMenuItem(doc, { l10n: { id: "weavero-tr-menu-confirm" }, attrs: { id: "wv-tr-menu-confirm" }, acceltext: typeLabel(t.key), onCommand: run("confirm"), disabled: READ_ONLY }, popup);
-            wvMenuItem(doc, { l10n: { id: "weavero-tr-menu-reject" }, attrs: { id: "wv-tr-menu-reject" }, acceltext: typeLabel(t.key), onCommand: run("reject"), disabled: READ_ONLY }, popup);
+            for (const [what, id] of [["confirm", "weavero-tr-menu-confirm"], ["reject", "weavero-tr-menu-reject"]]) {
+                const mi = wvMenuItem(doc, { l10n: { id }, attrs: { id: "wv-tr-menu-" + what }, acceltext: typeLabel(t.key), onCommand: run(what), disabled: READ_ONLY }, popup);
+                if (READ_ONLY) wvMenuTip(mi, readOnlyTip());
+            }
         }
         const menu = doc.createXULElement("menu");
         menu.id = "wv-tr-menu-set-type";
@@ -735,11 +740,11 @@ class _RelationsMixin {
             if (k === current) mi.setAttribute("checked", "true");
         }
         wvSetBoolAttr(menu, "disabled", !canWrite);
-        if (!canWrite) menu.setAttribute("tooltiptext", readOnlyTip());
+        if (!canWrite) wvMenuTip(menu, readOnlyTip());
         popup.appendChild(menu);
         if (t.stored) {
             const rm = wvMenuItem(doc, { l10n: { id: "weavero-tr-menu-remove-type" }, attrs: { id: "wv-tr-menu-remove-type" }, onCommand: run("remove"), disabled: !canWrite }, popup);
-            if (!canWrite) rm.setAttribute("tooltiptext", readOnlyTip());
+            if (!canWrite) wvMenuTip(rm, readOnlyTip());
         }
     }
 
@@ -773,7 +778,7 @@ class _RelationsMixin {
         add("partOf", "weavero-tr-menu-add-part-of");
         add("hasPart", "weavero-tr-menu-add-contains");
         wvSetBoolAttr(m, "disabled", !canWrite);
-        if (!canWrite) m.setAttribute("tooltiptext", readOnlyTip());
+        if (!canWrite) wvMenuTip(m, readOnlyTip());
         menu.appendChild(m);
         // The store loads on first use: the entry's state is right from the next open.
         if (!STORE) this._wvTrStoreGet().catch(() => {});
@@ -832,8 +837,10 @@ class _RelationsMixin {
             // No link, no type: left in the store, the next command saved it, and it showed
             // if the two items were related one day.
             undo();
+            await wvItemsUndone(this, { store: "related", title: wvZoteroText("pane-related"), items: [item, ...done], win }, e);
             throw e;
         }
+        wvItemsSaved("related");
         // Refused by the disk: the types are taken back and it is said; Zotero's link, saved, stays.
         const ok = await this._wvTrSave(undo, win);
         this._wvTrRefreshAll();

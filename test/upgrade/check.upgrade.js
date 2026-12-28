@@ -245,8 +245,8 @@ var wvUpgradeCheck = async function (ctx, phase) {
     // ---- 3. the files, record by record ----------------------------------------
     // The classes of lib/backup.ts's inventory (the authority; kept in step by test/unit/backup.unit.ts):
     // only DATA files are compared, SESSION files must still exist.
-    const SKIP_DIRS = ["backups", "cited-by", "doc-layer", "refs-online", "win-icons", "people-cache", "restart-test", "pre-test"];
-    const SESSION = ["windows.json", "session.json", "colstore.json", "hidden-collections.json", "people-tabs.json", "recently-closed.json"];
+    const SKIP_DIRS = ["backups", "cited-by", "doc-layer", "refs-online", "win-icons", "people-cache", "restart-test", "pre-test", "suggested"];
+    const SESSION = ["windows.json", "session.json", "colstore.json", "hidden-collections.json", "people-tabs.json", "suggested-tabs.json", "people-map-places.json", "recently-closed.json"];
     const NOT_DATA = ["feeds/scores.json", "sdt-build.json", "aft-subset.json", "disable-closed.json", "reader-migration.json",
         "drag-ring.json", "boot-groups-trace.json", "live-report.json", "filter-matrix-report.json", "bench-profile.json", "reader-tab-windows.json"];
     const classify = (rel) => {
@@ -255,7 +255,7 @@ var wvUpgradeCheck = async function (ctx, phase) {
         if (SESSION.includes(rel)) return "session";
         if (NOT_DATA.includes(rel)) return "skip";
         const base = rel.slice(rel.lastIndexOf("/") + 1);
-        if (/\.tmp$|\.corrupt-|\.migrated$/i.test(base) || /^trace-.*\.json$/i.test(base) || /-trace(\.prev)?\.json$/i.test(base)) return "skip";
+        if (/\.tmp$|\.corrupt-|\.replaced-|\.migrated$/i.test(base) || /^trace-.*\.json$/i.test(base) || /-trace(\.prev)?\.json$/i.test(base)) return "skip";
         return "data";
     };
     // A change Weavero makes to a record on purpose, not a loss: the file, the

@@ -21,7 +21,7 @@
 // window's first view), as the collections-pane toggle does (pane.ts
 // `_wvApplyCollectionsPaneToggle`); hence the wiring entry's `views` + `perView`.
 //
-// Look: the Researchers tab's own person, filled (people.ts WV_PP_ICON_SOLID20) in Zotero's
+// Look: the Researchers tab's own person, filled (lib/people-mark.ts WV_PP_ICON_SOLID20) in Zotero's
 // --accent-blue, the colour of the tab's icon and of the Info section's mark
 // (people-cmark.ts); the tab's name as tooltip and accessible name.
 //
@@ -52,7 +52,7 @@ import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvMenuItem } from "../lib/menu";
 import { wvMainWins, wvViewEls } from "../lib/windows";
 import { WvOpenWhere } from "../lib/keys";
-import { WV_PP_ICON_SOLID20 } from "./people";
+import { WV_PP_ICON_SOLID20 } from "../lib/people-mark";
 
 declare const Zotero: any;
 
@@ -138,6 +138,8 @@ class _PeopleToolbarMixin {
             for (const b of Array.from(doc.querySelectorAll("#" + BTN_ID)) as Element[]) { if (!keep.has(b)) b.remove(); }
         }
         catch (e) { Zotero.debug("[Weavero] researchers button err: " + e); }
+        // The Suggested button keeps beside it (suggested-toolbar.ts): row 1 may have come or gone.
+        finally { if (win && !win.closed && typeof this._wvSgTbWire === "function") this._wvSgTbWire(win); }
     }
 
     /** The button, not yet placed. Its listeners resolve the live plugin when they
@@ -153,7 +155,7 @@ class _PeopleToolbarMixin {
         btn.setAttribute("tooltiptext", name);
         btn.setAttribute("aria-label", name);
         // The tab's person, filled, at the 20 px of Zotero's toolbar icons
-        // (people.ts WV_PP_ICON_SOLID20), `context-fill` in the accent blue (the
+        // (lib/people-mark.ts WV_PP_ICON_SOLID20), `context-fill` in the accent blue (the
         // tab icon's rule); the icon child inherits both.
         btn.style.setProperty("list-style-image", 'url("' + WV_PP_ICON_SOLID20 + '")');
         btn.style.setProperty("-moz-context-properties", "fill");

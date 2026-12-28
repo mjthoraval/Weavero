@@ -9,7 +9,7 @@
 // window's applies, its last signature let the other window's apply be skipped
 // onto stale rows, its reveal / user-opened sets were cleared by the other
 // window's apply or search, its chevron maps and quick-search text were the
-// other window's. Measured first by a scratch spec (D:/tmp/wv-scripts/
+// other window's. Measured first by a scratch spec (<tmp>/wv-scripts/
 // zz-pws-item3-measure.spec.js, 2026-11-11). Written before the fix; each case
 // failed on 1.0.5-dev.11 (0813bf2b) where its window or Zotero has the gap.
 //

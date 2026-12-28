@@ -81,6 +81,15 @@ describe("lib/search-folders -- wvSfBuildTree()", () => {
         const t = wvSfBuildTree([S("A/x", "k")], { folders: {}, assign: { k: "gone" } }, true, false, cmp);
         expect(shape(t)).to.deep.equal(["", [["A", [], ["x"]]], []]);
     });
+    it("a folder's number counts whichever search gives it; a folder of Weavero's takes none", () => {
+        const names = (l: string[], store: WvSfLibStore | null = null) => wvSfBuildTree(l.map((s) => S(s)), store, true, false, cmp).folders.map((f) => f.name);
+        for (const l of [["2_People/a", "People/b", "Alpha/c"], ["People/b", "2_People/a", "Alpha/c"]]) expect(names(l), l[0]).to.deep.equal(["People", "Alpha"]);
+        expect(names(["1_People/x", "Alpha/c"], { folders: { f1: { name: "People", parent: null } }, assign: {} })).to.deep.equal(["Alpha", "People"]);
+    });
+    it("a folder that is its own parent keeps the folders under it", () => {
+        const store: WvSfLibStore = { folders: { s: { name: "S", parent: "s" }, c: { name: "C", parent: "s" } }, assign: { k1: "c" } };
+        expect(shape(wvSfBuildTree([S("one", "k1")], store, false, false, cmp))).to.deep.equal(["", [["S", [["C", [], ["one"]]], []]], []]);
+    });
 });
 
 describe("lib/search-folders -- walking the tree", () => {

@@ -110,7 +110,9 @@ describe("Weavero — survey fixes, round E (per-window delegates)", () => {
     it("a window's mark observer and pane scan read THAT window's document", () => {
         assert.match(wvT.src("_setupTreeClickDelegate"), wvT.code("this._markCellLinks(doc)"));
         assert.match(wvT.src("_setupPaneObserver"), wvT.code("this._scanPaneRows(doc)"));
-        assert.match(wvT.src("_markCellLinks"), wvT.code("docArg || Zotero.getMainWindow().document"));
-        assert.match(wvT.src("_scanPaneRows"), wvT.code("docArg || Zotero.getMainWindow().document"));
+        // Given no window, each main window's own (2026-12-27; the front one alone before; switch-every-window.spec.js).
+        assert.match(wvT.src("_markCellLinks"), wvT.code("if (!doc) return wvEachMainDoc((d) => this._markCellLinks(d));"));
+        assert.match(wvT.src("_scanPaneRows"), wvT.code("if (!doc) return wvEachMainDoc((d) => this._scanPaneRows(d));"));
+        for (const name of ["_markCellLinks", "_scanPaneRows"]) assert.notInclude(wvT.src(name), "getMainWindow", name + ": never the front window instead");
     });
 });

@@ -22,3 +22,12 @@ export function wvClearTimeout(t: any): void {
 export function wvSleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+/** Resolve in the main thread's next task: input and a paint that are due go first, and no timer is waited for.
+ *  For work in slices: with wvSleep(0) each pause cost 4 ms or more, a list of 1,313 references 372 to 467 ms
+ *  instead of 284 to 351 (medians, two computers, Zotero 10 and 11, 2026-12-27). */
+export function wvNextTask(): Promise<void> {
+    return new Promise((resolve) => {
+        try { Services.tm.dispatchToMainThread(() => resolve()); } catch (e) { setTimeout(resolve, 0); }
+    });
+}

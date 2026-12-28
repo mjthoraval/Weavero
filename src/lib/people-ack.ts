@@ -35,11 +35,11 @@ export function wvAkInitials(n: WvAkName): string[] {
 
 const AK_INI = "(?:\\p{Lu}\\s?[.\\-‐‑–]?\\s?-?\\s?){1,4}\\p{Lu}\\.?";
 const AK_WHO = "(?:" + AK_INI + "|(?:\\p{Lu}\\.[\\s\\-‐‑]*){1,3}\\p{Lu}[\\p{L}'’\\-]+|(?:Prof|Dr)\\.? \\p{Lu}[\\p{L}.\\s'’\\-]{1,40}?)";
-const AK_WHOS = AK_WHO + "(?:\\s*(?:,|and|&|, and)\\s*" + AK_WHO + ")*";
+const akWhos = (who: string): string => who + "(?:\\s*(?:,|and|&|, and)\\s*" + who + ")*";
 const AK_VERB = "\\s+(?:also\\s+|gratefully\\s+|kindly\\s+|further\\s+|would like to\\s+|wish(?:es)? to\\s+)*(?:acknowledges?|thanks?|appreciates?|receive[sd]?|(?:is|was|are|were|has been|have been)\\s+(?:\\w+ly\\s+|also\\s+|in part\\s+)*(?:supported|funded|financed|sponsored|grateful|a recipient|recipients))";
 /** Whoever a clause is about: somebody, or everybody. "S.L. by grant 7" goes on from the clause before it; "; S.L. the Wold Fund (7)"
  *  starts another person's without a verb: nobody is said then. */
-const AK_SUBJECT = new RegExp("(?<![\\p{L}.])(" + AK_WHOS + ")(?:" + AK_VERB + "|\\s+by\\b)|[;,]\\s*(?:and\\s+|while\\s+)?" + AK_WHO + "\\s+(?:the|from|under|through|via|with|for)\\b|\\b(?:[Ww]e|[Tt]he authors?|[Aa]ll authors|(?:[Tt]his|[Tt]he|[Oo]ur)(?: \\w+){1,3}?)" + AK_VERB, "gu");
+const akSubject = (who: string): RegExp => new RegExp("(?<![\\p{L}.])(" + akWhos(who) + ")(?:" + AK_VERB + "|\\s+by\\b)|[;,]\\s*(?:and\\s+|while\\s+)?" + who + "\\s+(?:the|from|under|through|via|with|for)\\b|\\b(?:[Ww]e|[Tt]he authors?|[Aa]ll authors|(?:[Tt]his|[Tt]he|[Oo]ur)(?: \\w+){1,3}?)" + AK_VERB, "gu");
 /** Where a sentence ends: not after "No." nor an initial. */
 const AK_END = /(?<!\b(?:Nos?|Grants?|Dr|Prof|Ref|Proj|\p{Lu}))[.](?=\s+\p{Lu}[\p{Ll}\s])/gu;
 
@@ -77,13 +77,33 @@ function akNumber(no: string): RegExp | null {
  *  right after it. */
 const AK_SHORT = /^\d{5,6}$/, AK_SAID = /(?:\b(?:grants?|projects?|contracts?|awards?|agreements?|nos?|numbers?|codes?)\b\.?|#)[\s:#(]*(?:(?:nos?|numbers?)\b\.?[\s:#]*)?(?:[\p{L}\p{N}./-]*\d[\p{L}\p{N}./-]*\s*(?:, and|,|;|and|&)\s*)*$/iu;
 
-const AK_AFTER = new RegExp("^(?:\\s*(?:,|;|/|and|&|, and)\\s*(?:(?:[Nn]os?\\.?|[Gg]rants?)\\s*)?[\\p{L}\\p{N}\\-./]*\\d[\\p{L}\\p{N}\\-./]*)*\\s*(?:[)\\]]?\\s*,?\\s*(?:(?:was |is |were )?(?:awarded|granted|given|received|obtained|held) )?(?:to|by|for)\\s+|,\\s*(?=[^)\\]]{2,40}[)\\]])|[)\\]]?\\s*[(\\[]\\s*(?:to )?)(" + AK_WHOS + ")\\s*(?=[)\\],;.]|$|and\\b)", "u");
+const akAfter = (who: string): RegExp => new RegExp("^(?:\\s*(?:,|;|/|and|&|, and)\\s*(?:(?:[Nn]os?\\.?|[Gg]rants?)\\s*)?[\\p{L}\\p{N}\\-./]*\\d[\\p{L}\\p{N}\\-./]*)*\\s*(?:[)\\]]?\\s*,?\\s*(?:(?:was |is |were )?(?:awarded|granted|given|received|obtained|held) )?(?:to|by|for)\\s+|,\\s*(?=[^)\\]]{2,40}[)\\]])|[)\\]]?\\s*[(\\[]\\s*(?:to )?)(" + akWhos(who) + ")\\s*(?=[)\\],;.]|$|and\\b)", "u");
+
+/** The authors a text can name in full: their first name's first word, and their last name, as a text writes them. */
+function akFull(ns: readonly WvAkName[]): WvAkName[] {
+    const plain = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ");
+    return ns.filter((n) => n.last.trim() && /^\p{L}{2}/u.test(n.first.trim()) && !/\p{Script=Han}/u.test(n.first + n.last))
+        .map((n) => ({ last: plain(n.last), first: plain(n.first.trim().split(/\s+/)[0]) }));
+}
+/** Whoever `near` can name: AK_WHO, and each author whose two names stand there, in full ("Otto Quarrel", "Otto B. Quarrel").
+ *  A plain search first: a paper can have 3,000 authors, and the pattern is tried at each letter (review350 F1). */
+function akNamed(full: readonly WvAkName[], near: string): string {
+    const rx = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&").replace(/ /g, "\\s+");
+    const here = full.filter((n) => near.includes(n.last) && near.includes(n.first)).map((n) => rx(n.first) + "(?:\\s+\\p{Lu}[\\p{L}.\\-]*){0,2}?\\s+" + rx(n.last));
+    return here.length ? "(?:" + [...new Set(here)].join("|") + "|" + AK_WHO + ")" : AK_WHO;
+}
+/** `make` of a pattern of names, made once for each. */
+function akOnce(make: (who: string) => RegExp): (who: string) => RegExp {
+    const had = new Map<string, RegExp>();
+    return (who) => { let r = had.get(who); if (!r) had.set(who, r = make(who)); return r; };
+}
 
 /** What the paper `text` says of each of the grants `nos` it names: `me` the person's names (its forms), `others` its other
  *  authors. Those it says nothing sure of are left out. */
 export function wvAkPaper(text: string, nos: readonly string[], me: readonly WvAkName[], others: readonly WvAkName[]): Map<string, "me" | "other"> {
     const out = new Map<string, "me" | "other">();
-    let t = "", bare = "";
+    let t = "", bare = "", full: WvAkName[] | null = null;
+    const subject = akOnce(akSubject), right = akOnce(akAfter);
     for (const no of nos) {
         const re = akNumber(no);
         if (!re) continue;
@@ -93,17 +113,18 @@ export function wvAkPaper(text: string, nos: readonly string[], me: readonly WvA
         }
         // Most papers name none of them: a plain search first.
         if (!bare.includes(no.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase())) continue;
+        if (!full) full = akFull([...me, ...others]);
         const said = new Set<WvAkSay>();
         for (const m of t.matchAll(re)) {
             const at = m.index || 0, after = t.slice(at + m[0].length, at + m[0].length + 160);
             // "(WRC-7 to R.F.)", "WRC-7 (R.F.)", "(WRC-7, WRC-8) received by R.F.": said right after the number wins.
-            const to = AK_AFTER.exec(after);
+            const to = right(akNamed(full, after)).exec(after);
             if (to) { said.add(akWho(to[1], me, others)); continue; }
             if (AK_SHORT.test(no.trim()) && !AK_SAID.test(t.slice(Math.max(0, at - 120), at))) continue;
             let before = t.slice(Math.max(0, at - 700), at);
             for (const e of before.matchAll(AK_END)) before = " ".repeat((e.index || 0) + 1) + before.slice((e.index || 0) + 1);
             let last = "";
-            for (const x of before.matchAll(AK_SUBJECT)) last = x[1] || "";
+            for (const x of before.matchAll(subject(akNamed(full, before)))) last = x[1] || "";
             if (last) said.add(akWho(last, me, others));
         }
         said.delete("");

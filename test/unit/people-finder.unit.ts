@@ -8,7 +8,7 @@ import { wvPpDateChecks, wvPpDuplicates, wvPpFindLinked, wvPpLinkFinder } from "
 /** A repeatable "random" number below `n`. */
 function dice(seed: number) { let x = seed; return (n: number) => { x = (x * 1103515245 + 12345) % 2147483648; return Math.floor(x / 65536) % n; }; }
 // Two invented names in Chinese characters, cut in two ways: the whole name is what is compared (hanrev141).
-const FIRST = ["Ann", "A.", "Anna", "Ben", "B. C.", "", "艾达", "达"], LAST = ["Testa", "van Nowhere", "Imagin", "Testà", "奎", "奎艾"];
+const FIRST = ["Ann", "A.", "Anna", "Ben", "B. C.", "", "艾达", "达", "Ana Imagin e"], LAST = ["Testa", "van Nowhere", "Imagin", "Testà", "奎", "奎艾", "Imagin e Testa"];
 const ORCID = (i: number) => "0000-0002-1825-00" + String(10 + i);
 function people(n: number, seed: number): WvPpRecord[] {
     const d = dice(seed), out: WvPpRecord[] = [];

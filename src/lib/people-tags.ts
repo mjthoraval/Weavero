@@ -68,10 +68,22 @@ export function wvPpTagColorsNorm(list: any): WvPpTagColor[] {
     return out;
 }
 
+/** A name letter by letter, each with the accents on it. */
+const letters = (s: string): string[] => s.toLowerCase().normalize("NFD").match(/\P{M}\p{M}*/gu) || [];
+/** `typed` is `known` with accents left out: letter by letter the same, or a
+ *  plain Latin letter where the known one has an accent. An accent typed is
+ *  meant ("pêche" is not "péché"), and a sign is no accent ("C", "C++"). */
+function plainOf(typed: string[], known: string): boolean {
+    const k = letters(known);
+    return typed.length === k.length && typed.every((x, i) => x === k[i] || (/^\p{Script=Latin}$/u.test(x) && k[i].replace(/[\u0300-\u036f]+/g, "") === x));
+}
+
 /** One spelling across the researchers' tags and the items' (MJT's choice):
- *  a tag typed as one already known, whatever its case or accents, takes the
- *  known spelling -- the researchers' first, then the items'. */
-export function wvPpTagSpelling(typed: string, known: string[], itemTags?: string[]): string {
+ *  a tag typed as one already known, whatever its case or the accents left
+ *  out, takes the known spelling -- the researchers' first, then the items'.
+ *  Left as typed when two known words fit it but for their accents, and when
+ *  the tag `from` is renamed to itself without its accents: that is meant. */
+export function wvPpTagSpelling(typed: string, known: string[], itemTags?: string[], from?: string): string {
     const c = wvPpTagClean(typed);
     if (!c) return "";
     const lc = c.toLowerCase();
@@ -81,7 +93,10 @@ export function wvPpTagSpelling(typed: string, known: string[], itemTags?: strin
         const ci = list.find((t) => t.toLowerCase() === lc);
         if (ci) return ci;
     }
-    return c;
+    const typedAs = letters(c);
+    if (from && plainOf(typedAs, from)) return c;
+    const fit = [...known, ...(itemTags || [])].filter((t) => plainOf(typedAs, t));
+    return new Set(fit.map((t) => letters(t).join(""))).size === 1 ? fit[0] : c;
 }
 
 /** Every tag the researchers have, with how many have it. */
@@ -91,10 +106,11 @@ export function wvPpTagCounts(records: WvPpRecord[]): Map<string, number> {
     return m;
 }
 
-const byName = (a: string, b: string) => {
-    const x = a.toLowerCase(), y = b.toLowerCase();
-    return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0;
-};
+// The order of Zotero's own selector (xpcom/intl.js, its collation): "É" with "E", "day 2" before "day 10".
+const NAMES = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const byName = (a: string, b: string) => NAMES.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+/** What was typed when wvPpFold leaves nothing of it: signs alone ("+", "#"), to be found as they are. */
+const signsOf = (typed: string) => wvPpTagClean(typed).toLowerCase();
 
 export interface WvPpTagEntry { name: string; color: string | null; position: number | null; selected: boolean; disabled: boolean; count: number }
 
@@ -110,8 +126,8 @@ export function wvPpTagList(scope: WvPpRecord[], colors: WvPpTagColor[], selecte
     colors.forEach((c, i) => out.push({ name: c.name, color: c.color, position: i, selected: sel.has(c.name), disabled: !inScope.has(c.name), count: inScope.get(c.name) || 0 }));
     const rest = Array.from(new Set([...inScope.keys(), ...sel])).filter((n) => !colored.has(n)).sort(byName);
     for (const n of rest) out.push({ name: n, color: null, position: null, selected: sel.has(n), disabled: !inScope.has(n), count: inScope.get(n) || 0 });
-    const f = wvPpFold(search || "");
-    return f ? out.filter((t) => wvPpFold(t.name).includes(f)) : out;
+    const f = wvPpFold(search || ""), signs = f ? "" : signsOf(search || "");
+    return f ? out.filter((t) => wvPpFold(t.name).includes(f)) : signs ? out.filter((t) => t.name.toLowerCase().includes(signs)) : out;
 }
 
 /** The researchers with every selected tag (the selector's AND). */
@@ -175,11 +191,11 @@ export function wvPpTagColorRename(colors: WvPpTagColor[], from: string, to: str
  *  items' too, one spelling): the names that start with it, or have a word
  *  that does, the researchers' first; none already in `exclude`. */
 export function wvPpTagSuggest(typed: string, peopleTags: string[], itemTags: string[], exclude?: string[], limit = 12): Array<{ name: string; from: "people" | "items" }> {
-    const f = wvPpFold(typed);
+    const f = wvPpFold(typed), signs = f ? "" : signsOf(typed);
     const ex = new Set((exclude || []).map((x) => x.toLowerCase()));
     const seen = new Set<string>();
     const out: Array<{ name: string; from: "people" | "items" }> = [];
-    const fits = (n: string) => { if (!f) return true; const g = wvPpFold(n); return g.startsWith(f) || g.split(" ").some((w) => w.startsWith(f)); };
+    const fits = (n: string) => { if (!f && !signs) return true; const g = f ? wvPpFold(n) : n.toLowerCase(), x = f || signs; return g.startsWith(x) || g.split(" ").some((w) => w.startsWith(x)); };
     for (const [list, from] of [[peopleTags.slice().sort(byName), "people"], [itemTags.slice().sort(byName), "items"]] as Array<[string[], "people" | "items"]>) {
         for (const n of list) {
             const k = n.toLowerCase();

@@ -2,7 +2,7 @@
 // What says who leads a grant (people-holder.ts, people-anr.ts), as it reaches the record, is here too. The drawn tab:
 // test/people-gtable.spec.js. All people, funders and numbers invented.
 import { expect } from "chai";
-import { WvPpGtRow, wvPpGtFilter, wvPpGtFunders, wvPpGtKey, wvPpGtLines, wvPpGtParent, wvPpGtRows, wvPpGtSort, wvPpGtViewNew } from "../../src/lib/people-gtable";
+import { WvPpGtRow, wvPpGtFilter, wvPpGtFunders, wvPpGtKey, wvPpGtLines, wvPpGtParent, wvPpGtPress, wvPpGtRows, wvPpGtRunning, wvPpGtSort, wvPpGtTiles, wvPpGtViewNew } from "../../src/lib/people-gtable";
 import { WvPpPaperGrant, wvPpGrantCard, wvPpGrantsFromAwards } from "../../src/lib/people-grants";
 import { wvGhAwards } from "../../src/lib/people-holder";
 import { WvPpGrantInfo, WvPpLine, WvPpRecord, wvPpAct, wvPpMerge, wvPpNewRecord, wvPpNormalizeRecord } from "../../src/lib/people-record";
@@ -79,7 +79,7 @@ describe("lib/people-gtable", () => {
     describe("the lines", () => {
         const r = rec(g("Beta", "orcid", { no: "1", by: "Wold Fund" }, { years: "2019–2022" }), g("Alpha", "orcid", { no: "2", by: "Dune Fund" }, { years: "2023" }), g("Gamma", "orcid", { no: "3" }), g("Delta", "openalex", { no: "4", by: "Wold Fund" }, { years: "2020" }));
         const all = rows(r, [paper("G1", { n: 7 }), paper("G2", { n: 2, years: "2024" })]);
-        const keys = (v = wvPpGtViewNew("p1"), sort: Parameters<typeof wvPpGtLines>[2] = null) => wvPpGtLines(wvPpGtFilter(all, v, (x) => "why:" + x.why.k), v, sort, cmp).map((l) => (l.g === undefined ? l.r.title : "[" + l.g + " " + l.n + (l.open ? "]" : " closed]")));
+        const keys = (v = wvPpGtViewNew("p1"), sort: Parameters<typeof wvPpGtLines>[2] = null) => wvPpGtLines(wvPpGtFilter(all, v, (x) => "why:" + x.why.k, 2023), v, sort, cmp).map((l) => (l.g === undefined ? l.r.title : "[" + l.g + " " + l.n + (l.open ? "]" : " closed]")));
         it("the surest group first, the newest first in it, the papers' closed with its count", () => {
             expect(keys()).to.deep.equal(["[sure 3]", "Alpha", "Beta", "Gamma", "[probable 1]", "Delta", "[papers 2 closed]"]);
         });
@@ -100,6 +100,34 @@ describe("lib/people-gtable", () => {
             v.by = { inc: [], exc: ["Wold Fund"] };
             expect(keys(v)).to.deep.equal(["[sure 2]", "Alpha", "Gamma"]);
         });
+        it("a section asked for shows all its rows, whatever is folded; let go, the folds are as they were; left out, it opens no other", () => {
+            const v = wvPpGtViewNew("p1");
+            v.open = { sure: false };
+            Object.assign(v, wvPpGtPress(v, "papers", false));
+            expect(keys(v)).to.deep.equal(["[papers 2]", "Paper G1", "Paper G2"]);
+            Object.assign(v, wvPpGtPress(v, "papers", false));
+            expect(keys(v)).to.deep.equal(["[sure 3 closed]", "[probable 1]", "Delta", "[papers 2 closed]"]);
+            Object.assign(v, wvPpGtPress(v, "probable", true));
+            expect(keys(v)).to.deep.equal(["[sure 3 closed]", "[papers 2 closed]"]);
+        });
+        it("running: a period that holds the year; a year alone is that year, no more; none known is not", () => {
+            expect(["2019–2022", "2023", "2020", "2010–2012, 2022–2024", "", "2023–2023"].map((y) => wvPpGtRunning(y, 2023))).to.deep.equal([false, true, false, true, false, true]);
+            const v = wvPpGtViewNew("p1");
+            Object.assign(v, wvPpGtPress(v, "now", false));
+            expect(keys(v)).to.deep.equal(["[sure 1]", "Alpha"]);
+            Object.assign(v, wvPpGtPress(v, "now", true));
+            expect([v.now, keys(v)[0]]).to.deep.equal(["out", "[sure 2]"]);
+            Object.assign(v, wvPpGtPress(v, "now", true));
+            expect(v.now).to.equal("");
+        });
+        it("the tiles count every row; none that holds them all, or none of them; one that is chosen stays", () => {
+            const v = wvPpGtViewNew("p1"), of = (rs: WvPpGtRow[], y: number) => wvPpGtTiles(rs, v, y).map((t) => t.k + " " + t.n + t.state);
+            expect(of(all, 2023)).to.deep.equal(["sure 3", "probable 1", "papers 2", "now 1"]);
+            expect(of(all, 1999)).to.deep.equal(["sure 3", "probable 1", "papers 2"]);
+            expect(of(all.filter((x) => x.group === "sure"), 1999)).to.deep.equal([]);
+            v.now = "in";
+            expect(of(all, 1999)).to.deep.equal(["sure 3", "probable 1", "papers 2", "now 0in"]);
+        });
         it("sorted inside each group, no value last either way", () => {
             expect(keys(undefined, { col: "years", dir: 1 }).slice(0, 4)).to.deep.equal(["[sure 3]", "Beta", "Alpha", "Gamma"]);
             expect(keys(undefined, { col: "by", dir: -1 }).slice(1, 4)).to.deep.equal(["Beta", "Alpha", "Gamma"]);
@@ -114,5 +142,12 @@ describe("lib/people-gtable", () => {
             expect(ls.map((_l, i) => wvPpGtParent(ls, i))).to.deep.equal([-1, 0, 0, 0, -1, 4, -1]);
             expect(new Set(ls.map(wvPpGtKey)).size).to.equal(ls.length);
         });
+    });
+    it("the newest first over the kinds; a paper's years and page; a kept namesake's grant is said kept", () => {
+        const r = rec(g("Kept", "openalex", { no: "1" }, { years: "2019" }), g("Listed", "orcid", { no: "2" }, { years: "2023" })); wvPpAct(r, "grant", "Kept", "keep");
+        expect(rows(r).map((x) => x.title)).to.deep.equal(["Listed", "Kept"]);
+        expect(rows(rec(), [paper("G1", { years: "2024", url: "https://fund.example/1" }), paper("G2")]).map((x) => [x.years, x.url])).to.deep.equal([["2024", "https://fund.example/1"], ["", ""]]);
+        const a = rec(g("Same name", "anr", { no: "8", sign: "lab" })); wvPpAct(a, "grant", "Same name", "keep");
+        expect(said(rows(a))).to.deep.equal(["sure Same name kept"]);
     });
 });

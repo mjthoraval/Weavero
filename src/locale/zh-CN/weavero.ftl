@@ -1,5 +1,5 @@
 # Weavero -- Simplified Chinese (zh-CN).
-# Machine-assisted translation (Claude), to be reviewed by a native speaker.
+# Machine-assisted translation; corrections by native speakers welcome.
 # Source: locale/en-US/weavero.ftl. Terms Weavero shares with Zotero follow
 # Zotero's own zh-CN translation.
 
@@ -139,7 +139,7 @@ weavero-pref-relations-add-related =
 weavero-pref-relations-add-related-desc = 将在对话框中选中的条目设为与所选条目相关。<a data-l10n-name="guide-link">了解更多</a>
 weavero-pref-relations-chain-badge =
     .label = 在带有相关条目的注释行上显示链条徽标
-weavero-pref-relations-chain-badge-desc = 有相关条目的注释旁显示链条图标。
+weavero-pref-relations-chain-badge-desc = 条目列表中，有相关条目的注释旁显示链条图标。
 weavero-pref-relations-backlinks =
     .label = 条目窗格中的“反向链接”栏
 weavero-pref-relations-backlinks-desc = 链接到所选条目的评论和笔记。
@@ -427,7 +427,7 @@ weavero-lt-feeds-empty = 尚无订阅
 weavero-bmpane-current = 当前
 weavero-bmpane-now-tip = 正在显示：{ $name }。点击可显示分类树并定位到它。
 weavero-bmpane-now-add = 添加书签
-weavero-bmpane-folder-current = 此文件夹包含当前显示的内容
+weavero-bmpane-folder-holds = 包含当前显示的“{ $name }”
 # The funnel above the collections pane (coll-funnel.ts): Settings.
 weavero-pref-collections-funnel =
     .label = 分类窗格上方的漏斗
@@ -505,6 +505,9 @@ weavero-cf-pin-tile = { $name } — 单击只显示此文库，右键单击取�
 weavero-pref-collections-sticky-headers =
     .label = 滚动时将栏标题固定在条目窗格顶部
 weavero-pref-collections-sticky-headers-desc = 滚动时，每个栏的标题固定在条目窗格顶部。
+weavero-pref-abstract-lines =
+    .label = 较长的摘要只显示前四行
+weavero-pref-abstract-lines-desc = “更多”显示其余内容。关闭：显示完整摘要，与 Zotero 相同。
 weavero-pref-collections-path-tooltip =
     .label = 悬停在分类上时显示其完整路径
 weavero-pref-collections-indent-guides =
@@ -530,6 +533,16 @@ weavero-nondup-notice-title = 不是重复条目
 weavero-unsaved-read = Zotero 启动时 Weavero 无法读取此列表，因此现在所做的更改不会保存。文件未被改动。请重新启动 Zotero 再试。
 weavero-unsaved-write = Weavero 无法保存此更改：文件无法写入。此更改在关闭 Zotero 之前有效。
 weavero-unsaved-undone = Weavero 无法保存此更改：文件无法写入。一切保持原样。
+weavero-unsaved-newer = 此列表由更新版本的 Weavero 保存，因此现在所做的更改不会保存。文件未被改动。请更新 Weavero 后再修改此列表。
+weavero-unsaved-setting = Zotero 未接受此更改，因此未保存。请重新启动 Zotero，然后再改一次。
+weavero-unsaved-rights = 此更改未保存：您无权在该群组中编辑此条目。
+weavero-unsaved-moved = 转换后的注释原先关联到：
+weavero-rights-tip =
+    { $where ->
+        [feed] 无法编辑订阅中的条目。
+       *[group] 您无权在该群组中编辑此条目。
+    }
+weavero-unsaved-title-pins = 固定的标签页
 weavero-nondup-marked = 已将 { $count } 个条目标记为不是重复条目。
 weavero-nondup-undo = 撤销
 weavero-nondup-pairs-marked = { $count } 对已标记为不是重复条目
@@ -743,6 +756,8 @@ weavero-menu-file-people =
     .label = 研究人员
 weavero-menu-file-citing =
     .label = 引用我的研究
+weavero-menu-file-suggested =
+    .label = 推荐论文
 weavero-menu-edit-advanced-search-new-window =
     .label = 在新窗口中打开高级搜索
     .acceltext = Shift+单击
@@ -1339,6 +1354,12 @@ weavero-key-ctrl = Ctrl
 weavero-key-shift = Shift
 weavero-key-alt = Alt
 weavero-key-win = Win
+weavero-key-left = 左箭头
+weavero-key-up = 上箭头
+weavero-key-down = 下箭头
+weavero-key-page-up = Page Up
+weavero-key-page-down = Page Down
+weavero-reader-tip-key = { $words }（{ $key }）
 
 # ---- Backlinks and Item Links (backlinks.ts, links.ts) ----
 weavero-bl-ref-title = { $kind ->
@@ -2018,6 +2039,7 @@ weavero-bm-missing-suffix = { $text }——目标已不存在
 weavero-bm-edit-title-caption = 标题
 weavero-bm-edit-default-title = 默认标题：
 weavero-bm-edit-reset-default = 重置为默认
+weavero-bm-comment-kept = 您的文字仍在“编辑书签”窗口中：请在关闭窗口之前复制。
 weavero-bm-add-link-title = 添加链接书签
 weavero-bm-unsaved = Zotero 启动时 Weavero 无法读取您的书签，因此现在所做的更改不会被保存。文件未被改动。请重新启动 Zotero 再试一次。
 weavero-outline-unsaved = Zotero 启动时 Weavero 无法读取您的大纲，因此现在所做的更改不会被保存。文件未被改动。请重新启动 Zotero 再试一次。
@@ -2839,6 +2861,7 @@ weavero-notenav-toggle = 开/合大纲
 weavero-notenav-empty = 此笔记中没有标题。
 weavero-notenav-no-match = 没有与搜索匹配的标题。
 weavero-notenav-heading-link-readonly = 此笔记为只读，因此无法为其标题添加链接锚点。
+weavero-notenav-heading-link-failed = 无法复制指向此标题的链接。请稍后再试。
 weavero-notenav-heading-missing = 此链接指向的标题已不在笔记中。
 
 # ---- List All Tabs: libraries, filters, settings (tabs.ts) ----
@@ -2908,9 +2931,11 @@ weavero-tab-move-session-last-window = 这是唯一的窗口：其最后一个�
 weavero-tab-move-session-read-only = 无法写入标签页会话文件：未移动任何内容。
 weavero-sessions-unsaved = Zotero 启动时 Weavero 无法读取您的标签页会话，因此现在所做的更改不会被保存，切换会话时关闭的标签页也只会保留到您关闭 Zotero 为止。文件未被改动。请重新启动 Zotero 再试一次。
 weavero-windows-unread = Weavero 无法读取上次关闭 Zotero 时打开的窗口，因此未重新打开它们。窗口列表已保留。请重新启动 Zotero 再试一次。
+weavero-windows-unsaved = Weavero 无法保存当前打开了哪些窗口和标签页：其文件无法写入。在能够写入之前，下次启动 Zotero 时可能无法全部重新打开。
 weavero-session-coming = 窗口和标签页仍在恢复中，全部恢复后即切换会话。
 weavero-session-not-changed = 会话未切换：部分窗口或标签页仍在恢复中。没有关闭任何内容，请稍后再试。
 weavero-session-not-recorded = 会话未切换：Weavero 无法记录所有打开的标签页。没有关闭任何内容，请稍后再试。
+weavero-session-not-whole = 会话未能完全打开。其中的内容没有丢失：Weavero 会按原先保存的样子保留它。请重新打开该会话再试一次。
 weavero-window-stays-open = 此窗口无法关闭，因此仍保持打开。其标签页也已保存在您移动或保存到的位置。要关闭它，请重试。
 weavero-reader-doc-not-open = { $known ->
         [yes] 恢复窗口时无法打开“{ $title }”。Weavero 会将其与所在窗口一起保留，并在下次恢复该窗口时重试。
@@ -2926,8 +2951,15 @@ weavero-savedwin-default-name = { $kind ->
        *[main] 窗口
     }
 weavero-savedwin-rename-title = 重命名已保存的窗口
+weavero-savedwin-tab-gone = { $named ->
+        [yes] { $title }（未找到）
+       *[no] 未找到文档
+    }
 weavero-savedwin-reopen-gone = 此已保存窗口中的文档都已不存在。
 weavero-savedwin-reopen-notes-only = 此已保存窗口只包含笔记——阅读器窗口至少需要一个文档标签页。
+weavero-savedwin-reopen-open = 此已保存窗口中的每个文档都已在各自的窗口中打开。该已保存窗口仍保留在列表中。
+weavero-savedwin-reopen-failed = 无法打开此已保存的窗口。它仍保留在列表中。
+weavero-newreaderwin-nothing = 没有可在阅读器窗口中打开的内容：请至少选择一个带有 PDF、EPUB 或网页快照的条目。
 
 weavero-menu-view-recently-closed-windows =
     .label = 最近关闭的窗口
@@ -3038,9 +3070,14 @@ weavero-pref-relations-references-section-desc = 论文的参考文献列表，�
 weavero-pref-relations-references-citedby =
     .label = 条目窗格中的“施引文献”栏
 weavero-pref-relations-references-citedby-desc = 引用该条目的论文；其 DOI 会发送给 OpenAlex。<a data-l10n-name="guide-link">了解更多</a>
+# The section's name until 1.4.0-beta.3, for the search of Zotero's Settings only: never shown.
+weavero-pref-relations-references-citedby-search = 被引
+weavero-pref-relations-references-setlists =
+    .label = 分类或多个条目的列表
+weavero-pref-relations-references-setlists-desc = 在条目窗格中：共同引用、施引和缺少的文献。
 weavero-pref-relations-references-citedby-auto =
     .label = 自动向 OpenAlex 查询施引文献
-weavero-pref-relations-references-citedby-auto-desc = 关闭后，仅在您于该栏中点击时才查询 OpenAlex。
+weavero-pref-relations-references-citedby-auto-desc = 也向 OpenAlex 查询相似论文、被引次数、预印本和参考文献。
 weavero-pref-relations-references-card-buttons = 参考文献卡片按钮：
 weavero-pref-relations-references-card-tab =
     .label = 新标签页
@@ -3239,6 +3276,10 @@ weavero-refs-sidenav =
 weavero-refs-sec-fulltext = 来自 PDF 的全文。打开 PDF 可获得精确的列表。
 weavero-refs-sec-fulltext-open = 来自 PDF 的全文。单击可打开 PDF，以获得精确的列表。
 weavero-refs-sec-notext = 此 PDF 的文本无法读取，因此未列出参考文献。
+weavero-refs-sec-reading = Zotero 正在读取此 PDF…
+weavero-refs-sec-reading-percent = Zotero 正在读取此 PDF：{ $percent }%…
+weavero-refs-sec-library = Weavero 读取您的文库后，此 PDF 的参考文献将显示在这里。
+weavero-refs-sec-library-failed = Weavero 无法读取您的文库，因此无法显示此 PDF 的参考文献。请在一分钟后重新选择或打开该论文以重试。
 weavero-refs-online-nopdf = 此条目没有可供读取参考文献的 PDF。
 weavero-refs-online-get = 从 Crossref 获取参考文献
 weavero-refs-online-busy = 正在查询 Crossref…
@@ -3265,7 +3306,10 @@ weavero-refs-cites-col-place = { $n ->
         [1] 第 { $page } 页
        *[other] 第 { $page } 页（{ $n }）
     }
-weavero-refs-cites-col-more = 还有 { $count } 处…
+weavero-refs-cites-row-place = { $n ->
+        [1] { $page }
+       *[other] { $page }（{ $n }）
+    }
 weavero-refs-cites-more-place = { $place } · { $sentence }
 weavero-refs-web-tip =
     .title = { $how ->
@@ -3280,9 +3324,165 @@ weavero-citedby-header =
 weavero-citedby-part = OpenAlex 的计数：{ $count }。此列表已加载：{ $listed }。
 weavero-citedby-sidenav =
     .tooltiptext = 施引文献（Weavero）
+weavero-conn-header =
+    .label = 关联
+weavero-conn-sidenav =
+    .tooltiptext = 关联（Weavero）
+weavero-conn-window =
+    .tooltiptext = 打开“关联”窗口
+weavero-conn-menu-four =
+    .label = 显示为四个栏
+weavero-conn-menu-one =
+    .label = 显示为一个栏
+weavero-conn-unknown = { $state ->
+        [reading] { $kind ->
+            [references] … 参考文献
+            [citing] … 施引文献
+            [links] … 条目链接
+           *[backlinks] … 反向链接
+        }
+       *[failed] { $kind ->
+            [references] 参考文献
+            [citing] 施引文献
+            [links] 条目链接
+           *[backlinks] 反向链接
+        }
+    }
+weavero-conn-note = { $what ->
+        [noindex] 尚未就绪
+        [off] 已关闭
+        [reading] 正在读取 PDF
+        [part] 目前
+        [yours] 来自您的 PDF
+       *[failed] 无法读取
+    }
+weavero-conn-note-why = { $why ->
+        [pdfs] 可能还有更多：Weavero 仍在读取您的 PDF（已读 { $done } / { $total }）。
+        [asking] 可能还有更多：OpenAlex 的施引文献列表仍在加载。
+        [asked] 还有更多：OpenAlex 的施引文献列表仍在加载（已加载 { $done } / { $total }）。
+       *[list] 还有更多：{ $total } 篇施引文献中已加载 { $done } 篇。
+    }
+weavero-conn-page = { $more ->
+        [yes] 第 { $page } 页：{ $count } 篇中的 { $shown } 篇
+       *[no] 第 { $page } 页
+    }
+weavero-conn-nothing = 没有参考文献、施引文献或链接。
+weavero-conn-all = 全部显示（{ $count }）
+weavero-conn-order = { $all ->
+        [none] 您文库中的在前，各按从新到旧排列。
+        [numbered] 您文库中的在前，各按从新到旧排列。全部显示：按论文中的编号。
+        [paper] 您文库中的在前，各按从新到旧排列。全部显示：按论文中的顺序。
+        [newest] 您文库中的在前，各按从新到旧排列。全部显示：从新到旧。
+       *[sorted] 您文库中的在前，各按从新到旧排列。全部显示：按您上次的排序（{ $field }，{ $order }）。
+    }
+weavero-conn-suggested =
+    { $count ->
+        [1] 1 篇推荐
+       *[other] { $count } 篇推荐
+    }
+weavero-conn-suggested-base =
+    { $alone ->
+        [yes] 仅本文
+       *[no] { $count ->
+            [1] 本文及您的 1 篇相关文献
+           *[other] 本文及您的 { $count } 篇相关文献
+        }
+    }
+weavero-conn-suggested-all-tip = 在“推荐”标签页中显示全部
+weavero-conn-suggested-tab = 在“推荐”标签页中打开
+weavero-conn-less = 收起
+weavero-conn-links-order = { $kind ->
+        [links] 顺序：先是其笔记中的链接，再是其注释中的链接
+       *[backlinks] 顺序：先是指向条目本身的，再是指向其文件及文件注释的，最后是指向其笔记的
+    }
+weavero-conn-over-refs =
+    { $count ->
+        [1] 1 条参考文献
+       *[other] { $count } 条参考文献
+    }
+weavero-conn-over-citing =
+    { $count ->
+        [1] 1 篇施引文献
+       *[other] { $count } 篇施引文献
+    }
+weavero-conn-over-papers =
+    { $count ->
+        [1] 1 篇文献
+       *[other] { $count } 篇文献
+    }
+weavero-conn-over-of = （{ $what }）
+weavero-conn-over-list =
+    { $kind ->
+        [references] 参考文献
+       *[citing] 施引文献
+    }
+weavero-conn-over-way =
+    { $kind ->
+        [references] 被引
+       *[citing] 施引
+    }
+weavero-conn-over-this = { $year }，本文
+weavero-conn-over-before =
+    { $form ->
+        [short] < { $year }
+       *[long] { $year } 年之前
+    }
+weavero-conn-over-part =
+    { $part ->
+        [journal] 期刊
+       *[author] 作者
+    }
+weavero-conn-over-more = 还有 { $count } 个
+weavero-conn-over-lacks = 未知：{ $what }
+weavero-conn-over-lack =
+    { $part ->
+        [year] { $count } 篇的年份
+        [journal] { $count } 篇的期刊
+       *[author] { $count } 篇的作者
+    }
+weavero-conn-over-gone = { $count } 篇已撤稿，也计入其他数字中。
+weavero-conn-over-early =
+    { $count ->
+        [1] 1 篇施引文献的日期早于 { $year } 年
+       *[other] { $count } 篇施引文献的日期早于 { $year } 年
+    }
+weavero-conn-over-partly = 未列出全部施引文献：{ $count } 篇中的 { $shown } 篇
+weavero-conn-shown = { $name }，其中 { $shown } 条符合筛选
+weavero-conn-from = { $where ->
+        [comment-page] { $mine ->
+            [yes] 来自您在第 { $page } 页的批注
+           *[no] 来自第 { $page } 页的批注
+        }
+        [comment] { $mine ->
+            [yes] 来自您的批注
+           *[no] 来自批注
+        }
+        [here] 来自此笔记
+       *[note] 来自笔记“{ $note }”
+    }
+weavero-conn-back = { $what ->
+        [note-to] 笔记，链接到{ $to }
+        [comment] { $paper } 中的批注
+       *[note] 笔记
+    }
+weavero-pref-connections-window =
+    .label = “关联”窗口
+weavero-pref-connections-window-desc = 以图显示一篇论文引用的和引用它的论文；DOI 会发送给 OpenAlex。<a data-l10n-name="guide-link">了解更多</a>
+weavero-pref-suggested-tab =
+    .label = “推荐”标签页
+weavero-pref-suggested-tab-desc = 与您的论文相近而您没有的论文；仅在您点击时，DOI 才会发送给 OpenAlex。
+weavero-pref-connections-title = 条目窗格中的参考文献、施引文献和链接
+weavero-pref-connections-one =
+    .label = 一个栏：关联
+weavero-pref-connections-one-desc = 四个栏的概要，并有一个窗口显示完整列表和关系图。
+weavero-pref-connections-four =
+    .label = 四个栏（默认）
+weavero-pref-connections-four-desc = 参考文献、施引文献、条目链接和反向链接，各自显示完整列表。
 weavero-citedby-row = { $title }
     单击可在此论文引用该条目的参考文献处打开它。
 weavero-citedby-uncertain = 您的文库中有多个条目可能是此论文引用的条目。请在论文中的参考文献处选择。
+# Citing Papers of a book: the paper cites a chapter of it, not the book. A line of the tooltips and of the card.
+weavero-citedby-chapter = 引用了本书的一个章节
 weavero-citedby-building = 仍在读取您的 PDF 的参考文献列表：{ $total } 个中已读取 { $done } 个…
 weavero-citedby-more = 再显示 { $count } 篇
 weavero-citedby-more-yours = 再显示 { $count } 篇（剩余 { $left } 篇，其中 { $mine } 篇在您的文库中）
@@ -3295,10 +3495,23 @@ weavero-citedby-again = 重新查询
 weavero-citedby-asking = 正在查询…
 weavero-citedby-again-tip = OpenAlex 的结果保留 30 天。点击可立即重新查询。
 weavero-citedby-online-nodoi = 没有 DOI，因此未与 OpenAlex 比较。
+# SciX, the new name of NASA ADS, asked with the user's own key after OpenAlex: the line that asks it by a press; what it gave or why not, after OpenAlex's own words
+# in the last line ($count: how many papers it alone lists).
+weavero-citedby-ads-find = 同时查询 SciX (NASA ADS)
+weavero-citedby-ads =
+    { $state ->
+        [more] SciX (NASA ADS)：另有 { $count } 篇（{ $date }）。
+        [key] SciX (NASA ADS) 拒绝了您的密钥：请在设置中检查。
+        [budget] SciX (NASA ADS)：今天的请求次数已用完。
+        [rate] SciX (NASA ADS) 正忙：请稍后再试。
+        [busy] 正在查询 SciX (NASA ADS)…
+       *[failed] SciX (NASA ADS) 没有回应。
+    }
 weavero-citedby-source-pdf = 您的 PDF 的参考文献列表
 weavero-citedby-source-tip =
     { $source ->
         [pdf] 在您文库的 PDF 中读取到的参考文献列表含有此条目的文献
+        [ads] SciX (NASA ADS) 列出的引用此条目的论文
        *[openalex] OpenAlex 列出的引用此条目的文献
     }
 weavero-citedby-sources =
@@ -3322,6 +3535,102 @@ weavero-citedby-oa-lag = OpenAlex 目前只列出这 { $cited } 篇施引文献�
 weavero-citedby-oa-more = OpenAlex 今天列出 { $listed } 篇施引文献。
 weavero-citedby-also = 也在{ $libraries }中
 weavero-citedby-also-label = 也在
+weavero-setlists-head = { $kind ->
+        [common] { $state ->
+            [counted] { $count } 篇共同引用
+           *[none] 共同引用
+        }
+        [missing] { $state ->
+            [counted] 缺少 { $count } 篇
+           *[none] 此分类中缺少的文献
+        }
+       *[citers] { $state ->
+            [counted] { $count } 篇施引文献
+           *[none] 施引文献
+        }
+    }
+weavero-setlists-busy = 正在统计…
+# In the one section Connections: the start of the tooltip of a list’s name; after “28 Suggested”, muted.
+weavero-setlists-conn-tip = { $kind ->
+        [common] 这 { $count } 篇论文中至少两篇引用的文献。
+       *[citers] 引用了这 { $count } 篇论文中至少一篇的论文。
+    }
+weavero-setlists-conn-from = 来自这 { $count } 篇
+weavero-setlists-group = { $which ->
+        [in] 在您的文库中：{ $count }
+       *[out] 不在您的文库中：{ $count }
+    }
+weavero-setlists-citedby = 被其中 { $count }/{ $total } 篇引用
+weavero-setlists-cites = 引用其中 { $count }/{ $total } 篇
+weavero-setlists-member = 其中之一
+weavero-setlists-in-collection = 在此分类中
+weavero-setlists-names-more = 以及另外 { $count } 篇
+weavero-setlists-read = 已读取 { $count }/{ $total } 篇的参考文献
+weavero-setlists-asked = { $nodoi ->
+        [0] 已向 OpenAlex 查询 { $count }/{ $total } 篇
+        [1] 已向 OpenAlex 查询 { $count }/{ $total } 篇，1 篇没有 DOI
+       *[other] 已向 OpenAlex 查询 { $count }/{ $total } 篇，{ $nodoi } 篇没有 DOI
+    }
+weavero-setlists-inside = { $state ->
+        [shown] 此分类中有 { $count } 篇
+       *[hidden] 此分类中另有 { $count } 篇
+    }
+weavero-setlists-inside-tip = { $state ->
+        [shown] 点击可隐藏已在“{ $name }”中的文献
+       *[hidden] 被其中多篇论文引用且已在“{ $name }”中。点击可一并显示。
+    }
+weavero-setlists-asking = 正在查询 OpenAlex：{ $done }/{ $count }…
+weavero-setlists-citers-pdf = 您的 PDF 的参考文献列表给出 { $count } 篇施引文献。
+weavero-setlists-citers-day = 已保存 OpenAlex 对 { $count } 篇论文的回答，最早为 { $date }。
+weavero-setlists-citers-part = 有 { $count } 篇论文仅读取了 OpenAlex 施引文献的第一页。
+weavero-setlists-citers-unknown = OpenAlex 中没有其中 { $count } 篇论文。
+weavero-setlists-citers-nodoi = { $count } 篇论文没有 DOI，无法向 OpenAlex 查询。
+weavero-setlists-unsure = { $count } 条参考文献与您的多个条目相符，未计入。
+weavero-setlists-unread = { $why ->
+        [nopdf] { $count } 篇没有 PDF。
+        [nolist] { $count } 篇的 PDF 没有可读取的参考文献列表。
+       *[wait] { $count } 篇的 PDF 尚未读取。
+    }
+weavero-setlists-ask = { $state ->
+        [first] 向 OpenAlex 查询 { $count } 篇论文
+       *[more] { $count ->
+            [1] 查询其余 1 篇
+           *[other] 查询其余 { $count } 篇
+        }
+    }
+weavero-setlists-ask-tip = 查询引用每篇论文的文献。仅发送其 DOI。回答保存 30 天，没有施引文献时保存 7 天。
+weavero-setlists-ask-most = 最多向 OpenAlex 查询 { $count } 篇论文：Weavero 不保存更多回答。
+weavero-setlists-stop = 停止
+weavero-setlists-floor = 被 { $count } 篇或更多引用
+weavero-setlists-floor-tip = 选择一项文献须被其中多少篇论文引用才会列出
+weavero-setlists-floor-item =
+    .label = { $count } 篇或更多
+weavero-setlists-read-none = 这 { $total } 篇论文的参考文献均未读取。
+weavero-setlists-common-none = 没有文献被其中两篇或更多论文引用。
+weavero-setlists-missing-none = 这些文献都在“{ $name }”中。
+weavero-setlists-citers-none = { $asked ->
+        [yes] 在您的文库和 OpenAlex 中均未找到施引文献。
+       *[no] 您的文库中没有论文引用这些论文。尚未查询 OpenAlex。
+    }
+weavero-setlists-file-menu = { $state ->
+        [out] { $count ->
+            [1] 从“{ $name }”中移出
+           *[other] 从“{ $name }”中移出 { $count } 篇
+        }
+       *[in] { $count ->
+            [1] 添加到“{ $name }”
+           *[other] 将 { $count } 篇添加到“{ $name }”
+        }
+    }
+weavero-setlists-file-tip = { $state ->
+        [file] 将此论文添加到分类“{ $name }”
+        [copy] 将此论文复制到分类“{ $name }”所在的文库并添加到该分类
+       *[filed] 已添加到分类“{ $name }”。点击可将其移出。
+    }
+weavero-setlists-menu-collection =
+    .label = 共同引用、施引、缺少的文献
+weavero-setlists-menu-items =
+    .label = 共同引用、施引的文献
 weavero-lf-toggle =
     .tooltiptext = 搜索
 weavero-lf-filter-toggle =
@@ -3336,7 +3645,9 @@ weavero-lf-count = { $total } 中的 { $shown }
 weavero-lf-busy = 正在筛选…
 weavero-lf-source-tip = 按来源筛选
 weavero-lf-sort-short = { $field ->
+        [mine] 您的在前
         [paper] 原文
+        [set] 篇数
         [year] 年份
         [cited] 被引
         [relevance] 相关度
@@ -3350,7 +3661,9 @@ weavero-lf-sort-heading =
     .label = 排序方式
 weavero-lf-sort =
     .label = { $field ->
+        [mine] 您文库中的在前，再按最新的在前
         [paper] 按原文中的顺序
+        [set] 篇数
         [year] 年份
         [cited] 在您的文库中的被引次数
         [relevance] 相关度
@@ -3360,6 +3673,8 @@ weavero-lf-sort =
     }
 weavero-lf-sort-dir =
     .title = { $order ->
+        [mostset] 篇数最多的在前
+        [fewset] 篇数最少的在前
         [newest] 最新的在前
         [oldest] 最早的在前
         [most] 被引最多的在前
@@ -3412,7 +3727,55 @@ weavero-refs-ring-tip =
        *[no] 在您的文库中未找到。{ "\u000A" }点击查看详情。
     }
 weavero-refs-card-notlib = 在您的文库中未找到
+# A reference to a chapter, matched to the book it is in: a line of the mark's and the row's tooltip, and of the card.
+weavero-refs-inbook = 您有这一章节所在的图书。
+# One of several works under one number, its authors printed once, before the first: a line of the row's tooltip. $text: its words in the paper.
+weavero-refs-printed = 论文列出此文献时未写作者：“{ $text }”
+# A retracted paper: the line of its card, and the tooltip of its mark (when, replaced, who says so, what a click does).
+weavero-retracted-line =
+    { $dated ->
+        [yes] 已于 { $date } 撤稿
+       *[no] 已撤稿
+    }
+# On the card of an item of the user, when the reference cites another version of it (its preprint, its published version).
+weavero-retracted-cited =
+    { $dated ->
+        [yes] 此处引用的版本已于 { $date } 撤稿
+       *[no] 此处引用的版本已撤稿
+    }
+weavero-retracted-tip =
+    { $dated ->
+        [yes] 本文已于 { $date } 撤稿。
+       *[no] 本文已撤稿。
+    }
+weavero-retracted-replaced = 撤稿并替换：新版本发表于同一期刊。
+weavero-retracted-source = 来源：Retraction Watch，经由 Zotero
+weavero-retracted-open = 点击打开撤稿声明。
+weavero-pubver-line = 正式发表版本：{ $place }
+weavero-pubver-tip = 该预印本已有正式发表版本：{ $place }
+weavero-pubver-source = 来源：OpenAlex
+weavero-pubver-open = 点击打开正式发表版本。
+weavero-pubver-retracted = 正式发表版本已撤稿。
+weavero-pubver-cites = 该参考文献引用的是本文的预印本
+weavero-pubver-mine = 您文库中的条目是正式发表版本。
 weavero-menu-refs-web-lookup = 先查 Crossref，再查 Google 学术
+weavero-menu-refs-web-many =
+    .label = { $count ->
+        [0] 在浏览器中打开
+       *[other] 在浏览器中打开 { $count } 篇
+    }
+weavero-menu-refs-web-many-lookup = { $count } 篇需在 Crossref 中查找
+weavero-refs-web-many-ask = { $kind ->
+        [upto] 在浏览器中打开最多 { $count } 个页面？
+       *[all] 在浏览器中打开 { $count } 个页面？
+    }
+weavero-refs-web-many-done = 已打开 { $opened } 篇{ $none ->
+        [0] { "" }
+       *[other] { "，" }{ $none } 篇没有网页
+    }{ $down ->
+        [0] { "" }
+       *[other] { "，" }{ $down } 篇未能查找：Crossref 没有响应
+    }
 weavero-menu-search-in =
     .label = 在以下网站搜索
 weavero-search-in-site = { $site ->
@@ -3714,6 +4077,7 @@ weavero-panelock-menu-unlock =
     .label = 解除锁定
 
 weavero-people-tab-title = 研究人员
+weavero-people-move-typed = 此标签页留在原窗口：另一窗口的“研究人员”标签页中有您输入但尚未保存的内容。请先在那里保存或取消。
 weavero-people-menu-show =
     .label = 显示研究人员
 weavero-people-cmark-tip = { $name } 在“研究人员”中。点击打开其页面。
@@ -3788,6 +4152,13 @@ weavero-people-refreshed = { $count ->
         [0] 没有新信息（{ $date }）。
        *[other] 找到 { $count } 个新值（{ $date }）。
     }
+weavero-people-refreshed-works =
+    { $alone ->
+        [yes]
+            OpenAlex 中新增 { $count } 篇出版物（{ $date }）。
+       *[no]
+            OpenAlex 中新增 { $count } 篇出版物。
+    }
 weavero-people-error = 无法访问 { $source }：{ $error }。
 weavero-people-error-busy = { $source }：请求过多，请稍后再试。
 # A source that refuses until $time (a clock time, or a date and a time) and is not asked before: $why "busy" (too many
@@ -3835,9 +4206,27 @@ weavero-people-sec-grants = 资助项目
 weavero-people-grants-kind =
     { $group ->
         [sure] 本人的
-        [probable] 可能是本人的，待核对
-       *[papers] 论文中提到的，可能属于合著者
+        [probable] 待核对
+        [now] 进行中
+       *[papers] 论文中提到
     }
+weavero-people-grants-mean =
+    { $group ->
+        [sure] 由本人负责、持有或列出，或由您保留
+        [probable] 有线索指向本人，尚未确认
+       *[papers] 论文中提到，可能属于合著者
+    }
+weavero-people-grants-kind-tip =
+    { $group ->
+        [now] 年份包含 { $year } 年，涵盖三个部分。结束年份未知的项目不计入。
+       *[sure] OpenAlex 或 ANR 显示由本人负责、被列为负责人、本人在 ORCID 上列出，或由您保留。
+    }
+weavero-people-grants-field =
+    { $field ->
+        [part] 部分
+       *[now] 年份
+    }
+weavero-people-grants-tab-own = 该数字只计“本人的”项目
 weavero-people-grants-why =
     { $why ->
         [lead] 项目负责人
@@ -3898,6 +4287,7 @@ weavero-people-sec-links = 关系
 weavero-people-sec-tree = 学术谱系
 weavero-people-sec-family = 导师和学生
 weavero-people-sec-works = 出版物
+weavero-people-sec-map = 关联
 weavero-people-sec-overview = 概览
 weavero-people-sec-notes = 笔记
 # The tooltip of the page's Sources disagree tab, under its name: the facts to check ($count); then, in the tab, the line once every
@@ -4311,6 +4701,12 @@ weavero-people-status-alternative = 其他值
 weavero-people-status-rejected = 已拒绝
 weavero-people-open-person = 打开 { $name }
 weavero-people-add-person = { $name } 不在“研究人员”中：单击以添加
+# A link whose name several researchers in the list have (people-which.ts): beside the name, its tooltip ($count: at least 2), and
+# the last entry of the menu that asks.
+weavero-people-several-mark = 是哪一位？
+weavero-people-several-tip = 有 { $count } 位研究人员同名：{ $name }。单击以选择是哪一位。
+weavero-people-several-new =
+    .label = 添加另一位研究人员
 weavero-people-from-record = 来自其本人的记录
 weavero-people-links-none = 尚无关系。
 weavero-people-link-name =
@@ -4326,13 +4722,11 @@ weavero-people-works-count-short = { $total } 篇中有 { $inlib } 篇在您的�
 weavero-people-works-extra-short = + { $count } 篇不在 OpenAlex 中
 weavero-people-works-none = “在线查找”会从 OpenAlex 列出其出版物。
 weavero-people-works-openalex-off = 其出版物来自 OpenAlex，而它已在设置中关闭。
-weavero-people-works-extra = 另有 { $count } 项来自您文库、按作者姓名找到，不在 OpenAlex 中
 weavero-people-works-extra-tip = 您文库中作者为此姓名的条目（即“在您的文库中，按作者姓名”所计数的），且与 OpenAlex 的任何作品都不匹配：列在其后，标为“不在 OpenAlex 中”
 weavero-people-works-nooa = 不在 OpenAlex 中
 weavero-people-works-nooa-tip = 按作者姓名在您的文库中找到；OpenAlex 没有此研究人员的这篇出版物
 weavero-people-works-unread = 未与 OpenAlex 比较
 weavero-people-works-unread-tip = 按作者姓名在您的文库中找到。OpenAlex 上此研究人员有 { $total } 篇作品，只读取了最新的 { $read } 篇；这篇更早
-weavero-people-works-extra-part = 另有 { $count } 项来自您文库、按作者姓名找到，列在已读取的最新 { $read } 篇作品之后
 weavero-people-works-epmc = + { $count } 篇不在 OpenAlex 中
 weavero-people-works-epmc-tip = 在 Europe PMC 中带有其 ORCID iD、且与 OpenAlex 的任何作品都不匹配的出版物：列在其后，标为“不在 OpenAlex 中”
 weavero-people-works-nooa-tip-epmc = 来自 Europe PMC，其中带有其 ORCID iD；OpenAlex 没有此研究人员的这篇出版物
@@ -4501,17 +4895,31 @@ weavero-people-scope-from =
        *[both] { $oa } 篇来自 OpenAlex，{ $epmc } 篇来自 Europe PMC
     }
 weavero-people-scope-all-hint = 单击：显示全部出版物
-weavero-people-scope-some = { $shown } / { $count }
+weavero-people-scope-now = 当前显示：{ $shown } / { $count }
+weavero-people-scope-nothing = 按当前筛选条件没有出版物
 weavero-people-scope-group = 显示的出版物
 weavero-people-scope-share = { $lib } 篇在您的文库中 + { $online } 篇仅在线上
 weavero-people-scope-of = { $count } 篇出版物中的 { $lib } 篇
 weavero-people-scope-how = 列表中的出版物，每篇计一次
+weavero-people-scope-source =
+    { $part ->
+        [oa] { $count } 篇来自 OpenAlex
+       *[lib] { $count } 篇在您的文库中
+    }
+weavero-people-scope-sum =
+    { $part ->
+        [oalib] 来自 OpenAlex 且在您的文库中：{ $count }
+        [oa] 仅来自 OpenAlex：{ $count }
+        [lib] 仅在您的文库中：{ $count }
+        [epmclib] 来自 Europe PMC 且在您的文库中：{ $count }
+       *[epmc] 仅来自 Europe PMC：{ $count }
+    }
 weavero-people-scope-types =
     { $all ->
         [yes] 类型
        *[no] 更多类型
     }
-weavero-people-scope-types-hint = 单击：在列表的筛选器中选择
+weavero-people-scope-types-hint = 单击：在菜单中选择
 weavero-people-scope-listed = OpenAlex 的 { $total } 篇出版物中已读取 { $read } 篇，回溯至 { $year } 年：更早的未计入此处。
 weavero-people-scope-least = { $count }+ 篇出版物
 weavero-people-scope-since = { $year } 年以来 { $percent }
@@ -4633,10 +5041,7 @@ weavero-people-s2-others =
     { $n ->
        *[other] 那里另有 { $n } 个作者编号使用其姓名，各自的出版物较少。
     }
-weavero-people-s2-ask = 查询 Semantic Scholar
-weavero-people-s2-again = 重新查询
-weavero-people-s2-busy = 正在查询……
-weavero-people-s2-ask-tip = 通过其带 DOI 的论文在 Semantic Scholar 上查找该研究人员（仅在此次点击时联网）
+weavero-people-last-try = 上次尝试，{ $date }：{ $why }
 weavero-people-s2-failed =
     { $why ->
         [nodoi] 其出版物都没有可用于查找的 DOI。
@@ -4652,6 +5057,7 @@ weavero-people-s2-failed-tip = Semantic Scholar 的回应：{ $error }
 weavero-people-gs-add = 添加 Google Scholar 个人主页
 weavero-people-gs-add-tip = 提供其公开的 Google Scholar 个人主页地址：第一页会读取一次，用于获取数据并核对是否属于此人
 weavero-people-gs-add-prompt = 粘贴其 Google Scholar 个人主页的地址（scholar.google.com/citations?user=…）：
+weavero-people-id-bad = 该标识符不完整，或不属于此类型。
 weavero-people-gs-bad = 这不是 Google Scholar 个人主页的地址。
 weavero-people-gs-find = 在 Google Scholar 中查找
 weavero-people-gs-find-tip = 在浏览器中用 Google Scholar 查找 { $name }（Google 会要求登录）。您可以在该页面缩短或更改搜索词。复制其个人主页的地址，返回时会自动填入此处。
@@ -4665,9 +5071,7 @@ weavero-people-prof-bad =
        *[other] 这是 { $site } 的页面，但不是个人主页。
     }
 weavero-people-fact-other-profiles = 其他个人主页
-weavero-people-gs-read = 读取 Google Scholar
-weavero-people-gs-busy = 正在读取……
-weavero-people-gs-read-tip = 读取其 Google Scholar 个人主页的数据（仅首页，仅在此次点击时）
+weavero-people-gs-read-on = Google Scholar 数据读取于 { $date }
 weavero-people-gs-figures = Google Scholar：h 指数 { $h } · i10 指数 { $i10 } · 被引 { $cites } 次
 weavero-people-gs-tip = Google Scholar，{ $date }：{ $url }
 weavero-people-gs-failed =
@@ -4863,6 +5267,12 @@ weavero-people-pane-wk-coauthor-tip =
         [1] 1 篇合著出版物
        *[other] { $count } 篇合著出版物
     }
+# Its line for the publications that bear the co-author's name under another OpenAlex profile, not in the count.
+weavero-people-pane-wk-coauthor-also =
+    { $count ->
+        [1] 另有 1 篇同名出版物：可能属于另一个人，也可能属于同一人的另一个 OpenAlex 档案
+       *[other] 另有 { $count } 篇同名出版物：可能属于另一个人，也可能属于同一人的另一个 OpenAlex 档案
+    }
 # Its second line when the co-author is a researcher of the tab.
 weavero-people-pane-wk-coauthor-open = 点击打开其页面。
 # A collection's tooltip. $library: the library that holds it.
@@ -4994,6 +5404,9 @@ weavero-pref-people-desc = 一个标签页，汇集您对研究人员的了解�
 weavero-pref-people-toolbar-button =
     .label = 分类窗格工具栏中的“研究人员”按钮
 weavero-pref-people-toolbar-button-desc = 打开“研究人员”标签页；<strong>Ctrl/Cmd+单击</strong>在旁边打开。
+weavero-pref-people-map =
+    .label = 研究人员页面中的“关联”标签页
+weavero-pref-people-map-desc = 其学术谱系和合著者的关系图。
 weavero-pref-people-names-desc = “研究人员”标签页各部分如何书写姓名。<a data-l10n-name="guide-link">了解更多</a>
 weavero-pref-sources-desc = Weavero 在线查询的服务。点击名称可查看发送的内容。<a data-l10n-name="guide-link">了解更多</a>
 weavero-pref-source-gives =
@@ -5010,6 +5423,8 @@ weavero-pref-source-gives =
         [epmc] 生命科学：出版物和摘要
         [inspire] 高能物理：职位、博士学位、导师
         [anr] 法国科研项目：按 ORCID iD 或姓名
+        [ads] 天文学、物理学。需要您的密钥
+        [adskey] 天文学、物理学。密钥已设置
        *[scholar] 单个主页的引用数，仅在您点击时
     }
 weavero-pref-source-today =
@@ -5018,6 +5433,11 @@ weavero-pref-source-today =
        *[other] 今天 { $n } 次
     }
     .title = 今天发送的请求数
+# As above, for a service that says how many requests are left today.
+weavero-pref-source-left = 今天 { $n } 次，剩余 { $left } 次
+weavero-pref-ads-key = SciX (NASA ADS) 密钥：
+weavero-pref-ads-key-desc = 用于天文学和物理学的施引文献与参考文献。
+weavero-pref-ads-key-get = <a data-l10n-name="key-page">在 scixplorer.org 获取密钥（Settings > API Token）</a> <a data-l10n-name="guide-link" title="了解更多">了解更多</a>
 weavero-pref-sources-links = 仅链接（在浏览器中打开）
 weavero-pref-sources-links-desc = 知网、百度学术、ResearchGate、Scopus 等：Weavero 从不读取这些网站。
 # The user's own OpenAlex key (oakey140): the field's label, then one line with a link to
@@ -5026,6 +5446,11 @@ weavero-pref-people-openalex-key = OpenAlex 密钥：
 weavero-pref-people-openalex-key-desc = 每天约 10,000 次请求；无密钥时约 1,000 次。<a data-l10n-name="key-page">获取免费密钥</a> <a data-l10n-name="guide-link" title="了解更多">了解更多</a>
 weavero-pref-people-s2-key = Semantic Scholar 密钥：
 weavero-pref-people-s2-key-desc = 每秒 1 次请求；无密钥时所有人共享一个限额。<a data-l10n-name="key-page">申请密钥</a> <a data-l10n-name="guide-link" title="了解更多">了解更多</a>
+# Data Sources: the user's own email address, sent to Crossref alone (lib/crossref-mail.ts). One line each.
+weavero-pref-crossref-mail = 用于 Crossref 的邮箱：
+weavero-pref-crossref-mail-desc = 可选。提供地址后，Crossref 可同时接受更多请求。
+weavero-pref-crossref-mail-sent = 仅发送给 Crossref；Crossref 可将这些请求与您关联。 <a data-l10n-name="guide-link" title="了解更多">了解更多</a>
+weavero-pref-crossref-mail-bad = 这不是电子邮件地址，不会被使用。
 weavero-pref-key-state =
     { $state ->
         [checking] 正在检查…
@@ -5038,6 +5463,11 @@ weavero-pref-key-state =
     }
 weavero-pref-key-checked = { $said }检查时间：{ $date }。
 weavero-pref-key-check = 检查
+weavero-key-kept =
+    { $state ->
+        [lost] 无法在这台计算机上打开已保存的密钥：请重新输入。
+       *[session] 未保存：此密钥只用到您关闭 Zotero 为止。
+    }
 weavero-pref-people-names-list = 研究人员列表
 weavero-pref-people-names-heading = 研究人员页面的标题
 weavero-pref-people-names-links = 关系（博士导师、博士生…）
@@ -5080,6 +5510,7 @@ weavero-pref-backups-working = 正在备份…
 weavero-pref-backups-backed-up = 已备份：{ $date }。
 weavero-pref-backups-exported = 已写入：{ $path }
 weavero-pref-backups-staged = 完成：Weavero 将在 Zotero 下次启动时恢复它。
+weavero-pref-backups-cancel-failed = 恢复未能取消：Weavero 无法删除其文件。请在重新启动 Zotero 之前再次点击“取消恢复”。
 weavero-pref-backups-failed = 操作未成功：{ $error }
 weavero-pref-backups-checking = 正在检查备份…
 weavero-pref-backups-pick = 选择一份备份：恢复它将带来的变化显示在下方。
@@ -5174,6 +5605,7 @@ weavero-backups-store-tab-groups-file = 标签页组（文件副本）
 weavero-backups-store-tab-groups-bak = 标签页组（上一份副本）
 weavero-backups-store-outline-eval = 大纲评估
 weavero-backups-store-feeds = 订阅列表
+weavero-backups-store-suggested = 您不感兴趣的论文
 weavero-backups-store-feeds-export = 提醒文件
 weavero-backups-store-tab-groups = 标签页组
 weavero-backups-store-settings = 设置
@@ -5287,7 +5719,7 @@ weavero-people-src-metrics =
         }
     }
 # A researcher's Data Sources page (srcpage140, MJT 2026-12-22), opened by the header's info button. Its title.
-weavero-people-ds-title = 数据来源
+weavero-people-ds-for = { $name } 的数据来源
 weavero-source-off =
     { $how ->
         [list] { $source }（已关闭）
@@ -5298,10 +5730,20 @@ weavero-people-ds-gap-off = 只有在设置中已关闭的来源才可能提供�
 # The page's three headings ($part).
 weavero-people-ds-part =
     { $part ->
-        [here] 现有数据
+        [here] 各来源提供的内容
         [gaps] 可以补充的内容
-       *[all] 各个来源
+       *[all] 关于各个来源
     }
+weavero-people-ds-same = 对所有研究者都相同
+weavero-people-ds-their = 其 { $source } 页面
+weavero-people-ds-about-open = 关于 { $source }（见下方）
+weavero-people-ds-view =
+    { $show ->
+        [fold] 仅此研究者的来源
+        [both] 两部分
+       *[max] 仅“关于各个来源”
+    }
+weavero-people-ds-split-label = 调整“关于各个来源”的高度
 # What a source gave, listed after its name: $count values of a kind ($kind): ids identifiers; names forms of the
 # name; jobs positions, institutions and countries; phd the PhD's institution, country, year and title; birth the year
 # of birth; web web pages; topics research topics; links advisors, students and other linked people; works publications; abstracts their
@@ -5536,7 +5978,7 @@ weavero-people-ds-gap-epmc =
        *[other] Europe PMC 列出了其中 { $count } 篇，可能有部分摘要：“查找缺少的数据”会查询。
     }
 weavero-people-ds-busy = 正在查询…
-weavero-people-ds-private = 打开此页面不会发送任何在线请求。向每个来源发送什么、何时发送，见下文。
+weavero-people-ds-private = 打开此页面不会发送任何在线请求。向每个来源发送什么、何时发送，见此处。
 # The Sources: one card per source ($source). What it is; "other": a source with no words of its own yet.
 weavero-people-ds-about =
     { $source ->
@@ -5558,6 +6000,7 @@ weavero-people-ds-about =
         [radar] 您关注的作者，保存在本机的一个文件中。
         [items] 您文库中的条目。
         [me] 您输入或保留的内容。
+        [ads] NASA 的天文学和物理学论文索引。用于施引文献和参考文献，从不用于研究人员。
        *[other] 研究人员数据的一个来源。
     }
 # The labels of a card's lines.
@@ -5588,7 +6031,7 @@ weavero-people-ds-takes =
         [s2] h 指数、引用数和论文数；OpenAlex 没有的摘要。
         [aps] 其他来源都没有的报告摘要。
         [scholar] h 指数、i10 指数和引用数；其个人主页给出的职位、机构、主页和研究主题。从不读取邮箱域名。
-        [crossref] 没有可读取 PDF 的论文的参考文献，以及参考文献的 DOI。
+        [crossref] 没有可读取 PDF 的论文的参考文献，以及参考文献的 DOI，或您没有 DOI 的论文的 DOI。
         [radar] 姓名和 OpenAlex 标识符。
         [items] 您的条目中姓名的写法，以及 OpenAlex 没有的出版物。
        *[me] 任何值：优先于所有来源。
@@ -5596,10 +6039,10 @@ weavero-people-ds-takes =
 # When Weavero asks it. The button names are Weavero's own.
 weavero-people-ds-when =
     { $source ->
-        [s2] 仅在您点击“查询 Semantic Scholar”或“查找缺少的数据”时。
+        [s2] 当您为此人点击“在线查找”时，在其他来源之后查询；在此页，也可点击“查询 Semantic Scholar”或“查找缺少的数据”。绝不同时为多人查询。
         [aps] 仅在您点击“查找缺少的数据”时。
-        [scholar] 当您提供其个人主页，或您点击的查找通过 ORCID 或 Wikidata 找到它时：读取一次，以核对是否属于此人。之后仅在您点击“读取 Google Scholar”或“查找缺少的数据”时。
-        [crossref] 在参考文献中，当您对没有 DOI 或链接的文献点击“在浏览器中打开”或“添加”，或点击“从 Crossref 获取参考文献”时。
+        [scholar] 当您提供其个人主页，或您点击的查找通过 ORCID 或 Wikidata 找到它时：读取一次，以核对是否属于此人。之后，当您为此人点击“在线查找”时；在此页，也可点击“读取 Google Scholar”或“查找缺少的数据”。绝不同时为多人读取。
+        [crossref] 在参考文献中，当您对没有 DOI 或链接的文献点击“在浏览器中打开”或“添加”，或点击“从 Crossref 获取参考文献”时。在“关联”窗口中，当您点击“获取它们的参考文献”或“查找它们的 DOI”时。
         [zbmath] 当您添加研究人员，或点击“再次在线查找”或“查找缺少的数据”时。根据关注的作者建立列表时不查询。
         [inspire] 当您添加研究人员，或点击“再次在线查找”或“查找缺少的数据”时。根据关注的作者建立列表时不查询。
         [anr] 当您添加研究人员，或点击“再次在线查找”或“查找缺少的数据”时。根据关注的作者建立列表时不查询。
@@ -5608,6 +6051,7 @@ weavero-people-ds-when =
         [radar] 当您根据关注的作者建立列表时。
         [items] 每次查找时，以及显示出版物列表时。从不联网。
         [me] 从不。
+        [ads] 仅在您设置了自己的密钥时。每篇正在显示施引文献的论文在 OpenAlex 之后查询一次；在关系窗口中，查询 OpenAlex 没有的参考文献。其回答在本机保留 30 天。
        *[other] 当您添加研究人员、点击“再次在线查找”或“查找缺少的数据”，或根据关注的作者建立列表时。
     }
 # What is sent to it.
@@ -5626,7 +6070,8 @@ weavero-people-ds-sent =
         [s2] 其最多 100 篇出版物以及没有摘要的出版物的 DOI，然后是由此找到的作者标识符。如果您设置了自己的 Semantic Scholar 密钥，也会发送。
         [aps] OpenAlex 给出的每个报告的网址，一次一个。
         [scholar] 该个人主页的地址。只读取第一页。
-        [crossref] 参考文献的文本，最多 500 个字符。获取论文的参考文献时：先发送该论文的 DOI，再发送最多 200 个参考文献的 DOI。
+        [crossref] 参考文献的文本，最多 500 个字符。获取论文的参考文献时：先发送该论文的 DOI，再发送最多 200 个参考文献的 DOI；一次获取多篇论文时，先发送它们的 DOI，再发送其参考文献的 DOI，每次请求最多 100 个。查找您某篇论文的 DOI 时：发送其标题、第一作者和年份。如果您在设置中为 Crossref 提供了邮箱地址，也会发送。
+        [ads] 该论文或图上其周围论文的 DOI，以及您自己的 SciX (NASA ADS) 密钥。
        *[other] 无。
     }
 # How sure its values are: Weavero's Confirmed and Suggested.
@@ -5666,7 +6111,7 @@ weavero-people-ds-limits =
 weavero-people-ds-also =
     { $source ->
         [scholar] 参考文献：当 Crossref 没有可靠结果时，“在浏览器中打开”会在您的浏览器中打开 Google Scholar 搜索。Weavero 不读取它。
-       *[openalex] 施引文献：该部分打开且可见时，会发送条目的 DOI，以列出引用它而您没有的论文。
+       *[openalex] 施引文献和关联：条目的 DOI，以列出引用它而您没有的论文。参考文献：其中预印本的 DOI，以查找其已发表版本。“关联”窗口：Weavero 尚未读取参考文献的您的论文的 DOI、OpenAlex 给相似论文的编号，以及当您选择查看被引次数时图中论文的 DOI。仅在勾选“自动向 OpenAlex 查询施引文献”时，以上内容才会在您不点击的情况下发送。推荐，以及分类或多个条目的列表：这些论文的 DOI，仅在您点击时发送。参考文献：当您点击“添加”而 Crossref 上没有匹配项时，会发送该文献的标题，以查找 arXiv 版本。
     }
 # The licence of its data, or what its terms ask for.
 weavero-people-ds-licence =
@@ -5696,6 +6141,7 @@ weavero-people-lt-pane-split = 调整导师和学生列表的宽度
 weavero-people-lt-in-list = { $count } 位在“研究人员”中
 weavero-people-lt-earlier = +{ $count } 位更早的
 weavero-people-pubs-window-open = 移动到新窗口
+weavero-people-pubs-window-pane = 移动到新窗口（含条目面板）
 weavero-people-pubs-window-menu =
     .label = 移动到新窗口
 weavero-people-pubs-window-title = { $name } — 出版物
@@ -5708,11 +6154,239 @@ weavero-people-pubs-back-tip = 关闭窗口，在此处重新显示出版物
 weavero-people-lt-chip-tree-tip = 在学术谱系中显示此人
 # The tabs of the page’s bottom pane (people-ptabs.ts, treetab140; MJT 2026-12-22): the switch’s name for a screen
 # reader; the family tree’s own line, tooltips of Show Window and Bring Back; the tooltip of a "+N" that only counts.
-weavero-people-ptabs-label = 出版物、学术谱系和资助项目
+weavero-people-ptabs-label =
+    { $map ->
+        [yes] 出版物、学术谱系、关联和资助项目
+       *[no] 出版物、学术谱系和资助项目
+    }
 weavero-people-utabs-label = 概览和笔记
 weavero-people-lt-away = 学术谱系在单独的窗口中。
 weavero-people-lt-show-tip = 将学术谱系窗口置于前台
 weavero-people-lt-back-tip = 关闭窗口，在此处重新显示学术谱系
+# The Connections tab of a researcher's page (people-map.ts).
+weavero-people-map-window-title = { $name } — 关联
+weavero-people-map-away = 关联图在单独的窗口中。
+weavero-people-map-show-tip = 将关联图窗口置于前台
+weavero-people-map-back-tip = 关闭窗口，在此处重新显示关联图
+weavero-people-map-part =
+    { $part ->
+        [family] 导师和学生
+        [co] 合著者
+        [with] 共同署名者
+        [color] 颜色
+        [found] 找到
+       *[left] 未列入
+    }
+weavero-people-map-papers =
+    { $count ->
+        [1] 共同发表 1 篇论文
+       *[other] 共同发表 { $count } 篇论文
+    }
+weavero-people-map-nopaper = 此图中没有共同论文
+weavero-people-map-label =
+    { $count ->
+        [1] { $name } 周围的人：图上 1 人
+       *[other] { $name } 周围的人：图上 { $count } 人
+    }
+weavero-people-map-none = 按当前选择没有可显示的人
+weavero-people-map-group-tip =
+    { $count ->
+        [1] 1 人
+       *[other] { $count } 人经常共同署名
+    }
+weavero-people-map-group-links =
+    { $here ->
+        [0] { $count ->
+            [1] 此人在图上唯一的关联不在“{ $group }”中
+           *[other] 此人在图上的 { $count } 个关联都不在“{ $group }”中
+        }
+        [1] 此人在图上的 { $count } 个关联中有 1 个在“{ $group }”中
+       *[other] 此人在图上的 { $count } 个关联中有 { $here } 个在“{ $group }”中
+    }
+weavero-people-map-rel =
+    { $rel ->
+        [mentor] { $name } 的导师
+       *[student] { $name } 的学生
+    }
+weavero-people-map-folded =
+    { $rel ->
+        [same] { $name } 的其他学生：{ $count }
+       *[student] { $name } 的更多学生：{ $count }
+    }
+weavero-people-map-co =
+    { $count ->
+        [1] 1 位合著者
+       *[other] { $count } 位合著者
+    }
+weavero-people-map-act =
+    { $act ->
+        [page] 打开研究人员页面
+        [center] 置于中心
+        [add] 添加到研究人员
+        [seed] 添加到起点
+        [unseed] 从起点移除
+        [read] 在线查找
+        [cancel] 取消
+       *[copy] 复制姓名
+    }
+weavero-people-map-show-papers =
+    { $count ->
+        [1] 显示共同署名的论文
+       *[other] 显示共同署名的 { $count } 篇论文
+    }
+weavero-people-map-show =
+    { $count ->
+        [1] 显示
+       *[other] 显示
+    }
+weavero-people-map-years =
+    { $n ->
+        [0] 所有年份
+       *[other] 最近 { $n } 年
+    }
+weavero-people-map-search =
+    { $count ->
+        [1] 在 1 人中搜索…
+       *[other] 在 { $count } 人中搜索…
+    }
+weavero-people-map-tile =
+    { $kind ->
+        [kept] 在我的研究者中：{ $count }
+       *[ring] 不在我的研究者中：{ $count }
+    }
+weavero-people-map-tile-hint =
+    { $on ->
+        [yes] 点击以重新显示所有人
+       *[no] 点击以仅显示这些人
+    }
+weavero-people-map-of =
+    { $how ->
+        [part] { $shown } / { $total }
+       *[all] { $total }
+    }
+weavero-people-map-more = 再显示 { $count } 位
+weavero-people-map-cursor-tip =
+    { $start ->
+        [person] 显示更多或更少的合著者，关联最强的在前。师承关系中的人始终显示。其他人可通过搜索找到。
+        [several] 显示更多或更少的起点周围的人，各起点轮流增加。起点及其师承关系始终显示。其他人可通过搜索找到。
+       *[whole] 显示更多或更少的人。您的研究人员始终显示。其他人可通过搜索找到。
+    }
+weavero-people-map-left =
+    { $count ->
+        [1] 1 人未列入：仅有姓名首字母，可能对应多人。
+       *[other] { $count } 人未列入：仅有姓名首字母，可能对应多人。
+    }
+weavero-people-map-left-show =
+    { $open ->
+        [yes] 隐藏姓名
+       *[no] 显示姓名
+    }
+weavero-people-map-nofamily = 未知 { $name } 的导师或学生：仅显示合著者。
+weavero-people-map-legend =
+    { $what ->
+        [pill] 更多学生，未画出
+        [near] 越近 = 共同论文越多，作者少的论文计得更多
+        [groups] 相邻者共同署名；文字 = 其论文的主题
+        [point] 指向一个人：其导师、学生以及与其共同署名的人。
+        [size] 共同论文数
+        [kept] 在我的研究者中
+        [team] 越近 = 共同署名
+        [mesh] 线越粗 = 共同论文越多
+        [library] 我的文库中的论文数
+        [onelib] “{ $name }”中的论文数
+        [seed] 起点：此图以其为依据
+       *[ring] 不在我的研究者中
+    }
+weavero-people-map-line =
+    { $what ->
+        [mentors]
+            { $count ->
+                [0] 没有已知的导师
+                [1] 1 位导师
+               *[other] { $count } 位导师
+            }
+        [students]
+            { $count ->
+                [0] 没有已知的学生
+                [1] 1 名学生
+               *[other] { $count } 名学生
+            }
+        [with]
+            { $count ->
+                [0] 没有人与其共同署名
+                [1] 1 人与其共同署名
+               *[other] { $count } 人与其共同署名
+            }
+        [kin] 从导师到学生
+       *[signed] 曾共同署名
+    }
+weavero-people-map-line-of = { $name }，在此图上：
+weavero-people-map-word =
+    { $rel ->
+        [mentor] 导师
+        [student] 学生
+        [mentorof] { $name } 的导师
+       *[studentof] { $name } 的学生
+    }
+weavero-people-map-onmap = 图上 { $count } 位
+weavero-people-map-start =
+    { $what ->
+        [whole] 整个文库
+        [several] { $count } 位研究人员
+        [tip] 此图以什么为依据
+       *[add] 添加研究人员…
+    }
+weavero-people-map-full = 一张图最多以 { $count } 位研究人员为起点：移除一位后才能添加另一位。
+weavero-people-map-n =
+    { $what ->
+        [papers]
+            { $count ->
+                [1] 1 篇论文
+               *[other] { $count } 篇论文
+            }
+        [library]
+            { $count ->
+                [1] 您的文库中有 1 篇论文
+               *[other] 您的文库中有 { $count } 篇论文
+            }
+        [onelib]
+            { $count ->
+                [1] “{ $name }”中有 1 篇论文
+               *[other] “{ $name }”中有 { $count } 篇论文
+            }
+       *[with]
+            { $count ->
+                [1] 与 { $name } 共同发表 1 篇论文
+               *[other] 与 { $name } 共同发表 { $count } 篇论文
+            }
+    }
+weavero-people-map-heading =
+    { $part ->
+        [seeds] 起点
+        [several] 与多个起点共同署名
+        [with] 与 { $name }
+        [family] { $name } 的学术谱系
+        [beside] 与谱系成员共同署名
+        [alone] 与任何谱系无关联
+       *[all] 图上的人
+    }
+weavero-people-map-weaker =
+    { $count ->
+        [1] 有 1 条较弱的关联未画出。
+       *[other] 有 { $count } 条较弱的关联未画出。
+    }
+weavero-people-map-unread = 从未读取过 { $name } 的出版物：此处仅有您文库中的论文。
+weavero-people-map-label-all =
+    { $count ->
+        [1] { $name }：图上 1 人
+       *[other] { $name }：图上 { $count } 人
+    }
+weavero-people-map-open =
+    { $what ->
+        [whole] 显示您文库中的人及其关联
+        [person] 显示 { $name } 周围的人
+       *[several] 显示所选 { $count } 位研究人员周围的人
+    }
 weavero-people-note-window-title = 笔记 - { $name }
 weavero-people-note-away = 笔记在单独的窗口中。
 weavero-people-note-show-tip = 将笔记窗口置于前台
@@ -5908,6 +6582,7 @@ weavero-pref-g11-linknav = 链接导航与预览
 weavero-pref-g11-copylinks = 复制链接
 weavero-pref-g11-references = 参考文献
 weavero-pref-g11-citedby = 施引文献
+weavero-pref-g11-connections = 关联和推荐
 weavero-pref-g11-sdtdata = 结构数据
 weavero-pref-g11-feeds = 订阅
 weavero-pref-g11-researchers = 研究人员
@@ -5955,6 +6630,9 @@ weavero-dialog-learn-more = 了解更多
 # The entry and the button; $target is a library or collection name.
 weavero-addmiss-entry =
     .label = 添加到“{ $target }”
+# The submenu of the libraries and collections in the right-click menu of a row whose paper is in none of your libraries (row-menu.ts).
+weavero-row-add-to =
+    .label = 添加到
 weavero-addmiss-panel = 添加到 Zotero
 weavero-addmiss-saving-to = 保存到
 weavero-addmiss-saved-to = 已保存到
@@ -5969,11 +6647,41 @@ weavero-addmiss-tree = 目标分类选择器
 # $kind is DOI, arXiv, ISBN or PMID; $id the identifier.
 weavero-addmiss-looking-up = 正在查找 { $kind } { $id }…
 weavero-addmiss-finding = 正在 Crossref 上查找…
+weavero-addmiss-pub-line = 此处所引预印本的正式发表版本
+weavero-addmiss-pub-instead = 改为添加预印本
+weavero-addmiss-pub-kept = 正式发表版本仍保留在您的文库中。
+weavero-addmiss-entry-pub =
+    .label = 添加正式发表版本到“{ $target }”
+weavero-addmiss-entry-cited =
+    .label = 添加预印本到“{ $target }”
+weavero-addmiss-batch-pub = 其中 { $count } 篇为正式发表版本
 weavero-addmiss-nomatch = 在 Crossref 上未找到匹配项
-weavero-addmiss-crossref-down = Crossref 未响应：未添加任何内容
+weavero-addmiss-ax-finding = Crossref 上没有，正在查找 arXiv 版本…
+weavero-addmiss-ax = 在 Crossref 上未找到匹配项。arXiv 版本：“{ $title }”，{ $by }
+weavero-addmiss-ax-add = 添加 arXiv 版本
+weavero-addmiss-crossref-down = { $who } 未响应：未添加任何内容
+weavero-addmiss-cr-slow = { $who } 响应缓慢，仍在等待…
+weavero-addmiss-cr-wait = { $who } 要求等待：稍后重试…
+weavero-addmiss-cr-again = { $who } 未响应：稍后重试…
+weavero-addmiss-cr-wait-until = { $who } 要求等待：Zotero 将在 { $time } 重试。
+weavero-addmiss-cr-refused = { $who } 暂时拒绝了请求：未添加任何内容
+weavero-addmiss-cr-until = { $who } 要求等到 { $time }：未添加任何内容
+weavero-addmiss-cr-rest = 未查询：{ $who } 没有响应
+weavero-addmiss-cancelled = 已取消：未添加
+weavero-addmiss-again = 重试
+weavero-addmiss-batch-cancelled = 已取消 { $count } 篇
 weavero-addmiss-batch-nomatch = { $count } 篇在 Crossref 上未找到
 weavero-addmiss-notfound = Zotero 无法找到 { $kind } { $id } 的记录。
+weavero-addmiss-other = 所印的 DOI 属于另一篇论文“{ $title }”：未添加任何内容
+weavero-addmiss-like = 已在此文库中，但没有 DOI：“{ $title }”。未添加任何内容
+weavero-addmiss-like-maybe = 这可能是此文库中没有 DOI 的“{ $title }”：未添加任何内容
+weavero-addmiss-maybe = 可能是另一篇论文：“{ $paper }”。未添加任何内容
+weavero-addmiss-like-show = 显示
+weavero-addmiss-like-anyway = 仍然添加
+weavero-addmiss-batch-asked = { $count } 篇待决定
 weavero-addmiss-failed = Zotero 无法保存 { $kind } { $id }。
+weavero-people-ip-early = Zotero 尚未启动完毕，暂时无法以您的参考文献样式显示此条目。
+weavero-addmiss-early = Zotero 尚未启动完毕，暂时无法查找论文：未添加任何内容
 weavero-addmiss-dup-note = 此论文已在此文库中：未添加任何内容。
 weavero-addmiss-dup-kept = 已在此文库中，因此未移动：刚保存的副本保留在“{ $first }”中。
 weavero-addmiss-not-moved = 无法移动到“{ $target }”：论文仍在“{ $place }”中。
@@ -5997,7 +6705,7 @@ weavero-addmiss-fold-undone = 已撤销：两个条目重新分开。
 weavero-addmiss-fold-gone = 此合并已无法在这里撤销。
 weavero-addmiss-entry-many =
     .label = 添加 { $count } 篇到“{ $target }”
-weavero-addmiss-batch-saving = { $count } 篇正在保存…
+weavero-addmiss-batch-progress = { $done } / { $total }…
 weavero-addmiss-batch-added = 已添加 { $count } 篇
 weavero-addmiss-batch-already = { $count } 篇已在此文库中
 weavero-addmiss-batch-failed = { $count } 篇失败
@@ -6013,3 +6721,920 @@ weavero-split-tip =
         [expand] 拖动以调整大小 · 双击以展开
        *[none] 拖动以调整大小
     }
+
+weavero-conn-window-title = 关联
+weavero-conn-menu-show =
+    .label = 显示关联
+weavero-conn-kind =
+    { $kind ->
+        [references] 参考文献
+        [citing] 施引文献
+        [links] 条目链接
+       *[backlinks] 反向链接
+    }
+weavero-conn-map-label = { $name } 的关联图：{ $lists }
+weavero-conn-source-off-tip = 仅显示在您的 PDF 中找到的施引文献：OpenAlex 已在 Weavero 设置中关闭。
+weavero-conn-more = 还有 { $count } 个…
+weavero-conn-tip-unsure =
+    { $kind ->
+        [references] 您的文库中有多个作品与此参考文献相符：匹配并不确定。
+       *[citing] 您的文库中有多个作品与该引用相符：不能确定此文献引用了该条目。
+    }
+weavero-conn-state =
+    { $state ->
+        [reading] 正在读取…
+        [failed] { $kind ->
+            [references] 无法读取参考文献列表
+            [citing] OpenAlex 没有响应
+           *[other] 无法读取
+        }
+        [offer] { $kind ->
+            [references] 未找到参考文献列表
+           *[other] 尚未查询 OpenAlex
+        }
+       *[none] { $kind ->
+            [references] 未找到参考文献
+           *[other] 未找到
+        }
+    }
+weavero-conn-map = 关联图
+weavero-conn-cursor =
+    { $what ->
+        [people] 显示 { $shown } 人，共 { $total } 人
+        [coauthors] 显示 { $shown } 位，共 { $total } 位其他合著者
+        [missing] 显示 { $shown } 篇，共 { $total } 篇不在我的文库中的作品
+        [suggested] 显示 { $shown } 篇，共 { $total } 篇推荐
+       *[papers] 显示 { $shown } 篇，共 { $total } 篇论文
+    }
+weavero-conn-cursor-short = { $shown } / { $total }
+weavero-conn-cursor-all =
+    { $what ->
+        [people] 全部 { $total } 人
+        [coauthors] 全部 { $total } 位其他合著者
+        [missing] 全部 { $total } 篇不在我的文库中的作品
+        [suggested] 全部 { $total } 篇推荐
+       *[papers] 全部 { $total } 篇论文
+    }
+weavero-conn-cursor-apart = 参考文献未知的论文随引用它们的论文一起显示，也计入总数。
+weavero-conn-nearest-tip = 显示更多或更少的论文：直接关联的优先，其次是关联最强的。其余的在列表中。
+weavero-conn-nearest-tip-missing = 显示更多或更少不在您文库中的作品：直接关联的优先，其次是关联最强的。其余的在列表中。浅色圆点是您文库中的几篇论文，用于辨别方位。
+weavero-conn-cursor-direct = ，另有 { $count } 篇直接关联的未显示
+weavero-conn-direct-tip = { $count } 篇直接关联的论文未显示：它们的关联较弱，最多为这类论文保留四分之一的圆点。
+weavero-conn-sight = ，图中可见 { $count } 篇
+weavero-conn-pale-tip = 浅色圆点是您文库中的几篇论文，用于辨别方位。
+weavero-conn-view =
+    { $view ->
+        [matters] 这里最重要的
+        [time] 随时间
+        [missing] 我缺少的
+       *[worked] 我研读过的
+    }
+weavero-conn-view-asks =
+    { $view ->
+        [matters] 哪些论文与这篇最相关，属于哪个主题？
+        [time] 什么在先，又由此产生了什么？
+        [missing] 我的论文引用了哪些我没有的作品？
+       *[worked] 我细读过什么，附近还有什么没读？
+    }
+weavero-conn-view-lacks =
+    { $view ->
+        [matters] 新论文离中心较远：引用它的还不多。
+        [time] 未显示：论文的关联有多强。
+        [missing] 未显示：被您的论文中不到 3 篇引用的作品，除非此论文与其有关联。
+       *[worked] 未显示：您读过但没有留下笔记或注释的内容。
+    }
+weavero-conn-view-own = 自选
+# Under the views, in one line: what the chosen one shows and where the eye lands. “my” is the user, as in the names of the views.
+weavero-conn-view-line =
+    { $view ->
+        [matters] 离中心近 = 联系紧密；大 = 被我的许多论文引用
+        [time] 从左到右 = 年份；大 = 被我的许多论文引用
+        [missing] 圆环 = 我没有的作品；大 = 被我的许多论文引用
+        [worked] 在离这篇最近的论文中：大 = 我的笔记和注释多，淡 = 没有
+       *[own] 我自己选择的大小、距离和位置
+    }
+weavero-conn-legend =
+    { $row ->
+        [size] 大小
+        [color] 颜色
+        [distance] 距离
+        [position] 位置
+        [edge] 边缘
+       *[lines] 线条
+    }
+weavero-conn-legend-show = 图例
+weavero-conn-display = 显示
+weavero-conn-display-tip = 选择圆点的大小、距离和位置代表什么
+weavero-conn-size-said =
+    { $size ->
+        [cited] 被我的论文引用
+        [total] 总被引次数（OpenAlex）
+        [shown] 与已显示的论文相连
+        [notes] 我的笔记和注释
+       *[same] 大小没有含义
+    }
+weavero-conn-size =
+    { $size ->
+        [cited] 被我的论文引用
+        [total] 总被引次数（OpenAlex）
+        [shown] 与多少篇已显示的论文相连
+        [notes] 我的笔记和注释
+       *[same] 全部相同
+    }
+weavero-conn-size-tip =
+    { $size ->
+        [cited] 您的文库中有多少篇论文引用它。无法显示他人引用它的次数。
+        [total] 所有论文引用它的次数，按 OpenAlex 的统计。旧论文的次数更多。没有 DOI 则未知。每个数字保存 30 天，其日期显示在论文上。
+        [shown] 与图上现有论文之间的双向引用。随滑块变化。
+        [notes] 您的子笔记和 PDF 注释。无法显示您读过但没有留下痕迹的内容。
+       *[same] 所有圆点大小相同。
+    }
+weavero-conn-dist =
+    { $dist ->
+        [ways] 通向中心的所有路径
+        [years] 相隔年数
+       *[none] 无
+    }
+weavero-conn-dist-said =
+    { $dist ->
+        [ways] 越近 = 经由更多论文、更少步数相连
+        [years] 越近 = 发表时间越接近
+       *[none] 距离没有含义
+    }
+weavero-conn-dist-tip =
+    { $dist ->
+        [ways] 到中心的每条由 1、2 或 3 次引用组成的链都计入。链越短权重越大；经过与一切都相连的论文的链权重较小。新论文离中心较远。
+        [years] 无法显示两篇论文是否相连。
+       *[none] 只有位置有含义：各组占用所需的空间。
+    }
+weavero-conn-pos =
+    { $pos ->
+        [linked] 相连的论文并排
+        [together] 被我的论文共同引用
+        [time] 左旧右新，按组
+       *[collection] 同一分类
+    }
+weavero-conn-pos-said =
+    { $pos ->
+        [linked] 相邻者互相引用；文字 = 其主题
+        [together] 相邻者被我的同一批论文引用
+        [time] 左 = 较旧，右 = 较新；行 = 组
+       *[collection] 相邻者在同一分类中
+    }
+weavero-conn-pos-tip =
+    { $pos ->
+        [linked] 互相引用或引用相同论文的论文归为一组。位于两组交界处的两个圆点可能只是偶然相近。
+        [together] 当您的论文中至少有 2 篇同时引用两篇论文时，它们在此相连。
+        [time] 一个圆点只有一个位置，因此这里的距离没有含义。
+       *[collection] 属于多个分类的论文归入图上论文最多的那个分类。
+    }
+weavero-conn-color =
+    { $dot ->
+        [green] 在我的文库中，有 PDF
+        [blue] 在我的文库中，没有 PDF
+       *[ring] 不在其中
+    }
+weavero-conn-legend-edge = 我的论文，参考文献未知
+weavero-conn-edge-tip =
+    { $part ->
+        [some] 我的论文，参考文献未知：{ $count } 篇，其中 { $shown } 篇在图中
+        [hidden] 我的论文，参考文献未知：{ $count } 篇
+       *[all] 我的论文，参考文献未知：{ $count } 篇，均在图中
+    }
+weavero-conn-legend-dist-tip =
+    { $from ->
+        [center] 离中心越近：与中心的联系越强。“比 { $total } 篇中的 { $count } 篇更近”是将一篇论文与直接连接到中心的 { $total } 篇论文相比较。
+       *[seeds] 离起点越近：与起点的联系越强。“比 { $total } 篇中的 { $count } 篇更近”是将一篇论文与直接连接到某个起点的 { $total } 篇论文相比较。
+    }
+weavero-conn-lines-cites =
+    { $state ->
+        [unknown] { $name } 引用了什么尚不清楚
+        [part] { $name } 引用了 { $center }；其余尚不清楚
+        [some] { $name } 引用了此处的 { $count } 篇；其自身的参考文献列表尚不清楚
+        [short] 引用了此处的 { $count } 篇；其列表尚不清楚
+       *[known] { $name } 引用了 { $count } 篇
+    }
+weavero-conn-lines-citing = { $count } 篇引用了 { $name }
+weavero-conn-lines-here = （此处 { $count } 篇）
+weavero-conn-lines-links = 我的链接、笔记
+weavero-conn-lines-among = ，包括 { $name }
+weavero-conn-lines-only =
+    { $part ->
+        [short] { $who } 引用了它
+       *[full] { $who } 引用了 { $name }
+    }
+weavero-conn-legend-hint = 指向一篇论文可查看其线条
+weavero-conn-list-center = 中心文献
+weavero-conn-empty =
+    { $state ->
+        [none] 尚无已知引用
+       *[wait] 正在读取…
+    }
+weavero-conn-notes-none = 您还没有关于这些论文的笔记或注释。
+weavero-conn-wait =
+    { $step ->
+        [start] 正在读取您各文库的参考文献列表…
+        [read] 正在读取您各文库的参考文献列表：{ $done } / { $all }
+        [link] 正在查找论文之间的联系：{ $done } / { $all }
+       *[end] 正在查找论文之间的联系…
+    }
+weavero-conn-own-only = 仅显示本文引用的和引用本文的论文：无法读取您各文库的其他参考文献列表。
+weavero-conn-list-own = { $count } 篇被 { $name } 引用或引用它的论文
+weavero-conn-total-unknown =
+    { $why ->
+        [nodoi] 总被引次数：未知，它没有 DOI。
+        [none] 总被引次数：未知，OpenAlex 没有收录它。
+        [busy] 总被引次数：正在查询 OpenAlex…
+       *[unasked] 总被引次数：未知，尚未查询 OpenAlex。
+    }
+weavero-conn-total-none = 未知
+weavero-conn-total-asking = 正在向 OpenAlex 查询被引次数…
+weavero-conn-total-offer = 尚未向 OpenAlex 查询被引次数。
+weavero-conn-total-ask = 查询 OpenAlex
+weavero-conn-total-off = OpenAlex 已在 Weavero 设置中关闭。
+weavero-conn-total-failed =
+    { $state ->
+        [size] { $why }大小保持不变。
+        [sort] { $why }顺序保持不变。
+       *[some] { $why }缺少部分被引次数。
+    }
+weavero-conn-scale-tip =
+    { $size ->
+        [total] 被引次数每增至十倍，圆点就增大相同的一级。最大的圆点表示 { $top } 次及以上，中心周围的论文中只有少数达到这个数字。
+       *[other] 圆点的面积随其数字变化。最大的圆点表示 { $top } 及以上，中心周围的论文中只有少数达到这个数字。
+    }
+weavero-conn-list = 列表
+weavero-conn-list-head = 图上有 { $count } 篇论文
+weavero-conn-list-kind =
+    { $kind ->
+        [similar] { $count } 篇与 { $name } 相似的论文
+        [references] { $name } 引用的 { $count } 篇作品
+        [citing] { $count } 篇论文引用了 { $name }
+        [links] { $name } 中的 { $count } 个条目链接
+        [backlinks] 指向 { $name } 的 { $count } 个反向链接
+       *[both] { $name } 的 { $count } 个链接和笔记
+    }
+weavero-conn-list-missing = { $count } 篇作品不在我的文库中
+weavero-conn-list-own-only =
+    { $which ->
+        [single] 此筛选条件只留下我的文库中已有的论文。
+        [named] 筛选条件{ $name }只留下我的文库中已有的论文。
+       *[more] 这些筛选条件合在一起，只留下我的文库中已有的论文。
+    }
+weavero-conn-list-own-remove = 移除筛选
+weavero-conn-list-missing-near = 关联最强的 { $count } 篇不在我的文库中的作品
+weavero-conn-list-more = 还有 { $count } 篇，距离更远
+weavero-conn-list-show = 再显示 { $count } 篇
+weavero-conn-list-sort =
+    { $sort ->
+        [near] 关联最强的优先
+        [new] 最新的优先
+        [cited] 被我的论文引用最多
+        [total] 总被引次数最多（OpenAlex）
+        [notes] 笔记和注释最多
+       *[title] 标题
+    }
+weavero-conn-list-state = { $kind }：{ $text }
+weavero-conn-word =
+    { $way ->
+        [cited] 被 { $name } 引用
+       *[cites] 引用了 { $name }
+    }
+# The buttons in the corner of the Connections map; -center: the arrow at its side while the center is out of sight ($name: “Norwood 2014”).
+weavero-conn-zoom =
+    { $act ->
+        [in] 放大
+        [out] 缩小
+        [fit] 显示整张图
+       *[center] 回到中心：{ $name }
+    }
+# Under “Zoom In” in its tooltip.
+weavero-conn-zoom-tip = 滚轮以指针为中心缩放；拖动可移动地图。
+# The two tabs over the list of the Connections window, each with a number after it. "Suggested": the similar papers (connections-similar.ts).
+weavero-conn-tab =
+    { $tab ->
+        [map] 图上
+       *[similar] 推荐
+    }
+# In that tab, a button over them: shows those in the libraries. $more: yes when others are listed, else no.
+weavero-conn-similar-mine =
+    { $more ->
+        [yes] 另有 { $count } 篇在我的文库中
+       *[no] { $count } 篇在我的文库中
+    }
+# Instead of them.
+weavero-conn-similar-state =
+    { $state ->
+        [nodoi] 这篇论文没有 DOI，无法查询相似论文。
+        [failed] OpenAlex 没有响应
+        [cited] 所有相似论文都引用了它或被它引用。
+        [filter] 没有相似论文符合这些筛选条件。
+       *[none] 未找到相似论文
+    }
+# A button: asks OpenAlex for them.
+weavero-conn-similar-show = 显示相似论文
+# Tooltips. -parts: how many there are of each part; the three numbers add up to $total.
+weavero-conn-similar-tip = 按标题、摘要和期刊判断，与这篇论文含义相近：这是 OpenAlex 的估计，不是引用关系。它不给出分数，其列表也不按相近程度排列：这里最新的排在最前。
+weavero-conn-similar-parts = 共找到 { $total } 篇：{ $others } 篇不在我的任何文库中，{ $mine } 篇在我的文库中，{ $cited } 篇引用了这篇论文或被它引用。
+# On the card of a similar paper; -also: on the card of a paper on the map that is similar too; -word: in its row, after a diamond.
+weavero-conn-similar-note = 据估计与中心论文相似。两者之间没有已知的引用关系。
+weavero-conn-similar-also = 也在相似论文之中。
+weavero-conn-similar-word = 相似
+weavero-conn-similar-abstract-tip = 摘要，来自 OpenAlex
+weavero-conn-ways =
+    { $way ->
+        [cited] { $count ->
+            [0] 被 { $name } 引用
+           *[other] 被 { $name } 引用，并经由 { $count } 篇论文相连
+        }
+        [cites] { $count ->
+            [0] 引用了 { $name }
+           *[other] 引用了 { $name }，并经由 { $count } 篇论文相连
+        }
+        [both] { $count ->
+            [0] 与 { $name } 互相引用
+           *[other] 与 { $name } 互相引用，并经由 { $count } 篇论文相连
+        }
+       *[none] { $count ->
+            [0] 仅经更多步相连
+           *[other] 经由 { $count } 篇论文相连
+        }
+    }
+weavero-conn-notdirect = 不是直接引用。
+weavero-conn-way-more = +{ $count }
+weavero-conn-way-line =
+    { $how ->
+        [cited-cited] 被 { $name } 引用，后者被 { $center } 引用
+        [cited-cites] 被 { $name } 引用，后者引用了 { $center }
+        [cites-cited] 引用了 { $name }，后者被 { $center } 引用
+       *[cites-cites] 引用了 { $name }，后者引用了 { $center }
+    }
+weavero-conn-way-others = 以及另外 { $count } 篇
+weavero-conn-way-short = 最短路径：{ $names }
+weavero-conn-topic-links =
+    { $here ->
+        [0] { $count ->
+            [1] 它在图上唯一的关联不在“{ $topic }”中
+           *[other] 它在图上的 { $count } 个关联都不在“{ $topic }”中
+        }
+        [1] 它在图上的 { $count } 个关联中有 1 个在“{ $topic }”中
+       *[other] 它在图上的 { $count } 个关联中有 { $here } 个在“{ $topic }”中
+    }
+weavero-conn-closer =
+    { $place ->
+        [first] 在与 { $name } 有关联的 { $total } 篇论文中最近。
+        [all] 比与 { $name } 直接关联的全部 { $total } 篇论文都近。
+       *[some] 在与 { $name } 直接关联的 { $total } 篇论文中，比其中 { $count } 篇更近。
+    }
+weavero-conn-box-lib =
+    { $dot ->
+        [green] 有 PDF
+        [blue] 没有 PDF
+       *[ring] 不在我的文库中
+    }
+weavero-conn-box-person =
+    { $dot ->
+        [green] 在我的研究者中
+       *[ring] 不在我的研究者中
+    }
+weavero-conn-box-seeds =
+    { $way ->
+        [cited] 被 { $all } 篇中的 { $n } 篇引用：{ $names }
+       *[cites] 引用了 { $all } 篇中的 { $n } 篇：{ $names }
+    }
+weavero-conn-box-through =
+    { $to ->
+        [them] 两者经由 { $n } 篇论文相连
+        [many] 经由 { $n } 篇论文与起点相连
+       *[center] 经由 { $n } 篇论文与 { $name } 相连
+    }
+weavero-conn-box-far = 仅经更多步相连
+weavero-conn-box-size =
+    { $size ->
+        [cited] { $count ->
+            [0] 我的论文均未引用它
+           *[other] 被我的 { $n } 篇论文引用
+        }
+        [shown] 与 { $n } 篇已显示的论文相连
+        [notes] 我的 { $n } 条笔记和注释
+       *[total] 被引用 { $n } 次（OpenAlex，{ $date }）
+    }
+weavero-conn-box-near =
+    { $place ->
+        [first] { $total } 篇中最近
+        [all] 比全部 { $total } 篇都近
+        [last] { $total } 篇中最远的之一
+       *[some] 比 { $total } 篇中的 { $n } 篇更近
+    }
+weavero-conn-box-cites =
+    { $from ->
+        [crossref] 引用了 { $n } 篇（来自 Crossref）
+        [ads] 引用了 { $n } 篇（来自 SciX (NASA ADS)）
+        [openalex] 引用了 { $n } 篇（来自 OpenAlex，可能不完整）
+       *[pdf] 引用了 { $n } 篇
+    }
+weavero-conn-box-apart =
+    { $dist ->
+        [ways] 距离未知。{ $why }
+       *[other] { $why }
+    }
+weavero-conn-box-together = 共同发表 { $n } 篇论文
+weavero-conn-size-of =
+    { $size ->
+        [cited] 大小：被我的 { $count } 篇论文引用
+        [shown] 大小：与 { $count } 篇已显示的论文相连
+       *[notes] 大小：我的 { $count } 条笔记和注释
+    }
+# At the end of a paper's row in the list, muted: the number its order or its size is about.
+weavero-conn-row-n =
+    { $by ->
+        [cited] 被我的 { $count } 篇论文引用
+        [total]
+            { $count ->
+                [1] 被引用 1 次
+               *[other] 被引用 { $count } 次
+            }
+        [shown] 与其中 { $count } 篇相连
+       *[notes]
+            { $count ->
+                [1] { $count } 条笔记或注释
+               *[other] { $count } 条笔记和注释
+            }
+    }
+weavero-conn-norefs = 它自己的参考文献尚不清楚。
+weavero-conn-norefs-far = 它自己的参考文献尚不清楚：其距离来自引用它的论文。
+weavero-conn-apart = 参考文献未知
+weavero-conn-apart-here = 图中有 { $count } 篇，共 { $total } 篇
+weavero-conn-apart-tip =
+    { $count ->
+        [0] 您的文献库中参考文献 Weavero 尚未读取、且与中心没有直接联系的论文。它们的距离未知，因此单独放在引用它们的论文旁边。
+       *[other] 您的文献库中有 { $count } 篇论文的参考文献 Weavero 尚未读取，且与中心没有直接联系。它们的距离未知，因此单独放在引用它们的论文旁边。
+    }
+weavero-conn-apart-one =
+    { $dist ->
+        [ways] Weavero 尚未读取这篇论文的参考文献，因此其距离未知。
+       *[other] Weavero 尚未读取这篇论文的参考文献。
+    }
+# Why the references of one of your papers are not known, on hover and on its card; then, when they are, who gave them: no PDF did.
+weavero-conn-refs-why =
+    { $why ->
+        [nodoi] 没有 DOI：其参考文献未知。
+        [none] OpenAlex 没有这篇文献的参考文献。
+        [busy] 正在向 OpenAlex 查询其参考文献…
+        [empty] 在其 PDF 中未找到参考文献。
+        [noneads] OpenAlex 和 SciX (NASA ADS) 都没有这篇论文的参考文献。
+       *[later] 其参考文献尚未知：稍后将向 OpenAlex 查询。
+    }
+weavero-conn-refs-from =
+    { $from ->
+        [crossref] 参考文献来自 Crossref
+        [ads] 参考文献来自 SciX (NASA ADS)
+       *[openalex] 参考文献来自 OpenAlex（可能不完整）
+    }
+weavero-conn-refs-group =
+    { $group ->
+        [part] 尚未完整 · { $count }
+        [now] 正在补全 · { $count }
+        [ask] 尚未查询 · { $count }
+        [none] OpenAlex 没有列表 · { $count }
+        [found] 找到 DOI · { $count }
+        [empty] PDF 中未找到参考文献 · { $count }
+        [unread] PDF 尚未读取 · { $count }
+        [nodoi] 没有 DOI · { $count }
+        [nofound] 未找到 DOI · { $count }
+        [notext] PDF 没有文本 · { $count }
+        [far] 距离更远 · { $count }
+       *[nowhere] 未找到列表 · { $count }
+    }
+weavero-conn-refs-note =
+    { $group ->
+        [part] OpenAlex 已给出它们的列表；所引作品中还有 { $count } 个尚待查明。
+        [ask] 可用它们的 DOI 先后向 Crossref 和 OpenAlex 查询。
+        [none] 可用它们的 DOI 向 Crossref 查询。
+        [found] 请逐一核对：在您点击之前，条目不会有任何改动。
+        [empty] 它们在图上有自己的位置。可用它们的 DOI 向 OpenAlex 查询。文件或其文本改变时，Weavero 会自动重新读取 PDF。
+        [unread] Weavero 会自动读取；不会在线查询。
+        [nodoi] 没有可供查询的标识。图书和学位论文很少在任何地方有列表。
+        [nofound] Crossref 没有与标题、第一作者和年份确切相符的结果。
+        [notext] 网上没有它们的列表，Zotero 也没有这些 PDF 的文本。打开其中一个即可读取；扫描件需要先进行文字识别。
+        [far] 它们离中心较远，超出了图上目前显示的范围。
+       *[nowhere] OpenAlex 和 Crossref 都没有它们的列表。7 天后会再次查询。
+    }
+weavero-conn-refs-go =
+    { $what ->
+        [stop] 停止
+        [send] 发送
+        [cancel] 取消
+       *[get] 获取它们的参考文献
+    }
+weavero-conn-refs-go-tip = 用 DOI 先后向 Crossref 和 OpenAlex 查询这些论文的参考文献列表。您的条目不会改变。
+weavero-conn-refs-cost = { $papers } 篇论文，约 { $count } 次请求
+weavero-conn-refs-asking =
+    { $about ->
+        [no] 正在向 { $from } 查询… { $all } 篇中的第 { $sent } 篇
+       *[yes] 正在向 { $from } 查询… 约 { $all } 次请求中的第 { $sent } 次
+    }
+weavero-conn-refs-many =
+    { $to ->
+        [dois] 这将向 Crossref 发送 { $count } 次请求，每篇论文一次：标题、第一作者和年份。
+       *[refs] 这将发送约 { $count } 次请求。没有密钥时，OpenAlex 每天允许整个网络约 1,000 次。
+    }
+weavero-conn-refs-off = OpenAlex 已在 Weavero 的设置中关闭。
+weavero-conn-refs-got =
+    { $count ->
+        [0] 未找到参考文献。
+       *[other] { $count } 篇论文获得了参考文献（{ $by }）。
+    }
+weavero-conn-refs-end =
+    { $end ->
+        [stop] 已停止。
+        [hold] OpenAlex 目前不再允许更多请求。
+       *[failed] 有服务没有响应：请稍后再试。
+    }
+weavero-conn-refs-dois = 查找它们的 DOI
+weavero-conn-refs-dois-tip = 用标题、第一作者和年份向 Crossref 查询 { $count } 篇论文
+weavero-conn-refs-dois-end = Crossref 为 { $all } 篇论文中的 { $count } 篇找到了 DOI。
+weavero-conn-refs-doi-add = 将 DOI 添加到条目
+weavero-conn-refs-doi-no = 不是这篇论文
+weavero-conn-refs-doi-maybe = 这可能是另一篇论文：请先与您的条目核对。
+weavero-conn-refs-doi-has = 该条目现在已有 DOI：未做任何更改。
+weavero-conn-card-list =
+    { $kind ->
+        [references] { $count ->
+            [0] 它没有引用此处已知的论文
+           *[other] 它引用了 { $count } 篇
+        }
+       *[citing] { $count ->
+            [0] 此处没有已知论文引用它
+           *[other] { $count } 篇引用了它
+        }
+    }
+weavero-conn-card-here = 图上有 { $count } 篇
+weavero-conn-card-back = 返回列表
+weavero-conn-word-tip = “{ $word }”：出现在本组 { $total } 个标题中的 { $count } 个
+weavero-conn-group-none = 不在任何分类中
+weavero-conn-lane-other = 其他
+weavero-conn-group-hint = 单击：列表中仅显示这些
+weavero-conn-list-group =
+    { $group }：{ $count ->
+        [0] 图上没有论文
+       *[other] { $count } 篇论文
+    }
+weavero-conn-around = 围绕 { $name }
+weavero-conn-why =
+    { $pos ->
+        [together] { $count } 篇论文，彼此被共同引用的频率高于与图上其他论文
+       *[other] { $count } 篇论文，彼此间的引用联系比与图上其他论文更频繁
+    }
+weavero-conn-why-cited = 它们引用最多的是：{ $names }
+weavero-conn-why-one = { $name }（{ $count }）
+weavero-conn-why-comma = 、
+weavero-conn-why-hub = { $name } 与其中 { $count } 篇有引用联系
+weavero-conn-year-to = 至 { $year }
+weavero-conn-year-none = 无年份
+weavero-conn-act =
+    { $act ->
+        [open] 打开 PDF
+        [goto] 转到参考文献
+        [show] 在文库中显示
+        [seed] 添加到起点
+        [unseed] 从起点移除
+       *[center] 放到中心
+    }
+weavero-conn-goto-tip =
+    { $kind ->
+        [references] 在 { $name } 的参考文献列表中显示
+       *[citing] 在此文献的参考文献列表中显示 { $name }
+    }
+weavero-conn-center-tip = 仅显示此文献的关联图
+weavero-conn-seed-tip = 保留中心的文献，并将此文献添加到旁边
+weavero-conn-unseed-tip = 从中心移除；其他文献保留
+weavero-conn-seeds-n = { $count } 个起点
+weavero-conn-seeds-more = 另外 { $count } 个
+weavero-conn-seeds-full = 最多 { $count } 个起点。移除一个才能添加另一个。
+weavero-conn-seeds-cut = { $total } 篇中最近添加的 { $count } 篇
+weavero-conn-seeds-least = 至少 { $count }
+weavero-conn-seeds-lines =
+    { $kind ->
+        [references] 起点引用了 { $count } 篇
+        [citing] { $count } 篇引用了起点
+        [references-short] 它们引用了 { $count } 篇
+       *[citing-short] { $count } 篇引用了它们
+    }
+weavero-conn-seeds-list =
+    { $kind ->
+        [references] 起点引用的 { $count } 篇作品
+        [citing] { $count } 篇论文引用了起点
+        [similar] { $count } 篇与起点相似的论文
+       *[own] { $count } 篇被起点引用或引用起点的论文
+    }
+weavero-conn-seeds-closer = 在与起点直接关联的 { $total } 篇论文中，比其中 { $count } 篇更近。
+weavero-conn-seeds-through = 经由 { $count } 篇论文与 { $name } 相连
+weavero-conn-seeds-ways = 以及另外 { $count } 个起点
+weavero-conn-filter-tip = 筛选关联图和列表
+weavero-conn-filter-find-tip = 标题、作者、期刊和年份中的词。2015-2020：这些年份。-词：不含该词。
+weavero-conn-filter-kind =
+    { $kind ->
+        [similar] { $count ->
+            [0] 相似论文：{ $name } 没有可显示的相似论文
+           *[other] 相似论文：{ $count } 篇不在我的任何文库中
+        }
+        [references] { $count ->
+            [0] 参考文献：{ $name } 没有已知的参考文献
+            [one] 参考文献：{ $name } 引用了 { $count } 篇
+           *[other] 参考文献：{ $name } 引用了 { $count } 篇
+        }
+        [citing] { $count ->
+            [0] 施引文献：没有已知文献引用 { $name }
+            [one] 施引文献：{ $count } 篇引用了 { $name }
+           *[other] 施引文献：{ $count } 篇引用了 { $name }
+        }
+        [links] { $count ->
+            [0] 条目链接：{ $name } 中没有
+            [one] 条目链接：{ $name } 中有 { $count } 个
+           *[other] 条目链接：{ $name } 中有 { $count } 个
+        }
+       *[backlinks] { $count ->
+            [0] 反向链接：没有指向 { $name } 的链接
+            [one] 反向链接：{ $count } 个指向 { $name }
+           *[other] 反向链接：{ $count } 个指向 { $name }
+        }
+    }
+weavero-conn-filter-count = { $total } 篇中的 { $shown } 篇
+weavero-conn-filter-chip =
+    { $out ->
+        [yes] 隐藏：{ $name }
+       *[no] 显示：{ $name }
+    }
+weavero-conn-tile-tip =
+    { $kind ->
+        [pdf] { $filters ->
+            [yes] 您的文献库中有 PDF 或 EPUB、且通过引用直接或间接与 { $name } 相连并符合筛选条件的论文：{ $total } 篇。
+           *[no] 您的文献库中有 PDF 或 EPUB、且通过引用直接或间接与 { $name } 相连的论文：{ $total } 篇。
+        }
+        [nopdf] { $filters ->
+            [yes] 您的文献库中没有 PDF、且通过引用直接或间接与 { $name } 相连并符合筛选条件的论文：{ $total } 篇。
+           *[no] 您的文献库中没有 PDF、且通过引用直接或间接与 { $name } 相连的论文：{ $total } 篇。
+        }
+       *[web] { $filters ->
+            [yes] 不在您的文献库中、但通过引用直接或间接与 { $name } 相连并符合筛选条件的论文：{ $total } 篇。
+           *[no] 不在您的文献库中、但通过引用直接或间接与 { $name } 相连的论文：{ $total } 篇。
+        }
+    }
+weavero-conn-tile-on =
+    { $part ->
+        [all] 它们都在图中。
+        [back] 其中 { $back } 篇在图中（浅色，不计数）。
+       *[some] 其中 { $shown } 篇在图中。
+    }
+weavero-conn-tile-hint = 单击：仅显示其中关联最强的 · Alt+单击：隐藏这些
+weavero-conn-filter-clear-tip = 重新显示所有论文
+weavero-conn-let = 清除：重新显示全部 { $count } 个
+weavero-conn-filter-none = 没有论文符合这些筛选条件。
+weavero-conn-filter-least = 被引 ≥ { $count }
+weavero-conn-filter-group =
+    { $group ->
+        [journal] 期刊
+        [collection] 分类
+        [least] 至少被您的多少篇论文引用
+        [mine] 注释和笔记
+       *[unsure] 引用
+    }
+weavero-conn-filter-value =
+    { $value ->
+        [ann] 有注释
+        [note] 有笔记
+       *[unsure] 不确定的引用
+    }
+weavero-conn-filter-author-tip = 按姓氏和名字首字母区分：两个人可能共用一项。
+weavero-conn-filter-known =
+    { $known ->
+        [lib] 仅对您文库中的论文已知：选择一项会隐藏其他论文，排除一项则保留它们。
+       *[names] 并非所有论文都有此信息：选择一项会隐藏没有该信息的论文，排除一项则保留它们。
+    }
+weavero-conn-filter-least-tip = 仅统计 Weavero 已读取参考文献的论文。
+weavero-conn-filter-year-tip = 单击：仅这些年份。Shift+单击：到此为止。Alt+单击：隐藏这些年份。
+weavero-conn-filter-year-end =
+    { $end ->
+        [from] 起始年份
+       *[to] 结束年份
+    }
+
+# ---- The Suggested tab (suggested.ts, 2026-12-26): papers in none of the user's libraries that a set of theirs leads to. ----
+# "These papers" are the papers the suggestions are based on; a paper "leads to" a work that it cites, that cites it, or that
+# OpenAlex finds similar to it. $way: "cited" (these papers cite the work), "citing" (it cites them), "near" (similar).
+weavero-suggested-menu-show =
+    .label = 显示推荐论文
+weavero-suggested-tab-title = 推荐
+weavero-suggested-tb-hide =
+    .label = 隐藏“推荐”按钮
+weavero-lt-menu-suggested-button =
+    .label = “推荐”按钮
+weavero-suggested-tb-tip =
+    { $kind ->
+        [items] { $count } 篇所选论文的推荐论文
+       *[place] “{ $name }”的推荐论文
+    }
+weavero-suggested-tb-instead = 无法依据“{ $name }”进行推荐：此处为整个文库的推荐
+weavero-suggested-based-on = 依据
+weavero-suggested-search = 搜索推荐
+weavero-suggested-base-tip = 选择依据您的哪些论文进行推荐
+weavero-suggested-base-sub = 包含子分类
+weavero-suggested-base-linked = 包含您与其相关联的论文
+weavero-suggested-base-linked-tip =
+    { $known ->
+        [no] 您的文库中被它引用或引用它的论文
+       *[yes] { $count ->
+            [0] 就已知的参考文献列表而言，您的论文中没有引用它或被它引用的。
+           *[other] 您有 { $count } 篇论文引用它或被它引用。
+        }
+    }
+weavero-suggested-base-selection = 文库中所选：{ $name }
+weavero-suggested-base-gone = 已不存在
+weavero-suggested-base-tag = 标签“{ $tag }”
+weavero-suggested-base-tags =
+    { $any ->
+        [yes] { $more ->
+            [0] 标签“{ $first }”或“{ $second }”
+           *[other] 标签“{ $first }”、“{ $second }”或另外 { $more } 个
+        }
+       *[no] { $more ->
+            [0] 标签“{ $first }”和“{ $second }”
+           *[other] 标签“{ $first }”、“{ $second }”和另外 { $more } 个
+        }
+    }
+weavero-suggested-base-tags-whole =
+    { $any ->
+        [yes] 带有以下任一标签：{ $tags }
+       *[no] 带有以下全部标签：{ $tags }
+    }
+weavero-suggested-base-tags-menu = 标签…
+weavero-suggested-base-tags-menu-tip = 带有此文库中一个或多个标签的论文
+weavero-suggested-tags-title = 依据标签
+weavero-suggested-tags-go = 显示推荐
+weavero-suggested-tags-counts-tip = 文件、笔记或批注上的标签计入其所属论文。
+weavero-suggested-tags-how =
+    { $any ->
+        [yes] 任一标签
+       *[no] 全部标签
+    }
+weavero-suggested-tags-how-tip =
+    { $any ->
+        [yes] 至少带有一个勾选标签的论文
+       *[no] 带有所有勾选标签的论文
+    }
+weavero-suggested-tags-none =
+    { $typed ->
+        [yes] 未找到标签
+       *[no] 此文库中没有标签
+    }
+weavero-suggested-base-recent = 最近 { $days } 天添加或批注
+weavero-suggested-base-note = “{ $title }”中引用
+weavero-suggested-base-person = { $name } 的论文
+weavero-suggested-ask = 查询 OpenAlex…
+weavero-suggested-ask-tip = 在 OpenAlex（openalex.org）上查找更多推荐。在您选择之前不会发送任何内容。
+weavero-suggested-reasons = 推荐原因
+weavero-suggested-reason =
+    { $reason ->
+        [citing] 引用了您的论文
+        [similar] 与您的论文相似
+       *[references] 被您的论文引用
+    }
+weavero-suggested-reason-ask =
+    { $can ->
+        [never] 无法查询 OpenAlex：这些论文没有 DOI，或者它已在 Weavero 设置中关闭。
+       *[no] 尚未查询：请选择“查询 OpenAlex…”
+    }
+weavero-suggested-show-tip = 点击在文库中显示
+weavero-suggested-no-tip = 不感兴趣：不再在此文库中推荐这篇论文（Delete）
+weavero-suggested-undo = 撤销
+weavero-suggested-again = 重新推荐
+weavero-suggested-reading-first = 正在读取参考文献列表…
+weavero-suggested-reading = 正在读取参考文献列表：{ $done } / { $count }…
+weavero-suggested-asking = 正在查询 OpenAlex：{ $done } / { $count }…
+weavero-suggested-base-items = { $count } 篇所选论文
+weavero-suggested-papers = { $count } 篇论文
+weavero-suggested-count = { $count } 条推荐
+weavero-suggested-count-of = { $count } 条推荐中的 { $shown } 条
+weavero-suggested-unread = 其中 { $count } 篇论文的参考文献列表未知。
+weavero-suggested-view =
+    { $view ->
+        [new] 新近
+        [classics] 经典
+        [beaten] 另辟蹊径
+        [hidden] 不感兴趣
+       *[best] 最佳匹配
+    }
+weavero-suggested-view-tip =
+    { $view ->
+        [new] 最近 { $recent } 个日历年内发表，包括今年
+        [classics] 至少 { $old } 年前发表，且至少有 { $least } 篇论文指向它
+        [beaten] 据 OpenAlex 估计与这些论文相似，但未发现彼此之间的引用
+        [hidden] 您不希望在此文库中被推荐的论文
+       *[best] 所有推荐：由其中多篇论文、并以多种途径指向的排在最前
+    }
+weavero-suggested-mode =
+    { $mode ->
+        [both] 两者
+        [map] 图谱
+       *[list] 列表
+    }
+weavero-suggested-source-lists = 参考文献：从 { $count } 篇论文中 { $read } 篇的 PDF 读取。
+weavero-suggested-source-near = 相似论文：来自 OpenAlex，涉及 { $count } 篇论文。
+weavero-suggested-source-citing = 施引文献：来自 OpenAlex，涉及 { $count } 篇论文。
+weavero-suggested-source-day = 最早的 OpenAlex 结果：{ $date }。
+weavero-suggested-source-own = 未列出：此论文引用或引用此论文的 { $count } 篇文献。
+weavero-suggested-source-left =
+    { $alone ->
+        [yes] 未列出：您文库中已有的论文，以及仅由一篇论文指向的文献（OpenAlex 认为相似的除外）。
+       *[no] 未列出：您文库中已有的论文。
+    }
+weavero-suggested-ask-way =
+    { $way ->
+        [citing] 查找施引文献
+       *[near] 查找相似论文
+    }
+weavero-suggested-ask-way-tip =
+    { $way ->
+        [citing] 添加引用这些论文的文献。约向 OpenAlex 发送 { $count } 次请求；仅发送 DOI 和 OpenAlex 自己的标识符。结果保留 30 天，没有结果时保留 7 天。
+       *[near] 添加 OpenAlex 认为与这些论文相似的论文。最多向 OpenAlex 发送 { $count } 次请求；仅发送 DOI 和 OpenAlex 自己的标识符。结果保留 30 天。
+    }
+weavero-suggested-why =
+    { $way ->
+        [citing] { $one ->
+            [yes] 引用了 { $name }
+           *[no] 引用了其中 { $count } 篇论文
+        }
+        [near] { $one ->
+            [yes] 与 { $name } 相似
+           *[no] 与其中 { $count } 篇论文相似
+        }
+       *[cited] { $one ->
+            [yes] 被 { $name } 引用
+           *[no] 被其中 { $count } 篇论文引用
+        }
+    }
+weavero-suggested-why-tip =
+    { $way ->
+        [citing] 来自 OpenAlex。点击查看是哪些论文。
+        [near] OpenAlex 的估计。点击查看是哪些论文。
+       *[cited] 来自 PDF 中的参考文献列表。点击查看是哪些论文。
+    }
+weavero-suggested-empty =
+    { $state ->
+        [hidden] 此文库中没有被排除的论文。
+        [off] 推荐需要“施引文献”功能，该功能已在 Weavero 设置中关闭。
+        [noindex] 您的论文列表尚未就绪。请稍后重新打开此标签页。
+        [noindex1] 您的论文列表尚未就绪。
+        [failed] 出现问题，无法给出推荐。
+        [nopapers] 此处没有可作为推荐依据的论文。
+        [search] 没有与搜索匹配的推荐。
+        [searchmany] 没有与搜索匹配的推荐。已搜索前 { $count } 条的标题；其余仅搜索第一作者和年份。
+        [nolists] 尚不知道这些论文的参考文献列表。推荐来自其 PDF 中的参考文献列表，或来自 OpenAlex。
+        [nodoi] 尚不知道这些论文的参考文献列表。也无法向 OpenAlex 查询：它们都没有 DOI。
+        [view] 此视图中没有推荐。
+        [nolists1] 此论文的参考文献列表尚未知。推荐来自其 PDF 中的参考文献列表，或来自 OpenAlex。
+        [nodoi1] 此论文的参考文献列表尚未知。也无法向 OpenAlex 查询：它没有 DOI。
+        [own] 除此论文引用的和引用此论文的文献外，没有其他推荐。
+        [none1] 没有推荐：此论文没有指向您文库中缺少的文献。
+       *[none] 没有推荐：这些论文没有指向您文库中缺少的文献。
+    }
+weavero-suggested-legend-color =
+    { $dot ->
+        [green] 您的论文，有 PDF
+        [blue] 您的论文，无 PDF
+       *[ring] 推荐
+    }
+weavero-suggested-legend =
+    { $row ->
+        [size] 篇您的论文指向它
+       *[distance] 离中心越近：在“最佳匹配”中越靠前
+    }
+weavero-suggested-legend-tip =
+    { $row ->
+        [size] 推荐论文的圆面积对应其中指向它的论文数量。您自己的论文大小都相同。
+        [color] 圆环是推荐论文，不在您的任何文库中。实心圆点是您自己的论文。
+        [edge] 圆的大小和排序依据推荐所基于的全部论文。图谱最多画出其中 60 篇指向图中推荐的论文，即指向最多推荐的那些。每篇都位于它所指向的推荐的方向；其距离没有含义。
+        [shown] “最佳匹配”顺序中的前若干条。滑块可增减显示的条数，最多 600 条。放大图谱可将它们区分开并显示更多名称。列表中包含全部。
+       *[distance] 仅适用于推荐论文：从中心向外为“最佳匹配”的顺序。您自己的论文位于外围，靠近它们所指向的论文；其距离没有含义。
+    }
+weavero-suggested-legend-row =
+    { $row ->
+        [shown] 显示
+       *[edge] 边缘
+    }
+# A sample circle that stands for every number up to this one.
+weavero-suggested-legend-upto = 至多 { $count }
+weavero-suggested-legend-edge =
+    { $part ->
+        [all] 您有 { $all } 篇论文指向这些推荐，每篇都位于它所指向的推荐旁边
+       *[some] 指向这些推荐的 { $all } 篇您的论文中的 { $count } 篇，每篇都位于它所指向的推荐旁边
+    }
+# $why: “Cited by 229 of these papers”.
+weavero-suggested-why-map =
+    { $count ->
+        [0] { $why }，均不在图谱上
+       *[other] { $why }，其中 { $count } 篇在图谱上
+    }
+weavero-suggested-middle = 推荐所依据的 { $count } 篇论文
+weavero-suggested-leads = 指向图谱中的 { $count } 条推荐

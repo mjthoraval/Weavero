@@ -1,6 +1,6 @@
 // R4 (MJT 2026-12-17 13:27, "Do R4 now"; DEC-17): the places a paper cites each entry at, Zotero's
 // AND the ones Weavero's own matcher finds (lib/cite-find.ts), in ONE list -- the References
-// reference menu's "Cited on" (its card's column, its "N more…" submenu) and the grey ring's card all
+// reference menu's "Cited on" (its card's column, the right-click menu's list) and the grey ring's card all
 // read `entry.cites` (the References section's "Cited N times" line is gone: MJT 2026-12-20 16:11).
 //
 // The matcher runs over EVERY page at once, on characters rebuilt here from the structure data's
@@ -15,7 +15,7 @@
 // adds none over them; places in page order, then reading order; the same page label, boxes and
 // sentence as Zotero's (ref-cites.ts wvRefCiteSentence). Zotero's own places leave a list only
 // where the matcher hides Zotero's citation in the reader AND reads its own there (cite-find.ts:
-// a false numbered one, or an author-year one Weavero reads fuller and replaces), or hides a bare
+// a false numbered one, an author-year one Weavero reads fuller and replaces, or a year alone sent to another author's work), or hides a bare
 // word (a name with no year, "Reynolds") -- never a hidden number with nothing in its place (citefp cut 3, MJT
 // 2026-12-20 23:05: "the card must show what the reader shows"; this narrows DEC-18, which kept
 // every author-year citation of Zotero's), never by the accuracy rules below; the matcher's
@@ -23,9 +23,10 @@
 // "Cited on", never "0" nor "not cited": refs.ts _wvRefsMenuCites). Pure: no Zotero, no DOM
 // (test/unit/ref-cites-found.unit.ts).
 
-import { wvCfMatchPage, wvCfPrepare, wvCfStyle, wvCfZoteroForms } from "./cite-find";
-import type { WvCfChar, WvCfOverlay } from "./cite-find";
+import { AFTER_WORD, wvCfDocFor, wvCfMatchPage, wvCfPrepare, wvCfProvenOf, wvCfSetProven, wvCfStyle, wvCfZoteroForms } from "./cite-find";
+import type { WvCfChar, WvCfOverlay, WvCfProven, WvCfStyle } from "./cite-find";
 import type { WvRefEntry } from "./ref-list";
+import { wvRefLabelNum } from "./ref-dest";
 import { wvRefCiteSentence, WV_REF_CITES_MAX } from "./ref-cites";
 import type { WvRefCite } from "./ref-cites";
 
@@ -37,6 +38,8 @@ interface Node {
     refs?: unknown;
     reference?: unknown;
     flowClass?: string;
+    /** The path of the part of the same paragraph before this one (the column or page before). */
+    previousPart?: unknown;
     style?: { sup?: unknown; sub?: unknown } | null;
     anchor?: { textMap?: unknown; pageRects?: unknown } | null;
 }
@@ -48,7 +51,7 @@ interface Doc {
 
 interface Ch extends WvCfChar {
     rect: number[];
-    /** The last character of a block (a heading, a paragraph): a quote never runs across it. */
+    /** The last character of a block (a heading, a paragraph in all its parts): a quote never runs across it. */
     blockEnd?: boolean;
 }
 
@@ -262,7 +265,14 @@ function* sdtPagesSteps(sIn: unknown, out: WvSdtPages): Generator<void, void, vo
         }
         if (!inline || n.type) endBlock();
     };
-    for (const b of kidsOf(s as Node)) { endBlock(); yield* visit(b, ""); }
+    const goOn = () => { if (last) last.ch.blockEnd = false; };
+    let before: Node | null = null;
+    for (const b of kidsOf(s as Node)) {
+        endBlock();
+        if (before && nodeAt(s, b.previousPart) === before) goOn();
+        yield* visit(b, "");
+        before = b;
+    }
     endBlock();
 }
 
@@ -334,7 +344,8 @@ function textUnder(chars: ReadonlyArray<Ch>, rects: ReadonlyArray<ArrayLike<numb
 function formOf(text: string, raised: boolean): WvRefCite["form"] {
     if (text.startsWith("[")) return "square";
     if (/^\(\s*\d/.test(text)) return "round";
-    if (/^\d/.test(text)) return raised ? "raised" : "plain";
+    // A range's dash alone too, its middle entries' place (cite-find.ts piecesLeft).
+    if (/^[\d–—−‐-]/u.test(text)) return raised ? "raised" : "plain";
     return "";
 }
 
@@ -374,15 +385,19 @@ export function wvRefFoundNearEntry(page: number, entryPages: ReadonlyArray<numb
 const BARE_YEAR = /^\(?\s*\d{4}[a-z]?\s*\)?$/;
 /** The text before a year ends with "et al." then only years: the group the year follows.
  *  "etal" and a name glued to it ("Doeet al.") are an OCR text layer's. */
-const AFTER_ET_AL = /et\s*al\b\.?[\s,(]*(?:\d{4}[a-z]?[\s,]*)*$/u;
+const AFTER_ET_AL = /et\s*al\b\.?[\s,([]*(?:\d{4}[a-z]?(?:\s*,\s*[a-z]\b)*[\s,]*(?:(?:and\b|&)\s*)?)*$/u;
 
 /** Initials: "E.", "E.C.", "Ch.", "J.-P.", "K. L." */
 const INITIALS = String.raw`(?:\p{Lu}\p{Ll}?\.[\s-]*)+`;
 /** A surname's particles, small ("Fernandez de la Rosa", "van der Berg") or capitalised, as a
- *  name in its own language writes them ("Le Gal", "Van Dyke", "De Gennes", "Della Valle"). */
-const PARTICLE = String.raw`(?:d[aeiu]|de[ls]?|la|le|van|von|der|den|ten|ter|dos|du|D[aeiu]|De[ls]?|Della|La|Le|Van|Von|Der|Den|Ten|Ter|Dos|Du)`;
+ *  name in its own language writes them ("Le Gal", "Van Dyke", "De Gennes", "Della Valle"). Each once here: twice, a run
+ *  of them is read in twice as many ways for each one more. */
+const PARTICLE = String.raw`(?:d[ai]|de[ls]?|la|le|van|von|der|den|ten|ter|dos|du|D[ai]|De[ls]?|Della|La|Le|Van|Von|Der|Den|Ten|Ter|Dos|Du)`;
+/** The name itself: not a particle with a name after it, else a run of them can be cut at each one (review of
+ *  refslearn147, 2026-12-26). "Le, K." and "K. Du (2001)" are names. */
+const NAME_WORD = String.raw`(?!${PARTICLE}\s+(?:${PARTICLE}\s|\p{Lu}))\p{Lu}[\p{L}'’-]*`;
 /** A surname, with its particles ("O'Neil", "Le Gal"). */
-const SURNAME = String.raw`(?:${PARTICLE}\s+)*\p{Lu}[\p{L}'’-]*(?:\s+(?:${PARTICLE}\s+)+\p{Lu}[\p{L}'’-]*)*`;
+const SURNAME = String.raw`(?:${PARTICLE}\s+)*${NAME_WORD}(?:\s+(?:${PARTICLE}\s+)+${NAME_WORD})*`;
 /** One author: "Surname, I." -- the surname also two capitalised words ("López Herrera, J. M.";
  *  the comma and the initials after it mark them as a name) -- or "I. Surname". */
 const AUTHOR = String.raw`(?:${SURNAME}(?:\s+\p{Lu}[\p{L}'’-]*)?\s*,\s*${INITIALS}|${INITIALS}\s*${SURNAME})`;
@@ -433,16 +448,20 @@ export function wvRefCitesAddFound(s: unknown, entries: WvRefEntry[]): { entries
 /** The found places' work in slices: the References section is drawn with Zotero's places
  *  first, then this runs a slice per task until it is done (refs.ts _wvRefsFoundRun; the
  *  book of 1394 entries took 1.27 s in one block, the R4 cost measure). */
-export interface WvRefCitesFoundJob {
-    /** Work until `budgetMs` have passed (the step under way is finished first: each is a
-     *  few runs of the rebuild, one page's matching or a few entries' merge); true once the
-     *  job is done -- the entries are changed then, in the same step, all of them together. */
-    step(budgetMs: number): boolean;
-    readonly done: boolean;
+export interface WvRefCitesFoundJob extends WvRefSlicesJob {
     /** How many places were added (0 until done). */
     readonly added: number;
     /** The indexes of the entries whose `cites` changed (empty until done). */
     readonly changed: number[];
+}
+
+/** Work done a slice per task (wvRefCitesFoundJob, wvRefProveStyleJob). */
+export interface WvRefSlicesJob {
+    /** Work until `budgetMs` have passed (the step under way is finished first: each is a
+     *  few runs of the rebuild, one page's matching or a few entries' merge); true once the
+     *  job is done -- its result is there then, in the same step, all of it together. */
+    step(budgetMs: number): boolean;
+    readonly done: boolean;
     /** Slices run, the longest one and all of them together, in ms (the clock's): a spec
      *  compares the longest with the whole, which no machine's speed changes. */
     readonly slices: number;
@@ -452,46 +471,188 @@ export interface WvRefCitesFoundJob {
 
 const clockNow = (): number => (typeof performance !== "undefined" && performance && typeof performance.now === "function" ? performance.now() : Date.now());
 
+/** The steps `g` in slices. `now`: the clock (tests). */
+class Slices implements WvRefSlicesJob {
+    done = false;
+    slices = 0;
+    longestMs = 0;
+    busyMs = 0;
+    /** Let go once done: a finished generator still held its frame -- the structure, every page's
+     *  rebuilt characters and the prepared list (Node, a 1394-entry book: 472 MB kept by a finished
+     *  job beside a 3 MB list; measured in Node). */
+    private g: Generator<void, void, void> | null;
+    constructor(g: Generator<void, void, void>, private readonly now: () => number) { this.g = g; }
+    step(budgetMs: number): boolean {
+        if (this.done || !this.g) return true;
+        const gen = this.g;
+        const t0 = this.now();
+        this.slices++;
+        try {
+            for (;;) {
+                if (gen.next().done) { this.done = true; this.g = null; break; }
+                if (this.now() - t0 >= budgetMs) break;
+            }
+        }
+        catch (e) { this.done = true; this.g = null; throw e; }
+        finally { const dt = this.now() - t0; this.longestMs = Math.max(this.longestMs, dt); this.busyMs += dt; }
+        return this.done;
+    }
+}
+
+class FoundSlices extends Slices implements WvRefCitesFoundJob {
+    constructor(g: Generator<void, void, void>, now: () => number, private readonly res: { added: number; changed: number[] }) { super(g, now); }
+    get added() { return this.res.added; }
+    get changed() { return this.res.changed; }
+}
+
 /** A job adding the places Weavero finds on the pages of `s` to `entries` (wvRefCitesAddFound
  *  in steps). Nothing in `entries` changes before the last step. `now`: the clock (tests). */
 export function wvRefCitesFoundJob(s: unknown, entries: WvRefEntry[], now: () => number = clockNow): WvRefCitesFoundJob {
     const res = { added: 0, changed: [] as number[] };
-    // Let go once done: a finished generator still held its frame -- the structure, every page's
-    // rebuilt characters and the prepared list (Node, a 1394-entry book: 472 MB kept by a finished
-    // job beside a 3 MB list; measured in Node).
-    let g: Generator<void, void, void> | null = foundSteps(s, entries, res);
-    let done = false, slices = 0, longestMs = 0, busyMs = 0;
-    return {
-        step(budgetMs: number): boolean {
-            if (done || !g) return true;
-            const gen = g;
-            const t0 = now();
-            slices++;
-            try {
-                for (;;) {
-                    if (gen.next().done) { done = true; g = null; break; }
-                    if (now() - t0 >= budgetMs) break;
-                }
-            }
-            catch (e) { done = true; g = null; throw e; }
-            finally { const dt = now() - t0; longestMs = Math.max(longestMs, dt); busyMs += dt; }
-            return done;
-        },
-        get done() { return done; },
-        get added() { return res.added; },
-        get changed() { return res.changed; },
-        get slices() { return slices; },
-        get longestMs() { return longestMs; },
-        get busyMs() { return busyMs; },
-    };
+    return new FoundSlices(foundSteps(s, entries, res), now, res);
 }
 
 /** Entries merged between two steps of the merge. */
 const ENTRIES_PER_STEP = 16;
 
+/** A style Zotero has no citation of is read only when its citations are at least this many ... */
+const PROVEN_MIN = 3;
+/** ... and name at least this part of the list. The papers known to cite by raised numbers: 0.52 of the
+ *  list or more, but 2 of 110; raised footnote marks and exponents in the other numbered papers:
+ *  0.17 at most (587 papers, 2026-12-26). */
+const PROVEN_COVER = 0.5;
+
+/** Lists or ranges ("(1, 2)", "(4–6)") a paper citing in round brackets has at least: an equation's
+ *  number, a note's or an enumeration's stands alone. */
+const ROUND_LISTS_MIN = 2;
+/** Lines ending in a number in round brackets with no word before it: this many are the paper's
+ *  own equations, and none of its "(n)" is read (0 or 1 in the papers that cite so). */
+const TAGS_MIN = 3;
+
+/** The styles to try for a numbered list whose labels are no brackets, Zotero's own places not
+ *  telling one: raised numbers, and round brackets (those also where Zotero links some "(n)"). */
+function stylesToProve(entries: ReadonlyArray<WvRefEntry>, s: unknown): WvCfStyle[] {
+    const z = wvCfZoteroForms(entries), st = wvCfStyle(entries, z);
+    if (st.kind !== "numbered" || Number(z.raised) >= PROVEN_MIN || z.square) return [];
+    const has = numbersDrawn(s);
+    const out: WvCfStyle[] = [];
+    if (!z.round && has.raised >= PROVEN_MIN) out.push({ ...st, kind: "superscript", superscript: true, brackets: false });
+    if (has.lists >= ROUND_LISTS_MIN) out.push({ ...st, kind: "paren", parens: true, single: true, brackets: false });
+    return out;
+}
+
+/** How many raised numbers and "(1, 2)" the structure's text holds. Reads no text map: most
+ *  papers stop here. */
+function numbersDrawn(s: unknown): { raised: number; lists: number } {
+    const out = { raised: 0, lists: 0 };
+    const visit = (x: Node): void => {
+        if (typeof x.text !== "string") { kidsOf(x).forEach(visit); return; }
+        if (x.style && x.style.sup && /^\s*\d/.test(x.text)) out.raised++;
+    };
+    const blocks = (x: Node): void => {
+        const kids = kidsOf(x);
+        if (kids.some((k) => typeof k.text === "string")) out.lists += (textOfNode(x).match(/\(\d{1,3}\s*[,;–—−‐-]\s*\d{1,3}\b/g) || []).length;
+        else kids.forEach(blocks);
+    };
+    const root = (s && typeof s === "object" ? s : {}) as Node;
+    visit(root); blocks(root);
+    return out;
+}
+
+/** The page's lines that end in "(n)" with no word right before it: displayed equations. */
+function equationTags(chars: ReadonlyArray<Ch>): number {
+    return pageLines(chars).filter((l) => /\(\d{1,3}\)$/.test(l) && !AFTER_WORD.test(l.replace(/\(\d{1,3}\)$/, ""))).length;
+}
+
+/** The page's lines, as text. */
+function pageLines(chars: ReadonlyArray<Ch>): string[] {
+    const out: string[] = [];
+    let l = "";
+    for (const ch of chars) {
+        l += ch.c;
+        if (ch.lineBreakAfter) { out.push(l.trim()); l = ""; }
+        else if (ch.spaceAfter) l += " ";
+    }
+    return l.trim() ? out.concat(l.trim()) : out;
+}
+
+/** Two papers of 587 cite by raised numbers and two in round brackets, "(12)" for the entry "12.",
+ *  and no citation of theirs is linked by Zotero, so no style was known and nothing was read
+ *  (2026-12-26). Their pages are read as if, and the reading
+ *  is kept only when it names half of the list. Journals start an article on the page the one
+ *  before ends on: what counts begins at the first citation of the list's first number and stops
+ *  at the list's end (13 of the 23 raised numbers of one of the two were its neighbours'). */
+function* proveSteps(entries: WvRefEntry[], pages: ReadonlyArray<ReadonlyArray<Ch>>, style: WvCfStyle): Generator<void, WvCfProven | null, void> {
+    const own = entries.filter((e) => !e.endnote);
+    const doc = wvCfPrepare(entries, style);
+    let first = -1, lastPage = -1;
+    for (let i = 0; i < entries.length; i++) {
+        const n = entries[i].endnote ? null : wvRefLabelNum(entries[i].label);
+        if (n !== null && (first < 0 || n < wvRefLabelNum(entries[first].label)!)) first = i;
+        if (!entries[i].endnote) for (const r of entries[i].rects || []) lastPage = Math.max(lastPage, r[0]);
+    }
+    const inList = own.flatMap((e) => (e.rects || []).filter((r) => r[0] === lastPage).map((r) => r.slice(1)));
+    const named = new Set<number>();
+    const boxes = new Map<number, number[][]>();
+    let count = 0, begun = false, lists = 0, tags = 0;
+    for (let p = 0; p <= lastPage && p < pages.length; p++) {
+        const chars = pages[p];
+        if (!chars.length) continue;
+        yield;
+        if (style.single && (tags += equationTags(chars)) >= TAGS_MIN) return null;
+        let end = chars.length;
+        if (p === lastPage) while (end > 0 && firstUnder([chars[end - 1]], inList) < 0) end--;
+        for (const a of wvCfMatchPage({ pageIndex: p, chars }, doc, []).add) {
+            if (a.charIndex >= end || !chars[a.charIndex] || !chars[a.charIndex].sup === style.superscript) continue;
+            begun = begun || a.entryIndexes.indexOf(first) >= 0;
+            if (!begun) continue;
+            count++;
+            if (/\d\D+\d/.test(a.text)) lists++;
+            for (const i of a.entryIndexes) named.add(i);
+            boxes.set(p, (boxes.get(p) || []).concat(a.rects));
+        }
+    }
+    const enough = count >= PROVEN_MIN && named.size >= own.length * PROVEN_COVER && (!style.single || lists >= ROUND_LISTS_MIN);
+    return enough ? { style, boxes } : null;
+}
+
+/** Decides, once per list, a way of citing that Zotero has no citation of (proveSteps), from the
+ *  structure `s` the list was read from. Cheap for every other paper. Decided in the last step:
+ *  a job stopped before it leaves the list undecided, and the next one starts again. */
+function* proveStyleSteps(s: unknown, entries: WvRefEntry[]): Generator<void, void, void> {
+    if (wvCfProvenOf(entries) !== undefined) return;
+    let found: WvCfProven | null = null;
+    try {
+        const styles = stylesToProve(entries, s);
+        if (styles.length) {
+            yield;
+            const sp: WvSdtPages = { pages: [], overlays: [] };
+            yield* sdtPagesSteps(s, sp);
+            for (const style of styles) {
+                found = yield* proveSteps(entries, sp.pages as Ch[][], style);
+                if (found) break;
+            }
+        }
+    }
+    catch (e) { wvCfSetProven(entries, null); throw e; }
+    wvCfSetProven(entries, found);
+}
+
+/** proveStyleSteps in slices (refs.ts _wvRefsWalkLater): on the longest of 587 papers it was one
+ *  block of 129 ms (Node, 2026-12-26). */
+export function wvRefProveStyleJob(s: unknown, entries: WvRefEntry[], now: () => number = clockNow): WvRefSlicesJob {
+    return new Slices(proveStyleSteps(s, entries), now);
+}
+
+/** proveStyleSteps in one go. */
+export function wvRefProveStyle(s: unknown, entries: WvRefEntry[]): void {
+    wvRefProveStyleJob(s, entries).step(Infinity);
+}
+
 function* foundSteps(s: unknown, entries: WvRefEntry[], res: { added: number; changed: number[] }): Generator<void, void, void> {
     if (!entries.length) return;
-    const doc = wvCfPrepare(entries, wvCfStyle(entries, wvCfZoteroForms(entries)));
+    yield* proveStyleSteps(s, entries);
+    const doc = wvCfDocFor(entries);
     if (!doc.style.authorYear && !doc.style.numbered) return;
     yield;
     const sp: WvSdtPages = { pages: [], overlays: [] };
@@ -545,9 +706,11 @@ function* foundSteps(s: unknown, entries: WvRefEntry[], res: { added: number; ch
             hs.push(...rs);
             hiddenOn.set(pageIndex, hs);
         }
-        if (!m.add.length) continue;
+        // The numbers under Zotero's matched links are places too (cite-find.ts `placed`).
+        const placesHere = m.add.concat(m.placed);
+        if (!placesHere.length) continue;
         const { t, at, blocks } = pageText(chars);
-        for (const a of m.add) {
+        for (const a of placesHere) {
             const ia = at[a.charIndex] ?? 0;
             const ib = Math.min(t.length, ia + a.text.length);
             const { pre, post } = sentenceIn(t, blocks, ia, ib);
@@ -580,8 +743,9 @@ function* foundSteps(s: unknown, entries: WvRefEntry[], res: { added: number; ch
         const dropped = own0.length - own.length;
         if (!found[i].length && !dropped) continue;
         // Zotero's place, where the matcher found one over it too, is the one kept.
-        let mine = found[i].filter(({ c }) => !own.some((z) => z.page === c.page && z.rects.some((zr) => c.rects.some((cr) => (zr[0] === cr[0] || zr.length === 4) && overlaps(zr.length === 4 ? zr : zr.slice(1), cr.slice(1))))));
-        if (own.length + mine.length > WV_REF_CITES_MAX) mine = [];
+        const mine = found[i].filter(({ c }) => !own.some((z) => z.page === c.page && z.rects.some((zr) => c.rects.some((cr) => (zr[0] === cr[0] || zr.length === 4) && overlaps(zr.length === 4 ? zr : zr.slice(1), cr.slice(1))))));
+        // Too many to list: Zotero's stay as they were, the hidden ones too (nothing takes their place).
+        if (own.length + mine.length > WV_REF_CITES_MAX) continue;
         if (!mine.length && !dropped) continue;
         // Page order, then reading order: Zotero's places where their first box's text sits (else
         // just after the place before them, which keeps their own order).

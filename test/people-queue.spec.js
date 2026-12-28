@@ -194,13 +194,20 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
         assert.isOk(await wvT.waitFor(() => (q(".wv-pp-table") ? true : null), 4000, 30), "back to the table");
     });
 
-    it("many students wrap into rows; at a narrow width one column, and nothing overflows", async function () {
+    /** Seven suggested students of one invented researcher, their cards on screen. Made anew at each call: what an
+     *  earlier case or try left would count too (28 Dec 2026: 14 links at a second try, so no retry could pass). */
+    async function sevenCards() {
+        if (recs.G) await wv._wvPeopleRemove(recs.G.id);
         recs.G = await wv._wvPeopleCreate("Quenby", "Orla");
         recs.G.lines.push(...MANY.map((n) => line("link.student", n, "wikidata", "suggested")));
         await wv._wvPeopleSave([recs.G]);
         assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-act='queue']") && q("[data-wv-pp-act='queue']").getAttribute("data-count") === "7" ? true : null), 4000, 30), "seven links to review");
         q("[data-wv-pp-act='queue']").click();
         assert.isOk(await wvT.waitFor(() => (cards().length === 7 ? true : null), 4000, 30), "seven cards");
+    }
+
+    it("many students wrap into rows; at a narrow width one column, and nothing overflows", async function () {
+        await sevenCards();
         // The cards per row, top to bottom.
         const rows = () => {
             const by = new Map();
@@ -218,19 +225,23 @@ describe("Weavero — Researchers: the Suggested links queue", function () {
         const me = q(".wv-pp-sl-group .wv-pp-lt-card[data-wv-pp-node='self']");
         for (const c of cards()) assert.isAtLeast(rect(c).top, rect(me).bottom, "every student below the researcher");
         // A narrow centre: the pictures follow its width (a ResizeObserver), one card per row.
-        const main = q(".wv-pp-main");
-        main.style.flex = "0 0 300px";
+        // A redraw of the tab puts a new centre in its place, as wide as before: the one shown is narrowed
+        // (red once on Windows and once on Linux, both on Zotero 11, 2026-12-27/28).
+        const NARROW = "0 0 300px";
+        const narrow = () => { const m = q(".wv-pp-main"); if (m.style.flex !== NARROW) m.style.flex = NARROW; return m; };
         try {
-            assert.isOk(await wvT.waitFor(() => (rows().length === 7 ? true : null), 4000, 30), "one column at 300 px: " + JSON.stringify(rows()));
+            assert.isOk(await wvT.waitFor(() => { narrow(); return rows().length === 7 ? true : null; }, 4000, 30), "one column at 300 px: " + JSON.stringify(rows()));
+            const main = q(".wv-pp-main");
             assert.isTrue(inside(), "every card inside the narrow column");
             assert.isAtMost(main.scrollWidth, main.clientWidth, "no horizontal scroll at 300 px");
             assert.isAtMost(rect(cards()[0]).width, 300, "a card no wider than the room");
         }
-        finally { main.style.flex = ""; }
+        finally { q(".wv-pp-main").style.flex = ""; }
         assert.isOk(await wvT.waitFor(() => (rows().join() === wide.join() ? true : null), 4000, 30), "wide again: " + JSON.stringify(rows()));
     });
 
     it("K keeps the card that has the focus; the keyboard is on the next card and the screen has not moved", async function () {
+        await sevenCards();
         const main = q(".wv-pp-main");
         const first = cardOf(MANY[0]);
         first.focus();

@@ -15,7 +15,7 @@
 //   - a volume + first-page key with the first author's surname in the
 //     entry's first characters, for entries that carry no title (APS style);
 //   - an approximate title (at most 10% of its characters wrong, Sellers'
-//     edit distance) only when the first author and the year agree;
+//     edit distance) only when the first author and the year agree (the idea and the 10% from zotero#5191, Martynas Bagdonas);
 //   - a self-match guard: never the citing paper, nor any item that shares
 //     its DOI or its exact title, in any library (Reference Checker marked
 //     "See Supplemental Material [own DOI]" as the paper itself);
@@ -30,7 +30,10 @@
 // the same first author; since refkeys.1 the same arXiv identifier on two
 // preprint records) the caller may choose from.
 
+import { wvJournalAbbreviates, wvJournalNamed, wvJournalWords, wvRefOtherWork } from "./ref-other-work";
+import { wvSwOther, wvSwPart, wvSwTwoScripts } from "./same-work";
 import { wvTrimTrailing } from "./text";
+import { wvTitleNotice } from "./title-differs";
 
 /** One regular item, as the index takes it. */
 export interface WvRefItem {
@@ -111,8 +114,16 @@ interface WvRefRec {
      *  (tieBreak, 1.4.0-tworefs). */
     vol: string;
     page: string;
+    /** The last page, a number after the first ("363-382", "363-82"); 0 when there is none. */
+    last: number;
     iss: [number, number] | null;
     jns: string[];
+    /** The same two names as written, for a note that abbreviates one (journalAlone). */
+    jraw: string[];
+    /** The title without its last bracket, compact ("Higher Rain Theory (WET-170)"); "" for none, a part's or an edition's. */
+    cb: string;
+    /** The web address, compact and without its scheme; "" for none, a home page, a DOI's. */
+    ua: string;
 }
 
 /** A journal name shorter than this (compact) is never looked for in an entry: "Small",
@@ -224,6 +235,10 @@ export interface WvRefMatch {
      *  with the same evidence, one item of each (the matched one first, at most
      *  AMBIG_MAX); absent otherwise. `ids` stays the first work's copies. */
     ambiguous?: number[];
+    /** The entry cites a chapter: `ids` are the BOOK it is in, the chapter being in no library
+     *  (1.4.0-refslearn147). The reference's mark says so; a list of works counts the chapter by
+     *  its own text, never as the book. */
+    book?: true;
 }
 
 /** The most works an ambiguous answer names (1.3.0-refkeys.1): the tooltip
@@ -242,6 +257,8 @@ const APPROX_TIE = 0.02;
 const HEAD = 8;
 /** Titles shorter than this (compact) are never looked for. */
 const MIN_TITLE = 10;
+/** A chapter's title this long (compact: "Preface") is read when it stands before its book's. */
+const MIN_PART_TITLE = 7;
 /** A shorter title needs the first author too (Reference Checker's 25). */
 const SHORT_TITLE = 25;
 /** A title an entry stops inside of is taken from this many compact
@@ -280,7 +297,11 @@ const DOI_THEN_VOL_PAGE = /^\(\d{1,4}\)\s*:\s*\d/;
  *  AIP's PDFs set an accented i as ı and a loose accent ("Rodrıǵuez",
  *  "Martıńez"), and NFKD keeps ı a letter of its own. */
 export function wvRefCompact(s: any): string {
-    return String(s || "")
+    const t = String(s || "");
+    // Plain letters, digits and signs only: nothing below but the case and the signs applies. Asked for every word of
+    // every entry, it was the longest part of matching a list (refslearn147, 2026-12-26).
+    if (!/[^ -~]/.test(t)) return t.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    return t
         .normalize("NFKD")
         .replace(/[̀-ͯ]/g, "")
         .replace(/\u0131/g, "i")
@@ -332,8 +353,10 @@ const SERIES_AFTER = /^\s*[-–—,.:]?\s*(?:[Pp]art\s*(?:\d+|[IVXivx]+)\b|[IVXl
 /** What comes before a container's title in an entry (wvRefMatch step 2): "In" and its
  *  forms opening a part of the entry (after a stop, a comma, a bracket), then the editors
  *  and their mark ("(eds.)", "editors", "(Hrsg.)", "(dir.)", "(Org.)", "a cura di"), or the
- *  title right away; a quote before the title allowed. */
-const CONTAINER_BEFORE = /(?:^|[.,;:)\]»”"]\s*)(?:In|in|IN|Dans|dans|En|en|Im|im|В|в)\s*:?\s+(?:.{0,140}?(?:\((?:[Ee]ds?|[Ee]ditors?|[Hh]rsg|[Dd]ir|[Cc]oord|[Oo]rgs?|[Rr]ed|ред)\.?\)|\b[Ee]ds?\.|\b[Ee]ditors?\b|\b[Ee]dited by\b|\ba cura di\b|\b[Hh]rsg\.\s*v\.)[^\p{L}\d]{0,4})?[«"“„‘']?\s*$/u;
+ *  title right away; a quote before the title allowed. The mark written out in Portuguese, Spanish, French or
+ *  German ("editores", "organizadores"), or none after names in capitals, as Brazil's lists print them: "In: COHEN,
+ *  C. I.; TIMIMI, S. Liberatory ..." (cause 67, refslearn147, 2026-12-26) -- only names between, never a journal. */
+const CONTAINER_BEFORE = /(?:^|[.,;:)\]»”"]\s*)(?:In|in|IN|Dans|dans|En|en|Im|im|В|в)\s*:?\s+(?:.{0,140}?(?:\((?:[Ee]ds?|[Ee]ditors?|[Hh]rsg|[Dd]ir|[Cc]oord|[Oo]rgs?|[Rr]ed|ред)\.?\)|\b[Ee]ds?\.|\b[Ee]ditors?\b|(?<!\p{L})(?:[Ee]ditor(?:as?|es)|[Oo]rganizador(?:as?|es)?|[Cc]oord[ei]nador(?:as?|es)?|[Cc]ompilador(?:as?|es)?|[ÉéEe]diteurs?|[Hh]erausgeber(?:in|innen)?)(?!\p{L})|\b[Ee]dited by\b|\ba cura di\b|\b[Hh]rsg\.\s*v\.)[^\p{L}\d]{0,4}|(?<=:\s+)(?:\p{Lu}[\p{Lu}'’-]+(?:\s\p{Lu}[\p{Lu}'’-]+){0,3},\s(?:(?:\p{Lu}\.|\p{Lu}\p{Ll}+|d[aeo]s?)[\s-]?){0,5}(?:\p{Lu}\.|(?:\p{Lu}\p{Ll}+|d[aeo]s?)[.;])[;,]?\s*){1,6}(?:et al\.\s*)?)?[«"“„‘']?\s*$/u;
 
 /** A colon after a title that leads into the series or office that issued it, not into a
  *  subtitle (1.4.0-xloop, R37): "The motions of underground waters: U. S. Geol. Survey
@@ -475,7 +498,8 @@ export function wvRefYears(s: any): string[] {
     // The matcher asks it several times per entry: the last answers kept.
     if (t === yearsMemo[0]) return yearsMemo[1].slice();
     const out: string[] = [];
-    let u = ACCESS_WORD.test(t) ? t.replace(ACCESSED_RX, " ") : t;
+    // Its blanks in a row are made one first: on long runs of them ACCESSED_RX took seconds.
+    let u = ACCESS_WORD.test(t) ? t.replace(/\s{2,}/g, (b) => (b.includes("\n") ? "\n" : " ")).replace(ACCESSED_RX, " ") : t;
     if (AX_HINT.test(u)) u = u.replace(AX_RX, " ");
     for (const m of ocrYearsRead(u).matchAll(/(?<!\d)(1[6-9]\d\d|20\d\d)(?!\d)/g)) if (out.indexOf(m[1]) < 0) out.push(m[1]);
     yearsMemo[0] = t; yearsMemo[1] = out;
@@ -515,8 +539,18 @@ export function ocrYearsRead(s: string): string {
  *  "VOL PAGE" after a journal's abbreviation (IOP: "Mech. 554 85-97"). Keys
  *  "volume|page", compact. */
 export function wvRefVolPages(s: any): string[] {
-    const out: string[] = [];
     const t = String(s || "");
+    if (t !== vpLast.t) vpLast = { t, vp: volPagesOf(t) };
+    return vpLast.vp.slice();
+}
+/** The last text asked for: one entry's steps ask for its volumes and pages up to three times. */
+let vpLast: { t: string; vp: string[] } = { t: "", vp: [] };
+
+function volPagesOf(s: string): string[] {
+    const out: string[] = [];
+    // The American Mathematical Society's "92 (1988), no. 3, 509-526": the issue out, else it was read as the volume
+    // (refslearn147).
+    const t = String(s || "").replace(/(?<![\d.])(\d{1,4}\s*\(\s*(?:1[6-9]|20)\d\d\s*\))\s*,?\s*[Nn](?:os?|r)\.?\s*\d{1,4}(?:\s*[-–/]\s*\d{1,4})?\s*,\s*(?=(?:pp?\.\s*)?[A-Za-z]?\d)/g, "$1 ");
     const put = (v: string, p: string) => {
         const k = wvRefCompact(v) + "|" + wvRefCompact(p);
         if (out.indexOf(k) < 0) out.push(k);
@@ -564,6 +598,19 @@ export function wvRefVolPages(s: any): string[] {
         put(y[1], y[2]);
         const r = romanValue(y[1]);
         if (r) put(String(r), y[2]);
+    }
+    // Linguistics' "Linguistic Inquiry 46(2). 187-242", "Journal of French Language Studies 32. 273-300": a word before
+    // the volume, which is no year nor a chapter's number, and a range of pages after it (refslearn147).
+    // Each of these four is asked only of a text that holds its plainest piece: few do, and a list has 1,300 entries.
+    if (/\.\s\d{1,5}\s?[-–—]/.test(t)) for (const y of t.matchAll(/(?<=\p{L}\s)(?<!(?:part|chap(?:ter)?|sect(?:ion)?|book|table|fig(?:ure)?|page|pages|in|of|and|to)\s)(?!(?:1[6-9]|20)\d\d\s?\.)(\d{1,4})\s?(?:\([^()]{1,12}\))?\.\s(\d{1,5})\s?[-–—]\s?\d{1,5}(?![\d.]\d|\d)/giu)) put(y[1], y[2]);
+    // German: "Band I, Nr. 4, 1921, S. 252", "Bd. 13, 1933, S. 174" (refslearn147).
+    if (/B(?:an)?d/.test(t)) for (const y of t.matchAll(/\b(?:Band|Bd)\.?\s*(\d{1,4}|[IVXLC]{1,7})\b[^;]{0,30}?\b(?:[Ss]\.|Seiten?)\s*(\d{1,7})(?!\d)/g)) put(String(romanValue(y[1]) || y[1]), y[2]);
+    // French: "t. VIII (1920), p. 171-181", "tome 12, 1931, p. 44" (refslearn147).
+    if (/[Tt](?:ome)?\.?\s*[\dIVXLC]/.test(t) && /p\.\s*\d/.test(t)) for (const y of t.matchAll(/(?<![\p{L}\p{N}])[Tt](?:ome)?\.?\s*(\d{1,4}|[IVXLC]{1,7})(?![\p{L}\p{N}])[^;\p{L}]{0,14}\bpp?\.\s*(\d{1,5})(?!\d)/gu)) put(String(romanValue(y[1]) || y[1]), y[2]);
+    // A roman volume, "Vol." left out, before a page that is named: "Pogg. Annalen, CXXVII, p 253", "Phil. Mag.,
+    // XXXIV., p. 13" (refslearn147). Two letters at least, a number as one writes it; not a part's or a chapter's.
+    if (/[IVXLC]{2}\.?,?\s*[Pp]{1,2}\.?\s*\d/.test(t)) for (const y of t.matchAll(/(?<![\p{L}\p{N}])(?<!(?:part|chap(?:ter|\.)?|sect(?:ion|\.)?|book|appendix|table|fig(?:ure|\.)?)\s+)([IVXLC]{2,8})\.?,?\s*pp?\.?\s*(\d{1,5})(?!\d)/giu)) {
+        if (/^C{0,3}(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/.test(y[1])) put(String(romanValue(y[1])), y[2]);
     }
     return out;
 }
@@ -642,7 +689,9 @@ function hasSurname1(ws: string[], first: string): boolean {
     if (/[^\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}]/u.test(first)) return ws.some((w) => w.indexOf(first) >= 0);
     for (let i = 0; i < ws.length; i++) {
         let s = "";
-        for (let j = i; j < ws.length && j < i + 4; j++) {
+        // As many words as the name has: an organisation's can have ten ("Ministry of Rain of the Invented Isles";
+        // refslearn147, four words at most until then). The loop ends at the first letter that differs.
+        for (let j = i; j < ws.length; j++) {
             s += ws[j];
             if (s === first) return true;
             if (s.length >= first.length || first.indexOf(s) !== 0) break;
@@ -710,7 +759,8 @@ function lostLetters(raw: string, first: string): boolean {
     if (!m) return false;
     const pieces = m[1].split(" ").map((p) => wvRefCompact(p)).filter(Boolean);
     if (pieces.length < 2 || pieces.join("").length < 3) return false;
-    return new RegExp("^" + pieces.join(".{1,2}") + "$", "u").test(first);
+    // A ligature of three letters is one lost sign: "Pro tt" for Proffitt (refslearn147).
+    return new RegExp("^" + pieces.join("(?:.{1,2}|ff[il])") + "$", "u").test(first);
 }
 
 /** An entry's label ("[7]", "(7)", "7.", old APS "@7#"), and since 1.2.1-citd.1 the signal a
@@ -733,6 +783,11 @@ function splitCapital(t: string, toks: Array<{ w: string; start: number; end: nu
     return toks.length > 1 && toks[0].w.length === 1 && /^\p{Lu}$/u.test(t.slice(toks[0].start, toks[0].end)) && t.slice(toks[0].end, toks[1].start) === " " && /^\p{L}/u.test(t.slice(toks[1].start));
 }
 
+/** Is the word before `toks[k]` one letter of its surname, no initial: "'t Vorden", "Ó Vexla"? */
+function nameLetter(t: string, toks: Array<{ w: string; start: number; end: number }>, k: number): boolean {
+    return k > 0 && /^\s+$/.test(t.slice(toks[k - 1].end, toks[k].start)) && /^(?:['’]\p{Ll}|[ÓÒ])$/u.test(t.slice(toks[k - 1].start, toks[k - 1].end).normalize("NFC"));
+}
+
 function firstAuthorIs1(raw: string, first: string): boolean {
     if (!first) return false;
     // The label off, and a footnote's signal (LEAD_OFF).
@@ -752,12 +807,14 @@ function firstAuthorIs1(raw: string, first: string): boolean {
     if (!starts.length) return false;
     const joined = (from: number) => {
         let s = "";
-        for (let j = from; j < toks.length && j < from + 3; j++) { s += toks[j].w; if (s === first) return true; }
+        for (let j = from; j < toks.length && s.length < first.length; j++) { s += toks[j].w; if (s === first) return true; }
         return false;
     };
     if (joined(starts[0])) return true;
     if (splitCapital(t, toks) && joined(0)) return true;
     const k = starts[0];
+    // One letter that belongs to the name: "G. 't Vorden", "C. Ó Vexla" (refslearn147).
+    if (nameLetter(t, toks, k) && joined(k - 1)) return true;
     // A CJK surname the library keeps apart from the given name ("荒井" + "秀典",
     // "龙" + "花楼"): the entry's first name starts with it (1.2.1-citd.1).
     if (CJK_RX.test(first) && CJK_RX.test(toks[k].w) && toks[k].w.length > first.length && toks[k].w.startsWith(first)) return true;
@@ -774,7 +831,7 @@ function firstAuthorIs1(raw: string, first: string): boolean {
  *  index -- Open in Browser's check of a Crossref answer (lib/ref-web.ts). */
 export function wvRefFirstAuthorIs(raw: any, surname: any): boolean {
     const f = wvRefCompact(surname);
-    return f.length >= 2 && firstAuthorIs(dePUA(String(raw || "")), f);
+    return (f.length >= 2 || CJK_RX.test(f)) && firstAuthorIs(dePUA(String(raw || "")), f);
 }
 
 /** The entry's first author as authorIn (wvRefMatch) reads it: `cands`, its
@@ -795,8 +852,10 @@ function leadAuthor(raw: string): { cands: string[]; initial: string; comma: boo
     const joins = (from: number) => { let s = ""; for (let j = from; j < toks.length && j < from + 3; j++) { s += toks[j].w; cands.push(s); } };
     const starts = toks.map((x, i) => ((x.w.length >= 2 || CJK_RX.test(x.w)) && !/^\d+$/.test(x.w) ? i : -1)).filter((i) => i >= 0);
     if (starts.length) joins(starts[0]);
-    if (starts.length > 1 && starts[1] === starts[0] + 1) joins(starts[1]);
+    // Not past a comma: "Vexler, Cole, and Orme" gives no paper of Cole's (refslearn147).
+    if (starts.length > 1 && starts[1] === starts[0] + 1 && !/[,;&]/.test(t.slice(toks[starts[0]].end, toks[starts[1]].start))) joins(starts[1]);
     if (splitCapital(t, toks)) joins(0);
+    if (starts.length && nameLetter(t, toks, starts[0])) joins(starts[0] - 1);
     let initial = "", comma = false;
     if (toks.length && toks[0].w.length === 1 && /^\p{L}$/u.test(toks[0].w) && !CJK_RX.test(toks[0].w)) {
         initial = toks[0].w;
@@ -924,6 +983,11 @@ function recOf(it: WvRefItem): WvRefRec {
     // "R2493", a Letter "L7" -- is often printed without it ("Shor, P., 1995, Phys. Rev. A 52,
     // 2493", the new set's outline-12; xloop 2026-12-13).
     if (vol && /^[a-z]\d{2,}$/.test(pg)) vps.push(vol + "|" + pg.slice(1));
+    // Annalen der Physik's other number for the volume (annalenVolume).
+    if (vol && pg && ym && (wvRefCompact(it.publicationTitle).startsWith("annalenderphysik") || dois.some((d) => d.startsWith("10.1002/andp.")))) {
+        const v = annalenVolume(Number(vol), Number(ym[0]));
+        if (v) vps.push(v + "|" + pg);
+    }
     for (const d of dois) {
         const k = doiVolPage(d);
         if (k && vps.indexOf(k) < 0) vps.push(k);
@@ -949,9 +1013,78 @@ function recOf(it: WvRefItem): WvRefRec {
         first, forms: surnameForms(it.first, first), year, oyear, years,
         vps, pdf: !!it.pdf, alts, ord: 0, cw: titleWeight(ct),
         axs: arxivIdsOf(it, dois), pre: type === "preprint" ? 0 : dois.every((d) => d.startsWith(AX_DOI)) ? 1 : 2, type,
-        vol, page: pg, iss: issueSpan(it.issue),
+        vol, page: pg, last: lastPage(pg, it.pages), iss: issueSpan(it.issue),
         jns: [it.publicationTitle, it.journalAbbreviation].map(wvRefCompact).filter((j, k, a) => j.length >= JOURNAL_MIN && a.indexOf(j) === k),
+        jraw: [it.publicationTitle, it.journalAbbreviation].filter((j): j is string => !!j),
+        cb: unbracketed(title), ua: addressOf(it.url),
     };
+}
+
+/** `title` without its last bracket, compact: a series number, an acronym, a place. "" when it has none, when what is
+ *  left is short, or when the bracket tells one part, volume or edition from another. */
+function unbracketed(title: string): string {
+    const m = /^(.*\S)\s*(?:\(([^()]{1,60})\)|\[([^[\]]{1,60})\])\s*\.?\s*$/.exec(title);
+    if (!m || /^\s*(?:[ivxlc]+|[a-z]|\d+)\s*$|(?<!\p{L})(?:part|pt|teil|parte|partie|vol|volume|band|bd|tome|no|ed|edn|edition|aufl|auflage)(?!\p{L})/iu.test(m[2] || m[3])) return "";
+    const c = wvRefCompact(m[1]);
+    return c.length >= MIN_TITLE ? c : "";
+}
+
+/** A web address that names one page: compact, without its scheme and "www.". */
+function addressOf(url: string | undefined): string {
+    const m = /^\s*https?:\/\/(?:www\.)?([^/\s]+\/\S*[\p{L}\d]\S*)\s*$/iu.exec(String(url || ""));
+    return m && !/^(?:dx\.)?doi\.org\//i.test(m[1]) ? wvRefCompact(m[1]) : "";
+}
+
+/** The last page of `pages`, whose first is `first`: "363-382" and "363-82" give 382; 0 for none or no number. */
+function lastPage(first: string, pages: string | undefined): number {
+    const m = /^\s*\d+\s*[-‐-―]\s*(\d+)\s*$/.exec(String(pages || ""));
+    if (!m || !/^\d+$/.test(first)) return 0;
+    const n = m[1].length < first.length ? Number(first.slice(0, first.length - m[1].length) + m[1]) : Number(m[1]);
+    return n > Number(first) ? n : 0;
+}
+
+/** A note that names no author, only a journal before the volume: "8 Ind. and Eng. Chem., vol. 15, p. 850, 1923", or
+ *  between brackets in a sentence, "(Mathematische Zeitschrift, t. VIII (1920), p. 171-181)". True when that journal
+ *  is the record's, and the volume the record's own (refslearn147). */
+function journalAlone(raw: string, r: WvRefRec): boolean {
+    if (!r.vol || !r.jraw.length) return false;
+    const js = r.jraw.map(wvJournalWords);
+    for (const m of raw.matchAll(/(?:^|\()([^()\d]{0,12}\d{0,3}[^()\d]{0,120}?),?\s*(?:(?:[Vv]ol(?:ume)?|[Tt]ome|[Tt]|Bd|Band)\b\.?\s*)?(\d{1,4}|[IVXLC]{1,8})(?=[\s,.:;(])/g)) {
+        const v = /^\d/.test(m[2]) ? m[2] : String(romanValue(m[2]) || "");
+        if (v !== r.vol) continue;
+        const ws = wvJournalWords(m[1].replace(/^[^\p{L}]*/u, ""));
+        if (js.some((j) => wvJournalAbbreviates(ws, j))) return true;
+    }
+    return false;
+}
+
+/** Annalen der Physik counts its volumes twice: each editor's series from 1, as every paper of the time cites them
+ *  ("Pogg. Ann. 127", "Wied. Ann. 18", "Ann. d. Phys. 17"), and all of them in one run, as its publisher's site,
+ *  Crossref and so most library records give them (203, 254, 322). Per series: its years, its last volume, and what
+ *  one run adds. Read on 2026-12-26 in Crossref's records of papers whose own volume is known: Meyer 1866, Pogg.
+ *  127 = 10.1002/andp.18662030205; Wagner 1883, Wied. 18 = andp.18832540207; Einstein 1905, 17 =
+ *  andp.19053221004; Bruggeman 1935, 5th series 24 = andp.19354160705; the double count itself:
+ *  https://en.wikipedia.org/wiki/Annalen_der_Physik. The later series are left out (refslearn147). */
+const ANNALEN: ReadonlyArray<{ from: number; to: number; last: number; add: number }> = [
+    { from: 1824, to: 1877, last: 160, add: 76 },
+    { from: 1877, to: 1899, last: 69, add: 236 },
+    { from: 1900, to: 1928, last: 87, add: 305 },
+    { from: 1929, to: 1943, last: 43, add: 392 },
+];
+
+/** The other number of Annalen der Physik's volume `v` of the year `y`, or 0. */
+function annalenVolume(v: number, y: number): number {
+    if (!Number.isInteger(v) || v < 1) return 0;
+    for (const a of ANNALEN) {
+        if (y < a.from || y > a.to) continue;
+        const own = v - a.add;
+        // The first series' two counts overlap (77 to 160): three volumes a year from 1824 tell them apart.
+        const due = a.last === 160 ? 3 * (y - a.from) + 1 : 0;
+        const fits = (n: number) => n >= 1 && n <= a.last && (!due || Math.abs(n - due) < 38);
+        if (fits(own)) return own;
+        if (fits(v)) return v + a.add;
+    }
+    return 0;
 }
 
 /** Particles a surname may start with, which an entry may leave out ("Gans,
@@ -1013,6 +1146,9 @@ function doiMonthKeys(d: string): string[] {
     return [mm + "|" + pg, String(+mm) + "|" + pg, yyyy.slice(2) + mm + "|" + pg];
 }
 
+/** A title this long names its work without an author (refslearn147). */
+const LONG_ALONE = 60;
+
 /** A title shorter than MIN_TITLE that is still looked for (by its first
  *  author and its year, as a phrase of its own): "Fast R-CNN". */
 const MIN_SHORT = 5;
@@ -1030,7 +1166,7 @@ function keysOf(r: WvRefRec): Array<[keyof WvRefIndex, string]> {
         if (!y) continue;
         k.push(["byYear", y]);
         if (r.ct.length >= MIN_SHORT && r.ct.length < MIN_TITLE) k.push(["byShortYear", y]);
-        if (r.first.length >= 2 && r.ct.length >= MIN_APPROX && !isSeriesPart(r.title)) {
+        if ((r.first.length >= 2 || CJK_RX.test(r.first)) && r.ct.length >= MIN_APPROX && !isSeriesPart(r.title)) {
             let other = false;
             for (const f of nameForms(r.first)) {
                 if (otherScript(f)) other = true;
@@ -1038,6 +1174,8 @@ function keysOf(r: WvRefRec): Array<[keyof WvRefIndex, string]> {
             }
             if (other) k.push(["byYearOther", y]);
         }
+        // No author to find it by: asked for every entry of the year (step 4's `noAuthor`).
+        else if (!r.first && r.ct.length >= LONG_ALONE && !isSeriesPart(r.title)) k.push(["byYearOther", y]);
     }
     for (const a of r.axs) k.push(["byArxiv", a]);
     return k;
@@ -1179,6 +1317,7 @@ function dePUA(s: string): string {
         return String.fromCharCode(k >= 0xf761 ? k - 0xf761 + 97 : k - 0xf730 + 48);
     });
 }
+export { dePUA as wvRefDePUA };
 
 // ---- a ditto author (1.4.0-xloop, R37) ------------------------------------------------
 // A list that repeats the previous entry's authors by a mark: "—. 1983. The Art of Telling"
@@ -1208,7 +1347,7 @@ const DITTO_YEAR_RX = new RegExp("^(" + DITTO_LABEL + ")(?=\\((?:1[6-9]|20)\\d\\
  *  (not an initial's); "" when that is no name (no word of two letters, over 60 characters). */
 function dittoAuthor(prev: string): string {
     const t = prev.replace(DITTO_LABEL_RX, "");
-    if (!/^\p{L}/u.test(t)) return "";
+    if (!/^['’]?\p{L}/u.test(t)) return "";
     let end = 0;
     for (; end < t.length && end <= 60; end++) {
         const ch = t[end];
@@ -1257,7 +1396,13 @@ export function wvRefDittoTexts(texts: string[]): string[] {
  *  it changed no mark (2026-12-13). */
 export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMatch | null {
     // Copies of one work are never rivals (foldWorks, 1.4.0-reflib140).
-    const m = foldWorks(ix, refMatch(ix, String(text || ""), self), excludedOf(self));
+    // An item the rest of the entry says is another work is left out, and the entry asked again.
+    let who = self, found = refMatch(ix, String(text || ""), who);
+    for (let n = 0; found && n < AMBIG_MAX && otherWorkSaid(ix, String(text || ""), found); n++) {
+        who = { ...who, ids: ((who && who.ids) || []).concat(found.ids) };
+        found = refMatch(ix, String(text || ""), who);
+    }
+    const m = foldWorks(ix, found, excludedOf(who));
     const sy: number = self && self.year ? self.year : 0;
     if (!m || !sy ||m.how === "doi" || m.how === "arxiv") return m;
     // A periodical piece (a volume and a page) the entry's own years do not date: a book's
@@ -1277,9 +1422,23 @@ export function wvRefMatch(ix: WvRefIndex, text: any, self?: WvRefSelf): WvRefMa
     if (!ids.length) {
         const r = rest.length ? ix.items.get(rest.shift()!) : undefined;
         if (!r) return null;
-        ids = copiesOf(ix, r, excludedOf(self)).filter((id) => !later(id));
+        ids = copiesOf(ix, r, excludedOf(who)).filter((id) => !later(id));
     }
-    return rest.length ? { ids, how: m.how, ambiguous: [ids[0]].concat(rest) } : { ids, how: m.how };
+    if (rest.length) return { ids, how: m.how, ambiguous: [ids[0]].concat(rest) };
+    return m.book ? { ids, how: m.how, book: true } : { ids, how: m.how };
+}
+
+/** Does the rest of the entry say that `m`, found by anything but an identifier, is another work (wvRefOtherWork)? */
+function otherWorkSaid(ix: WvRefIndex, text: string, m: WvRefMatch): boolean {
+    const r = m.how === "doi" || m.how === "arxiv" ? undefined : ix.items.get(m.ids[0]);
+    if (!r) return false;
+    const raw = dePUA(text), c = wvRefCompact(raw), ct = !r.cb || c.indexOf(r.ct) >= 0 || wvTitleNotice(r.title) ? r.ct : r.cb, at = ct ? c.indexOf(ct) : -1, pos = at < 0 ? null : compactMap(raw, c);
+    const vps = wvRefVolPages(raw.replace(BACKREF_RX, " "));
+    return !!wvRefOtherWork(raw, {
+        how: m.how, book: !!m.book, title: r.title, journals: r.jraw, printed: wvRefDOIs(raw), placed: r.vps.some((k) => vps.indexOf(k) >= 0),
+        dois: m.ids.flatMap((id) => { const o = ix.items.get(id); return o ? o.dois : []; }),
+        around: pos && { before: raw.slice(0, pos[at]), printed: raw.slice(pos[at], pos[at + ct.length - 1] + 1), after: raw.slice(pos[at + ct.length - 1] + 1) },
+    });
 }
 
 /** The citing paper's guard as a test of a record: the paper itself, or a record with its
@@ -1291,6 +1450,10 @@ function excludedOf(self?: WvRefSelf): (r: WvRefRec) => boolean {
     const sAxs = new Set(self && self.axs || []);
     return (r: WvRefRec) => sIds.has(r.id) || r.dois.some((d) => sDois.has(d)) || (!!r.ct && sCts.has(r.ct)) || r.axs.some((a) => sAxs.has(a));
 }
+
+/** What follows a title without a stop and is no word of it: what kind of text it is ("phd thesis", "arXiv preprint",
+ *  "working paper"), its edition ("third edition"), where it is found ("available at ..."). */
+const AFTER_TITLE = /^\s+(?:(?:(?:ph\.?\s?d\.?|doctoral|master['’]?s?|bachelor['’]?s?|diploma)\s+)?(?:thesis|dissertation)|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|new)\s+ed(?:n|ition)?|arxiv|preprint|(?:working|discussion)\s+paper|tech(?:nical|\.)?\s+rep(?:ort)?|forthcoming|unpublished|submitted\s+(?:to|for)|to\s+appear|available\s+(?:at|from|online)|accessed|retrieved|https?)(?!\p{L})/iu;
 
 function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | null {
     const raw = dePUA(text);
@@ -1399,7 +1562,8 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
     const wholeDOIs0 = (): string[] => dois0 || (dois0 = wvRefDOIs(raw));
     // What an identifier names (steps 1 and 1b), `cands` its items in the index's order:
     // ONE work -- its copies (copiesOf), led for an arXiv identifier by the record it
-    // names best (`pre`: the preprint before a journal version whose Extra carries it) --
+    // names best (`pre`: the preprint before a journal version whose Extra carries it), for a DOI
+    // by the copy whose title it writes (a paper filed under two titles) --
     // unless two DIFFERENT works carry it (otherWork: a book and a chapter given the
     // book's DOI). Then the evidence picks, its tie is ambiguous, and no other work's item
     // passes for a copy of the one taken.
@@ -1409,10 +1573,20 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
             const w = works.find((g) => !g.some((o) => otherWork(o, r)));
             if (w) w.push(r); else works.push([r]);
         }
-        const leads = works.map((g) => (how === "arxiv" ? g.slice().sort((a, b) => a.pre - b.pre)[0] : g[0]));
+        const leads = works.map((g) => (how === "arxiv" ? g.slice().sort((a, b) => a.pre - b.pre)[0] : g.find((r) => r.ct.length >= MIN_TITLE && c.indexOf(r.ct) >= 0) || g[0]));
         if (leads.length === 1) return { ids: copiesOf(ix, leads[0], excluded), how };
         const years = plainOf().years;
-        const ev = leads.map((r) => firstEv(r) + yearPts(r, years));
+        // The work whose title the entry writes; a chapter before its book, which it names too --
+        // its title written outside the book's ("Introduction" of "Introduction to Fluid Mechanics"),
+        // a short one ("Foreword") before the book's.
+        const wrote = (r: WvRefRec) => {
+            const books = leads.filter((o) => wvSwPart(r, o) && o.ct.length >= MIN_TITLE && c.indexOf(o.ct) >= 0);
+            if (r.ct.length < MIN_TITLE) return r.ct.length >= MIN_PART_TITLE && books.some((o) => c.slice(0, c.indexOf(o.ct)).indexOf(r.ct) >= 0);
+            return books.reduce((s, o) => s.split(o.ct).join("|"), c).indexOf(r.ct) >= 0;
+        };
+        const titled = works.map((g) => g.some(wrote));
+        const said = leads.map((r, k) => titled[k] && !leads.some((o, j) => titled[j] && wvSwPart(o, r)));
+        const ev = leads.map((r, k) => firstEv(r) + yearPts(r, years) + (said[k] ? 100 : 0));
         const top = Math.max(...ev);
         const tied = tieBreak(leads.filter((_r, k) => ev[k] === top));
         const at = leads.indexOf(tied[0]);
@@ -1591,8 +1765,9 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         if (r.vps.some((k) => e.indexOf(k) >= 0)) return 1;
         const pages = e.map((k) => k.split("|")[1]);
         // A range whose dash went with a line break: Zotero's text of "27(5):1047- 53" is
-        // "27(5):104753" (the r5 set's French paper, Wild et al. 2004).
-        const fits = (p: string) => pages.some((q) => q === p || (/^\d+$/.test(q) && q.length > p.length && q.length <= p.length + 4 && q.startsWith(p)));
+        // "27(5):104753" (the r5 set's French paper, Wild et al. 2004). From a page of three digits on, and never longer
+        // than the two pages together: page 1 is not the start of "153" (mutate146's reading, 2026-12-26).
+        const fits = (p: string) => pages.some((q) => q === p || (p.length >= 3 && /^\d+$/.test(q) && q.length > p.length && q.length <= Math.min(p.length + 4, 2 * p.length) && q.startsWith(p)));
         return r.vps.some((k) => fits(k.split("|")[1])) ? 1 : -1;
     };
     // The item's volume AND first page both printed (vpFit takes the page alone).
@@ -1643,15 +1818,65 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         // (titleWin): "refuse" (the item never names this entry, nor may the approximate
         // step take it), "book" (the book a chapter is in), else the entry's volume-and-
         // page fit (vpFit). No side effect: the loop below keeps what each answer means.
+        // A list set as a table, number and author in a column of their own (refslearn147): the entry is the title, then
+        // the report and its date, "Wing-dropping characteristics of ... models. NACA RM L50C01. May, 1950." A long
+        // exact title that opens the entry, the exact year, no name after it, and one work only of that title.
+        // Or initials alone stand before it, a bad export of the authors' names ("X, H. C. W. Y. L. (2020). Clinical
+        // features of ..."), the first letter of the record's first author among them.
+        const titleAlone = (r: WvRefRec, i: number): boolean => {
+            if (r.ct.length < 60 || !pos || !yearIn(entryYears, r)) return false;
+            if (i !== 0) {
+                const m = /^((?:\p{Lu}[.,]?\s*){2,12})(?:\(?(?:1[6-9]|20)\d\d[a-z]?\)?[.,:]?\s*)?["“”'‘«]?$/u.exec(raw.slice(0, pos[i]).replace(LEAD_OFF, ""));
+                if (!m || wvRefCompact(m[1]).indexOf(r.first[0]) < 0) return false;
+            }
+            const after = raw.slice(pos[i + r.ct.length - 1] + 1);
+            if (!/^[”"’'»]?\s*[.,;]\s/.test(after) || /^\W*(?:[Bb]y\s|(?:\p{Lu}\.[\s-]?)+\s?\p{Lu}\p{Ll}|\p{Lu}[\p{Ll}'’-]+,?\s\p{Lu}(?:\.|,|\p{Lu}?\s?[,.]))/u.test(after)) return false;
+            const own = copiesOf(ix, r, excluded);
+            for (const o of ix.items.values()) if (o.ct === r.ct && !excluded(o) && own.indexOf(o.id) < 0) return false;
+            return true;
+        };
+        // The journal, series or publisher the cited work came out in, which a library can hold a record of too
+        // (refslearn147): its name comes after the work's own title. "Pine, A. (2007). Rain on roofs, Journal of
+        // Invented Rain 17(1)". That a title stands before it: 20 letters or more between the entry's first year and it.
+        // The record names no author and has another year or none; or, with one, a year not near the entry's. In a list
+        // with the year last, a volume right after the name of an authorless record says so.
+        const containerOnly = (r: WvRefRec, i: number): boolean => {
+            if (!pos || i < 20 || vpFit(r) > 0) return false;
+            const start = pos[i], after = raw.slice(pos[i + r.ct.length - 1] + 1);
+            if (!r.first && /^[”"’'»]?[\s,.;]{0,3}(?:(?:[Vv]ol|[Bb]d|[Jj]g|[Tt]ome|[Nn]o)\.?\s*)?\d{1,4}\s*(?:\(\d{1,4}(?:[-–/]\d{1,4})?\)|[/:,]\s*(?:pp?\.\s*)?\d)/.test(after)) return true;
+            const y = raw.search(/(?<!\d)(?:1[6-9]|20)\d\d(?!\d)/);
+            if (y < 0 || y >= start || wvRefCompact(raw.slice(y + 4, start)).length < 20) return false;
+            return r.first ? r.years.length > 0 && !yearNear(entryYears, r) : !yearIn(entryYears, r);
+        };
+        // A record whose title is an organisation's name, found where the entry names its author or its publisher
+        // (refslearn147): "Office for Rain and Roofs - ORR. Towns of Elm. Birch: Office for Rain and Roofs; 2020." Its
+        // publisher: after a place that starts a sentence of its own, far enough into the entry, and before the year. Its
+        // author: the entry opens with it and its short name, which is the record's author.
+        const orgOnly = (r: WvRefRec, i: number): boolean => {
+            if (!pos || vpFit(r) > 0) return false;
+            const after = raw.slice(pos[i + r.ct.length - 1] + 1);
+            const short = /^\s*(?:[-–—]\s*|\(\s*)(\p{Lu}{2,10})(?!\p{L})\)?/u.exec(after), rest = short ? after.slice(short[0].length) : after;
+            const caps = r.title.replace(/[^\p{Lu}]/gu, "");
+            if (i <= 4 && short && wvRefCompact(short[1]) === r.first && caps === short[1] && /^\s*[.,:;]\s*\p{L}/u.test(rest)) return true;
+            if (i < 20 || !/^\s*[,;]\s*(?:1[6-9]|20)\d\d(?!\d)/.test(rest)) return false;
+            return /(?<!\p{Lu})[.\])>”"]\s+\p{Lu}\p{Ll}[\p{L}'’-]+(?:,?\s(?:\p{Lu}[\p{L}.'’-]*|d[aeo]s?|del|la|le)){0,4}\s*:\s*$/u.test(raw.slice(Math.max(0, pos[i] - 60), pos[i]));
+        };
         const judge = (r: WvRefRec, i: number): "refuse" | "book" | number => {
             if (pos === undefined) pos = compactMap(raw, c);
-            let inside = false;
+            let inside = false, startsLonger = false;
             if (pos) {
                 const start = pos[i], end = pos[i + r.ct.length - 1] + 1;
                 const after = raw.slice(end, end + 30);
-                const before = raw.slice(Math.max(0, start - 30), start);
+                // A short title that ends inside a word is not in the entry: "Rains in Elm" in "... of rains. In Elmwood,
+                // 2020" (refslearn147). A long one with the next word joined on is a bad text.
+                if (r.cw < SHORT_TITLE && /^\p{Ll}/u.test(after) && vpFit(r) < 1) return "refuse";
+                // Without a note's "See", which is no word of a title (B5, refslearn147).
+                const lead = (LEAD_OFF.exec(raw) || [""])[0].length;
+                const before = raw.slice(start >= lead ? Math.max(lead, start - 30) : Math.max(0, start - 30), start);
                 // An item with no creator: a colon into a series or a publisher is no subtitle (R37).
-                const sub = /^[”"’'»]?\s*(?:[:–—]|\s-)\s*[\p{L}\d]/u.test(after) && !(!r.first && VENUE_AFTER_COLON.test(after));
+                // Nor before a page ("American Lubricants: p. 214; 1918", refslearn147).
+                const sub = /^[”"’'»]?\s*(?:[:–—]|\s-)\s*[\p{L}\d]/u.test(after) && !(!r.first && VENUE_AFTER_COLON.test(after)) && !/^[”"’'»]?\s*:\s*(?:[Pp]p?|S)\.\s*\d/.test(after);
+                startsLonger = r.cw < SHORT_TITLE && /^\s+(?!(?:in|ed|eds|edn|edited|vol|volume|by|trans|translated|pp?|no|nos|part|dans|vols?|bd|hrsg|von|par|por|em|en|aufl|auflage|rev|revised|with|and|et|und|e|y)(?!\p{L}))\p{Ll}{2,}/u.test(after) && !AFTER_TITLE.test(after);
                 inside = sub || /^[\p{L}\d]|^\s+\p{Ll}/u.test(after) || /\p{L}\s*$/u.test(before);
             }
             // The book or volume a chapter is in (1.2.1-citd.1): a title after "In" / "in" /
@@ -1664,7 +1889,22 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
             // is what a library holds of them).
             const inBook = !!pos && pos[i] >= 20 && CONTAINER_BEFORE.test(raw.slice(Math.max(0, pos[i] - 160), pos[i]));
             const firstIs = firstAuthorIs(raw, r.first, r.forms);
-            if (inside && !firstIs) return "refuse";
+            // The record without the subtitle the entry prints, its first author a group the entry leaves out ("Authors/Task
+            // Force Members", then "Van de Werf"; refslearn147): a long exact title, the volume, the first page and the
+            // exact year name it all the same.
+            if (inside && !firstIs && !(r.ct.length >= 60 && vpBoth(r) && yearIn(entryYears, r))) return "refuse";
+            if (!inBook && (containerOnly(r, i) || orgOnly(r, i))) return "refuse";
+            // A short title the sentence goes on after, in small letters, is the start of another: "Office of Rain" in
+            // "Office of Rain announces new roofs" (refslearn147). Not before what follows a title: "in", "ed.", "vol.".
+            if (startsLonger && vpFit(r) < 1) return "refuse";
+            // The end of a longer title by the same author, the entry not of the item's year (refslearn147): "Family
+            // roofs and growth in the rain of invented towns" is not "The rain of invented towns". Three words or more
+            // before it in the sentence, one in lower case that is no part of a name, so that a list with no mark
+            // after the names ("Pine A, van der Elm B Rain on roofs") is not asked.
+            if (inside && pos && !(r.years.length && yearIn(entryYears, r))) {
+                const lead = (raw.slice(0, pos[i]).match(/[^.,:;“”"„»«()\d]*$/) || [""])[0].trim().split(/\s+/);
+                if (lead.length >= 3 && lead.some((w) => /^\p{Ll}{2,}$/u.test(w) && !/^(?:and|und|et|y|e|van|von|vom|zu|zur|der|den|de|del|della|di|da|do|dos|du|des|la|le|ten|ter|al|el|bin|ibn)$/.test(w))) return "refuse";
+            }
             // The entry names another part of the same series (1.2.1-refs.8).
             const numeral = !!pos && SERIES_AFTER.test(raw.slice(pos[i + r.ct.length - 1] + 1, pos[i + r.ct.length - 1] + 31));
             if (inside && numeral) return "refuse";
@@ -1697,7 +1937,7 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
             // journal's online date a year before its issue ("Hyunyoung, O.; ... Particle-Laden
             // drop impacting on solid surfaces. J. Dispersion Sci. Technol. 2004, 25, 449-456"
             // for Ok et al., dated 2005-01; refs1 P2, 2026-12-19: given name written first).
-            if (!authorIn(r) && !(vpBoth(r) && entryYears.length && (yearIn(entryYears, r) || (r.cw >= SHORT_TITLE && yearNear(entryYears, r))))) return "refuse";
+            if (!authorIn(r) && !(vpBoth(r) && entryYears.length && (yearIn(entryYears, r) || (r.cw >= SHORT_TITLE && yearNear(entryYears, r)))) && !titleAlone(r, i)) return "refuse";
             // Volume and page as evidence between titles (1.2.1-citd.1): a short title found
             // inside a longer one, the entry's pages and the item's disagreeing, is another
             // work ("Sørensen K, Brand H (2014) Health literacy lost in translations? ...
@@ -1734,6 +1974,26 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         // first in the index's order won). The evidence: yearEv, firstEv, and 1 for the
         // entry's volume and page (vpFit). A title the entry's volume and page contradict
         // (vp < 0) is no rival: the loop keeps it for when nothing else fits (vpOff).
+        // Between equals, never the index's order, which is the library's loading order (refslearn147, 2026-12-26): a
+        // record with no volume and page first where the entry prints none (the book, not a review of it), then the
+        // older item.
+        const fixedOrder = (a: WvRefRec, b: WvRefRec): number => {
+            if (evp === null) evp = wvRefVolPages(raw.replace(BACKREF_RX, " "));
+            return (evp.length ? 0 : (a.vps.length ? 1 : 0) - (b.vps.length ? 1 : 0)) || a.id - b.id;
+        };
+        // The records of one title whose volume and page the entry contradicts, against the one the step takes, which
+        // it does not contradict nor confirm (`w`; vpFit 0): the entry printed them wrong ("AIAA J. 12, 1990, pp.
+        // 250-2058"), and the exact year, then the journal it names, tell the article from the conference paper of the
+        // year before. Until refslearn147 whichever came first in the index won.
+        const contradicted = (w: WvRefRec | null, len: number): WvRefRec | null => {
+            const own = w ? copiesOf(ix, w, excluded) : [];
+            const off = titles.filter(({ r, i }) => { if (r.ct.length !== len || own.indexOf(r.id) >= 0) return false; const v = judge(r, i); return typeof v === "number" && v < 0; }).map((t) => t.r);
+            if (!off.length) return null;
+            const ev = (r: WvRefRec) => yearEv(r) + firstEv(r);
+            const top = Math.max(...off.map(ev));
+            const o = tieBreak(off.filter((r) => ev(r) === top), off[0].ct).sort(fixedOrder)[0];
+            return !w || ev(o) > ev(w) || (ev(o) === ev(w) && tieBreak([w, o], o.ct).indexOf(o) >= 0) ? o : null;
+        };
         const titleWin = (r0: WvRefRec, v0: number): WvRefMatch => {
             const evOf = (x: WvRefRec, vp: number) => yearEv(x) + firstEv(x) + (vp > 0 ? 1 : 0);
             let best = r0, top = evOf(r0, v0);
@@ -1749,23 +2009,59 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
                 else if (e === top) tied.push(r);
             }
             // `best` leads `tied` (a better one starts it again).
-            const won = tieBreak(tied, best.ct);
+            const won = tieBreak(tied, best.ct).sort(fixedOrder);
             const ids = copiesOf(ix, won[0], excluded);
             return won.length > 1 ? { ids, how: "title", ambiguous: won.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "title" };
+        };
+        // The exact title of another edition, of a year the entry does not write, beside a record of
+        // the entry's own year whose title differs by a slip (refslearn147, 2026-12-26): a 2002 book
+        // and the 2005 article of the same title, recorded with its footnote mark ("... Tidal
+        // Waters1") -- the entry of 2005 named the book, with the sure mark. The slip: the title but
+        // for a letter in ten, its numbers the same ("Part 1" is not "Part 2") once a mark glued to
+        // the last word is off; the first author the entry's, the volume and page not another's.
+        // Since refslearn147 also the record of the entry's year whose title only goes on with a subtitle, where the
+        // record found has another year or none: "From Rain to Roofs. Berlin 1988" for "From Rain to Roofs: a history
+        // of ..." of 1988, not for "From Rain to Roofs" of 1991.
+        const subtitled = (r: WvRefRec, r0: WvRefRec): boolean => {
+            if (r.ct.length <= r0.ct.length || !r.ct.startsWith(r0.ct)) return false;
+            const m = compactMap(r.title, r.ct);
+            return !!m && /^[”"’'»]?\s*(?:[:;.(–—]|\s-)/u.test(r.title.slice(m[r0.ct.length - 1] + 1));
+        };
+        const otherEdition = (r0: WvRefRec): WvRefMatch | null => {
+            if (!entryYears.length || (r0.years.length && yearNear(entryYears, r0))) return null;
+            const slip = r0.years.length > 0 && r0.cw >= SHORT_TITLE;
+            const nums = (r: WvRefRec) => (r.title.replace(/(\p{L}{3})\d$/u, "$1").match(/\d+/g) || []).join(" ");
+            const max = Math.floor(r0.ct.length * APPROX_ERR);
+            const near: WvRefRec[] = [];
+            for (const y of new Set(entryYears)) for (const f of nameForms(r0.first, r0.forms)) for (const id of ix.byYearForm.get(y + "|" + f) || []) {
+                const r = rec(id);
+                if (!r || excluded(r) || near.indexOf(r) >= 0 || refused.has(id) || r.ct === r0.ct) continue;
+                if (!firstAuthorIs(raw, r.first, r.forms) || vpFit(r) < 0) continue;
+                if (subtitled(r, r0) || (slip && nums(r) === nums(r0) && editDistance(r.ct, r0.ct, max) <= max)) near.push(r);
+            }
+            if (!near.length) return null;
+            const won = tieBreak(near).sort(fixedOrder);
+            const ids = copiesOf(ix, won[0], excluded);
+            return won.length > 1 ? { ids, how: "approx", ambiguous: won.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "approx" };
         };
         for (const { r, i } of titles) {
             const v = judge(r, i);
             if (v === "refuse") { refused.add(r.id); continue; }
             if (v === "book") { if (!inBookHit) inBookHit = r; refused.add(r.id); continue; }
             if (v < 0) { if (!vpOff) vpOff = r; continue; }
-            if (vpOff && v === 0) return { ids: copiesOf(ix, vpOff, excluded), how: "title" };
-            return titleWin(r, v);
+            // A longer title before it, only its volume and page off.
+            if (vpOff && v === 0 && vpOff.ct.length !== r.ct.length) return { ids: copiesOf(ix, contradicted(null, vpOff.ct.length) || vpOff, excluded), how: "title" };
+            const other = otherEdition(r);
+            if (other) return other;
+            const win = titleWin(r, v), w = ix.items.get(win.ids[0]);
+            const o = w && vpFit(w) === 0 ? contradicted(w, r.ct.length) : null;
+            return o ? { ids: copiesOf(ix, o, excluded), how: "title" } : win;
         }
-        if (vpOff) return { ids: copiesOf(ix, vpOff, excluded), how: "title" };
+        if (vpOff) return { ids: copiesOf(ix, contradicted(null, vpOff.ct.length) || vpOff, excluded), how: "title" };
     }
     const rest = matchRest();
     if (rest) return rest;
-    return inBookHit ? { ids: copiesOf(ix, inBookHit, excluded), how: "title" } : null;
+    return inBookHit ? { ids: copiesOf(ix, inBookHit, excluded), how: "title", book: true } : null;
     // Steps 2b to 5: the rules after the titles found whole (a function, so that a book a
     // chapter is in -- inBookHit -- is the answer only when none of them finds one).
     function matchRest(): WvRefMatch | null {
@@ -1839,17 +2135,42 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
     let vpTop = -1;
     let vpTied: WvRefRec[] = [];
     const vpSeen = new Set<number>();
-    for (const k of wvRefVolPages(raw)) {
+    // A first author misspelt past any nearness ("Tovalarison" for Tavoularis), where the volume, the first page, the
+    // exact year and a long title -- give or take a letter in ten -- all name the record (refslearn147; an exact
+    // title does so in step 2). The volume itself, not the year in its place.
+    const titleToo = (r: WvRefRec, k: string) => {
+        if (r.ct.length < 40 || refused.has(r.id) || k.split("|")[0] !== r.vol) return false;
+        const max = Math.floor(r.ct.length * APPROX_ERR);
+        return wvRefApproxDistance(r.ct, c, max) <= max;
+    };
+    // The author after the title: "Regenteiler für hohe Dächer, RASPE, Archiv für Regentechnik, vol. 31, p. 732 (1937)"
+    // (refslearn147). The record's own volume and page, its journal and its exact year, its first author a word of the entry.
+    // Words before the name, not other names only: "Vexler, Cole, and Orme, J. Test 5, 101" is no paper of Cole's.
+    const afterTitle = (r: WvRefRec): boolean => {
+        const i = c.indexOf(r.first), map = i > 0 ? compactMap(raw, c) : null;
+        return !!map && (raw.slice(0, map[i]).match(/(?<!\p{L})\p{Ll}{4,}/gu) || []).some((x) => !PARTICLES.has(x));
+    };
+    const authorLater = (r: WvRefRec, k: string) => !refused.has(r.id) && !!r.vol && k === r.vol + "|" + r.page && hasSurname(ws, r.first, r.forms) && r.jraw.some((j) => wvJournalNamed(raw, j)) && afterTitle(r);
+    const vpKeys = wvRefVolPages(raw);
+    // Then, only when no record has the page as printed, a Letter's or a Rapid Communication's page
+    // without its letter, which many records leave out ("ApJ, 381, L333" for a record's "333"; the
+    // reverse is a key of the record, recOf): by the first author, of the exact year (refslearn147).
+    // No other letter: "S12" is a supplement's page, beside the volume's own page 12.
+    const noLetter = vpKeys.filter((k) => /\|[lr]\d{2,}$/.test(k)).map((k) => k.replace(/\|[lr]/, "|"));
+    for (const k of vpKeys.concat(noLetter)) {
+        const bare = noLetter.length > 0 && vpKeys.indexOf(k) < 0;
+        if (bare && vpBest) break;
         for (const id of ix.byVolPage.get(k) || []) {
             const r = rec(id);
             if (!r || excluded(r) || vpSeen.has(r.id)) continue;
             const exact = yearIn(ys, r);
+            if (bare && !(exact && firstAuthorIs(raw, r.first, r.forms))) continue;
             // A CJK surname of one character is a name too (1.2.1-citd.1). Not a name in
             // another script: on the 2026-11-20 survey of MJT's library, "H. Duan, ..., Aerosol
             // Science and Technology 2016, 50, 1" took a Chinese item by 林 of that year,
             // volume and page.
             if (r.first.length >= 2 || CJK_RX.test(r.first)) {
-                if (!firstAuthorIs(raw, r.first, r.forms) && !(exact && firstAuthorNear(raw, r.first, r.forms))) continue;
+                if (!firstAuthorIs(raw, r.first, r.forms) && !(exact && (firstAuthorNear(raw, r.first, r.forms) || titleToo(r, k) || journalAlone(raw, r) || authorLater(r, k)))) continue;
                 if (r.years.length && ys.length && !yearNear(ys, r)) continue;
             }
             else if (r.first || !exact || k.split("|")[1].length < 3) continue;
@@ -1893,6 +2214,42 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         return !ys || ys.every((y) => entryYears.indexOf(Number(y)) >= 0);
     };
     let bestA: WvRefRec | null = null;
+    // A page inside the article, not its first ("I. M. Rapp, Physical Review, 2, p. 369; 1913" for pages 363-382): the
+    // year's items by that first author, of that volume and journal, the page within an article of 100 pages at most
+    // (refslearn147). One work only.
+    const cited = vpKeys.map((k) => k.split("|")).filter((k) => /^\d+$/.test(k[1]));
+    const holdsPage = (r: WvRefRec) => r.last > 0 && r.last - Number(r.page) <= 100 && !!r.vol && r.jraw.length > 0 && firstAuthorIs(raw, r.first, r.forms)
+        && cited.some((k) => k[0] === r.vol && Number(k[1]) > Number(r.page) && Number(k[1]) <= r.last)
+        && r.jraw.some((j) => wvJournalNamed(raw, j));
+    const inside: WvRefRec[] = [];
+    let at4: number[] | null | undefined;
+    // A record without an author ("Drains and associated gutter deposits of ..."): a long title, the exact year, every
+    // number of the title in the entry (refslearn147). With one letter in ten wrong at most, one of its pieces of eight
+    // letters is in the entry as it is: that is asked first, the distance costs more.
+    const noAuthor = (r: WvRefRec): boolean => {
+        if (r.ct.length < LONG_ALONE || !yearIn(entryYears, r)) return false;
+        let at = -1;
+        for (let i = 0; i + 8 <= r.ct.length && at < 0; i += 8) { const p = c.indexOf(r.ct.substr(i, 8)); if (p >= 0) at = Math.max(0, p - i); }
+        if (at < 0) return false;
+        // The volume a paper is in ("... of mobile drains. in Universal acess to ...") is not the work cited.
+        if (at4 === undefined) at4 = compactMap(raw, c);
+        if (!at4 || /[.,;:?!”"»]\s*(?:in|dans|en)[:\s]/i.test(raw.slice(0, at4[at] + 1))) return false;
+        return (r.title.match(/\d+/g) || []).every((n) => new RegExp("(?<!\\d)" + n + "(?!\\d)").test(raw));
+    };
+    // The record's title without its last bracket, a phrase of its own in the entry: "Higher Rain Theory" for "Higher
+    // Rain Theory (WET-170)"; the record's web address, whole (refslearn147). The first author and the exact year, as
+    // for all of this step, and one work only.
+    const named: WvRefRec[] = [];
+    const web = /https?:|www\./i.test(raw);
+    const phrase = (x: string, address: boolean): boolean => {
+        const i = c.indexOf(x);
+        if (i < 0) return false;
+        if (at4 === undefined) at4 = compactMap(raw, c);
+        if (!at4) return false;
+        const after = raw.slice(at4[i + x.length - 1] + 1);
+        if (address) return /(?:https?:\s?\/\s?\/|www\.)\s*(?:www\.)?$/i.test(raw.slice(0, at4[i])) && !/^\/?[^\s.,;)\]>/]|^[.,;/]+[\p{L}\d]/u.test(after);
+        return /(?:^|[.,:;)"“”'‘’«»])\s*$/.test(raw.slice(0, at4[i])) && /^[”"’'»]?\s*(?:[.,;([]|$)/.test(after);
+    };
     let bestErr = 1;
     // Every candidate within the step's tolerance, for the tie (APPROX_TIE).
     const approx: Array<{ r: WvRefRec; err: number }> = [];
@@ -1902,11 +2259,14 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         // order (`ord`), so a tie goes where it always went.
         const cand = new Set<number>();
         for (const s of leadRuns) for (const id of ix.byYearForm.get(y + "|" + s) || []) cand.add(id);
-        for (const id of ix.byYearOther.get(y) || []) { const r = rec(id); if (r && leadHas(r.first)) cand.add(id); }
+        for (const id of ix.byYearOther.get(y) || []) { const r = rec(id); if (r && (r.first ? leadHas(r.first) : noAuthor(r))) cand.add(id); }
         if (!cand.size) continue;
         const ordered = Array.from(cand).map((id) => rec(id)).filter((r): r is WvRefRec => !!r).sort((a, b) => a.ord - b.ord);
         for (const r of ordered) {
             if (excluded(r) || refused.has(r.id)) continue;
+            if (cited.length && holdsPage(r)) inside.push(r);
+            if (r.cb && yearIn(entryYears, r) && firstAuthorIs(raw, r.first, r.forms) && phrase(r.cb, false)) named.push(r);
+            else if (web && r.ua && yearIn(entryYears, r) && firstAuthorIs(raw, r.first, r.forms) && phrase(r.ua, true)) named.push(r);
             const max = Math.floor(r.ct.length * APPROX_ERR);
             const d = wvRefApproxDistance(r.ct, c, max);
             if (d > max) continue;
@@ -1932,6 +2292,15 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         return won.length > 1 ? { ids, how: "approx", ambiguous: won.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "approx" };
     }
 
+    if (named.length) {
+        const ids = copiesOf(ix, named[0], excluded);
+        if (named.every((r) => ids.indexOf(r.id) >= 0)) return { ids, how: "approx" };
+    }
+    if (inside.length) {
+        const ids = copiesOf(ix, inside[0], excluded);
+        if (inside.every((r) => ids.indexOf(r.id) >= 0)) return { ids, how: "volpage" };
+    }
+
     // 5. A title of 5 to 9 letters and digits (1.2.1-refs.8; r3's "[23] Ross
     //    Girshick. Fast R-CNN. In ICCV, 2015."): by the entry's first author,
     //    of the year the entry writes, and as a phrase of its own -- after a
@@ -1946,8 +2315,8 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
             for (let i = c.indexOf(r.ct); i >= 0; i = c.indexOf(r.ct, i + 1)) {
                 const start = pos2[i], end = pos2[i + r.ct.length - 1] + 1;
                 // Since 1.2.1-citd.1 also CJK brackets and stops ("「", "《", "．", "，") and the
-                // document type GB/T 7714 writes after a title ("论乡村重构[J]", "[M]", "[D]").
-                if (/(?:^|[.,;:”"“'(「『《【〈（．，。、：])\s*$/.test(raw.slice(Math.max(0, start - 3), start)) && /^\s*(?:[.,;:”"’')」』》】〉）．，。、：]|\[[A-Z/]{1,6}\]|$)/.test(raw.slice(end, end + 8))) {
+                // document type GB/T 7714 writes after a title; since refslearn147 a closing bracket ("(2015) Icy jets.") and "‘" before it ("论乡村重构[J]", "[M]", "[D]").
+                if (/(?:^|[.,;:”"“'‘)(「『《【〈（．，。、：])\s*$/.test(raw.slice(Math.max(0, start - 3), start)) && /^\s*(?:[.,;:”"’')」』》】〉）．，。、：]|\[[A-Z/]{1,6}\]|$)/.test(raw.slice(end, end + 8))) {
                     return { ids: copiesOf(ix, r, excluded), how: "title" };
                 }
             }
@@ -1987,7 +2356,7 @@ function copiesOf(ix: WvRefIndex, r: WvRefRec, excluded: (r: WvRefRec) => boolea
             for (const id of cands) {
                 if (out.indexOf(id) >= 0) continue;
                 const o = ix.items.get(id);
-                if (!o || excluded(o) || !held.every((h) => titleCopy(h, o, true)) || !held.some((h) => titleCopy(h, o))) continue;
+                if (!o || excluded(o) || held.some((h) => undecided(ix, h, o)) || !held.every((h) => titleCopy(h, o, true)) || !held.some((h) => titleCopy(h, o))) continue;
                 take(id);
                 held.push(o);
                 grew = true;
@@ -2015,6 +2384,13 @@ function copiesOf(ix: WvRefIndex, r: WvRefRec, excluded: (r: WvRefRec) => boolea
  *  title holds the other: a book and a chapter that carries the book's DOI. A copy whose
  *  title is off, a version retitled, keeps its first author: one work. */
 function otherWork(a: WvRefRec, b: WvRefRec): boolean {
+    // Since citedworks142, under one DOI (not an arXiv one, whose versions are retitled): a book and
+    // its part, or two titles that clearly differ, whoever wrote them (same-work.ts).
+    if (a.dois.some((d) => !d.startsWith(AX_DOI) && b.dois.indexOf(d) >= 0)) {
+        if (wvSwOther(a, b)) return true;
+        // One paper filed in Chinese and in English, its author's name too: the names cannot be compared.
+        if (wvSwTwoScripts(a, b)) return false;
+    }
     if (!a.first || !b.first) return false;
     if (nameForms(a.first, a.forms).indexOf(b.first) >= 0 || nameForms(b.first, b.forms).indexOf(a.first) >= 0) return false;
     if (a.ct.length < MIN_TITLE || b.ct.length < MIN_TITLE) return false;
@@ -2032,6 +2408,27 @@ function titleCopy(a: WvRefRec, b: WvRefRec, noFirst?: boolean): boolean {
     if (a.ct !== b.ct || a.ct.length < MIN_TITLE) return false;
     if (a.dois.length && b.dois.length && !b.dois.some((d) => a.dois.indexOf(d) >= 0)) return false;
     return (noFirst || sameFirst(a, b)) && sameYear(a, b);
+}
+
+/** Is `r`, which has no DOI, a copy of two records whose DOIs differ (a talk and its paper, one title, author and
+ *  year)? Then nothing tells which of the two works it is, and it joins neither: joined to the first one asked, it made
+ *  one work of the two, or not, by the order of the items (B3, refslearn147, 2026-12-26). */
+function ofTwoWorks(ix: WvRefIndex, r: WvRefRec): boolean {
+    if (r.dois.length || r.ct.length < MIN_TITLE) return false;
+    const by = ix.byTitle.get(r.ct);
+    if (!by || by.size < 3) return false;
+    let first: WvRefRec | null = null;
+    for (const id of by) {
+        const o = ix.items.get(id);
+        if (!o || !o.dois.length || !titleCopy(r, o)) continue;
+        if (first && !o.dois.some((d) => first!.dois.indexOf(d) >= 0)) return true;
+        first = first || o;
+    }
+    return false;
+}
+/** Does one of the two have a DOI and the other stand between two works (ofTwoWorks)? */
+function undecided(ix: WvRefIndex, a: WvRefRec, b: WvRefRec): boolean {
+    return a.dois.length ? !b.dois.length && ofTwoWorks(ix, b) : b.dois.length > 0 && ofTwoWorks(ix, a);
 }
 
 /** One first author, or one record without any: the same compact surname, one of the
@@ -2060,6 +2457,7 @@ function sameWork(ix: WvRefIndex, a: WvRefRec, b: WvRefRec): boolean {
     if (a.id === b.id) return true;
     if (otherWork(a, b)) return false;
     if (a.dois.some((d) => b.dois.indexOf(d) >= 0)) return true;
+    if (undecided(ix, a, b)) return false;
     if (titleCopy(a, b)) return true;
     const ca = copiesOf(ix, a, () => false);
     if (ca.indexOf(b.id) >= 0) return true;

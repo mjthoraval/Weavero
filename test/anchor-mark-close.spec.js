@@ -73,7 +73,7 @@ describe("Weavero — the anchor mark follows the window count when a window clo
 		const w2 = await wvT.waitFor(() => Zotero.getMainWindows().find(w => !existing.has(w)), 15000);
 		assert.isOk(w2, "second main window opened");
 		// The first window keeps focus while the second one loads (tests.md).
-		try { win.focus(); } catch (e) {}
+		await wvT.front(win);
 		try {
 			assert.isOk(await wvT.waitFor(() => w2.document.readyState === "complete"
 				&& w2.ZoteroPane && w2.ZoteroPane.itemsView && w2.ZoteroPane.collectionsView, 20000),

@@ -110,7 +110,10 @@ describe("Weavero — Researchers: one top line, and an arrow that goes back to 
                     await until(() => (act("lookup").getAttribute("title") || "").includes("\n"), "the lookup's tooltip there");
                     assert.deepEqual(shown(), a, w + " px" + (edit ? ", edit mode" : "") + ": the same line");
                     const h = q(".wv-pp-main > .wv-pp-head");
-                    assert.notInclude(ds(id).textContent.replace(h.textContent, ""), id === R.Trevose.id ? "Trevose" : "Orla Penhallow", "the name once");
+                    // "Sources for <name>", the page's title, and no other.
+                    const t = q(".wv-pp-dshead [role='heading']").textContent, name = id === R.Trevose.id ? "Trevose" : "Orla Penhallow";
+                    assert.include(t, name);
+                    assert.notInclude(ds(id).textContent.replace(h.textContent, "").replace(t, ""), name, "the name once more, in the title");
                     act("sources").click();
                     await until(() => page(id), "their page");
                     if (edit) await wv._wvPeoplePageEdit(win, false, "cancel");
@@ -176,7 +179,7 @@ describe("Weavero — Researchers: one top line, and an arrow that goes back to 
             assert.strictEqual(doc.activeElement, act("sources"), "the keyboard stays on the button");
             const x = d.querySelector("[data-wv-pp-act='sources-close']");
             const t = d.querySelector(".wv-pp-dshead [role='heading']");
-            assert.strictEqual(t.textContent, "Data Sources");
+            assert.match(t.textContent.replace(/[⁨⁩]/g, ""), /^Sources for .*Penhallow$/);
             assert.approximately(x.getBoundingClientRect().right, act("more").getBoundingClientRect().right, 0.5, "at the line's right end, under the menu button");
             assert.isAtLeast(t.getBoundingClientRect().top, q(".wv-pp-main > .wv-pp-head").getBoundingClientRect().bottom - 0.5, "under the top line");
             assert.strictEqual(x.getAttribute("aria-label"), "Close");
@@ -195,6 +198,11 @@ describe("Weavero — Researchers: one top line, and an arrow that goes back to 
         const id = R.Penhallow.id;
         await openDs(id);
         const body = q(".wv-pp-dsbody");
+        // The page's upper part low, so that it scrolls whatever it holds.
+        const low = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+        low.id = "wv-test-srchead-low";
+        low.textContent = ".wv-pp-dsbody { max-height: 100px !important; }";
+        doc.documentElement.appendChild(low);
         assert.isAbove(body.scrollHeight, body.clientHeight + 60, "fixture: it scrolls");
         body.scrollTop = 50;
         act("follow").focus();

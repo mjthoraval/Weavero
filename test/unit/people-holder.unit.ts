@@ -33,6 +33,13 @@ describe("lib/people-holder", () => {
         expect([h.n, h.of]).to.deep.equal([2, 3]);
     });
 
+    it("a profile that carries their ORCID iD is them, whatever name it has; with another iD, not", () => {
+        const ME = "0000-0002-1825-0097", OTHER = "0000-0000-0007-1010";
+        const h = (iD: string, orcid?: string) => wvGhOf(page(...times(3, (i) => { const w = work("W" + i, ["G1"], ["A9", "R. Fewcombe", "last"]); Object.assign(w.authorships[0].author, { orcid: "https://orcid.org/" + iD }); return w; })), "G1", { ...RAE, orcid });
+        expect(h(ME, ME)).to.deep.equal({ n: 3, of: 3, next: 0, lead: 3 });
+        for (const x of [h(OTHER, ME), h(ME)]) expect(x).to.deep.equal({ n: 0, of: 3, next: 3, lead: 0 });
+    });
+
     it("a student signs as much, or more: the papers' as today", () => {
         const close = wvGhOf(page(...times(5, (i) => work("W" + i, ["G1"], ["A1", "Rae Fewcombe", "last"], ...(i < 4 ? [["A3", "Clara Ziegenhals", "first"] as Au] : [])))), "G1", RAE)!;
         expect([close, wvGhSays(close)]).to.deep.equal([{ n: 5, of: 5, next: 4, lead: 5 }, false]);
@@ -193,5 +200,32 @@ describe("lib/people-holder", () => {
         expect([r.lines.filter((l) => l.fact === "grant").every((l) => l.status === "suggested"), under()]).to.deep.equal([true, ["Otto Quarrel"]]);
         wvPpAct(r, "grant", "Title S-4", "keep");
         expect(under()).to.deep.equal([""]);
+    });
+    it("the advisor's name, just read, is no form of theirs: the advisor's grants stay the advisor's", async () => {
+        const ls = await wvGhRead(rae(), [{ fact: "link.advisor", value: "Otto Quarrel", source: "thesesfr", status: "confirmed" }], ["A1"], "", OWN, net().get);
+        expect(said(ls)).to.deep.equal([["G1", "signs"], ["G2", ""], ["G3", "holder"], ["G4", ""]]);
+    });
+    it("a co-author's profiles: one by the iD, two by an initial alone, one by the profile itself", () => {
+        const next = (co: (i: number) => Au, orcid: string | null = null) => {
+            const ws = times(6, (i) => work("W" + i, ["G1"], ["A1", "Rae Fewcombe", "last"], co(i)));
+            for (const w of ws) (w.authorships[1].author as { orcid: string | null }).orcid = orcid;
+            return wvGhOf(page(...ws), "G1", RAE)!.next;
+        };
+        expect(next((i) => (i % 2 ? ["A7", "Otto Quarrel"] : ["A8", "O. Quarrel"]), "https://orcid.org/0000-0002-1825-0097")).to.equal(6);
+        expect(next((i) => [i % 2 ? "A7" : "A8", "O. Quarrel"])).to.equal(3);
+        expect(next(() => ["A7", "O. Quarrel"])).to.equal(6);
+        const ten: WvGhFact = { size: 10, years: "", url: "", holder: "" };
+        expect(wvGhBatches(new Map([["G1", 4], ["G2", 5]]), new Map([["G1", ten], ["G2", ten]])), "half of its papers or more").to.deep.equal([["G2"]]);
+    });
+    it("whose grant an answer means: the one profile left, nobody when two are; ORCID's own line is not a profile's word", () => {
+        const OA = "https://openalex.org/", r = rae(), g1 = { id: OA + "G1", display_name: "Dunes", funder_award_id: "K-1", funder: { display_name: "Fund" }, lead_investigator: null, investigators: null };
+        const one = (a: object) => wvGhAwards({ results: [a] }, null, r, []).results[0];
+        r.lines.push({ fact: "openalex", value: "A1", source: "openalex", status: "rejected" }, { fact: "openalex", value: "A2", source: "openalex", status: "suggested" });
+        expect(one(g1).of).to.deep.equal([OA + "A2"]);
+        expect(one({ ...g1, lead_investigator: { author: { id: OA + "A1" } } }), "led by the rejected one").to.not.have.property("lead");
+        r.lines[0].status = "suggested";
+        expect(one(g1), "two of them: not said").to.not.have.property("of");
+        r.lines.push({ fact: "grant", value: "Dunes", source: "orcid", status: "confirmed", grant: { no: "K-1", by: "Fund" } });
+        expect(wvGhAwards(null, { results: [g1] }, r, []).results[0].iD).to.equal("only");
     });
 });

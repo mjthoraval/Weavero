@@ -1,7 +1,11 @@
 // Node-tier tests for scripts/pick-specs-lib.mjs -- the import graph behind
 // `npm run test:pick` (`npm run test:unit`, no Zotero), on a fixture tree.
+// @ts-ignore
+import { existsSync, readFileSync } from "node:fs";
+// @ts-ignore
+import { fileURLToPath } from "node:url";
 import { expect } from "chai";
-import { pickSpecs, parseDiff, parseImports, analyzeSource, enclosingDef } from "../../scripts/pick-specs-lib.mjs";
+import { pickSpecs, parseCutList, parseDiff, parseImports, analyzeSource, enclosingDef } from "../../scripts/pick-specs-lib.mjs";
 
 const UTIL = [
     "export function wvHelperA(x) {",
@@ -210,5 +214,13 @@ describe("pick-specs — the source reader", () => {
     it("a method with its parameters on several lines is still the method", () => {
         const text = ["class _M {", "    async _wvLong(", "        a: number,", "    ) {", "        return a;", "    }", "}"].join("\n");
         expect(enclosingDef(analyzeSource(text), 4)).to.equal("_wvLong");
+    });
+    it("the files every build runs (scripts/cut-specs.txt) are all in test/, sorted, none twice", () => {
+        const root = fileURLToPath(new URL("../..", import.meta.url));
+        const names = parseCutList(readFileSync(root + "scripts/cut-specs.txt", "utf8"));
+        expect(names).to.have.lengthOf.above(80);
+        expect(names.filter((n: string) => !/^[\w.-]+\.spec\.js$/.test(n) || !existsSync(root + "test/" + n))).to.deep.equal([]);
+        expect(names).to.deep.equal([...new Set(names)].sort());
+        expect(parseCutList("# why\na.spec.js  # b\r\n\n  c.spec.js\n")).to.deep.equal(["a.spec.js", "c.spec.js"]);
     });
 });

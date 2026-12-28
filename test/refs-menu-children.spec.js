@@ -630,8 +630,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
 
     it("a document's row by the keys (trusted): Down reaches the row past the buttons above, its buttons show with the highlight, Right / Tab go along it, Left back, Down past its buttons to the next row, Enter opens", async function () {
         install();
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu(multi);
         try {
             const keyOf = { ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Tab: 9 };
@@ -784,6 +783,13 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         }
     });
 
+    /** The window's pointer to (x, y), as a real move: Gecko then knows where it rests (no real cursor moved). */
+    const realMove = (x, y) => {
+        const u = win.windowUtils;
+        if (typeof u.sendMouseEvent === "function") u.sendMouseEvent("mousemove", x, y, 0, 0, 0);
+        else win.synthesizeMouseEvent("mousemove", x, y, { button: 0, clickCount: 0 });
+    };
+
     // da40a1783: a document's row (its entry and its buttons) is a menugroup without the rows' own act; the rows shown
     // stopped at the first one.
     it("past eight rows with a PDF among the hidden ones: \"Show N More\" shows them all", async function () {
@@ -793,10 +799,8 @@ describe("Weavero — references: the menu opens the cited item's attachments an
         const late = await pdfAtt(item, "Table S16b.pdf", "2021-01-01 10:00:00");
         const last = await pdfAtt(item, "Table S18.pdf", "2022-01-01 10:00:00");
         install();
-        // The pointer away from the menu (openMenu): an earlier spec leaves it where that one pressed (wvT.realClick), and resting on
-        // the entry it takes the highlight away. KNOWN FAULT, not covered here (1.3.10 has the same code; repair on
-        // showmore142, after 1.4.0-beta.2): Show N More clicked with the mouse goes, the first row shown comes under the
-        // pointer, Gecko's mouseout clears the highlight (XULButtonElement.cpp), and Down starts at the top of the menu.
+        // The pointer away from the menu (openMenu): an earlier spec leaves it where that one pressed (wvT.realClick), and
+        // resting on the entry it takes the highlight away (the next case).
         const m = await openMenu(item);
         try {
             const all = rowIds(m);
@@ -833,6 +837,84 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             assert.isOk(await wvT.waitFor(() => next.hasAttribute("_moz-menuactive") || null, 3000, 20), "Down: the first row shown (" + active().map(e => e.getAttribute("label")).join() + ")");
         }
         finally { await closeMenu(m); }
+    });
+
+    // Clicked with the mouse, the entry goes and the first row it showed comes under the resting pointer: Gecko's mouseout
+    // cleared the highlight (XULButtonElement.cpp), and Down started at the top of the menu (2026-12-24, 1.3.10 too).
+    it("\"Show N More\" clicked with the mouse, the pointer left on it: Down goes to the first row shown, Up to the last one before; a row pointed at since then counts", async function () {
+        const rowAt = (m, i) => rowsIn(m).filter(r => twelve.getAttachments().includes(Number(r.getAttribute("data-wv-refs-child"))))[i];
+        const on = (m) => Array.from(m.querySelectorAll("menuitem[_moz-menuactive], menu[_moz-menuactive]")).map(e => e.getAttribute("label")).join();
+        for (const { k, i } of [{ k: "ArrowDown", i: 7 }, { k: "ArrowUp", i: 6 }, { k: "left", i: -1 }]) {
+            install();
+            const m = await openMenu(twelve);
+            try {
+                const more = moreOf(m, "attachments"), b = more.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+                // Gecko takes the first move after a menu's opening for the opening's own: two.
+                realMove(x - 1, y);
+                await wvT.sleep(250);   // fixed-wait: past Gecko's 200 ms of tolerance (XULButtonElement.cpp kTolerance)
+                realMove(x, y);
+                assert.ok(await wvT.waitFor(() => more.hasAttribute("_moz-menuactive") || null, 3000, 20), k + ": the pointer highlights the entry");
+                wvT.realClick(win, more);
+                assert.ok(await wvT.waitFor(() => shownIds(m).filter(id => twelve.getAttachments().includes(id)).length === twelveKids.length || null, 3000, 20), k + ": every row shown");
+                // Without this the case would prove nothing: the pointer took the highlight away.
+                assert.ok(await wvT.waitFor(() => !on(m) || null, 3000, 20), k + ": nothing highlighted under the resting pointer (" + on(m) + ")");
+                if (i >= 0) {
+                    wvT.realKey(win, k);
+                    assert.ok(await wvT.waitFor(() => rowAt(m, i).hasAttribute("_moz-menuactive") || null, 3000, 20), k + ": " + rowAt(m, i).getAttribute("label") + ", not " + on(m));
+                    // The keys go on from there.
+                    wvT.realKey(win, k);
+                    const j = i + (k === "ArrowDown" ? 1 : -1);
+                    assert.ok(await wvT.waitFor(() => rowAt(m, j).hasAttribute("_moz-menuactive") || null, 3000, 20), k + " again: " + rowAt(m, j).getAttribute("label") + ", not " + on(m));
+                }
+                else {
+                    // A row pointed at, then the pointer off the menu: Down is Firefox's again, from the top.
+                    const r = rowAt(m, 9).getBoundingClientRect();
+                    realMove(r.left + r.width / 2, r.top + r.height / 2);
+                    assert.ok(await wvT.waitFor(() => rowAt(m, 9).hasAttribute("_moz-menuactive") || null, 3000, 20), "the row pointed at is highlighted");
+                    realMove(2, 2);
+                    assert.ok(await wvT.waitFor(() => !on(m) || null, 3000, 20), "the pointer off the menu: nothing highlighted");
+                    wvT.realKey(win, "ArrowDown");
+                    assert.ok(await wvT.waitFor(() => on(m) || null, 3000, 20), "Down highlights an entry");
+                    assert.isFalse(rowsIn(m).some(q => q.hasAttribute("_moz-menuactive")), "from the top of the menu, not a row (" + on(m) + ")");
+                }
+            }
+            finally { realMove(2, 2); await closeMenu(m); }
+        }
+    });
+
+    // Gecko drops a move now and then, and refsMoveHighlight tries again 50 ms later, then once more after the move that
+    // worked: a second Down in between was taken back to the first row (one red in a run of 100 specs, 2026-12-25).
+    it("\"Show N More\" clicked with the mouse, Down's first move lost: a second Down right after stays on the next row", async function () {
+        const rowAt = (m, i) => rowsIn(m).filter(r => twelve.getAttachments().includes(Number(r.getAttribute("data-wv-refs-child"))))[i];
+        install();
+        const m = await openMenu(twelve);
+        try {
+            const more = moreOf(m, "attachments"), b = more.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+            realMove(x - 1, y);
+            await wvT.sleep(250);   // fixed-wait: past Gecko's 200 ms of tolerance (XULButtonElement.cpp kTolerance)
+            realMove(x, y);
+            assert.ok(await wvT.waitFor(() => more.hasAttribute("_moz-menuactive") || null, 3000, 20), "the pointer highlights the entry");
+            wvT.realClick(win, more);
+            assert.ok(await wvT.waitFor(() => shownIds(m).filter(id => twelve.getAttachments().includes(id)).length === twelveKids.length || null, 3000, 20), "every row shown");
+            assert.ok(await wvT.waitFor(() => !m.querySelector("[_moz-menuactive]") || null, 3000, 20), "nothing highlighted under the resting pointer");
+            const first = rowAt(m, 7), next = rowAt(m, 8);
+            let lost = 0;
+            first.dispatchEvent = () => { lost++; delete first.dispatchEvent; return true; };
+            // The second Down as soon as the first one's row is highlighted.
+            const second = new Promise((done) => {
+                const mo = new win.MutationObserver(() => { if (first.hasAttribute("_moz-menuactive")) { mo.disconnect(); done(true); } });
+                mo.observe(first, { attributes: true, attributeFilter: ["_moz-menuactive"] });
+                win.setTimeout(() => { mo.disconnect(); done(false); }, 3000);
+            });
+            wvT.realKey(win, "ArrowDown");
+            assert.isTrue(await second, "the first Down reaches the first row shown, at the second try");
+            assert.equal(lost, 1, "fixture: its first move was lost");
+            wvT.realKey(win, "ArrowDown");
+            assert.ok(await wvT.waitFor(() => next.hasAttribute("_moz-menuactive") || null, 3000, 5), "the second Down reaches the next row");
+            await wvT.sleep(300);   // fixed-wait: room for the late retry (50 ms after the move) to take it back
+            assert.isTrue(next.hasAttribute("_moz-menuactive"), "it stays there, not back on " + first.getAttribute("label"));
+        }
+        finally { realMove(2, 2); await closeMenu(m); }
     });
 
     // Review 2026-12-02: the window's capture `command` listener of a menu with Show N More went
@@ -900,8 +982,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     it("the captions are not entries: Up and Down pass them, the pointer does not highlight them, a click runs nothing and leaves the menu open, nothing focuses them", async function () {
         install();
         answer = true;
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu(five);
         try {
             const caps = Array.from(m.querySelectorAll(":scope > menucaption"));

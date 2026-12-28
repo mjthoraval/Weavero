@@ -3,7 +3,7 @@
 // Survey 2026-10-06 step 4 (branch next): the items-list filter's
 // row-provider translation is installed ONCE per instance as lib/wrap.ts
 // layers ("filter"; v9's null-safe probes "v9safe") that read the per-apply
-// view `rp._wvFilterView = {keep, keepRowsLen}` -- an apply publishes a new
+// view `rp._wvFilterView = {keep, keepRowsLen, ids}` -- an apply publishes a new
 // view and installs nothing. The manual-expand tracker is its own layer
 // ("userOpenTracking") UNDER the translation, left in place by filter
 // clears. One removal body (`_wvFilterPatchRemove`) serves the inactive
@@ -169,7 +169,7 @@ describe("Weavero — filter translation as wrap layers", () => {
         assert.notInclude(applyS, "restoreField(");
         assert.notInclude(applyS, "delete rp.getRow");
         assert.include(wvT.src("_wvFilterApplyPrepare"), "this._wvFilterPatchInstall(rp, itemsView, isV9)");
-        assert.include(wvT.src("_wvFilterApplyPublish"), "rp._wvFilterView = { keep, keepRowsLen }");
+        assert.include(wvT.src("_wvFilterApplyPublish"), "rp._wvFilterView = { keep, keepRowsLen, ids: ");
         const removeS = wvT.src("_wvFilterPatchRemove");
         assert.notInclude(removeS, "userOpenTracking");
         assert.notInclude(removeS, "_wvUserOpenTrackingPatched");

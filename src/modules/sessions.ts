@@ -1894,7 +1894,11 @@ class _TabSessionsMixin {
                 ".wv-sessscope > .wv-sessmenu-row:hover { background: rgba(" + WV_SESSION_AMBER_RGB + ",0.32); }",
                 // The session body scrolls inside the box when tall, so the title bar
                 // stays put and the Sessions list below the box stays reachable.
-                ".wv-sess-body { padding: 5px 7px; max-height: 55vh; overflow-y: auto; }",
+                // The end padding keeps a row's ✕ clear of the bar: on macOS it lies over the
+                // content and grows under the mouse. Border-box: _wvTabsMenuFitListHeight sets
+                // max-height from clientHeight, which counts the padding.
+                ".wv-sess-body { box-sizing: border-box; padding-block: 5px; padding-inline: 7px 10px;",
+                "  max-height: 55vh; overflow-y: auto; scrollbar-width: thin; }",
                 // Inside a session, the per-window rails stay neutral (no current).
                 ".wv-sessscope .wv-winscope { margin-bottom: 4px; }",
                 ".wv-sess-body .wv-winscope:last-child { margin-bottom: 0; }",

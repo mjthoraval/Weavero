@@ -135,6 +135,7 @@
          *  run; everywhere else they run as ever. Bring an entry back with its
          *  feature. */
         NATIVE_RETIRED: [
+            /^Weavero — List all Tabs: the session's scrollbar stays off the rows' close buttons, and is the only one a reader window$/,
             /^Weavero — Move Tab in a reader window lists that window's tab groups/,
             /^Weavero — the main window reopens on its own collection/,
             /^Weavero — the background-restore focus guard ends/,
@@ -221,6 +222,25 @@
             return () => { if (own) p._wvReadingListActive = orig; else delete p._wvReadingListActive; };
         },
         /** The plugin method `name`, or a failure. */
+        /** A TRUSTED key in `w`, as a real one: the window's own default actions run (Tab moves the focus, Enter presses the
+         *  focused button), which no dispatched event does. `mods`: { shift, ctrl, alt }. */
+        realKey(w, key, mods) {
+            const C = /** @type {any} */ (Components);
+            const t = C.classes["@mozilla.org/text-input-processor;1"].createInstance(C.interfaces.nsITextInputProcessor);
+            if (!t.beginInputTransactionForTests(w)) throw new Error("wvT.realKey: the text input processor is busy");
+            const codes = { Tab: 9, Enter: 13, Escape: 27, " ": 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35 };
+            const K = (k, code, keyCode) => new w.KeyboardEvent("", { key: k, code, keyCode });
+            const held = [];
+            if (mods && mods.shift) held.push(K("Shift", "ShiftLeft", 16));
+            if (mods && mods.ctrl) held.push(K("Control", "ControlLeft", 17));
+            if (mods && mods.alt) held.push(K("Alt", "AltLeft", 18));
+            for (const m of held) t.keydown(m);
+            const letter = /^[a-z]$/i.test(key) ? key.toUpperCase() : "";   // Gecko refuses a `code` that names no key: "KeyX", not "x"
+            const ev = letter ? K(key, "Key" + letter, letter.charCodeAt(0)) : K(key, key === " " ? "Space" : key, codes[key] || 0);
+            t.keydown(ev);
+            t.keyup(ev);
+            for (const m of held.reverse()) t.keyup(m);
+        },
         method(name) {
             const p = wvT.plugin();
             if (!p) wvT.absent("plugin");

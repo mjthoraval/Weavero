@@ -155,6 +155,7 @@ const WV_FILTER_RP_MEMBERS: Array<[string, string]> = [
     ["expandAllRows", "_wvOrigExpandAllRows"],
     ["collapseAllRows", "_wvOrigCollapseAllRows"],
     ["expandToItem", "_wvOrigExpandToItem"],
+    ["_addRow", "_wvOrigAddRow"],
 ];
 
 // PubMed identifiers live in the Extra field by Zotero convention
@@ -801,7 +802,7 @@ interface WvCountPane extends HTMLElement {
 interface WvSelRows {
     _rowMap: Record<string, number>;
     _rows: Array<{ id?: number | string; ref: { id: number } }>;
-    _wvFilterView?: { keep: number[]; keepRowsLen: number };
+    _wvFilterView?: { keep: number[]; keepRowsLen: number; ids?: (number | undefined)[] };
     expandToItem?: (id: number) => void;
 }
 interface WvSelView extends WvSelRows { rowProvider?: WvSelRows; }
@@ -1468,6 +1469,14 @@ class _FilterMixin {
                 return rp._wvOrigGetLevel(r);
             });
         }
+        // Zotero appends a new top-level row at getRowCount(), the FILTERED count here: it landed among an open paper's
+        // rows and was lost with them (test/filter-add-row.spec.js). That place only is put right; any other is the caller's.
+        // The view is void from there on: Zotero then closes that paper to sort, and with as many rows as before the old view was trusted.
+        wvWrap(rp, "_addRow", "filter", tag, (orig: (row: { level?: number }, at: number, skip?: boolean) => void) => function (this: Record<string, unknown>, row: { level?: number }, at: number, skip?: boolean) {
+            const append = !this[SELF] && !stale() && !!row && !row.level && at === rp._wvFilterView.keep.length;
+            if (append) { at = rp._rows.length; rp._wvFilterView = null; rp._wvKeepRowsLen = -1; }
+            return orig.call(this, row, at, skip);
+        });
         // The container probes call `this.getRow(idx)` internally --
         // method-dispatch on `rp.getRow` (the translating wrapper). Set SELF
         // for the duration of the original call so the inner getRow sees
@@ -7594,7 +7603,16 @@ class _FilterMixin {
         if (typeof rp.expandToItem === "function" && itemsView.rowProvider) {
             for (const id of ids) if (rp._rowMap[id] === undefined) rp.expandToItem(id);
         }
-        const keep = live();
+        let keep = live();
+        // Rows that only changed places (a title edited, and Zotero selects its paper again): their count is the same, so
+        // the view looks right while its numbers are the old order's. The paper asked for looked hidden, and
+        // the filter was taken off for it (2026-12-27). The same papers, where they are now.
+        const ids0 = rp._wvFilterView && rp._wvFilterView.ids;
+        if (keep && ids0 && keep.some((r, i) => rp._rows[r]?.ref?.id !== ids0[i])) {
+            const kept = new Set(ids0);
+            keep = rp._rows.flatMap((row, i) => (row && row.ref && kept.has(row.ref.id) ? [i] : []));
+            rp._wvFilterView = { keep, keepRowsLen: rp._rows.length, ids: keep.map((i) => rp._rows[i]!.ref.id) };
+        }
         if (!keep || (!noRecurse && ids.some((id) => rp._rowMap[id] === undefined))) return null;
         const shown: Record<string, number> = {};
         for (let f = 0; f < keep.length; f++) {
@@ -16004,7 +16022,7 @@ class _FilterMixin {
         // per instance by _wvFilterPatchInstall, before the cascade) read it
         // on every call; a view whose watermark disagrees with `_rows.length`
         // is stale and they pass through to the natives.
-        rp._wvFilterView = { keep, keepRowsLen };
+        rp._wvFilterView = { keep, keepRowsLen, ids: keep.map((i: number) => rp._rows[i]?.ref?.id) };
         // V9-COMPAT: the table's captured props and the windowed list's
         // count are rebound on every apply (robust to re-construction).
         if (isV9) this._wvFilterPatchV9Props(itemsView, rp);

@@ -86,3 +86,15 @@ describe("lib/open-guard — wvIsImageFileName()", () => {
         expect(wvIsImageFileName("toc.png.exe")).to.equal(false);
     });
 });
+
+describe("lib/open-guard -- a name with a last slash", () => {
+    it("is read as without it", () => {
+        for (const p of ["/share/Tool.app/", "C:\\x\\Tool.app\\"]) expect(wvIsRunnableFile(p), p).to.equal(true);
+        for (const p of ["/share/papers/", "/"]) expect(wvIsRunnableFile(p), p).to.equal(false);
+    });
+    it("is a folder: only the kinds macOS runs or installs count", () => {
+        for (const p of ["/share/Tool.app/", "/share/Tool.APP//", "/share/x.pkg/", "/share/x.prefPane/", "/share/x.workflow/"]) expect(wvIsRunnableFile(p), p).to.equal(true);
+        for (const p of ["//server/share/three.js/", "/share/my.com/", "C:\\x\\chart.js\\"]) expect(wvIsRunnableFile(p), p).to.equal(false);
+        for (const p of ["/share/three.js", "/share/my.com"]) expect(wvIsRunnableFile(p), p).to.equal(true);
+    });
+});

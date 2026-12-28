@@ -45,6 +45,7 @@ import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from 
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
+import { wvCollLeft, wvDialogOpen, wvLeftActed, wvNobodyInFront } from "../lib/coll-left";
 import { wvAdvSearchGeometry, wvAdvSearchWindowArgs, wvIsLibraryTabID, wvItemsTreeEl, wvItemsTreeEls, wvLibraryViews, wvMainWins, wvNativeWindows, wvPaneOpenSettingNames, wvViewEl, wvViewEls, wvWindowArgs, wvWinType } from "../lib/windows";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvBestAttachmentPick } from "../lib/best-attachment";
@@ -1260,6 +1261,9 @@ class _PaneMixin {
         } catch (e) { (this as any)._wvPendingDevWindowSelect = null; }
     }
 
+    /** Another program is in front of every window of Zotero's. A method: a test says so without leaving Zotero. */
+    _wvNobodyInFront(): boolean { return wvNobodyInFront(); }
+
     /** Two gestures on the collections tree (MJT, 2026-09-22).
      *
      *  MIDDLE-CLICK on a row opens it in a new main window and the current
@@ -1733,6 +1737,8 @@ class _PaneMixin {
                         try { if (pnd.timer) win.clearTimeout(pnd.timer); } catch (_) {}
                         restore(pnd.c);
                     };
+                    /** The user went to another program: the selection is given back there too (lib/coll-left.ts). */
+                    const left = wvCollLeft({ now: () => { const pnd = st._wvCollPending; return pnd ? pnd.c : null; }, away: () => { const p = live(); return !!p && p._wvNobodyInFront(); }, home: () => Services.focus.activeWindow === win, dialog: wvDialogOpen, give: settle });
                     const onRightDown = (e: any) => {   // every mousedown on the pane: resolve, then settle
                         try {
                             // The row is read BEFORE settling: a pending restore repaints
@@ -1894,7 +1900,8 @@ class _PaneMixin {
                             // Weavero's own entry needs no selection: restore afterwards.
                             if (e.target && e.target.hasAttribute && e.target.hasAttribute("data-wv-collection-open")) return;
                             st._wvCollMenuActed = true;
-                            c.acted = true;
+                            wvLeftActed(c, (e.target && e.target.id) || "");
+                            left.look();
                             try {
                                 const r = cvOf().getRow(idxOf(c.ctxId));
                                 c.knownLib = r && r.ref && r.ref.libraryID != null ? r.ref.libraryID : Zotero.Libraries.userLibraryID;
@@ -1992,6 +1999,7 @@ class _PaneMixin {
                     doc.addEventListener("command", onCommand, true);
                     doc.addEventListener("mousedown", settleOutside, true);   // a pending verdict settles before the input is handled
                     doc.addEventListener("keydown", settle, true);
+                    win.addEventListener("deactivate", left.look);
                     menu.addEventListener("popuphidden", onHidden);
                     st._wvCollTreeGestures = { onRightDown, onRightUp, onMiddleUp, onContext, onHidden, onShowing, onCommand, settle };   // for the guard
                     const undo: WvViewUndo = (gone) => {
@@ -2005,6 +2013,8 @@ class _PaneMixin {
                             doc.removeEventListener("command", onCommand, true);
                             doc.removeEventListener("mousedown", settleOutside, true);
                             doc.removeEventListener("keydown", settle, true);
+                            win.removeEventListener("deactivate", left.look);
+                            left.stop();
                             menu.removeEventListener("popuphidden", onHidden);
                         } catch (_) {}
                         // The view is gone: no selection to give back (ZoteroPane's collections

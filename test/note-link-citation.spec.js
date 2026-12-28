@@ -15,6 +15,8 @@
 //    note annotation: the citation with its page;
 //  - the link stays; a link already followed by a citation of the same
 //    item gets no second one;
+//  - a monospaced block or a formula takes text only: its addresses are
+//    not offered, and it stays whole;
 //  - not convertible (greyed, a tooltip says why): a note, a file with no
 //    parent, a library not in this profile, a web link;
 //  - one Ctrl+Z takes a whole batch back; the citation's item data reaches
@@ -23,7 +25,7 @@
 
 describe("Weavero — citations after Zotero links in a note", function () {
     this.timeout(120000);
-    let wv, win, doc, ZP, P1, P2, A1, S1, H1, N1, NT, note, ed;
+    let wv, win, doc, ZP, P1, P2, A1, S1, H1, N1, NT, note, ed, CODE;
     const NEEDLE = "WV-NOTECITE-SPEC";
     const lib = () => Zotero.Libraries.userLibraryID;
     const sel = (key) => "zotero://select/library/items/" + key;
@@ -125,6 +127,7 @@ describe("Weavero — citations after Zotero links in a note", function () {
         NT.setNote("<p>WVNC a linked note</p>");
         await NT.saveTx();
         const pdf = (q) => "zotero://open-pdf/library/items/" + A1.key + q;
+        CODE = "run " + sel(P2.key) + " now\nline two";
         note = new Zotero.Item("note");
         note.libraryID = lib();
         note.setNote('<div data-schema-version="9">'
@@ -136,6 +139,7 @@ describe("Weavero — citations after Zotero links in a note", function () {
             + '<p>Quote link <a href="' + pdf("?annotation=" + H1.key) + '">quote me</a>.</p>'
             + '<p>Remark link <a href="' + pdf("?annotation=" + N1.key) + '">remark</a>.</p>'
             + "<p>Bare " + sel(P2.key) + " text</p>"
+            + "<pre>" + CODE + "</pre>"
             + '<p>Not these: <a href="' + sel(NT.key) + '">a note</a>, <a href="' + sel(S1.key) + '">loose file</a>, '
             + '<a href="zotero://select/groups/999999/items/ABCDEFGH">elsewhere</a>, <a href="https://example.com/wvnc">web</a>.</p>'
             + "</div>");
@@ -301,6 +305,17 @@ describe("Weavero — citations after Zotero links in a note", function () {
         finally { closeMenu(menu); }
         expect(label).to.equal("Add Citations After Links in Selection (2)");
         expect(await wvT.waitFor(() => ([...ed.d.querySelectorAll(".ProseMirror p")].filter((p) => /Batch/.test(p.textContent) && p.querySelector(".citation")).length === 2 ? true : null), 5000)).to.equal(true);
+    });
+
+    it("an address in a monospaced block: not offered, not counted, and the block stays whole", function () {
+        // It takes text only: a citation cut it in two, and its second half became an ordinary paragraph (2026-12-27).
+        const pre = ed.d.querySelector(".ProseMirror pre"), menu = menuAt(pre.querySelector("[data-wv-href]") || pre);
+        try { expect(entry(menu, "wv-note-cite-link"), "no entry on it").to.equal(null); }
+        finally { closeMenu(menu); }
+        const inCode = wv._wvNcLinks(ed.f, { mode: "all" }).links.filter((l) => l.href === sel(P2.key)).length;
+        expect(inCode, "the bare one and the two of the batch").to.equal(3);
+        expect([...ed.d.querySelectorAll(".ProseMirror pre")].map((p) => p.textContent), "after all links and a selection").to.deep.equal([CODE]);
+        expect([...saved().querySelectorAll("pre")].map((p) => p.textContent), "and saved").to.deep.equal([CODE]);
     });
 
     it("the setting off: no entries", async function () {

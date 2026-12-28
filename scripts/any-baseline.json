@@ -1,6 +1,6 @@
 {
   "_about": "Explicit `any` per file in src/, held by scripts/check-any.mjs (prebuild). Lower it with `node scripts/check-any.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's any, a counter change), in its own build: commit, never by hand.",
-  "total": 17505,
+  "total": 17493,
   "files": {
     "src/doc-layer-worker.ts": 8,
     "src/index.ts": 457,
@@ -102,8 +102,8 @@
     "src/modules/tab-groups.ts": 985,
     "src/modules/tab-split-dock.ts": 117,
     "src/modules/tab-split-follow.ts": 125,
-    "src/modules/tab-split.ts": 546,
-    "src/modules/tabs.ts": 1849,
+    "src/modules/tab-split.ts": 539,
+    "src/modules/tabs.ts": 1844,
     "src/modules/title-lines.ts": 82,
     "src/modules/undo.ts": 19,
     "src/modules/upstream-fixes.ts": 181,

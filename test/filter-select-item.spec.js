@@ -192,6 +192,22 @@ describe("Weavero — selectItem under the items-list filter", function () {
         assert.strictEqual(rp.getRowCount(), rp._rows.length, "the whole list shows");
     });
 
+    it("the selected item's title changed, so that it moves in the list: the filter stays on, the item stays selected", async function () {
+        await apply(abstractFilter());
+        const before = titles(shown()).length;
+        await zp.selectItem(V.id);
+        for (const title of ["wvsel a0 moved up", "wvsel g last"]) {
+            V.setField("title", title);
+            await V.saveTx();
+            await wvT.sleep(1200);   // fixed-wait: Zotero's sort and its selection, and the applies after them
+            await quiet();
+            assert.isTrue(filterOn(), "the filter stays on: " + title);
+            assert.lengthOf(shown(), before, "as many items shown");
+            for (const x of [N1, N2, N3]) assert.notInclude(shown(), x.id, "the hidden ones stay hidden");
+            assert.deepEqual(titles(selectedIDs()), titles([V.id]));
+        }
+    });
+
     it("with no filter nothing changes (Zotero's own, the control)", async function () {
         await apply(none());
         for (const x of [T, N1, V]) {

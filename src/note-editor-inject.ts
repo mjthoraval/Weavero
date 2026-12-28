@@ -17,6 +17,7 @@
 // colours `.wv-note-linkified` via CSS and launches `[data-wv-href]` on click.
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
+import type { Node as PmNode } from "prosemirror-model";
 import { buildUrlRegex, joinSchemeAlt, WV_NOTE_SCAN_MAX } from "./lib/links";
 import { wvTrimTrailing } from "./lib/text";
 
@@ -46,7 +47,9 @@ import { wvTrimTrailing } from "./lib/text";
     // bundle takes this one. 15: the citations back (branch notecite merged,
     // MJT 2026-11-20) -- past 14, so a page running the bundle without them
     // takes this one.
-    const INJECT_V = 15;
+    // 16: no citation in a monospaced block or a formula (2026-12-27); 17 has
+    // it on the 1.4 line, whose 16 is something else.
+    const INJECT_V = 16;
 
     /** CROSS-BUNDLE DecorationSet interop (issue #37 -- "Search in notes
      *  does not find anything", root-caused 2026-08-27).
@@ -870,12 +873,20 @@ import { wvTrimTrailing } from "./lib/text";
     const ZLINK_RE = /zotero:\/\/(?:select|open|open-pdf|note)\/[^\s<>"'`]+/g;
     const QUOTE_NODES = ["highlight", "underline_annotation"];
 
+    /** Whether a citation can stand in `node`. A monospaced block and a formula
+     *  take text only: ProseMirror cuts them in two to make room for one. */
+    const takesCitation = (node: PmNode): boolean => {
+        const cite = node.type.schema.nodes.citation;
+        return !!cite && !!node.type.contentMatch.matchType(cite);
+    };
+
     /** Every Zotero link in `doc`: a link mark whose href is zotero://, and a
      *  bare zotero:// address in text with no link mark. `insertAt` is right
      *  after the link -- after the quote node holding it, whose content
-     *  takes text only. `cites` / `quoted`: the citation URIs and quoted
-     *  annotation keys already right after it (past spaces), so a link is
-     *  never given the same citation twice. */
+     *  takes text only; a block with no place for a citation has none.
+     *  `cites` / `quoted`: the citation URIs and quoted annotation keys already
+     *  right after it (past spaces), so a link is never given the same
+     *  citation twice. */
     function zoteroLinksOf(state: any): any[] {
         const doc = state.doc;
         const linkType = state.schema.marks.link;
@@ -903,6 +914,7 @@ import { wvTrimTrailing } from "./lib/text";
         };
         doc.descendants((node: any, pos: number) => {
             if (!node.inlineContent || QUOTE_NODES.indexOf(node.type.name) >= 0) return true;
+            if (!takesCitation(node)) return false;
             node.forEach((child: any, offset: number) => {
                 const at = pos + 1 + offset;
                 if (QUOTE_NODES.indexOf(child.type.name) >= 0) {
@@ -1008,7 +1020,7 @@ import { wvTrimTrailing } from "./lib/text";
                 if (nd.isText && !nd.text.trim()) continue;
                 parts.push(schema.text(" "), nd);
             }
-            if (!parts.length) continue;
+            if (!parts.length || !takesCitation(tr.doc.resolve(p.insertAt).parent)) continue;
             tr = tr.insert(p.insertAt, parts);
             n++;
         }

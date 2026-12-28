@@ -4709,6 +4709,28 @@ class _TabsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvSetTabPinned err: " + e); return false; }
     }
 
+    /** The pin pass met a tab whose item gives no key (`_tabPinKey`): not known to
+     *  Zotero yet, or deleted. Load it, and pass again in the windows that asked
+     *  once it is there. A deleted item stays on the list, so it is asked for once:
+     *  the pass ran again whatever the load brought, without end for a tab whose
+     *  item is gone (review 2026-12-27; guard pin-gone-item.spec.js). */
+    _wvPinAskItem(win: Window, iid: number | undefined) {
+        if (!iid) return;
+        const self = this as unknown as { _wvPinAsked?: Map<number, Set<Window>> };
+        const asked = self._wvPinAsked || (self._wvPinAsked = new Map());
+        const waiting = asked.get(iid);
+        if (waiting) { if (waiting.size) waiting.add(win); return; }
+        const wins = new Set<Window>([win]);
+        asked.set(iid, wins);
+        Zotero.Items.getAsync(iid).then((item) => {
+            const again = [...wins];
+            wins.clear();
+            if (!item) return;
+            asked.delete(iid);
+            for (const w of again) if (!w.closed) this._applyPinnedTabs(w);
+        }).catch((e) => { asked.delete(iid); Zotero.logError(e); });
+    }
+
     /** Reconcile the tab strip with the persisted pin list. THIS RUNS ON
      *  EVERY TAB-BAR MUTATION (the observer above), so it MUST NOT force
      *  positions — Zotero's tab order is the source of truth for ordering
@@ -4792,29 +4814,7 @@ class _TabsMixin {
                 }
                 const k = this._tabPinKey(tab);
                 if (!k) {
-                    // `_tabPinKey` returns null when the underlying item
-                    // isn't in the cache yet. On restart, Zotero re-creates
-                    // tab DOM nodes from session before warming items —
-                    // reader tabs self-load when the reader bootstraps,
-                    // but a note tab can sit with its item un-cached
-                    // indefinitely (until the user clicks it), leaving
-                    // the pin pref unable to match → the tab renders
-                    // expanded among the icon-only pins. Kick off an
-                    // async load so we can re-fire once the item lands.
-                    const iid = tab.data && tab.data.itemID;
-                    if (iid) {
-                        if (!(this as any)._wvPinPendingIIDs) {
-                            (this as any)._wvPinPendingIIDs = new Set<number>();
-                        }
-                        const pending: Set<number> = (this as any)._wvPinPendingIIDs;
-                        if (!pending.has(iid)) {
-                            pending.add(iid);
-                            Zotero.Items.getAsync(iid).then(() => {
-                                pending.delete(iid);
-                                try { this._applyPinnedTabs(win); } catch (_) {}
-                            }).catch(() => { pending.delete(iid); });
-                        }
-                    }
+                    this._wvPinAskItem(win, tab.data && tab.data.itemID);
                     continue;
                 }
                 const kk = k.libraryID + ":" + k.itemKey;
@@ -4974,16 +4974,7 @@ class _TabsMixin {
                     if (!t || wvIsLibraryTabID(t.id)) continue;
                     const k = this._tabPinKey(t);
                     if (!k) {
-                        // Item not cached yet (a restored note tab): apply again once it is.
-                        const iid = t.data && t.data.itemID;
-                        if (iid) {
-                            const pending: Set<number> = (this as any)._wvPinPendingIIDs || ((this as any)._wvPinPendingIIDs = new Set<number>());
-                            if (!pending.has(iid)) {
-                                pending.add(iid);
-                                Zotero.Items.getAsync(iid).then(() => { pending.delete(iid); try { this._applyPinnedTabs(win); } catch (_) {} })
-                                    .catch(() => { pending.delete(iid); });
-                            }
-                        }
+                        this._wvPinAskItem(win, t.data && t.data.itemID);
                         continue;
                     }
                     const kk = k.libraryID + ":" + k.itemKey;

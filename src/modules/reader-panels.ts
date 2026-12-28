@@ -2197,6 +2197,9 @@ export const BM_HOVERCARD_CSS = [
     ".wv-bm-hovercard .wv-hc-meta + .wv-hc-meta{margin-top:1px;}",
 ].join("");
 
+/** How many redraws of an outline's view were asked for (_wvReaderRenderOutline). */
+const OL_DRAWS: WeakMap<Element, number> = new WeakMap();
+
 class _ReaderPanelsMixin {
     [k: string]: any;
 
@@ -5578,6 +5581,10 @@ class _ReaderPanelsMixin {
             const view = idoc.querySelector("." + RP_OUTLINE_VIEW_CLASS);
             const list = view && view.querySelector(".wv-outline-list");
             if (!list) return;
+            // The last redraw asked for is the one shown: an older one still reading the document's own outline drew
+            // "No outline" over an outline made meanwhile (2026-12-27; guard test/outline-late-draw.spec.js).
+            const mine = (OL_DRAWS.get(view) || 0) + 1;
+            OL_DRAWS.set(view, mine);
             // Load the curated-outline store first so the check below is accurate.
             try { await this._wvOutlineInit(); } catch (_) {}
             if (!idoc.querySelector("." + RP_OUTLINE_VIEW_CLASS)) return;   // panel gone during await
@@ -5687,6 +5694,7 @@ class _ReaderPanelsMixin {
             // Without step 2 an empty doc mislabels as "extracted" (the fetch's
             // default). 2026-07-24.
             if (!curatedView && (!entries || !entries.length)) source = "none";
+            if (OL_DRAWS.get(view) !== mine) return;
             this._wvOutlineRenderHeader(reader, idoc, view, source);
             // Native sidebar search: filter by title, keeping every ancestor of
             // a match visible (dimmed when it doesn't match itself) -- same
@@ -19595,7 +19603,7 @@ class _ReaderPanelsMixin {
                 // Drop an annotation/selection (from the sidebar OR the center
                 // pane) anywhere on the bookmarks pane to bookmark it.
                 view.addEventListener("dragover", (e: any) => {
-                    if (this._wvLibRowDrag) { e.preventDefault(); return; }   // library row → empty area accepts (root end)
+                    if (this._wvLibRowDrag) { if (this._wvLibRowDropsAt(reader, e.target)) e.preventDefault(); return; }   // library row → empty area accepts (root end)
                     if (this._wvReaderDragHasBookmarkable(e.dataTransfer)) e.preventDefault();
                     // Over the pane but off any row → outside every folder; collapse springs.
                     try { if (!(e.target && e.target.closest && e.target.closest(".wv-bm-reader-row"))) this._wvSpringRecollapseLeft(reader, idoc, this._wvReaderAtt(reader), null); } catch (_) {}
@@ -19606,6 +19614,7 @@ class _ReaderPanelsMixin {
                 });
                 view.addEventListener("drop", (e: any) => {
                     if (this._wvLibRowDrag) {   // library row dropped on empty area → move to root end
+                        if (!this._wvLibRowDropsAt(reader, e.target)) return;
                         e.preventDefault(); e.stopPropagation();
                         const d = this._wvLibRowDrag; this._wvLibRowDrag = null; this._wvCancelLibSpring();
                         this._bmMove(d, null, "after").then(() => { try { this._wvReaderRenderBmList(reader, idoc); } catch (_) {} });
@@ -21691,6 +21700,15 @@ class _ReaderPanelsMixin {
                 this._wvReaderLibAcceptDrop(reader, idoc, this._wvReaderReadDropPayload(e), { id: node.id, mode: m });
             }
         });
+    }
+
+    /** Whether a library row let go at `target`, on none of the rows that take it, moves to the end of the library's
+     *  list. Not while that list is sorted (its folders are hidden, a bookmark would leave its own unseen), nor over the
+     *  open document's lists. The scope buttons take their drops before the pane. */
+    _wvLibRowDropsAt(reader: _ZoteroTypes.ReaderInstance, target: EventTarget | null): boolean {
+        if (this._wvReaderBmSortMode("library", reader) !== "manual") return false;
+        const el = target as Element | null;
+        return !(el && typeof el.closest === "function" && el.closest(".wv-bm-grp-local, .wv-bm-grp-global"));
     }
 
     /** Spring-load: pause over a collapsed library folder's "into" zone to open
@@ -24642,7 +24660,8 @@ class _ReaderPanelsMixin {
                 children: Array<{ label: string; icon: string; fn: any }>) => {
                 this._wvCtxSub(idoc, menu, label, icon, () => this._wvCloseReaderBmContextMenu(idoc), children);
             };
-            if (this._wvReaderBmScope() === "library") {
+            // The library's list, alone or beside the document's.
+            if (this._wvReaderBmScope() === "library" || (grp && grp.classList.contains("wv-bm-grp-library"))) {
                 this._wvReaderBuildLibCtxItems(reader, idoc, e, item, sep, reRender, itemSub);
             } else {
             if (entry) {

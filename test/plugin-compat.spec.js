@@ -862,7 +862,10 @@ describe("Weavero — plugin compat: Better Notes (real XPI)", function () {
 
     it("no error-console entries mention Better Notes", function () {
         const errs = (Zotero.getErrors(true) || []).map(String);
+        // Better Notes 3.3.6's own two, at the opening of its note tab, with Weavero's outline off too (above).
+        const own = [/Security Error: Content at moz-nullprincipal:\S+ may not load or link to chrome:\/\/betternotes\/content\/treeView\.html/,
+            /TypeError: note2\.isNote is not a function.*BetterNotes\.js/];
         assert.deepEqual(
-            errs.filter(e => /Knowledge4Zotero|better.?notes/i.test(e)), []);
+            errs.filter(e => /Knowledge4Zotero|better.?notes/i.test(e) && !own.some(re => re.test(e))), []);
     });
 });

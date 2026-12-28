@@ -46,6 +46,21 @@ describe("Weavero — the reader toolbar's overflow menu", function () {
     }
     const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5;
 
+    /** The reader of tab `id`, in split `s`, `px` wide: the ratio, measured and corrected (the cards' borders and
+     *  margins take part in the flex share). */
+    async function sizeReader(s, id, px) {
+        const W = wv._wvTabSplitTotal(win);
+        s.ratio = 1 - (px + 2) / W;
+        for (let k = 0; k < 4; k++) {
+            wv._wvTabSplitSync(win);
+            await sleep(500);
+            const cur = reader(id)._iframe.getBoundingClientRect().width;
+            if (Math.abs(cur - px) < 1) break;
+            s.ratio += (cur - px) / W;
+        }
+        await sleep(500);
+    }
+
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -100,18 +115,7 @@ describe("Weavero — the reader toolbar's overflow menu", function () {
             if (!win.ZoteroContextPane.collapsed) win.ZoteroContextPane.togglePane();
             await sleep(800);
             for (const px of [1200, 800, 600, 400]) {
-                // The reader `px` wide: the ratio, measured and corrected (the cards'
-                // borders and margins take part in the flex share).
-                const W = wv._wvTabSplitTotal(win);
-                s.ratio = 1 - (px + 2) / W;
-                for (let k = 0; k < 4; k++) {
-                    wv._wvTabSplitSync(win);
-                    await sleep(500);
-                    const cur = reader(t.id)._iframe.getBoundingClientRect().width;
-                    if (Math.abs(cur - px) < 1) break;
-                    s.ratio += (cur - px) / W;
-                }
-                await sleep(500);
+                await sizeReader(s, t.id, px);
                 const fw = reader(t.id)._iframe.getBoundingClientRect().width;
                 assert.approximately(fw, px, 3, "fixture: the reader " + px + "px wide");
                 const d = rdoc(t.id);
@@ -181,6 +185,47 @@ describe("Weavero — the reader toolbar's overflow menu", function () {
             if (toolBefore !== "highlight") { try { d.querySelector(".toolbar .highlight").click(); } catch (er) {} }
         }
         finally { wv._wvTabSplitSeparate(win, s.id); await sleep(400); }
+    });
+
+    // Review of 27 Dec 2026, I3: the check read the groups from left to right only, so in Hebrew, Arabic or Persian, where
+    // Zotero sets dir=rtl on the reader's page (reader.js), nothing ever fitted: every tool in the menu at any width.
+    it("right to left: nothing collapsed when there is room; narrower, the same controls as left to right, none over another", async function () {
+        const L = libTab(), t = tabOfItem(pdf), d = rdoc(t.id), root = d.documentElement, dirWas = root.getAttribute("dir");
+        const name = (el) => el.id || el.className;
+        const collapsed = () => Array.from(d.querySelectorAll(".toolbar [" + HIDE + "]")).map(name);
+        /** The toolbar laid out in `dir` and measured again, as after a change of its width. */
+        const lay = (dir) => { root.setAttribute("dir", dir); wv._wvTbOverflowApply(d); };
+        const seen = {}, want = {}, wrong = [];
+        ZT.select(t.id);
+        await waitFor(() => reader(t.id)._iframe.getBoundingClientRect().width > 1200, 5000, "the reader at the window's width");
+        try {
+            lay("rtl");
+            assert.isAbove(d.querySelector("#sidebarToggle").getBoundingClientRect().left, d.querySelector(".toolbar > .end").getBoundingClientRect().right, "fixture: laid out from the right");
+            seen.full = collapsed(); want.full = [];
+            ZT.select(L.id);
+            await waitFor(() => ZT.selectedID === L.id, 3000, "the library tab");
+            const s = wv._wvTabSplitCreate(win, L.id, t.id, { select: "right" });
+            assert.ok(s, "fixture: a split to size the reader");
+            try {
+                if (!win.ZoteroContextPane.collapsed) win.ZoteroContextPane.togglePane();
+                await waitFor(() => d.querySelector(".context-pane-toggle"), 5000, "the pane toggle");
+                for (const px of [1200, 800, 600, 400]) {
+                    await sizeReader(s, t.id, px);
+                    lay("ltr"); want[px] = collapsed();
+                    lay("rtl"); seen[px] = collapsed();
+                    const fw = reader(t.id)._iframe.getBoundingClientRect().width, items = drawn(d);
+                    for (const it of items) if (it.r.left < -0.5 || it.r.right > fw + 0.5) wrong.push(px + "px: " + name(it.el) + " cut off " + fmt(it.r));
+                    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+                        if (overlaps(items[i].r, items[j].r)) wrong.push(px + "px: " + name(items[i].el) + " " + fmt(items[i].r) + " over " + name(items[j].el) + " " + fmt(items[j].r));
+                    }
+                }
+            }
+            finally { wv._wvTabSplitSeparate(win, s.id); }
+        }
+        finally { if (dirWas === null) root.removeAttribute("dir"); else root.setAttribute("dir", dirWas); wv._wvTbOverflowApply(d); }
+        assert.isNotEmpty(want[400], "fixture: 400px is too narrow for them all");
+        assert.deepEqual(seen, want);
+        assert.deepEqual(wrong, []);
     });
 
     it("a disable gives the toolbar back whole", async function () {

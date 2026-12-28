@@ -722,7 +722,22 @@ describe("Weavero — WV-TEMP-134569: with a section pinned, the user scrolls aw
         assert.isAtLeast(topIn(det, el), 100, "the pinned section scrolled down the pane");
     });
 
+    // Known fault, open: a text field of the Researchers page closed with Escape or Enter leaves the window's text caret on, and
+    // Gecko then answers Page Up by moving that caret, not by scrolling, until a text field is entered and left. This case is
+    // about the pinned section, not about that: it starts with the caret off, whatever ran before it.
+    async function caretOff() {
+        const f = doc.createElement("input");
+        f.style.cssText = "position:fixed;top:0;left:0;";
+        doc.documentElement.appendChild(f);
+        try { f.focus(); await still(det); f.blur(); await still(det); }
+        finally { f.remove(); }
+        const I = /** @type {any} */ (Components).interfaces;
+        const ctl = win.docShell.QueryInterface(I.nsIInterfaceRequestor).getInterface(I.nsISelectionDisplay).QueryInterface(I.nsISelectionController);
+        assert.isFalse(ctl.getCaretEnabled(), "fixture: the window's text caret is off");
+    }
+
     it("the keys: Arrow Up, then Page Up", async function () {
+        await caretOff();
         await pinned();
         const pp = det._paneParent, st0 = pp.scrollTop;
         pp.focus();

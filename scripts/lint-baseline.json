@@ -1,13 +1,13 @@
 {
   "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
-  "total": 5589,
+  "total": 5588,
   "rules": {
     "(disable directive)": 1,
     "(test fixed wait)": 1814,
     "eslint(no-control-regex)": 4,
     "eslint(no-self-assign)": 1,
     "eslint(no-unused-expressions)": 87,
-    "eslint(no-unused-vars)": 245,
+    "eslint(no-unused-vars)": 244,
     "eslint(no-useless-escape)": 11,
     "typescript(await-thenable)": 8,
     "typescript(ban-ts-comment)": 2,
@@ -30,7 +30,7 @@
   },
   "files": {
     "src/bootstrap.js": {
-      "eslint(no-unused-vars)": 6,
+      "eslint(no-unused-vars)": 5,
       "typescript(no-base-to-string)": 1,
       "typescript(restrict-plus-operands)": 1
     },

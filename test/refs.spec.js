@@ -312,6 +312,9 @@ describe("Weavero — references in your library: the citation popup", function 
         return btn;
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -393,6 +396,7 @@ describe("Weavero — references in your library: the citation popup", function 
         try { if (prevSplit === undefined) Zotero.Prefs.clear("weavero.enableSplitView"); else Zotero.Prefs.set("weavero.enableSplitView", prevSplit); } catch (e) {}
         try { Zotero.Prefs.clear("weavero.tabSplits"); } catch (e) {}
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     // The open's timeline (refs.ts tlMark; the marks bench reads it, work/refs-marks-speed-2026-11-21.md):
     // every phase of the References work for this open, in order, numbers and ids only. First in the

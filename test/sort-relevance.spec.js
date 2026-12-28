@@ -65,6 +65,9 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         return { out, close: async () => { m.hidePopup(); await wvT.waitFor(() => !win.document.getElementById("wv-lf-sort-menu"), 3000, 20); } };
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -120,6 +123,7 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         await wvT.erase(...made.slice().reverse());
         wv._wvFdLibBase = null;
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     const NATURAL = "W1 W3 P2 P1 W2", RANKED = "P1 W2 W3 P2 W1";
 

@@ -136,14 +136,15 @@ describe("Weavero — an outline click lands on a turned page", function () {
         return [p.left + p.width / 2 - d.left, bottom ? d.bottom - p.bottom : p.bottom - d.top];
     }
     const SIDES = [["top", false], ["bottom", true]], upright = {};
-    function marked(got, side, what) {
-        for (const k of [0, 1]) assert.closeTo(got[k], upright[side][k], 2, what + ", the mark of its " + side + " [from the left, from the " + side + "]: " + got.map(Math.round) + ", on the upright page " + upright[side].map(Math.round));
+    /** Where it was on the upright page: 26 points in, at the scale of the page now (in a low window a turned page is drawn smaller). */
+    function marked(got, side, what, s) {
+        for (const k of [0, 1]) assert.closeTo(got[k], upright[side][k] + 26 * (s - upright.scale), 2, what + ", the mark of its " + side + " [from the left, from the " + side + "]: " + got.map(Math.round) + ", on the upright page " + upright[side].map(Math.round));
     }
     for (const turn of [0, 90, 180, 270]) for (const [side, bottom] of SIDES) {
         it("the mark of the page's " + side + ", on a page turned by " + turn + " degrees: at the left of its " + side, async function () {
             const got = await mark(pageOf(turn), bottom), s = view()._iframeWindow.PDFViewerApplication.pdfViewer._pages[pageOf(turn)].viewport.scale;
-            if (!turn) { upright[side] = got; for (const v of got) assert.closeTo(v, 26 * s, 12, "26 points in, as ever"); }
-            marked(got, side, "turned by " + turn);
+            if (!turn) { upright[side] = got; upright.scale = s; for (const v of got) assert.closeTo(v, 26 * s, 12, "26 points in, as ever"); }
+            marked(got, side, "turned by " + turn, s);
         });
     }
 
@@ -195,7 +196,8 @@ describe("Weavero — an outline click lands on a turned page", function () {
         }
         for (const turn of [0, 270]) for (const [side, bottom] of SIDES) {
             it("the mark of the " + side + " of the page stored turned by " + turn + " degrees", async function () {
-                marked(await mark(pageOf(turn), bottom), side, "stored turned by " + turn);
+                const got = await mark(pageOf(turn), bottom);
+                marked(got, side, "stored turned by " + turn, view()._iframeWindow.PDFViewerApplication.pdfViewer._pages[pageOf(turn)].viewport.scale);
             });
         }
     });

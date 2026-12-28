@@ -5,13 +5,14 @@
 
 import { wvHtmlEl } from "../lib/dom";
 import { wvStr } from "../lib/l10n";
-import { wvLogoUri } from "../lib/link-glyph";
+import { wvConnHeadBody } from "../lib/link-glyph";
 import { wvConnKindsFit } from "../lib/conn-kinds";
 import { wvConnAlone, wvConnFilterFor, wvConnRowsMax, wvConnShown } from "../lib/conn-section";
 import type { WvScopeState } from "../lib/scope-chip";
 import type { WvCoWork } from "../lib/cited-online";
 import { wvShLess } from "../lib/section-head";
 import { wvConnEntryWords, wvConnIdWords, wvConnWorkWords } from "./connections-api";
+import { wvPaneHalfIcons } from "./constants";
 import { wvRefShort } from "./ref-line";
 import { WV_LF_ICON } from "./list-filter";
 import type { WvSlKind } from "./set-lists";
@@ -19,10 +20,12 @@ import type { WvSlKind } from "./set-lists";
 /** A list's name among the kinds of a paper's pane, in the buttons and the settings. */
 export const WV_SC_KIND: Record<WvSlKind, string> = { common: "references", citers: "citing" };
 const KINDS: readonly WvSlKind[] = ["common", "citers"], PANE = "wv-sl-connections";
+/** The icon of a paper's section, and of the menu entry Show Connections: one thing, one drawing. */
+const ICONS = wvPaneHalfIcons(16, wvConnHeadBody);
 
 export const WV_SC_CSS = `
-.wv-sl > collapsible-section[data-pane="${PANE}"] > .head .title::before { content: ""; width: 16px; height: 16px; background: url("${wvLogoUri(16, "#5a5a5a", "#253c97")}") no-repeat center; }
-@media (prefers-color-scheme: dark) { .wv-sl > collapsible-section[data-pane="${PANE}"] > .head .title::before { background-image: url("${wvLogoUri(16, "#c8c8c8", "#8ab4f8")}"); } }
+.wv-sl > collapsible-section[data-pane="${PANE}"] > .head .title::before { content: ""; width: 16px; height: 16px; background: url("${ICONS.icon}") no-repeat center; }
+@media (prefers-color-scheme: dark) { .wv-sl > collapsible-section[data-pane="${PANE}"] > .head .title::before { background-image: url("${ICONS.darkIcon}"); } }
 .wv-sl .wv-conn-kind[hidden] { display: none; }
 .wv-sl .wv-conn-rows > .wv-sl-line, .wv-sl .wv-conn-rows > .wv-sl-empty { padding-inline: 4px; }
 `;

@@ -164,8 +164,7 @@ describe("Weavero — Researchers: a redraw in the middle of a drag", function (
         wv._wvPpPopOpen(win);
         await waitFor(() => { const p = wv._wvPpPopProbe(win); return p && p.ready && p.rec === rec.id; }, "the window");
         const w = wv._wvPpPopOf(win);
-        w.resizeTo(1300, 800);
-        await waitFor(() => w.innerWidth > 1100, "its width");
+        await waitFor(() => { if (w.innerWidth > 1100) return true; w.resizeTo(1300, 800); return false; }, "its width");
         const f = (sel) => w.document.querySelector("[data-wv-pp-sec='works'] " + sel);
         await waitFor(() => { const h = f(".wv-pp-wgrid > .wv-split"); return h && h.getClientRects().length; }, "its handle");
         await wvT.sleep(300);   // fixed-wait: the window's first redraws.

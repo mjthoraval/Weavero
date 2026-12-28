@@ -31,6 +31,9 @@ describe("Weavero — its item-pane sections after Zotero's own, before other pl
     const tieOf = (id) => { const n = Object.keys(TIE).find(k => id.endsWith("-" + k)); return n ? TIE[n] : null; };
     const anchorOf = (id) => { const t = tieOf(id); return t ? t.anchor : null; };
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         wvT.method("_wvSidenavPlaceOurs");
@@ -48,6 +51,7 @@ describe("Weavero — its item-pane sections after Zotero's own, before other pl
         try { setOrder(saved0); } catch (e) {}
         if (item) await wvT.erase(item);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("missing from the saved order: Weavero's sections are written in right after Related, before another plugin's", function () {
         if (!sn) {

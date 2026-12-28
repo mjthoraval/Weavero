@@ -181,6 +181,9 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
     /** The library pane's probe of Q looked at again (as a selection after its few seconds does). */
     const probeAgain = () => { const p = wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(Q.id); if (p) p.at = 0; wv._wvRefsSecRefreshFor(null); };
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -241,6 +244,7 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
             try { if (wv._wvCbOn()) wv._wvCbWireNotifier(); } catch (e) {}
         }
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("a PDF never opened: the library's References from the entries the index stored, matched and marked as usual, with a muted note -- no structure cache made, no position, nothing written", async function () {
         assert.isFalse(await IOUtils.exists(cacheOf(Qpdf, ".zotero-sdt-cache")), "fixture: no structure cache");

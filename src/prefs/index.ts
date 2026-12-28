@@ -2563,7 +2563,12 @@ type WvInfoPanel = Element & {
         try { bindSplit(doc.getElementById("wv-ctrlsplit")); } catch (e) { dbg("bindSplit err: " + e); }
         try { bindCharRadio(doc.getElementById("wv-wintitle-name"), "weavero.windowTitleNameMode", ["off", "prefix", "replace"], "off"); } catch (e) { dbg("bindWinTitleName err: " + e); }
         try { bindCharRadio(doc.getElementById("wv-bm-colscroll"), "weavero.bookmarkCollectionScroll", ["top", "native"], "top"); } catch (e) { dbg("bindBmColScroll err: " + e); }
-        try { bindCharRadio(doc.getElementById("wv-conn-design"), "weavero.itemPaneConnections", ["one", "four"], "four"); } catch (e) { Zotero.logError(e as Error); }
+        try {
+            const rg = doc.getElementById("wv-conn-design");
+            bindCharRadio(rg, "weavero.itemPaneConnections", ["one", "four"], Services.prefs.getDefaultBranch(PREFIX).getStringPref("itemPaneConnections", "one"));
+            // Pressed by hand: known as a choice (connections-switch.ts wvConnChoose).
+            rg?.addEventListener("command", () => Zotero.Prefs.set("weavero.itemPaneConnections.chosen", rg.value));
+        } catch (e) { Zotero.logError(e as Error); }
         // Researchers: how each place of the tab writes a name (people3).
         for (const place of ["list", "title", "links", "tree"]) {
             try { bindCharRadio(doc.getElementById("wv-pp-names-" + place), "weavero.people.names." + place, ["last", "first"], "last"); } catch (e) { dbg("bindPeopleNames err: " + e); }

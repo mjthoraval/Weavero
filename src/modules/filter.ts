@@ -5024,6 +5024,9 @@ class _FilterMixin {
         for (const v of views) {
             const iv: any = v && v.itemsView;
             if (!iv) continue;
+            // Before the drawing below, which hands the list the handlers of that moment (test/zzz-disable-selection.spec.js).
+            const hadSel = !!iv._wvSelChangeWired;
+            this._wvUnpatchSelectionChangeForCapture(iv);
             try {
                 const hadGate = !!iv._wvIsSelectableOrig;
                 if (iv._wvIsSelectableOrig) { restore(iv, "isSelectable", iv._wvIsSelectableOrig); delete iv._wvIsSelectableOrig; }
@@ -5033,9 +5036,8 @@ class _FilterMixin {
                 // (itemTree.jsx render): the gate's bound copy until the view renders again.
                 // Render now (test/zzz-disable-leftovers.spec.js; seen 2026-11-22 when no
                 // spec happened to re-render the view after the disable).
-                if (hadGate && typeof iv.forceUpdate === "function") iv.forceUpdate();
+                if ((hadGate || hadSel) && typeof iv.forceUpdate === "function") iv.forceUpdate();
             } catch (e) {}
-            this._wvUnpatchSelectionChangeForCapture(iv);
             // Every view's, not only the one on screen (a library tab keeps the
             // wrap it got while it was on screen).
             if (iv._wvCollChangeWrapped) this._wvUnwrapCollChange(iv);
@@ -13351,6 +13353,10 @@ class _FilterMixin {
             wrapper._wvNative = native;
             itemsView._handleSelectionChange = wrapper;
             itemsView._wvSelChangeWired = this._wvWireTag();
+            // The list holds the handler it was last drawn with (itemTree.jsx, `render`): drawn once more, it takes this one.
+            // Else, in a window not drawn again since, the filter put back a paper selected before (Zotero 11.0, 2026-12-28;
+            // guard test/selection-heard.spec.js).
+            if (itemsView.tree && typeof itemsView.forceUpdate === "function") itemsView.forceUpdate();
         } catch (e) {
             Zotero.debug("[Weavero] _wvPatchSelectionChangeForCapture err: " + e);
         }

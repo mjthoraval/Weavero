@@ -414,7 +414,9 @@ export class WvConnMap {
     settle(first = false): void {
         this.arrive();
         if (this.state.scene) this.paint(first);
-        if (this.said) this.show(this.said);
+        // The words that are up are placed anew. Who the pointer has come to meanwhile, or that it is on nobody, is not forgotten for them (2026-12-28).
+        const said = this.said, on = this.waits;
+        if (said) { this.show(said); if (on !== said) this.waits = on; }
     }
     /** How many of the dots `keys` are in sight; -1 while the whole map is. */
     seen(keys: Set<string>): number {

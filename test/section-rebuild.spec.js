@@ -182,7 +182,10 @@ describe("Weavero — a section Zotero builds anew while it is used", function (
             await wvT.sleep(300);   // fixed-wait: the scroll is drawn
             press(row);
             await wvT.sleep(50);   // fixed-wait: the click is handled
-            const was = { ...snap(k), at: Math.round(pane().scrollTop) }, how = await rebuild("another plugin's section, its place saved", k), now = { ...snap(k), at: Math.round(pane().scrollTop) };
+            const was = { ...snap(k), at: Math.round(pane().scrollTop) }, how = await rebuild("another plugin's section, its place saved", k);
+            // Rows are drawn a few at a time: on a loaded machine the last ones came later than rebuild()'s wait (107, then 117 of 120, 2026-12-27).
+            await wvT.waitFor(() => rows(k).length >= was.rows, 15000, 50);
+            const now = { ...snap(k), at: Math.round(pane().scrollTop) };
             assert.isTrue(how.anew, "the body anew");
             assert.strictEqual(now.rows, was.rows, "the rows");
             assert.strictEqual(now.selected, was.selected, "the one selected");

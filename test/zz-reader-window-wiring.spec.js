@@ -57,6 +57,8 @@
 // the only difference left once a reload no longer stripped reader windows.
 // `wv-refs-sec-approx` / `wv-refs-sec-list` in a reader window: its References section finds the window's own reader (refs.ts
 // _wvRefsSecReader, 2026-12-27) and says what it read there; before, it stayed empty. From the Zotero 10.0.11 run.
+// One section, Connections, in place of the four (`wv-conn`, `wv-connections-style`, the header menu's `wv-conn-hmi-*`): the default
+// since onesec357 (2026-12-27; from the Zotero 10.0.11 run). What it lists is not wiring: wiringNormalize leaves its lines out.
 // `_wvReaderPaneParentID` beside `_wvReaderPaneItemID`: the paper the item pane was bound with (reader.ts _wvReaderPaneSync,
 // 2026-12-26), null for a document without one; the values from the Zotero 10.0.11 run's received object.
 // `readerTipKeys` on the document of a reader or tabbed window, never a note's (lib/tip-keys.ts, tipkeys358, 2026-12-27; same run
@@ -421,7 +423,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -433,10 +435,10 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
             "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon", "wv-reader-pane-splitter",
-            "wv-refs-sec", "wv-refs-sec-approx", "wv-refs-sec-list", "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
+            "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
             "wv-window-max", "wv-window-min", "wv-window-newtab-btn", "wv-window-tab", "wv-window-tab-close",
             "wv-window-tab-icon", "wv-window-tab-title", "wv-window-tabfill", "wv-window-tablist-btn",
             "wv-window-tabs", "wv-window-tabstrip",
@@ -507,7 +509,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -519,12 +521,12 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles", "wv-wt-note-1",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip",
             "wv-note-outline-list", "wv-note-outline-search", "wv-note-outline-search-btn",
             "wv-note-outline-search-input", "wv-note-outline-title", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top",
             "wv-panelock-mi-sep", "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon",
-            "wv-reader-pane-splitter", "wv-refs-sec", "wv-window-close", "wv-window-control x3",
+            "wv-reader-pane-splitter", "wv-window-close", "wv-window-control x3",
             "wv-window-controls", "wv-window-drag-spacer", "wv-window-max", "wv-window-min", "wv-window-newtab-btn",
             "wv-window-tab", "wv-window-tab-close", "wv-window-tab-icon", "wv-window-tab-title",
             "wv-window-tabfill", "wv-window-tablist-btn", "wv-window-tabs", "wv-window-tabstrip", "wv-wt-note",
@@ -556,7 +558,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -568,10 +570,10 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
             "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon", "wv-reader-pane-splitter",
-            "wv-refs-sec", "wv-refs-sec-approx", "wv-refs-sec-list", "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
+            "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
             "wv-window-max", "wv-window-min", "wv-window-newtab-btn", "wv-window-tab", "wv-window-tab-close",
             "wv-window-tab-icon", "wv-window-tab-title", "wv-window-tabfill", "wv-window-tablist-btn",
             "wv-window-tabs", "wv-window-tabstrip",
@@ -642,7 +644,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -654,12 +656,12 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles", "wv-wt-note-1",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip",
             "wv-note-outline-list", "wv-note-outline-search", "wv-note-outline-search-btn",
             "wv-note-outline-search-input", "wv-note-outline-title", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top",
             "wv-panelock-mi-sep", "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon",
-            "wv-reader-pane-splitter", "wv-refs-sec", "wv-window-close", "wv-window-control x3",
+            "wv-reader-pane-splitter", "wv-window-close", "wv-window-control x3",
             "wv-window-controls", "wv-window-drag-spacer", "wv-window-max", "wv-window-min", "wv-window-newtab-btn",
             "wv-window-tab", "wv-window-tab-close", "wv-window-tab-icon", "wv-window-tab-title",
             "wv-window-tabfill", "wv-window-tablist-btn", "wv-window-tabs", "wv-window-tabstrip", "wv-wt-note",
@@ -689,7 +691,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
             "wv-reader-drag-overlay", "wv-reader-item-details", "wv-reader-item-sidenav", "wv-reader-notes-context",
             "wv-reader-pane", "wv-reader-pane-deck", "wv-reader-pane-splitter", "wv-reader-pane-style",
             "wv-refs-sec-style", "wv-selected-tab-ring", "wv-tab-group-styles", "wv-view-menuitem-outline",
@@ -697,9 +699,9 @@ const WIRING2_EXPECTED = {
             "wv-window-badge-dot-style", "wv-window-tab-context-menu", "wv-window-tab-tooltip",
         ],
         classes: [
-            "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", "wv-lk-body",
+            "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", 
             "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep", "wv-panelock-mi-unlock",
-            "wv-reader-pane-splitter", "wv-refs-sec", "wv-refs-sec-approx", "wv-refs-sec-list",
+            "wv-reader-pane-splitter", 
         ],
         rootClasses: [],
         rootAttrs: [],
@@ -748,16 +750,16 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
             "wv-reader-item-details", "wv-reader-item-sidenav", "wv-reader-notes-context", "wv-reader-pane",
             "wv-reader-pane-deck", "wv-reader-pane-splitter", "wv-reader-pane-style", "wv-refs-sec-style",
             "wv-view-menuitem-outline", "wv-view-menuitem-pane", "wv-view-menuitem-selector",
             "wv-view-menuitem-sidebar", "wv-window-badge-dot-style",
         ],
         classes: [
-            "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", "wv-lk-body",
+            "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", 
             "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep", "wv-panelock-mi-unlock",
-            "wv-reader-pane-splitter", "wv-refs-sec", "wv-refs-sec-approx", "wv-refs-sec-list",
+            "wv-reader-pane-splitter", 
         ],
         rootClasses: [],
         rootAttrs: [],
@@ -810,7 +812,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
             "wv-reader-drag-overlay", "wv-reader-item-details", "wv-reader-item-sidenav", "wv-reader-notes-context",
             "wv-reader-pane", "wv-reader-pane-deck", "wv-reader-pane-splitter", "wv-reader-pane-style",
             "wv-refs-sec-style", "wv-selected-tab-ring", "wv-tab-group-styles", "wv-view-menuitem-outline",
@@ -818,9 +820,9 @@ const WIRING2_EXPECTED = {
             "wv-window-badge-dot-style", "wv-window-tab-context-menu", "wv-window-tab-tooltip",
         ],
         classes: [
-            "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", "wv-lk-body",
+            "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", 
             "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep", "wv-panelock-mi-unlock",
-            "wv-reader-pane-splitter", "wv-refs-sec", "wv-refs-sec-approx", "wv-refs-sec-list",
+            "wv-reader-pane-splitter", 
         ],
         rootClasses: [],
         rootAttrs: [],
@@ -869,16 +871,16 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
             "wv-reader-item-details", "wv-reader-item-sidenav", "wv-reader-notes-context", "wv-reader-pane",
             "wv-reader-pane-deck", "wv-reader-pane-splitter", "wv-reader-pane-style", "wv-refs-sec-style",
             "wv-view-menuitem-outline", "wv-view-menuitem-pane", "wv-view-menuitem-selector",
             "wv-view-menuitem-sidebar", "wv-window-badge-dot-style",
         ],
         classes: [
-            "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", "wv-lk-body",
+            "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", 
             "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep", "wv-panelock-mi-unlock",
-            "wv-reader-pane-splitter", "wv-refs-sec", "wv-refs-sec-approx", "wv-refs-sec-list",
+            "wv-reader-pane-splitter", 
         ],
         rootClasses: [],
         rootAttrs: [],
@@ -930,7 +932,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -942,10 +944,10 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
             "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon", "wv-reader-pane-splitter",
-            "wv-refs-sec", "wv-refs-sec-approx", "wv-refs-sec-list", "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
+            "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
             "wv-window-max", "wv-window-min", "wv-window-newtab-btn", "wv-window-tab", "wv-window-tab-close",
             "wv-window-tab-icon", "wv-window-tab-title", "wv-window-tabfill", "wv-window-tablist-btn",
             "wv-window-tabs", "wv-window-tabstrip",
@@ -1016,7 +1018,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-abs4-style", "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -1028,10 +1030,10 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-conn-hmi-design x4", "wv-conn-hmi-sep x4", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
             "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon", "wv-reader-pane-splitter",
-            "wv-refs-sec", "wv-refs-sec-approx", "wv-refs-sec-list", "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
+            "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
             "wv-window-max", "wv-window-min", "wv-window-newtab-btn", "wv-window-tab", "wv-window-tab-close",
             "wv-window-tab-icon", "wv-window-tab-title", "wv-window-tabfill", "wv-window-tablist-btn",
             "wv-window-tabs", "wv-window-tabstrip",

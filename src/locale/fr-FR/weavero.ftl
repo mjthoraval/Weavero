@@ -144,10 +144,10 @@ weavero-pref-relations-chain-badge =
     .label = Badge en forme de chaîne sur les lignes d’annotation ayant des documents connexes
 weavero-pref-relations-chain-badge-desc = Liste des documents : une chaîne près des annotations ayant des connexes.
 weavero-pref-relations-backlinks =
-    .label = Section « Rétroliens » dans le panneau du document
+    .label = « Rétroliens » dans le panneau du document
 weavero-pref-relations-backlinks-desc = Les commentaires et notes qui renvoient au document sélectionné.
 weavero-pref-relations-item-links =
-    .label = Section « Liens de document » dans le panneau du document
+    .label = « Liens de document » dans le panneau du document
 weavero-pref-relations-item-links-desc = Les documents vers lesquels pointent ses notes et commentaires.
 weavero-pref-relations-children-scope =
     .label = Compter et lister les marqueurs et documents connexes des enfants dans les sections Marqueurs et Connexe
@@ -3349,10 +3349,10 @@ weavero-pref-relations-references-marks =
     .label = Marquer les entrées de la liste de références
 weavero-pref-relations-references-marks-desc = Un point près des références présentes, un anneau près des autres.
 weavero-pref-relations-references-section =
-    .label = Section « Références » dans le panneau du document du lecteur
+    .label = « Références » dans le panneau du document du lecteur
 weavero-pref-relations-references-section-desc = La liste des références de l’article et combien vous en avez.
 weavero-pref-relations-references-citedby =
-    .label = Section « Articles citants » dans le panneau du document
+    .label = « Articles citants » dans le panneau du document
 weavero-pref-relations-references-citedby-desc = Articles qui le citent ; son DOI est envoyé à OpenAlex. <a data-l10n-name="guide-link">En savoir plus</a>
 # The section's name until 1.4.0-beta.3, for the search of Zotero's Settings only: never shown.
 weavero-pref-relations-references-citedby-search = Cité par
@@ -3807,9 +3807,9 @@ weavero-pref-suggested-tab-desc = Des articles proches des vôtres ; les DOI ne 
 weavero-pref-connections-title = Références, articles citants et liens dans le panneau du document
 weavero-pref-connections-one =
     .label = Une seule section : Connexions
-weavero-pref-connections-one-desc = Un résumé des quatre, avec une fenêtre pour les listes complètes et la carte.
+weavero-pref-connections-one-desc = Un résumé des quatre ; chaque liste complète est à un clic.
 weavero-pref-connections-four =
-    .label = Quatre sections (par défaut)
+    .label = Quatre sections
 weavero-pref-connections-four-desc = Références, Articles citants, Liens de document et Rétroliens, au complet.
 weavero-citedby-row = { $title }
     Cliquez pour ouvrir cet article à sa référence au document.

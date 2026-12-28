@@ -10,11 +10,12 @@ description: "What makes a Weavero report easy to act on: a short path without A
 
 An idea or a wish goes to [Ideas](https://github.com/mjthoraval/Weavero/discussions/categories/ideas). Look there first: if somebody already had yours, vote for it with its up arrow. If not, [post it](https://github.com/mjthoraval/Weavero/discussions/new?category=ideas), one idea per discussion.
 
-Whatever the path, these make the difference:
+**A short report is welcome.** The form needs only four things: what went wrong, your Weavero version, your Zotero version and your system. If something is missing, we ask.
+
+If you have more time, these make the difference:
 
 - **Steps** that someone else can follow on another computer.
-- **What you saw, and what you expected.**
-- **Versions** of Weavero, of Zotero and of your system. Some problems exist on one of them only.
+- **What you saw, and what you expected**, with a screenshot or a short video.
 - **One problem per issue.**
 
 Issues are public. Leave out or hide private titles, notes, file paths, email addresses and keys, in screenshots too.
@@ -24,7 +25,7 @@ Issues are public. Leave out or hide private titles, notes, file paths, email ad
 1. **Make it happen again**, and write down each click. "Click the funnel in the PDF's toolbar" is better than "use the filter".
 2. **Take a screenshot or a short video** if you can see the problem, and drag it into the form.
 3. **Copy your versions in one go**: in Zotero, choose *Help → Report Errors…* and copy the last paragraph, the one that starts with `appName`. It lists your Zotero version, your system and all your plugins with their versions. Then press *Cancel*: nothing is sent.
-4. **If you have two more minutes, see whether another plugin plays a part**: turn the other plugins off in *Tools → Plugins*, restart Zotero and try again. Turn them back on afterwards. If the problem is also there with Weavero off, it comes from Zotero or another plugin: ask in the [Zotero forums](https://forums.zotero.org).
+4. **If you have two more minutes, try it without any plugin**: choose *Help → Restart in Troubleshooting Mode…* and do the same steps. To leave this mode, quit Zotero and start it again. If the problem is also there, it comes from Zotero itself: ask in the [Zotero forums](https://forums.zotero.org).
 
 Not sure it is a bug? Ask in [Q&A](https://github.com/mjthoraval/Weavero/discussions/categories/q-a).
 
@@ -53,18 +54,17 @@ Rules:
 Write it in English, under exactly these headings, so that I can paste each
 part into the form:
 Title (what goes wrong, and where)
-What you saw
-What you expected instead
-Steps to see it (numbered, one action per line)
+What went wrong? (what I did, what happened, what I expected)
 Weavero version
 Zotero version
 Operating system
 Other plugins installed
+Anything else (the steps, numbered, one action per line)
 
 My notes:
 ```
 
-Before you submit, **follow the steps yourself once, as written**, and correct what does not match. Add the screenshots to the form: the AI's description does not replace them. If the AI suggested a cause anyway, put it under *AI analysis*, with the name of the AI.
+Before you submit, **follow the steps yourself once, as written**, and correct what does not match. Add the screenshots to the form: the AI's description does not replace them. If the AI suggested a cause anyway, put it under *Anything else*, with the name of the AI.
 
 ## With Claude Code, Codex or another coding agent
 
@@ -75,7 +75,7 @@ An agent that can read the code can find the cause, and several reports made thi
 ```bash
 git clone https://github.com/mjthoraval/Weavero.git
 cd Weavero
-git checkout v1.3.7     # the version you have
+git checkout v1.3.12     # the version you have
 npm ci
 ```
 
@@ -112,7 +112,7 @@ To let the agent look inside Zotero, add the [MCP bridge](developing-with-ai#the
 In order of value:
 
 1. the shortest steps, on an empty library or with one made-up item;
-2. the line you suspect, as a link to your version (`.../blob/v1.3.7/src/...#L120`), and why;
+2. the line you suspect, as a link to your version (`.../blob/v1.3.12/src/...#L120`), and why;
 3. a test that fails because of the bug:
    - logic that needs no Zotero: a case in `test/unit/`, run with `npm run test:unit`, in about a minute;
    - anything else: a spec in `test/`. `npm test` starts a Zotero of its own with a temporary profile, so your library is not touched; tell it [which Zotero to start](developing-with-ai#two-zotero-versions-side-by-side) with `ZOTERO_PLUGIN_ZOTERO_BIN_PATH`. To run one file, set `WV_TEST_ENTRIES` first, for example `WV_TEST_ENTRIES=test/popups.spec.js npm test` (PowerShell: `$env:WV_TEST_ENTRIES="test/popups.spec.js"; npm test`).
@@ -121,8 +121,8 @@ In order of value:
 
 Use the same form as everyone. A long analysis easily hides the one fact that is missing, so:
 
-- **The boxes at the top are yours**: what you saw, the steps you followed by hand, the versions. Check that the Zotero version is there.
-- **Everything from the agent goes under *AI analysis***, with the agent's name, in about 15 lines: the suspected line, the evidence, and what was not tested. Fold longer details:
+- **The boxes at the top are yours**: what went wrong, the versions. Check that the Zotero version is there.
+- **Everything from the agent goes under *Anything else***, after the steps you followed by hand, with the agent's name, in about 15 lines: the suspected line, the evidence, and what was not tested. Fold longer details:
 
 ```markdown
 **Claude Code, not tried in a running Zotero.**

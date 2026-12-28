@@ -3,7 +3,7 @@ import { expect } from "chai";
 import {
     WV_BACKLINK_ARROW_PATH, WV_BROKENLINK_MARK_PATH, WV_EXTLINK_PATHS, WV_EXTLINK_PATHS_16, WV_HEAD_ARROW, WV_LINK_CHAIN_PATHS,
     WV_LOOPLINK_ARROW_PATH, WV_OUTLINK_ARROW_PATH, WV_PAPER_PATHS, WV_SIDE_ARROW, wvConnHeadBody, wvConnSideBody, wvExternalLinkGlyphUri,
-    wvLinkGlyphBody, wvLinkGlyphMarkup, wvLinkGlyphUri, wvLinkHeadBody, wvLinkSideBody, wvLogoUri, wvPaperGlyphUri,
+    wvLinkGlyphBody, wvLinkGlyphMarkup, wvLinkGlyphUri, wvLinkHeadBody, wvLinkSideBody, wvPaperGlyphUri,
 } from "../../src/lib/link-glyph";
 
 const INK = "#123456";
@@ -45,10 +45,6 @@ describe("lib/link-glyph — the other glyphs", () => {
     it("Connections: each line stops at its circle", () => {
         const ends = (s: string) => Array.from(s.matchAll(/L([\d.]+),([\d.]+)/g), (m) => [Number(m[1]).toFixed(2), Number(m[2]).toFixed(2)].join(" "));
         expect(ends(wvConnHeadBody(INK))).to.deep.equal(["3.41 3.41", "12.59 3.41", "3.41 12.59", "12.59 12.59"]);
-        expect(ends(wvConnSideBody(INK))).to.deep.equal(["4.77 4.77", "15.23 4.77", "4.77 15.23", "15.23 15.23"]);
-    });
-    it("the logo: its lines in the shown size's pixels", () => {
-        has(svgOf(wvLogoUri(16, INK, "#abcdef")), 'width="16"', 'stroke-width="1.95"', INK, "#abcdef", ...WV_LINK_CHAIN_PATHS);
-        has(svgOf(wvLogoUri(20, INK, "#abcdef")), 'width="20"', 'stroke-width="1.56"');
+        expect(ends(wvConnSideBody(INK))).to.deep.equal(["4.41 4.41", "15.59 4.41", "4.41 15.59", "15.59 15.59"]);
     });
 });

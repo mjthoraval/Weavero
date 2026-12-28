@@ -31,7 +31,12 @@ describe("Weavero — Researchers: the map of all of them, or of several", funct
     const places = () => { const v = V(); return [v.barEl, v.root]; };
     const MA = (s) => places().flatMap((r) => [...(r.matches(s) ? [r] : []), ...r.querySelectorAll(s)]), M = (s) => MA(s)[0] || null;
     const until = async (f, what, ms = 20000) => assert.isOk(await wvT.waitFor(() => (f() ? true : null), ms, 30), what);
-    const drawn = (key, what) => until(() => { const v = V(); return v && v.startKey() === key && v.built && !v.busy && !v.map.moving && v.map.state.scene && !v.map.state.scene.empty && v.map.state.scene.place === key; }, what + ": the map of " + key + " drawn, is " + (V() ? V().startKey() + " " + V().busy : "none"));
+    /** The map as it is now, for a failure's words. */
+    const mapNow = () => { const v = V(), sc = v && v.map.state.scene, el = v && v.map.box; return v ? JSON.stringify({ start: v.startKey(), built: !!v.built, busy: v.busy, moving: !!v.map.moving, scene: sc ? { empty: !!sc.empty, place: sc.place, spots: (sc.spots || []).length } : null, box: el ? [el.clientWidth, el.clientHeight] : null, tab: !!q(".wv-pp-bpane"), hidden: doc.hidden }) : "no map"; };
+    const drawn = async (key, what) => {
+        const ok = await wvT.waitFor(() => { const v = V(); return (v && v.startKey() === key && v.built && !v.busy && !v.map.moving && v.map.state.scene && !v.map.state.scene.empty && v.map.state.scene.place === key) || null; }, 20000, 30);
+        assert.isOk(ok, what + ": the map of " + key + " drawn, is " + mapNow());
+    };
     const keyOf = (last) => { const b = V().built; return b.keys[b.M.people.findIndex((p) => p.last === last)]; };
     const act = (last, id) => V().acts(keyOf(last)).find((a) => a.id === id);
     const heads = () => MA(".wv-pm-fold").map((b) => plain(b.firstElementChild.textContent) + " " + plain(b.lastElementChild.textContent));
@@ -97,9 +102,12 @@ describe("Weavero — Researchers: the map of all of them, or of several", funct
         await put("Impact of a droplet, part 1", 2001, [who.a[0], LEFT[1][0], LEFT[2][0]]);
         await put("Unread papers of the last seed", 2015, ["Wren Fennick", "Oda Yarrowby"]);
         await put("Of nobody kept", 2016, ["Piet Lathomsen", "Vera Mossdale", "Ruben Pellhamer"]);
-        win.resizeTo(1500, 1100);
-        await wvT.waitFor(() => (win.innerWidth >= 1300 ? true : null), 3000, 50);
-        Zotero.Prefs.set("weavero.people.psplit.state", "max");
+        // Asked again until the window has it; a smaller screen keeps what it can.
+        await wvT.waitFor(() => { if (win.innerWidth >= 1300 && win.innerHeight >= 900) return true; win.resizeTo(1500, 1100); return null; }, 3000, 100);
+        // The page's lower part whole: the window's own state, for the setting counts only in a window that has none yet, and a
+        // file before this one may have left one (people-gtable folds the page and opens it again: a map 34 px high, not drawn).
+        wvT.method("_wvPeoplePsplitSet");
+        wv._wvPeoplePsplitSet(win, "max");
         look = wv._wvPeopleLookUp;
         await open();
         await until(() => V().built.M.lines.length, "the family, once the extract is read");
@@ -111,6 +119,7 @@ describe("Weavero — Researchers: the map of all of them, or of several", funct
         try { wv._wvPpMapwinClose(win); } catch (e) {}
         for (const p of ["weavero.people.mapWindow", "weavero.people.psplit.state"]) { try { Zotero.Prefs.clear(p); } catch (e) {} }
         try { Services.prefs.clearUserPref(DARK); } catch (e) {}
+        try { wv._wvPeoplePsplitSet(win, ""); } catch (e) {}
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         if (realIx !== undefined) wv._wvPpLibIx = realIx;
         for (const it of items) { try { await it.eraseTx(); } catch (e) {} }
@@ -201,18 +210,22 @@ describe("Weavero — Researchers: the map of all of them, or of several", funct
         await drawn(A + "," + B, "two seeds");
         const v = V(), m = v.map, line = () => plain(MA(".wv-pm-legend [data-row='lines'] .wv-conn-lines")[0].textContent), rest = line();
         assert.notMatch(rest, /Brackenbury/, "fixture: nobody is pointed at");
-        // As when the papers of the library have been read again.
-        m.draw({ ...m.whole }, 300);
-        assert.isOk(m.move, "fixture: on its way");
-        m.show(keyOf("Brackenbury"));
-        assert.isFalse(M(".wv-conn-tip").hidden);
-        assert.match(line(), /^Brackenbury, on this map:$/, "with the box");
-        m.show("");
-        assert.isTrue(M(".wv-conn-tip").hidden);
-        assert.strictEqual(line(), rest, "gone with the box");
-        assert.isOk(m.move, "fixture: on its way all the time");
-        await until(() => !m.moving, "at rest");
-        assert.strictEqual(line(), rest);
+        const back = await wvT.motion(win);
+        try {
+            // As when the papers of the library have been read again.
+            m.draw({ ...m.whole }, 300);
+            assert.isOk(m.move, "fixture: on its way");
+            m.show(keyOf("Brackenbury"));
+            assert.isFalse(M(".wv-conn-tip").hidden);
+            assert.match(line(), /^Brackenbury, on this map:$/, "with the box");
+            m.show("");
+            assert.isTrue(M(".wv-conn-tip").hidden);
+            assert.strictEqual(line(), rest, "gone with the box");
+            assert.isOk(m.move, "fixture: on its way all the time");
+            await until(() => !m.moving, "at rest");
+            assert.strictEqual(line(), rest);
+        }
+        finally { await back(); }
     });
 
     it("one more seed moves the others little; its publications never read: it says so and offers to, asking nothing by itself", async function () {

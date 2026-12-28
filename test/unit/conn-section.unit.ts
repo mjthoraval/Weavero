@@ -47,6 +47,17 @@ describe("lib/conn-section — the side navigation's order", () => {
         // Zotero wrote the ids of the sections not there at the end.
         expect(next("C,info,related,other,K,R,B,L", false, ["info,related,C,K,R,B,L,other"])).to.equal("C,K,R,B,L,info,related,other");
     });
+    it("another plugin's section came, or one went, while the four were away: they stay where the user had them", () => {
+        const one = "K,info,C,L,R,related,B,other";
+        expect(next(one + ",new", false, [one])).to.equal(one + ",new");
+        expect(next("K,info,C,L,R,related,B", false, ["info,C,R", one])).to.equal("K,info,C,L,R,related,B");
+        expect(next("info,C,other,K,L,R,related,B", false, [one]), "moved: beside the one").to.equal("info,C,K,L,R,B,other,related");
+    });
+    it("a known order without the one section, or without any of the four, tells nothing: a moved section is still seen", () => {
+        // A window that had no order of its own when the one came: Zotero gives its built-in sections, and "" was never one.
+        for (const known of ["", "info,related", "R,B,L,K", "info,C,related"]) expect(next("C,info,related,R,B,L,K", false, [known]), known).to.equal("C,R,B,L,K,info,related");
+        expect(next("info,C,R,B,related", false, ["", "info,C,R,B,related"]), "beside one that tells").to.equal("info,C,R,B,related");
+    });
     it("none of them saved yet: nothing is written", () => {
         expect(next("info,related", true)).to.equal("info,related");
         expect(next("info,related", false)).to.equal("info,related");

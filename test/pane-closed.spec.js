@@ -40,6 +40,9 @@ describe("Weavero — a closed pane is not in view: its sections ask nothing and
         if (itemID) await win.ZoteroPane.itemsView.selectItem(itemID);
     };
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvPeopleGet", "_wvFdSecAsyncRender", "_wvGaSecAsyncRender", "_wvCbSecInView", "_wvCbOnlineForget", "_wvCbKeptForget", "_wvCbLoad", "_wvGaFetch", "_wvGaForget", "_wvFdRefresh", "_wvRefsPrepare"]) wvT.method(m);
@@ -85,6 +88,7 @@ describe("Weavero — a closed pane is not in view: its sections ask nothing and
         await wvT.erase(...[paper].filter(Boolean));
         try { if (feedsHad === undefined) Zotero.Prefs.clear("weavero.leftTabFeeds"); else Zotero.Prefs.set("weavero.leftTabFeeds", feedsHad); } catch (e) {}
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     // The two places a section stands in: beside a reader tab, and in the library.
     const PLACES = {

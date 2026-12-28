@@ -141,10 +141,10 @@ weavero-pref-relations-chain-badge =
     .label = 在带有相关条目的注释行上显示链条徽标
 weavero-pref-relations-chain-badge-desc = 条目列表中，有相关条目的注释旁显示链条图标。
 weavero-pref-relations-backlinks =
-    .label = 条目窗格中的“反向链接”栏
+    .label = 条目窗格中的“反向链接”
 weavero-pref-relations-backlinks-desc = 链接到所选条目的评论和笔记。
 weavero-pref-relations-item-links =
-    .label = 条目窗格中的“条目链接”栏
+    .label = 条目窗格中的“条目链接”
 weavero-pref-relations-item-links-desc = 所选条目的笔记和评论所链接的条目。
 weavero-pref-relations-children-scope =
     .label = 在“标签”和“相关”栏中统计并列出子项的标签和相关条目
@@ -3065,10 +3065,10 @@ weavero-pref-relations-references-marks =
     .label = 标记参考文献列表中的条目
 weavero-pref-relations-references-marks-desc = 您已有的参考文献旁显示圆点，其他的显示圆环。
 weavero-pref-relations-references-section =
-    .label = 阅读器条目窗格中的“参考文献”栏
+    .label = 阅读器条目窗格中的“参考文献”
 weavero-pref-relations-references-section-desc = 论文的参考文献列表，以及您已有的数量。
 weavero-pref-relations-references-citedby =
-    .label = 条目窗格中的“施引文献”栏
+    .label = 条目窗格中的“施引文献”
 weavero-pref-relations-references-citedby-desc = 引用该条目的论文；其 DOI 会发送给 OpenAlex。<a data-l10n-name="guide-link">了解更多</a>
 # The section's name until 1.4.0-beta.3, for the search of Zotero's Settings only: never shown.
 weavero-pref-relations-references-citedby-search = 被引
@@ -3474,9 +3474,9 @@ weavero-pref-suggested-tab-desc = 与您的论文相近而您没有的论文；�
 weavero-pref-connections-title = 条目窗格中的参考文献、施引文献和链接
 weavero-pref-connections-one =
     .label = 一个栏：关联
-weavero-pref-connections-one-desc = 四个栏的概要，并有一个窗口显示完整列表和关系图。
+weavero-pref-connections-one-desc = 四个栏的概要，点击即可展开每个完整列表。
 weavero-pref-connections-four =
-    .label = 四个栏（默认）
+    .label = 四个栏
 weavero-pref-connections-four-desc = 参考文献、施引文献、条目链接和反向链接，各自显示完整列表。
 weavero-citedby-row = { $title }
     单击可在此论文引用该条目的参考文献处打开它。

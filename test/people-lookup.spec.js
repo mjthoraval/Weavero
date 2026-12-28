@@ -84,6 +84,7 @@ describe("Weavero — Researchers: Look Up Online Again says at once that it run
     });
 
     it("busy before the first await: the button fading in and out, not turning as Zotero's sync button, the status line before the header's buttons, on their line", async function () {
+        const back = await wvT.motion(win);   // a system that asks for less motion has no fading (GitHub's Windows)
         gate = new Promise((r) => { release = r; });
         const run = wv._wvPeopleRefreshFromTab(win, rec.id);
         try {
@@ -112,7 +113,7 @@ describe("Weavero — Researchers: Look Up Online Again says at once that it run
             try { assert.approximately(tg.getBoundingClientRect().left, at, 0.5, "the toggle where it is without the message"); }
             finally { sl.hidden = false; }
         }
-        finally { release(); gate = null; await run; }
+        finally { release(); gate = null; await run; await back(); }
     });
 
     it("a source that failed is named in plain words, and the line stays", async function () {

@@ -142,6 +142,9 @@ describe("Weavero — retracted papers are marked in the lists", function () {
         assert.isOk(await wvT.waitFor(() => reader._wvRefsMO, 15000, 100), "the reader's page is wired");
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvRefsDecorate", "_wvRefsEntries", "_wvRefsSecRow", "_wvRefsWebMenu", "_wvRefsCard", "_wvCbOnlineRow", "_wvPeopleTabOpen", "_wvPeopleWtProbe"]) wvT.method(m);
@@ -195,6 +198,7 @@ describe("Weavero — retracted papers are marked in the lists", function () {
         try { if (unroom) await unroom(); } catch (e) {}
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
     afterEach(async function () { fail = false; opened = []; if (doc.getElementById("wv-refs-menu")) await closeMenu(); });
 
     it("what the mark needs of Zotero is there", function () {

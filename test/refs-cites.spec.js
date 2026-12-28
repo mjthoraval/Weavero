@@ -121,6 +121,9 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
     /** How many entries of `es` have places (`cites`): what the found-places job fills. */
     const citedOf = (es) => es.filter(e => Array.isArray(e.cites) && e.cites.length).length;
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -163,6 +166,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         try { win.Zotero_Tabs.select("zotero-pane"); } catch (e) {}
         await wvT.erase(...made.slice().reverse());
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     /** Record _wvRefsShowEntry's calls instead of moving the PDF (put back in `after`). */
     function recordShows() {

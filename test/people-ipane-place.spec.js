@@ -131,8 +131,7 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
     it("the publications in their own window: the same place", async function () {
         const w = wv._wvPpPopOpen(win);
         await until(() => w._wvPpPopReady && w.document.querySelector(".wv-pp-wtable .row"), "the window");
-        w.resizeTo(1200, 800);
-        await until(() => w.innerWidth > 1000, "its width");
+        await until(() => { if (w.innerWidth > 1000) return true; w.resizeTo(1200, 800); return false; }, "its width");
         await wvT.sleep(300);   // fixed-wait: the window's container queries.
         const S = w.document.querySelector("[data-wv-pp-sec='works']"), P = R(ip(S));
         assert.closeTo(P.top, R(S).top, 1);

@@ -36,6 +36,9 @@ describe("Weavero — the Backlinks rows: locked headings, the card's moments, i
         assert.strictEqual(rows().length, 2, "fixture: the section lists the two notes");
     };
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvBlMakeRow", "_wvBlEnsure", "_wvBlDirect", "_wvBlCardShow", "_wvPaneLockSet"]) wvT.method(m);
@@ -61,6 +64,7 @@ describe("Weavero — the Backlinks rows: locked headings, the card's moments, i
         try { const c = doc.getElementById("wv-bl-card"); if (c) c.remove(); } catch (e) {}
         await wvT.erase(...made);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     for (const at of ["bottom", "top"]) {
         it("locked at the " + at + ", a group's heading is right above its first row, as unlocked", async function () {

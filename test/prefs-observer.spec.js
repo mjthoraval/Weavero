@@ -365,7 +365,10 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         // three are written by the plugin itself: the folded lines (the click that folds one redraws the sections), and the
         // order and the lock taken at a switch, read at the next one.
         "extensions.zotero.weavero.itemPaneConnections": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections\")", "_wvConnSecApply()"],
+        "extensions.zotero.weavero.itemPaneConnections.chosen": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.chosen\")"],
         "extensions.zotero.weavero.itemPaneConnections.folded": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.folded\")"],
+        "extensions.zotero.weavero.itemPaneConnections.folds": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.folds\")"],
+        "extensions.zotero.weavero.itemPaneConnections.opened": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.opened\")"],
         "extensions.zotero.weavero.itemPaneConnections.locked": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.locked\")"],
         "extensions.zotero.weavero.itemPaneConnections.order": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.order\")"],
         "extensions.zotero.weavero.itemPaneConnections.shown": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.itemPaneConnections.shown\")"],

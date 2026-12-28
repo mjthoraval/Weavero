@@ -12,8 +12,8 @@ name: Test
 # On Ubuntu the scaffold's own headless setup still runs (xvfb and the
 # Ubuntu 24 libraries; it skips its beta download when a binary is given);
 # on Windows and macOS it is Linux-only and is skipped
-# (ZOTERO_SETUP_COMPLETE). Without a newer beta there are 24 jobs (6 on
-# Ubuntu, 8 on Windows, 10 on macOS), 19 of them side by side: "test" below.
+# (ZOTERO_SETUP_COMPLETE). Without a newer beta there are 26 jobs (8 on
+# Ubuntu, 8 on Windows, 10 on macOS), 20 of them side by side: "test" below.
 
 on:
   # Main only: a release tag sits on a commit this has already passed, and
@@ -97,15 +97,18 @@ jobs:
           LINUX_ONLY: ${{ inputs.linux_only == true || github.repository == 'mjthoraval/weavero-ci' }}
           ROWS: |
             [
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "1/3", "part": "-1of3"},
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "2/3", "part": "-2of3"},
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "3/3", "part": "-3of3"},
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "1/3", "part": "-1of3"},
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "2/3", "part": "-2of3"},
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "3/3", "part": "-3of3"},
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "1/3", "part": "-1of3"},
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "2/3", "part": "-2of3"},
-              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "3/3", "part": "-3of3"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "1/4", "part": "-1of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "2/4", "part": "-2of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "3/4", "part": "-3of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "release", "experimental": false, "shard": "4/4", "part": "-4of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "1/4", "part": "-1of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "2/4", "part": "-2of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "3/4", "part": "-3of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "10", "experimental": false, "shard": "4/4", "part": "-4of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "1/4", "part": "-1of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "2/4", "part": "-2of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "3/4", "part": "-3of4"},
+              {"os": "ubuntu-latest", "label": "Ubuntu", "channel": "beta", "experimental": false, "shard": "4/4", "part": "-4of4"},
               {"os": "windows-latest", "label": "Windows", "channel": "release", "experimental": false, "shard": "1/4", "part": "-1of4"},
               {"os": "windows-latest", "label": "Windows", "channel": "release", "experimental": false, "shard": "2/4", "part": "-2of4"},
               {"os": "windows-latest", "label": "Windows", "channel": "release", "experimental": false, "shard": "3/4", "part": "-3of4"},
@@ -214,13 +217,18 @@ jobs:
       # at ~2 minutes, ~5 on Windows. The whole suite is ~95-98 minutes of
       # tests in the table, ~136 on macOS (Zotero 11). GitHub's free plan runs 20 jobs at once,
       # 5 of them macOS:
-      # - Ubuntu 3 and Windows 4 parts, (3 + 4) x 2 = 14 jobs, never wait
-      #   beside the 5 macOS ones (14 + 5 = 19): ~38 min.
+      # - Ubuntu 4 and Windows 4 parts, (4 + 4) x 2 = 16 jobs: beside the 5
+      #   macOS ones (16 + 5 = 21) one waits for the first to end. Ubuntu had 3
+      #   until 2026-12-28: GitHub's machine stopped the second of three twice
+      #   (run 52228105304, Zotero 10 and 11, "the runner has received a
+      #   shutdown signal", after 57 and 68 min). The cause is NOT known; four
+      #   shorter parts are a measure, and "Run tests" writes the machine's
+      #   state every minute, to see it if it comes again.
       # - macOS 5 parts for each Zotero: two rounds of 5 jobs of ~33 min, so
       #   ~66 min, which decides how long a run takes. 3 + 2 parts, all at
       #   once, would wait for a half of the suite, ~78 min; 3 + 3, one of
       #   them waiting, ~53 min twice.
-      # - The beta rows, when they run, add 3 + 4 + 5 = 12: some then wait.
+      # - The beta rows, when they run, add 4 + 4 + 5 = 13: some then wait.
       # Until then: three parts on Ubuntu and Windows and two on macOS from
       # 2026-11-20 (MJT), three for macOS with Zotero 11 from 2026-11-28.
       # The memory that once argued for more parts -- a run's Zotero at
@@ -266,6 +274,22 @@ jobs:
       # pinned chai.js in place (ci/prepare.mjs, ci/README.md).
       - name: Prepare (no outside downloads)
         run: node ci/prepare.mjs
+
+      # The letters of a desktop Ubuntu: ubuntu-desktop brings fonts-noto-core,
+      # GitHub's image does not, and the suite then measured its lines in the
+      # wider DejaVu Sans (run 52228105304, 2026-12-28: 10 or so cases red for
+      # a few px). From Ubuntu's own archive, nothing else with it. Red here if
+      # the letters are not the ones wanted; the log says which are used.
+      - name: The letters of a desktop Ubuntu (Noto Sans)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends fontconfig fonts-noto-core
+          fc-match sans-serif
+          fc-match system-ui
+          fc-match sans-serif | grep -q 'Noto Sans'
+          fc-match system-ui | grep -q 'Noto Sans'
 
       # Platform-independent: once, on one job. On the Ubuntu release rows
       # (beta rows until 2026-12-22: they now run only while a newer beta
@@ -451,6 +475,22 @@ jobs:
           WV_TEST_TIMES: ${{ runner.temp }}/wv-spec-times.json
         run: |
           set -o pipefail
+          # Ubuntu: the machine's state in the log once a minute (2026-12-28,
+          # two parts stopped by the runner, the cause unknown): memory and
+          # swap, disk, load, the five largest processes by name. It reports
+          # only: no failure of its own, and it ends with this step.
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            step=$$
+            (
+              set +e +o pipefail
+              while kill -0 "$step" 2>/dev/null; do
+                echo "[machine] $(date -u +%H:%M:%S) memory available $(free -m | awk '/^Mem/{print $7" of "$2}') MB, swap used $(free -m | awk '/^Swap/{print $3" of "$2}') MB, disk free / $(df -m --output=avail / | tail -n 1 | tr -d ' ') MB, here $(df -m --output=avail . | tail -n 1 | tr -d ' ') MB, load $(cut -d ' ' -f 1-3 /proc/loadavg), largest: $(ps -eo rss=,comm= --sort=-rss | head -n 5 | awk '{printf "%s%s %d MB", (NR>1?", ":""), $2, $1/1024}')"
+                sleep 60 > /dev/null 2>&1
+              done
+            ) 2>/dev/null &
+            machine=$!
+            trap 'kill "$machine" 2>/dev/null || true' EXIT
+          fi
           npm test 2>&1 | tee "$RUNNER_TEMP/wv-test.log"
           summary="$(grep -a -o 'Test run completed - [0-9]* passed[^[:cntrl:]]*' "$RUNNER_TEMP/wv-test.log" | tail -n 1 || true)"
           echo "summary: ${summary:-none}"

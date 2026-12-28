@@ -158,6 +158,7 @@ import { openStateMethods } from "./modules/open-state";
 import { toolbarOverflowMethods } from "./modules/reader-toolbar-overflow";
 import { wvPaneStubReaderRemove } from "./modules/pane-stub";
 import { paneScopeMethods } from "./modules/pane-scope";
+import { wvConnChosenKeep } from "./modules/connections-switch";
 import { windowWiringMethods, wvGateNote } from "./modules/window-wiring";
 import { windowStateMethods } from "./modules/window-state";
 import { maxSpanMethods } from "./modules/max-span";
@@ -2591,6 +2592,7 @@ class WeaveroPlugin {
                 // (MJT 2026-12-07, citetab.15; _getDebug). A value set in its days is cleared.
                 retire("debug");
             } catch (e) { Zotero.debug("[Weavero] dev-pref rename migration err: " + e); }
+            wvConnChosenKeep();
         } catch (e) {
             Zotero.debug("[Weavero] _wvRegisterDefaultPrefs err: " + e);
         }

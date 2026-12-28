@@ -648,16 +648,20 @@ describe("Weavero — the Connections window's first map in a very large library
         const whole = map.whole, from = x(), other = { ...whole, spots: whole.spots.map((s) => ({ ...s, x: 2 * whole.hub.x - s.x })) }, to = other.spots.find((s) => s.key === key).x;
         const between = (v) => v > Math.min(from, to) + 1 && v < Math.max(from, to) - 1;
         assert.isAbove(Math.abs(from - to), 60, "far enough to be seen on its way");
-        map.draw(other, 2000);
-        await wvT.sleep(200);   // fixed-wait: it is on its way.
-        const at = x();
-        assert.isTrue(between(at), "on its way: " + [from, at, to]);
-        map.draw({ ...other }, 0);
-        const then = x();
-        assert.isTrue(between(then), "still on its way: " + [from, then, to]);
-        assert.isAtMost(Math.abs(then - at), Math.abs(to - from) / 4, "no jump");
-        assert.isTrue(map.moving);
-        await until(() => !map.moving, "there", 10000);
+        const back = await wvT.motion(map.box.ownerDocument.defaultView);
+        try {
+            map.draw(other, 2000);
+            await wvT.sleep(200);   // fixed-wait: it is on its way.
+            const at = x();
+            assert.isTrue(between(at), "on its way: " + [from, at, to]);
+            map.draw({ ...other }, 0);
+            const then = x();
+            assert.isTrue(between(then), "still on its way: " + [from, then, to]);
+            assert.isAtMost(Math.abs(then - at), Math.abs(to - from) / 4, "no jump");
+            assert.isTrue(map.moving);
+            await until(() => !map.moving, "there", 10000);
+        }
+        finally { await back(); }
         assert.closeTo(x(), to, 0.5);
         assert.isAbove(map.state.names.length, 0, "with the names");
         // Zoomed by the reader: the dots move, not the view.

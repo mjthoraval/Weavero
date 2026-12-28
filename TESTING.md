@@ -208,13 +208,13 @@ documentation alone starts no run.
 
 | | Zotero 11 (the current release) | Zotero 10 (a pinned version) |
 |---|---|---|
-| Ubuntu | 3 parts | 3 parts |
+| Ubuntu | 4 parts | 4 parts |
 | Windows | 4 parts | 4 parts |
 | macOS | 5 parts, reported but not decisive | 5 parts |
 
 Zotero's beta is added, in the same parts, whenever it is newer than the release;
 on macOS it does not decide either. Each part is one job, balanced by the times
-in `test/spec-times.json` and predicted at 30 to 40 minutes. The Ubuntu jobs on
+in `test/spec-times.json` and predicted at 40 to 60 minutes. The Ubuntu jobs on
 the current release also run the type check, the ratchets for lint, blocking
 reads and ignored errors, the waits check, the Atlas check and the unit tests.
 

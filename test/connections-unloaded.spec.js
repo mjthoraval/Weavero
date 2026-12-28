@@ -87,6 +87,8 @@ describe("Weavero — the Connections window, a group library not loaded yet", f
         if (out) { await IOUtils.makeDirectory(out, { createAncestors: true }); await IOUtils.writeUTF8(PathUtils.join(out, "unloaded-z" + String(Services.appinfo.version).split(".")[0] + ".txt"), told.join("\n") + "\n"); }
     }
     async function shut() { if (!now()) return; now().win.close(); assert.isOk(await until(() => !now()), "closed"); }
+    /** The height the first window got where 690 is more than the screen has; 0: 690. */
+    let high = 0;
     async function open(view) {
         await shut();
         Zotero.Prefs.set(VIEW, view);
@@ -96,9 +98,12 @@ describe("Weavero — the Connections window, a group library not loaded yet", f
         const w = now().win;
         await new Promise((r) => w.setTimeout(r, 0));
         // Asked again when it is not taken: its own size, or the window manager's, may still come after ours.
-        const sized = () => $(".wv-conn").clientWidth > 1000 && w.outerHeight === 690;
+        const sized = () => $(".wv-conn").clientWidth > 1000 && w.outerHeight === (high || 690);
         for (let i = 0; i < 5 && !sized(); i++) { w.resizeTo(1100, 690); await wvT.waitFor(() => sized() || null, 2000, 50); }
+        // The Mac of GitHub gives 677 (768 px less its menu bar and its Dock): as high as it gets there, the same for every map compared.
+        if (Zotero.isMac && !high && w.outerHeight < 690) high = w.outerHeight;
         assert.isOk(sized(), "the size asked for: " + w.outerWidth + " x " + w.outerHeight);
+        assert.isAtLeast(w.outerHeight, 640, "fixture: high enough for the map and its legend");
     }
 
     /** The group's items as if never loaded, until `go()`; `fail`: its load ends without them. */

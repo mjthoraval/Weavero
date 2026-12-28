@@ -218,14 +218,42 @@ describe("Weavero — the list never shows what the filter hides while papers co
         await B.ZoteroPane.collectionsView.selectCollection(coll.id);
         await B.ZoteroPane.itemsView.waitForLoad();
     };
+    /** The frames `w` draws in `ms`. */
+    const framesIn = async (w, ms) => {
+        let n = 0, on = true;
+        const one = () => { if (on) { n++; w.requestAnimationFrame(one); } };
+        w.requestAnimationFrame(one);
+        await wvT.sleep(ms);   // fixed-wait: the frames in it are counted
+        on = false;
+        return n;
+    };
+    /** `fn` with the first window in the upper half of the screen and the second in the lower one: a window that another
+     *  covers is given hardly any frame, and it is their frames that are looked at. */
+    const oneAboveTheOther = async (fn) => {
+        const was = [A, B].map((w) => ({ w, at: [w.screenX, w.screenY], size: [w.outerWidth, w.outerHeight] })), s = A.screen, h = Math.floor(s.availHeight / 2);
+        try {
+            [A, B].forEach((w, i) => { w.resizeTo(Math.min(w.outerWidth, s.availWidth), Math.min(w.outerHeight, h)); w.moveTo(s.availLeft, s.availTop + i * h); });
+            for (const w of [A, B]) {
+                const until = wvT.budget(15000);
+                let n = await framesIn(w, 300);
+                while (n <= 5 && !until.over()) n = await framesIn(w, 300);
+                assert.isAbove(n, 5, "fixture: the " + (w === A ? "first" : "second") + " window is drawn, in 300 ms");
+            }
+            await fn();
+        } finally { for (const { w, at, size } of was) { w.resizeTo(size[0], size[1]); w.moveTo(at[0], at[1]); } }
+    };
     it("a second main window with another filter: each keeps its own", async function () {
         await second();
+        // The window stays from one try to the next, with the paper of the try before selected: a new paper is shown while it is.
+        filter(B, {});
+        B.ZoteroPane.itemsView.selection.clearSelection();
+        await wvT.sleep(800);   // fixed-wait: the re-applies of the try before are over
+        wv._wvRecentlyAddedItemIDs.clear();
         filter(B, { hasURL: true });
         await wvT.sleep(3400);   // fixed-wait: every pass of its ladder is over
         const only = listed(B);
-        assert.include(only, blue.id, "fixture: the one with a URL");
-        assert.notInclude(only, green.id, "fixture: not the other");
-        await watch(A, () => watch(B, () => paper("wv zz both", {}, {}), [HID, "match green"], 1500));
+        assert.deepEqual(only, [blue.id], "fixture: the one with a URL, alone");
+        await oneAboveTheOther(() => watch(A, () => watch(B, () => paper("wv zz both", {}, {}), [HID, "match green"], 1500)));
         const p = made[made.length - 1];
         assert.sameMembers(listed(B), only.concat(p.id), "the second window: its papers and the new one");
         assert.includeMembers(listed(A), [green.id, blue.id, p.id], "the first: its own");

@@ -367,6 +367,11 @@ describe("Weavero — per-main-window wiring, characterized", function () {
             for (const k of ["mainAtStart", "loaded"]) {
                 if (out[k] && Array.isArray(out[k].ids)) out[k].ids = out[k].ids.filter(x => !off.includes(x));
             }
+            // The abstract's lines are off by themselves on a public beta and a release (betaOff): the recording at the start has none of
+            // their marks there; the root hook switches them on after it, so the second window has them (GitHub's run of 1.4.0-beta.4, 2026-12-28).
+            if (!wv._wvPrefDefault("abstractFourLines")) {
+                for (const [h, marks] of Object.entries(out.mainAtStart)) if (Array.isArray(marks)) out.mainAtStart[h] = marks.filter((x) => !/^(listen abs4:|wv-abs4-)/.test(x));
+            }
             return out;
         };
         assert.deepEqual(wvT.wiringNormalize(buildNeutral(firstApplyOff(got))), wvT.wiringNormalize(buildNeutral(firstApplyOff(trialsGate(WIRING_EXPECTED)))));

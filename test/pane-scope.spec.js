@@ -72,6 +72,9 @@ describe("Weavero — item-pane sections widen to the children and annotations",
         for (const t of ["tags-box", "related-box"]) { try { sec(t).open = true; } catch (e) {} }
     };
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvScopeFilterFor", "_wvScopeFilterReset", "_wvScopeFilterToggle", "_wvScopeInit", "_wvScopeDestroy", "_wvBlEnsure", "_wvCountSourceLabel"]) wvT.method(m);
@@ -105,6 +108,7 @@ describe("Weavero — item-pane sections widen to the children and annotations",
         wv._wvScopeRefresh();
         await wvT.erase(S, P, P2, R1, R2, T1, T2);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     // The header button (dev.98-111) widened a whole section; the counts
     // beside the title list each level now (MJT 2026-10-29, "I feel that the

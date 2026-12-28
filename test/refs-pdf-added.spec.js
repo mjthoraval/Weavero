@@ -87,6 +87,9 @@ describe("Weavero — References after a PDF is attached to the paper in view", 
         assert.ok(await wvT.waitFor(() => { const d = wv._wvRefsDocRows(reader); return d && d.total === 3; }, 40000, 100), "fixture: its three references read in the tab");
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(function () {
         wv = wvT.plugin();
         for (const m of ["_wvRefsLibProbe", "_wvRefsLibRecheck", "_wvRefsDocRows", "_wvCbPass"]) wvT.method(m);
@@ -100,6 +103,7 @@ describe("Weavero — References after a PDF is attached to the paper in view", 
         try { win.Zotero_Tabs.select("zotero-pane"); } catch (e) {}
         await wvT.erase(...made.slice().reverse());
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("the PDF is attached: the section no longer says that there is none", async function () {
         await attach(await paperInView());
@@ -126,5 +130,25 @@ describe("Weavero — References after a PDF is attached to the paper in view", 
         made.splice(made.indexOf(att), 1);
         await att.eraseTx();
         await shows("no PDF, erased", () => said() === NO_PDF && !rows().length);
+    });
+
+    it("the same in the one section, Connections: its References line counts the three, and none once the PDF is in the trash", async function () {
+        await wvT.withPref("weavero.itemPaneConnections", "one", async () => {
+            const one = () => { const s = /** @type {any} */ (win.document.querySelector('#zotero-item-pane item-pane-custom-section[data-pane$="weavero-connections"]')); return s && !s.hidden ? s : null; };
+            const count = () => { const s = one(), c = s && s.querySelector('.wv-conn-kind[data-kind="references"] .wv-conn-count'); return c ? parseInt(c.textContent.replace(/[\u2066-\u2069]/g, ""), 10) || 0 : 0; };
+            const it = await wvT.createItem("journalArticle", { title: "WV-TEST a paper that gets its PDF late " + ++n, date: "2024", DOI: "10.5555/wv.late." + n });
+            made.push(it);
+            win.Zotero_Tabs.select("zotero-pane");
+            await win.ZoteroPane.selectItem(it.id);
+            const att = await attach(it);
+            await readInTab(att);
+            win.Zotero_Tabs.select("zotero-pane");
+            assert.equal(win.ZoteroPane.getSelectedItems()[0].id, it.id, "fixture: still selected");
+            await shows("Connections", () => one());
+            await pane().scrollToPane(one().dataset.pane, "instant");
+            assert.ok(await wvT.waitFor(() => count() === 3, 8000, 50), "three references, not " + count() + ": " + state());
+            att.deleted = true; await att.saveTx();
+            assert.ok(await wvT.waitFor(() => count() === 0, 8000, 50), "none of a PDF in the trash: " + count());
+        });
     });
 });

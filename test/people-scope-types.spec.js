@@ -231,7 +231,10 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         await drawnFor(12, "again");
         await mouse(type("journalArticle"));
         await drawnFor(W.length, "the same again");
+        // In a narrow page, or in wide letters, the third type is under "+N": no button to press then.
+        await roomFor(3);
         type("dataset").focus();
+        assert.strictEqual(doc.activeElement, type("dataset"), "fixture: the button is seen and has the keyboard");
         key(type("dataset"), "Enter");
         await drawnFor(4, "Enter");
         assert.strictEqual(doc.activeElement, type("dataset"), "the keyboard on the same button");
@@ -472,7 +475,7 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         await fresh();
         const rt = root();
         try {
-            const w1 = type("journalArticle").getBoundingClientRect().width;
+            const numW = () => type("journalArticle").querySelector(".wv-scope-count-n").getBoundingClientRect().width, w1 = numW();
             rt.style.fontSize = 2 * parseFloat(win.getComputedStyle(rt).fontSize) + "px";
             for (const px of [1300, 900, 620]) {
                 head().style.width = px + "px";
@@ -485,7 +488,7 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
             }
             head().style.width = "1300px";
             wv._wvPeopleScopeFit(win);
-            assert.isAbove(type("journalArticle").getBoundingClientRect().width, 1.3 * w1, "larger");
+            assert.isAbove(numW(), 1.8 * w1, "its number larger");   // the icon and the padding do not grow with the text
         }
         finally { rt.style.fontSize = ""; }
         await fresh();

@@ -49,6 +49,9 @@ describe("Weavero — the hover card on links in notes and annotation comments",
         return null;
     };
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -74,6 +77,7 @@ describe("Weavero — the hover card on links in notes and annotation comments",
         try { wv._wvLkHoverCardHide(doc.documentElement); } catch (e) {}
         await wvT.erase(P, P2, P3);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("the index row behind a node: a zotero link by its address, a citation and a quote by their order", async function () {
         await ZP.selectItem(N.id);

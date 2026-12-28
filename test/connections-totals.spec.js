@@ -92,7 +92,13 @@ describe("Weavero — OpenAlex's number of citations in the Connections window",
     /** The number the stand-in has for paper n of the map: -1 without one. */
     const numberOf = (n) => { const m = /in case (\d+)/.exec(R().node(n).title + " " + R().node(n).tip), i = m ? Number(m[1]) - 1 : -1; return i < 0 || i === ABSENT || (i < REFS && (LIB.includes(i) ? !HAS.includes(i) : !printed(i))) ? -1 : total(i); };
     async function open(it) { assert.isOk(wv._wvConnOpen(win, it), "a window"); await until(() => now().item === it.id, "on the paper"); await still(); }
-    async function wide(w = 1100, h = 690, is = "wide") { now().win.resizeTo(w, h); await until(() => $(".wv-conn").dataset.size === is, is); await still(is); }
+    /** The window has the size asked for, or the one a small screen lets it have: there it can come later than the call. */
+    async function sized(w, h) {
+        const o = now().win, end = Date.now() + 1500;
+        while (Date.now() < end && (o.outerWidth !== w || o.outerHeight !== h)) await wvT.sleep(50);
+        for (let was = "", is = "-"; was !== is;) { was = is; await wvT.sleep(200); is = [o.outerWidth, o.outerHeight, now().map.box.clientWidth, now().map.box.clientHeight].join(" "); }   // fixed-wait: the same twice.
+    }
+    async function wide(w = 1100, h = 690, is = "wide") { now().win.resizeTo(w, h); await sized(w, h); await until(() => $(".wv-conn").dataset.size === is, is); await still(is); }
 
     async function shot(state) {
         const out = Services.env.get("WV_TEST_OUT");
@@ -352,14 +358,24 @@ describe("Weavero — OpenAlex's number of citations in the Connections window",
         const rest = () => wvT.sleep(700);   // fixed-wait: the way of a zoom, and what a draw may do after it.
         const stays = async (what) => { const l = names(); wv._wvConnDraw(); await rest(); assert.deepEqual(names(), l, what + ": they stay"); };
         try {
-            const before = names();
+            const size = () => now().map.box.clientWidth + " x " + now().map.box.clientHeight, before = names(), wide_ = new Map(now().map.namesAt.map((n) => [n.key, n.w])), at = size();
             await choose(display(), "size total", false);
             await until(() => asked().length > was && radii().size === 1, "asked");
             await rest();
             waits();
             const first = names();
             assert.isAtLeast(first.length, 5, "fixture: names");
-            assert.isNotEmpty(first.filter((k) => before.includes(k)), "of those there were");
+            // Those there were go first: one of them is gone only where the dots, now of one size, the groups' words and the others of them leave it no place.
+            // How many that leaves is the size of the map's: from one to seven on 98 sizes and letters, none on GitHub's macOS (2026-12-28).
+            const map = now().map, kept = first.filter((k) => before.includes(k)), stand = map.namesAt.filter((n) => kept.includes(n.key));
+            const free = (k) => {
+                const s = map.state.at.get(k), w = wide_.get(k), W = map.box.clientWidth, H = map.box.clientHeight, on = (b, x, y) => x < b.x + b.w + 3 && b.x < x + w + 3 && y < b.y + b.h && b.y < y + 14;
+                return [[-w / 2, s.r + 1], [-w / 2, -s.r - 15], [s.r + 3, -7], [-s.r - 3 - w, -7], [-w / 4, s.r + 1], [-w * 3 / 4, s.r + 1], [-w / 4, -s.r - 15], [-w * 3 / 4, -s.r - 15]].map(([x, y]) => [s.x + x, s.y + y]).some(([x, y]) => x >= 2 && x + w <= W - 2 && y >= 0 && y + 14 <= H
+                    && ![...map.boxes, ...stand.map((n) => ({ ...n, h: 14 }))].some((b) => on(b, x, y))
+                    && !map.state.spots.some((o) => o.key !== k && (o.own || o.big) && o.x + o.r >= x && o.x - o.r <= x + w && o.y + o.r >= y && o.y - o.r <= y + 14)
+                    && map.state.spots.filter((o) => o.key !== k && o.x + o.r >= x && o.x - o.r <= x + w && o.y + o.r >= y && o.y - o.r <= y + 14).length <= 1);
+            };
+            assert.deepEqual(before.filter((k) => !kept.includes(k) && free(k)), [], `of those there were, ${kept.length} of ${before.length} stay, and none that has a place is gone; the map ${at}, then ${size()}`);
             await stays("nothing done");
             // Zoomed: those in sight.
             for (let i = 0; i < 3; i++) { const z = zoom(); press($('.wv-conn-zoom > [data-act="in"]')); await until(() => zoom() > z, "zoomed"); await rest(); }

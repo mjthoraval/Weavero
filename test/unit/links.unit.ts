@@ -418,6 +418,16 @@ describe("lib/links -- wvFileURLAsRead(): a file address in its normal form", ()
     });
 });
 
+describe("lib/links -- a label that is a DOI address without its https", () => {
+    it("is read as the DOI alone is", () => {
+        for (const l of ["doi.org/10.5555/x", "dx.doi.org/10.5555/x"]) {
+            expect(wvLabelMisleads(l, "https://example.org/a"), l).to.equal(true);
+            expect(wvLabelMisleads(l, "https://doi.org/10.5555/x"), l).to.equal(false);
+        }
+        expect(wvLabelMisleads("doi.org is down", "https://example.org/a")).to.equal(false);
+    });
+});
+
 describe("lib/links — the link colours", () => {
     it("as variables, as rules and one by one", () => {
         expect(wvLinkVars("light")).to.equal("--wv-link-http: #1a73e8; --wv-link-zotero: #8b4513; --wv-link-app: #9333ea;");

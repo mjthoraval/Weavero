@@ -60,6 +60,7 @@ import { BTN_CLASS, BTN_SIDEBAR_CLASS, WV_GUIDE_COLOR, WV_AMBER_LIGHT, WV_AMBER_
 import { wvStr, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvItemsEditable, wvItemsLock, wvItemsLockedTip, wvItemsSave } from "../lib/unsaved";
 import { wvConnMoved } from "./connections-api";
+import { wvConnOrderKnow } from "./connections-switch";
 import type { WvOpenWhere } from "../lib/keys";
 
 declare const Zotero: any;
@@ -3326,12 +3327,12 @@ class _BacklinksMixin {
             const tieOf = (id: string) => WV_SIDENAV_TIE[id.slice(prefix.length)] || null;
             // The sections of the design not shown (connections.ts) keep their places: neighbours too.
             const free = WV_SIDENAV_ORDER.map((x) => prefix + x).concat(ours.filter((x) => rank(x) === WV_SIDENAV_ORDER.length && !tieOf(x)));
+            const conn = prefix + WV_CONN_PANE_ID, isFour = (id: string): boolean => id !== conn && id.startsWith(prefix) && rank(id) < WV_SIDENAV_ORDER.length, had = missing.includes(conn) && saved.some(isFour);   // Connections goes right before the first of the four it stands for, wherever the user put that one
             for (const id of missing) {
                 let ownAt = -1;
                 for (let i = 0; i < saved.length; i++) if (own.includes(saved[i])) ownAt = i;
-                const tie = tieOf(id);
-                let at: number;
-                if (tie) at = saved.includes(tie.anchor) ? saved.indexOf(tie.anchor) + (tie.before ? 0 : 1) : ownAt + 1;
+                const tie = tieOf(id); let at: number;
+                if (id === conn && had) at = saved.findIndex(isFour); else if (tie) at = saved.includes(tie.anchor) ? saved.indexOf(tie.anchor) + (tie.before ? 0 : 1) : ownAt + 1;
                 else {
                     const k = free.indexOf(id);
                     const next = free.slice(k + 1).find((x) => saved.includes(x));
@@ -3343,6 +3344,7 @@ class _BacklinksMixin {
             const value = saved.join(",");
             if (typeof P.setForWindow === "function") P.setForWindow(win, "sidenav.order", value);
             else P.set("sidenav.order", value);
+            if (had) wvConnOrderKnow(saved);
             Zotero.debug("[Weavero] item pane: " + missing.length + " section(s) placed after Zotero's own");
             return true;
         }

@@ -259,6 +259,13 @@ export function wvMenuHalfIcons(body: (paint: string) => string): { icon: string
     return { icon: uri(WV_AMBER_LIGHT), darkIcon: uri(WV_AMBER_DARK) };
 }
 
+/** `icon` and `darkIcon` of a section of the item pane, its head's (16) and the side navigation's (20): the glyph in the side
+ *  icons' ink, its lower half in the theme's amber. */
+export function wvPaneHalfIcons(size: 16 | 20, body: (paint: string) => string): { icon: string; darkIcon: string } {
+    const uri = (ink: string, amber: string): string => wvAmberHalfIconUri(size, "0 0 " + size + " " + size, body, ink, amber);
+    return { icon: uri("#5a5a5a", WV_AMBER_LIGHT), darkIcon: uri("#c8c8c8", WV_AMBER_DARK) };
+}
+
 /** The ribbon's markup at 16 or 20 px: `ink` paints the top half (`context-fill`,
  *  `currentColor`), `amber` the bottom -- `context-stroke` where the image's element sets
  *  `stroke: WV_AMBER_THEMED` (a XUL image Weavero styles), WV_FUNNEL_STEM_COLOR where nothing

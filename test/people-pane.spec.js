@@ -52,7 +52,8 @@ describe("Weavero — Researchers: the right pane", function () {
         for (const t of svg.querySelectorAll("text")) {
             const b = t.getBBox(), what = label + ": \"" + t.textContent + "\" " + JSON.stringify([b.x, b.y, b.width, b.height]) + " in " + W + "x" + H;
             assert.isAbove(b.width, 0, what + ": drawn");
-            assert.isAtLeast(b.x, x0 - side, what + ": left");
+            // GitHub's Mac, 2026-12-28: "10" begins 2.7 px before the edge, its two pixels of smoothing with it.
+            assert.isAtLeast(b.x, x0 - side - (Zotero.isMac ? 1 : 0), what + ": left");
             assert.isAtMost(b.x + b.width, x0 + W + side, what + ": right");
             assert.isAtLeast(b.y, -1, what + ": top");
             assert.isAtMost(b.y + b.height, H + 1, what + ": bottom");

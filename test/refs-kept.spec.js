@@ -88,6 +88,9 @@ describe("Weavero — references: the list kept from the last reading", function
         return seen;
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -118,6 +121,7 @@ describe("Weavero — references: the list kept from the last reading", function
         await wvT.erase(...made.slice().reverse());
         await wv._wvRefsIndexEnsure();
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("the first opening reads the structure; the index then keeps the list with its texts", async function () {
         const seen = await open();
@@ -360,8 +364,11 @@ describe("Weavero — references: the list kept from the last reading", function
     it("a reading that failed, the tab closed: not tried", async function () {
         await failing(99, async ({ reads }) => {
             await shut();
+            // A slow machine can have read twice before the tab was closed (GitHub's Mac, 2026-12-28): none after it.
+            const had = reads.length;
+            assert.isBelow(had, 3, "fixture: closed before the last try");
             await wvT.sleep(4000);   // fixed-wait: nothing is to happen
-            assert.equal(reads.length, 1);
+            assert.equal(reads.length, had);
         });
     });
 

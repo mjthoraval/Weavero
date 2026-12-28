@@ -149,10 +149,10 @@ weavero-pref-relations-chain-badge =
     .label = Distintivo de cadena en las filas de anotaciones con elementos relacionados
 weavero-pref-relations-chain-badge-desc = En la lista de elementos: una cadena junto a anotaciones con relacionados.
 weavero-pref-relations-backlinks =
-    .label = Sección «Retroenlaces» en el panel de elementos
+    .label = «Retroenlaces» en el panel de elementos
 weavero-pref-relations-backlinks-desc = Los comentarios y notas que enlazan al elemento seleccionado.
 weavero-pref-relations-item-links =
-    .label = Sección «Enlaces a elementos» en el panel de elementos
+    .label = «Enlaces a elementos» en el panel de elementos
 weavero-pref-relations-item-links-desc = Los elementos a los que enlazan sus notas y comentarios.
 weavero-pref-relations-children-scope =
     .label = Contar y listar las etiquetas y los elementos relacionados de los subordinados en las secciones Etiquetas y Relacionado
@@ -3416,10 +3416,10 @@ weavero-pref-relations-references-marks =
     .label = Marcar las entradas de la lista de referencias
 weavero-pref-relations-references-marks-desc = Un punto en cada referencia que tiene, un anillo en las demás.
 weavero-pref-relations-references-section =
-    .label = Sección «Referencias» en el panel de elementos del lector
+    .label = «Referencias» en el panel de elementos del lector
 weavero-pref-relations-references-section-desc = La lista de referencias del artículo y cuántas tiene.
 weavero-pref-relations-references-citedby =
-    .label = Sección «Artículos que lo citan» en el panel de elementos
+    .label = «Artículos que lo citan» en el panel de elementos
 weavero-pref-relations-references-citedby-desc = Artículos que lo citan; su DOI se envía a OpenAlex. <a data-l10n-name="guide-link">Más información</a>
 # The section's name until 1.4.0-beta.3, for the search of Zotero's Settings only: never shown.
 weavero-pref-relations-references-citedby-search = Citado por
@@ -3877,9 +3877,9 @@ weavero-pref-suggested-tab-desc = Artículos cercanos a los suyos; los DOI van a
 weavero-pref-connections-title = Referencias, artículos que lo citan y enlaces en el panel de elementos
 weavero-pref-connections-one =
     .label = Una sección: Conexiones
-weavero-pref-connections-one-desc = Resumen de las cuatro; listas completas y mapa en una ventana.
+weavero-pref-connections-one-desc = Resumen de las cuatro; cada lista completa, a un clic.
 weavero-pref-connections-four =
-    .label = Cuatro secciones (predeterminado)
+    .label = Cuatro secciones
 weavero-pref-connections-four-desc = Las cuatro listas completas, cada una en su sección.
 weavero-citedby-row = { $title }
     Haga clic para abrir este artículo en su referencia al elemento.

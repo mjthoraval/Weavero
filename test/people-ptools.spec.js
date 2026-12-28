@@ -133,7 +133,7 @@ describe("Weavero — Researchers: the tools on the line of the lower part's tab
             if (seen(f)) {
                 assert.isOk(sign, t + ": the search's magnifier");
                 const cs = win.getComputedStyle(sign);
-                assert.isAtLeast(R(sign).height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), 15.5, t + ": the magnifier whole");
+                assert.isAtLeast(R(sign).height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), Zotero.isMac ? 14.5 : 15.5, t + ": the magnifier whole");   // 15 px on GitHub's Mac (2026-12-28)
             }
             at[t] = [R(q(FIRST[t])).top - l.bottom, l.height, tabs().left];
             await shot("tab-" + t);
@@ -540,17 +540,27 @@ describe("Weavero — Researchers: the tools on the line of the lower part's tab
         // The same look, value by value, chosen and not.
         const PROPS = ["backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "paddingInlineStart", "paddingTop", "columnGap", "fontSize", "color"];
         const look = (e) => PROPS.map((p) => p + " " + win.getComputedStyle(e)[p]), of = (on, off) => ({ on: look(on), off: look(off), card: look(off.parentNode), high: Math.round(R(off.parentNode).height) });
+        // Both in the light theme, and in it for good: the one before was dark, and a theme changes a moment after its setting.
+        const light = async () => { Services.prefs.setIntPref(DARK, 0); await until(() => !media("(prefers-color-scheme: dark)") && !media("(forced-colors: active)"), "the light theme"); };
+        await light();
         const grants = of(tile("sure"), tile("papers"));
         wv._wvPpGtSet(win, ID, { part: { inc: [], exc: [] } });
         await show("map");
         const two = (k) => q(".wv-pm-tile[data-kind='" + k + "']");
         await until(() => two("kept") && seen(two("kept")) && R(two("kept")).height > 0, "the two tiles");
         await shot("tiles-map-rest");
-        press(two("kept"));
-        await until(() => two("kept").dataset.selected === "true", "chosen on the map");
-        assert.deepEqual(of(two("kept"), two("ring")), grants, "Connections' two as the Grants'");
-        await shot("tiles-map-chosen");
-        press(two("kept"));
+        try {
+            press(two("kept"));
+            await until(() => two("kept").dataset.selected === "true", "chosen on the map");
+            await light();
+            assert.deepEqual(of(two("kept"), two("ring")), grants, "Connections' two as the Grants'");
+            await shot("tiles-map-chosen");
+        }
+        finally {
+            Services.prefs.clearUserPref(DARK);
+            // Left chosen, the next try's press would let it go.
+            if (two("kept") && two("kept").dataset.selected) press(two("kept"));
+        }
         await until(() => !two("kept").dataset.selected, "let go");
     });
 

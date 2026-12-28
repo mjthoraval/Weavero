@@ -20,6 +20,7 @@ describe("Weavero — split view: a late focus does not change the side", functi
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         if (typeof wv._wvTabSplitCreate !== "function") wvT.absent("plugin._wvTabSplitCreate");
+        pdfs = [];   // a case tried again alone runs this again: the first pass's are erased
         win = Zotero.getMainWindow(); doc = win.document; ZT = win.Zotero_Tabs;
         prevSplit = Zotero.Prefs.get("weavero.enableSplitView");
         Zotero.Prefs.set("weavero.enableSplitView", true);

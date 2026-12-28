@@ -181,6 +181,9 @@ describe("Weavero — the published version of a cited preprint", function () {
         looked.length = 0;
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvRefsDecorate", "_wvRefsEntries", "_wvRefsWebMenu", "_wvRefsMenu", "_wvRefsAddIds", "_wvCbOaGet", "_wvRefsOnlineForget", "_wvRefsPubChanged", "_wvAmInstead", "_wvAmAddMany"]) wvT.method(m);
@@ -242,6 +245,7 @@ describe("Weavero — the published version of a cited preprint", function () {
         try { if (unroom) await unroom(); } catch (e) {}
         try { win.Zotero_Tabs.select("zotero-pane"); } catch (e) {}
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
     afterEach(async function () { opened.length = 0; if (doc.getElementById("wv-refs-menu")) await closeMenu(); });
 
     it("Ask OpenAlex automatically off: nothing asked, no mark", async function () {

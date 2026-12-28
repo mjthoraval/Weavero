@@ -20,6 +20,9 @@ describe("Cited by: works that share a DOI by mistake or by their book", functio
         return { head: head(),
             rows: list().map((r) => [r.getAttribute("data-wv-cb-item")].concat((r.getAttribute("data-wv-cb-copies") || "").split(",").filter(Boolean)).map((id) => title(Number(id))).sort().join(" + ")).sort() };
     }
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -78,6 +81,7 @@ describe("Cited by: works that share a DOI by mistake or by their book", functio
         if (was) { wv._wvCbIx = was.ix; wv._wvRefsIx = was.rix; wv._wvCbWorksCache = null; delete wv._wvCbFlush; await wv._wvCbFlush(); }
         for (const x of made) { try { await wvT.erase(x); } catch (e) {} }
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("citing: a book, its chapter, and two papers under one DOI are four rows, and the header counts four", async () => {
         assert.deepEqual(await shown(doc.cited, 4), { head: "4 Citing Papers",

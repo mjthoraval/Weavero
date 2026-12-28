@@ -140,6 +140,9 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         await wvT.waitFor(() => !wv._wvSbRunning, 60000, 20);
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -203,6 +206,7 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
             if (wv._wvCbOn()) assert.ok(await wvT.waitFor(() => !!wv._wvCbSecKey, 5000, 20), "the Cited by section registered again, as its settings want");
         }
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     // ---- what it removes ------------------------------------------------------------------------
 

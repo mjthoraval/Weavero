@@ -7,7 +7,7 @@ describe("Weavero — the item pane's Related popup stays where it was opened wh
     let wv, win, X, Y, att, ann, was = {};
     const shown = () => { const p = win.document.getElementById("weavero-panel"); return p && p.style.display === "block" ? p : null; };
     const rows = () => { const p = shown(); return p ? [...p.querySelectorAll(".wv-rel-row")] : []; };
-    const at = () => { const r = shown().getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; };
+    const at = () => { const r = shown().getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
     const button = () => {
         for (const row of win.document.querySelectorAll("annotation-row")) {
             if (!row.annotation || row.annotation.id !== ann.id) continue;
@@ -61,6 +61,11 @@ describe("Weavero — the item pane's Related popup stays where it was opened wh
     });
 
     it("one of two removed, then the last", async function () {
+        // Both relations, also at a second try.
+        for (const it of [X, Y]) {
+            if (!ann.relatedItems.includes(it.key)) { ann.addRelatedItem(it); await ann.saveTx(); }
+            if (!it.relatedItems.includes(ann.key)) { it.addRelatedItem(ann); await it.saveTx(); }
+        }
         const b = await wvT.waitFor(() => { toRow(); const e = button(); if (e) e.scrollIntoView({ block: "center" }); return e; }, 15000, 50);
         assert.isOk(b, "fixture: the row's Related button " + told());
         b.click();
@@ -71,7 +76,10 @@ describe("Weavero — the item pane's Related popup stays where it was opened wh
             rows()[0].querySelector(".wv-rel-remove").click();
             assert.isOk(await wvT.waitFor(() => (shown() && rows().length === left) || null, 8000, 20), "drawn again with " + left);
             const now = at();
-            assert.isBelow(Math.abs(now[0] - from[0]) + Math.abs(now[1] - from[1]), 80, left + " left: at " + now + ", opened at " + from);
+            // At the window's edge it is kept inside, and its size changes with its rows: then its far edge stays, not its near one
+            // (GitHub's Windows, 302 x 236 and then 494 x 89, both against 994, 594).
+            const off = (i) => Math.min(Math.abs(now[i] - from[i]), Math.abs(now[i + 2] - from[i + 2]));
+            assert.isBelow(off(0) + off(1), 80, left + " left: at " + now + ", opened at " + from);
         }
     });
 });

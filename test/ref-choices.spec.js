@@ -131,6 +131,9 @@ describe("Weavero — a reference that matches several items: the user's choice"
         if (mod) t.keyup(mod);
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -177,6 +180,7 @@ describe("Weavero — a reference that matches several items: the user's choice"
         await wvT.erase(...made);
         try { await IOUtils.remove(file(), { ignoreAbsent: true }); wv._wvRcForgetLoaded(); } catch (e) {}
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("before the choice: the mark's answer is uncertain, Cited by lists the paper under the first item only, and says it is uncertain", function () {
         assert.deepEqual(works(hit()), [A.id, B.id], "two works fit");

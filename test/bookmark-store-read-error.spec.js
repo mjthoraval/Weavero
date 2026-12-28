@@ -8,6 +8,7 @@
 
 describe("Weavero — an unreadable bookmarks.json is kept, never replaced", () => {
     let wv, path, origGet = null;
+    const notice = () => Zotero.getMainWindow().document.getElementById("wv-bm-unsaved-toast");
 
     before(async function () {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
@@ -25,6 +26,11 @@ describe("Weavero — an unreadable bookmarks.json is kept, never replaced", () 
         wv._bmInitPromise = null;
         wv._bmDoc = null;
         await wv._bmInit();   // reload the real document for later specs
+        // The edit on the read-only store left its notice, which stays until clicked: over the item pane of a later spec
+        // (macOS, 1.3.13's CI of 2026-12-28).
+        const t = notice();
+        if (t) t.click();
+        assert.isNull(notice(), "no notice left for later specs");
     });
 
     it("an I/O error at load leaves the file in place and makes the session read-only", async function () {

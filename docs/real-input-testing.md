@@ -12,6 +12,12 @@ before a release (about 15–20 minutes); the exhaustive matrix is
 [resilience-testing](resilience-testing.md) and
 [taskbar-overlay-testing](taskbar-overlay-testing.md).
 
+**The item pane's sections.** *References*, *Citing Papers*, *Item Links* and
+*Backlinks* are by default lines of one *Connections* section. Where a check
+names one of these sections, click *Show All* on its line first, then do the
+check there; do it again after *Show as Four Sections*, in the right-click
+menu of the section's header.
+
 ## Why a synthetic event proves nothing here
 
 1. **The reader cancels presses in `reader.html`.** Its FocusManager calls

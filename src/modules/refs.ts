@@ -151,7 +151,7 @@ import type { WvAmHow } from "./add-crossref";
 import { wvCoWhy } from "../lib/cited-online";
 import { wvSdtReader, wvSdtModule, wvSdtOpen, wvSdtVersionOk, wvSdtMaterializeSteps } from "../lib/sdt";
 import { wvSdtHold, wvSdtWhile } from "../lib/sdt-turn";
-import { wvConnMainOf, wvConnMoved } from "./connections-api";
+import { wvConnBodies, wvConnMainOf, wvConnMoved } from "./connections-api";
 
 declare const Zotero: any;
 declare const Components: any;
@@ -4266,15 +4266,15 @@ class _RefsMixin {
             if (!P._wvRefsEntriesNow || P._wvRefsEntriesNow.get(id) !== entries) return false;
             let parent = 0;
             try { const a = Zotero.Items.get(id); parent = (a && a.parentItemID) || 0; } catch (e) {}
-            for (const body of Array.from(secBodies.keys())) {
+            for (const body of [...secBodies.keys(), ...wvConnBodies.keys()]) {
                 if (!body || !body.isConnected) continue;
-                const last = refsSecLast.get(body);
-                if (!last || !last.reader || last.reader.itemID !== id) continue;
                 const w = body.ownerDocument && body.ownerDocument.defaultView;
                 if (!w || w.closed) continue;
                 const el = body.closest ? body.closest("item-pane-custom-section") : null;
                 const item = el ? el.item : null;
                 if (!item || (item.id !== id && item.id !== parent)) continue;
+                const r = wvConnBodies.has(body) ? this._wvRefsSecReader(body, item, body.ownerDocument) : refsSecLast.get(body)?.reader;
+                if (!r || r.itemID !== id) continue;
                 if (el.hidden) continue;
                 const sec = body.closest("collapsible-section");
                 if (sec && !sec.open) continue;
@@ -8323,7 +8323,7 @@ class _RefsMixin {
     }
 
     _wvRefsBesideRows(reader: any, entries: Set<number>) {
-        for (const body of Array.from(secBodies.keys())) {
+        for (const body of [...secBodies.keys(), ...wvConnBodies.keys()]) {
             try {
                 if (!body.isConnected) continue;
                 const el = body.closest && body.closest("item-pane-custom-section");

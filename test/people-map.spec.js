@@ -56,6 +56,10 @@ describe("Weavero — Researchers: the Connections tab, a map of people", functi
         const map = V().map, b = map.box.getBoundingClientRect(), s = key === "" ? { x: 3, y: 3 } : key === "hub" ? map.state.scene.hub : map.state.at.get(key), W = map.box.ownerDocument.defaultView;
         map.box.dispatchEvent(new W.MouseEvent(type, { clientX: b.left + s.x, clientY: b.top + s.y, bubbles: true, cancelable: true, button: 0, detail: 1, view: W, ...o }));
     };
+    // A row of the list with the keyboard's focus lights its person again at each drawing of the page: let go, only the pointer lights.
+    const unfocus = () => { const a = V().at.document.activeElement; if (a && a.closest(".wv-pm-row")) a.blur(); };
+    // A drawing the page asks for is not known before it comes: the map is at rest once it has drawn nothing new for half a second.
+    const atRest = async () => { let S = null, t = 0; await until(() => { const v = V(), now = v.map.state.scene; if (now !== S || v.busy) { S = now; t = Date.now(); } return Date.now() - t > 500; }, "the map at rest"); };
     const tip = () => { const t = M(".wv-conn-tip"); return t && !t.hidden ? plain(t.getAttribute("aria-label")) : ""; };
     const page = async (id) => { wv._wvPeopleTabOpen(win, { personID: id }); await until(() => q(".wv-pp-main[data-wv-pp-record='" + id + "'] > .wv-pp-bpane") && wv._wvPeopleScopeOf(win, id) !== undefined, "the page of " + id); };
     const open = async () => {
@@ -128,9 +132,12 @@ describe("Weavero — Researchers: the Connections tab, a map of people", functi
         await cache(ME, works());
         await cache("p-pm-2", works().slice(-12, -3));
         await cache("p-pm-3", works().slice(0, 1));
-        win.resizeTo(1500, 1100);
-        await wvT.waitFor(() => (win.innerWidth >= 1300 ? true : null), 3000, 50);
-        Zotero.Prefs.set("weavero.people.psplit.state", "max");
+        // Asked again until the window has it; a smaller screen keeps what it can.
+        await wvT.waitFor(() => { if (win.innerWidth >= 1300 && win.innerHeight >= 900) return true; win.resizeTo(1500, 1100); return null; }, 3000, 100);
+        // The page's lower part whole: the window's own state, for the setting counts only in a window that has none yet, and a
+        // file before this one may have left one (people-gtable folds the page and opens it again: a map 34 px high, not drawn).
+        wvT.method("_wvPeoplePsplitSet");
+        wv._wvPeoplePsplitSet(win, "max");
         await open();
         await until(() => V().built.M.lines.length, "the family, once the extract is read");
         await drawn("with the family");
@@ -141,6 +148,7 @@ describe("Weavero — Researchers: the Connections tab, a map of people", functi
         try { wv._wvPpMapwinClose(win); } catch (e) {}
         for (const p of [PREF, WINPREF, "weavero.people.psplit.state"]) { try { Zotero.Prefs.clear(p); } catch (e) {} }
         try { Services.prefs.clearUserPref(DARK); } catch (e) {}
+        try { wv._wvPeoplePsplitSet(win, ""); } catch (e) {}
         try { wv._wvPeopleTabClose(win); } catch (e) {}
         if (saved) { const db = wv._wvPeopleDB; db.people.length = 0; db.people.push(...saved); }
         if (!hadFile) { try { await IOUtils.remove(AFT_PATH()); } catch (e) {} }
@@ -209,6 +217,7 @@ describe("Weavero — Researchers: the Connections tab, a map of people", functi
     it("pointing says it in words at once; a click selects, and the side says all; the same again, or Escape, clears", async function () {
         await open();
         const v = V(), k = keyOf("Brackenbury"), high = v.map.box.clientHeight;
+        await atRest();
         point(k);
         await until(() => tip(), "words");
         assert.match(tip(), /^Tobias Brackenbury\n+Mentor of Ostrander \(.*1990.*\)\n+From: Academic Family Tree[^]*9 papers together · 1990–1998/);
@@ -241,15 +250,41 @@ describe("Weavero — Researchers: the Connections tab, a map of people", functi
         await shot("selected");
         press(M(".wv-pm-bar"), "Escape");
         assert.strictEqual(v.st.sel, "", "Escape");
+        unfocus();
         point("");
         await until(() => about()[0] === "1 mentor", "the legend as before");
         assert.isOk(rowOf("Brackenbury"), "everybody on the map again");
         const pill = v.map.state.scene.spots.find((s) => s.shape === "pill").key;
+        const who = () => /Fennimore, Odile/.test(tip()) && /Halloway, Crispin/.test(tip());
+        await atRest();
         point(pill);
-        await until(() => /Fennimore, Odile/.test(tip()) && /Halloway, Crispin/.test(tip()), "pointing at the number says who");
+        await until(who, "pointing at the number says who");
+        v.map.draw(v.map.whole, 0);
+        await wvT.sleep(200);   // fixed-wait: that they do not go.
+        assert.isTrue(who(), "the same drawn again: its words stay");
         point(pill, "click");
         await until(() => MA(".wv-pm-card > div").length === 2, "a number's names");
         assert.sameMembers(MA(".wv-pm-card > div").map((e) => plain(e.textContent)), ["Fennimore, Odile", "Halloway, Crispin"]);
+    });
+
+    // 2026-12-28, GitHub's Windows: the words of before, put back by a drawing that ended between a move of the pointer and its frame, stayed.
+    it("a drawing that ends just after the pointer has moved: who it is on now is lit; on nobody, the words go", async function () {
+        await open();
+        const v = V(), from = keyOf("Brackenbury"), to = keyOf("Marlow"), got = {}, lit = (k) => v.map.state.lit === k && !!tip();
+        unfocus();
+        // Where it starts from is asked for until it is so: another drawing may still end here.
+        const off = () => until(() => { if (tip()) point(""); return !tip(); }, "nothing lit"), on = (k) => until(() => { if (!lit(k)) point(k); return lit(k); }, "words of " + k);
+        await off();
+        await on(from);
+        point(to);
+        v.map.settle();
+        got.next = !!(await wvT.waitFor(() => (lit(to) ? true : null), 3000, 30));
+        await off();
+        await on(from);
+        point("");
+        v.map.settle();
+        got.gone = !!(await wvT.waitFor(() => (tip() ? null : true), 3000, 30));
+        assert.deepEqual(got, { next: true, gone: true });
     });
 
     it("\"Add to Researchers\" pressed twice makes one record; one made elsewhere meanwhile is not made again", async function () {

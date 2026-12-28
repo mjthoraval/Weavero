@@ -157,7 +157,9 @@ describe("Weavero — the Overview's bar of the oldest works", function () {
         const num = q(".wv-pp-wkold"), b = num.getBoundingClientRect();
         assert.strictEqual(text(num), "4");
         assert.approximately((b.left + b.right) / 2, (at(old).left + at(old).right) / 2, 2, "over its bar");
-        for (const g of all(".wv-pp-wkgridlbl")) { const r = g.getBoundingClientRect(); assert.isTrue(r.right + 2 < b.left || r.bottom <= b.top || r.top >= b.bottom, "clear of the gridlines' figures"); }
+        // By the lines' boxes. macOS' letters have taller ones (GitHub, 2026-12-28): there the two may share 3 px of the blank over and under the figures.
+        const blank = Zotero.isMac ? 3 : 0;
+        for (const g of all(".wv-pp-wkgridlbl")) { const r = g.getBoundingClientRect(); assert.isTrue(r.right + 2 < b.left || r.bottom - blank <= b.top || r.top + blank >= b.bottom, "clear of the gridlines' figures: " + JSON.stringify([text(g), r.left, r.right, r.top, r.bottom, b.left, b.top, b.bottom])); }
         const line = q(".wv-co-mark > line").getBoundingClientRect(), own = rest.find((g) => Number(g.getAttribute("data-wv-pp-year")) <= 2012 && Number(g.getAttribute("data-wv-pp-year-to")) >= 2012);
         assert.approximately((line.left + line.right) / 2, (at(own).left + at(own).right) / 2, 1.5, "the dashed line on 2012");
         for (const el of all(".wv-co-way")) assert.isAtLeast(el.getBoundingClientRect().left, at(rest[0]).left - 0.5, text(el) + ": on the even part");

@@ -60,6 +60,9 @@ describe("Weavero -- the links index at a start", function () {
         return n;
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvBlEnsure", "_wvBlDirect", "_wvLkOut", "_wvLkSectionCounts", "_wvBlOnItems"]) wvT.method(m);
@@ -90,6 +93,7 @@ describe("Weavero -- the links index at a start", function () {
         await wvT.erase(S, C, N, T, A, P);
         await rebuild();
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("a library not opened yet: its notes' links and citations are backlinks, and nothing is loaded for it", async function () {
         const st = stubUnloaded([P, A, T, S, C, N]);

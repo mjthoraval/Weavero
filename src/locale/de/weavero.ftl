@@ -142,10 +142,10 @@ weavero-pref-relations-chain-badge =
     .label = Kettensymbol auf Anmerkungszeilen mit verwandten Einträgen
 weavero-pref-relations-chain-badge-desc = Eintragsliste: Kettensymbol neben Anmerkungen mit zugehörigen Einträgen.
 weavero-pref-relations-backlinks =
-    .label = Abschnitt „Rückverweise“ im Eintragsbereich
+    .label = „Rückverweise“ im Eintragsbereich
 weavero-pref-relations-backlinks-desc = Die Kommentare und Notizen, die auf den Eintrag verweisen.
 weavero-pref-relations-item-links =
-    .label = Abschnitt „Eintragslinks“ im Eintragsbereich
+    .label = „Eintragslinks“ im Eintragsbereich
 weavero-pref-relations-item-links-desc = Die Einträge, auf die seine Notizen und Kommentare verweisen.
 weavero-pref-relations-children-scope =
     .label = Tags und verwandte Einträge der untergeordneten Einträge in den Abschnitten „Tags“ und „Zugehörig“ zählen und auflisten
@@ -3236,10 +3236,10 @@ weavero-pref-relations-references-marks =
     .label = Die Einträge des Literaturverzeichnisses markieren
 weavero-pref-relations-references-marks-desc = Ein Punkt neben vorhandenen Referenzen, ein Ring neben anderen.
 weavero-pref-relations-references-section =
-    .label = Abschnitt „Referenzen“ im Eintragsbereich des Readers
+    .label = „Referenzen“ im Eintragsbereich des Readers
 weavero-pref-relations-references-section-desc = Die Referenzliste des Artikels und wie viele Sie davon haben.
 weavero-pref-relations-references-citedby =
-    .label = Abschnitt „Zitierende Arbeiten“ im Eintragsbereich
+    .label = „Zitierende Arbeiten“ im Eintragsbereich
 weavero-pref-relations-references-citedby-desc = Zitierende Arbeiten; die DOI geht an OpenAlex. <a data-l10n-name="guide-link">Mehr erfahren</a>
 # The section's name until 1.4.0-beta.3, for the search of Zotero's Settings only: never shown.
 weavero-pref-relations-references-citedby-search = Zitiert von
@@ -3694,9 +3694,9 @@ weavero-pref-suggested-tab-desc = Arbeiten, die Ihren nahestehen; DOIs gehen nur
 weavero-pref-connections-title = Referenzen, zitierende Arbeiten und Links im Eintragsbereich
 weavero-pref-connections-one =
     .label = Ein Abschnitt: Verbindungen
-weavero-pref-connections-one-desc = Kurzfassung der vier; vollständige Listen und Karte in einem Fenster.
+weavero-pref-connections-one-desc = Kurzfassung der vier; jede vollständige Liste mit einem Klick.
 weavero-pref-connections-four =
-    .label = Vier Abschnitte (Standard)
+    .label = Vier Abschnitte
 weavero-pref-connections-four-desc = Referenzen, Zitierende Arbeiten, Eintragslinks und Rückverweise, vollständig.
 weavero-citedby-row = { $title }
     Klicken, um diesen Artikel an seiner Referenz auf den Eintrag zu öffnen.

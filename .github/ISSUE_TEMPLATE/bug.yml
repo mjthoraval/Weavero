@@ -4,32 +4,15 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for reporting. Plain words are enough: no technical knowledge needed, and your own language is fine.
-        One problem per issue, please: two problems need two fixes. This page is public: hide anything private in your screenshots.
-        More help: [how to report a problem](https://mjthoraval.github.io/Weavero/reporting).
+        Thank you for reporting. **Only the first four boxes are needed.** Plain words are enough, and your own language is fine.
+        One problem per issue, please. This page is public: hide anything private in your screenshots.
   - type: textarea
     id: what
     attributes:
-      label: What you saw
-      description: What happened, in your own words. Drag a screenshot or a short video into this box if it is something you can see.
-    validations:
-      required: true
-  - type: textarea
-    id: expected
-    attributes:
-      label: What you expected instead
-      description: If it worked before, say so, and since which update it does not.
-    validations:
-      required: true
-  - type: textarea
-    id: steps
-    attributes:
-      label: Steps to see it
-      description: What to click, one action per line, starting from the Zotero window. If it does not happen every time, say how often.
+      label: What went wrong?
+      description: What you did, and what happened. A screenshot or a short video helps a lot, drag it into this box.
       placeholder: |
-        1. Open a PDF
-        2. Click ...
-        3. ...
+        I opened the list of tabs and scrolled. The scrollbar covers the "x" that closes a tab.
     validations:
       required: true
   - type: input
@@ -37,7 +20,7 @@ body:
     attributes:
       label: Weavero version
       description: In Zotero, Tools → Plugins, on Weavero's card.
-      placeholder: "1.3.7"
+      placeholder: "1.3.12"
     validations:
       required: true
   - type: input
@@ -45,36 +28,53 @@ body:
     attributes:
       label: Zotero version
       description: Help → About Zotero (Zotero → About Zotero on macOS).
-      placeholder: "10.0.10"
-    validations:
-      required: true
-  - type: input
-    id: os
-    attributes:
-      label: Operating system
-      placeholder: "Windows 11, macOS 26, Ubuntu 24.04..."
+      placeholder: "11.0"
     validations:
       required: true
   - type: dropdown
-    id: others
+    id: os
     attributes:
-      label: Does it depend on another plugin?
-      description: To find out, turn plugins off in Tools → Plugins, restart Zotero and try again.
+      label: Operating system
       options:
-        - I have not tried
-        - It still happens when Weavero is the only plugin on
-        - It stops when another plugin is off (name it below)
-        - It also happens when Weavero is off
+        - Windows
+        - macOS
+        - Linux
     validations:
       required: true
+  - type: markdown
+    attributes:
+      value: |
+        ### That is enough, you can submit now.
+        The rest is optional. If you have a minute more, it helps to find the cause faster.
+  - type: dropdown
+    id: troubleshooting
+    attributes:
+      label: Does it also happen in Troubleshooting Mode? (optional)
+      description: |
+        This starts Zotero once without any plugin: choose Help → Restart in Troubleshooting Mode…, and try again. To leave it, quit Zotero and start it again.
+        If it also happens there, it comes from Zotero itself: the [Zotero forums](https://forums.zotero.org) can help.
+      options:
+        - No, it does not happen there
+        - Yes, it also happens there
+        - I cannot tell, what I use is not there without Weavero
+  - type: dropdown
+    id: since
+    attributes:
+      label: When did it start? (optional)
+      options:
+        - After an update of Weavero
+        - After an update of Zotero
+        - It was always like this
   - type: textarea
     id: plugins
     attributes:
-      label: Other plugins installed
+      label: Other plugins installed (optional)
       description: |
-        The quick way: choose Help → Report Errors…, copy the last paragraph (it starts with "appName") and paste it here, then press Cancel: nothing is sent. It lists your versions and all your plugins.
+        The quick way, in normal mode: choose Help → Report Errors…, copy the last paragraph (it starts with "appName") and paste it here, then press Cancel: nothing is sent.
   - type: textarea
-    id: ai
+    id: more
     attributes:
-      label: AI analysis (optional)
-      description: Anything an AI worked out goes here, not in the boxes above. Name the AI, and say what was tried in Zotero and what is only a guess.
+      label: Anything else (optional)
+      description: |
+        For example the exact steps, what you expected instead, or how often it happens. If an AI worked something out, name it, and say what was tried in Zotero and what is only a guess.
+        More help: [how to report a problem](https://mjthoraval.github.io/Weavero/reporting).

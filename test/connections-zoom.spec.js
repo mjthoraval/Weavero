@@ -203,7 +203,11 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
         assert.isTrue(mapBox().hasAttribute("data-zoomed"));
         const texts = $$(".wv-conn-map svg .wv-conn-name:not([data-hub])");
         assert.isAtLeast(texts.length, 3, "names");
-        for (const t of texts) { const b = t.getBoundingClientRect(), e = edge(); assert.isTrue(b.left >= e.left - 1 && b.right <= e.right + 1 && b.top >= e.top - 1 && b.bottom <= e.bottom + 1, "a name in sight: " + t.textContent); }
+        // Its letters: the line of the map's color around them, 2.5 px, may lie over the side (macOS, whose letters are a little wider than measured, 2026-12-28).
+        for (const t of texts) {
+            const b = t.getBoundingClientRect(), e = edge(), rim = (b.width - t.getBBox().width) / 2, room = [b.left - e.left, e.right - b.right, b.top - e.top, e.bottom - b.bottom].map((x) => x + rim);
+            assert.isAtLeast(Math.min(...room), -1, `a name in sight: ${t.textContent}, px to the left, right, top and bottom: ${room.map((x) => x.toFixed(1))}, map ${e.width} x ${e.height}`);
+        }
         await shot("in");
         // Two fingers on a trackpad: a wheel with Ctrl, in px.
         wheel(s.x, s.y, { deltaY: 100 * Math.log(2), ctrlKey: true });
@@ -727,6 +731,13 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
             await open(fan); await fit();
             assert.deepEqual(state().names, was);
         });
+        /** The place `n` is no longer all on the map: a name keeps 2 px from its sides, and is not on the legend. */
+        const cut = (n) => n.x < 2 || n.x + n.w > edge().width - 2 || n.y < 0 || n.y + 14 * now().map.k > edge().height - now().map.low;
+        /** The names that the map's side has pushed in, beside their dots; and whether one of them, not `k`'s, is where `n` stood. */
+        const aside = () => now().map.namesAt.filter((n) => n.x <= 2.01 || n.x + n.w >= edge().width - 2.01);
+        const shoved = (n, k) => { const h = 14 * now().map.k; return aside().some((b) => b.key !== k && n.x < b.x + b.w + 3 && b.x < n.x + n.w + 3 && n.y < b.y + h && b.y < n.y + h); };
+        /** `k` goes by the start of its text, and a name of who and when is where it stood, at `n`: those are written first (MJT 2026-12-27). */
+        const yields = (n, k) => { const h = 14 * now().map.k, at = state().at; return !!at.get(k).start && now().map.namesAt.some((b) => !at.get(b.key).start && n.x < b.x + b.w + 3 && b.x < n.x + n.w + 3 && n.y < b.y + h && b.y < n.y + h); };
         /** Another name, a group's word or a dot is now where `n`, not written any more, stood beside its dot. */
         const met = (n, key) => { const h = 14 * now().map.k; return covered(n) || now().map.namesAt.some((b) => n.x < b.x + b.w + 3 && b.x < n.x + n.w + 3 && n.y < b.y + h && b.y < n.y + h) || seen().some((s) => s.key !== key && s.x + s.r > n.x && s.x - s.r < n.x + n.w && s.y + s.r > n.y && s.y - s.r < n.y + h); };
         for (const [what, all] of [["the works", false], ["with papers of the library", true]]) {
@@ -744,7 +755,9 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
                         if (!here.has(k) || s.x < 90 || s.y < 40 || s.x > edge().width - 90 || s.y > edge().height - 40) continue;
                         if (is.has(k)) { stayed++; continue; }
                         gone++;
-                        assert.isTrue(met({ x: s.x + o.dx, y: s.y + o.dy, w: o.w }, k), `notch ${i + 1}: ${k} has no name any more, and nothing stands where it was`);
+                        const n = { x: s.x + o.dx, y: s.y + o.dy, w: o.w };
+                        // In a low window a long name at the left of its dot has gone over the side while the dot is well in sight (macOS, 2026-12-28).
+                        assert.isTrue(cut(n) || met(n, k), `notch ${i + 1}: ${k} has no name any more, and nothing stands where it was: ${JSON.stringify({ n, dot: [s.x, s.y], map: [edge().width, edge().height] })}`);
                     }
                     clear("notch " + (i + 1));
                     if (i === 3) { await tell(`${what} at ${view1().zoom.toFixed(1)}: ${here.size} in sight, ${is.size} named`); await shot("fan-near" + (all ? "-library" : "")); }
@@ -770,18 +783,21 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
                 assert.isAtLeast(beside().size, 5, "fixture");
                 for (const [dx, dy] of [[-70, 30], [60, -50], [40, 60], [-90, -20]]) {
                     // One that the window's side had pushed in stands beside its dot as the others do once there is room again.
-                    const was = beside(), pushed = new Set(now().map.namesAt.filter((n) => n.x <= 2.01 || n.x + n.w >= edge().width - 2.01).map((n) => n.key));
+                    const was = beside(), pushed = new Set(aside().map((n) => n.key));
+                    const part = () => scene().spots.filter((s) => !s.off && s.x + s.r > 0 && s.x - s.r < edge().width && s.y + s.r > 0 && s.y - s.r < edge().height), old = new Set(part().map((s) => s.key));
                     await drag(dx, dy);
+                    // Where a name stood may lie a dot that came in at the side, or a name that the side pushes in now.
+                    const came = part().filter((s) => !old.has(s.key)), high = 14 * now().map.k, hit = (n, k) => shoved(n, k) || came.some((s) => s.x + s.r > n.x && s.x - s.r < n.x + n.w && s.y + s.r > n.y && s.y - s.r < n.y + high);
                     const is = beside(), kept = Array.from(was.keys()).filter((k) => { const s = state().at.get(k); return s.x > 130 && s.y > 60 && s.x < edge().width - 130 && s.y < edge().height - 60; });
-                    for (const k of kept) { const s = state().at.get(k), o = was.get(k); if (covered({ x: s.x + o.dx, y: s.y + o.dy, w: o.w })) continue; assert.isTrue(is.has(k), "still named: " + k); if (!pushed.has(k)) near({ x: is.get(k).dx, y: is.get(k).dy }, { x: o.dx, y: o.dy }, 1, "as it stood, unless a group's word came there: " + k); }
+                    for (const k of kept) { const s = state().at.get(k), o = was.get(k), n = { x: s.x + o.dx, y: s.y + o.dy, w: o.w }; if (covered(n) || cut(n) || hit(n, k)) continue; assert.isTrue(is.has(k), "still named: " + k); if (!pushed.has(k)) near({ x: is.get(k).dx, y: is.get(k).dy }, { x: o.dx, y: o.dy }, 1, "as it stood, unless a group's word came there: " + k); }
                     clear("dragged");
                 }
                 await fit();
                 assert.sameMembers(state().names, whole);
-                // Only moved, with all of it in sight: the names there were, but for those whose dot or whose place is now over the window's side.
+                // Only moved, with all of it in sight: the names there were, but for those whose dot or whose place is now over the window's side, on the legend, on a group's word or under a name that goes first.
                 const stood = beside();
                 await drag(-60, 40);
-                const high = 14 * now().map.k, gone = whole.filter((k) => !state().names.includes(k)).filter((k) => { const s = state().at.get(k), n = stood.get(k), x = s.x + n.dx, y = s.y + n.dy; return seen().some((o) => o.key === k) && x >= 0 && y >= 0 && x + n.w <= edge().width && y + high <= edge().height; });
+                const gone = whole.filter((k) => !state().names.includes(k)).filter((k) => { const s = state().at.get(k), n = stood.get(k), p = { x: s.x + n.dx, y: s.y + n.dy, w: n.w }; return seen().some((o) => o.key === k) && !cut(p) && !covered(p) && !shoved(p, k) && !yields(p, k); });
                 assert.deepEqual(gone, [], "a name that had its place has gone");
                 assert.isAtLeast(state().names.filter((k) => whole.includes(k)).length, whole.length / 2, "fixture: most are still in sight");
                 await fit();
@@ -801,7 +817,10 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
                 const own = new Set(whole.spots.filter((s) => s.start).map((s) => s.key));
                 assert.isAbove(own.size, texts.length, "fixture: papers of the library with no author");
                 /** The names written at the whole map, at eight notches and after four drags, each with its place: those of who and when, and how many others. */
-                const walk = async (S) => {
+                const walk = async (S, more = 2) => {
+                    // The window draws too, a fact read behind it is enough: with its own scene all of the map was back in the middle of a walk, 16 names for 4
+                    // (2026-12-28).
+                    map.draw = function (scene_, ms) { if (scene_.place === S.place) Object.getPrototypeOf(this).draw.call(this, scene_, ms); };
                     // From the whole map, each time: else the legend is still as high as the last walk left it, and a name at the foot is written later.
                     await fit();
                     map.draw(S, 0);
@@ -810,7 +829,9 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
                     for (let i = 0; i < 13; i++) {
                         if (i > 8) await drag(...[[-60, 30], [80, -40], [30, 90], [-90, -60]][i - 9]);
                         else if (i) { wheel(mid.x, mid.y, { deltaY: -100 }); await still(); }
-                        const l = map.namesAt.map((n) => [n.key, Math.round(n.x), Math.round(n.y)]);
+                        // The window drew its own map meanwhile, with its names chosen for what was in sight then: once more, from the start.
+                        if (map.whole !== S) { assert.isAbove(more, 0, "fixture: the map asked for stays, step " + i); return walk(S, more - 1); }
+                        const l = map.namesAt.map((n) => [n.key, Math.round(n.x), Math.round(n.y)]).sort((x, y) => (x[0] < y[0] ? -1 : 1));   // which and where: not in what order they were written
                         out.push({ sure: l.filter((n) => !own.has(n[0])), starts: l.filter((n) => own.has(n[0])).length });
                     }
                     return out;
@@ -824,7 +845,7 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
                 clear("the last");
                 await shot("fan-starts");
             }
-            finally { await lists((i) => entry(i)); }
+            finally { if (now()) delete now().map.draw; await lists((i) => entry(i)); }
         });
         it("a name answers where it is written now, at every zoom and after a drag, and not where it was", async function () {
             await given(true);

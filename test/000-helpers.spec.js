@@ -546,6 +546,17 @@
             }
         },
 
+        /** The item pane's four sections (References, Citing Papers, Item Links, Backlinks) in place of the default, the one
+         *  section Connections: for a spec about one of the four, in its before(). Gives back what puts the design back. */
+        async fourSections() {
+            const PREF = "weavero.itemPaneConnections", wv = wvT.plugin(), had = Services.prefs.getBranch("extensions.zotero.").prefHasUserValue(PREF), was = Zotero.Prefs.get(PREF);
+            const there = () => (Zotero.Prefs.get(PREF) === "one" ? !!wv._wvConnSecKey || !wv._wvConnSecAnyKind()
+                : !wv._wvConnSecKey && (!wv._wvRefsSectionOn() || !!wv._wvRefsSecKey) && (!wv._wvCbOn() || !!wv._wvCbSecKey) && (!wv._getEnableLinks() || !!wv._wvLkPaneKey) && (!wv._getEnableBacklinks() || !!wv._wvBlPaneKey));
+            Zotero.Prefs.set(PREF, "four");
+            assert.isOk(await wvT.waitFor(there, 15000, 50), "the four sections are registered");
+            return async () => { if (had) Zotero.Prefs.set(PREF, was); else Zotero.Prefs.clear(PREF); await wvT.waitFor(there, 15000, 50); };
+        },
+
         /** Run `fn` with the weavero pref `key` set to `value`, then put the
          *  pref back the way it was: a user value is restored, a defaulted
          *  pref is cleared (never written as a user value), and a pref with
@@ -921,7 +932,9 @@
             // The items list's Open-entry icons' sheet (`wv-itemmenu-open-style`,
             // tab-split.ts _wvItemsMenuOpenIcons): there once a spec has opened
             // the item context menu (citations.27, 2026-11-22).
-            const lazyPane = /^(wv-itemmenu-open-style|wv-scope-menu-(reset|sep)( x\d+)?|_wvScopeFilters:object|_wvOvSettled:boolean|wv-cb-sec(-style)?( x\d+)?|wv-fd-sec(-style)?( x\d+)?|wv-ga-sec(-style)?( x\d+)?|wv-lf-(style|filter|toggle)( x\d+)?)$/;
+            // And the lines of Connections (connections.ts), with their counts: what the item pane's paper has, once it was looked
+            // for (connections-section.spec.js holds them).
+            const lazyPane = /^(wv-itemmenu-open-style|wv-scope-menu-(reset|sep)( x\d+)?|_wvScopeFilters:object|_wvOvSettled:boolean|wv-cb-sec(-style)?( x\d+)?|wv-fd-sec(-style)?( x\d+)?|wv-ga-sec(-style)?( x\d+)?|wv-lf-(style|filter|toggle)( x\d+)?|wv-conn-(window|nothing|show|kind|line|count|sec|note|n|ic)( x\d+)?|wv-scope-counts?( x\d+)?)$/;
             // A pin of row 1 (left-pins.ts) is `wv-lt-pin-<its bookmark's id>`, a random id per profile: the mark is
             // kept, the id is not (the default pins seeded at start, 2026-12-07 ct13g8).
             const pinId = /^wv-lt-pin-wv-[A-Za-z0-9_-]+$/;
@@ -990,6 +1003,7 @@
 
         /** Pending tests this run may legitimately have, by full title. */
         PENDING_ALLOWLIST: [
+            { re: /^Weavero — the locked section Connections fills its height /, why: "platform: a window of more than 1,200 px inside; GitHub's Mac has a screen of 768 (skipped on Zotero.isMac alone)" },
             { re: /^Weavero — plugin compat: /, why: "companion plugin not installed in this run (npm run test:compat installs it), or its strict_max_version is below this Zotero" },
             { re: /^Weavero — nothing calls a previous instance after a reload or a disable .* (after a reload|after a second reload|after a disable)/, why: "runner: no jsdebugger.sys.mjs in this Zotero, so no Debugger to watch the previous instance (zz-stale-instance-calls.spec.js says so in the log)" },
             { re: /^Weavero — split view: inside each side 4\. a note side at the floor keeps its toolbar's context-pane toggle/, why: "companion run only: Better Notes adds buttons to the note toolbar, which pushes the toggle past a 142px side (known limit, tracking registers)" },
@@ -1079,6 +1093,8 @@
             { re: /^Weavero -- Plugins Manager title bar is one row on every platform /, why: "platform: macOS, or a display that refuses to maximize" },
             { re: /^Weavero — macOS keeps its own title bar on reader and note windows \(#96\) off macOS/, why: "platform: macOS never gets the drawn title bar the others compare with; what macOS shows is checked there (mac-window-titlebar.spec.js)" },
             { re: / \(Windows\)$/, why: "platform: Windows only" },
+            { re: /^Weavero — the picture of the place a reference is cited at a list opened from a menu: the picture is clear of the menu/, why: "platform: macOS draws the right-click menu itself, no picture beside it" },
+            { re: /^Weavero — backups of Weavero's own data (a staged restore that cannot be read at the start does not run later|state\.json that cannot be read now is not written over)/, why: "platform: the file is made unreadable by its permissions, which Windows does not take away from its owner" },
             // Unlisted until macOS CI got past its crash (2026-11-09).
             { re: /^Weavero — File \/ Edit menubar entries for the window commands (opened from the hamburger|the menubar keeps Settings, Plugins and Exit|the hamburger's New Reader Window shows only)/, why: "platform: macOS has no hamburger (_applyCompactTitleBar skips it; the menu bar is the system's)" },
             { re: /^Weavero — the hamburger's New Tab does what Ctrl\+T does/, why: "platform: macOS has no hamburger (_applyCompactTitleBar skips it; the menu bar is the system's)" },
@@ -1112,6 +1128,7 @@
             { re: /^Weavero — the left pane's header: row 1 the bar \(toggle, Home, tabs\), row 2 Zotero's toolbar with the tab's tools (every tab: the switch at row 1's end|row 1: the toggle, Home when shown|a library tab after the window's first: the two rows)/, why: "platform: macOS until 1.3.1 (M2-M4): row 2's tools 2 px over each other and past the toolbar's end (Weavero's 28-px tool buttons beside Zotero's 25-px macOS ones)" },
             { re: /^Weavero — the Bookmarks pane in the collections column (tools: the dropdown's, same icons and tooltips|tool icons at native size|tools: one magnifier and one funnel|a chip on with the search row closed)/, why: "platform: macOS until 1.3.1 (M5-M8): the same row-2 tool geometry (the funnel's box 28x25, 2 px over the magnifier)" },
             { re: /^Weavero — the collections column's tabs \(Collections, Bookmarks\) the magnifier never moves/, why: "platform: macOS until 1.3.1 (M9): the bookmarks' magnifier 4 px off Zotero's, the same row-2 tool geometry" },
+            { re: /^Weavero — references: the menu opens the cited item's attachments and notes "Show N More" clicked with the mouse, /, why: "platform: on macOS the highlight stays when the entry goes from under the resting pointer, so what these two cases repair does not come (GitHub, 2026-12-28)" },
             { re: /^Weavero — the left pane's row 1 \(layout D\): the Bookmarks Toolbar, its default and user pins Restore Default Bookmarks is greyed out while every default is on row 1/, why: "platform: macOS until 1.3.1 (M10): the entry stayed greyed after a default was removed -- possibly a real macOS bug, under study" },
             // macOS, 1.3.5 (test.yml on 4348c1e9, macOS release 2/2 and beta 2/3, 2026-12-15): the spec skips on
             // Zotero.isMac alone, so this entry matches nothing elsewhere.
@@ -1136,10 +1153,11 @@
                 assert.isFalse(clear(r.borderTopColor), what + "an edge at rest");
                 assert.isFalse(clear(s.backgroundColor), what + "chosen: a ground of its own");
                 assert.notStrictEqual(s.backgroundColor, r.backgroundColor, what + "chosen: not as at rest");
-                for (const e of [on(), ...on().children]) assert.isAtLeast(apart(cs(e).color, s.backgroundColor), 4.5, what + "chosen: readable, " + e.className + " " + cs(e).color + " on " + s.backgroundColor);
+                // macOS has no such setting of its own, and the colors Gecko names there are see-through: no contrast to measure from them.
+                if (!Zotero.isMac) for (const e of [on(), ...on().children]) assert.isAtLeast(apart(cs(e).color, s.backgroundColor), 4.5, what + "chosen: readable, " + e.className + " " + cs(e).color + " on " + s.backgroundColor);
                 assert.match(o.backgroundImage, /gradient/, what + "left out: crossed out");
                 assert.strictEqual(o.borderTopStyle, "dashed", what + "left out: its edge");
-                assert.isAtLeast(apart(o.color, o.backgroundColor), 4.5, what + "left out: readable");
+                if (!Zotero.isMac) assert.isAtLeast(apart(o.color, o.backgroundColor), 4.5, what + "left out: readable");
             }
             if (shot) await shot();
         }
@@ -1313,6 +1331,18 @@
      *  fits, so every later `resizeTo` of the spec fits too. A borderline of one pixel stays one
      *  pixel of the screen, a little more than 1 in the page's own.
      *  @returns {Promise<() => Promise<void>>} */
+    /** Animations on in `win`, whatever the system says: Windows with its animation effects off, as GitHub's, asks for reduced
+     *  motion, and Weavero's maps then draw a change at once. Gives back what puts the system's own choice back. */
+    wvT.motion = async (win) => {
+        const PREF = "ui.prefersReducedMotion", less = () => win.matchMedia("(prefers-reduced-motion: reduce)").matches, was = less();
+        const had = Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getIntPref(PREF) : null;
+        Services.prefs.setIntPref(PREF, 0);
+        assert.isOk(await wvT.waitFor(() => (less() ? null : true), 4000, 25), "fixture: animations on");
+        return async () => {
+            if (had === null) Services.prefs.clearUserPref(PREF); else Services.prefs.setIntPref(PREF, had);
+            await wvT.waitFor(() => (less() === was ? true : null), 4000, 25);
+        };
+    };
     wvT.room = async (win, w, h) => {
         const PREF = "layout.css.devPixelsPerPx";
         const was = [win.outerWidth, win.outerHeight];
@@ -1338,7 +1368,9 @@
                 if (had === null) Services.prefs.clearUserPref(PREF); else Services.prefs.setCharPref(PREF, had);
                 await wvT.waitFor(() => (Math.abs(win.devicePixelRatio - now) > 0.005 ? true : null), 3000, 25);
             }
+            // Waited for: a size that comes late undoes the one the next file asks for (people-map-starts after people-gtable, 2026-12-28).
             win.resizeTo(was[0], was[1]);
+            await wvT.waitFor(() => (Math.abs(win.outerWidth - was[0]) <= 40 && Math.abs(win.outerHeight - was[1]) <= 40 ? true : null), 3000, 25);
         };
     };
 

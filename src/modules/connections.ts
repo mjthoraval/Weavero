@@ -18,23 +18,24 @@
 // its clicks and menus with it, then said in one line. The window (connections-window.ts _wvConnOpen) is
 // the head's button.
 //
-// THE CHOICE is `weavero.itemPaneConnections`, "four" (the default) or "one": Settings > Library >
+// THE CHOICE is `weavero.itemPaneConnections`, "one" (the default, prefs-table.ts) or "four": Settings > Library >
 // Pane Layout, and the menu of these sections' heads. Either design is the sections REGISTERED: the
 // other's are unregistered, so nothing of them draws or reads (`wvConnOne` in each section's
 // `enabled`). Each side keeps its own folds (Zotero's `panes.<id>.open`) and locks
 // (pane-lock.ts, by pane id) while it is away; the side navigation's order keeps the ids of both
-// (_wvConnSecOrder); Connections takes the first place and, once, the first lock of the four.
+// (connections-switch.ts); Connections takes the first place and, once, the first lock of the four. As a
+// default nobody pressed the switch: both are done as it is first registered, the place in each window
+// as its side navigation comes (backlinks.ts _wvSidenavPlaceOurs).
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvLivePlugin } from "../lib/live";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
-import { wvMenuSepTidyArm } from "../lib/menu";
-import { wvMainWins } from "../lib/windows";
 import { wvPluginApiBatch } from "../lib/plugin-api-batch";
-import { wvStr, wvL10n } from "../lib/l10n";
-import { wvLogoUri } from "../lib/link-glyph";
+import { wvStr } from "../lib/l10n";
+import { wvConnHeadBody, wvConnSideBody } from "../lib/link-glyph";
+import { wvPaneHalfIcons } from "./constants";
 import { WV_CONN_BESIDE, WV_CONN_KINDS_CSS, wvConnKindsBar, wvConnKindsFit } from "../lib/conn-kinds";
 import { wvTimeout } from "../lib/timers";
 import { wvListen } from "../lib/listen";
@@ -43,7 +44,7 @@ import { wvCfNone, wvCfSig } from "../lib/conn-filter";
 import type { WvCfState } from "../lib/conn-filter";
 import { wvRowKeepSet } from "../lib/row-keep";
 import { wvShLess, wvShSortFit } from "../lib/section-head";
-import { wvConnAllCount, wvConnAlone, wvConnFilterFor, wvConnFilterRead, wvConnFilterWrite, wvConnOrderNext, wvConnOverKinds, wvConnPartWhy, wvConnRowsMax, wvConnShort, wvConnShown, wvConnTilesOne } from "../lib/conn-section";
+import { wvConnAllCount, wvConnAlone, wvConnFilterFor, wvConnFilterRead, wvConnFilterWrite, wvConnOverKinds, wvConnPartWhy, wvConnRowsMax, wvConnShort, wvConnShown, wvConnTilesOne } from "../lib/conn-section";
 import type { WvConnKindBtn } from "../lib/conn-kinds";
 import { WV_OV_LEAST } from "../lib/overview";
 import { wvRichTipDrop } from "../lib/rich-tip";
@@ -51,7 +52,7 @@ import { WvScopeState, wvScopeNext, wvScopeOn, wvScopePass } from "../lib/scope-
 import { WV_CO_CSS, WV_CO_NARROW, wvCoDraw, wvCoFit, wvCoHead, wvCoLeft, wvCoLeftCount, wvCoOf, wvCoSaid, wvCoSet, wvCoYearOf } from "./connections-overview";
 import type { WvCoList } from "./connections-overview";
 import { wvChosenFit, wvChosenLine } from "./chosen-line";
-import { WV_BL_PLUGIN_ID, WV_BL_SECTION, WV_CONN_PANE_ID, WV_SIDENAV_ORDER, WvBacklinkSource, WvBlEnd, WvBlRowOpts, WvLkRow, WvSectionDesc, wvBlAnnText } from "./backlinks";
+import { WV_BL_SECTION, WV_CONN_PANE_ID, WvBacklinkSource, WvBlEnd, WvBlRowOpts, WvLkRow, WvSectionDesc, wvBlAnnText } from "./backlinks";
 import { WV_LK_SECTION } from "./links";
 import { WV_CONN_FILL_MOST, type WvConnFillOf, wvConnFillAgain, wvConnFillTo, wvConnFillWant, wvConnLocked } from "./connections-fill";
 import { connHold, connPins } from "./connections-pins";
@@ -62,9 +63,13 @@ import type { WvSgDraw } from "./suggested-count";
 import { WV_REFS_SECTION, WvRefsChipCounts, WvRefsChipsOf, wvRefsChipsAt, wvRefsSecStyle } from "./refs";
 import { wvRefShort } from "./ref-line";
 import { WV_CB_SECTION, wvCbChipsAt, wvCbSecStyle } from "./cited-by";
-import { WV_CONN_KINDS, WvConnData, WvConnHeard, WvConnKind, WvConnList, WvConnRefRaw, WvConnRow, wvConnItem, wvConnMine, wvConnShortName } from "./connections-api";
+import { wvConnBodies, WV_CONN_KINDS, WvConnData, WvConnHeard, WvConnKind, WvConnList, WvConnRefRaw, WvConnRow, wvConnItem, wvConnMine, wvConnShortName } from "./connections-api";
+import { wvConnHeadSweep, wvConnHeadWire } from "./connections-head";
+import { type Hooks, connSectionIn } from "./connections-in";
+import { wvConnChosenFollow, wvConnCitingFold, wvConnFoldsTake, wvConnLineByHand, wvConnLocksTake, wvConnOrderSwitch } from "./connections-switch";
 import { WV_CONN_SORT_CSS, wvConnFew, wvConnSortDrop } from "./connections-sort";
 import type { WvConnFew } from "./connections-sort";
+import type { WvScopeFilter } from "./pane-scope";
 import type { WvOpenWhere } from "../lib/keys";
 
 /** The Overview's name among the kinds, in the buttons and the settings. */
@@ -76,18 +81,12 @@ const PREF = "weavero.itemPaneConnections";
 const PREF_FOLDED = PREF + ".folded";
 /** The kinds its buttons show or hide (wvConnFilterRead), one for every window too. */
 const PREF_SHOWN = PREF + ".shown";
-/** The side navigation's order(s) as the switch to one section left them (_wvConnSecOrder). */
-const PREF_ORDER = PREF + ".order";
-/** Set once Connections took a lock of the four (_wvConnSecLocks). */
-const PREF_LOCKED = PREF + ".locked";
 const STYLE_ID = "wv-connections-style";
-const MI = "wv-conn-hmi-design";
-const MI_SEP = "wv-conn-hmi-sep";
+/** The kinds that are links: their lists have the filter of their section's head (pane-scope.ts). */
+const LINKS = ["links", "backlinks"] as const;
 
-/** The section's icon is Weavero's own, on the light and the dark theme: the side icons' ink, the logo's needle. */
 /** The sheet of the section and its lines, for the pane of several papers too (set-connections.ts). */
 export function wvConnStyle(doc: Document): void { wvInjectStyle(doc, STYLE_ID, CSS); }
-const icons = (size: 16 | 20) => ({ icon: wvLogoUri(size, "#5a5a5a", "#253c97"), darkIcon: wvLogoUri(size, "#c8c8c8", "#8ab4f8") });
 
 /** The sections the whole lists are. */
 const SECTIONS: Record<WvConnKind, () => WvSectionDesc> = {
@@ -99,8 +98,8 @@ const whole: Set<WvConnKind> = new Set();
 const SECTION: WvSectionDesc = {
     paneID: WV_CONN_PANE_ID,
     inst: "_wvConnSecKey", glob: "_wvConnSecKey", at: "_wvConnSecUnregAt", timer: "_wvConnSecTimer",
-    header: { l10nID: "weavero-conn-header", ...icons(16) },
-    sidenav: { l10nID: "weavero-conn-sidenav", ...icons(20) },
+    header: { l10nID: "weavero-conn-header", ...wvPaneHalfIcons(16, wvConnHeadBody) },
+    sidenav: { l10nID: "weavero-conn-sidenav", ...wvPaneHalfIcons(20, wvConnSideBody) },
     bodyXHTML: '<html:div class="wv-conn"></html:div>',
     hooks: { init: "_wvConnSecInit", destroy: "_wvConnSecDestroy", itemChange: "_wvConnSecItemChange", render: "_wvConnSecRender", asyncRender: "_wvConnSecRender", toggle: "_wvConnSecToggle" },
     enabled: (p) => { const P = p as ConnHost; return P._wvConnSecDesignOne() && P._wvConnSecAnyKind(); },
@@ -166,6 +165,11 @@ interface ConnHost {
     _wvDestroyed?: boolean;
     _wvSlConnRefresh(): void;
     _wvConnSecDesignOne(): boolean;
+    _wvCbOaAuto(): boolean;
+    _wvScopeFilterFor(win: Window, kind: "links" | "backlinks", one: boolean): WvScopeFilter;
+    _wvScopeAtDefaults(kind: "links" | "backlinks", f: WvScopeFilter, one: boolean): boolean;
+    _wvScopeFilterReset(win: Window, kind: "links" | "backlinks", one: boolean): void;
+    _wvScopeRedraw(win: Window, kind: "links" | "backlinks"): Promise<void>;
     _wvConnSecAnyKind(): boolean;
     _wvConnSecKey?: string | null;
     _wvPref(key: string): unknown;
@@ -199,6 +203,7 @@ interface ConnHost {
     _wvRefsOnlineDraw(host: Element, ctx: unknown): void;
     _wvRefsSelfDOIs(reader: unknown): string[];
     _wvRefsBesideEntries(reader: unknown): Set<number>;
+    _wvRefsFoundSoon(reader: unknown, win?: Window | null): void;
     _wvRefsSecRow(list: Element, doc: Document, reader: unknown, r: unknown, self: string[], beside: Set<number>): void;
     _wvCbSecDraw(body: Element, doc: Document, item: Zotero.Item): unknown;
     _wvCbRowPut(list: Element, r: unknown, draw: unknown): Element | null;
@@ -219,9 +224,6 @@ interface ConnHost {
     _wvPaneLockApplyAll(): void;
 }
 type ConnHit = { away?: number | null } | null;
-type Hooks = Record<string, (o: object) => unknown>;
-type SideNav = Element & { getPersistedOrder?(): string[] };
-type WinPrefs = { setForWindow?(win: Window, key: string, v: string): void };
 
 /** The references cited on the page being read: its printed number, and how many. */
 interface ConnPage { label: string; count: number }
@@ -238,7 +240,7 @@ interface ConnOver { cf: WvCfState; item: number; lists: WvCoList[]; got: Return
  *  none; `room` its width, `ro` what tells of it; `lists` the whole lists open in it; `hold` the kind whose line stays where it is at the next drawing: its list was
  *  put away there; `fills` the lists with a few rows, for a `locked` section's height. */
 interface ConnBody { fills?: WvConnFillOf[]; locked?: boolean; hold?: string; ro?: ResizeObserver; room?: number; lists: Map<WvConnKind, ConnWhole>; off: () => void; status?: ConnHook["setSectionButtonStatus"]; seen: number; eye: IntersectionObserver | null; due: boolean; page: number }
-const bodies = new Map<HTMLElement, ConnBody>();
+const bodies = wvConnBodies as Map<HTMLElement, ConnBody>;
 /** What a body shows (_wvConnSecBuild): the same again is not drawn again. */
 const drawn = new WeakMap<Element, () => string>();
 
@@ -267,6 +269,7 @@ class _ConnMixin {
     _wvConnSecSync() {
         const P = this as unknown as ConnHost;
         if (SECTION.enabled(P)) {
+            if (!P._wvConnSecKey) { try { wvConnLocksTake(P); } catch (e) { Zotero.logError(e as Error); } }
             P._wvBlRegisterSectionFor(SECTION);
             this._wvConnSecRefresh();
         }
@@ -278,7 +281,7 @@ class _ConnMixin {
     _wvConnSecApply() {
         const P = this as unknown as ConnHost;
         const one = this._wvConnSecDesignOne();
-        try { this._wvConnSecOrder(one); if (one) this._wvConnSecLocks(); } catch (e) { Zotero.logError(e as Error); }
+        try { wvConnChosenFollow(); wvConnOrderSwitch(one); if (one) { wvConnLocksTake(P); wvConnCitingFold(); } } catch (e) { Zotero.logError(e as Error); }
         wvPluginApiBatch(() => {
             // What goes first, then what comes.
             if (!one) this._wvConnSecSync();
@@ -290,71 +293,32 @@ class _ConnMixin {
         P._wvSlConnRefresh();
     }
 
-    /** The side navigation's order at the switch. To one: Connections right before the first of the four, whose ids stay
-     *  in the saved order (they are Zotero's to keep: itemPaneSidenav.js persistOrder). To four: they are where they
-     *  were -- unless an order was saved meanwhile (a section moved): Zotero wrote theirs at its end then, and they come
-     *  back where Connections is, in the order they had. */
-    _wvConnSecOrder(one: boolean) {
-        const wrote: string[] = [];
-        const known = ((): string[] => { try { const a = JSON.parse(strPref(PREF_ORDER) || "[]") as unknown; return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; } })();
-        for (const win of wvMainWins() as unknown as Window[]) {
-            const sn = (Array.from(win.document.querySelectorAll("item-pane-sidenav")) as SideNav[]).find((s) => typeof s.getPersistedOrder === "function");
-            if (!sn) continue;   // no section order in this Zotero
-            const saved = Array.from(sn.getPersistedOrder!() || []).map(String);
-            const prefix = (win as unknown as { CSS: { escape(s: string): string } }).CSS.escape(WV_BL_PLUGIN_ID) + "-";
-            const next = wvConnOrderNext(saved, one, prefix + WV_CONN_PANE_ID, CONN_FOUR.map((id) => prefix + id), known);
-            if (one) wrote.push(next.join(","));
-            if (next.join(",") === saved.join(",")) continue;
-            const prefs = Zotero.Prefs as unknown as WinPrefs;
-            if (typeof prefs.setForWindow === "function") prefs.setForWindow(win, "sidenav.order", next.join(","));
-            else Zotero.Prefs.set("sidenav.order", next.join(","));
-        }
-        if (one && wrote.length) Zotero.Prefs.set(PREF_ORDER, JSON.stringify(Array.from(new Set(wrote))));
-    }
-
-    /** Connections takes the first of the four's locks, its edge and height, once; the four's stay in the list, for the
-     *  day they are back (a section not there locks nothing: pane-lock.ts). */
-    _wvConnSecLocks() {
-        const P = this as unknown as ConnHost;
-        if (strPref(PREF_LOCKED)) return;
-        let took = false;
-        for (const view of ["library", "reader"]) {
-            const list = P._wvPaneLockPref(view);
-            const bare = (s: string) => s.replace(/^top:/, "");
-            if (list.some((s) => bare(s) === WV_CONN_PANE_ID)) continue;
-            const first = CONN_FOUR.map((id) => list.find((s) => bare(s) === id)).find((s) => !!s);
-            if (!first) continue;
-            P._wvPaneLockSetPref(view, list.concat((first.startsWith("top:") ? "top:" : "") + WV_CONN_PANE_ID));
-            const hs = P._wvPaneLockHeights(), h = hs[bare(first)];
-            if (h && !hs[WV_CONN_PANE_ID]) { hs[WV_CONN_PANE_ID] = h; Zotero.Prefs.set("weavero.paneLock.heights", JSON.stringify(hs)); }
-            took = true;
-        }
-        if (took) Zotero.Prefs.set(PREF_LOCKED, "taken");
-    }
-
     // ---- the head's menu ------------------------------------------------------------
 
-    /** "Show as One Section" in the menu of each of the four's heads, "Show as Four Sections" in Connections', at the
-     *  menu's end, after Zotero's entries and the locks'. Called as a section is made and as its item changes. */
+    /** The menu of each of the four's heads and of Connections' (connections-head.ts). Called as a section is made and as its
+     *  item changes. */
     _wvConnSecWireHead(body: Element, paneID: string) {
-        if (paneID !== WV_CONN_PANE_ID && CONN_FOUR.indexOf(paneID) < 0) return;
+        const at = body as HTMLElement;
         try {
-            const sec = body.closest("collapsible-section") as (Element & { _contextMenu?: Element }) | null;
-            const menu = sec && (sec._contextMenu || sec.querySelector(":scope > .head > popupset > menupopup"));
-            if (!menu || menu.localName !== "menupopup") return;
-            const tag = (this as unknown as ConnHost)._wvWireTag();
-            const old = menu.querySelector(":scope > ." + MI);
-            if (old && old.getAttribute("data-wv-tag") === tag) return;
-            for (const el of Array.from(menu.querySelectorAll(":scope > ." + MI + ", :scope > ." + MI_SEP))) el.remove();
-            const doc = menu.ownerDocument as Document & { createXULElement(n: string): Element };
-            const make = (name: string, cls: string): Element => { const el = doc.createXULElement(name); el.className = cls; el.setAttribute("data-wv-owned", "connections"); el.setAttribute("data-wv-tag", tag); return el; };
-            const sep = make("menuseparator", MI_SEP), mi = make("menuitem", MI);
-            const to = paneID === WV_CONN_PANE_ID ? "four" : "one";
-            wvL10n(mi, "weavero-conn-menu-" + to);
-            mi.addEventListener("command", () => { Zotero.Prefs.set(PREF, to); });
-            menu.append(sep, mi);
-            wvMenuSepTidyArm(menu, tag);
+            wvConnHeadWire(body, paneID, (this as unknown as ConnHost)._wvWireTag(), {
+                on: () => { const lp = connLive(), it = itemOf(at); return !!lp && !!it && lp._wvConnSecFiltersOn(at, it); },
+                reset: () => { const lp = connLive(), it = itemOf(at); if (lp && it) lp._wvConnSecFiltersReset(at, it); },
+            });
         } catch (e) { Zotero.logError(e as Error); }
+    }
+
+    /** One of the section's filters is on: the kinds' buttons, the tiles, the Overview's, the counts of the links' lists. */
+    _wvConnSecFiltersOn(body: HTMLElement, item: Zotero.Item): boolean {
+        const P = this as unknown as ConnHost, win = body.ownerDocument.defaultView!;
+        return wvScopeOn(this._wvConnSecFilter()) || (["references", "citing"] as const).some((k) => wvScopeOn(connTiles(win, k))) || !!wvCoLeft(body, item.id)
+            || LINKS.some((k) => !P._wvScopeAtDefaults(k, P._wvScopeFilterFor(win, k, true), true));
+    }
+    _wvConnSecFiltersReset(body: HTMLElement, item: Zotero.Item) {
+        const P = this as unknown as ConnHost, win = body.ownerDocument.defaultView!;
+        Zotero.Prefs.set(PREF_SHOWN, "");
+        for (const k of LINKS) P._wvScopeFilterReset(win, k, true);
+        connLet(body, item);
+        P._wvScopeRedraw(win, "links").catch((e) => Zotero.logError(e as Error));   // both lists of links
     }
 
     // ---- the section -----------------------------------------------------------------
@@ -368,6 +332,7 @@ class _ConnMixin {
             wvLfStyle(doc);
             wvConnStyle(doc);
             this._wvConnSecDrop(body);
+            if (wvConnFoldsTake(doc.defaultView!)) this._wvConnSecRefresh();
             // What comes for a file is said of its paper (refs.ts _wvRefsSecRefreshFor).
             const off = P._wvConnOn((id) => { const lp = connLive(), it = itemOf(body); if (lp && it && (id === null || id === it.id || id === it.parentItemID)) lp._wvConnSecSoon(body); },
                 () => { const it = itemOf(body); return it && connOpen(body) ? it.id : null; });
@@ -429,6 +394,10 @@ class _ConnMixin {
         (this as unknown as ConnHost)._wvSlConnRefresh();
     }
 
+    /** May OpenAlex be asked by itself? Not while Citing Papers is folded, nor for the Overview that counts them then: who
+     *  folds it asks nobody, as with its section of the four (the master, 2026-12-27). Lit by its button, it is open. */
+    _wvConnSecAsks(): boolean { return this._wvConnSecFolded().indexOf("citing") < 0 || this._wvConnSecFilter().inc.indexOf("citing") >= 0; }
+
     /** The citing line came into view for `item`: OpenAlex is asked then, as the Citing Papers section asks it. */
     _wvConnSecWatch(body: HTMLElement, line: Element, item: Zotero.Item) {
         const b = bodies.get(body), win = body.ownerDocument.defaultView as (Window & { IntersectionObserver: typeof IntersectionObserver }) | null;
@@ -440,7 +409,7 @@ class _ConnMixin {
             if (b.eye) { b.eye.disconnect(); b.eye = null; }
             b.seen = item.id;
             const lp = connLive();
-            if (lp && itemOf(body) === item && lp._wvConnAsk(item)) lp._wvConnSecSoon(body);
+            if (lp && itemOf(body) === item && lp._wvConnSecAsks() && lp._wvConnAsk(item)) lp._wvConnSecSoon(body);
         });
         b.eye.observe(line);
     }
@@ -479,9 +448,10 @@ class _ConnMixin {
     _wvConnSecFolded(): string[] { return strPref(PREF_FOLDED).split(",").filter((k) => !!k); }
 
     _wvConnSecFold(kind: string, body?: HTMLElement) {
-        const was = this._wvConnSecFolded(), b = body && bodies.get(body);
+        const was = this._wvConnSecFolded(), open = was.indexOf(kind) >= 0, b = body && bodies.get(body);
         if (b) b.hold = kind;
-        Zotero.Prefs.set(PREF_FOLDED, (was.indexOf(kind) >= 0 ? was.filter((k) => k !== kind) : was.concat(kind)).join(","));
+        wvConnLineByHand(kind, open);
+        Zotero.Prefs.set(PREF_FOLDED, (open ? was.filter((k) => k !== kind) : was.concat(kind)).join(","));
         this._wvConnSecRefresh();
     }
 
@@ -506,6 +476,8 @@ class _ConnMixin {
         const b = body && bodies.get(body);
         if (b) b.hold = on ? undefined : kind;
         if (on) whole.add(kind); else whole.delete(kind);
+        // Opened, the list is the one counted: the item's links and its parts'.
+        if (on && body && (kind === "links" || kind === "backlinks")) (this as unknown as ConnHost)._wvScopeFilterReset(body.ownerDocument.defaultView!, kind, true);
         this._wvConnSecRefresh();
     }
 
@@ -519,7 +491,7 @@ class _ConnMixin {
         const room = this._wvConnSecRoom(body, host), locked = wvConnLocked(body);
         if (b) b.locked = locked;
         const data = P._wvConnData(item, { win: doc.defaultView!, body });
-        if (b && b.seen === item.id && P._wvConnAsk(item)) data.citing = P._wvConnData(item, { win: doc.defaultView!, body }).citing;
+        if (b && b.seen === item.id && this._wvConnSecAsks() && P._wvConnAsk(item)) data.citing = P._wvConnData(item, { win: doc.defaultView!, body }).citing;
         // A note or an annotation has links alone; a file has no citing papers of its own.
         const noted = item.isNote() || isAnn(item);
         const kinds = WV_CONN_KINDS.filter((k) => !!data[k] && (k === "references" ? !noted : k !== "citing" || item.isRegularItem()));
@@ -536,6 +508,8 @@ class _ConnMixin {
         const saved = this._wvConnSecFolded(), folded = kinds.filter((k) => lines.indexOf(k) < 0 || (saved.indexOf(k) >= 0 && st.inc.indexOf(k) < 0));
         const refs = lines.indexOf("references") >= 0 ? data.references! : null;
         const reader = refs && (refs.offer || (refs.rows.length && folded.indexOf("references") < 0)) ? P._wvRefsSecReader(body, item, doc) : null;
+        // The places the text cites a reference at, for its menu: looked for while its rows are here, as for the References section.
+        if (reader) P._wvRefsFoundSoon(reader, doc.defaultView);
         const online = refs && refs.offer ? reader as { wvOnline?: string; wvWhy?: string } | null : null;
         const said = online && online.wvOnline ? P._wvRefsOnlineLine({ wvOnline: online.wvOnline, wvWhy: online.wvWhy || "nopdf" }) : null;
         if (b) b.page = -1;
@@ -631,8 +605,8 @@ class _ConnMixin {
         for (const [k, w] of gone) { w.away(); const box = w.item === item.id && boxOf(k); if (box && back && k === hold) back(box.querySelector(".wv-conn-line")); else if (box) connHold(box); }
         // The Overview alone that counts them is where they are looked at.
         const line = (boxOf("citing") || (ov && lines.indexOf("citing") < 0 && st.exc.indexOf("citing") < 0 && kinds.indexOf("citing") >= 0 ? boxOf(OVER) : undefined))?.querySelector(".wv-conn-line");
-        // Hidden by its button, it asks nobody.
-        if (line || (nothing && lines.indexOf("citing") >= 0)) this._wvConnSecWatch(body, line || host, item);
+        // Hidden by its button or folded, it asks nobody.
+        if (this._wvConnSecAsks() && (line || (nothing && lines.indexOf("citing") >= 0))) this._wvConnSecWatch(body, line || host, item);
         else if (b && b.eye) { b.eye.disconnect(); b.eye = null; }
     }
 
@@ -786,8 +760,10 @@ class _ConnMixin {
     /** `box`: one of the four lines, and its rows; what a locked section's height adds to them. */
     _wvConnSecKindDraw(box: HTMLElement, body: HTMLElement, doc: Document, item: Zotero.Item, l: ConnLine): WvConnFillOf | null {
         const { kind, d } = l, P = this as unknown as ConnHost, win = doc.defaultView!;
-        // Shown alone by its button, it has nothing to fold: the button puts it away.
-        const { name, under } = this._wvConnSecHeadDraw(box, body, doc, kind, d.rows.length && l.folds ? l.open : null);
+        // Shown alone by its button, it has nothing to fold: the button puts it away. Folded, with nothing known and OpenAlex not
+        // asked: opened, it is.
+        const asks = kind === "citing" && !l.open && !l.left && d.offer && P._wvCbOaAuto();
+        const { name, under } = this._wvConnSecHeadDraw(box, body, doc, kind, (d.rows.length || asks) && l.folds ? l.open : null);
         this._wvConnSecSay(box, l);
         // No list of its own to be had: Crossref's can be asked for, as in the References section.
         if (l.online) P._wvRefsOnlineDraw(wvHtmlEl(doc, "div", "wv-conn-rows", undefined, under), l.online);
@@ -921,13 +897,10 @@ class _ConnMixin {
             const doc = (en.getNext() as unknown as Window).document;
             wvRemoveStyle(doc, STYLE_ID);
             wvRichTipDrop(doc.defaultView!);
-            for (const el of Array.from(doc.querySelectorAll("." + MI + ", ." + MI_SEP))) el.remove();
+            wvConnHeadSweep(doc);
         }
     }
 }
-
-/** The four sections Connections stands for, by paneID, in their default order. */
-const CONN_FOUR = WV_SIDENAV_ORDER.filter((id) => id !== WV_CONN_PANE_ID);
 
 /** The tiles pressed in `kind`'s lists in `win`, its section's included; `next` sets them. Links have none. */
 function connTiles(win: Window, kind: WvConnKind, next?: WvScopeState): WvScopeState {
@@ -969,35 +942,6 @@ function connLet(body: HTMLElement, item: Zotero.Item): void {
 }
 /** The papers in a list, by its tiles: known without its rows. */
 const connPapers = (d: WvConnList): number => d.tiles.green + d.tiles.blue + d.tiles.ring;
-
-/** `desc`'s section, drawn in `under`, the body of a line (_wvConnSecKindDraw), whose head takes its buttons: its hooks
- *  called as Zotero's itemPaneCustomSection.js calls them. The pane around is the one it is in -- the item, the PDF beside it. */
-function connSectionIn(H: Hooks, desc: WvSectionDesc, doc: Document, under: HTMLElement, item: Zotero.Item): { refresh: () => void; away: () => void } {
-    const sec = under.parentElement as HTMLElement & { open?: boolean }, head = sec.querySelector(":scope > .head") as Element;
-    under.dataset.type = "body";
-    wvHtmlEl(doc, "div", (/class="([^"]+)"/.exec(desc.bodyXHTML) || ["", ""])[1], undefined, under);
-    for (const s of desc.buttons || []) {
-        const btn = (doc as Document & { createXULElement(n: string): HTMLElement }).createXULElement("toolbarbutton");
-        btn.className = s.type + " section-custom-button";
-        btn.setAttribute("style", `list-style-image: url('${s.icon}'); fill: currentColor; -moz-context-properties: fill, fill-opacity;`);
-        btn.setAttribute("tooltiptext", wvStr(s.l10nID, null, "tooltiptext"));
-        btn.addEventListener("command", () => { const P = wvLivePlugin() as unknown as Hooks | null; if (P) P[s.onClick]({ body: under, doc, item }); });
-        head.insertBefore(btn, head.querySelector(":scope > .twisty"));
-    }
-    const pane = under.closest("item-details") as (Element & { tabType?: string }) | null;
-    const none = (): void => {};
-    const props = { paneID: desc.paneID, doc, body: under, item, tabType: (pane && pane.tabType) || "library", editable: false, setL10nArgs: none, setSectionSummary: none, setSectionButtonStatus: none, setEnabled: none };
-    const run = (hook: string): unknown => { try { return H[hook](props); } catch (e) { Zotero.logError(e as Error); return undefined; } };
-    const refresh = (): void => {
-        if (!under.isConnected || !sec.open) return;
-        run(desc.hooks.itemChange);
-        run(desc.hooks.render);
-        Promise.resolve(run(desc.hooks.asyncRender)).catch((e) => Zotero.logError(e as Error));
-    };
-    H[desc.hooks.init]({ ...props, refresh: async () => refresh() });
-    refresh();
-    return { refresh, away: () => { run(desc.hooks.destroy); } };
-}
 
 /** A line's words: its section's own title. */
 function connTitle(kind: WvConnKind, n: number): string {

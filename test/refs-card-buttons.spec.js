@@ -253,8 +253,13 @@ describe("Weavero — references: the card's button line, the library button and
         sameG2 = await article({ title: "WV-TEST same-named groups", date: "2007", DOI: "10.5555/wv.card.same" }, sameB.libraryID);
     });
 
+    /** The main, reader and note windows open now (Zotero 11 opens a document's window as a main window). */
+    const docWindows = () => ["zotero:reader", "zotero:note", "navigator:browser"].flatMap((t) => { const out = [], en = Services.wm.getEnumerator(t); while (en.hasMoreElements()) out.push(/** @type {any} */ (en.getNext())); return out.filter((w) => !w.closed); });
+    let atCase = new Set();
+
     // The main window active before each case; every failure says the windows, whichever assertion failed.
     beforeEach(async function () {
+        atCase = new Set(docWindows());
         await mainActive();
         const t = /** @type {any} */ (this.currentTest), fn = t && t.fn;
         if (!fn || fn._wvNamesWindows) return;
@@ -269,10 +274,14 @@ describe("Weavero — references: the card's button line, the library button and
         t.fn._wvNamesWindows = true;
     });
 
-    afterEach(function () {
+    afterEach(async function () {
         zp.loadURI = orig.loadURI;
         Zotero.launchFile = orig.launchFile;
         for (const k of ["_wvRefsShowInLibrary", "_wvMayLaunchExternal", "_wvAttachmentIconURL"]) delete wv[k];
+        // A window a failed case opened would cover the main window in the next ones (macOS, 1.3.13's CI of 2026-12-28).
+        const extra = () => docWindows().filter((w) => !atCase.has(w));
+        for (const w of extra()) { try { w.close(); } catch (e) {} }
+        await wvT.waitFor(() => !extra().length || null, 10000, 50);
     });
 
     after(async function () {

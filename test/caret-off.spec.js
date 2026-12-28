@@ -82,6 +82,13 @@ describe("Weavero — a Researchers field closed by its redraw leaves no text ca
         return q(sel);
     };
     const gone = (f) => until(() => !f.isConnected, "the field is gone");
+    /** The caret off for the next case, as a user's next field does it. */
+    const caretOff = async () => {
+        const f = doc.createElement("input");
+        f.style.cssText = "position:fixed;top:0;left:0;";
+        doc.documentElement.appendChild(f);
+        f.focus(); await frames(2); f.blur(); f.remove(); await frames(2);
+    };
 
     before(async function () {
         win = Zotero.getMainWindow(); doc = win.document; ZP = win.ZoteroPane; wv = wvT.plugin();
@@ -104,6 +111,8 @@ describe("Weavero — a Researchers field closed by its redraw leaves no text ca
         rec.check = false;
         rec.lines = [{ fact: "institution", value: "Hall 1", source: "me", status: "chosen", date: "2026-12-01" }];
         await wv._wvPeopleSave([rec]);
+        // A field of a file before this one may have gone with the keys in it.
+        await caretOff();
     });
     afterEach(async function () {
         if (!det) return;
@@ -112,11 +121,7 @@ describe("Weavero — a Researchers field closed by its redraw leaves no text ca
         const v = wv._wvPeopleViewOf(win);
         if (v) { v.editing = null; v.evForm = null; v.pageEdit = false; v.pageEditFor = null; }
         try { wv._wvPeopleTabClose(win); } catch (e) {}
-        // The caret off for the next case, as a user's next field does it.
-        const f = doc.createElement("input");
-        f.style.cssText = "position:fixed;top:0;left:0;";
-        doc.documentElement.appendChild(f);
-        f.focus(); await frames(2); f.blur(); f.remove(); await frames(2);
+        await caretOff();
     });
     after(async function () {
         for (const u of undo) { try { u(); } catch (e) {} }
@@ -147,7 +152,8 @@ describe("Weavero — a Researchers field closed by its redraw leaves no text ca
             const f = await open("evidence"), say = "Ctrl+W" + (hold ? ", no frame before the box goes" : "");
             try {
                 if (hold) u.advanceTimeAndRefresh(0);
-                press("w", 87, true);
+                // A Mac's key is Cmd+W, and its menu bar takes it: the tab is closed as that entry does.
+                if (Zotero.isMac) win.Zotero_Tabs.close(win.Zotero_Tabs.selectedID); else press("w", 87, true);
                 await until(() => !root(), "the tab is closed");
                 await gone(f);
             }

@@ -154,6 +154,9 @@ export function wvConnShows(id: number): boolean {
     return false;
 }
 
+/** The one section's bodies (connections.ts): refs.ts marks their reference rows as its own section's. */
+export const wvConnBodies: Map<HTMLElement, unknown> = new Map();
+
 // ---- the rows -----------------------------------------------------------------------
 
 const ISOLATES = /[\u2066-\u2069]/g;

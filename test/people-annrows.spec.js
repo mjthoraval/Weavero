@@ -217,8 +217,13 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
             }
             Services.prefs.clearUserPref(DAR);
         };
+        // The page's lower part whole: in a low window the third paper has no row once the first is open (GitHub's Mac, 2026-12-28).
+        wvT.method("_wvPeoplePsplitSet");
+        wv._wvPeoplePsplitSet(win, "max");
         await press(W(1));
-        await until(() => lines().includes(file1) && rowOf(file1), "a paper open");
+        await until(() => lines().includes(file1) && rowOf(file1) && rowOf(W(3)), "a paper open");
+        // Drawn once the file was looked for on the disk: after the row.
+        await until(() => rowOf(W(1)).querySelector(".attachment-type"), "the attachment's icon");
         const box = table();
         try {
             check("the default columns", "lib");
@@ -252,6 +257,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
         }
         finally {
             try { Services.prefs.clearUserPref(DAR); } catch (e) {}
+            wv._wvPeoplePsplitSet(win, "");
             box.style.width = ""; box.style.direction = "";
             const vt = box.querySelector(".virtualized-table[dir='rtl']");
             if (vt) vt.setAttribute("dir", "ltr");

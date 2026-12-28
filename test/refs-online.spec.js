@@ -137,6 +137,9 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
 
     let Away, A, P;
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -178,6 +181,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         try { await wv._wvRefsFlush(); } catch (e) {}
         await wvT.waitFor(() => !wv._wvCbRunning, 60000, 50);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("an item with only a web snapshot: the section shows, says why there is no list and offers Crossref's; nothing is asked before the click", async function () {
         await select(P);

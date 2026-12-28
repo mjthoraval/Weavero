@@ -200,10 +200,10 @@ weavero-pref-relations-chain-badge =
     .label = Chain badge on annotation rows with related items
 weavero-pref-relations-chain-badge-desc = A chain icon beside annotations with related items, in the items list.
 weavero-pref-relations-backlinks =
-    .label = “Backlinks” section in the item pane
+    .label = “Backlinks” in the item pane
 weavero-pref-relations-backlinks-desc = The comments and notes that link to the selected item.
 weavero-pref-relations-item-links =
-    .label = “Item Links” section in the item pane
+    .label = “Item Links” in the item pane
 weavero-pref-relations-item-links-desc = The items that the selected item’s notes and comments link to.
 weavero-pref-relations-children-scope =
     .label = Count and list the children’s tags and related items in the Tags and Related sections
@@ -215,10 +215,10 @@ weavero-pref-relations-references-marks =
     .label = Mark the entries of the reference list
 weavero-pref-relations-references-marks-desc = A dot beside each reference you have, a ring beside the others.
 weavero-pref-relations-references-section =
-    .label = “References” section in the reader’s item pane
+    .label = “References” in the reader’s item pane
 weavero-pref-relations-references-section-desc = The paper’s reference list, with how many of them you have.
 weavero-pref-relations-references-citedby =
-    .label = “Citing Papers” section in the item pane
+    .label = “Citing Papers” in the item pane
 weavero-pref-relations-references-citedby-desc = Papers citing the item; its DOI is sent to OpenAlex. <a data-l10n-name="guide-link">Learn more</a>
 # The section's name until 1.4.0-beta.3, for the search of Zotero's Settings only: never shown.
 weavero-pref-relations-references-citedby-search = Cited by
@@ -2078,9 +2078,9 @@ weavero-pref-suggested-tab-desc = Papers close to yours; DOIs are sent to OpenAl
 weavero-pref-connections-title = References, Citing Papers and Links in the Item Pane
 weavero-pref-connections-one =
     .label = One section: Connections
-weavero-pref-connections-one-desc = A summary of the four, with a window for the full lists and the map.
+weavero-pref-connections-one-desc = A summary of the four; each full list is a click away.
 weavero-pref-connections-four =
-    .label = Four sections (default)
+    .label = Four sections
 weavero-pref-connections-four-desc = References, Citing Papers, Item Links and Backlinks, each with its full list.
 # A row's tooltip: the citing paper's title ($title), then what a click does.
 weavero-citedby-row = { $title }

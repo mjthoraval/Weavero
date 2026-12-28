@@ -5,7 +5,8 @@
 // plain Collapse (2026-12-26). The disable gave back the view on screen alone.
 describe("Weavero — Collapse returns to the quick search in every library tab", function () {
     this.timeout(90000);
-    let wv, lib, win, ZT, ZP, first, second, view1, view2;
+    let wv, lib, win, ZT, ZP, first, second, view1, view2, mode;
+    const MODE = "search.quicksearch-mode", Prefs = /** @type {any} */ (Zotero).Prefs;
     const own = (v) => Object.prototype.hasOwnProperty.call(v, "toggleAdvancedSearchState");
     const show = async (id) => {
         ZT.select(id);
@@ -31,6 +32,7 @@ describe("Weavero — Collapse returns to the quick search in every library tab"
         if (!wv || !lib) wvT.absent("plugin");
         if (!wvT.nativeWindows()) this.skip();   // an older Zotero has one library view a window
         win = Zotero.getMainWindow(); ZT = win.Zotero_Tabs; ZP = win.ZoteroPane;
+        mode = Prefs.getForWindow(win, MODE);
         first = ZT.selectedID;
         view1 = await show(first);
         assert.isOk(view1, "the first library tab");
@@ -42,6 +44,9 @@ describe("Weavero — Collapse returns to the quick search in every library tab"
         assert.notStrictEqual(view2, view1);
     });
     after(async () => {
+        // The collapse gives the window its search's mode. Left there, a researcher's Publications search looks in no note:
+        // people-srcfilter red when it ran after this one (2026-12-27, Zotero 11 alone).
+        if (mode) Prefs.setForWindow(win, MODE, mode);
         if (!second) return;
         try { await show(first); wv._wvInstallCollapseToQuickSearch(win); } catch (e) {}
         try { ZT.close(second); } catch (e) {}

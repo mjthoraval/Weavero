@@ -115,7 +115,8 @@ describe("Weavero — the locked section Connections fills its height", function
         win = Zotero.getMainWindow();
         zp = win.ZoteroPane;
         paneWas = !!win.ZoteroContextPane.collapsed;
-        // The runner's window is 600 px high: a section of 733 px has no place in it.
+        // The runner's window is 600 px high: a section of 733 px has no place in it. GitHub's Mac has a screen of 768 px.
+        if (Zotero.isMac && win.screen.availHeight < 1250) this.skip();   // platform: allowlisted, test/000-helpers.spec.js
         size = [win.outerWidth, win.outerHeight];
         win.resizeTo(1200, 1300);
         await until(() => win.innerHeight > 1200, "a high window");
@@ -164,6 +165,7 @@ describe("Weavero — the locked section Connections fills its height", function
 
     after(async function () {
         pane = null;
+        if (!size[0]) return;   // skipped: nothing was made
         delete wv._wvPeopleGet;
         wv._wvOaHold = null;
         await wv._wvCbKeptForget();

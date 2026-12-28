@@ -150,6 +150,9 @@ describe("Weavero — the lists of a collection or of several items", function (
     const citing = (i) => [ONLINE[0], ...(i % 2 ? [ONLINE[1]] : []), ...(i === 4 ? [ONLINE[2]] : [])];
     let gate = /** @type {Promise<void> | null} */ (null), refuse = false;
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         C.length = S.length = W.length = saved.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
@@ -208,6 +211,7 @@ describe("Weavero — the lists of a collection or of several items", function (
         try { if (coll) await coll.eraseTx(); } catch (e) {}
         await wvT.erase(...made.slice().reverse());
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("a collection: two folded sections under Zotero's own words, nothing counted before one is open", async function () {
         const runs = [];

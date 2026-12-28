@@ -590,14 +590,19 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     "listSort.connReferences": "mine",
     "listSort.connCiting": "mine",
     // The item pane's links and papers (connections.ts; MJT 2026-12-24, "make this an options design
-    // choice"): "four" sections, or "one", Connections. Under it, its folded lines, the kinds its
-    // buttons show ("references,citing") or hide ("-links"), the side navigation's order at the last
-    // switch to one, and "taken" once it took a lock of the four.
-    "itemPaneConnections": "four",
+    // choice"): "one" section, Connections, the default since 1.4.0-beta.4 (MJT 2026-12-27), or
+    // "four": this line alone makes the default. Under it, its folded lines, the kinds its
+    // buttons show ("references,citing") or hide ("-links"), the side navigation's order(s) as one
+    // section came, "taken" once it took a lock of the four, and once it took their folds (on Zotero 11
+    // each window's own), the lines opened by hand since; the design chosen by hand, which another default does not change.
+    "itemPaneConnections": "one",
     "itemPaneConnections.folded": "suggested",
     "itemPaneConnections.shown": "",
     "itemPaneConnections.order": "",
     "itemPaneConnections.locked": "",
+    "itemPaneConnections.folds": "",
+    "itemPaneConnections.opened": "",
+    "itemPaneConnections.chosen": "",
     // The item-pane sections locked at the bottom, per view (pane-lock.ts; MJT
     // 2026-11-22, several since 1.2.1-panelock.2): a JSON list of pane ids --
     // Weavero's own sections by their bare id. The feeds start with Why

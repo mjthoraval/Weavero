@@ -61,6 +61,8 @@ describe("Weavero — a row of the items list is looked up in its own list", fun
     };
     /** Shows `s`'s collection in window `w`, opened down to its annotations. */
     const show = async (/** @type {any} */ w, /** @type {any} */ s) => {
+        // A library tab just opened may not have its libraries in the left pane yet: Zotero's own selectCollection() then fails.
+        assert.isOk(await wvT.waitFor(() => { const cv = w.ZoteroPane.collectionsView; return cv && cv._rowMap && cv._rowMap["L" + s.coll.libraryID] !== undefined ? true : null; }, 15000, 50), "the left pane has the library");
         await w.ZoteroPane.collectionsView.selectCollection(s.coll.id);
         assert.isOk(await wvT.waitFor(() => (viewOf(w).getRowIndexByID(s.paper.id) === 0 ? true : null), 15000, 50), "the collection is shown");
         await w.ZoteroPane.selectItem(s.notes[0].id);

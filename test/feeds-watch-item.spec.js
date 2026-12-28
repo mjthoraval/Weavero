@@ -85,7 +85,8 @@ describe("Weavero — Feeds: Watch for Citations on an item (DEC-48 Q12)", funct
                 await wv._wvFdSettingsSet({ watched: [] });
                 const off = await open();
                 assert.isTrue(off.mi.classList.contains("menuitem-iconic"), "an entry with an icon");
-                assert.equal(Math.round(off.w), 16);
+                // The Mac draws this menu itself: there is no box to measure.
+                if (!Zotero.isMac) assert.equal(Math.round(off.w), 16);
                 assert.match(off.shown, /^visible /);
                 assert.include(off.art, "data:image/svg+xml", "its own icon");
                 if (Zotero.isLinux) assert.equal(off.look, "none", "no empty box under the icon");

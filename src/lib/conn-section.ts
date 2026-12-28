@@ -88,14 +88,16 @@ export function wvConnTilePlain(kinds: string[], st: WvScopeState): boolean {
  *  `four` the others', `known` the orders the last switch to one section wrote (each joined by commas).
  *  To one: Connections right before the first of the four, whose ids stay where they are.
  *  To four: as it is, unless an order was saved meanwhile (a section moved): Zotero writes the ids of sections not there
- *  at its end then, and the four come back where Connections is, in the order they had. */
+ *  at its end then, and the four come back where Connections is, in the order they had. A plugin's section that came or
+ *  went since moved none of them. A known order tells that only with the one and one of the four in it: a window with no
+ *  order of its own gives Zotero's built-in sections, which any order agrees with. */
 export function wvConnOrderNext(saved: string[], one: boolean, conn: string, four: string[], known: string[]): string[] {
     const isFour = (id: string): boolean => four.indexOf(id) >= 0;
     if (one) {
         const rest = saved.filter((id) => id !== conn), i = rest.findIndex(isFour);
         return i < 0 ? saved.slice() : [...rest.slice(0, i), conn, ...rest.slice(i)];
     }
-    if (known.indexOf(saved.join(",")) >= 0) return saved.slice();
+    if (known.some((k) => { const was = k.split(","); return was.indexOf(conn) >= 0 && was.some(isFour) && saved.filter((id) => was.indexOf(id) >= 0).join() === was.filter((id) => saved.indexOf(id) >= 0).join(); })) return saved.slice();
     const rest = saved.filter((id) => !isFour(id)), k = rest.indexOf(conn);
     return k < 0 ? saved.slice() : [...rest.slice(0, k + 1), ...saved.filter(isFour), ...rest.slice(k + 1)];
 }

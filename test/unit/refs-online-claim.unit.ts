@@ -162,7 +162,7 @@ describe("References: what goes online is said once, in the guide (safety-1; MJT
         const sec = wvOnlineSection(guide);
         const p = sec.split(/\r?\n/).find((l) => l.startsWith("**Citing Papers**: ")) || "";
         expect(p).to.contain("OpenAlex");
-        expect(wvByItself(guide), "when").to.contain("When its **Citing Papers** section is open and in view, when the line of the citing papers is in view in its open **Connections** section, and when the **Connections** window opens on it.");
+        expect(wvByItself(guide), "when").to.contain("When its **Citing Papers** section is open and in view, when the line of the citing papers is unfolded and in view in its open **Connections** section, and when the **Connections** window opens on it.");
         expect(p, "what").to.contain("the item's DOI is sent to OpenAlex");
     });
 

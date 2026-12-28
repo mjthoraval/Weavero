@@ -1537,15 +1537,18 @@ describe("Weavero — split view: inside each side", function () {
         });
     });
 
-    describe("23. the References section in the item panes of both sides", function () {
+    // References in a section of its own, and in Connections, the one section of the default design.
+    for (const [name, pane, words] of [["References", "weavero-references", ".wv-refs-sec"], ["Connections", "weavero-connections", ".wv-conn"]]) describe("23. the " + name + " section in the item panes of both sides", function () {
+        let fourBack = null;
+        before(async function () { this.timeout(30000); if (name === "References") fourBack = await wvT.fourSections(); });
         const seen = (id) => { const g = ghost(); return ZT.selectedID === id ? doc.getElementById("zotero-context-pane-inner")._getItemContext(id) : g && g.getAttribute("data-tab-id") === id ? g.querySelector("item-details") : null; };
         /** What the section says in the pane one sees of side `id`: its words, or that it is not there. */
         const says = (id) => {
-            const det = seen(id), sec = det && det.querySelector('item-pane-custom-section[data-pane$="weavero-references"]');
+            const det = seen(id), sec = det && det.querySelector('item-pane-custom-section[data-pane$="' + pane + '"]');
             if (!sec) return det ? "no section" : "no pane";
-            return sec.hidden ? "hidden" : String((sec.querySelector(".wv-refs-sec") || sec).textContent).trim();
+            return sec.hidden ? "hidden" : String((sec.querySelector(words) || sec).textContent).trim();
         };
-        after(() => separateAll());
+        after(async function () { this.timeout(30000); separateAll(); if (fourBack) await fourBack(); });
 
         it("the side not selected shows it as the selected one does, whichever is selected", async function () {
             const t1 = await ensureTab(pdf1), t2 = await ensureTab(pdf2);
@@ -1555,7 +1558,7 @@ describe("Weavero — split view: inside each side", function () {
             for (const t of [t1, t2]) {
                 ZT.select(t.id);
                 await setPaneOpen(true);
-                await wvT.waitFor(() => !/^(|hidden|no pane)$/.test(says(t.id)), 15000, 50);
+                await wvT.waitFor(() => !/^(|hidden|no pane|no section)$/.test(says(t.id)), 15000, 50);
                 alone[t.id] = says(t.id);
                 assert.notMatch(alone[t.id], /^(|hidden|no pane|no section)$/, t.title + " alone in its tab");
             }

@@ -55,6 +55,9 @@ describe("Weavero — a press on the side navigation moves nothing in the item p
     }
     const atTop = (id) => wvT.waitFor(() => Math.abs(det().getPane(id).getBoundingClientRect().top - view().getBoundingClientRect().top) < 60 || null, 5000, 50);
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -80,6 +83,7 @@ describe("Weavero — a press on the side navigation moves nothing in the item p
     afterEach(function () { wv._wvWireSidenavPressFix(win); });
     after(function () { wvT.pointerAway(win); });   // left where the last press was
     after(async function () { await wvT.erase(...made.slice().reverse()); });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("Zotero's own field holds the focus: nothing moves while the button is held, the release goes to the section", async function () {
         const r = await press(field("title"), view().scrollHeight, "abstract");

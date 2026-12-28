@@ -76,6 +76,9 @@ describe("Weavero — a row's buttons are not left over another pane", function 
         assert.ok(await wvT.waitFor(() => pane().mode === "duplicates", 5000, 50), "fixture: the merge pane");
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -110,6 +113,7 @@ describe("Weavero — a row's buttons are not left over another pane", function 
         await wvT.erase(...made.slice().reverse());
         try { await wv._wvRefsFlush(); } catch (e) {}
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("a row whose document is open, then Merge Items: its marked button goes with the item's pane, and is back with it", async function () {
         const r = await theRow();

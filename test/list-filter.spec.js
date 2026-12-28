@@ -170,6 +170,9 @@ describe("Weavero — search and sort for long lists", function () {
         assert.ok(await wvT.waitFor(() => !menu(), 3000, 20), "the menu closes on a pick");
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         P.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
@@ -230,6 +233,7 @@ describe("Weavero — search and sort for long lists", function () {
         try { const m = menu(); if (m) m.hidePopup(); } catch (e) {}
         await wvT.erase(...made.slice().reverse());
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     /** Both kinds back to their own order, every section drawn again (a cleared pref alone
      *  redraws nothing), the prefs cleared. */

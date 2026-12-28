@@ -81,7 +81,8 @@ describe("Weavero — pinned section headers in the item pane", function () {
         assert.strictEqual(cs(head).top, "0px");
         assert.notInclude(["transparent", "rgba(0, 0, 0, 0)"], cs(head).backgroundColor, "opaque: " + cs(head).backgroundColor);
         assert.closeTo(parseFloat(sec.style.getPropertyValue("--wv-head-h")), headH(), 1, "the head's height on its section");
-        for (const s of det.querySelectorAll("collapsible-section")) {
+        // The lines of Connections are such elements too, inside its section, whose own head is the one that stays (connections.ts).
+        for (const s of det.querySelectorAll("collapsible-section:not(.wv-conn-sec)")) {
             const hd = s.querySelector(":scope > .head");
             if (hd) assert.strictEqual(cs(hd).position, "sticky", s.dataset.pane + ": sticky");
         }

@@ -102,6 +102,9 @@ describe("Weavero — SciX (NASA ADS), a source with the user's own key", functi
         await wvT.sleep(200);   // fixed-wait: the theme back.
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -155,10 +158,12 @@ describe("Weavero — SciX (NASA ADS), a source with the user's own key", functi
         wv._wvOaHold = null;
         await wvT.erase(...made.slice().reverse());
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("off: with a key typed, neither asked nor in Settings", async function () {
         // As the settings on trial: offered in a -dev.N or a branch's build, not in a beta nor a release; the hidden setting goes before.
-        assert.strictEqual(wv._wvAdsNow().there, wv._wvPrefDefault("peopleMap"), "by itself, in this build");
+        // Read off the version's name: a public beta has none of it (until 2026-12-28 another setting's default stood for this, and it is on there).
+        assert.strictEqual(wv._wvAdsNow().there, /-/.test(wv._version) && !/-(beta|rc)\./.test(wv._version), "by itself, in this build, " + wv._version);
         assert.deepEqual(["1.4.0-dev.351", "1.4.0-join351.1", "1.4.0-beta.5", "1.4.0-rc.1", "1.4.0"].map((v) => wv._wvAdsNow(v).there), [true, true, false, false, false]);
         Zotero.Prefs.set(TRIAL, true);
         assert.isTrue(wv._wvAdsNow("1.4.0-beta.5").there, "the hidden setting");
@@ -174,6 +179,7 @@ describe("Weavero — SciX (NASA ADS), a source with the user's own key", functi
 
     it("on, without a key: silent, and the section says nothing of it", async function () {
         Zotero.Prefs.set(TRIAL, true);
+        Zotero.Prefs.set(AUTO, true);
         start();
         await show(items.star);
         await until(() => rows().length === 2 && /From OpenAlex/.test(kept()), "OpenAlex's two");

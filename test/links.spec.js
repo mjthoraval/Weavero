@@ -83,6 +83,9 @@ describe("Weavero — Links (outgoing references)", function () {
     };
     const card = () => doc.getElementById("wv-bl-card");
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvLkOut", "_wvLkCount", "_wvLkRenderBody", "_wvLkOpen", "_wvLkOpenMenu", "_wvLkHookRender", "_wvLkHookAsyncRender",
@@ -118,6 +121,7 @@ describe("Weavero — Links (outgoing references)", function () {
         try { const c = card(); if (c) c.remove(); } catch (e) {}
         await wvT.erase(S, T, P, P2, P3);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("Links are the source's references in text order, each the very entry Backlinks lists", function () {
         const out = wv._wvLkOut(N);

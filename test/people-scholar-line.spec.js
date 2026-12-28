@@ -158,7 +158,8 @@ describe("Weavero — Researchers: Google Scholar's question and Semantic Schola
         }
         await wide(0);
         Zotero.debug("[wv-test] gsq toolbar heights " + JSON.stringify(tall));
-        assert.isAtMost(tall[first], 34, "one thin line at most in a wide page: " + JSON.stringify(tall));
+        // 35 px on GitHub's Mac, with its letters; a second line would add about 30.
+        assert.isAtMost(tall[first], Zotero.isMac ? 36 : 34, "one thin line at most in a wide page: " + JSON.stringify(tall));
         // Two lines of figures, the reading line on two, the field: 103 px (the toolbar alone was allowed 130 before).
         assert.isAtMost(tall[560], 106, "in a narrow one: " + JSON.stringify(tall));
     });

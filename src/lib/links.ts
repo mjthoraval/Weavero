@@ -175,7 +175,7 @@ export function wvLabelMisleads(label: unknown, url: unknown): boolean {
         want = webHost(l.split(/\s/)[0]);
         if (!want) return true;
     }
-    else if (/^(?:doi:\s*)?10\.\d{4,9}\//i.test(l)) want = "doi.org";
+    else if (/^(?:doi:\s*|(?:dx\.)?doi\.org\/)?10\.\d{4,9}\//i.test(l)) want = "doi.org";
     else return false;
     const got = webHost(u);
     return got !== want;

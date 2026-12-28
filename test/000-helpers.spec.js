@@ -887,6 +887,15 @@
             { re: /^Weavero — upstream fixes WV-TEMP-133075: the item pane keeps its place after an Info edit torn down, the pane jumps/, why: "precondition: the window could not be made short enough to put ISBN at the item pane's bottom edge (macOS release CI's 1024-px screen, 1.3.0), so Zotero's jump has nothing to show; the spec logs the measured edge" },
         ],
     };
+    /** What a message box asks ("" for any other window). */
+    wvT.boxText = (w) => {
+        try {
+            if (!/commonDialog\.xhtml/.test(String(w.location && w.location.href))) return "";
+            const of = (id) => { const e = w.document.getElementById(id); return e ? String(e.textContent || e.value || "").trim() : ""; };
+            return JSON.stringify([w.document.title, of("infoTitle"), of("infoBody")].filter(Boolean).join(" -- ")).replace(/[^\x20-\x7e]/g, "?");
+        }
+        catch (e) { return ""; }
+    };
     globalThis.wvT = wvT;
 
     // ---- the run's own hygiene and discipline ------------------------------
@@ -920,8 +929,16 @@
         }
         Services.ww.registerNotification({
             observe: (subject, topic) => {
-                if (topic !== "domwindowclosed") return;
                 const w = /** @type {any} */ (subject);
+                // A message box keeps every press from the window under it: what it says and who opened it (macOS CI,
+                // 2026-12-28: one stood open through 26 cases, and the run left only its closing).
+                if (topic === "domwindowopened") {
+                    const by = stack();
+                    try {
+                        w.addEventListener("load", () => w.setTimeout(() => { const text = wvT.boxText(w); if (text) write("OPENED a message box: " + text + " :: " + by); }, 50), { once: true });
+                    } catch (e) {}
+                    return;
+                }
                 let d = "?";
                 try { d = (w.document.documentElement.getAttribute("windowtype") || "") + " " + String(w.location && w.location.href).slice(0, 60); } catch (e) {}
                 write("CLOSED " + d);

@@ -9,9 +9,12 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
     const sleep = (ms) => new Promise((r) => later(r, ms));
     let wv, win, doc, ZT, L, R, T, attL, attR, split, prevSplit, ow, oh, ctxWas;
     const made = [];
+    /** A message box nobody waits for: named, and closed, or no press reaches the window in any case after this one. */
+    const boxGone = () => [...Services.wm.getEnumerator(null)].filter((w) => !w.closed && wvT.boxText(w))
+        .map((w) => { const text = wvT.boxText(w); w.close(); return "; a message box was open: " + text; }).join("");
     const waitFor = async (fn, ms, what) => {
         for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(60)) { try { const v = fn(); if (v) return v; } catch (e) {} }
-        throw new Error("timeout waiting for " + (typeof what === "function" ? what() : what));
+        throw new Error("timeout waiting for " + (typeof what === "function" ? what() : what) + boxGone());
     };
     const say = (line) => { try { /** @type {any} */ (globalThis).debug("[wv-test] split-item " + Zotero.version + " " + line); } catch (e) {} };
     const tabOf = (att) => ZT._tabs.find((t) => t && t.data && t.data.itemID === att.id) || null;
@@ -46,6 +49,8 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
         const own = el.getBoundingClientRect(), pane = el.closest("item-details") || el, pr = pane.getBoundingClientRect();
         assert.ok(rest >= (quick ? 1 : 4), "fixture: under the pointer at " + was + " (" + own.width + "x" + own.height + ", pane " + [pr.left, pr.top, pr.width, pr.height].map(Math.round) + "): " + path.join(" < "));
         mouse("mousemove", x, y, 0);
+        hit = doc.elementFromPoint(x, y);
+        assert.ok(under(), "fixture: still under the pointer once it came there: " + (hit && hit.localName + "." + hit.className));
         mouse("mousedown", x, y, button);
         await sleep(70);
         await held();
@@ -162,6 +167,8 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
         await sleep(2000);   // fixed-wait: a user's pace, and the panes at rest
     });
     beforeEach(async function () {
+        const left = boxGone();
+        if (left) say("left by the case before" + left);
         // As if nothing had been done: no relation, no link, two tags each.
         for (const it of [L, R]) {
             for (const o of [T, L, R]) if (o !== it && it.removeRelatedItem(o)) await it.saveTx();

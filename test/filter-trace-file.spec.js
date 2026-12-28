@@ -32,6 +32,9 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
             return Zotero.File.getContents(fis);
         } catch (e) { return ""; }
     };
+    /** Between two looks at a file being written, in ms, and before the first. On Windows the move of the new file over the
+     *  old one was refused ("could not move", GitHub, 2026-12-28) in the milliseconds this spec read it every 20 ms. */
+    const LOOK_MS = 150;
     /** The trace's state, for a failure message. */
     const traceState = () => {
         try {
@@ -99,9 +102,9 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
             // while the record is not on disk yet (6 s at most) -- the record must land WHILE it is blocked.
             const t0 = Date.now();
             while (Date.now() - t0 < 1500 || (seenAtMs < 0 && Date.now() - t0 < 6000)) {
+                const t1 = Date.now(); while (Date.now() - t1 < LOOK_MS) { /* spin */ }
                 if (seenAtMs < 0 && readSync(path).includes(marker)) seenAtMs = Date.now() - t0;
                 if (ctrlAtMs < 0 && readSync(ctrlPath).includes(marker)) ctrlAtMs = Date.now() - t0;
-                const t1 = Date.now(); while (Date.now() - t1 < 20) { /* spin */ }
             }
             blockedMs = Date.now() - t0;
             return orig.apply(this, arguments);
@@ -152,9 +155,9 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         let seenAtMs = -1;
         const t0 = Date.now();
         while (seenAtMs < 0 && Date.now() - t0 < 6000) {
+            const t1 = Date.now(); while (Date.now() - t1 < LOOK_MS) { /* spin */ }
             if (readSync(path).includes(marker)) seenAtMs = Date.now() - t0;
             if (ctrlAtMs < 0 && readSync(ctrlPath).includes(marker)) ctrlAtMs = Date.now() - t0;
-            const t1 = Date.now(); while (Date.now() - t1 < 20) { /* spin */ }
         }
         try { await IOUtils.remove(ctrlPath); } catch (e) {}
         assert.isAtLeast(seenAtMs, 0, "the urgent record reached the disk while the thread was blocked (a plain write: "

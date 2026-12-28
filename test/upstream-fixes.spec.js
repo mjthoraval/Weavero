@@ -13,7 +13,7 @@ describe("Weavero — upstream fixes", function () {
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
-        for (const m of ["_wvWirePaneJumpFix", "_wvTeardownPaneJumpFix", "_wvWireExtAnnDeleteFix", "_wvTeardownExtAnnDeleteFix", "_wvWirePageCountFix", "_wvTeardownPageCountFix", "_wvPageCountRefresh","_wvWireRowCountFix", "_wvTeardownRowCountFix", "_wvWireTagReshowFix", "_wvTeardownTagReshowFix", "_wvTagSelectorReselect", "_wvWireFeedAbstractFix", "_wvTeardownFeedAbstractFix", "_wvWireAdvSearchSeedFix", "_wvTeardownAdvSearchSeedFix", "_wvAdvSearchSeedBugIn", "_wvWireSidenavFeedFix", "_wvTeardownSidenavFeedFix", "_wvWireIntroCrashFix", "_wvTeardownIntroCrashFix"]) {
+        for (const m of ["_wvWirePaneJumpFix", "_wvTeardownPaneJumpFix", "_wvWireExtAnnDeleteFix", "_wvTeardownExtAnnDeleteFix", "_wvWirePageCountFix", "_wvTeardownPageCountFix", "_wvPageCountRefresh","_wvWireRowCountFix", "_wvTeardownRowCountFix", "_wvWireTagReshowFix", "_wvTeardownTagReshowFix", "_wvTagSelectorReselect", "_wvWireFeedAbstractFix", "_wvTeardownFeedAbstractFix", "_wvWireSidenavFeedFix", "_wvTeardownSidenavFeedFix", "_wvWireIntroCrashFix", "_wvTeardownIntroCrashFix"]) {
             if (typeof wv[m] !== "function") wvT.absent("plugin." + m);
         }
         win = Zotero.getMainWindow(); ZT = win.Zotero_Tabs;
@@ -22,7 +22,7 @@ describe("Weavero — upstream fixes", function () {
     // Forum 133075 (MJT; also 133002, 129464, 133790): after a change to an Info field, the
     // focus moving on to a field near the item pane's bottom edge made the pane scroll
     // ~550 px, the field ending above the view (11.0-beta.4 and 10.0.8 with no add-on,
-    // check pass 2026-11-19). The steps of that reproduction (D:/tmp/hunt/chk5_jump.js):
+    // check pass 2026-11-19). The steps of that reproduction (<tmp>/hunt/chk5_jump.js):
     // a Book with its fields filled, a short window, ISBN the last visible field, "1"
     // typed at the end of the field before it (trusted keys), then Tab into ISBN.
     describe("WV-TEMP-133075: the item pane keeps its place after an Info edit", function () {
@@ -61,8 +61,7 @@ describe("Weavero — upstream fixes", function () {
             // Where place() put ISBN's bottom edge against the pane's (its aim: 2 px past it; off
             // that only when the pane could not scroll so far).
             const edge = Math.round(field("ISBN").getBoundingClientRect().bottom - pane().getBoundingClientRect().bottom);
-            win.focus();
-            await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+            await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
             field(source).focus(); await sleep(500);
             if (change) { key("End"); key(String(Date.now() % 10)); await sleep(300); }
             const sc = pane(), mid = sc.scrollTop;
@@ -754,12 +753,13 @@ describe("Weavero — upstream fixes", function () {
     // quick search and then the Advanced Search button in the search field opened the
     // Advanced Search with no Collapse or Close button -- the search field stayed, with its
     // text, and "libraryID not provided" went to the Error Console (stock 11.0-beta.5 and
-    // 10.0.8 with no add-on, D:/tmp/wv-scripts/advsrch-probe.py). Driven as a user does it:
+    // 10.0.8 with no add-on, <tmp>/wv-scripts/advsrch-probe.py). Driven as a user does it:
     // the word typed into the quick search (setUserInput, a trusted input event: the
     // field's own timer runs the search), then the Advanced Search button, Collapse and
     // Close clicked (XUL click() from chrome: a trusted command event to each button's own
-    // handler).
-    describe("WV-TEMP-advsrchcollapse: the Advanced Search opened from a quick search on Feeds can be collapsed", function () {
+    // handler). Zotero's own since 10.0.10 (e8ef8a146) and 11.0-beta.6 (45b9d049b); Weavero's
+    // repair (WV-TEMP-advsrchcollapse) went with 1.4.0-dev.352, these cases watch Zotero's.
+    describe("the Advanced Search opened from a quick search on Feeds can be collapsed", function () {
         const WORD = "wvadvseed";
         const COLLAPSE = "weavero.collapseAdvancedToQuickSearch";
         const Ci = Components.interfaces;
@@ -831,34 +831,8 @@ describe("Weavero — upstream fixes", function () {
         after(async function () {
             try { if (deck().state !== "closed") await (view() || ZP).setAdvancedSearchState("closed"); } catch (er) {}
             try { if (qs().value) { qs().value = ""; await (view() || ZP).search(); } } catch (er) {}
-            try { for (const w of mainWins()) wv._wvWireAdvSearchSeedFix(w); } catch (er) {}
             try { await ZP.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID); } catch (er) {}
             for (const f of feeds) { try { await f.eraseTx(); } catch (er) {} }
-        });
-
-        /** Zotero fixed this in 11.0-beta.6 (45b9d049b) and in 10.0.10 (e8ef8a146 on its 10.0 branch);
-         *  10.0.8 and 10.0.9 still have it. null: the build does not say (a source build) -- then
-         *  Zotero's own setter decides. */
-        const fixedByVersion = () => {
-            const v = String(Zotero.version || "");
-            if (/SOURCE/i.test(v)) return null;
-            const base = v.split("+")[0];
-            return Services.vc.compare(base, parseInt(base, 10) >= 11 ? "11.0-beta.6" : "10.0.10") >= 0;
-        };
-
-        it("the gate: installed where Zotero's setter refuses a search with no library (Zotero 10 before 10.0.10), nothing where it takes one (10.0.10, Zotero 11 since beta.6)", async function () {
-            const cur = /** @type {any} */ (Object.getOwnPropertyDescriptor(paneProto(), "search"));
-            const installed = !!(cur && cur.set && cur.set._wvAdvSeedNative);
-            const nativeSet = installed ? cur.set._wvAdvSeedNative.set : cur && cur.set;
-            const bug = wv._wvAdvSearchSeedBugIn(win, nativeSet);
-            assert.strictEqual(installed, bug, "the stand-in installed exactly where Zotero's own setter refuses a search with no library");
-            const fixed = fixedByVersion();
-            if (fixed !== null) {
-                assert.strictEqual(bug, !fixed, "Zotero " + Zotero.version + ": " + (fixed
-                    ? "fixed since 10.0.10 / 11.0-beta.6, so nothing installed"
-                    : "still refuses it before 10.0.10, so the stand-in is installed"));
-            }
-            assert.isFalse(wv._wvAdvSearchSeedBugIn(win, /** @this {any} */ function (s) { this._search = s; }), "a setter that takes it: nothing installed");
         });
 
         it("Zotero's own Collapse and Close: the indicator holds them, the seeded search runs across the feeds", async function () {
@@ -891,33 +865,6 @@ describe("Weavero — upstream fixes", function () {
                     assert.ok(await wvT.waitFor(() => onlyHit() || null, 10000, 100), "the list: the one feed item matching");
                 });
             });
-        });
-
-        it("torn down: Zotero 10.0.10 and Zotero 11 since beta.6 show their own Collapse and Close; before 10.0.10 the search field stays", async function () {
-            wv._wvTeardownAdvSearchSeedFix();
-            try {
-                await wvT.withPref(COLLAPSE, false, async () => {
-                    const errs = await openFromQuickSearch();
-                    assert.strictEqual(deck().state, "open", "the Advanced Search shown");
-                    let fixed = fixedByVersion();
-                    if (fixed === null) {
-                        const d = /** @type {any} */ (Object.getOwnPropertyDescriptor(paneProto(), "search"));
-                        fixed = !wv._wvAdvSearchSeedBugIn(win, d && d.set);
-                    }
-                    if (fixed) {
-                        assert.strictEqual(bar(), "the Advanced Search indicator", "Zotero's own fix: its indicator, with Collapse and Close: " + state());
-                        assert.deepEqual(errs, [], "no \"libraryID not provided\"");
-                    } else {
-                        assert.strictEqual(bar(), "the search field",
-                            "no indicator before 10.0.10, so no Collapse or Close: " + state());
-                        assert.strictEqual(qs().value, WORD, "the field keeps its text");
-                        assert.isAbove(errs.length, 0, "\"libraryID not provided\" logged");
-                    }
-                });
-            }
-            finally {
-                for (const w of mainWins()) { try { wv._wvWireAdvSearchSeedFix(w); } catch (er) {} }
-            }
         });
     });
 
@@ -1082,7 +1029,7 @@ describe("Weavero — upstream fixes", function () {
     // My Library -- _updateIntroText() awaits hasItems(), then writes "Welcome to Zotero!" into
     // the closed window's document. Weavero gives Zotero 10 several main windows, hence the
     // stand-in. The crash case runs the method on a CLOSED window: on unfixed code Zotero dies
-    // (the merge agent's probe, D:/tmp/zz-wvprobe-intro.spec.js, crashed within seconds).
+    // (the merge agent's probe, <tmp>/zz-wvprobe-intro.spec.js, crashed within seconds).
     // Zotero 11 too since #79 (2026-12-11): 11.0-beta.8 on Linux died the same way, so the
     // stand-in is wired wherever the method still has the bug's shape (tripwire below).
     describe("WV-TEMP-INTROCRASH: no intro text is written into a closed main window", function () {

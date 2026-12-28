@@ -66,5 +66,7 @@ describe("lib/merge-order — wvMergeSameOrder() / wvMergeSameMembers()", () => 
         expect(wvMergeSameMembers([a, b], [b, a])).to.equal(true);
         expect(wvMergeSameMembers([a, b], [a, c])).to.equal(false);
         expect(wvMergeSameMembers([a, b], [a])).to.equal(false);
+        expect(wvMergeSameMembers(null, [a])).to.equal(false);
+        expect(wvMergeSameMembers([a], undefined)).to.equal(false);
     });
 });

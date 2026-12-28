@@ -1,6 +1,6 @@
 /* global describe, it, before, after, assert, Zotero, Services, wvT */
 
-// The four Settings-pane findings of the 2026-12-20 GUI campaigns (marjane X 15:28-15:37, tournesol S12
+// The four Settings-pane findings of the 2026-12-20 GUI campaigns (linux-b X 15:28-15:37, linux-c S12
 // 15:58-16:06; ~/weavero-gui/FINDINGS.md), each as the rule it broke:
 // - G-20261220-19: NOT a defect as the design stands. A group box follows Zotero's tri-state rule over ITS
 //   switches (all on = ticked, some = mixed), so Links and Files is pale at default (App links off).
@@ -106,8 +106,8 @@ describe("Weavero — Settings: group boxes, sizes, a text and a button (G-20261
         const wv = wvT.plugin();
         if (!wv || typeof wv._wvBkSizeText !== "function") wvT.absent("plugin._wvBkSizeText");
         const t = (b) => bare(wv._wvBkSizeText(b));
-        assert.equal(t(6863), "7 KB", "6863 bytes (tournesol's two backups)");
-        assert.equal(t(23768), "23 KB", "23768 bytes (marjane's ten backups)");
+        assert.equal(t(6863), "7 KB", "6863 bytes (linux-c's two backups)");
+        assert.equal(t(23768), "23 KB", "23768 bytes (linux-b's ten backups)");
         assert.equal(t(300), "1 KB", "a few hundred bytes are not 0");
         assert.equal(t(0), "0 KB", "nothing");
         assert.equal(t(5 * 1048576), "5.0 MB");

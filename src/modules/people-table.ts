@@ -49,7 +49,7 @@ import { WV_STAR_LINE_THEMED, WV_STAR_THEMED, wvFunnelStemEl } from "./constants
 import { wvSvgEl } from "../lib/svg";
 import { wvStarGlyphEl } from "../lib/star-glyph";
 import { wvSplitRtl, wvSplitTip } from "../lib/split-handle";
-import { wvMenuItem } from "../lib/menu";
+import { wvMenuItem, wvMenuTip } from "../lib/menu";
 import { wvSearchInPerson, wvSearchInPersonName } from "../lib/search-in";
 import { wvSearchInMenu } from "../lib/search-in-menu";
 import { wvAccel, wvAccelAny } from "../lib/keys";
@@ -65,6 +65,7 @@ import { wvLfFold } from "../lib/list-filter";
 import { wvLfMarkEl } from "./list-filter";
 import { wvPpCellTips, wvPpFromTipCol, wvPpHeadTips, wvPpOwnTip } from "./people-srctip";
 import { PmRoot, PmState, wvPmMount } from "./people-mount";
+import { wvPmOverviewButton } from "./people-ptabs";
 
 declare const Zotero: any;
 
@@ -900,7 +901,7 @@ class _PeopleTableMixin {
             // popuphidden bubbles: this menu's own only.
             pop.addEventListener("popuphidden", (e: Event) => {
                 if (e.target !== pop) return;
-                addMenuHidden.set(win, win.performance.now());
+                if (win.performance) addMenuHidden.set(win, win.performance.now());
                 try { pop.remove(); } catch (er) {}
                 // Not when a newer menu took this one's place.
                 if (doc.getElementById(MENU_ADD)) return;
@@ -1046,6 +1047,7 @@ class _PeopleTableMixin {
         row.appendChild(addR);
         this._wvPeopleAddMenuSync(win, addR);
         const count = wvHtmlEl(doc, "span", "wv-pp-tcount", undefined, row);
+        wvPmOverviewButton(this, win, row);
         wvHtmlEl(doc, "div", "wv-pp-tbspace", undefined, row);
         // The search, built as the library's quick search (MJT 2026-12-22 08:14: "learn from the library tab"):
         // _wvPeopleSearchField.
@@ -1794,12 +1796,15 @@ class _PeopleTableMixin {
             sep();
             add(rec.followed ? "unfollow" : "follow", () => { const lp: any = live(); if (lp) lp._wvPeopleSetFlag(id, "followed", !rec.followed).catch(() => {}); });
             add(rec.check ? "checked" : "check", () => { const lp: any = live(); if (lp) lp._wvPeopleSetFlag(id, "check", !rec.check).catch(() => {}); });
-            add("refresh", () => { const lp: any = live(); if (lp) lp._wvPeopleRefreshFromTab(win, id).catch(() => {}); });
+            // While a look-up of them runs: greyed, saying so; and nothing if it began with this menu open (mergeword144).
+            const look = add("refresh", () => { const lp: any = live(); if (lp && !lp._wvPeopleLooking(id)) lp._wvPeopleLookUp(win, id).catch((e: unknown) => Zotero.debug("[Weavero] people look-up err: " + (e instanceof Error ? e.message : ""))); });
+            if ((this as unknown as { _wvPeopleLooking(id: string): boolean })._wvPeopleLooking(id)) { wvSetBoolAttr(look, "disabled", true); wvMenuTip(look, wvStr("weavero-people-refreshing", null, null)); }
             // Somebody in China, or with a name in Chinese: Search In (chpdf140; lib/search-in.ts).
             const info = this._wvPeopleInfos().get(id) as WvPpInfo | undefined;
             wvSearchInMenu(doc, pop, wvSearchInPerson(wvSearchInPersonName(rec, wvPpNameForms(rec), info ? info.country : "")));
             // Citing my work (citing.ts): which record is you.
             add(rec.self ? "notself" : "self", () => { const lp = live(); if (lp) lp._wvPeopleSetFlag(id, "self", !rec.self).catch(() => {}); });
+            (this as unknown as { _wvSgPersonItem(w: Window, p: Element, id: string): void })._wvSgPersonItem(win, pop, id);
             sep();
             add("remove", () => { const lp: any = live(); if (lp) lp._wvPeopleRemoveAsk(win, id); });
         });

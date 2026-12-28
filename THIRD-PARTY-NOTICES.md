@@ -16,7 +16,7 @@ your library") follows the method of
 then the longest library title contained in the reference's compacted text, a
 short title only with the first author's surname. The code is Weavero's own,
 with additions of its own (an index of title heads, a volume / first-page key,
-an approximate title, a self-match guard).
+a self-match guard).
 
 Source in Weavero: `src/lib/ref-match.ts`.
 
@@ -41,6 +41,19 @@ Source in Weavero: `src/lib/ref-match.ts`.
 > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
+
+---
+
+## Zotero — approximate titles
+
+Accepting a title with up to 10% wrong characters follows Martynas Bagdonas's
+draft "Implement smart reference popup"
+([zotero/zotero#5191](https://github.com/zotero/zotero/pull/5191)). The code is
+Weavero's own, and it also asks for the same year and, where the item has one,
+the same first author. Zotero is AGPL-3.0, the same licence as Weavero (see
+`LICENSE`).
+
+Source in Weavero: `src/lib/ref-match.ts`.
 
 ---
 

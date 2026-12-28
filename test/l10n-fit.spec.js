@@ -834,7 +834,9 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
     }
 
     it("the item pane: Item Links, Backlinks, the counts in Tags and Related, the link card", async function () {
-        await surface("item-pane", async (Sx) => {
+        // Item Links and Backlinks have sections of their own only in the four, not in the default, Connections.
+        const fourBack = await wvT.fourSections();
+        try { await surface("item-pane", async (Sx) => {
             const sec = await selectP();
             const w0 = Math.round(itemPane().getBoundingClientRect().width);
             for (const px of [0, 320]) {
@@ -866,7 +868,8 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
                 try { wv._wvLkHoverCardHide(row); } catch (e) {}
             }
             else Sx.notes.push("the Backlinks row's card did not show");
-        });
+        }); }
+        finally { await fourBack(); }
     });
 
     it("the item count card and the count popups", async function () {

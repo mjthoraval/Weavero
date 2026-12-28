@@ -24,6 +24,10 @@
 // - Each pin an icon-only toolbarbutton, 16-px icon in Zotero's 28-px box (as the jumps: a stated departure from
 //   design 3.1's 20 px), its title in the tooltip; the narrowest pane (plan §2, DEC-20): the pins that do not fit
 //   leave row 1 from the END (Firefox's order) and head the ▾ dropdown; Researchers yields first.
+// - A pinned COLLECTION or SAVED SEARCH shows its first letter in its folder (MJT 2026-12-25 22:57: "the first
+//   letter of a collection printed on top of the collection icon would help make it recognizable"), redrawn at 20 px
+//   (lib/pin-letter.ts: which letter, the drawing). Not a group library: its columns leave no room for one. Its title is
+//   the collection's live name until the user renames the bookmark, so a renamed collection updates both.
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 // Guard: test/left-pane-pins.spec.js.
@@ -35,6 +39,9 @@ import { wvMainWins, wvViewEl } from "../lib/windows";
 import { wvTimeout } from "../lib/timers";
 import { wvTabSessionErrText } from "../lib/tab-session";
 import { wvMenuImage } from "../lib/menu";
+import { WV_PIN_FONT, wvPinFit, wvPinIconSvg, wvPinMarks } from "../lib/pin-letter";
+import type { WvPinInk, WvPinKind } from "../lib/pin-letter";
+import { WV_COLLECTION_BLUE, WV_SEARCH_FOLDER_THEMED } from "./constants";
 import { BM_FALLBACK_DATA_URI } from "./bookmarks";
 import { LJ_SECTIONS, wvLjName, wvLjSectionOfRow } from "./left-jumps";
 import type { WvLjCv, WvLjSection } from "./left-jumps";
@@ -54,7 +61,7 @@ declare const Zotero: {
 };
 
 /** A collection, as the folds read it. */
-interface WvPinColl { id: number; libraryID: number; parentID?: number | false | null; getChildCollections(): WvPinColl[] }
+interface WvPinColl { id: number; name?: string; libraryID: number; parentID?: number | false | null; getChildCollections(): WvPinColl[] }
 
 /** A node of the bookmarks store, as the pins read it (bookmarks.ts, its data shape). */
 export interface WvPinNode {
@@ -106,7 +113,7 @@ interface WvPinHost extends WvPinHooks {
     _bmHidePopup(win: WvPinWin): void;
     _bmAddItemSync(item: unknown): boolean;
     _bmAddCollectionSync(col: unknown): boolean;
-    _bmAddTreeRowSync(rowID: string, libraryID: number | undefined, name: string | undefined): boolean;
+    _bmAddTreeRowSync(rowID: string, libraryID: number | undefined, name: string | undefined, again?: boolean): boolean;
     _bmAddLibrarySync(id: number): boolean;
     _wvBmpTreeOf(win: WvPinWin, node: Element): WvLjCv | null;
     _wvLjSync(lbar: Element, cv: WvLjCv | null): void;
@@ -125,6 +132,7 @@ interface WvPinHost extends WvPinHooks {
     _wvTbPinOverflow(lbar: Element | null): WvPinNode[];
     _wvTbPinMove(id: string, beforeID: string): Promise<boolean>;
     _wvTbPinFolds(win: WvPinWin, colPane: Element, bm: WvPinNode): Promise<void>;
+    _wvTbPinFoldsNow(win: WvPinWin, colPane: Element, bm: WvPinNode, cv: WvLjCv): Promise<void>;
     _wvTbPinFoldsBack(cv: WvLjCv, rec: WvPinFoldRec): Promise<void>;
     _wvPinRefreshPending?: boolean;
 }
@@ -153,7 +161,12 @@ export const LP_CSS = `
 .wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin[data-wv-pin-over] { display: none; }
 .wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin > .toolbarbutton-icon { width: 16px; height: 16px; }
 .wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin > .toolbarbutton-text { display: none; }
-.wv-lt-bar[data-wv-pins-over] > toolbarbutton[id^="wv-pp-tb-button"] { display: none; }
+/* A lettered folder: the outline in the stroke, the letter in the fill (the toolbar's text color). */
+.wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin[data-wv-pin-letter] { stroke: ${WV_COLLECTION_BLUE}; }
+.wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin[data-wv-pin-letter][data-wv-pin-kind="search"] { stroke: ${WV_SEARCH_FOLDER_THEMED}; }
+.wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin[data-wv-pin-letter] > .toolbarbutton-icon { width: 20px; height: 20px; }
+.wv-lt-bar[data-wv-pins-over] > toolbarbutton[id^="wv-pp-tb-button"],
+.wv-lt-bar[data-wv-pins-first] > toolbarbutton[id^="wv-sg-tb-button"] { display: none; }
 `;
 
 /** What `lbar` holds: the pins' box, or null. */
@@ -169,6 +182,8 @@ const LP_RO: WeakMap<Element, { disconnect(): void }> = new WeakMap();
  *  window its own), to put back on the next Alt+click on it. Keyed by the tree: it goes with it. */
 interface WvPinFoldRec { pin: string; open: Set<string>; groupsFolded: boolean | null }
 const LP_FOLDS: WeakMap<object, WvPinFoldRec> = new WeakMap();
+/** The Alt+click under way on a tree, for the next one to follow (_wvTbPinFolds). */
+const LP_FOLDING: WeakMap<object, Promise<void>> = new WeakMap();
 
 /** One seeding at a time (two windows' rows can ask together). */
 let lpSeeding: Promise<boolean> | null = null;
@@ -183,13 +198,49 @@ function lpIds(s: string): number[] {
     return (s || "").split(",").map(x => parseInt(x, 10)).filter(n => !isNaN(n));
 }
 
+/** The folder a pin's letter goes in: a collection's, a saved search's; null for any other pin. */
+function lpKind(bm: WvPinNode): WvPinKind | null {
+    if (bm.jump) return null;
+    return bm.type === "collection" ? "folder" : bm.type === "treerow" && /^S\d+$/.test(bm.rowID || "") ? "search" : null;
+}
+
+/** The measured texts, in em (the letters a toolbar shows: a few). */
+const LP_INK: Map<string, WvPinInk> = new Map();
+
+function lpInk(doc: Document, text: string): WvPinInk {
+    let m = LP_INK.get(text);
+    if (!m) {
+        const c = (wvHtmlEl(doc, "canvas") as HTMLCanvasElement).getContext("2d");
+        if (!c) return { width: 0.6, ascent: 0.7, descent: 0 };
+        c.font = "700 100px " + WV_PIN_FONT;
+        const t = c.measureText(text);
+        m = { width: t.width / 100, ascent: t.actualBoundingBoxAscent / 100, descent: t.actualBoundingBoxDescent / 100 };
+        LP_INK.set(text, m);
+    }
+    return m;
+}
+
+/** The letter and the image of each pin that takes one, by bookmark id. Every pin of the toolbar counts for "the same
+ *  letter twice", those over the row's room too: a letter never changes with the pane's width. */
+function lpLetters(doc: Document, want: WvPinNode[]): Map<string, { kind: WvPinKind; text: string; image: string }> {
+    const out = new Map<string, { kind: WvPinKind; text: string; image: string }>();
+    const ink = (s: string) => lpInk(doc, s);
+    const pins = want.flatMap((bm) => { const kind = lpKind(bm); return kind ? [{ id: bm.id, kind, title: lpTitle(bm) }] : []; });
+    wvPinMarks(pins.map((p) => p.title), (t, i) => !!wvPinFit(pins[i].kind, t, ink)).forEach((text, i) => {
+        const { id, kind } = pins[i];
+        const at = text ? wvPinFit(kind, text, ink) : null;
+        if (at) out.set(id, { kind, text, image: "data:image/svg+xml," + encodeURIComponent(wvPinIconSvg(kind, text, at)) });
+    });
+    return out;
+}
+
 /** A pin's title: the bookmark's own, a default's falling back to Zotero's name of its section. */
 function lpTitle(bm: WvPinNode): string {
-    // A session bookmark: the session's live name until the user renames it, as every bookmark list
-    // shows it (session-bookmarks.ts _wvSessBmShownLabel; b4cand merge of sessbm).
+    // A session's, a collection's or a saved search's live name until the user renames the bookmark, as every
+    // bookmark list shows it (bookmarks.ts _bmShownLabel).
     try {
-        const p = wvLivePlugin() as { _wvSessBmShownLabel?(b: WvPinNode): string | null } | null;
-        const s = p && typeof p._wvSessBmShownLabel === "function" ? p._wvSessBmShownLabel(bm) : null;
+        const p = wvLivePlugin() as { _bmShownLabel?(b: WvPinNode): string | null } | null;
+        const s = p && typeof p._bmShownLabel === "function" ? p._bmShownLabel(bm) : null;
         if (s != null) return s;
     }
     catch (e) {}
@@ -425,7 +476,7 @@ class _LeftPinsMixin {
             for (const n of lpIds(dt.getData("zotero/collection"))) { const c = Zotero.Collections.get(n); if (c && this._bmAddCollectionSync(c)) added++; }
             for (const n of lpIds(dt.getData("zotero/search"))) {
                 const s = Zotero.Searches.get(n);
-                if (s && this._bmAddTreeRowSync("S" + n, s.libraryID, s.name)) added++;
+                if (s && this._bmAddTreeRowSync("S" + n, s.libraryID, s.name, true)) added++;
             }
             for (const n of lpIds(dt.getData("weavero/library"))) { if (this._bmAddLibrarySync(n)) added++; }
             if (!added) return;
@@ -484,6 +535,7 @@ class _LeftPinsMixin {
             const want = lpDrawn(this._wvTbPinFolder(false));
             const have = new Map<string, Element>();
             for (const b of Array.from(box.querySelectorAll(":scope > .wv-lt-pin"))) have.set(b.getAttribute("data-wv-bm-id") || "", b);
+            const letters = lpLetters(doc, want);
             let prev: Element | null = null;
             for (const bm of want) {
                 let b = have.get(bm.id) || null;
@@ -520,7 +572,12 @@ class _LeftPinsMixin {
                 if (!bm.jump) {
                     // A default's icon comes from the jumps' rules (left-jumps.ts LJ_CSS), per theme.
                     const ic = this._bmIconInfo(bm, win);
-                    const img = ic && ic.image ? ic.image : "";
+                    const mark = letters.get(bm.id);
+                    const img = mark ? mark.image : ic && ic.image ? ic.image : "";
+                    for (const [k, v] of [["data-wv-pin-letter", mark && mark.text], ["data-wv-pin-kind", mark && mark.kind]] as const) {
+                        if (!v) b.removeAttribute(k);
+                        else if (b.getAttribute(k) !== v) b.setAttribute(k, v);
+                    }
                     // Through wvMenuImage, the bundle's one `image` writer (test/menu-icons-eager.spec.js).
                     if (b.getAttribute("image") !== img) { if (img) wvMenuImage(b, img); else b.removeAttribute("image"); }
                     const st = (b as HTMLElement).style;
@@ -543,7 +600,8 @@ class _LeftPinsMixin {
 
     /** The pins that fit row 1's room shown, the others marked over from the END (they head the ▾
      *  dropdown). The room is the box's own width (flex 1 from 0: what the row leaves), plus the
-     *  Researchers button's while it is shown -- it yields first (plan §2). A default whose section is not
+     *  Researchers button's while it is shown -- it yields first (plan §2) --, and the Suggested button's, which
+     *  yields before it (suggested-toolbar.ts). A default whose section is not
      *  in the tree (`hidden`) takes no room. Reads first, writes last. */
     _wvTbPinFit(this: WvPinHost, lbar: Element): void {
         try {
@@ -553,7 +611,9 @@ class _LeftPinsMixin {
             const pins = all.filter(b => !b.hasAttribute("hidden"));
             const pp = lbar.querySelector(':scope > toolbarbutton[id^="wv-pp-tb-button"]');
             const ppW = pp ? pp.getBoundingClientRect().width : 0;
-            const room = box.getBoundingClientRect().width + (lbar.hasAttribute("data-wv-pins-over") ? 0 : ppW);
+            const sg = lbar.querySelector(':scope > toolbarbutton[id^="wv-sg-tb-button"]');
+            const room = box.getBoundingClientRect().width + (lbar.hasAttribute("data-wv-pins-over") ? 0 : ppW) + (sg ? sg.getBoundingClientRect().width : 0);
+            const first = !!sg && pins.length > Math.floor((room - (pp ? 2 : 1) * LP_W + 0.5) / LP_W);
             const withPp = Math.floor((room - (pp ? LP_W : 0) + 0.5) / LP_W);
             let n = pins.length;
             let over = false;
@@ -562,6 +622,7 @@ class _LeftPinsMixin {
                 n = Math.max(0, Math.floor((room + 0.5) / LP_W));
             }
             if (lbar.hasAttribute("data-wv-pins-over") !== (over && !!pp)) wvSetBoolAttr(lbar, "data-wv-pins-over", over && !!pp);
+            if (lbar.hasAttribute("data-wv-pins-first") !== first) wvSetBoolAttr(lbar, "data-wv-pins-first", first);
             for (const b of all) {
                 const i = pins.indexOf(b);
                 const o = i >= n;
@@ -658,11 +719,19 @@ class _LeftPinsMixin {
      *  the other sections and libraries collapsed, the collection selected (its parents opened by
      *  Zotero's selectByID), the siblings of it and of each parent collapsed; still rows, nothing hidden.
      *  The folds it replaced are kept for this tree; Alt+click on the same pin again puts them back (on
-     *  another pin: back, then that pin's folds). */
-    async _wvTbPinFolds(this: WvPinHost, win: WvPinWin, colPane: Element, bm: WvPinNode): Promise<void> {
+     *  another pin: back, then that pin's folds). One after the other on a tree: a second Alt+click before
+     *  the first had kept the folds took the half-folded tree for the user's, and they were lost. */
+    _wvTbPinFolds(this: WvPinHost, win: WvPinWin, colPane: Element, bm: WvPinNode): Promise<void> {
+        const cv = this._wvBmpTreeOf(win, colPane);
+        if (!cv) return Promise.resolve();
+        const mine = Promise.resolve(LP_FOLDING.get(cv)).then(() => this._wvTbPinFoldsNow(win, colPane, bm, cv));
+        LP_FOLDING.set(cv, mine);
+        return mine;
+    }
+
+    async _wvTbPinFoldsNow(this: WvPinHost, win: WvPinWin, colPane: Element, bm: WvPinNode, cv: WvLjCv): Promise<void> {
         try {
-            const cv = this._wvBmpTreeOf(win, colPane);
-            if (!cv || !cv._rowMap) return;
+            if (!cv._rowMap) return;
             const rec = LP_FOLDS.get(cv);
             if (rec) {
                 LP_FOLDS.delete(cv);

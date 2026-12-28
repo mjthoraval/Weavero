@@ -69,6 +69,47 @@ describe("Weavero — Feeds: Watch for Citations on an item (DEC-48 Q12)", funct
         });
     });
 
+    it("in the open menu: its icon while it is not ticked, the tick in the icon's place while it is", async function () {
+        const win = Zotero.getMainWindow(), popup = doc.getElementById("zotero-itemmenu");
+        await win.ZoteroPane.selectItem(art.id);
+        const open = async () => {
+            await win.ZoteroPane.buildItemContextMenu();
+            popup.openPopupAtScreen(win.screenX + 200, win.screenY + 200, true);
+            await wvT.waitFor(() => popup.state === "open", 10000, 50);
+            const mi = doc.getElementById("wv-fd-mi-watch"), pic = mi.querySelector(".menu-icon"), cs = win.getComputedStyle(pic);
+            return { mi, w: pic.getBoundingClientRect().width, shown: cs.visibility + " " + cs.display, look: cs.appearance, art: cs.content + " " + cs.listStyleImage, own: mi.style.getPropertyValue("--custom-menu-icon-light") };
+        };
+        const close = async () => { popup.hidePopup(); await wvT.waitFor(() => popup.state === "closed", 10000, 50); };
+        await wvT.withPref("weavero.enableFeeds", true, async () => {
+            try {
+                await wv._wvFdSettingsSet({ watched: [] });
+                const off = await open();
+                assert.isTrue(off.mi.classList.contains("menuitem-iconic"), "an entry with an icon");
+                // The Mac draws this menu itself: there is no box to measure.
+                if (!Zotero.isMac) assert.equal(Math.round(off.w), 16);
+                assert.match(off.shown, /^visible /);
+                assert.include(off.own, "data:image/svg+xml", "its own icon");
+                // On the Mac Zotero hides every icon of this menu, its own entries' too (_menu.scss, macOS-hide-menu-icons).
+                if (Zotero.isMac) assert.isTrue(/ none$/.test(off.shown) || off.art === "normal none", "no icon drawn, as Zotero's own entries: " + off.shown + ", " + off.art);
+                else assert.include(off.art, "data:image/svg+xml", "its own icon, drawn");
+                if (Zotero.isLinux) assert.equal(off.look, "none", "no empty box under the icon");
+                await close();
+                await wv._wvFdSettingsSet({ watched: ["10.1234/WVFDW.1 Wvfdw a paper to watch"] });
+                const on = await open();
+                assert.isTrue(wvT.lib().wvBoolAttrOn(on.mi, "checked"), "ticked");
+                assert.match(on.shown, /^visible /);
+                if (!Zotero.isMac) assert.match(on.art, /check\.svg/, "the tick is drawn");
+                await close();
+            }
+            finally {
+                if (popup.state !== "closed") popup.hidePopup();
+                await wv._wvFdSettingsSet({ watched: ["Another paper"] });
+                // The entry remembers what it showed last, until it is chosen: shown again on the list as it is now.
+                show([art]);
+            }
+        });
+    });
+
     it("choosing it adds the item's line, ticked at the next opening; choosing it again takes the line out", async function () {
         await wvT.withPref("weavero.enableFeeds", true, async () => {
             await entry().onCommand(null, ctxFor([art]));
@@ -108,6 +149,35 @@ describe("Weavero — Feeds: Watch for Citations on an item (DEC-48 Q12)", funct
             assert.ok(await wvT.waitFor(() => ticked(c2), 5000, 20), "the tick, once the lists are read");
             await entry().onCommand(null, c2);
             assert.deepEqual(await watched(), [], "ticked, then clicked: taken out");
+        });
+    });
+
+    // The mark of the switch-over goes to move.json first; settings.json was then written from the lists as they were before
+    // that wait, over a line added meanwhile: gone at the next start (2026-12-28).
+    it("a line added while the switch-over's mark is being written is in the file too", async function () {
+        const Z = /** @type {any} */ (Zotero), mark = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "feeds", "move.json");
+        const idle = () => wvT.waitFor(() => !Object.keys(Z._wvStoreChains || {}).length || null, 10000, 20);
+        await wvT.withPref("weavero.enableFeeds", true, async () => {
+            await wv._wvFdSettingsSet({ myNames: [], followed: [], watched: [], move: null });
+            assert.ok(await idle(), "fixture: all written");
+            let release = () => {};
+            const held = new Promise((r) => { release = () => r(undefined); });
+            const chains = Z._wvStoreChains || (Z._wvStoreChains = Object.create(null));
+            chains[mark] = held;   // move.json's write waits
+            const marking = wv._wvFdMarkEnsure();
+            try {
+                assert.ok(await wvT.waitFor(() => !!(wv._wvFdSettings && wv._wvFdSettings.move) || null, 5000, 10), "fixture: the mark is on its way");
+                await wv._wvFdSettingsSet({ watched: ["Added meanwhile"] });
+            }
+            finally {
+                release();
+                await marking;
+                if (chains[mark] === held) delete chains[mark];
+            }
+            assert.ok(await idle(), "all written");
+            const disk = JSON.parse(await IOUtils.readUTF8(settingsPath()));
+            assert.deepEqual([disk.watched, !!disk.move], [["Added meanwhile"], true], "the line and the mark, in the file");
+            assert.deepEqual(await watched(), ["Added meanwhile"], "read again, as at a start");
         });
     });
 

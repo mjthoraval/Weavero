@@ -26,6 +26,9 @@ import { wvCloneFor } from "../lib/xray";
 import { wvLinkVars } from "../lib/links";
 import { wvLinkSpot, wvLinkSpotAt, wvLinkTr, type WvLinkSpot } from "../lib/note-link-edit";
 import { wvL10n, wvStr } from "../lib/l10n";
+import { wvMenuSeparator } from "../lib/menu";
+import { wvItemsLock } from "../lib/unsaved";
+import type { NoteEditorEl } from "./note-cite";
 import { wvTabSessionErrText } from "../lib/tab-session";
 import { wvSleep } from "../lib/timers";
 
@@ -239,7 +242,7 @@ class _NoteEditorMixin {
         try { appLinksOn = !!Zotero.Prefs.get("weavero.enableAppLinks"); }
         catch (e) {}
         if (appLinksOn) {
-            const prefixes = [];
+            const prefixes: string[] = [];
             for (const def of URL_SCHEMES) {
                 let on = false;
                 try { on = !!Zotero.Prefs.get("weavero." + def.pref); }
@@ -358,6 +361,7 @@ class _NoteEditorMixin {
             // "err: …editorView is undefined" during updateState actually
             // LANDS the plugin (verified live); the next call then returns
             // "already", so errors self-heal on any later attempt.
+            let relit = false;   // the links were off, not painted again yet
             const attempt = (): string => {
                 try {
                     const wj = (iwin as any).wrappedJSObject;
@@ -377,7 +381,9 @@ class _NoteEditorMixin {
                     try {
                         if (wj) {
                             wj.__wvLinkifyRegexSrc = String((this as any).URL_REGEX.source);
-                            wj.__wvLinkifyEnabled = !!this._getEnableNotes();
+                            const on = !!this._getEnableNotes();
+                            if (on && wj.__wvLinkifyEnabled === false) relit = true;
+                            wj.__wvLinkifyEnabled = on;
                         }
                     } catch (e) {}
                     // The addresses this note keeps as plain text (plain-addrs.ts).
@@ -391,8 +397,13 @@ class _NoteEditorMixin {
                     if (wj && typeof wj.__wvInstallNoteLinkify === "function" && pageV >= codeV) {
                         const r = String(wj.__wvInstallNoteLinkify());
                         // Repaint after a fresh install so decorations appear
-                        // immediately (not only on the next edit).
-                        if (r === "installed" && typeof wj.__wvRedecorateNotes === "function") {
+                        // immediately (not only on the next edit). Also when the
+                        // links were off: the instance before switched them off as
+                        // it ended (_stripNotes), and a note open during a reload or
+                        // an update showed none until its next edit (2026-12-26,
+                        // test/zz-reload-note-open.spec.js).
+                        if ((r === "installed" || (r === "already" && relit)) && typeof wj.__wvRedecorateNotes === "function") {
+                            relit = false;
                             try { wj.__wvRedecorateNotes(); } catch (e) {}
                         }
                         // Repair dead plugin views (the upstream missing-destroy
@@ -521,7 +532,7 @@ class _NoteEditorMixin {
      *  cherry-pick), and the page refuses an eval() even when chrome calls it
      *  through the waived window: every page-side note feature (folds, the
      *  outline, heading links, bare-URL links, link to citation) was off on
-     *  beta.8 (mjt gate mt164, 2026-12-04) and on 10.0.10. loadSubScript
+     *  beta.8 (linux-a gate mt164, 2026-12-04) and on 10.0.10. loadSubScript
      *  into the waived window compiles the file in the page's realm with no
      *  eval for the CSP to refuse, its globals land on the page's window as
      *  eval's did, and it runs on Zotero 10 too (spike nedcsp, 2026-12-04, on
@@ -780,7 +791,7 @@ class _NoteEditorMixin {
                     }
                     this._hideLinkTooltipFromIframe();
                     this._dbg("[Weavero] note-link contextmenu: opening custom");
-                    this._openNoteLinkContextMenu(a, idoc, e.screenX, e.screenY);
+                    this._openNoteLinkContextMenu(a, idoc, e.screenX, e.screenY, { ne: noteEditorEl, iframe, x: e.clientX, y: e.clientY });
                 };
 
                 // Hover → tooltip showing the URL, with a delay
@@ -1074,11 +1085,16 @@ class _NoteEditorMixin {
      *  app-link / scheme pref changes so the new colour palette
      *  takes effect without requiring a window reopen. */
     /** Build + open the chrome XUL `menupopup` shown on right-click
-     *  of an `<a>` inside a note editor. Items: Open Link / Copy
-     *  Link Address / sep / Edit Link… / Unlink. Uses screen coords
-     *  to position correctly even though the click event came from
-     *  the iframe doc. Idempotent — removes any prior popup first. */
-    _openNoteLinkContextMenu(anchor, idoc, screenX, screenY) {
+     *  of an `<a>` inside a note editor. Items: Add Citation After Link
+     *  (a link to an item: note-cite.ts, the note's own menu does not open
+     *  here) / sep / Open Link in Split View / sep / Copy Link / sep /
+     *  Edit Link… / Unlink, these two greyed with the reason in a note the
+     *  user only reads: Zotero's editor refuses the change there. Uses
+     *  screen coords to position correctly even though the click event came
+     *  from the iframe doc; `at`: the editor, and the click in its page.
+     *  Idempotent — removes any prior popup first.
+     *  Guard: test/note-link-menu.spec.js. */
+    _openNoteLinkContextMenu(anchor, idoc, screenX, screenY, at: { ne: NoteEditorEl; iframe: Element; x: number; y: number }) {
         if (!anchor) return;
         const win = Zotero.getMainWindow();
         if (!win) return;
@@ -1099,8 +1115,14 @@ class _NoteEditorMixin {
                 catch(e) { Zotero.debug("[Weavero] note-link menu cmd err: " + e); }
             });
             popup.appendChild(mi);
+            return mi;
         };
         const sep = () => popup.appendChild(doc.createXULElement("menuseparator"));
+
+        try {
+            const cite: Element | null = this._wvNcLinkEntry(doc, at.ne, at.iframe, at.x, at.y, href);
+            if (cite) { popup.appendChild(cite); wvMenuSeparator(doc, popup); }
+        } catch (e) { Zotero.debug("[Weavero] note-link menu, citation: " + wvTabSessionErrText(e)); }
 
         // Split view (tab-split.ts): the link's target beside this note, in the
         // window the note is shown in.
@@ -1122,12 +1144,16 @@ class _NoteEditorMixin {
             } catch(e) { Zotero.debug("[Weavero] copy-link err: " + e); }
         });
         sep();
-        append("weavero-menu-notelink-edit", () => {
+        const ctx = this._getNoteEditorLinkPlugin(idoc);
+        // Both, as for the citation above: a note already in this editor when its group became read-only
+        // turns the element to "view" and keeps its editable page (Zotero's noteEditor.js, `set item`).
+        const locked = at.ne.mode !== "edit" || (ctx && !ctx.view.editable) ? wvStr("weavero-note-cite-why-readonly") : "";
+        wvItemsLock(append("weavero-menu-notelink-edit", () => {
             this._editNoteLink(anchor, idoc);
-        });
-        append("weavero-menu-notelink-unlink", () => {
+        }), locked);
+        wvItemsLock(append("weavero-menu-notelink-unlink", () => {
             this._unlinkNoteLink(anchor, idoc);
-        });
+        }), locked);
 
         popupset.appendChild(popup);
         popup.addEventListener("popuphidden", () => {
@@ -1480,7 +1506,7 @@ class _NoteEditorMixin {
             || idoc.documentElement;
         let top = 0, left = 0, linkH = 0;
         try {
-            let linkRect = null;
+            let linkRect: { left: number; right: number; top: number; bottom: number } | null = null;
             if (anchor) {
                 linkRect = anchor.getBoundingClientRect();
             } else {
@@ -1596,7 +1622,7 @@ class _NoteEditorMixin {
             // nothing (review 2026-12-23). Guard: test/note-link-panel.spec.js.
             let why: HTMLElement | null = overlay.querySelector(".why");
             if (!why) {
-                why = wvHtmlEl(idoc, "div", "why", wvStr("weavero-note-link-edit-not-written"));
+                why = wvHtmlEl(idoc, "div", "why", wvStr("weavero-note-link-edit-not-written")) as HTMLElement;
                 why.setAttribute("role", "alert");
                 overlay.insertBefore(why, btns);
             }
@@ -1751,7 +1777,7 @@ class _NoteEditorMixin {
         try {
             // Right-pane editors live in the main window; pop-out
             // editors in `zotero:note` windows.
-            const docs = [];
+            const docs: Document[] = [];
             try {
                 const mains = wvMainWins();
                 for (const w of mains) { if (w && w.document) docs.push(w.document); }
@@ -1767,8 +1793,8 @@ class _NoteEditorMixin {
                 if (!d) continue;
                 for (const ne of d.querySelectorAll("note-editor")) {
                     try {
-                        const ifr = ne.querySelector("iframe#editor-view")
-                            || ne.querySelector("iframe");
+                        const ifr = ne.querySelector<HTMLIFrameElement>("iframe#editor-view")
+                            || ne.querySelector<HTMLIFrameElement>("iframe");
                         const idoc = ifr && ifr.contentDocument;
                         if (idoc) this._ensureNoteEditorStyles(idoc);
                     } catch (e) {}

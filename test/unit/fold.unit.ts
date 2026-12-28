@@ -51,6 +51,11 @@ describe("lib/fold -- wvFoldMap() and wvFoldRawRanges()", () => {
             expect(wvFoldMap(s).folded, s).to.equal(wvFoldForSearch(s));
         }
     });
+    it("half-width katakana and Korean in separate letters fold as the whole text does, each with its letter", () => {
+        for (const s of ["\uFF83\uFF9E\uFF70\uFF80", "\uFF8A\uFF9F", "\u1112\u1161\u11AB\u1100\u1173\u11AF", "\uD558\u11AB", "\uFFBE\uFFC2", "\u1112\u200E\u1161", "\uFF8A\u200E\uFF9F", "e\u200E\u0301"]) expect(wvFoldMap(s).folded, s).to.equal(wvFoldForSearch(s));
+        const m = wvFoldMap("a \uFF83\uFF9E\uFF70");
+        expect(wvFoldRawRanges(m, [[2, 3]])).to.deep.equal([[2, 4]]);
+    });
     it("one start and end per folded character", () => {
         const m = wvFoldMap("Straße <i>x</i>");
         expect(m.start.length).to.equal(m.folded.length);
@@ -85,6 +90,14 @@ describe("lib/fold -- wvFoldMap() and wvFoldRawRanges()", () => {
         const m = wvFoldMap("𝒜");
         expect(m.start[0]).to.equal(0);
         expect(m.end[0]).to.equal(2);
+    });
+    it("ranges given in any order come out sorted by their start", () => {
+        expect(wvFoldRawRanges(wvFoldMap("drop impact"), [[5, 11], [0, 4]])).to.deep.equal([[0, 4], [5, 11]]);
+        expect(wvFoldRawRanges(wvFoldMap("dropdrops"), [[2, 5], [0, 7]])).to.deep.equal([[0, 7]]);
+    });
+    it("a mark the fold keeps stays with its letter, one of two code units as well", () => {
+        for (const s of ["1\uFE0F\u20E3 to read", "v\u20D7 field"]) expect(wvFoldMap(s).folded, s).to.equal(wvFoldForSearch(s));
+        expect(bold("\u845B\u{E0100}\u57CE", "\u845B")).to.deep.equal(["\u845B\u{E0100}"]);
     });
 });
 

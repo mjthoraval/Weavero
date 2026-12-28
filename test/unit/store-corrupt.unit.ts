@@ -48,6 +48,15 @@ describe("lib/store: a corrupt file that cannot be moved aside", () => {
         expect((await wvStoreRead(PATH, { onParseError: "keep" })).status).to.equal("parse-error");
         expect(files.has(PATH)).to.equal(true);
     });
+    it("the move refused because the file has gone: nothing to protect, parse-error", async () => {
+        const was = G.IOUtils.move;
+        G.IOUtils.move = async (a: string) => { files.delete(a); throw new Error("NotFoundError"); };
+        try {
+            const r = await wvStoreRead(PATH);
+            expect([r.status, r.movedTo]).to.deep.equal(["parse-error", undefined]);
+        }
+        finally { G.IOUtils.move = was; }
+    });
 });
 
 // Review j7-upgrade 5 (2026-12-24): a lock let go between the refused read and the look at its first
@@ -92,5 +101,10 @@ describe("lib/store: a file that is held for a moment", () => {
         expect((await wvStoreRead(PATH)).status).to.equal("ok");
         held = 9;
         expect((await wvStoreRead(PATH, { retryDelay: 1 })).status).to.equal("io-error");
+    });
+    it("held, let go during the wait: the second read answers", async () => {
+        held = 99;
+        setTimeout(() => { held = 0; }, 5);
+        expect((await wvStoreRead(PATH, { retryDelay: 60 })).status).to.equal("ok");
     });
 });

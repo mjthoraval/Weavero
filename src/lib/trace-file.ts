@@ -6,7 +6,8 @@
 // report".
 //
 // Two properties are the point:
-//  - an URGENT record's write is DISPATCHED before the caller goes on.
+//  - an URGENT record's write is DISPATCHED before the caller goes on, once
+//    the file is ready (`wvTraceFilePrepare`, at the plugin's start).
 //    `IOUtils.writeUTF8` hands the I/O to its own background thread at the
 //    call, so a record pushed just before the main thread blocks reaches the
 //    disk while it is blocked (guard: test/filter-trace-file.spec.js, which
@@ -137,7 +138,11 @@ function wvTraceFileWrite(name: string, build: string, urgent?: boolean) {
     });
 }
 
-async function wvTraceFilePrepare(name: string, build: string) {
+/** Make trace `name` ready: the folder there, the last session's file put aside. Called at the plugin's start, before any record: a record
+ *  that comes first has to wait for this, and the thread it blocks never goes on with it (rolling review of 2026-12-27, M1: the first
+ *  gesture of a run was not on disk if it was the one that froze). Guard: test/unit/trace-file.unit.ts. */
+export async function wvTraceFilePrepare(name: string, build: string) {
+    if (WV_TRACE_RELEASED) return;
     const st = wvTraceFileState(name);
     if (st.ready || st.preparing) return;
     st.preparing = true;

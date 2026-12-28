@@ -10,7 +10,7 @@
 import { WvPpGrantSign, WvPpLine, wvPpFold } from "./people-record";
 import { wvAnrInside } from "./people-anr";
 import { WV_PP_GRANT_ROWS, WvPpGrantCard, WvPpGrantRow, WvPpPaperGrant } from "./people-grants";
-import { WvSfSel, wvSfOn } from "./people-srcfilter";
+import { WvSfSel, wvSfClick, wvSfOn } from "./people-srcfilter";
 
 export const WV_PP_GT_COLS = ["title", "by", "no", "years", "conn"] as const;
 export type WvPpGtCol = typeof WV_PP_GT_COLS[number];
@@ -81,16 +81,31 @@ export function wvPpGtSort(rows: readonly WvPpGtRow[], sort: { col: WvPpGtCol; d
     return rows.slice().sort((a, b) => Number(none(a)) - Number(none(b)) || (none(a) ? 0 : d * by(a, b)));
 }
 
-/** What the tab remembers of one researcher: the words searched, the funders chosen, the groups the user opened or closed. */
-export interface WvPpGtView { rec: string; q: string; by: WvSfSel; open: Partial<Record<WvPpGtGroup, boolean>>; sel?: string }
-export const wvPpGtViewNew = (rec: string): WvPpGtView => ({ rec, q: "", by: { inc: [], exc: [] }, open: {} });
-export const wvPpGtFiltered = (v: WvPpGtView): boolean => !!v.q.trim() || wvSfOn(v.by);
+/** What the tab remembers of one researcher: the words searched, the funders and the groups chosen, whether the grants running now are shown
+ *  alone ("in") or left out ("out"), the groups the user opened or closed. */
+export interface WvPpGtView { rec: string; q: string; by: WvSfSel; part: WvSfSel; now: "" | "in" | "out"; open: Partial<Record<WvPpGtGroup, boolean>>; sel?: string; /** The row the keys are on, selected or not. */ at?: string }
+export const wvPpGtViewNew = (rec: string): WvPpGtView => ({ rec, q: "", by: { inc: [], exc: [] }, part: { inc: [], exc: [] }, now: "", open: {} });
+/** Something is chosen in the funnel or on the line of the tabs. */
+export const wvPpGtChosen = (v: WvPpGtView): boolean => wvSfOn(v.by) || wvSfOn(v.part) || !!v.now;
+export const wvPpGtFiltered = (v: WvPpGtView): boolean => !!v.q.trim() || wvPpGtChosen(v);
+/** Every group is open, whatever the user opened or closed: something is looked for, or a group was asked for. A group left out alone
+ *  opens none of the others. */
+export const wvPpGtAllOpen = (v: WvPpGtView): boolean => !!v.q.trim() || wvSfOn(v.by) || !!v.now || v.part.inc.length > 0;
 
-/** The rows with every word searched for, somewhere in what they say (`words`: the connection as drawn), of the funders chosen. */
-export function wvPpGtFilter(rows: readonly WvPpGtRow[], v: WvPpGtView, words: (r: WvPpGtRow) => string): WvPpGtRow[] {
+/** `years` ("2021–2025", "2019–2020, 2024–2027", "2024") hold `year`. One year alone may be a start or an end: it is that year and no more. */
+export const wvPpGtRunning = (years: string, year: number): boolean => years.split(", ").some((y) => {
+    const m = /^(\d{4})(?:–(\d{4}))?$/.exec(y.trim());
+    return !!m && Number(m[1]) <= year && year <= Number(m[2] || m[1]);
+});
+
+/** The rows with every word searched for, somewhere in what they say (`words`: the connection as drawn), of the funders and the groups
+ *  chosen; `year`: this one. */
+export function wvPpGtFilter(rows: readonly WvPpGtRow[], v: WvPpGtView, words: (r: WvPpGtRow) => string, year: number): WvPpGtRow[] {
     const q = wvPpFold(v.q).split(/\s+/).filter(Boolean);
     return rows.filter((r) => {
         if (v.by.inc.length ? !v.by.inc.includes(r.by) : v.by.exc.includes(r.by)) return false;
+        if (v.part.inc.length ? !v.part.inc.includes(r.group) : v.part.exc.includes(r.group)) return false;
+        if (v.now && wvPpGtRunning(r.years, year) !== (v.now === "in")) return false;
         if (!q.length) return true;
         const text = wvPpFold([r.title, r.by, r.no, r.years, words(r)].join(" "));
         return q.every((w) => text.includes(w));
@@ -104,13 +119,30 @@ export function wvPpGtFunders(rows: readonly WvPpGtRow[]): { by: string; n: numb
     return [...m].map(([by, n]) => ({ by, n })).sort((a, b) => Number(!a.by) - Number(!b.by) || b.n - a.n || a.by.localeCompare(b.by));
 }
 
+export type WvPpGtTileKey = WvPpGtGroup | "now";
+export interface WvPpGtTile { k: WvPpGtTileKey; n: number; state: "" | "in" | "out" }
+/** The filter tiles of `rows`, all of them counted: the groups, then the grants running this year. Only the ones that tell something:
+ *  none that holds every row, or no row. One that is chosen stays, to be let go. */
+export function wvPpGtTiles(rows: readonly WvPpGtRow[], v: WvPpGtView, year: number): WvPpGtTile[] {
+    const of = (sel: WvSfSel, k: string) => (sel.inc.includes(k) ? "in" : sel.exc.includes(k) ? "out" : "");
+    const all: WvPpGtTile[] = [...WV_PP_GT_GROUPS.map((k): WvPpGtTile => ({ k, n: rows.filter((r) => r.group === k).length, state: of(v.part, k) })),
+        { k: "now", n: rows.filter((r) => wvPpGtRunning(r.years, year)).length, state: v.now }];
+    return all.filter((t) => t.state || (t.n > 0 && t.n < rows.length));
+}
+/** The tile `k` pressed: this one alone, or left out (`alt`); again, let go. */
+export function wvPpGtPress(v: WvPpGtView, k: WvPpGtTileKey, alt: boolean): Pick<WvPpGtView, "part" | "now"> {
+    if (k !== "now") return { part: wvSfClick(v.part, k, alt), now: v.now };
+    const to = alt ? "out" : "in";
+    return { part: v.part, now: v.now === to ? "" : to };
+}
+
 /** A line of the table: a group's title (`g`) with how many rows it has and whether they show, or a grant (`r`). */
 export interface WvPpGtLine { g?: WvPpGtGroup; n?: number; open?: boolean; r?: WvPpGtRow }
 export const wvPpGtKey = (l: WvPpGtLine): string => (l.r ? l.r.key : "g|" + l.g);
 
-/** The lines drawn: each group that has rows, its rows under it while it is open. All are open while something is looked for. */
+/** The lines drawn: each group that has rows, its rows under it while it is open. All are open while something is looked for (wvPpGtAllOpen). */
 export function wvPpGtLines(rows: readonly WvPpGtRow[], v: WvPpGtView, sort: { col: WvPpGtCol; dir: number } | null, cmp: (a: string, b: string) => number): WvPpGtLine[] {
-    const all = wvPpGtFiltered(v);
+    const all = wvPpGtAllOpen(v);
     return WV_PP_GT_GROUPS.flatMap((g): WvPpGtLine[] => {
         const own = rows.filter((r) => r.group === g);
         if (!own.length) return [];

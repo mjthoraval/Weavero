@@ -8,7 +8,7 @@ description: "Clickable links in annotation comments and notes, zotero:// links,
 
 Link a note or an annotation to any item, page or passage, and follow the link back: links in your comments and notes become clickable, every link to an item is listed on that item (*Backlinks*), and every link written in an item is listed on it (*Item Links*). The text you wrote is never changed.
 
-<div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/3a-reading-note-dark.png"><img src="../screenshots/readme/3a-reading-note.png" width="240" alt="A note with clickable links to an annotation and to a paper"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/3-links-backlinks-dark.png"><img src="../screenshots/readme/3-links-backlinks.png" width="274" alt="The linked paper's Backlinks section: the note and the annotation comment that link to it"></picture></figure></div>
+<div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/3a-reading-note-dark.png"><img src="../screenshots/readme/3a-reading-note.png" width="240" alt="A note with clickable links to an annotation and to a paper"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/3-links-backlinks-dark.png"><img src="../screenshots/readme/3-links-backlinks.png" width="274" alt="The linked paper's Connections section with Backlinks alone: the annotation comment and the note that link to it"></picture></figure></div>
 
 ## Clickable links in comments and notes
 
@@ -94,7 +94,9 @@ When an item is copied across libraries (linked items), the row of the displayed
 
 ## Backlinks
 
-A *Backlinks* section in the item pane lists what points at the selected item from elsewhere: annotation comments and notes carrying a `zotero://` link to it, and notes where Zotero itself cites it (*Citation p. 7*) or quotes one of its annotations (*Quoted annotation p. 12*), each marked with its label. It also shows in a reader tab's context pane (for the paper) and in a note tab's (for the note). With nothing to list the section is grayed, as Zotero's own are.
+*Backlinks*, in the item pane, lists what points at the selected item from elsewhere: annotation comments and notes carrying a `zotero://` link to it, and notes where Zotero itself cites it (*Citation p. 7*) or quotes one of its annotations (*Quoted annotation p. 12*), each marked with its label. It also shows in a reader tab's context pane (for the paper) and in a note tab's (for the note).
+
+*Backlinks* and [*Item Links*](#item-links) are two lines of the [Connections section](extras.md#item-pane): each has its count and a few rows, and *Show All* opens the whole list, described here. If you chose four sections in Settings, each of the two has a section of its own, grayed when there is nothing to list, as Zotero's own are.
 
 ### What a row shows
 
@@ -122,7 +124,7 @@ Nothing is stored: the index is rebuilt from the notes at each start and follows
 
 ## Item Links
 
-The mirror of Backlinks: an *Item Links* section in the item pane, right above *Backlinks*, lists where the selected item links out.
+The mirror of Backlinks: *Item Links*, right above *Backlinks* in the item pane, lists where the selected item links out.
 
 For a paper, it lists the references written in its notes and in its PDF's annotation comments (the header counts both beside its title, by their icons, and filters by them: see [What a section lists](#what-a-section-lists)): *Zotero links* (`zotero://` addresses) and *note citations* (the citations and annotations Zotero's note editor adds to a note). The hover card names each with what it does (*Zotero link — Open at page 1*, *Note citation — p. 7*, *Note citation — annotation p. 4*). For a note or an annotation, every row is written in it: its rows come under *This item*.
 
@@ -144,15 +146,15 @@ Click a row (or press Enter) to follow it (a note opens in a tab); Ctrl/Cmd+clic
 
 A link whose item is gone, or whose group library is not in this profile, is not counted. The header counts them apart, at the end of its line, by the links icon with an × in red, and each is listed grayed in its place, with the reason; click that count to see only them, Alt+click to hide them (they show in a new window). A broken link comes back on its own when such an item lands.
 
-Only references to Zotero items count: a web URL is the *Has External Link* filter's business; the *Has Item Links* filter finds the items whose Item Links column would show a number. Every Item Link is the same entry its target's Backlinks section lists.
+Only references to Zotero items count: a web URL is the *Has External Link* filter's business; the *Has Item Links* filter finds the items whose Item Links column would show a number. Every Item Link is the same entry its target's Backlinks list.
 
 ## What a section lists
 
-The item pane's *Tags*, *Related*, *Item Links* and *Backlinks* sections count, beside their title, the item's own entries (by the item's type icon) and what its attachments, notes and annotations have, each by Zotero's icon for it (a paperclip, a note, the annotations' icon; hover one for what it counts), a level with none left out; *Item Links* counts by where a link is written (its notes, its annotations). These add up to the title, which counts the whole item's.
+The item pane's *Tags* and *Related* sections, and the whole lists of *Item Links* and *Backlinks*, count, beside their title, the item's own entries (by the item's type icon) and what its attachments, notes and annotations have, each by Zotero's icon for it (a paperclip, a note, the annotations' icon; hover one for what it counts), a level with none left out; *Item Links* counts by where a link is written (its notes, its annotations). These add up to the title, which counts the whole item's.
 
 At the other end of the title's line, *Item Links* and *Backlinks* count what does not add up to it: the Zotero links (the links icon with a Z) and the note citations (the links icon with a closing quote mark) when both are there, the internal links (the links icon with a U-turn), and in *Item Links* the broken links (the links icon with an ×).
 
-These counts filter the section as the items list's filter does: click one to show only those (two clicked: either), Alt+click to hide them, the same gesture again to clear. A filter stays while you move between items, in each main window; a new window, and every window after a restart, starts from the defaults: *Tags*, *Related* and *Backlinks* show the item's own only, *Item Links* everything. *Reset Filters to Default*, in the section's right-click menu, goes back to them.
+These counts filter the section as the items list's filter does: click one to show only those (two clicked: either), Alt+click to hide them, the same gesture again to clear. A filter stays while you move between items, in each main window; a new window, and every window after a restart, starts from the defaults: *Tags* and *Related* show the item's own only, *Item Links* and *Backlinks* everything (*Backlinks* the item's own only when you chose four sections). *Reset Filters to Default*, in the right-click menu of the sections' headers (*Connections* for *Item Links* and *Backlinks*), goes back to them; in *Connections* it also resets the buttons at the top and the choices of the Overview.
 
 *Tags* and *Related* keep Zotero's own list at the top, editable as ever, under a "This item" heading while parts are listed, and add under it one heading per attachment, annotation and note that has any, with its tags or related items hung under it on a guide line (as in the count popups); filtered out, Zotero's own list is set aside. Click a heading, or one of its tags, to go to that attachment, note or annotation (an annotation opens in the reader); click a related item to open it, as in the Related section.
 
@@ -184,8 +186,8 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 ### Related Items and Item Links {#settings-related}
 
 - **“Add Related…” in the items-list menu**: Opens the select-items dialog and links the chosen items as related peers (multi-annotation aware).
-- **Chain badge on annotation rows with related items**: A chain icon next to annotations that have related items; click it for the list.
-- **“Backlinks” section in the item pane**: What links here: the annotation comments and notes that carry a Zotero link (zotero://) or a note citation of the selected item, grouped by their item, with the text around the link. Also in the reader’s and note tabs’ context pane, and the “Has Backlinks” filter.
-- **“Item Links” section in the item pane**: Where the selected item links out: the Zotero links (zotero://) and note citations (the citations and annotations Zotero’s note editor adds to a note) written in its notes and annotation comments, grouped by the note or annotation that carries them, with the text around each. A link whose item is gone, or whose group library is not in this profile, is listed grayed and not counted. Also in the reader’s and note tabs’ context pane, and the card shown when the pointer rests on a Zotero link or a note citation in a note, an annotation comment or the items list.
+- **Chain badge on annotation rows with related items**: In the items list, a chain icon next to annotations that have related items; click it for the list.
+- **“Backlinks” in the item pane**: What links here: the annotation comments and notes that carry a Zotero link (zotero://) or a note citation of the selected item, grouped by their item, with the text around the link. Also in the reader’s and note tabs’ context pane, and the “Has Backlinks” filter.
+- **“Item Links” in the item pane**: Where the selected item links out: the Zotero links (zotero://) and note citations (the citations and annotations Zotero’s note editor adds to a note) written in its notes and annotation comments, grouped by the note or annotation that carries them, with the text around each. A link whose item is gone, or whose group library is not in this profile, is listed grayed and not counted. Also in the reader’s and note tabs’ context pane, and the card shown when the pointer rests on a Zotero link or a note citation in a note, an annotation comment or the items list.
 - **“Open Related Item” submenu in the reader**: Open in Reader / In New Window entries for each related item, in the annotation context menu.
 - **Tint linked-libraries rows in the item pane**: Highlights the displayed item’s library row in the Libraries and Collections section.

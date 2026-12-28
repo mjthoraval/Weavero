@@ -18,8 +18,31 @@ function install() {}
 // Data, available whatever the switches (docs/references.md, "Removing the built data").
 function uninstall() {}
 
+// Zotero may start the plugin twice on this scope: Zotero.Plugins.init() listens to the add-on
+// manager before it asks for the list of add-ons, so an install that ends in between is started
+// from onInstalled AND from init(). It may also stop it while a start still waits below. Two
+// instances then ran at once, the first out of reach for good (dupinst145, 2026-12-26;
+// bootstrap-start.spec.js). `wvAsked` counts the calls: a start overtaken by another one, or by
+// a shutdown, gives up. `wvAtStart`: one of those that wait was Zotero's own start (reason 1); the
+// one that goes on then has that reason, or what is done only at Zotero's start would be skipped.
+var wvAsked = 0, wvAtStart = false;
+
 async function startup({ id, version, rootURI }, reason) {
+    const mine = ++wvAsked, from = version + " " + rootURI;
+    if (reason === 1) wvAtStart = true;
     await Zotero.initializationPromise;
+    if (mine !== wvAsked) return;
+    if (wvAtStart) reason = 1;
+    wvAtStart = false;
+    const old = Zotero.Weavero;
+    if (old && old.plugin) {
+        if (old.from === from) {
+            Zotero.debug("[Weavero] already started: a second start (" + reason + ") is ignored");
+            return;
+        }
+        // Another version still runs: stopped first.
+        shutdown(null, reason);
+    }
     try {
         // `ignoreCache: true` so a fresh install of the same version
         // path (e.g. during dev) actually picks up the new bundled
@@ -47,6 +70,7 @@ async function startup({ id, version, rootURI }, reason) {
     }
     if (Zotero.Weavero && Zotero.Weavero.hooks
             && Zotero.Weavero.hooks.onStartup) {
+        Zotero.Weavero.from = from;
         // `reason` (APP_STARTUP=1, ADDON_ENABLE=3, ADDON_INSTALL=5,
         // ADDON_UPGRADE=7, …) lets the plugin run boot-only machinery —
         // e.g. the session verify-and-repair — ONLY on a real app startup
@@ -59,6 +83,8 @@ async function startup({ id, version, rootURI }, reason) {
 }
 
 function shutdown(_data, reason) {
+    wvAsked++;
+    wvAtStart = false;
     // `reason` is Zotero's numeric bootstrap code (ADDON_DISABLE=4,
     // ADDON_UNINSTALL=6, APP_SHUTDOWN=2, ADDON_UPGRADE=7, …). Forwarded so the
     // plugin can migrate reader tabs to the main window on a real disable but

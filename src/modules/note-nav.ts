@@ -207,7 +207,7 @@ class _NoteNavMixin {
     _wvNnState(ne: any): any {
         let st = nnState.get(ne);
         if (!st) {
-            st = { ctxOrd: -1, ctxAt: 0, pending: "", timer: null, foldTag: "", foldTagPending: "",
+            st = { ctxOrd: -1, ctxAt: 0, pending: "", timer: null, foldTag: "", foldTagPending: "", foldItem: null, of: "",
                 spyHoldUntil: 0, spyRaf: 0, current: -1, shut: new Set<string>(), cursor: "",
                 sel: new Set<string>(), anchor: null, query: "", ne: null, iframe: null, noDraw: "" };
             nnState.set(ne, st);
@@ -277,6 +277,18 @@ class _NoteNavMixin {
     _wvNnNoteKey(ne: any): string {
         try { const it = ne && ne.item; return it && it.key ? it.libraryID + ":" + it.key : ""; }
         catch (e) { return ""; }
+    }
+
+    /** Whether the page shows the editor's own note. Zotero gives `ne.item` the
+     *  next note at once, the page follows when its new editor has started; and
+     *  two notes selected in quick succession leave the page on an ORPHANED
+     *  instance for a while (the item pane on 11.0-beta.3, 2026-11-04). */
+    _wvNnPageIs(ne: { _editorInstance?: { instanceID?: unknown } | null }, wj: { _currentEditorInstance?: { instanceID?: unknown } | null }): boolean {
+        try {
+            const page = wj._currentEditorInstance && wj._currentEditorInstance.instanceID, own = ne._editorInstance;
+            return !page || own === undefined || (!!own && (!own.instanceID || own.instanceID === page));
+        }
+        catch (e) { return true; }
     }
 
     /** "tab" | "window" | "pane" | "context" -- where the editor sits. */
@@ -704,12 +716,12 @@ class _NoteNavMixin {
             const tag = String(wj.__wvFoldViewTag() || "");
             if (!tag) return;
             const st = this._wvNnState(ne);
-            if (st.foldTag === tag || st.foldTagPending === tag) return;
+            if (st.foldTag === tag || st.foldTagPending === tag || !this._wvNnPageIs(ne, wj)) return;
             st.foldTagPending = tag;
             const nv = await this._wvNvLoad();
             if (this._wvDestroyed) return;
             const wj2 = this._wvNnPage(iframe);
-            if (!wj2 || String(wj2.__wvFoldViewTag() || "") !== tag) { st.foldTagPending = ""; return; }
+            if (!wj2 || String(wj2.__wvFoldViewTag() || "") !== tag || !this._wvNnPageIs(ne, wj2)) { st.foldTagPending = ""; return; }
             const key = this._wvNnNoteKey(ne);
             const saved = key ? nv.folds[key] : null;
             if (Array.isArray(saved) && saved.length) {
@@ -723,20 +735,22 @@ class _NoteNavMixin {
                 }
             }
             st.foldTag = tag;
+            st.foldItem = ne.item;
             st.foldTagPending = "";
         }
         catch (e) { Zotero.debug("[Weavero] fold restore err: " + e); }
     }
 
-    /** Saved folds -> heading ordinals: by `id` when the heading has one,
-     *  else the n-th top-level heading with that text and level. */
+    /** Saved folds -> heading ordinals: by `id` when one heading has it (a
+     *  heading split or pasted leaves two), else the n-th top-level heading
+     *  with that text and level. */
     _wvNnMatchFolds(heads: any[], saved: any[]): number[] {
         const tops = heads.filter((h: any) => h.top);
         const out: number[] = [];
         for (const e of saved) {
             if (!e) continue;
-            let m: any = e.id ? tops.find((h: any) => h.id === e.id) : null;
-            if (!m) m = tops.filter((h: any) => h.text === e.t && h.level === e.l)[e.n || 0];
+            const ids = e.id ? tops.filter((h: any) => h.id === e.id) : [];
+            const m: any = (ids.length === 1 && ids[0]) || tops.filter((h: any) => h.text === e.t && h.level === e.l)[e.n || 0] || ids[0];
             if (m && out.indexOf(m.ord) < 0) out.push(m.ord);
         }
         return out;
@@ -764,7 +778,8 @@ class _NoteNavMixin {
             // Never before this view's restore ran: an empty fresh view
             // would erase the note's remembered folds.
             if (!wj || typeof wj.__wvFoldViewTag !== "function" || st.foldTag !== String(wj.__wvFoldViewTag() || "")) return;
-            const key = this._wvNnNoteKey(ne);
+            // The note this view was restored for: `ne` may have the next one.
+            const key = this._wvNnNoteKey({ item: st.foldItem });
             if (!key) return;
             const tops = this._wvNnHeadings(iframe).filter((h: any) => h.top);
             const entries: any[] = [];
@@ -790,6 +805,15 @@ class _NoteNavMixin {
     }
 
     // ---- the outline panel
+
+    /** What is closed and selected in the outline is of one note: Zotero shows
+     *  the next in the same editor. The search text stays in its box. */
+    _wvNnOutlineOf(ne: Element, st: { of: string; shut: Set<string>; sel: Set<string>; cursor: string; anchor: string | null }) {
+        const key = this._wvNnNoteKey(ne);
+        if (!key || st.of === key) return;
+        if (st.of) { st.shut.clear(); st.sel.clear(); st.cursor = ""; st.anchor = null; }
+        st.of = key;
+    }
 
     /** One debug line when a draw of the outline fails, with the reason, once
      *  per editor and reason in a row; never the note's text. An outline was
@@ -837,6 +861,7 @@ class _NoteNavMixin {
             text: String((els[h.ord] && els[h.ord].textContent) || h.text || "").replace(/\s+/g, " ").trim(),
         }));
         const st = this._wvNnState(ne);
+        this._wvNnOutlineOf(ne, st);
         st.ne = ne;
         st.iframe = iframe;
         const q = String(st.query || "").trim().toLowerCase();
@@ -1457,40 +1482,33 @@ class _NoteNavMixin {
     // ---- heading links
 
     /** Give the heading an id when it needs one, copy its link; the link
-     *  or null. */
+     *  or null, and then a message: the clipboard still holds something else. */
     _wvNoteCopyHeadingLink(ne: any, ord: number, kind = "select"): string | null {
+        const failed = () => { this._showLinkWarning(wvStr("weavero-notenav-heading-link-failed")); return null; };
         try {
             const iframe = this._wvNnIframe(ne);
             const wj = this._wvNnPage(iframe);
-            if (!wj || typeof wj.__wvHeadingEnsureId !== "function") return null;
-            // The page's current editor instance must be the chrome side's:
-            // two notes selected in quick succession leave the page on an
-            // ORPHANED instance for a while (the item pane on 11.0-beta.3,
-            // 2026-11-04 -- the page showed the other note, nothing saved
-            // the edit). An id written there would never reach the note.
-            try {
-                const pageInst = wj._currentEditorInstance && wj._currentEditorInstance.instanceID;
-                const chromeInst = ne._editorInstance && ne._editorInstance.instanceID;
-                if (pageInst && chromeInst && pageInst !== chromeInst) {
-                    Zotero.debug("[Weavero] heading link: editor instances disagree (" + pageInst + " / " + chromeInst + "), not writing");
-                    return null;
-                }
+            if (!wj || typeof wj.__wvHeadingEnsureId !== "function") return failed();
+            // An id written in a page on another note would never reach this one.
+            if (!this._wvNnPageIs(ne, wj)) {
+                Zotero.debug("[Weavero] heading link: the page is on another editor instance, not writing");
+                return failed();
             }
-            catch (e) {}
             let res: any = {};
             try { res = JSON.parse(String(wj.__wvHeadingEnsureId(ord))); } catch (e) {}
             if (!res || !res.id) {
                 if (res && res.error === "read-only") {
                     this._showLinkWarning(wvStr("weavero-notenav-heading-link-readonly"));
+                    return null;
                 }
-                return null;
+                return failed();
             }
             const link = this._wvNoteHeadingLink(ne.item, res.id, kind);
-            if (!link) return null;
+            if (!link) return failed();
             Zotero.Utilities.Internal.copyTextToClipboard(link);
             return link;
         }
-        catch (e) { Zotero.debug("[Weavero] copy heading link err: " + e); return null; }
+        catch (e) { Zotero.debug("[Weavero] copy heading link err: " + e); return failed(); }
     }
 
     _wvNoteHeadingLink(item: any, id: string, kind = "select"): string | null {

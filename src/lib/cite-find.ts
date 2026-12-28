@@ -95,7 +95,11 @@
 
 import { canStand, IN_SQUARE, NAME_BEFORE, NAMES_AFTER, NAMES_BEFORE, namesOnly, numbersIn, OBJ_BEFORE_BARE, OBJ_BEFORE_PAREN, POWER_BEFORE, REF_BEFORE, ROUND_BARE } from "./ref-cites";
 import { PARTICLES } from "./cite-zones";
+import { wvAccentsHome, wvNameWhole } from "./accent-apart";
 import { wvCbNorm } from "./cite-box";
+import { INITIAL, NAME_SUFFIX, nameish, soleAuthor } from "./sole-author";
+import { wvYearOfAnother } from "./cite-year";
+import type { WvYearNames } from "./cite-year";
 import { WHITE_CHARS, wvTrimTrailing } from "./text";
 import { wvRefListLabel } from "./ref-list";
 import type { WvRefEntry, WvRefLabel } from "./ref-list";
@@ -140,6 +144,9 @@ export interface WvCfStyle {
     brackets: boolean;
     /** "(n)" is read (labels "(n)"). */
     parens: boolean;
+    /** One number alone in round brackets, "(12)", is a citation: only in a style proven over the
+     *  whole document (lib/ref-cites-found.ts), else it is an equation's. */
+    single?: boolean;
     /** "n)" after a word is read, raised or not (labels "n)", most of them; closeCites). */
     closeParen: boolean;
     superscript: boolean;
@@ -159,6 +166,8 @@ export interface WvCfParsed {
     authors: string[];
     /** Its author list ends with "et al." (a list truncated by the paper). */
     etAl: boolean;
+    /** Its authors are read to the end of their list, no other word among them. */
+    sure: boolean;
     /** Its year ("1995") and letter ("a", or ""), "" when it has none. */
     year: string;
     letter: string;
@@ -172,6 +181,9 @@ export interface WvCfDoc {
     readonly parsed: ReadonlyArray<WvCfParsed>;
     /** Label number -> the entries printed with it. */
     readonly byLabel: ReadonlyMap<number, number[]>;
+    /** Page -> the boxes of the citations proven over the whole document (wvCfSetProven): the
+     *  only ones added. */
+    readonly proven?: ReadonlyMap<number, number[][]>;
 }
 
 /** One of the page's overlays, plainly: `type` and `source` as Zotero's ("citation" /
@@ -238,6 +250,10 @@ export interface WvCfPick {
 
 export interface WvCfResult {
     add: WvCfAdd[];
+    /** The numbers of a citation Zotero's own matched links stand on, each landing on the very
+     *  entry its number names: places for the entries' "Cited on" lists (ref-cites-found.ts).
+     *  The reader has the link there already: nothing is added in it. */
+    placed: WvCfAdd[];
     /** Indexes of Zotero's citations to leave out of the composed list. */
     hide: number[];
     /** The references with a target: the ones a PDF link stretches, and the unlinked ones
@@ -303,14 +319,15 @@ const IN_ROUND_HEAD = /\([\d\s,;‐-―−-]*$/u;
 const INTERVAL_WORDS = new Set(["interval", "intervals", "range", "ranges"]);
 const INTERVAL_AFTER = new Set(["in", "on", "over", "within"]);
 const INTERVAL = /^\s*[−-]?\d+(?:\.\d+)?\s*,\s*[−-]?\d+(?:\.\d+)?\s*$/u;
-/** A locator after a citation's number ("[3, Thm. 2.1]", "[5, p. 12]", "[2, section 3]"). */
-const LOCATOR = /^(?:pp?|pgs?|pages?|sec(?:t|tion)?s?|§§?|ch(?:ap(?:ter)?)?s?|thms?|theorems?|lem(?:ma)?s?|props?|propositions?|cors?|corollar(?:y|ies)|defs?|definitions?|eqs?|eqns?|equations?|figs?|figures?|tabs?|tables?|rems?|remarks?|exs?|examples?|app(?:endix)?|parts?|vols?|arts?|items?|lines?|cols?|nos?)\.?\s*[\p{L}\d][\p{L}\d.()'’–—-]*(?:\s*(?:and|&|[–—-])\s*[\p{L}\d][\p{L}\d.()]*)*$/iu;
+/** A locator after a citation's number ("[3, Thm. 2.1]", "[5, p. 12]", "[2, section 3]"). "and" is a word of its own here:
+ *  read inside one too ("thousand"), each such word took twice as long (test/unit/regex-times.unit.ts). */
+const LOCATOR = /^(?:pp?|pgs?|pages?|sec(?:t|tion)?s?|§§?|ch(?:ap(?:ter)?)?s?|thms?|theorems?|lem(?:ma)?s?|props?|propositions?|cors?|corollar(?:y|ies)|defs?|definitions?|eqs?|eqns?|equations?|figs?|figures?|tabs?|tables?|rems?|remarks?|exs?|examples?|app(?:endix)?|parts?|vols?|arts?|items?|lines?|cols?|nos?)\.?\s*[\p{L}\d][\p{L}\d.()'’–—-]*(?:(?:\s*(?:&|[–—-])|\s+and|(?<=\d)and(?=\s))\s*[\p{L}\d][\p{L}\d.()]*)*$/iu;
 /** A year, its letters after it ("1995a", "1995a,b", "1995a, b"). A letter right before it is
  *  checked by the caller (GLUED_NAME): a name and its year may touch ("Yarin2006"). */
 const YEAR_RX = /(?<![\p{N}])(1[5-9]\d\d|20\d\d)((?:[a-z](?![\p{L}\p{N}]))(?:\s?,\s?[a-z](?![\p{L}\p{N}]))*)?(?![\p{N}])/gu;
-/** A capitalised word a year is glued to: a name with its year, the space lost ("(Yarin2006;
+/** A capitalised word a year is glued to, "deMello" and "et al" too: a name with its year, the space lost ("(Yarin2006;
  *  Thoroddsen, Etoh & Takehara2008)", scorer 2026-12-04, 19 of the cases' 42 citations). */
-const GLUED_NAME = /(?:^|[^\p{L}])\p{Lu}[\p{L}\p{M}'’-]*$/u;
+const GLUED_NAME = /(?:^|[^\p{L}])(?:\p{Lu}[\p{L}\p{M}'’-]*|\p{Ll}{1,4}\p{Lu}\p{L}[\p{L}\p{M}'’-]+|et\s?al)$/u;
 const MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december";
 const MONTH_ABBR = "jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec";
 /** What before a year makes it no citation's: a volume, pages, a copyright, a date. A month
@@ -319,7 +336,10 @@ const MONTH_ABBR = "jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec";
 const YEAR_REFUSE = [
     /(?:^|[^\p{L}])(?:vols?|pp?|nos?|issue|art)\.?\s*$/iu,
     /(?:©|\(c\))\s*$/iu,
-    /(?:^|[^\p{L}])(?:received|accepted|revised|published|submitted|copyright|available\s+online)\b[^.;)]{0,30}$/iu,
+    // A paper's own dates: only a date's words between ("Received 3 June 1990", "published online in 1990"). A sentence
+    // is none: "has received much attention (Lawrie 1990)", "first published by Lawrie (1990)" (B1, 2026-12-26).
+    new RegExp("(?:^|[^\\p{L}])(?:received|accepted|revised|published|submitted|available\\s+online)(?:[\\s,:(–-]|\\d{1,2}(?:st|nd|rd|th)?(?!\\d)|(?:online|in|on|the|of|and|for|first|final|form|version|publication|" + MONTHS + "|" + MONTH_ABBR + ")(?!\\p{L})\\.?){0,14}$", "iu"),
+    /(?:^|[^\p{L}])copyright\b[^.;)]{0,30}$/iu,
     new RegExp("\\d{1,2}(?:st|nd|rd|th)?\\s+(?:" + MONTHS + "|" + MONTH_ABBR + ")\\.?,?\\s*$", "iu"),
     new RegExp("(?:^|[^\\p{L}])(?:" + MONTHS + "|" + MONTH_ABBR + ")\\.?\\s*\\d{1,2}(?:st|nd|rd|th)?\\s*,?\\s*$", "iu"),
     new RegExp("(?:^|[^\\p{L}])(?:" + MONTH_ABBR + ")\\.?\\s*$", "iu"),
@@ -374,6 +394,10 @@ function hanCaption(text: string): { word: string; num: string; len: number } | 
     return !HAN_SAYS.test(rest) && /^(?:\s?[.:|．：]|\s|[《「『]|\p{Script=Han}|$)/u.test(rest) ? { word: h[1], num: h[2], len: h[0].length } : null;
 }
 const ITEM_OBJ = /^([A-Z]?\d{1,3}(?:\.\d{1,3})*)((?:\s?\([a-z](?:[,–-][a-z])?\))|[a-z](?![\p{L}]))?/u;
+/** A table's number, a Roman one too ("Table II"), whose caption TAB_CAPTION and DOC_TAB read (B9, 2026-12-26). */
+const ITEM_TAB = new RegExp("^([IVXL]{1,6})(?![\\p{L}\\p{N}])|" + ITEM_OBJ.source, "u");
+/** A section's number, an appendix's too ("Section A.1"), its letter a capital as in the outline (J21, 2026-12-26). */
+const ITEM_SECTION = new RegExp("^([A-Z](?:\\.\\d{1,2})+)(?![\\p{L}\\p{N}])|" + ITEM_OBJ.source, "u");
 const ITEM_EQ = /^(?:\((\d{1,3}(?:\.\d{1,3})*[a-z]?)\)|(\d{1,3}(?:\.\d{1,3})*[a-z]?)(?![\p{L}\p{N}]))/u;
 const ITEM_SEP = /^\s*(?:,|and|&|or|to|–|—|-)\s*/u;
 const FIG_CAPTION = /^(?:Figure|FIGURE|Fig\.|FIG\.)\s?(\d{1,3})\s?[.:|]/u;
@@ -422,6 +446,18 @@ function inBox(p: number[], q: number[], pad: number): boolean {
     return p[0] >= q[0] - pad && p[0] <= q[2] + pad && p[1] >= q[1] - pad && p[1] <= q[3] + pad;
 }
 
+/** A name's last accent set after the year's first digit, the space with it: "Dore2\u0301 006" (TeX-made journals;
+ *  3 places in 2 of 587 papers, 2026-12-26). The accent's box, back over its letter, often reads as a line's
+ *  end: spaces anywhere between. */
+const YEAR_ACCENT = /(?<=\p{L}) ?([12]) ?[\u0300-\u036f] ?(\d) ?\d ?\d(?!\d)/gu;
+
+/** Is `ch` a combining accent whose box stands on the letter at `r`? */
+function accentOn(ch: WvCfChar | undefined, r: number[]): boolean {
+    if (!ch || !/^[\u0300-\u036f]$/.test(String(ch.c || ""))) return false;
+    const q = wvRect4(ch.rect);
+    return !!q && inBox(centre(q), r, 0);
+}
+
 /** The page's characters as one text (spaces from `spaceAfter` / `lineBreakAfter`). */
 function stream(chars: ArrayLike<WvCfChar>, skip?: (r: number[]) => boolean, all = false): Stream {
     let text = "", marks = "";
@@ -436,8 +472,10 @@ function stream(chars: ArrayLike<WvCfChar>, skip?: (r: number[]) => boolean, all
     for (let i = 0; i < n; i++) {
         const ch = chars[i];
         if (!ch) continue;
-        const lb = !!ch.lineBreakAfter;
         const r = wvRect4(ch.rect);
+        // An accent drawn after its letter, its box back on it: no line ends between the two.
+        const own = !!r && accentOn(chars[i + 1], r);
+        const lb = !!ch.lineBreakAfter && !own;
         const fc = String(ch.flowClass || "");
         const c = String(ch.c || "");
         if (!r || !c || (!all && (fc === "excluded" || fc === "auxiliary")) || (skip && skip(r))) {
@@ -456,8 +494,22 @@ function stream(chars: ArrayLike<WvCfChar>, skip?: (r: number[]) => boolean, all
         marks += mark.repeat(cc.length);
         for (let u = 0; u < cc.length; u++) pos.push(k);
         if (hyph) { line++; fresh = true; continue; }
-        if (ch.spaceAfter || lb) { text += " "; marks += "p"; pos.push(-1); }
+        if ((ch.spaceAfter && !own) || lb) { text += " "; marks += "p"; pos.push(-1); }
         if (lb) { line++; fresh = true; }
+    }
+    // The accent, the spaces, the year: nothing else moves, and each goes with its character.
+    for (const m of text.matchAll(YEAR_ACCENT)) {
+        if (m[1] === "1" ? m[2] < "5" : m[2] !== "0") continue;
+        const a = m.index!, b = a + m[0].length;
+        const rank = (c: string) => (c === " " ? 1 : /\d/.test(c) ? 2 : 0);
+        const order = Array.from(m[0], (_c, k) => k).sort((x, y) => rank(m[0][x]) - rank(m[0][y]) || x - y);
+        const turn = (s: string) => s.slice(0, a) + order.map((k) => s[a + k]).join("") + s.slice(b);
+        text = turn(text);
+        marks = turn(marks);
+        pos.splice(a, b - a, ...order.map((k) => pos[a + k]));
+        // The accent stands on its letter's line, the year may start the next one.
+        const accent = chs[pos[a]], letter = chs[pos[a - 1]];
+        if (accent && letter) accent.line = letter.line;
     }
     return { text, marks, pos, chs, lineStart, starts };
 }
@@ -567,34 +619,31 @@ function coreKey(words: string[]): string {
     return nameKey(ws.join(""));
 }
 
-// An initial's capital may carry combining marks: the text layer keeps "É" decomposed (E +
-// U+0301), and an OCR'd one puts the mark after the stop ("O.̈"). Without them "REYSSAT, É. &
-// QUÉRÉ, D." read as three authors and every "Reyssat & Quéré (2006)" was refused (cite1 F1,
-// 2026-12-19: 10 entries in 9 of 587 papers).
-const INITIAL = /^(?:(?:\p{Lu}\p{M}*\.\p{M}*\s?[-‐]?)+|\p{Lu}\p{M}*\.?\p{M}*|\p{Lu}\p{M}*\.?[-‐]\p{Lu}\p{M}*\.?\p{M}*)$/u;
-const NAME_SUFFIX = /^(?:Jr|Sr|Jnr|II|III|IV)\.?$/;
-
-/** Can `w` be a word of a surname: capitalised, a particle, "deMello", "d'Alembert". */
-function nameish(w: string): boolean {
-    if (w.endsWith(".")) return false;
-    if (/^\p{Lu}/u.test(w)) return true;
-    if (PARTICLES.has(w.toLowerCase())) return true;
-    return /^\p{Ll}{1,4}\p{Lu}/u.test(w) || /^\p{Ll}+['’-]\p{Lu}/u.test(w);
-}
-
 /** An entry's surnames, from its text before its year: "Billingham, J. & King, A. C.",
  *  "J. B. Keller and M. J. Miksis", "Keller JB, Miksis MJ". A segment of initials only is a
- *  given name; a segment with any other word (a title's) ends the list. */
-function authorsOf(head: string): { authors: string[]; etAl: boolean } {
-    let h = head.replace(/[--]/g, (c) => wvCbNorm(c));
+ *  given name; a segment with any other word (a title's) ends the list (`cut`). Without `titles`, a title in
+ *  capitalised words is not looked for (titleStop): the year is chosen by the list read so. `whole`: cut there,
+ *  and yet every author is read (the title stands in the last one's piece). */
+function authorsOf(head: string, titles = true): { authors: string[]; etAl: boolean; cut: boolean; whole?: true } {
+    let h = wvNameWhole(wvAccentsHome(head)).v.replace(/[--]/g, (c) => wvCbNorm(c));
     // An OCR text layer's list (Medwin et al. 1992, MJT 2026-12-05): an initial's stop moved
     // behind the comma, its letter glued to the name ("NystuenJ, .A.", "Longuet-HigginMs,. S."
     // -> "Nystuen, J.A.", "Longuet-Higgins, M. S."), and "and" glued to the next name
     // ("andProsperetti").
+    // A name's last accent set on the initial after it ("NovicI\u0301 .", "DoreD\u0301 ,"): the initial goes.
+    h = h.replace(/(?<=\p{Ll}\p{M}*)\p{Lu}\p{M}*(?=\s?(?:[.,]|$))/gu, (c) => (c.normalize("NFD").length > 1 ? " " : c));
     h = h.replace(/(\p{Ll})(\p{Lu})(\p{Ll}?),\s?\./gu, "$1$3, $2.").replace(/(?<![\p{L}])(and|und)(?=\p{Lu})/gu, "$1 ");
     const etAl = /(?<![\p{L}])et\s*al(?![\p{L}])/iu.test(h);
     h = h.replace(/(?<![\p{L}])et\s*al(?![\p{L}])\.?/giu, " ").replace(/\((?:eds?|ed\.)\)|(?<![\p{L}])eds?\.(?=\s|$)/giu, " ");
     const authors: string[] = [];
+    let cut = false;
+    const piece = h.split(/;|,|&|(?<![\p{L}])(?:and|und)(?![\p{L}])/u)[0], sole = soleAuthor(piece, false);
+    if (sole) return { authors: [coreKey(sole)], etAl, cut: true, whole: true };
+    // A name that only its title's stop ends (titleStop), here and below, is not called whole: what
+    // is taken for a title may be more authors, and a list too short hides a right link (cite-year.ts).
+    const titled = titles && !etAl ? soleAuthor(piece, true) : null;
+    if (titled) return { authors: [coreKey(titled)], etAl, cut: true };
+    let vancouver = false;
     for (const seg of h.split(/;|,|&|(?<![\p{L}])(?:and|und)(?![\p{L}])/u)) {
         // In a name set in capitals, an accented capital alone without its stop is the name's last
         // letter cut off by a spacing accent ("BAGU É", "BERBEROVI Ć", "QU ÉR É"), not an initial.
@@ -607,23 +656,79 @@ function authorsOf(head: string): { authors: string[]; etAl: boolean } {
         if (ws.some((w) => /\p{Ll}/u.test(w))) ws = ws.filter((w) => !/^\p{Lu}{1,3}\.?$/u.test(w));
         ws = ws.map((w) => w.replace(/^[([{"“]+|[)\]}"”:.]+$/gu, "")).filter(Boolean);
         if (!ws.length) continue;
-        if (!ws.every(nameish)) break;
-        authors.push(coreKey(ws));
-        if (authors.length >= 40) break;
+        if (!ws.every(nameish)) { cut = true; break; }
+        // The last author's title, in capitalised words, behind the name in the same piece.
+        // Only after an author written so too, "Keller JB, Miksis M. Quiet Icing": not "Joe B. Keller, Mike AB. Miksis".
+        const last = titles && vancouver && !etAl ? soleAuthor(seg, true) : null;
+        if (last) return { authors: [...authors, coreKey(last)].slice(0, 40), etAl, cut: true };
+        vancouver = /\p{Ll}\S*\s+\p{Lu}(?:[-‐]?\p{Lu}){0,2}\.?\s*$/u.test(seg.slice(-60));
+        // Forty are kept; the rest are still read, so that a title after them is seen (`cut`; B15, 2026-12-26).
+        if (authors.length < 40) authors.push(coreKey(ws));
     }
-    return { authors, etAl };
+    return { authors, etAl, cut };
 }
 
 const ENTRY_YEAR = /(?<![\p{N}])(1[5-9]\d\d|20\d\d)([a-z](?![\p{L}]))?(?![\p{N}])/u;
+
+const ENTRY_YEARS = new RegExp(ENTRY_YEAR.source, "gu");
+/** Before a date that is not the work's: the day a page was looked at, a reprint, a first edition. */
+const OTHER_DATE = /(?:accessed|retrieved|visited|viewed|consulted|republished|reprint(?:ed)?|first published|[ée]dition)[^()]{0,30}$/iu;
+
+/** Is the four-digit number at `m` part of a page range or an identifier: "1920–1931",
+ *  "pp. 1838", "arXiv:2006.12345", "1511: 09395", "doi:10.1016/j.jar.2014.05.001", "…/2014/…".
+ *  Not after an initial: "P. 1971", "K.2011". */
+function idNumber(t: string, m: RegExpExecArray): boolean {
+    const before = t.slice(0, m.index), after = t.slice(m.index + m[0].length);
+    if (/^\s?[-–—−‐±]\s?\d|^[./_]\w|^\s?:\s?\d{5}/u.test(after)) return true;
+    if (/(?<![\p{L}])pp?\.?\s?$|\d\s?[–—−‐±-]\s?$|\d:\s?$/u.test(before)) return true;
+    const word = (/\S*$/u.exec(before) || [""])[0];
+    if (/^(?:\p{Lu}\.-?)+$/u.test(word)) return false;
+    return /[\p{L}\d][./_-]$|\/|doi|arxiv/iu.test(word) || /(?:arxiv|doi)\s*:\s*$/iu.test(before);
+}
+
+/** The entry's year. Right after a complete list of authors it is the year, whatever comes
+ *  later. Else the year in brackets, not the first number that looks like one: a page or a
+ *  volume ("228, 1838 (2009)"), an arXiv number, a year in the title (over 400 entries
+ *  of 587 papers read so, 2026-12-25). Without a bracket, the first that is no identifier. */
+function entryYear(t: string): RegExpExecArray | null {
+    const all = Array.from(t.matchAll(ENTRY_YEARS)) as RegExpExecArray[];
+    if (all.length < 2) return all[0] || null;
+    const first = all[0];
+    // An author-date year: no digit before it, and after it a stop, a bracket or a title's
+    // capital -- not the title's own words ("The 1918 storm") nor another number ("E 1955, 12").
+    const before = entryHead(t, first), after = t.slice(first.index + first[0].length);
+    if (!/\d/.test(before) && !idNumber(t, first) && /^(?![)\].,:;\s]*\d)(?:[)\].,:;]|\s*$|\s+[^\p{Ll}\s])/u.test(after)) {
+        const head = authorsOf(before, false);
+        if (head.authors.length && !head.cut) return first;
+    }
+    // "(2009)", but not an issue: "2011;369(1944):2219".
+    const alone = (m: RegExpExecArray) => {
+        const b = t.slice(0, m.index), a = t.slice(m.index + m[0].length);
+        return b.endsWith("(") && a[0] === ")" && !(/\d\($/.test(b) && /^\)\s?[:,]\s?\d/.test(a));
+    };
+    // "(Springer, Berlin, 2003)", "(May 2003)": the year that closes a bracket; not a reprint's.
+    const closes = (m: RegExpExecArray) => {
+        const b = /\([^()]*$/u.exec(t.slice(0, m.index));
+        return !!b && b[0] !== "(" && t[m.index + m[0].length] === ")" && !idNumber(t, m) && !OTHER_DATE.test(b[0]);
+    };
+    const plain = (m: RegExpExecArray) => !idNumber(t, m) && !OTHER_DATE.test(t.slice(Math.max(0, m.index - 40), m.index));
+    return all.find(alone) || all.find(closes) || all.find(plain) || first;
+}
+
+/** The text before a year, without the bracket the year opens: "Smith, A.(1990)" would read "A.(" as a name. */
+function entryHead(t: string, ym: RegExpExecArray): string {
+    return wvTrimTrailing(t.slice(0, ym.index), WHITE_CHARS + "([");
+}
 
 function parseEntry(e: WvCfEntry): WvCfParsed {
     let t = String((e && e.text) || "");
     const lab = e && e.label ? String(e.label) : "";
     if (lab && t.startsWith(lab)) t = t.slice(lab.length);
-    const ym = ENTRY_YEAR.exec(t);
-    // The head without the bracket the year opens: "Smith, A.(1990)" would read "A.(" as a name.
-    const { authors, etAl } = authorsOf(ym ? wvTrimTrailing(t.slice(0, ym.index), WHITE_CHARS + "([") : t.slice(0, 160));
-    return { n: lab ? wvRefLabelNum(lab) : null, authors, etAl, year: ym ? ym[1] : "", letter: ym && ym[2] ? ym[2] : "", pos: wvRefEntryPosition(e) };
+    const ym = entryYear(t);
+    // The authors stand before the first number that looks like a year, whichever the year is.
+    const head = ENTRY_YEAR.exec(t);
+    const { authors, etAl, cut, whole } = authorsOf(head ? entryHead(t, head) : t.slice(0, 160));
+    return { n: lab ? wvRefLabelNum(lab) : null, authors, etAl, sure: !cut || !!whole, year: ym ? ym[1] : "", letter: ym && ym[2] ? ym[2] : "", pos: wvRefEntryPosition(e) };
 }
 
 function labelKindOf(e: WvCfEntry): WvRefLabel["kind"] | "" {
@@ -646,13 +751,14 @@ export function wvCfStyle(entries: ReadonlyArray<WvCfEntry>, zotero?: WvCfZotero
         for (const [k, c] of count) if (c > most) { main = k as WvRefLabel["kind"]; most = c; }
         const z = zotero || {};
         const raised = Number(z.raised) || 0, square = Number(z.square) || 0, round = Number(z.round) || 0;
-        const superscript = main !== "bracket" && main !== "paren" && raised >= STYLE_MIN && raised > square && raised > round;
-        const parens = main === "paren";
+        const superscript = main !== "bracket" && raised >= STYLE_MIN && raised > square && raised > round;
+        // A list labelled "(1)" is cited by raised numbers in many chemistry journals: Zotero's own citations tell (B6, 2026-12-26).
+        const parens = main === "paren" && !superscript;
         // A list labelled "1)" -- most of its paren labels without the opening bracket -- cites
-        // "n)" after the word (closeCites), not "(n)".
+        // "n)" after the word (closeCites), not "(n)"; also beside raised citations of Zotero's: a text layer raises some only.
         let close = 0;
         for (const e of es) if (labelKindOf(e) === "paren" && !/^\s*\(/.test(String(e.label || ""))) close++;
-        const closeParen = parens && close * 2 > (count.get("paren") || 0);
+        const closeParen = main === "paren" && close * 2 > (count.get("paren") || 0);
         return { kind: superscript ? "superscript" : main === "bracket" ? "bracket" : parens ? "paren" : "numbered",
             numbered: true, brackets: !superscript, parens, closeParen, superscript, authorYear: false, labelKind: main };
     }
@@ -678,6 +784,22 @@ export function wvCfZoteroForms(entries: ReadonlyArray<WvRefEntry>): WvCfZoteroF
     return out;
 }
 
+/** A way of citing that Zotero has no citation of, read over the whole document
+ *  (lib/ref-cites-found.ts wvRefProveStyle) and its citations' boxes, by page. */
+export interface WvCfProven { style: WvCfStyle; boxes: ReadonlyMap<number, number[][]> }
+
+/** Per list (the entries array the callers keep): its proven way of citing; null = looked for, none. */
+const provenOf = new WeakMap<object, WvCfProven | null>();
+export function wvCfSetProven(entries: ReadonlyArray<WvRefEntry>, v: WvCfProven | null): void { provenOf.set(entries, v); }
+export function wvCfProvenOf(entries: ReadonlyArray<WvRefEntry>): WvCfProven | null | undefined { return provenOf.get(entries); }
+
+/** The list prepared for the matcher under the document's own style: the reader's pages
+ *  (modules/cite-zones.ts) and the "Cited on" places (lib/ref-cites-found.ts) read alike. */
+export function wvCfDocFor(entries: ReadonlyArray<WvRefEntry>): WvCfDoc {
+    const v = provenOf.get(entries);
+    return v ? { ...wvCfPrepare(entries, v.style), proven: v.boxes } : wvCfPrepare(entries, wvCfStyle(entries, wvCfZoteroForms(entries)));
+}
+
 /** The list read once for every page of the document. */
 export function wvCfPrepare(entries: ReadonlyArray<WvCfEntry>, style?: WvCfStyle): WvCfDoc {
     const es = Array.isArray(entries) ? entries : [];
@@ -693,11 +815,11 @@ export function wvCfPrepare(entries: ReadonlyArray<WvCfEntry>, style?: WvCfStyle
 
 // ---------------------------------------------------------------- a page
 
-type Push = (a: number, b: number, ix: number[], anchor: "text" | "link") => boolean;
+type Push = (a: number, b: number, ix: number[], anchor: "text" | "link", names?: WvYearNames) => boolean;
 
 /** One page: the citations to add, Zotero's false ones to hide, the object references. */
 export function wvCfMatchPage(page: { pageIndex: number; chars: ArrayLike<WvCfChar> }, doc: WvCfDoc, overlays: ReadonlyArray<WvCfOverlay>, targets?: WvCfTargets): WvCfResult {
-    const out: WvCfResult = { add: [], hide: [], refs: [], pending: [], relink: [] };
+    const out: WvCfResult = { add: [], placed: [], hide: [], refs: [], pending: [], relink: [] };
     if (!page || !doc) return out;
     const pageIndex = Number(page.pageIndex);
     const ovs = Array.isArray(overlays) ? overlays : [];
@@ -718,12 +840,25 @@ export function wvCfMatchPage(page: { pageIndex: number; chars: ArrayLike<WvCfCh
     const all = () => stAll || (stAll = stream(page.chars, listBoxes.length ? (r) => listBoxes.some((q) => inBox(centre(r), q, 0.5)) : undefined, true));
     if (doc.style.numbered) out.hide = hideFalse(st, doc, ovs, ovRects, all);
     else if (doc.style.authorYear) out.hide = hideBareNames(st, doc, ovs, ovRects);
+    // A proven citation of this list that Zotero sends to another list on the same pages (the next
+    // article's "[3]" of a journal that sets several on a page): Weavero's instead.
+    const proven = doc.proven && doc.proven.get(pageIndex);
+    if (proven) {
+        ovs.forEach((o, i) => {
+            if (o && !o.added && o.type === "citation" && out.hide.indexOf(i) < 0 && (o.refTexts || []).length && !zoteroEntries(doc, o.refTexts).size
+                && ovRects[i].some((r) => proven.some((q) => crosses(r, q)))) out.hide.push(i);
+        });
+    }
     // Author-year: Weavero's readings first, so a fuller one hides Zotero's under it (fullerReadings).
     let ay: AyCand[] | null = null;
     if (!doc.style.numbered && doc.style.authorYear) {
         const cands: AyCand[] = [];
-        authorYear(st, doc, ovs, ovRects, (a, b, ix, anchor) => { cands.push({ a, b, ix, anchor }); return true; });
-        out.hide.push(...fullerReadings(st, doc, ovs, ovRects, cands, out.hide));
+        authorYear(st, doc, ovs, ovRects, (a, b, ix, anchor, names) => { cands.push({ a, b, ix, anchor, names }); return true; });
+        // The characters under each overlay, read once for both: the page's text is gone through each time.
+        const read: Array<number[] | undefined> = [];
+        const on = (k: number): number[] => read[k] || (read[k] = under(st, ovRects[k]));
+        out.hide.push(...yearsOfOthers(st, doc, ovs, on, cands, out.hide));
+        out.hide.push(...fullerReadings(st, doc, ovs, on, cands, out.hide));
         ay = cands;
     }
     const hidden = new Set(out.hide);
@@ -737,7 +872,25 @@ export function wvCfMatchPage(page: { pageIndex: number; chars: ArrayLike<WvCfCh
         const [a, b] = trim(st, a0, b0);
         const rects = rectsOf(st, a, b);
         if (!rects.length || !ix.length) return false;
-        if (rects.some((r) => blocked.some((q) => crosses(r, q)) || taken.some((q) => crosses(r, q)))) return false;
+        if (doc.proven && !rects.some((r) => (doc.proven!.get(pageIndex) || []).some((q) => crosses(r, q)))) return false;
+        if (rects.some((r) => taken.some((q) => crosses(r, q)))) return false;
+        if (rects.some((r) => blocked.some((q) => crosses(r, q)))) {
+            // Zotero links a part of this citation: its other numbers are added (piecesLeft).
+            if (!doc.style.numbered) return false;
+            const over = ovs.map((o, i) => ({ o, rs: ovRects[i], i }))
+                .filter(({ o, rs, i }) => o && !o.added && !hidden.has(i) && (o.type === "citation" || (o.type === "internal-link" && o.source === "matched")) && rects.some((r) => rs.some((q) => crosses(r, q))));
+            let some = false;
+            const left = piecesLeft(st, doc, a, b, ix, over);
+            for (const p of left.linked) out.placed.push({ kind: "citation", rects: rectsOf(st, p.a, p.b), entryIndexes: p.ix, text: textOf(st, p.a, p.b), charIndex: charIndexOf(st, p.a, p.b), anchor: "link" });
+            for (const p of left.free) {
+                const own = rectsOf(st, p.a, p.b);
+                if (!own.length || own.some((r) => blocked.some((q) => crosses(r, q)) || taken.some((q) => crosses(r, q)))) continue;
+                taken.push(...own);
+                out.add.push({ kind: "citation", rects: own, entryIndexes: p.ix, text: textOf(st, p.a, p.b), charIndex: charIndexOf(st, p.a, p.b), anchor });
+                some = true;
+            }
+            return some;
+        }
         taken.push(...rects);
         out.add.push({ kind: "citation", rects, entryIndexes: ix, text: textOf(st, a, b), charIndex: charIndexOf(st, a, b), anchor });
         return true;
@@ -837,27 +990,102 @@ export function wvCfResolve(pending: ReadonlyArray<WvCfRef>, targets: WvCfTarget
 // ---------------------------------------------------------------- numbered papers
 
 /** The entries a citation's numbers name, each exactly one entry with a position; null if any
- *  does not. */
+ *  does not. An entry of several works is one entry, a row per work (`part`): its number names
+ *  them all (refslearn147, 2026-12-26: "[2]" without a link of Zotero's was no citation). */
 function entriesFor(doc: WvCfDoc, nums: number[]): number[] | null {
     if (!nums.length) return null;
     const out: number[] = [];
     for (const n of nums) {
         const ix = doc.byLabel.get(n);
-        if (!ix || ix.length !== 1 || !doc.parsed[ix[0]].pos) return null;
-        if (out.indexOf(ix[0]) < 0) out.push(ix[0]);
+        if (!ix || !doc.parsed[ix[0]].pos || ix.some((i, k) => k > 0 && (i !== ix[k - 1] + 1 || !doc.entries[i].part))) return null;
+        for (const i of ix) if (doc.parsed[i].pos && out.indexOf(i) < 0) out.push(i);
     }
     return out;
 }
 
 /** "a" or "a–b" (at most SPAN_MAX wide), written out; null when not one. */
 function numberOrRange(p: string): number[] | null {
-    const m = /^(\d{1,4})(?:\s*[–—−‐-]\s*(\d{1,4}))?$/u.exec(p.trim());
+    // "2±7": a font whose dash reads as another sign (a journal of 2000, 2026-12-26); "2 ± 7" is a value and its error.
+    const m = /^(\d{1,4})(?:(?:\s*[–—−‐-]\s*|±)(\d{1,4}))?$/u.exec(p.trim());
     if (!m) return null;
     const a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
     if (b < a || b - a > SPAN_MAX) return null;
     const out: number[] = [];
     for (let k = a; k <= b; k++) out.push(k);
     return out;
+}
+
+/** A part of a citation, [a, b) in the page's text, and its entries. */
+interface Piece { a: number; b: number; ix: number[] }
+
+/** The numbers of the citation at [a, b) (its entries `ix`) that Zotero's citations over it
+ *  (`over`) leave without a link: Zotero 11 often links one end of a list or a range only ("8" of
+ *  "[3–8]", "34" of "[21, 34]"), and the whole citation was then given up, its other entries with
+ *  no place at all (2026-12-25: 773 numbers in 77 of 587 papers; most behind a matched link). The citation has passed every
+ *  check of a numbered one by then; nothing is read here that those checks have not. A piece is a
+ *  run of free characters (`free`): its own numbers' entries, and a range's middle entries with
+ *  its dash, where Zotero puts them too. Zotero's matched links (the PDF's own, on the numbers) count
+ *  the same way when each lands on the entry its number names; those numbers are `linked`.
+ *  Nothing at all when Zotero reads the place otherwise: a citation there that names none of
+ *  these entries, a link that lands elsewhere. */
+function piecesLeft(st: Stream, doc: WvCfDoc, a: number, b: number, ix: number[], over: ReadonlyArray<{ o: WvCfOverlay; rs: number[][] }>): { free: Piece[]; linked: Piece[] } {
+    const none = { free: [], linked: [] };
+    const done = new Set<number>(), covered = new Set<number>(), byLink = new Set<number>();
+    for (const { o, rs } of over) {
+        const ts = under(st, rs);
+        if (o.type === "citation") {
+            const z = zoteroEntries(doc, o.refTexts);
+            if (!ix.some((i) => z.has(i))) return none;
+            for (const i of z) done.add(i);
+        }
+        else {
+            const n = /^\D*(\d{1,4})\D*$/u.exec(ts.map((t) => st.text[t]).join(""));
+            const res = n && o.dest ? wvRefsCardResolve(doc.entries as WvRefEntry[], { pageIndex: o.dest.pageIndex, rects: o.dest.rects }, n[1]) : null;
+            const i = res && res.how === "dest" && res.entry ? doc.entries.indexOf(res.entry) : -1;
+            if (i < 0 || ix.indexOf(i) < 0) return none;
+            done.add(i);
+            byLink.add(i);
+        }
+        for (const t of ts) covered.add(t);
+    }
+    const items: Piece[] = [];
+    const seen = new Set<number>();
+    const put = (s: number, e: number, nums: number[]): boolean => {
+        const es = nums.length ? entriesFor(doc, nums) : [];
+        if (!es) return false;
+        for (const i of es) seen.add(i);
+        if (es.length) items.push({ a: s, b: e, ix: es });
+        return true;
+    };
+    for (const m of st.text.slice(a, b).matchAll(/(\d{1,4})(?:(\]?\s*[–—−‐±-]\s*\[?)(\d{1,4}))?/gu)) {
+        const s = a + m.index!, n = Number(m[1]);
+        if (!put(s, s + m[1].length, [n])) return none;
+        if (!m[3]) continue;
+        const d = s + m[1].length, e = d + m[2].length, last = Number(m[3]);
+        if (last < n || last - n > SPAN_MAX) return none;
+        const inner: number[] = [];
+        for (let k = n + 1; k < last; k++) inner.push(k);
+        if (!put(d, e, inner) || (last > n && !put(e, e + m[3].length, [last]))) return none;
+    }
+    // The text holds more than the citation's numbers ("[3, p. 12]"): not read a second way.
+    if (seen.size !== ix.length || !ix.every((i) => seen.has(i))) return none;
+    const free = (s: number, e: number) => { for (let t = s; t < e; t++) if (covered.has(t)) return false; return true; };
+    const out: Piece[] = [], linked: Piece[] = [];
+    let end = -1;
+    for (const it of items) {
+        if (!free(it.a, it.b)) {
+            // A number, not a range's middle on its dash; it may name several works of one entry (2026-12-26).
+            if (/\d/.test(st.text[it.a]) && it.ix.some((i) => byLink.has(i))) linked.push(it);
+            continue;
+        }
+        const es = it.ix.filter((i) => !done.has(i));
+        if (!es.length) continue;
+        const cur = out[out.length - 1];
+        if (cur && free(end, it.a)) { cur.b = it.b; cur.ix.push(...es.filter((i) => cur.ix.indexOf(i) < 0)); }
+        else out.push({ a: it.a, b: it.b, ix: es });
+        end = it.b;
+    }
+    return { free: out.map((p) => { const [s, e] = trim(st, p.a, p.b); return { a: s, b: e, ix: p.ix }; }), linked };
 }
 
 /** "Ref. 48", "Refs. 3 and 4", "Refs. 12-14" on the line, in a paper whose citations are raised:
@@ -899,7 +1127,7 @@ function bracketNumbers(inner: string): number[] | null {
 }
 
 /** A math glyph within MATH_NEAR characters of [a, b) on its line. */
-function mathNear(st: Stream, a: number, b: number): boolean {
+function mathNear(st: Stream, a: number, b: number, hiding = false): boolean {
     const k0 = st.pos[a];
     if (k0 < 0) return false;
     const line = st.chs[k0].line;
@@ -914,15 +1142,24 @@ function mathNear(st: Stream, a: number, b: number): boolean {
         }
         return false;
     };
-    return look(a - 1, -1) || look(b, 1);
+    // To hide Zotero's own, a letter of the next clause is no sign ("as in [1, 2], u is the speed"; B3, 2026-12-26).
+    return look(a - 1, -1) || (!(hiding && /^\s?[,.;:]?\s/.test(st.text.slice(b, b + 3))) && look(b, 1));
+}
+
+/** What stands right before the bracket at `a` glues it to a letter, a digit or a symbol ("A[2]", "f(2)"): no citation.
+ *  Not a Chinese or Japanese character, which takes no space after it, nor a word, the bracket raised or after the
+ *  word's stop ("walls^{[3]}", "walls.[3]"; B2, 2026-12-26). */
+function glued(st: Stream, a: number): boolean {
+    const prev = a > 0 ? st.text[a - 1] : "";
+    if (!prev || /[\s(,;:"“'‘—–\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}。，、；：）」』]/u.test(prev)) return false;
+    const word = AFTER_WORD.exec(st.text.slice(Math.max(0, a - 40), a));
+    return !(word && st.text[a] === "[" && (st.marks[a] === "u" || /[.]$/.test(word[0])));
 }
 
 /** B6 and the object words: is the bracket or round bracket at [a, b) no citation? */
 function refusedNumbered(st: Stream, a: number, b: number, inner: string): boolean {
     const text = st.text;
-    const prev = a > 0 ? text[a - 1] : "";
-    // Glued to a letter, a digit or a symbol ("A[2]", "f(2)").
-    if (prev && !/[\s(,;:"“'‘—–]/u.test(prev)) return true;
+    if (glued(st, a)) return true;
     const before = text.slice(Math.max(0, a - 60), a);
     if (OBJ_BEFORE_PAREN.test(before) || MATH_BEFORE.test(before)) return true;
     const w = /(\p{L}+)\s*$/u.exec(before);
@@ -947,12 +1184,37 @@ function inCoordinates(text: string, a: number): boolean {
     return false;
 }
 
+/** A letter that is a word of its own after these ("vitamin D", "hepatitis C"), no symbol: joined to its word, one
+ *  character for one, so that a raised number after it is read as after a word (B13, 2026-12-26). */
+const wordLetter = (before: string): string => before.replace(/((?<!\p{L})(?:vitamins?|hepatitis|influenza))\s\p{L}(?=\s*$)/iu, "$1xx");
+
+/** The text before a citation ends in a word of three letters or more, a stop or a bracket after it or not. */
+export const AFTER_WORD = /\p{L}{3}[\p{L}’'"”)-]*[.,;:]?\s*$/u;
+
+/** The character at `a` is the first of its line, or a gap of two characters or more is before it (an equation's
+ *  number, as wvCfPageTargets knows one). */
+function setApart(st: Stream, a: number): boolean {
+    let p = a - 1;
+    while (p >= 0 && st.pos[p] < 0) p--;
+    const k = st.chs[st.pos[a]], prev = p >= 0 ? st.chs[st.pos[p]] : null;
+    return !prev || prev.line !== k.line || k.r[0] - prev.r[2] >= 2 * k.fs;
+}
+
 function numbered(st: Stream, doc: WvCfDoc, push: Push): void {
     const { text, marks } = st;
     const style = doc.style;
     if (style.brackets) {
+        // A range with a bracket on each number: "[3]–[5]" is 3, 4 and 5 (B10, 2026-12-26).
+        const ranges: number[][] = [];
+        for (const m of text.matchAll(/\[(\d{1,4})\]\s?[–—−‐-]\s?\[(\d{1,4})\]/gu)) {
+            const a = m.index!, b = a + m[0].length, nums = numberOrRange(m[1] + "–" + m[2]);
+            if (!nums || nums.length < 3 || refusedNumbered(st, a, b, m[1])) continue;
+            const ix = entriesFor(doc, nums);
+            if (ix && push(a, b, ix, "text")) ranges.push([a, b]);
+        }
         for (const m of text.matchAll(/\[([^[\]]{1,80})\]/gu)) {
             const a = m.index!, b = a + m[0].length;
+            if (ranges.some((q) => a >= q[0] && b <= q[1])) continue;
             const nums = bracketNumbers(m[1]);
             if (!nums || refusedNumbered(st, a, b, m[1])) continue;
             // A number twice ("[1,1]") or a 0 is no citation; nor a point of a list of points.
@@ -967,7 +1229,10 @@ function numbered(st: Stream, doc: WvCfDoc, push: Push): void {
             if (refusedNumbered(st, a, b, m[1])) continue;
             // An equation's number: at its line's right edge, nothing after it.
             const kEnd = st.pos[b - 1];
-            if (kEnd >= 0 && (b >= text.length || st.pos[b] < 0) && st.chs[kEnd].line !== lineAfter(st, b)) continue;
+            // (In a proven style, not after a word: "the fission (1)" at a line's end. Nor a list or a range there: "on the
+            // flow (1, 3)", while "a = b, c = d    (1, 2)" numbers two equations.)
+            if (kEnd >= 0 && (b >= text.length || st.pos[b] < 0) && st.chs[kEnd].line !== lineAfter(st, b)
+                && !((style.single || !ROUND_BARE.test(m[0])) && AFTER_WORD.test(text.slice(Math.max(0, a - 40), a)) && (style.single || !setApart(st, a)))) continue;
             const nums: number[] = [];
             let ok = true;
             for (const p of m[1].split(/[,;]/)) { const ns = numberOrRange(p); if (!ns) { ok = false; break; } nums.push(...ns); }
@@ -976,7 +1241,7 @@ function numbered(st: Stream, doc: WvCfDoc, push: Push): void {
             // One number alone is an equation's tag (ROUND_BARE) unless "Ref." or its own
             // entry's author stands right before it ("Brown (3)"; ref-cites' REF_BEFORE and
             // NAME_BEFORE). Lists and ranges ("(1, 3)", "(2–4)") are no tags.
-            if (ROUND_BARE.test(m[0])) {
+            if (ROUND_BARE.test(m[0]) && !style.single) {
                 const before = text.slice(Math.max(0, a - 60), a);
                 const nm = NAME_BEFORE.exec(before);
                 const name = nm ? nameKey(nm[0].replace(/\s+et\s+al\.?\s*$/u, "")) : "";
@@ -990,11 +1255,11 @@ function numbered(st: Stream, doc: WvCfDoc, push: Push): void {
     if (style.superscript) {
         const isUp = (t: number) => marks[t] === "u";
         for (let t = 0; t < text.length; t++) {
-            if (!isUp(t) || !/\d/.test(text[t]) || (t > 0 && isUp(t - 1) && /[\d,;–—−‐-]/u.test(text[t - 1]))) continue;
+            if (!isUp(t) || !/\d/.test(text[t]) || (t > 0 && isUp(t - 1) && /[\d,;–—−‐±-]/u.test(text[t - 1]))) continue;
             let e = t;
-            while (e < text.length && ((isUp(e) && /[\d,;–—−‐-]/u.test(text[e])) || (text[e] === " " && isUp(e - 1) && isUp(e + 1) && /[\d,;–—−‐-]/u.test(text[e + 1] || "")))) e++;
+            while (e < text.length && ((isUp(e) && /[\d,;–—−‐±-]/u.test(text[e])) || (text[e] === " " && isUp(e - 1) && isUp(e + 1) && /[\d,;–—−‐±-]/u.test(text[e + 1] || "")))) e++;
             let b = e;
-            while (b > t && /[\s,;–—−‐-]/u.test(text[b - 1])) b--;
+            while (b > t && /[\s,;–—−‐±-]/u.test(text[b - 1])) b--;
             const a = t;
             t = e;
             const cite = text.slice(a, b);
@@ -1003,7 +1268,7 @@ function numbered(st: Stream, doc: WvCfDoc, push: Push): void {
             for (const p of cite.split(/[,;]/)) { const ns = numberOrRange(p); if (!ns) { ok = false; break; } nums.push(...ns); }
             if (!ok) continue;
             const w0 = Math.max(0, a - 80);
-            const before = text.slice(w0, a);
+            const before = wordLetter(text.slice(w0, a));
             if (POWER_BEFORE.test(before) || OBJ_BEFORE_BARE.test(before)) continue;
             // A one-letter symbol before it: an exponent or an index ("t" + "1", "m" + "3").
             if (/(?:^|[^\p{L}])\p{L}\s*$/u.test(before)) continue;
@@ -1018,8 +1283,8 @@ function numbered(st: Stream, doc: WvCfDoc, push: Push): void {
             // 2026-12-04 re-score: E49NVBQD p. 2, FCUYMXLC p. 3, 11 marks added).
             if (byline(st, a, b, before)) continue;
             // A footnote's or an affiliation's own label, raised at the start of its line ("^{4}
-            // Bollen K. A. (1989)", "^{1} State Key Laboratory"): no place that cites it.
-            if (st.lineStart.has(a) && /^\s\p{Lu}/u.test(text.slice(b, b + 2))) continue;
+            // Bollen K. A. (1989)", "^{1} State Key Laboratory", "^{1)} State Key Laboratory"): no place that cites it.
+            if (st.lineStart.has(a) && /^\)?\s\p{Lu}/u.test(text.slice(b, b + 3))) continue;
             if (!canStand(before, marks.slice(w0, a), text.slice(b, b + 16), nums.length > 1, cite, true)) continue;
             const ix = entriesFor(doc, nums);
             if (ix) push(a, b, ix, "text");
@@ -1127,6 +1392,7 @@ function byline(st: Stream, a: number, b: number, before0: string): boolean {
     // (奎艾达)^{1,a)}", "Zheyan Jin (金哲岩),^{1,2,a)}"), is passed over; so is a name's particle
     // ("Bruno G. G. da Costa ^{8},"). Scorer re-score 2026-12-04: 7 marks in 4 papers.
     const before = before0.replace(OTHER_SCRIPT, "");
+    if (AFTER_DEGREE.test(before)) return true;
     if (!NAMES_BEFORE.test(before) && !NAMES_BEFORE_PARTICLE.test(before)) return false;
     // The footnote letters of a byline ("a)", "b)"), raised or not.
     const NOTE = /^[a-z]\)/u;
@@ -1143,6 +1409,10 @@ function byline(st: Stream, a: number, b: number, before0: string): boolean {
     const bare = (s: string) => s.replace(OTHER_SCRIPT_ALL, " ").replace(/(?<![\p{L}])[a-z]\)/gu, " ");
     return namesOnly(bare(names)) && (!bare(rest).trim() || namesOnly(bare(names + " " + rest)));
 }
+/** A name's degree and titles before its mark ("Jane Doe, Ph.D., F.A.A.S.M.^{1,2}; John Smith"): Z2DCWZ8X
+ *  p. 1, "1" added beside Zotero's false "2" (2026-12-25). The comma before it tells a title from
+ *  "in his Ph.D.^{12}". */
+const AFTER_DEGREE = /\p{L},\s*(?:Ph\.?\s?D|M\.?\s?D|M\.?\s?Sc|B\.?\s?Sc|M\.?P\.?H|Dr\.?\s?P\.?H)\.?(?:,\s*(?:\p{Lu}\.){2,})*[,;]?\s?$/u;
 /** A bracket of another script's letters (a name written in Chinese), at the end of a text or anywhere. */
 const OTHER_SCRIPT = /\s*\([^()\p{Script=Latin}\d]{1,16}\)\s*,?\s?$/u;
 const OTHER_SCRIPT_ALL = /\([^()\p{Script=Latin}\d]{1,16}\)/gu;
@@ -1219,7 +1489,8 @@ function cutOfSeveral(doc: WvCfDoc, refTexts: string[] | undefined): boolean {
     for (const t of refTexts || []) {
         const s = String(t || "").trim();
         if (!s || doc.entries.some((e) => String(e.text || "").trim() === s)) continue;
-        if (entriesInBlock(doc, s).length > 1) return true;
+        // The works of one entry (`part`) are one: Zotero's reference is that entry whole.
+        if (entriesInBlock(doc, s).filter((i, k, all) => !(doc.entries[i].part && k > 0 && all[k - 1] === i - 1)).length > 1) return true;
     }
     return false;
 }
@@ -1370,8 +1641,7 @@ function hideFalse(st0: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, o
                 // Plainly no citation's bracket: glued to a symbol or a letter ("A[1, 2]",
                 // "f(1, 2)"), after a relation ("x ∈ [3, 4]"), maths beside it. (Not B6's
                 // interval words: "as in [1, 2]" holds Zotero's two citations.)
-                const prev = o > 0 ? text[o - 1] : "";
-                const ok = !((prev && !/[\s(,;:"“'‘—–]/u.test(prev)) || MATH_BEFORE.test(text.slice(Math.max(0, o - 60), o)) || mathNear(st, o, c));
+                const ok = !(glued(st, o) || MATH_BEFORE.test(text.slice(Math.max(0, o - 60), o)) || mathNear(st, o, c, true));
                 if (sq) square = ok;
                 else member = ok;
             }
@@ -1385,13 +1655,15 @@ function hideFalse(st0: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, o
         let p0 = d0;
         if (marks[d0] === "u") while (p0 > 0 && marks[p0 - 1] === "u" && /[\d,;–—−‐-]/u.test(text[p0 - 1])) p0--;
         const w0 = Math.max(0, p0 - 80);
-        const before = text.slice(w0, p0);
+        const before = wordLetter(text.slice(w0, p0));
         if (!bracketed) {
             const group = text.slice(p0, p1);
             const bm = marks.slice(w0, p0), after = text.slice(p1, p1 + 16), several = /\d\D+\d/.test(group), raised = marks[p0] === "u";
             // A raised piece where canStand finds no word before it stays unless that word is
             // plainly a symbol, a unit or a number (symbolBefore).
-            if (POWER_BEFORE.test(before) || (!canStand(before, bm, after, several, group, raised) && (!raised || symbolBefore(before, bm, after, several, group)))) { out.push(i); return; }
+            // "2 MPa" + "2": a number and a unit canStand takes for a word, its vowel; an exponent (2026-12-26).
+            const unit = raised && /^[23]$/.test(group.trim()) && /\d\s?(?:[kMG]?Pa|bar|atm|mol|rad|min)\s*$/u.test(before);
+            if (unit || POWER_BEFORE.test(before) || (!canStand(before, bm, after, several, group, raised) && (!raised || symbolBefore(before, bm, after, several, group)))) { out.push(i); return; }
         }
         // (c) none of its digits names a label of its references, or its reference is a cut of
         // several entries (cutOfSeveral): Weavero's own citation of the number replaces it.
@@ -1435,10 +1707,12 @@ function hideBareNames(st: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>
         if (!dated && !etAlAfter(text, ts[0], e)) { out.push(i); return; }
         const name = /\p{Lu}[\p{L}\p{M}'’-]*/u.exec(text.slice(ts[0], ts[ts.length - 1] + 1));
         if (!name) { out.push(i); return; }
-        const key = coreKey([name[0]]);
+        // A name of several words, its first a particle ("Van Dyke et al."): each of its beginnings.
+        const words = (/^\p{Lu}[\p{L}\p{M}'’-]*(?:\s[\p{L}\p{M}'’-]+){0,3}/u.exec(text.slice(ts[0] + name.index, ts[0] + name.index + 60)) || [name[0]])[0].split(/\s/);
+        const keys = PARTICLES.has(words[0].toLowerCase()) ? words.map((_w, k) => coreKey(words.slice(0, k + 1))) : [coreKey([name[0]])];
         const ents = zoteroEntries(doc, o.refTexts);
         // With no year, "et al." names the first author.
-        if (ents.size && !Array.from(ents).some((j) => dated ? doc.parsed[j].authors.includes(key) : doc.parsed[j].authors[0] === key)) out.push(i);
+        if (ents.size && !Array.from(ents).some((j) => dated ? doc.parsed[j].authors.some((x) => keys.includes(x)) : keys.includes(doc.parsed[j].authors[0]))) out.push(i);
     });
     return out;
 }
@@ -1468,21 +1742,56 @@ function zoteroEntries(doc: WvCfDoc, refTexts: string[] | undefined): Set<number
     return ents;
 }
 
-interface AyCand { a: number; b: number; ix: number[]; anchor: "text" | "link" }
+interface AyCand { a: number; b: number; ix: number[]; anchor: "text" | "link"; names?: WvYearNames }
+
+/** Author-year papers: Zotero's link on a citation's year that goes to a work the names before it
+ *  are plainly not (lib/cite-year.ts), and its links on those names, hidden so that Weavero's
+ *  reading takes their place. Never where another link stays in that place: the reading could not
+ *  be added, and nothing would be left. A link on a name AND its year stays Zotero's, wherever it
+ *  goes (fullerReadings; citename358, 2026-12-27). */
+function yearsOfOthers(st: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, on: (k: number) => number[], cands: AyCand[], hide: number[]): number[] {
+    const out: number[] = [];
+    const all = ovs.map((_o, i) => i).filter((i) => ovs[i] && !ovs[i].added && !hide.includes(i));
+    const cites = all.filter((i) => ovs[i].type === "citation" && on(i).length);
+    const onText = (i: number) => on(i).map((t) => st.text[t]).join("");
+    const digit = new Set(cites.filter((i) => /\d/.test(onText(i))));
+    const years = cites.filter((i) => digit.has(i) && !/\p{Lu}|\p{L}{2}/u.test(onText(i)));
+    for (const c of years.length ? cands : []) {
+        const names = c.names, [a, b] = trim(st, c.a, c.b);
+        const inside = (i: number) => on(i).every((t) => t >= a && t < b);
+        const mine = years.filter(inside);
+        if (!names || !mine.length) continue;
+        const other = (i: number) => {
+            const z = Array.from(zoteroEntries(doc, ovs[i].refTexts));
+            return z.length > 0 && z.every((j) => !c.ix.includes(j) && wvYearOfAnother({ ...doc.parsed[j], text: String(doc.entries[j].text || "") }, names));
+        };
+        if (!mine.every(other)) continue;
+        const here = all.filter((i) => (ovs[i].type === "citation" || (ovs[i].type === "internal-link" && ovs[i].source === "matched")) && on(i).some((t) => t >= a && t < b));
+        if (here.every((i) => ovs[i].type === "citation" && inside(i) && (!digit.has(i) || mine.includes(i)))) out.push(...here.filter((i) => !out.includes(i)));
+    }
+    return out;
+}
 
 /** Author-year papers: Zotero's citations Weavero reads as a fuller citation over the same
  *  place, hidden so that Weavero's replaces them. Fuller: its span holds all of Zotero's and is
  *  longer ("Nagel 2011" in "Driscoll & Nagel 2011"), or it names fewer of Zotero's entries (the
  *  name "Kolinski" sent to Kolinski 2012, 2014a and 2014b in "Kolinski et al. (2012)": the year
  *  names one; MJT 2026-12-20, Josserand & Thoroddsen 2016). Only when Weavero's entries are
- *  Zotero's own: a reading that disagrees with Zotero's never replaces it, and a name with no
- *  year ("Kolinski et al. showed") keeps Zotero's list. */
-function fullerReadings(st: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, ovRects: number[][][], cands: AyCand[], hide: number[]): number[] {
-    const out: number[] = [];
+ *  Zotero's own: a reading that disagrees with Zotero's never replaces it (but for a year linked
+ *  alone: yearsOfOthers), and a name with no year ("Kolinski et al. showed") keeps Zotero's list. */
+function fullerReadings(st: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, on: (k: number) => number[], cands: AyCand[], hide: number[]): number[] {
+    const out: number[] = [], fuller: number[][] = [];
     const done = new Set(hide);
+    /** Does Zotero's citation `k`, with a digit under it, inside [a, b), name none of the reading's entries? */
+    const stays = (k: number, c: AyCand, a: number, b: number): boolean => {
+        const ts = on(k);
+        if (!ts.length || ts[0] < a || ts[ts.length - 1] >= b || !ts.some((t) => /\d/.test(st.text[t]))) return false;
+        const z = zoteroEntries(doc, ovs[k].refTexts);
+        return !c.ix.every((j) => z.has(j));
+    };
     ovs.forEach((o, i) => {
         if (!o || o.added || o.type !== "citation" || done.has(i)) return;
-        const ts = under(st, ovRects[i]);
+        const ts = on(i);
         if (!ts.length) return;
         const z = zoteroEntries(doc, o.refTexts);
         if (!z.size) return;
@@ -1490,8 +1799,21 @@ function fullerReadings(st: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay
         for (const c of cands) {
             const [a, b] = trim(st, c.a, c.b);
             if (a > t0 || b <= t1 || !c.ix.every((j) => z.has(j))) continue;
-            if (a < t0 || b > t1 + 1 || c.ix.length < z.size) { out.push(i); return; }
+            if (a >= t0 && b <= t1 + 1 && c.ix.length >= z.size) continue;
+            // Another of Zotero's in the same place that stays (its year sent elsewhere, "Novic" right and "2003" wrong)
+            // keeps Weavero's reading out: hiding this one would leave the wrong one alone (B11, 2026-12-26).
+            if (ovs.some((q, k) => k !== i && q && !q.added && q.type === "citation" && !done.has(k) && stays(k, c, a, b))) continue;
+            out.push(i);
+            fuller.push([a, b]);
+            return;
         }
+    });
+    // The name of that same citation, sent by Zotero to another work of the author's ("Smith" to 2011, "2003" to
+    // 2003 in "Smith 2003"): the year tells, and Weavero's reading takes the place of both.
+    ovs.forEach((o, i) => {
+        if (!o || o.added || o.type !== "citation" || done.has(i) || out.includes(i)) return;
+        const ts = on(i);
+        if (ts.length && !ts.some((t) => /\d/.test(st.text[t])) && fuller.some(([a, b]) => ts[0] >= a && ts[ts.length - 1] < b)) out.push(i);
     });
     return out;
 }
@@ -1547,12 +1869,15 @@ function readNames(text: string, end: number, loose = false): Group {
     const lo = Math.max(0, end - NAME_BACK);
     const toks: Array<{ kind: "etal" | "conn" | "word" | "comma" | "stop"; a: number; b: number; w: string }> = [];
     const raw = text.slice(lo, end);
-    const L = loose ? looseText(raw) : null;
-    for (const m of (L ? L.v : raw).matchAll(NAME_TOK)) {
+    // An accent the PDF set before its letter, back on it (lib/accent-apart.ts, linkentry144).
+    const H = wvNameWhole(wvAccentsHome(raw));
+    const L = loose ? looseText(H.v) : null;
+    const from = (k: number) => H.map[L ? L.map[k] : k];
+    for (const m of (L ? L.v : H.v).matchAll(NAME_TOK)) {
         const kind = m[1] ? "etal" : m[2] ? "conn" : m[3] ? "word" : m[4] ? "comma" : "stop";
         const i = m.index!, j = i + m[0].length;
         // A token never ends on an added space: its last character maps to the text's own.
-        toks.push({ kind, a: lo + (L ? L.map[i] : i), b: lo + (L ? L.map[j - 1] + 1 : j), w: m[0] });
+        toks.push({ kind, a: lo + from(i), b: lo + from(j - 1) + 1, w: m[0] });
     }
     let i = toks.length - 1;
     let etAl = false;
@@ -1562,6 +1887,8 @@ function readNames(text: string, end: number, loose = false): Group {
     let lastSep: "," | "&" | "" = "";
     for (; i >= 0; i--) {
         const t = toks[i];
+        // Initials before a surname: "J. B. Lawrie & A. C. King (1991)" read as King alone (B4, 2026-12-26).
+        if (cur.length && lastSep === "" && ((t.kind === "word" && INITIAL.test(t.w)) || (t.kind === "stop" && t.w === "." && i > 0 && /^\p{Lu}\p{M}*$/u.test(toks[i - 1].w)))) continue;
         if (t.kind === "word" && nameish(t.w)) {
             if (cur.length >= WORDS_MAX) break;
             cur.unshift({ w: t.w, a: t.a, b: t.b });
@@ -1614,7 +1941,7 @@ function agrees(p: WvCfParsed, g: Group, k: number): number {
  *  or null. The largest group that agrees with some entry decides (B5); a tie there is
  *  settled by the year's link (`linkIx`) or gives nothing. `seen.agreed` is set when some entry
  *  agreed, whatever the answer (a tie is no reason to read the names another way). */
-function matchGroup(doc: WvCfDoc, g: Group, year: string, letters: string[], linkIx: number, seen?: { agreed: boolean }): { ix: number[]; start: number; anchor: "text" | "link" } | null {
+function matchGroup(doc: WvCfDoc, g: Group, year: string, letters: string[], linkIx: number, seen?: { agreed: boolean }): { ix: number[]; start: number; anchor: "text" | "link"; k: number } | null {
     const segs = g.segs;
     if (!segs.length) return null;
     const want = letters.length ? letters : [""];
@@ -1642,7 +1969,7 @@ function matchGroup(doc: WvCfDoc, g: Group, year: string, letters: string[], lin
             if (ix.indexOf(hit.i) < 0) ix.push(hit.i);
             if (start < 0) start = segs[k - 1].words[hit.j].a;
         }
-        if (ix.length === want.length) return { ix, start, anchor };
+        if (ix.length === want.length) return { ix, start, anchor, k };
         if (any) return null;
     }
     return null;
@@ -1730,7 +2057,9 @@ function authorYear(st: Stream, doc: WvCfDoc, ovs: ReadonlyArray<WvCfOverlay>, o
         if (!got) continue;
         let end = ye;
         if (narrative) { const c = /^\s*[)\]]/.exec(text.slice(ye, ye + 3)); if (c) end += c[0].length; }
-        push(member ? ya : start, end, got.ix, got.anchor);
+        const g = prev.group || group, first = got.start;
+        const names = { keys: g.segs.slice(0, got.k).reverse().map((s) => coreKey(s.words.filter((w) => w.a >= first).map((w) => w.w))), etAl: g.etAl, before: text.slice(Math.max(0, first - 40), first) };
+        push(member ? ya : start, end, got.ix, got.anchor, names);
     }
 }
 
@@ -1766,8 +2095,10 @@ function objectRefs(st: Stream, ovs: ReadonlyArray<WvCfOverlay>, ovRects: number
         // its words where the reference starts (review of cites1205, 2026-12-05).
         const back = Math.max(0, wa - 40);
         const sb = kind === "figure" || kind === "table" ? wvObjSeriesBefore(text.slice(back, wa)) : null;
+        // "Supplementary Eq. (2)": no target is known in that series, and the paper's own Eq. (2) is another (B8, 2026-12-26).
+        if ((kind === "equation" || kind === "section") && wvObjSeriesBefore(text.slice(back, wa))) continue;
         const start = sb ? back + sb.at : wa;
-        const ITEM = han ? (kind === "equation" ? HAN_EQ : HAN_ITEM) : kind === "equation" ? ITEM_EQ : ITEM_OBJ;
+        const ITEM = han ? (kind === "equation" ? HAN_EQ : HAN_ITEM) : kind === "equation" ? ITEM_EQ : kind === "table" ? ITEM_TAB : kind === "section" ? ITEM_SECTION : ITEM_OBJ;
         const SEP = han ? HAN_SEP : ITEM_SEP;
         let t = wa + m[0].length;
         if (text[t] === " ") t++;
@@ -1794,11 +2125,11 @@ function objectRefs(st: Stream, ovs: ReadonlyArray<WvCfOverlay>, ovRects: number
             const [a, b] = trim(st, n === 0 ? wa : it.a, it.b);
             const rects = rectsOf(st, a, b);
             if (!rects.length || rects.some((r) => blocked.some((q) => crosses(r, q)))) return;
-            const ref: WvCfRef = { kind, rects, number: it.num.toLowerCase(), text: textOf(st, a, b), charIndex: charIndexOf(st, a, b) };
+            const ref: WvCfRef = { kind, rects, number: kind === "section" || /^[IVXL]+$/.test(it.num) ? it.num : it.num.toLowerCase(), text: textOf(st, a, b), charIndex: charIndexOf(st, a, b) };
             if (sb) ref.series = sb.series;
             // The number's characters under a link: that link's target, the area the whole reference.
-            const digits: number[][] = [];
-            for (let u = it.a; u < it.b; u++) if (st.pos[u] >= 0 && /[\d.]/.test(text[u])) digits.push(centre(st.chs[st.pos[u]].r));
+            const digits: number[][] = [], figure = /^[IVXL]+$/.test(it.num) ? /[IVXL]/ : /[\d.]/;
+            for (let u = it.a; u < it.b; u++) if (st.pos[u] >= 0 && figure.test(text[u])) digits.push(centre(st.chs[st.pos[u]].r));
             const onDigits = (i: number) => digits.some((p) => ovRects[i].some((q) => inBox(p, q, 0.5)));
             const li = links.find(onDigits);
             if (li !== undefined) {

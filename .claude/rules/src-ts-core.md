@@ -19,6 +19,20 @@ again at the end of the turn.
 No new explicit `any` (`: any`, `as any`, `Map<any, ...>`, `Record<string, any>`, `() => any`, ...): type Zotero objects with zotero-types, the rest with a local interface; `npm run check:any` (prebuild) is the ratchet that enforces it.
 The baseline (`scripts/any-baseline.json`) only goes down, with `node scripts/check-any.mjs --update`. It goes up only when the `any` came from elsewhere: a merge bringing in another branch's `any`, or a change to the counter. Then `node scripts/check-any.mjs --update --allow-raise "<reason>"` (it prints each file's raise and logs it in the baseline), committed alone as a `build:` commit naming the reason -- never a hand edit of the JSON, never inside the merge commit.
 
+## A value that may be missing
+
+`npm run typecheck` checks `src/` a second time with `strictNullChecks` (`check:nulls`): what may be null or undefined is handled before it is used. Never `!` or `as` only to silence it; where the value cannot be missing, say why in a few words. Declare what starts empty: `let x: Foo | null = null`, `const list: Foo[] = []`. The files not ready yet are in `scripts/nulls-todo.json`, which only gets shorter (`node scripts/check-nulls.mjs --update`); a new file passes from its first day. Code typed `any` escapes the check: type it.
+
+## No new ignored error
+
+An error may not be ignored without a word: an empty `catch`, `.catch(() => {})`, `void f()` on a promise. `npm run check:ignored` (prebuild, CI) holds the count per file (`node scripts/check-ignored.mjs --list <file>` shows the places); the forms and the commands are in the script's header.
+Handle it instead: around the user's data (a save, the database, a file, a preference that holds data) the user is told once, in plain words (`lib/unsaved.ts`), and keeps what they typed for another try; what they cannot act on goes to Zotero's error log (`Zotero.logError(e)`). One that must be ignored says why on its line or the one above: `// ignored: <why, in a few words>`.
+The baseline (`scripts/ignored-baseline.json`) follows the `any` rules above, plus `--update --allow-move` when code moved between files.
+
+## Files stay small
+
+A file under `src/` stays under 1,000 lines, and one already over it may shrink, not grow: `npm run check:size` (prebuild, CI). Up to 40 lines more pass with a note, so a fix goes where it belongs; a feature goes in a file of its own. More than that: `node scripts/check-size.mjs --update --allow-raise "<reason>"`, or `--allow-move` when code moved between files, committed with the code. Merges: `--update --cut "<version>"` (the script's header).
+
 ## Naming is namespacing
 
 Everything Weavero adds to shared surfaces is prefixed: `_wv*` methods and
@@ -54,8 +68,9 @@ name to a Zotero object, window, or document.
 
 ## Survival rules (each paid for with a regression)
 
-- Defensive boundaries: `try {} catch (e) {}` at every event/lifecycle
-  boundary — a Weavero bug must never break core Zotero. Log via
+- Defensive boundaries: a `try` / `catch` at every event/lifecycle
+  boundary — a Weavero bug must never break core Zotero. The `catch` says
+  something ("No new ignored error" above): `Zotero.logError(e)`, or
   `Zotero.debug("[Weavero] …")`, never `console`.
 - Persistent listeners resolve the live plugin AT EVENT TIME
   (`Zotero.Weavero && Zotero.Weavero.plugin`) — closures over `this`/`self`

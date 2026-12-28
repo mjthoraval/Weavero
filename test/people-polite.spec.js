@@ -119,6 +119,19 @@ describe("Weavero — Researchers: a source that refuses is left alone until the
         assert.notOk(wv._wvHostHold[WD], "forgotten once over");
     });
 
+    it("two requests to HAL at once, refused for an hour, then without a time: the hour stands, for both", async function () {
+        const url = "https://" + HAL + "/ref/author/?q=x", go = [];
+        answer[HAL] = () => new Promise((_ok, no) => go.push(no));
+        const t0 = Date.now(), one = wv._wvHostGet(url).catch((e) => e), two = wv._wvHostGet(url).catch((e) => e);
+        assert.isOk(await wvT.waitFor(() => go.length === 2 || null, 5000, 10), "both under way");
+        go[0](refuse(429, "3600"));
+        const first = await one;
+        go[1](refuse(503));
+        const second = await two;
+        assert.closeTo(wv._wvHostHold[HAL].until - t0, 3600000, 5000);
+        assert.deepEqual([first.wvUntil, second.wvUntil, second.status], [wv._wvHostHold[HAL].until, wv._wvHostHold[HAL].until, 503]);
+    });
+
     it("HAL not answering for now (503), without a time: a minute, in its own words; the other sources go on", async function () {
         answer[HAL] = () => { throw refuse(503); };
         const t0 = Date.now();

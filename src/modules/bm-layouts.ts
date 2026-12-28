@@ -387,7 +387,7 @@ class _BmLayoutsMixin {
             // The v1.2.5 layout's sheet is the hidden toolbar's only: v1.2.5 chosen in Settings leaves nothing of
             // any layout (test/bookmarks-layouts.spec.js (3)).
             const sheet = !!L && !!L.css && (L.id !== "v125" || tbHidden);
-            if (sheet && L) wvInjectStyle(doc, wvBmLayoutSheetId(L.id), L.css);
+            if (sheet && L && L.css) wvInjectStyle(doc, wvBmLayoutSheetId(L.id), L.css);
             for (const id of WV_BM_LAYOUT_IDS) if (!sheet || !L || id !== L.id) wvRemoveStyle(doc, wvBmLayoutSheetId(id));
             const tag = this._wvWireTag();
             for (const colPane of wvViewEls(doc, COLL_PANE) as Element[]) {

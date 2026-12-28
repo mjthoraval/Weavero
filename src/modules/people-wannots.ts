@@ -168,7 +168,7 @@ function noteChanged(event: string, ids: readonly (number | string)[]) {
         let id = Number(x);
         for (let k = 0; k < 3 && id && !changedIds.has(id); k++) {
             changedIds.add(id);
-            let it: PaItem | false = false;
+            let it: PaItem | false | null | undefined = false;
             try { it = Zotero.Items.get(id); } catch (e) {}
             if (!it) { changedIds = null; return; }
             id = Number(it.parentItemID) || 0;
@@ -246,28 +246,27 @@ export const WV_PA_CSS = `
    and in quotes, the comment after it), started under the work's title, its page at the row's end. */
 .wv-pp-wtable .row.wv-pp-wann { font-size: 0.92em; padding-inline-end: 8px; }
 .wv-pp-wtable .row.wv-pp-wann .cell { flex: 0 1 auto; padding: 0; font-synthesis: none; }
-.wv-pp-wtable .row.wv-pp-wann .cell.wv-pp-wannlead { flex: 0 0 var(--wv-pp-wannlead, 50px); min-width: 0; }
+.wv-pp-wtable .row.wv-pp-wann .cell.wv-pp-wannlead { flex: 0 0 var(--wv-pp-wsub-ann, 78px); min-width: 0; }
 .wv-pp-wtable .row.wv-pp-wann .wv-pp-wannicon { flex: none; width: 16px; height: 16px; align-self: center; margin-inline-end: 4px; -moz-context-properties: fill; }
 .wv-pp-wtable .row.wv-pp-wann .wv-pp-wanntext { flex: 1 1 0; max-width: fit-content; font-style: italic; }
 .wv-pp-wtable .row.wv-pp-wann .wv-pp-wannnote { flex: 2 1 0; max-width: fit-content; }
 .wv-pp-wtable .row.wv-pp-wann .wv-pp-wanntext + .wv-pp-wannnote { margin-inline-start: 6px; }
 .wv-pp-wtable .row.wv-pp-wann .cell.wv-pp-wannend { flex: none; margin-inline-start: auto; padding-inline-start: 12px; color: var(--fill-secondary, GrayText); font-variant-numeric: tabular-nums; }
 .wv-pp-wtable .row.wv-pp-wann:is(.selected, [aria-selected="true"]) .cell.wv-pp-wannend { color: inherit; }
-/* The twisty, Zotero's (chevron-8), before the title's icon; only in a table where a work has something under it, so that
-   the others' titles stay where they were. The title's header follows (--wv-pp-wtlead). */
-.wv-pp-wtable .row .wv-pp-wtw { flex: none; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-inline-start: -4px; align-self: center; }
+/* The twisty, Zotero's (chevron-8), at the row's start; only in a table where a work has something under it, so that the
+   others' cells stay where they were (people-wtable.ts gives its room to the first column and its title). */
+.wv-pp-wtable .row .wv-pp-wtw { flex: none; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; align-self: center; }
 .wv-pp-wtable .row .wv-pp-wtw > span { width: 8px; height: 8px; background: url("chrome://zotero/skin/8/universal/chevron-8.svg") center / 8px no-repeat; -moz-context-properties: fill, stroke; fill: var(--fill-secondary, GrayText); stroke: var(--fill-secondary, GrayText);
   transform: rotate(-90deg); transition: transform 0.125s ease; }
 .wv-pp-wtable .row .wv-pp-wtw:dir(rtl) > span { transform: rotate(90deg); }
 .wv-pp-wtable .row .wv-pp-wtw[data-open="true"] > span { transform: none; }
 .wv-pp-wtable .row:is(.selected, [aria-selected="true"]) .wv-pp-wtw > span { fill: currentColor; stroke: currentColor; }
 @media (prefers-reduced-motion: reduce) { .wv-pp-wtable .row .wv-pp-wtw > span { transition: none; } }
-/* An attachment or a note under its work: Zotero's child row (its icon, its title), one step in. */
+/* An attachment or a note under its work: Zotero's child row (its icon, its title), its twisty one step in. */
 .wv-pp-wtable .row.wv-pp-wkid { padding-inline-end: 8px; }
 .wv-pp-wtable .row.wv-pp-wkid .cell { padding: 0; }
-.wv-pp-wtable .row.wv-pp-wkid .cell.wv-pp-wannlead { flex: 0 0 var(--wv-pp-wannlead, 30px); min-width: 0; }
-.wv-pp-wtable .row.wv-pp-wkid .wv-pp-wtw { margin: 0 4px 0 0; }
-.wv-pp-wtable .row.wv-pp-wkid .wv-pp-wtw:dir(rtl) { margin: 0 0 0 4px; }
+.wv-pp-wtable .row.wv-pp-wkid .cell.wv-pp-wannlead { flex: 0 0 var(--wv-pp-wsub-arrow, 16px); min-width: 0; }
+.wv-pp-wtable .row.wv-pp-wkid .wv-pp-wtw { margin-inline-end: var(--wv-pp-wsub-gap, 0px); }
 .wv-pp-wtable .row.wv-pp-wkid .wv-pp-wicon { flex: none; width: 16px; height: 16px; margin: 0; margin-inline-end: 4px; align-self: center; }
 .wv-pp-wtable .row.wv-pp-wkid .cell.wv-pp-wkidtitle { flex: 0 1 auto; }
 .wv-pp-wtable .row.wv-pp-wkid .cell.wv-pp-wannend { flex: none; margin-inline-start: auto; padding-inline-start: 12px; color: var(--fill-secondary, GrayText); }
@@ -563,7 +562,7 @@ class _PeopleWannotsMixin {
         for (const k of ["data-wv-pp-ip-work", "data-wv-pp-ip-ann"]) ip.removeAttribute(k);
         let box = had && had.getAttribute("data-wv-pp-ip-zot") === kind ? had : null;
         if (!box) {
-            box = wvHtmlEl(doc, "div", "wv-pp-ip-zot", undefined, this._wvPaMain(win, ip, kind === "file"));
+            box = wvHtmlEl(doc, "div", "wv-pp-ip-zot", undefined, this._wvPaMain(win, ip, kind === "file")) as HTMLElement;
             box.setAttribute("data-wv-pp-ip-zot", kind);
             for (const [tag, pane] of kind === "note" ? [["note-editor", ""]] : [["item-pane-header", ""], ["attachment-box", "attachment-info"], ["tags-box", "tags"], ["related-box", "related"]]) {
                 const el = doc.createXULElement(tag);

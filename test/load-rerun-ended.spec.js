@@ -10,6 +10,8 @@ describe("Weavero — test harness: rerun alone after its suite ended", function
     const order = [];
     /** @type {any} */
     let target = null;
+    /** @type {any} */
+    let target2 = null;
     const L = () => /** @type {any} */ (wvT).load;
 
     describe("a suite that ends first", function () {
@@ -39,6 +41,29 @@ describe("Weavero — test harness: rerun alone after its suite ended", function
 
         it("a test that fails under load keeps its functions: recordFailure calls keepForRerun", function () {
             assert.include(String(L().recordFailure), "keepForRerun(", "recordFailure keeps the failed test's functions");
+        });
+    });
+
+    // The weekly second pass (WV_TEST_SECOND_PASS=1): a spec that keeps something of its first pass is red in it.
+    describe("a suite whose list is never emptied", function () {
+        /** @type {number[]} */
+        const kept = [];
+        /** @type {any[]} */
+        const cases = [];
+        before(function () { kept.push(1); });
+        cases.push(it("its first case sees what the first pass left", function () { assert.lengthOf(kept, 1); }));
+        cases.push(it("its second case does not look", function () {}));
+        after(function () { for (const t of cases) L().keepForRerun(t); target2 = cases; });
+    });
+
+    describe("the second pass", function () {
+        it("lists the case that keeps something, not the other, and leaves the run's counts", async function () {
+            this.timeout(60000);
+            const was = L().reporterCounts();
+            const r = await L().secondPass([target2[0].parent], (t) => target2.includes(t));
+            assert.strictEqual(r.cases, 2);
+            assert.deepEqual(r.reds.map((x) => [x.title.split(" ").slice(-9).join(" "), x.step]), [["its first case sees what the first pass left", "the test"]]);
+            assert.deepEqual(L().reporterCounts(), was, "the counts of the run");
         });
     });
 });

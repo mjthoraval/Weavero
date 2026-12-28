@@ -4,7 +4,7 @@
 // The facts are those of the rule that puts a researcher in that view
 // (wvPpInfos' `conflict`); the records are invented.
 import { expect } from "chai";
-import { wvPpConflicts, wvPpConflictText, wvPpInfos, wvPpMoreOf, wvPpTableSort, wvPpYearsBeside, wvPpYearsMean } from "../../src/lib/people-list";
+import { wvPpConflicts, wvPpConflictText, wvPpInfos, wvPpMoreOf, wvPpTableSort, wvPpYearsBeside, wvPpYearsMean, wvPpConflictOf } from "../../src/lib/people-list";
 import type { WvPpConflictWords } from "../../src/lib/people-list";
 import { wvPpNewRecord, wvPpMerge, wvPpAct } from "../../src/lib/people-record";
 import type { WvPpRecord, WvPpLine } from "../../src/lib/people-record";
@@ -83,6 +83,15 @@ describe("lib/people-list -- wvPpConflicts(), wvPpConflictText()", () => {
         expect(text(r)).to.equal("Institution: Univ. A ORCID · Univ. D IdRef (new)");
     });
 
+    it("a value set aside by a choice is not new when another source gives it too", () => {
+        const r = rec("Testm", "Mo", [["phd.year", "2008", "wikidata"], ["phd.year", "2009", "orcid"]]);
+        wvPpAct(r, "phd.year", "2008", "keep");
+        wvPpMerge(r, [{ fact: "phd.year", value: "2009", source: "idref", status: "suggested" }], "2026-12-20");
+        expect(text(r)).to.equal("");
+        wvPpMerge(r, [{ fact: "phd.year", value: "2010", source: "thesesfr", status: "suggested" }], "2026-12-21");
+        expect(text(r), "a third year is").to.contain("2010");
+    });
+
     it("a country is written as the caller shows it", () => {
         const r = rec("Teste", "Eve", [["country", "FR", "orcid"], ["country", "NL", "scholar"]]);
         const names: Record<string, string> = { FR: "France", NL: "Netherlands" };
@@ -116,6 +125,17 @@ describe("lib/people-list -- wvPpConflicts(), wvPpConflictText()", () => {
     it("no conflict: no text", () => {
         expect(wvPpConflicts(rec("Testk", "Kim", [["phd.year", "1990", "wikidata"]]))).to.deep.equal([]);
         expect(wvPpConflictText([], WORDS)).to.equal("");
+    });
+    it("the spelling shown, a source once, the ids of a link; a span of one year is that year", () => {
+        expect(text(rec("Testl", "Lou", [["phd.institution", "Dune college", "wikidata"], ["phd.institution", "Dune College", "orcid"], ["phd.institution", "Fjord University", "idref"]])))
+            .to.equal("PhD institution: Dune College Wikidata, ORCID · Fjord University IdRef");
+        const v = rec("Testm", "Moe", [["phd.year", "1988", "wikidata"], ["phd.year", "1989", "orcid"]]);
+        v.lines.push({ fact: "phd.year", value: "1988", source: "wikidata", status: "suggested", via: "Q5" });
+        expect(text(v)).to.equal("PhD year: 1989 ORCID · 1988 Wikidata");
+        const a = rec("Testn", "Nan", [["link.advisor", "Ada Nomen", "thesesfr"]]), ref = { orcid: "0000-0002-1111-1111" };
+        wvPpMerge(a, [{ fact: "link.advisor", value: "Bruno Marlow", source: "wikidata", status: "suggested", ref }], "2026-11-20");
+        expect((wvPpConflictOf(a, "link.advisor") || []).map((x) => [x.value, x.ref])).to.deep.equal([["Bruno Marlow", ref]]);
+        expect(wvPpYearsMean("2018–2018", "openalex")).to.deep.equal({ kind: "paper", from: "2018", to: "" });
     });
 });
 

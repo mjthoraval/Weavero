@@ -188,4 +188,49 @@ describe("Weavero — Researchers: the cards' many values on a line, people as c
         q("[data-wv-pp-act='page-done']").click();
         assert.isOk(await wvT.waitFor(() => (mode() === "view" ? true : null), 4000, 30), "back to the view mode");
     });
+
+    // look142 (MJT 2026-12-25 18:56, of a known person drawn as blue text only: "This blue is difficult to read. Why not the
+    // same identification mark as in the item pane of the library tab?").
+    it("not as a chip (the edit mode, the list's pane): the library's mark before a linked person who has a page, their name in the text's colour; the others keep their link; the names in line", async function () {
+        const look = async (host, where) => {
+            const vts = () => { const h = q(host + " [data-wv-pp-fact='link.linked']"); return h ? Array.from(h.querySelectorAll(":scope > .wv-pp-val > .wv-pp-vtext")) : []; };
+            assert.isOk(await wvT.waitFor(() => (vts().length === PEOPLE.length ? true : null), 8000, 40), where + ": the linked people, " + vts().length);
+            const known = vts().find((t) => t.getAttribute("data-wv-pp-target") === co.id), others = vts().filter((t) => t !== known);
+            assert.isOk(known, where + ": Carl Coadv");
+            const plain = win.getComputedStyle(known.closest(".wv-pp-val")).color;
+            assert.strictEqual(win.getComputedStyle(known).color, plain, where + ": the text's colour");
+            assert.isFalse(known.hasAttribute("role"), where + ": his name is text");
+            const m = known.querySelector(".wv-pp-cmark");
+            assert.isOk(m, where + ": his mark");
+            assert.strictEqual(m.getAttribute("role"), "button");
+            assert.strictEqual(m.getAttribute("tabindex"), "0");
+            assert.include(m.getAttribute("title"), "is in Researchers");
+            const mb = m.getBoundingClientRect(), x = (t) => { const r = win.document.createRange(); r.selectNodeContents(t.querySelector(".wv-pp-vname").lastChild); return r.getClientRects()[0]; };
+            assert.closeTo(x(known).left - mb.right, 4, 1, where + ": 4 px before the name");
+            assert.closeTo(mb.top + mb.height / 2, x(known).top + x(known).height / 2, 2.5, where + ": at the name's middle");
+            const fv = known.closest(".wv-pp-fvals").getBoundingClientRect();
+            assert.isAtLeast(mb.left, fv.left - 0.5, where + ": inside the field");
+            for (const t of others) {
+                assert.isNull(t.querySelector(".wv-pp-cmark"), where + ": none before one without a page");
+                assert.strictEqual(t.getAttribute("role"), "link", where + ": a click offers to add them");
+                assert.notStrictEqual(win.getComputedStyle(t).color, plain, where);
+                assert.closeTo(x(t).left, x(known).left, 0.6, where + ": the names in line");
+            }
+            return m;
+        };
+        await open(rec.id);
+        const v = wv._wvPeopleViewOf(win);
+        v.pageEdit = true; v.pageEditFor = rec.id;
+        try {
+            wv._wvPeopleTabRender(win);
+            const m = await look(".wv-pp-main", "the edit mode");
+            m.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            assert.isOk(await wvT.waitFor(() => (page() && page().getAttribute("data-wv-pp-record") === co.id ? true : null), 8000, 40), "Enter on the mark: his page");
+        }
+        finally { v.pageEdit = false; v.pageEditFor = null; }
+        v.sel = null; v.view = "table"; v.paneSel = rec.id; v.checked = new Set();
+        wv._wvPeopleTabRender(win);
+        (await look(".wv-pp-pane", "the pane")).click();
+        assert.isOk(await wvT.waitFor(() => (page() && page().getAttribute("data-wv-pp-record") === co.id ? true : null), 8000, 40), "a click on the mark: his page");
+    });
 });

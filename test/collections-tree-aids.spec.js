@@ -150,6 +150,21 @@ describe("Weavero — collections-tree reading aids", () => {
         assert.lengthOf(opened, 3); assert.deepEqual([...selected], [0]);
     });
 
+    // Zotero 11 (a14e76b35) takes the row's index: selecting it for the menu left "Open in New Tab"'s first tab on it.
+    it("right-clicking a pinned parent where Zotero leaves the row unselected: its index handed over, nothing selected", () => {
+        Zotero.Prefs.set(PREF, 5);
+        const f = fake(30), opened = [];
+        const cv = /** @type {any} */ (f.win.ZoteroPane.collectionsView);
+        cv.tree.setTargetRow = () => {};
+        cv.tree.props = { skipContextMenuSelection: true };
+        /** @type {any} */ (f.win.ZoteroPane).onCollectionsContextMenuOpen = (e, x, y, i) => { opened.push([e.type, x, y, i]); };
+        wv._wvCollAidsUpdate(f.win);
+        const ME = Zotero.getMainWindow().MouseEvent;
+        f.tree.querySelectorAll(".wv-coll-sticky .row")[1].dispatchEvent(new ME("contextmenu", { bubbles: true, cancelable: true, screenX: 12, screenY: 34 }));
+        assert.deepEqual(opened, [["contextmenu", 12, 34, 1]]);
+        assert.deepEqual(f.selected, []);
+    });
+
     it("the shutdown sweep removes the pinned rows whole, never unwraps them into the tree", () => {
         // 2026-09-25: a class-only overlay holding .row children was
         // UNWRAPPED by _wvStripWindowChrome, leaving stray rows after

@@ -28,6 +28,9 @@ describe("Weavero — backlinks index, section, column and chip", function () {
     };
     const ids = (list) => list.map(s => s.srcID).sort((a, b) => a - b);
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvBlEnsure", "_wvBlDirect", "_wvBlCount", "_wvBlRenderBody", "_wvBlRegisterSection", "_wvBlIndexSource",
@@ -65,6 +68,7 @@ describe("Weavero — backlinks index, section, column and chip", function () {
         try { wv._clearAllFilters(); } catch (e) {}
         await wvT.erase(...made);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("the index sees every link form in the three sources", async function () {
         const d1 = wv._wvBlDirect(P1);

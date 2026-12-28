@@ -157,14 +157,62 @@ const SESSIONS = {
         await quiet();
     },
 
-    /** Everything is back: which windows. Then `plan.close`, by the user: "second" the second main window, "reader" the
-     *  reader windows, "others" both, "all" the last one too, Zotero running on as on a Mac; Zotero `wait` ms later. */
+    /** Three documents open in the main window. */
+    async docs(plan, out) {
+        const ids = out.items = [];
+        for (const n of [1, 2, 3]) {
+            const f = PathUtils.join(PathUtils.tempDir, "wvq-doc-" + n + ".pdf");
+            await IOUtils.writeUTF8(f, plan.pdf);
+            ids.push((await Zotero.Attachments.importFromFile({ file: Zotero.File.pathToFile(f) })).id);
+            await Zotero.Reader.open(ids.at(-1), null, { openInWindow: false });
+        }
+        await sleep(2500);   // fixed-wait: the saves of all this are issued
+        await quiet();
+    },
+
+    /** Everything is back: which windows. Then, by the user: `plan.load`, documents of the main window shown in it, their
+     *  pages loaded; `plan.second`, a second main window with that document; `plan.shut`, tabs of the main window closed. Then `plan.close`, by the user: "second" the second main window, "reader" the
+     *  reader windows, "others" both, "main" the first main window, "again" that one twice, "all" the last one too, Zotero running on as on a Mac; Zotero `wait` ms later. */
     async back(plan, out) {
         await until("the end of the restore", () => !Zotero.Weavero.plugin._wvTabGroupRestoreGuard, 60000);
         await sleep(1000);   // fixed-wait: a window too many would come now
         Object.assign(out, open());
-        const c = plan.close;
+        const c = plan.close, main = Zotero.getMainWindow(), tab = (id) => main.Zotero_Tabs._tabs.find((t) => t.data && t.data.itemID === id);
+        for (const id of plan.load || []) {
+            main.Zotero_Tabs.select(tab(id).id);
+            await until("a page loaded", () => Zotero.Reader._readers.some((r) => r.itemID === id && r._internalReader));
+        }
+        if (plan.second) {
+            const p = Zotero.Weavero.plugin, s = p._wvSpawnMainWindowStart({ tabs: [{ type: "library", title: "My Library", selected: false }, { type: "reader", title: "wvq-doc", data: { itemID: plan.second }, selected: true }] });
+            if (!await p._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 30000 })) throw new Error("no second main window");
+            await sleep(3000);   // fixed-wait: its document's page, whose first unload is not the window's
+        }
+        for (const id of plan.shut || []) main.Zotero_Tabs.close(tab(id).id);
+        if (plan.reader) {   // a document in a window of its own; `plan.tab`: that window closed, and the document a tab again
+            await Zotero.Reader.open(plan.reader, null, { openInWindow: true, allowDuplicate: !!plan.twice });   // `plan.twice`: its tab stays
+            await until("the reader window", () => open().readers.includes(plan.reader));
+            await sleep(1500);   // fixed-wait: Weavero's own wiring of it
+            if (plan.tab) {
+                for (const r of Zotero.Reader._readers.filter((x) => x._window && !x.tabID)) r._window.close();
+                await until("the reader window gone", () => !open().readers.length);
+                await Zotero.Reader.open(plan.reader, null, { openInWindow: false });
+            }
+        }
+        if (plan.shut || plan.second) { await sleep(1500); /* fixed-wait: a save of it would be issued */ await quiet(); out.then = open(); }
         if (!c) return;
+        if (c === "main") { main.close(); await until("one main window", () => Zotero.getMainWindows().length === 1); await sleep(plan.wait); return; }
+        if (c === "again") {   // the main window closed, opened again beside the reader window, closed before its tabs come back
+            main.close();
+            await until("no main window", () => !Zotero.getMainWindows().length);
+            await sleep(500);   // fixed-wait: as a person's next press
+            Zotero.openMainWindow();
+            const w = await until("the main window again", () => { const x = Zotero.getMainWindow(); return x && x !== main && x.ZoteroPane && x.ZoteroPane.itemsView && x; });
+            out.loading = w.ZoteroPane.progressWindow === false;
+            w.close();
+            await until("no main window", () => !Zotero.getMainWindows().length);
+            await sleep(plan.wait);
+            return;
+        }
         if (c === "all") Services.startup.enterLastWindowClosingSurvivalArea();
         if (c !== "reader") Zotero.getMainWindows().find((x) => x._wvManagedWindow).close();
         if (c !== "second") {

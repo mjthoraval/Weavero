@@ -127,6 +127,33 @@ describe("Weavero — with no session current, a change of session loses nothing
         }
     });
 
+    describe("a further window with library tabs only (Zotero 11)", () => {
+        const libs = w => w.Zotero_Tabs._tabs.filter(t => String(t.type).startsWith("library"));
+        before(function () { if (!native()) this.skip(); });   // version: such a window is Zotero 11's
+
+        for (const current of [false, true]) {
+            it((current ? "a session is current" : "no session is current") + ": New Session records it, and it comes back", async () => {
+                await store(current ? [S("a", [[]])] : [], current ? "a" : null);
+                const w2 = await wvT.openMainWindow();
+                assert.isOk(w2, "fixture: a second window");
+                const row = "T" + Zotero.Libraries.userLibraryID;
+                w2.Zotero_Tabs.addLibraryTab({ title: "wv-" + row, select: false, state: { collections: [row], focusedCollection: row } });
+                assert.lengthOf(libs(w2), 2, "fixture: with two library tabs");
+                assert.isFalse([0, 1, 2, 3, 4].some(open), "fixture: no document is open");
+                await wv._wvTabSessionNewEmpty(win);
+                assert.lengthOf(Zotero.getMainWindows(), 1, "fixture: it went through");
+                const has = s => ((s && s.windows) || []).some(w => (w.libraryTabs || []).length === 2);
+                const holder = list().find(has);
+                assert.isOk(holder, "a session has that window");
+                if (current) assert.equal(holder.id, "a", "the one that was current");
+                assert.isTrue((await inFile()).sessions.some(has), "and in the file");
+                await wv._wvTabSessionSwitch(holder.id);
+                assert.isOk(await wvT.waitFor(() => Zotero.getMainWindows().length === 2, 15000), "both windows are back");
+                assert.sameMembers(Zotero.getMainWindows().map(w => libs(w).length), [1, 2], "with their library tabs");
+            });
+        }
+    });
+
     describe("the automatic session holds the user's work", () => {
         const main = () => S(AUTO, [[0, 1]]);
         /** Every way to "no session is current", with the documents open then (`now`). */

@@ -33,8 +33,11 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { wvAnnotationAuthor } from "../lib/ann-author";
+import { wvOlRemoveLifting } from "../lib/outline-lift";
 import { wvTopBox } from "../lib/top-box";
-import type { WvJrCalls } from "./jump-room";
+import type { WvJrCalls, WvJrTree } from "./jump-room";
+import { wvTabSessionErrText } from "../lib/tab-session";
 import { URL_GLOBE_SVG, URL_EXTERNAL_SVG, WV_AMBER_THEMED, WV_FUNNEL_STEM_COLOR, wvRibbonSvg } from "./constants";
 import { BM_HOVERCARD_CSS, WV_PIN_ICON_URI } from "./reader-panels";
 import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvHtmlEl, winOf, wvTouch } from "../lib/dom";
@@ -42,12 +45,15 @@ import { wvOnRealHover } from "../lib/hover";
 import { wvDismissOff, wvOutsideClick } from "../lib/dismiss";
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance } from "../lib/compat";
+import type { WvOpenWindows } from "./open-state";
 import { wvStoreWrite, wvStoreRead, wvStoreRetry } from "../lib/store";
 import { wvBmGkDecode, wvBmGkEncode, wvBmGkStamp, wvBmGkChanges, type WvBmGkResolver } from "../lib/bm-groupkey";
+import { wvBmSearchLinks } from "../lib/bm-search";
+import { wvBmNameUnsure } from "../lib/bm-name";
 import { wvNdLibKey, wvNdLibraryIDOf } from "./nondup";
 import { wvPrErrText } from "../lib/prefs-reset";
 import { wvTimeout } from "../lib/timers";
-import { wvMenuItem, wvMenuImage, wvItemIconURL, wvAttIconFix } from "../lib/menu";
+import { wvMenuItem, wvMenuImage, wvItemIconURL, wvAttIconFix, wvMenuAlign } from "../lib/menu";
 import { wvMainWins, wvOpenLibraryView, wvViewEl, wvViewEls } from "../lib/windows";
 import { wvAccel } from "../lib/keys";
 import { wvSvgEl } from "../lib/svg";
@@ -56,8 +62,9 @@ import { wvPaneSidePlace } from "../lib/pane-side";
 import { wvDataColor, wvSetIconFill } from "../lib/style";
 import { wvLinkColor, wvLinkClassRules } from "../lib/links";
 import { wvL10n, wvStr, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
-import { wvUnsavedAfter, wvUnsavedNotice } from "../lib/unsaved";
+import { wvItemsLockedTip, wvItemsSave, wvUnsavedAfter, wvUnsavedNotice } from "../lib/unsaved";
 import { wvOutlineBuildFp } from "../lib/outline-build";
+import { wvCollMenuRef, wvCollMenuRows } from "../lib/coll-menu";
 import type { WvPinHooks } from "./left-pins";
 
 /** A bookmark that may hold a place on a page (_wvBmLand). */
@@ -87,6 +94,8 @@ interface WvBmTickWin { closed?: boolean; setTimeout?(f: () => void, ms: number)
  *  bookmarks-layouts plan 2026-12-05, shared defect (c)): its collections-menu entry's listeners,
  *  its trees' library-row drag sources. Module WeakMaps, so nothing shows on the window. */
 const BM_COLL_MENU: WeakMap<object, { menu: Element; onShowing: (ev: Event) => void; onHidden: (ev: Event) => void }> = new WeakMap();
+/** The last place asked of each tree (_bmPlaceRowTop). */
+const BM_PLACED: WeakMap<object, object> = new WeakMap();
 const BM_LIB_DRAG: WeakMap<object, WvBmLibDrag[]> = new WeakMap();
 const BM_POPUP_ID = "wv-bookmarks-popup";       // the <panel>
 const BM_INNER_ID = "wv-bookmarks-inner";
@@ -98,20 +107,6 @@ const BM_CHIP_PANEL_W = 340;
 export const BM_STYLE_ID = "wv-bookmarks-style";
 const BM_ROW_MENU_ID = "wv-bm-row-menu";
 
-/** Labels in one column: in a menu where an entry has an icon, the entries without one keep the icon's
- *  room, with nothing drawn in it. A bookmark's menu put Go to / Show Only / Show All Sections, Pin to
- *  Toolbar and Remove from Toolbar ~23 px left of the entries with an icon (G-20261220-18). Gecko's own
- *  gutter (toolkit menupopup.js, `needsgutter`; "always": not recomputed at popupshowing): menu.css then lays
- *  out every entry's icon box, on Zotero 11 hidden ("avoids showing the broken image border"), on 10 a XUL
- *  image without a source. Not the iconic class: on Zotero 11 it draws that border, an empty square. Not on
- *  macOS, whose menus are native. Guard: test/bookmark-menu-guifix.spec.js. */
-function bmAlignMenuLabels(menu: Element) {
-    try {
-        if (Zotero.isMac) return;
-        if (menu.querySelector(":scope > :is(.menuitem-iconic, .menu-iconic)")) menu.setAttribute("needsgutter", "always");
-    }
-    catch (e) {}
-}
 // Annotation-type SVG glyphs — same paths the reader-sidebar chip popup
 // uses (kept in sync with RP_ANN_TYPE_SVG in reader-panels.ts).
 const BM_ANN_TYPE_SVG: { [k: string]: string } = {
@@ -467,9 +462,14 @@ const BM_EDITDLG_CSS = [
     // to the box edges via negative margins; the rest of the box keeps its pad.
     ".wv-bm-editdlg-header{margin:-14px -14px 6px -14px;padding:8px 14px;font-size:12px;font-weight:600;opacity:.9;cursor:move;-moz-user-select:none;user-select:none;border-bottom:1px solid var(--material-panedivider,rgba(127,127,127,.4));border-radius:8px 8px 0 0;background:var(--fill-quinary,rgba(127,127,127,.06));}",
     ".wv-bm-editdlg-caption{font-size:10px;font-weight:600;opacity:.65;text-transform:uppercase;letter-spacing:.04em;margin-top:2px;}",
-    ".wv-bm-editdlg-input,.wv-bm-editdlg-textarea{box-sizing:border-box;width:100%;font:inherit;font-size:13px;padding:6px 8px;border-radius:5px;border:1px solid var(--material-panedivider,rgba(127,127,127,.4));background:var(--fill-quinary,rgba(127,127,127,.06));color:inherit;}",
+    // margin-inline: Zotero's windows give an input one (global-shared.css: 4px on Zotero 10, 3.25px on 11) and a textarea
+    // none, so the Title and URL fields stood to the right of the rest.
+    ".wv-bm-editdlg-input,.wv-bm-editdlg-textarea{box-sizing:border-box;width:100%;margin-inline:0;font:inherit;font-size:13px;padding:6px 8px;border-radius:5px;border:1px solid var(--material-panedivider,rgba(127,127,127,.4));background:var(--fill-quinary,rgba(127,127,127,.06));color:inherit;}",
     ".wv-bm-editdlg-textarea{resize:vertical;min-height:68px;line-height:1.4;}",
     ".wv-bm-editdlg-input:focus,.wv-bm-editdlg-textarea:focus{outline:none;border-color:var(--color-accent,#4072e5);}",
+    // A comment the user cannot edit: Zotero's grey for the words of what is disabled; it can be selected and copied.
+    ".wv-bm-editdlg-textarea:read-only{color:var(--fill-secondary,#7f7f7f);}",
+    ".wv-bm-editdlg-textarea:read-only:focus{border-color:var(--material-panedivider,rgba(127,127,127,.4));}",
     ".wv-bm-editdlg-buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:8px;}",
     ".wv-bm-editdlg-btn{font:inherit;font-size:12px;padding:5px 14px;border-radius:5px;border:1px solid var(--material-panedivider,rgba(127,127,127,.4));background:var(--fill-quinary,rgba(127,127,127,.08));color:inherit;cursor:pointer;}",
     ".wv-bm-editdlg-btn:hover{background:var(--fill-quarternary,rgba(127,127,127,.16));}",
@@ -828,7 +828,7 @@ class _BookmarksMixin {
             let root: any = null;
             // lib/store.ts: corrupt -> moved aside, fresh; unreadable -> kept,
             // store read-only this session (a persist must never replace it).
-            const r = await wvStoreRead(this._wvOutlineFilePath());
+            const r = await wvStoreRead(this._wvOutlineFilePath(), { guard: true });
             if (r.status === "io-error") this._wvOutlineReadOnly = true;
             const j = r.doc;
             const usable = !!(j && j.outlines && typeof j.outlines === "object" && !Array.isArray(j.outlines));
@@ -886,6 +886,8 @@ class _BookmarksMixin {
      *  point: every write records its step first (`_wvOlUndoCapture`). */
     _wvOutlinePersist() {
         if (!this._wvOutlineRoot) return Promise.resolve();
+        try { this._wvOutlinePinEditsCheck(); }
+        catch (e) { Zotero.logError(e as Error); }   // the save goes on
         this._wvOlUndoCapture();
         if (this._wvOutlineReadOnly) {
             Zotero.debug("[Weavero] outlines persist skipped: store is read-only (unreadable at load)");
@@ -961,19 +963,23 @@ class _BookmarksMixin {
 
     /** "Add Outline Entry", "Delete 2 Outline Entries", "Rename Outline
      *  Entry", "Move Outline Entry" (a reorder or re-indent), "Edit Outline
-     *  Entry" (region, kind, spacing mark); a mix reads "Edit Outline". */
+     *  Entry" (region, kind, spacing mark); a mix reads "Edit Outline". The
+     *  entries a deletion moved up a level are part of the deletion. */
     _wvOlUndoLabel(changes: any[], docBefore: any, docAfter: any): string {
         if (!docBefore && docAfter) return wvStr("weavero-undo-outline-create");
         if (docBefore && !docAfter) return wvStr("weavero-undo-outline-remove");
-        let added = 0, removed = 0, renamed = 0, moved = 0, edited = 0;
+        let added = 0, removed = 0, renamed = 0, moved = 0, edited = 0, lifted = 0;
         const without = (r: any, drop: string[]) => { const o: any = {}; for (const k of Object.keys(r)) if (!drop.includes(k)) o[k] = r[k]; return JSON.stringify(o); };
         for (const c of changes) {
             if (!c.before) added++;
             else if (!c.after) removed++;
             else if (!c.moved && c.before.title !== c.after.title && without(c.before, ["title"]) === without(c.after, ["title"])) renamed++;
-            else if (without(c.before, ["indentLevel"]) === without(c.after, ["indentLevel"])) moved++;
+            else if (without(c.before, ["indentLevel"]) === without(c.after, ["indentLevel"])) {
+                if (!c.moved && (c.after.indentLevel || 0) < (c.before.indentLevel || 0)) lifted++; else moved++;
+            }
             else edited++;
         }
+        if (!removed || added || renamed || moved || edited) moved += lifted;
         const kinds = ([["add", added], ["delete", removed], ["rename", renamed], ["move", moved], ["edit", edited]] as Array<[string, number]>).filter(k => k[1] > 0);
         if (kinds.length !== 1) return wvStr("weavero-undo-outline-mixed");
         const [verb, n] = kinds[0];
@@ -1225,13 +1231,16 @@ class _BookmarksMixin {
         return e;
     }
 
-    /** Delete a curated outline entry by id. */
-    async _wvOutlineDeleteEntry(libraryID: number, itemKey: string, id: string) {
+    /** Delete a curated outline entry by id. The entries under it stay, one level up, in its place (lib/outline-lift.ts);
+     *  `lift` false: taken out alone, as an old undo step wants it. */
+    async _wvOutlineDeleteEntry(libraryID: number, itemKey: string, id: string, lift = true) {
         await this._wvOutlineInit();
         const d = this._wvOutlineDoc(libraryID, itemKey);
         if (!d || !Array.isArray(d.entries)) return;
         const i = d.entries.findIndex((e: any) => e.id === id);
-        if (i >= 0) { d.entries.splice(i, 1); await this._wvOutlinePersist(); }
+        if (i < 0) return;
+        if (lift) wvOlRemoveLifting(d.entries, i); else d.entries.splice(i, 1);
+        await this._wvOutlinePersist();
     }
 
     /** Rename a curated outline entry. */
@@ -1565,6 +1574,9 @@ class _BookmarksMixin {
                         : null;
                 }
                 case "treerow": {
+                    // A saved search by its own id: its row may be folded away.
+                    const sid = /^S(\d+)$/.exec(String(bm.rowID || ""));
+                    if (sid) { const s = Zotero.Searches.get(Number(sid[1])); return (s && s.name) ? String(s.name) : null; }
                     // Re-derive the live tree-row name (saved-search / special-
                     // view name) from the rowID via the main window's collections
                     // tree, so a renamed treerow can see + reset to its source
@@ -1610,6 +1622,16 @@ class _BookmarksMixin {
         if (!bm || bm.type === "folder") return false;
         if (bm.renamed != null) return !!bm.renamed;
         return bm.originalLabel != null && bm.label !== bm.originalLabel;
+    }
+
+    /** The name every list shows for `bm` in place of its stored label: a session's, a collection's or a saved
+     *  search's live name, until the user renames the bookmark. Null: the stored label (another kind, a target
+     *  that is gone). Draw time only, nothing written back. */
+    _bmShownLabel(bm: { id?: string; type?: string; label?: string; rowID?: string; created?: string } | null | undefined): string | null {
+        const sess = this._wvSessBmShownLabel(bm);
+        if (sess != null) return sess;
+        if (!bm || !(bm.type === "collection" || (bm.type === "treerow" && /^S\d+$/.test(bm.rowID || ""))) || this._bmReaderIsRenamed(bm) || wvBmNameUnsure(bm)) return null;
+        return this._bmReaderDeriveSourceLabel(bm);
     }
 
     /** The bookmark's ORIGINAL (auto-generated) name — the live source name when
@@ -2249,7 +2271,7 @@ class _BookmarksMixin {
             // empty in-memory store that no persist is allowed to write.
             // (lib/store.ts answers the three cases; a document that parses
             // but does not normalize is treated as corrupt the same way.)
-            const r = await wvStoreRead(path);
+            const r = await wvStoreRead(path, { guard: true });
             let writeGroupMove = false, odd = false;
             if (r.status === "missing") {
                 this._bmDoc = { version: 2, bookmarks: [] };
@@ -2283,6 +2305,9 @@ class _BookmarksMixin {
                 // Group libraries by group ID (DEC-1): before the other load passes,
                 // which look records up by their (now this computer's) numbers.
                 if (this._bmDoc && Array.isArray(this._bmDoc.bookmarks)) writeGroupMove = await this._bmGroupKeysLoad(path);
+            }
+            try { await this._bmMigrateSearchLinks(); } catch (e) {
+                Zotero.debug("[Weavero] _bmMigrateSearchLinks err: " + wvPrErrText(e));
             }
             try { this._bmMigratePageTypes(); } catch (e) {
                 Zotero.debug("[Weavero] _bmMigratePageTypes err: " + e);
@@ -2346,6 +2371,19 @@ class _BookmarksMixin {
             return this._bmDoc;
         })();
         return this._bmInitPromise;
+    }
+
+    /** Links to saved searches that "Add Link…" stored as items (lib/bm-search.ts). */
+    async _bmMigrateSearchLinks() {
+        const n = this._bmDoc ? await wvBmSearchLinks(this._bmDoc, {
+            item: (lib, key) => !!Zotero.Items.getIDFromLibraryAndKey(lib, key),
+            search: async (lib, key) => {
+                const id = Zotero.Searches.getIDFromLibraryAndKey(lib, key), s = id ? await Zotero.Searches.getAsync(id) : null;
+                return s ? String(s.name || "") : null;
+            },
+            link: (lib, key) => "zotero://select/" + this._zoteroLibPrefix(lib) + "/searches/" + key,
+        }) : 0;
+        if (n) this._bmPersistSilent();   // load-time migration: never an undo step
     }
 
     /** One-time migration of dev.13–dev.20 page bookmarks. The buggy
@@ -2644,15 +2682,7 @@ class _BookmarksMixin {
                             if (tp) types.set(tp, (types.get(tp) || 0) + 1);
                             const isPersonal = (typeof userLib === "number") && (it.libraryID === userLib);
                             if (!isPersonal) {
-                                let name = String((it as any).annotationAuthorName || "").trim();
-                                if (!name) {
-                                    try {
-                                        const uid = (it as any).createdByUserID;
-                                        if (uid && (Zotero as any).Users && (Zotero as any).Users.getName) {
-                                            name = String((Zotero as any).Users.getName(uid) || "").trim();
-                                        }
-                                    } catch (_) {}
-                                }
+                                const name = wvAnnotationAuthor(it, true).trim();
                                 if (name) authors.set(name, (authors.get(name) || 0) + 1);
                             }
                         }
@@ -2866,9 +2896,9 @@ class _BookmarksMixin {
 
     /** Flattened list of every entry in the tree (folders included). */
     _bmFlatten(nodes?: any[], out?: any[]): any[] {
-        nodes = nodes || this._bmRootArray();
+        const list = nodes || this._bmRootArray();
         out = out || [];
-        for (const n of nodes) {
+        for (const n of list) {
             out.push(n);
             if (n.type === "folder" && Array.isArray(n.children)) {
                 this._bmFlatten(n.children, out);
@@ -2879,11 +2909,11 @@ class _BookmarksMixin {
 
     /** Locate an entry anywhere in the tree → { parentArr, index, entry }. */
     _bmLocate(id: string, nodes?: any[]): any {
-        nodes = nodes || this._bmRootArray();
-        for (let i = 0; i < nodes.length; i++) {
-            if (nodes[i].id === id) return { parentArr: nodes, index: i, entry: nodes[i] };
-            if (nodes[i].type === "folder" && Array.isArray(nodes[i].children)) {
-                const found = this._bmLocate(id, nodes[i].children);
+        const list = nodes || this._bmRootArray();
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id) return { parentArr: list, index: i, entry: list[i] };
+            if (list[i].type === "folder" && Array.isArray(list[i].children)) {
+                const found = this._bmLocate(id, list[i].children);
                 if (found) return found;
             }
         }
@@ -2944,8 +2974,9 @@ class _BookmarksMixin {
             b.type === "treerow" && b.rowID === rowID);
     }
 
-    _bmAddTreeRowSync(rowID: string, libraryID: number, label: string) {
-        if (!this._bmDoc || !rowID || this._bmHasTreeRow(rowID)) return false;
+    /** `again`: a second bookmark of the same row is wanted, as for an item or a collection (dropped at a place). */
+    _bmAddTreeRowSync(rowID: string, libraryID: number, label: string, again = false) {
+        if (!this._bmDoc || !rowID || (!again && this._bmHasTreeRow(rowID))) return false;
         this._bmDoc.bookmarks.push({
             id: "wv-" + Zotero.Utilities.randomString(8),
             type: "treerow",
@@ -3407,9 +3438,11 @@ class _BookmarksMixin {
     /** Generic two-field bookmark editor: a Title input plus an optional
      *  Comment textarea, together in one centered XUL <panel>. Builds in `doc`
      *  (the main window OR the reader-window bookmark sidebar) and positions
-     *  using `win`. `commentValue === null` hides the comment field. On Save,
+     *  using `win`. `commentValue === null` hides the comment field; `commentLockedTip`
+     *  makes it read-only and says why. On Save,
      *  awaits `opts.onSave(newTitle, newComment)` — the caller owns persistence
-     *  and re-render. Enter saves from the title; Ctrl/⌘-Enter from anywhere;
+     *  and re-render; the window closes after it, and stays, with what was typed,
+     *  when it answers false (not saved, and said). Enter saves from the title; Ctrl/⌘-Enter from anywhere;
      *  Escape cancels. */
     _bmShowEditDialog(doc: any, win: any, opts: any) {
         try {
@@ -3521,6 +3554,12 @@ class _BookmarksMixin {
                 commentInput.className = "wv-bm-editdlg-textarea";
                 commentInput.setAttribute("rows", "4");
                 commentInput.value = String(opts.commentValue || "");
+                if (opts.commentLockedTip) {
+                    // As Zotero's reader shows another member's annotation: its word when there is no comment.
+                    commentInput.readOnly = true;
+                    commentInput.setAttribute("placeholder", wvZoteroText("reader-read-only"));
+                    commentInput.setAttribute("title", opts.commentLockedTip);
+                }
                 box.appendChild(commentInput);
             }
 
@@ -3535,19 +3574,25 @@ class _BookmarksMixin {
             const host = wvPopupHost(doc);
             host.appendChild(panel);
             const close = () => { try { panel.remove(); } catch (_) {} };
+            let saving = false;
             const doSave = async () => {
+                if (saving) return;
+                saving = true;
                 const newTitle = (titleInput.value || "").trim();
                 const newComment = hasComment ? String(commentInput.value || "") : null;
                 const newUrl = hasUrl ? (urlInput.value || "").trim() : null;
-                close();
+                let kept: unknown = true;
                 // One Save = one undo step, however many fields it writes.
-                try { if (opts.onSave) await this._wvUndoBatch(() => opts.onSave(newTitle, newComment, newUrl)); }
-                catch (e) { Zotero.debug("[Weavero] bm edit save err: " + e); }
+                try { if (opts.onSave) kept = await this._wvUndoBatch(() => opts.onSave(newTitle, newComment, newUrl)); }
+                catch (e) { Zotero.logError(e as Error); }
+                saving = false;
+                if (kept !== false) close();
             };
-            cancelBtn.addEventListener("click", close);
+            const cancel = () => { if (!saving) close(); };   // while it is saved, the text may still be needed
+            cancelBtn.addEventListener("click", cancel);
             saveBtn.addEventListener("click", () => { doSave(); });
             panel.addEventListener("keydown", (e: any) => {
-                if (e.key === "Escape") { e.preventDefault(); close(); }
+                if (e.key === "Escape") { e.preventDefault(); cancel(); }
                 else if (e.key === "Enter" && (e.target === titleInput || e.target === urlInput)) { e.preventDefault(); doSave(); }
                 else if (e.key === "Enter" && wvAccel(e)) { e.preventDefault(); doSave(); }
             });
@@ -3661,24 +3706,30 @@ class _BookmarksMixin {
                     if (d) originalTitle = String(d);
                 } catch (_) {}
             }
+            const titleValue = this._bmShownLabel(entry) || entry.label || entry.itemKey || entry.collectionKey || "";
+            // The name the bookmark has by this window: the one shown, then the one it saved last (a comment Zotero
+            // refuses keeps the window open for another Save). Not the store's: a name not touched here must not go
+            // over one given elsewhere meanwhile.
+            let titleHere = titleValue;
             this._bmShowEditDialog(win.document, win, {
-                titleValue: this._wvSessBmShownLabel(entry) || entry.label || entry.itemKey || entry.collectionKey || "",
+                titleValue,
                 originalTitle,
                 commentValue: curComment,
+                commentLockedTip: ann ? wvItemsLockedTip([ann]) : "",
                 // A plain URL bookmark's target IS a link, so expose it as an
                 // editable field. Other types store a structured target (keys /
                 // reader position) — handled in later steps of the feature.
                 urlValue: entry.type === "url" ? String(entry.url || "") : null,
                 urlCaption: "URL",
                 onSave: async (newTitle: string, newComment: string | null, newUrl: string | null) => {
-                    if (newTitle) {
-                        if (originalTitle != null && newTitle === originalTitle
-                                && entry.label !== originalTitle) {
+                    let kept = true;
+                    if (newTitle && newTitle !== titleHere) {
+                        if (originalTitle != null && newTitle === originalTitle) {
                             // Title set back to the original → real reset: clears
                             // the renamed flag so it resumes tracking the source.
-                            try { await strategy.resetName(); } catch (_) {}
-                        } else if (newTitle !== entry.label) {
-                            try { await strategy.rename(newTitle); } catch (_) {}
+                            try { await strategy.resetName(); titleHere = newTitle; } catch (_) {}
+                        } else {
+                            try { await strategy.rename(newTitle); titleHere = newTitle; } catch (_) {}
                         }
                     }
                     if (entry.type === "url" && newUrl != null && newUrl !== String(entry.url || "")) {
@@ -3695,14 +3746,17 @@ class _BookmarksMixin {
                                 // A Zotero DATA write: Zotero's own history
                                 // undoes it (Edit > Undo in the main window),
                                 // labelled with its edit-field message.
-                                try { ann.annotationComment = newComment; await ann.saveTx({ undoAction: "undo-action-edit-field", undoActionArgs: { field: wvStr("weavero-bm-edit-comment-caption"), count: 1 } }); }
-                                catch (e) { Zotero.debug("[Weavero] bm comment save err: " + e); }
+                                kept = await wvItemsSave(this, { store: "comment", title: wvStr("weavero-bm-edit-title"), items: [ann], win, more: [wvStr("weavero-bm-comment-kept")] }, () => {
+                                    ann.annotationComment = newComment;
+                                    return ann.saveTx({ undoAction: "undo-action-edit-field", undoActionArgs: { field: wvStr("weavero-bm-edit-comment-caption"), count: 1 } });
+                                });
                             }
                         } else if (newComment !== String(entry.comment || "")) {
                             try { await strategy.setComment(newComment); } catch (_) {}
                         }
                     }
                     try { strategy.reRender(); } catch (_) {}
+                    return kept;
                 },
             });
         } catch (e) {
@@ -3888,8 +3942,26 @@ class _BookmarksMixin {
                 return false;
             }
         };
+        // The next tick's look is this place's only while no other was asked on the tree (two quick clicks: the
+        // first one's put its row back over the second's).
+        const mine = cv ? {} : null;
+        if (cv && mine) BM_PLACED.set(cv, mine);
         if (!place()) return;
-        try { if (win && !win.closed && win.setTimeout) win.setTimeout(place, 0); } catch (_) {}
+        try { if (win && !win.closed && win.setTimeout) win.setTimeout(() => { if (cv && BM_PLACED.get(cv) === mine) place(); }, 0); } catch (_) {}
+    }
+
+    /** A library bookmark's row selected and put at the top in one step (jump-room.ts _wvJrGo). False: this
+     *  tree cannot (Zotero's own scroll chosen, a row hidden or left out): the caller's select, then its place. */
+    async _bmGoToRow(cv: WvJrTree | null | undefined, rowID: string, libraryID: number | null, win: WvBmTickWin): Promise<boolean> {
+        try {
+            if (!cv || String(Zotero.Prefs.get("weavero.bookmarkCollectionScroll") || "top") === "native") return false;
+            const P = this as unknown as WvJrCalls;
+            const newest = P._wvJrSay(cv);
+            const there = await P._wvJrReach(cv, rowID, libraryID);
+            // Another jump asked meanwhile: that one is the answer.
+            if (!newest()) return true;
+            return there && await P._wvJrGo(cv, rowID, rowID, win, newest);
+        } catch (e) { Zotero.debug("[Weavero] _bmGoToRow err: " + wvTabSessionErrText(e)); return false; }
     }
 
     /** `inWin`: the main window to show it in (default: the one focused last). */
@@ -3929,6 +4001,7 @@ class _BookmarksMixin {
                 await jumpToLibrary();
                 await toTab(typeof this._wvFtIsFeedLib === "function" && this._wvFtIsFeedLib(bm.libraryID) ? "feeds" : "collections");
                 const cv = zp.collectionsView;
+                if (await this._bmGoToRow(cv, "L" + bm.libraryID, bm.libraryID, win)) return;
                 if (cv && typeof cv.selectLibrary === "function") {
                     let ok: any = false;
                     try { ok = await cv.selectLibrary(bm.libraryID); } catch (_) {}
@@ -3946,6 +4019,7 @@ class _BookmarksMixin {
                 if (cv && typeof cv.selectByID === "function") {
                     const search = /^S\d+$/.test(String(bm.rowID)) ? Zotero.Searches.get(parseInt(String(bm.rowID).slice(1), 10)) : null;
                     const hidden = !!search && typeof (this as any)._wvHidIsHidden === "function" && (this as any)._wvHidIsHidden(search, win);
+                    if (!hidden && await this._bmGoToRow(cv, String(bm.rowID), search ? search.libraryID : bm.libraryID || null, win)) return;
                     let ok: any = false;
                     if (!hidden) { try { ok = await cv.selectByID(bm.rowID); } catch (_) {} }
                     if (!ok && search) await reveal(search);
@@ -3969,6 +4043,7 @@ class _BookmarksMixin {
                     // admits the collection and then toggles a parent row that is
                     // not there (`_rowMap` undefined): it throws. Not asked then.
                     const hidden = typeof (this as any)._wvHidCollHiddenDeep === "function" && (this as any)._wvHidCollHiddenDeep(col, win);
+                    if (!hidden && await this._bmGoToRow(zp.collectionsView, "C" + col.id, col.libraryID, win)) return;
                     let ok: any = false;
                     if (!hidden) { try { ok = await zp.collectionsView.selectCollection(col.id); } catch (_) {} }
                     if (!ok) await reveal(col);
@@ -4068,7 +4143,7 @@ class _BookmarksMixin {
             }
             if (!attachment) return null;
             // The reader type, for the "Open <type> in ..." entries (weavero.ftl $type).
-            let typeKey = null;
+            let typeKey: "pdf" | "epub" | "snapshot" | null = null;
             if (attachment.isPDFAttachment && attachment.isPDFAttachment()) typeKey = "pdf";
             else if (attachment.isEPUBAttachment && attachment.isEPUBAttachment()) typeKey = "epub";
             else if (attachment.isSnapshotAttachment && attachment.isSnapshotAttachment()) typeKey = "snapshot";
@@ -4141,8 +4216,8 @@ class _BookmarksMixin {
                     }
                 }
             }
-            const opened: any = wvOpenedInstance(await Zotero.Reader.open(t.attachment.id, t.location || null,
-                { openInWindow: !!openInWindow }));
+            const opened: any = openInWindow ? await (this as unknown as WvOpenWindows)._wvOpenReaderWindow(null, t.attachment.id, t.location || null)
+                : wvOpenedInstance(await Zotero.Reader.open(t.attachment.id, t.location || null, { openInWindow: false }));
             // Position bookmarks drop a 📌 marker — show it after the
             // reader is ready. `Zotero.Reader.open` returns three things:
             //   1. A Reader instance (a new tab/window was created)
@@ -4445,13 +4520,15 @@ class _BookmarksMixin {
         // it abutted New Collection (MJT, 2026-09-22).
         btn.style.setProperty("margin-inline-start", "8px");
         // Its picture and, on row 1 (the layout "Button and Section"), Zotero's ▾ beside it: the
-        // menu button's children built explicitly, as the collections funnel's (coll-funnel.ts);
-        // the ▾ shown by left-tabs.ts LT_CSS on row 1 only.
+        // menu button's children built explicitly, as the collections funnel's (coll-funnel.ts).
+        // The ▾ is hidden here and shown by left-tabs.ts LT_CSS on row 1 only: the layout of 1.2.5
+        // has no row 1 and not that sheet, and its button has no ▾.
         const icon = doc.createXULElement("image");
         icon.className = "toolbarbutton-icon";
         btn.appendChild(icon);
-        const mark = doc.createXULElement("image");
+        const mark = doc.createXULElement("image") as Element & ElementCSSInlineStyle;
         mark.className = "toolbarbutton-menu-dropmarker";
+        mark.style.setProperty("display", "none");
         btn.appendChild(mark);
         // Alt+Down opens it, as a menu button (Gecko's menu buttons; the plan's keyboard line).
         btn.addEventListener("keydown", (ev: Event) => {
@@ -5075,7 +5152,7 @@ class _BookmarksMixin {
                     if (!n) continue;
                     if (n.type === "folder") { walk(n.children || []); continue; }
                     if (q) {
-                        const t = String(n.label || "").toLowerCase();
+                        const t = String(this._bmShownLabel(n) || n.label || "").toLowerCase();
                         if (t.indexOf(q) < 0) continue;
                     }
                     if (st && !this._wvBmNodeMatchesChips(n, st)) continue;
@@ -5286,10 +5363,8 @@ class _BookmarksMixin {
             const cls = this._urlLinkClass(String(bm.url || ""));
             if (cls) label.classList.add(cls);
         }
-        // A session bookmark shows the session's live name until the user renames it
-        // (draw time only, nothing written back: session-bookmarks.ts).
-        const sessLabel = this._wvSessBmShownLabel(bm);
-        const labelText = sessLabel != null ? sessLabel : (bm.label || bm.itemKey || bm.collectionKey);
+        const live = this._bmShownLabel(bm);
+        const labelText = live != null ? live : (bm.label || bm.itemKey || bm.collectionKey);
         label.textContent = labelText;
         // In-doc location bookmarks (`position`/`page`/`text`) in the
         // library store get an inline "— in <attachment>" suffix so the
@@ -5619,12 +5694,12 @@ class _BookmarksMixin {
             // its source).
             {
                 const orig = this._bmReaderOriginalLabel(bm);
-                // A session bookmark the user never renamed SHOWS the session's live name
-                // (session-bookmarks.ts): its stored label is only the name at bookmark
-                // time, so compare with what the row shows, or a renamed session would
-                // offer a Reset that changes nothing on screen (plan 3.6: "when renamed").
-                const sessShown = this._wvSessBmShownLabel(bm);
-                const shown = sessShown != null ? sessShown : bm.label;
+                // A bookmark the user never renamed SHOWS its session's, collection's or search's
+                // live name: its stored label is only the name at bookmark time, so compare with
+                // what the row shows, or a renamed target would offer a Reset that changes
+                // nothing on screen (plan 3.6: "when renamed").
+                const live = this._bmShownLabel(bm);
+                const shown = live != null ? live : bm.label;
                 if (orig && orig !== shown) {
                     add("weavero-menu-bm-reset-name", () => {
                         this._bmResetBookmarkName(bm.id).then(() => this._bmRenderPopupList(win));
@@ -5654,7 +5729,7 @@ class _BookmarksMixin {
                 // Beside the right-clicked bookmark, in its own folder (G-20261220-17).
                 if (name) this._bmAddFolder(name, undefined, bm && bm.id).then(() => this._bmRenderPopupList(win));
             }, BM_MENU_NEWFOLDER_ICON);
-            bmAlignMenuLabels(menu);
+            wvMenuAlign(menu);
             const host = wvPopupHost(doc);
             host.appendChild(menu);
             // Not {once}: the Add Bookmark submenu's popuphidden BUBBLES here —
@@ -5815,14 +5890,14 @@ class _BookmarksMixin {
                     if (stale) stale.remove();
                     const zp = win.ZoteroPane;
                     if (!zp) return;
-                    const col = this._wvSelectedCollection(win);
+                    // The row the menu is for, which Zotero 11 leaves unselected.
+                    const col = wvCollMenuRef(win, "collection");
                     if (col && col.key) {
                         const bookmarked = this._bmHasCollection(col.libraryID, col.key);
                         mkEntry({ id: "weavero-menu-bm-collection", args: { what: "collection", bookmarked: bookmarked ? "yes" : "no" } },
                             () => {
                                 try {
-                                    const c = this._wvSelectedCollection(win);
-                                    if (!c || !c.key) return;
+                                    const c = col;
                                     if (this._bmHasCollection(c.libraryID, c.key)) {
                                         const ex = this._bmFlatten().find((b: any) =>
                                             b.type === "collection" && b.libraryID === c.libraryID
@@ -5835,10 +5910,9 @@ class _BookmarksMixin {
                             });
                         return;
                     }
-                    // No collection selected -> a library row (My Library / group /
-                    // feed)? Offer "Bookmark Library".
-                    const cv = zp.collectionsView;
-                    const tr = cv && cv.selectedTreeRow;
+                    // Not a collection: a library row (My Library / group / feed)?
+                    // Offer "Bookmark Library".
+                    const tr = wvCollMenuRows(win)[0];
                     if (tr && this._bmTreeRowIsLibrary(tr) && tr.ref
                             && typeof tr.ref.libraryID === "number") {
                         const libraryID = tr.ref.libraryID;

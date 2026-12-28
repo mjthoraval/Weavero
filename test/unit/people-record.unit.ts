@@ -5,9 +5,9 @@
 // promise that a Refresh never undoes what the user kept or rejected.
 import { expect } from "chai";
 import {
-    wvPpFold, wvPpNormId, wvPpSame, wvPpSameRef, wvPpNameMatch, wvPpSplitName, wvPpFormKey, wvPpContactCheck, wvPpContactNorm,
+    wvPpFold, wvPpNormId, wvPpSame, wvPpSameRef, wvPpDisplayName, wvPpNameAs, wvPpNameJoin, wvPpNameMatch, wvPpSplitName, wvPpFormKey, wvPpContactCheck, wvPpContactNorm,
     wvPpEventLink, wvPpEventNorm, wvPpEventsSorted, wvPpNewRecord, wvPpNormalizeRecord, wvPpMerge, wvPpAct, wvPpEdit, wvPpShown,
-    wvPpFiguresDate, wvPpIds, wvPpRecordIs, wvPpToday, wvPpWorksDate,
+    wvPpFiguresDate, wvPpIds, wvPpRecordIs, wvPpToday, wvPpWorksDate, WV_PP_FACTS_SHOWN, wvPpContactSorted, wvPpCountryCode, wvPpCountryName, wvPpCustomLabels, wvPpCustomNorm, wvPpEventDate, wvPpEventSuggest, wvPpEvidenceFromLink, wvPpEvidenceLink, wvPpGivenToo, wvPpGiversOf, wvPpNameForms, wvPpRefLines, wvPpRejectedForms, wvPpRename, wvPpS2Join,
 } from "../../src/lib/people-record";
 import type { WvPpRecord, WvPpLine, WvPpEvent } from "../../src/lib/people-record";
 
@@ -27,6 +27,48 @@ describe("lib/people-record -- names and ids", () => {
         ["", { last: "", first: "" }],
     ];
     for (const [s, want] of split) it("wvPpSplitName(" + JSON.stringify(s) + ")", () => expect(wvPpSplitName(s)).to.deep.equal(want));
+
+    it("Jr., Sr., II, III, IV are no last name: after the first name, wherever they are written (peoplefix357, P2)", () => {
+        const F = { last: "Farrow", first: "Orvin Jr." };
+        for (const s of ["Orvin Farrow Jr.", "Orvin Farrow, Jr.", "Farrow, Orvin, Jr.", "Farrow, Jr., Orvin", "Farrow Jr., Orvin", "Farrow, Orvin Jr."]) expect(wvPpSplitName(s), s).to.deep.equal(F);
+        expect(wvPpSplitName("Orvin B. van der Farrow III")).to.deep.equal({ last: "van der Farrow", first: "Orvin B. III" });
+        expect(wvPpSplitName("ORVIN FARROW JR")).to.deep.equal({ last: "FARROW", first: "ORVIN JR" });
+        expect(wvPpSplitName("Farrow, Jr."), "no given name").to.deep.equal({ last: "Farrow", first: "Jr." });
+        expect(["Ada Ivy", "Ada Srin", "Ada Li", "Ada V", "Orvin Bly JR"].map((s) => wvPpSplitName(s).last), "names and initials").to.deep.equal(["Ivy", "Srin", "Li", "V", "JR"]);
+    });
+    it("written with the first name first, the suffix ends the name, and it reads back the same", () => {
+        const n = wvPpSplitName("Orvin Farrow Jr.");
+        expect([wvPpDisplayName(n), wvPpNameJoin(n.last, n.first), wvPpNameAs(n, "first"), wvPpNameAs(n, "last")]).to.deep.equal(["Orvin Farrow Jr.", "Orvin Farrow Jr.", "Orvin Farrow Jr.", "Farrow, Orvin Jr."]);
+        expect(wvPpSplitName(wvPpNameJoin(n.last, n.first))).to.deep.equal(n);
+    });
+    it("a son is not surely his father, nor III II: the same name with initials to spare, or another", () => {
+        const m = (a: string, b: string) => { const x = wvPpSplitName(a), y = wvPpSplitName(b); return wvPpNameMatch(x.last, x.first, y.last, y.first); };
+        expect([m("Orvin Farrow Jr.", "Farrow, Orvin"), m("Orvin Farrow Jr.", "Farrow, O."), m("Orvin Farrow Jr.", "Orvin Farrow, Jr"), m("Orvin Farrow Jr.", "Orvin Farrow Sr."), m("Orvin Farrow II", "Orvin Farrow III"), m("Orvin Farrow Jr.", "Dorvin Lostrel Jr.")])
+            .to.deep.equal(["initials", "initials", "exact", null, null, null]);
+    });
+    it("a group that signs is one name, never cut (peoplefix357, P10)", () => {
+        for (const s of ["ATLAS Collaboration", "The Slate Rain Consortium", "Working Group", "for the Tarn Study Group", "Royal Society", "Tarn, Bly and Fen Network"]) expect(wvPpSplitName(s), s).to.deep.equal({ last: s, first: "" });
+        expect(wvPpSplitName("Ada Teamer").last).to.equal("Teamer");
+        const r = wvPpNormalizeRecord({ id: "p9", last: "Collaboration", first: "ATLAS", lines: [] })!;
+        expect([r.last, r.first], "one saved cut").to.deep.equal(["ATLAS Collaboration", ""]);
+    });
+    it("a first name the user typed with a particle at its end stays as they typed it, at every read (peoplefix357, the master 27 Dec 16:40)", () => {
+        const read = (r: object) => { const x = wvPpNormalizeRecord(JSON.parse(JSON.stringify(r)))!; return [x.last, x.first, x.nameBy]; };
+        // "van" was never cut wrongly: such a record is left alone, typed or not.
+        expect(read({ id: "p9", last: "Dorn", first: "Anna van", lines: [] })).to.deep.equal(["Dorn", "Anna van", undefined]);
+        for (const first of ["Anna van", "Anna zu", "Anna do", "Anna de los"]) expect(read({ id: "p9", last: "Dorn", first, nameBy: "me", lines: [] }), first).to.deep.equal(["Dorn", first, "me"]);
+        // Not typed: put right once; typed back by the user, it is theirs.
+        const rec = wvPpNormalizeRecord({ id: "p9", last: "Dorn", first: "Anna zu", lines: [] })!;
+        expect([rec.last, rec.first]).to.deep.equal(["zu Dorn", "Anna"]);
+        expect(wvPpRename(rec, "Dorn", "Anna zu", "me")).to.equal("ok");
+        expect(read(rec)).to.deep.equal(["Dorn", "Anna zu", "me"]);
+    });
+    it("a record saved with the last name \"Jr.\" is put right when it is read", () => {
+        const r = wvPpNormalizeRecord({ id: "p9", last: "Jr.", first: "Orvin Farrow", lines: [] })!;
+        expect([r.last, r.first]).to.deep.equal(["Farrow", "Orvin Jr."]);
+        const kept = wvPpNormalizeRecord({ id: "p9", last: "Farrow", first: "Orvin", lines: [] })!;
+        expect([kept.last, kept.first]).to.deep.equal(["Farrow", "Orvin"]);
+    });
 
     it("a form of a name is one key in either written order", () => {
         expect(wvPpFormKey("Saubrel, A")).to.equal(wvPpFormKey("A Saubrel"));
@@ -258,5 +300,200 @@ describe("lib/people-record -- the rules: merge, keep, reject, edit", () => {
     });
     it("wvPpToday is the local date", () => {
         expect(wvPpToday(new Date(2026, 0, 5, 23, 59))).to.equal("2026-01-05");
+    });
+    it("a plain stored record is read without a flag it does not have", () => {
+        const raw = { id: "p9", last: "Quill", first: "Ada", variants: [], lines: [], followed: false, check: false, notes: "", created: "c", modified: "m", from: { lib: 1, key: "ABCD2345", title: "Drops" } };
+        expect(wvPpNormalizeRecord(raw)).to.deep.equal(raw);
+        expect(wvPpNormalizeRecord({ ...raw, aft: "12a" })).to.not.have.property("aft");
+    });
+    it("a second choice replaces the first, kept or typed; the value edited is an alternative, not rejected", () => {
+        const k = fresh();
+        wvPpMerge(k, [L("institution", "MarFlo", "orcid"), L("institution", "LMS", "scholar")], "2026-11-01");
+        wvPpAct(k, "institution", "MarFlo", "keep");
+        wvPpAct(k, "institution", "LMS", "keep");
+        expect(statuses(k, "institution")).to.deep.equal([["MarFlo", "orcid", "alternative", false], ["LMS", "scholar", "chosen", false]]);
+        const t = fresh();
+        wvPpEdit(t, "institution", "MarFlo", "2026-11-29");
+        wvPpEdit(t, "institution", "LMS", "2026-11-29");
+        expect(statuses(t, "institution")).to.deep.equal([["MarFlo", "me", "alternative", false], ["LMS", "me", "chosen", false]]);
+        expect(wvPpShown(t, "institution")[0].value).to.equal("LMS");
+        const e = fresh();
+        wvPpMerge(e, [L("country", "FR", "orcid")], "2026-11-01");
+        wvPpEdit(e, "country", "DE", "2026-11-29", { replace: "FR" });
+        expect(statuses(e, "country")).to.deep.equal([["FR", "orcid", "alternative", false], ["DE", "me", "chosen", false]]);
+        const s = fresh();
+        wvPpMerge(s, [L("country", "FR", "orcid")], "2026-11-01");
+        wvPpMerge(s, [L("country", "DE", "scholar")], "2026-11-02");
+        wvPpEdit(s, "country", "FR", "2026-11-29");
+        expect(statuses(s, "country")).to.deep.equal([["FR", "orcid", "chosen", false], ["DE", "scholar", "alternative", false], ["FR", "me", "chosen", false]]);
+        expect(wvPpShown(s, "country")[0]).to.deep.include({ sources: ["orcid"], conflict: false });
+    });
+    it("one university as PhD and as post, one title as topic and as grant: the word is on the fact alone", () => {
+        const two = () => { const r = fresh(); wvPpMerge(r, [L("phd.institution", "MarFlo", "orcid"), L("institution", "MarFlo", "orcid")], "2026-11-01"); return r; };
+        const k = two();
+        wvPpAct(k, "institution", "MarFlo", "keep");
+        expect(statuses(k, "phd.institution")).to.deep.equal([["MarFlo", "orcid", "confirmed", false]]);
+        const e = two();
+        wvPpEdit(e, "institution", "MarFlo", "2026-11-29");
+        expect(statuses(e, "phd.institution")).to.deep.equal([["MarFlo", "orcid", "confirmed", false]]);
+        const t = fresh();
+        wvPpEdit(t, "phd.institution", "MarFlo", "2026-11-29");
+        wvPpEdit(t, "institution", "MarFlo", "2026-11-29");
+        expect(t.lines.map((l) => l.fact)).to.deep.equal(["phd.institution", "institution"]);
+        const g = fresh();
+        wvPpEdit(g, "topics", "Granular flows", "2026-11-29");
+        g.lines.push(L("grant", "Granular flows", "orcid", { status: "confirmed" }));
+        wvPpEdit(g, "topics", "Dry granular flows", "2026-11-29", { replace: "Granular flows" });
+        expect(statuses(g, "grant")).to.deep.equal([["Granular flows", "orcid", "confirmed", false]]);
+    });
+    it("settling one fact leaves another's new value new; a new value makes no other fact new", () => {
+        for (const how of ["keep", "edit"]) {
+            const r = fresh();
+            wvPpMerge(r, [L("web", "https://a.example", "orcid"), L("country", "FR", "orcid"), L("phd.year", "2008", "orcid")], "2026-11-01");
+            wvPpMerge(r, [L("web", "https://b.example", "scholar"), L("country", "DE", "scholar")], "2026-11-02");
+            expect(wvPpShown(r, "phd.year")[0].isNew).to.equal(false);
+            if (how === "keep") wvPpAct(r, "country", "FR", "keep"); else wvPpEdit(r, "country", "FR", "2026-11-29");
+            expect(statuses(r, "web").map((x) => x[3]), how).to.deep.equal([false, true]);
+        }
+    });
+    it("a value read by a number nobody confirmed is still only suggested at the next update", () => {
+        const r = fresh();
+        for (const day of ["2026-11-01", "2026-11-02"]) wvPpMerge(r, [L("phd.institution", "MarFlo", "idref", { unsure: true })], day);
+        expect(r.lines.map((l) => [l.status, l.unsure])).to.deep.equal([["suggested", true]]);
+    });
+    it("years are taken off only when the user empties them, and a source's only when it had some", () => {
+        const src = L("position", "Reader", "orcid", { years: "2018–" }), years = (r: WvPpRecord) => wvPpShown(r, "position")[0].years;
+        const typed = fresh();
+        wvPpMerge(typed, [src], "2026-11-01");
+        wvPpEdit(typed, "position", "Reader", "2026-11-29");
+        expect(years(typed), "typed without a word on the years").to.equal("2018–");
+        const own = fresh();
+        wvPpEdit(own, "position", "Reader", "2026-11-29", { years: "2019–" });
+        wvPpEdit(own, "position", "reader", "2026-11-29", { replace: "Reader" });
+        expect(years(own), "edited without touching them").to.equal("2019–");
+        wvPpEdit(own, "position", "Reader", "2026-11-29", { years: "", replace: "Reader" });
+        expect(years(own)).to.equal(undefined);
+        wvPpMerge(own, [src], "2026-11-30");
+        expect(years(own), "only their own were taken off").to.equal("2018–");
+    });
+    it("an empty value or an unknown fact is left out; ids and funders add up; a value already there is not new", () => {
+        const r = fresh();
+        expect(wvPpMerge(r, [L("institution", "", "orcid"), L("nope", "x", "orcid")], "2026-11-01")).to.equal(0);
+        expect(r.lines).to.deep.equal([]);
+        const idref = "90000001X", orcid = "0000-0000-0000-9001";
+        wvPpMerge(r, [L("link.advisor", "Dorvin Lostrel", "wikidata", { ref: { idref } })], "2026-11-01");
+        wvPpMerge(r, [L("link.advisor", "Dorvin Lostrel", "wikidata", { ref: { orcid } })], "2026-11-02");
+        expect(r.lines.map((l) => l.ref)).to.deep.equal([{ idref, orcid }]);
+        const g = fresh();
+        g.lines.push(L("grant", "Drops on mud", "orcid"));
+        wvPpMerge(g, [L("grant", "Drops on mud", "orcid", { grant: { by: "Silt Fund" } })], "2026-11-02");
+        expect(g.lines.map((l) => l.grant)).to.deep.equal([{ by: "Silt Fund" }]);
+        const y = fresh();
+        wvPpMerge(y, [L("phd.year", "2008", "wikidata"), L("phd.year", "2009", "orcid")], "2026-11-01");
+        wvPpMerge(y, [L("phd.year", "2009", "idref")], "2026-11-02");
+        expect(statuses(y, "phd.year").map((x) => x[3])).to.deep.equal([false, false, false]);
+    });
+    it("a value rejected, then typed: the user's alone, the source's line still rejected", () => {
+        const r = fresh();
+        wvPpMerge(r, [L("position", "Reader", "orcid", { years: "2018–" }), L("institution", "MarFlo", "orcid"), L("name.other", "THORANEL, M.", "orcid"), L("name.other", "Mette Quill", "orcid")], "2026-11-01");
+        for (const [f, v] of [["position", "Reader"], ["name.other", "THORANEL, M."], ["name.other", "Mette Quill"]]) wvPpAct(r, f, v, "reject");
+        wvPpEdit(r, "position", "Reader", "2026-11-29");
+        wvPpEdit(r, "name.other", "M. Thoranel", "2026-11-29");
+        expect(statuses(r, "position")).to.deep.equal([["Reader", "orcid", "rejected", false], ["Reader", "me", "chosen", false]]);
+        const s = wvPpShown(r, "position")[0];
+        expect([s.sources, s.years]).to.deep.equal([[], undefined]);
+        expect(wvPpRejectedForms(r)).to.deep.equal(["Mette Quill"]);
+        expect(wvPpNameForms(r)).to.deep.equal(["M. Thoranel"]);
+    });
+    it("a link is compared by its ids, an identifier as written; what is shown bears every source's ids", () => {
+        const a = "0000-0000-0000-9001", b = "0000-0000-0000-9002";
+        expect(wvPpSame("link.advisor", "D. Lostrel", "Dorvin Lostrel", { orcid: a }, { orcid: a })).to.equal(true);
+        expect(wvPpSame("link.advisor", "Dorvin Lostrel", "Dorvin Lostrel", { orcid: a }, { orcid: b })).to.equal(false);
+        expect(wvPpSame("inspire", "D.Lostrel-Mabe.1", "D.Lostrel.Mabe.1")).to.equal(false);
+        const r = fresh();
+        wvPpMerge(r, [L("link.advisor", "Dorvin Lostrel", "thesesfr", { ref: { idref: "90000001X" } }), L("link.advisor", "Dorvin Lostrel", "wikidata", { ref: { orcid: a } }),
+            L("institution", "MarFlo", "orcid"), L("institution", "MarFlo", "scholar", { ref: { ror: "0zz00zz00" } })], "2026-11-01");
+        expect(wvPpShown(r, "link.advisor").map((s) => s.ref)).to.deep.equal([{ idref: "90000001X", orcid: a }]);
+        expect(wvPpShown(r, "institution")[0].ref).to.deep.equal({ ror: "0zz00zz00" });
+        expect(wvPpEdit(r, "profile.other", "ExampleNet: 900-1", "2026-11-29")).to.equal(true);
+        expect(wvPpNormId("profile.other", " ExampleNet: 900-1 ")).to.equal("ExampleNet: 900-1");
+    });
+    it("wvPpRename: the user's name is theirs, no source changes it again", () => {
+        const r = fresh();
+        expect(wvPpRename(r, "Quill", "Ada", "orcid")).to.equal("ok");
+        expect(r).to.not.have.property("nameBy");
+        expect(wvPpRename(r, " Quill ", "Ada", "me")).to.equal("same");
+        expect(wvPpRename(r, "  ", "Ada", "me")).to.equal("empty");
+        expect(wvPpRename(r, " Quill  Mabe ", "Ada", "me")).to.equal("ok");
+        expect([r.last, r.first, r.nameBy]).to.deep.equal(["Quill Mabe", "Ada", "me"]);
+        expect(wvPpRename(r, "Quill", "A.", "orcid")).to.equal("kept");
+        expect(r.last).to.equal("Quill Mabe");
+    });
+    it("a country's name from its code, and its code from a name", () => {
+        expect([wvPpCountryName("fr", "en-US"), wvPpCountryName("DE", "fr")]).to.deep.equal(["France", "Allemagne"]);
+        expect([wvPpCountryName(" Atlantis "), wvPpCountryName("")]).to.deep.equal(["Atlantis", ""]);
+        expect(["France", "uk", "fr", "Atlantis", ""].map((s) => wvPpCountryCode(s))).to.deep.equal(["FR", "GB", "FR", "", ""]);
+        expect(wvPpCountryCode("Allemagne", "fr"), "not DD, the code of before").to.equal("DE");
+    });
+    it("one page is no conflict; a grant has the years another source gives; one ended post has no others", () => {
+        const r = fresh();
+        r.lines.push(L("web", "https://a.example", "orcid"), L("grant", "Drops on mud", "orcid", { status: "confirmed" }), L("grant", "Drops on mud", "openalex", { years: "2020–2023" }), L("position", "Reader", "orcid", { years: "2010–2014" }));
+        expect(wvPpShown(r, "web")[0].conflict).to.equal(false);
+        expect(wvPpShown(r, "grant")[0].years).to.equal("2020–2023");
+        expect(wvPpShown(r, "position")[0]).to.include({ more: false, conflict: false });
+    });
+    it("a zotero:// link is read as evidence, and written back", () => {
+        expect(wvPpEvidenceFromLink(" zotero://open-pdf/library/items/abcd2345?annotation=X&page=S%2D12 ")).to.deep.equal({ group: null, key: "ABCD2345", page: "S-12" });
+        expect(wvPpEvidenceFromLink("zotero://select/groups/900/items/ABCD2345")).to.deep.equal({ group: 900, key: "ABCD2345" });
+        expect(wvPpEvidenceFromLink("zotero://open/library/items/ABCD2345?page=5%")!.page, "badly written: as it is").to.equal("5%");
+        for (const s of ["", "https://a.example/items/ABCD2345", "zotero://select/library/collections/ABCD2345"]) expect(wvPpEvidenceFromLink(s), s).to.equal(null);
+        const ev = { group: 900, key: "ABCD2345", page: "S 12&13" };
+        expect(wvPpEvidenceLink(ev)).to.equal("zotero://open/groups/900/items/ABCD2345?page=S%2012%2613");
+        expect(wvPpEvidenceFromLink(wvPpEvidenceLink(ev))).to.deep.equal(ev);
+        expect(wvPpEvidenceLink({ group: null, key: "ABCD2345" })).to.equal("zotero://open/library/items/ABCD2345");
+    });
+    it("the labels offered, the order of contacts, a date in words", () => {
+        expect([wvPpCustomNorm({ id: "f1", label: "Room", value: " " }), wvPpCustomNorm({ id: "f1", label: "", value: "12" })]).to.deep.equal([null, null]);
+        const f = (label: string) => ({ id: label, label, value: "x" }), e = (what: string): WvPpEvent => ({ id: what, date: "2026", what });
+        const all: WvPpRecord[] = [{ ...fresh(), custom: [f("Zone"), f("Room")], events: [e("Visit"), e("Seminar")] }, { ...fresh(), custom: [f("room"), f("Desk")], events: [e("seminar")] }];
+        expect(wvPpCustomLabels(all)).to.deep.equal(["Room", "Desk", "Zone"]);
+        expect(wvPpEventSuggest(all, "what", ["SEMINAR", "Jury"])).to.deep.equal(["Seminar", "Visit", "Jury"]);
+        const c = (id: string, kind: "email" | "phone" | "web") => ({ id, kind, label: "work", value: "x" });
+        expect(wvPpContactSorted([c("1", "web"), c("2", "phone"), c("3", "email"), c("4", "phone")]).map((x) => x.id)).to.deep.equal(["3", "2", "4", "1"]);
+        expect(["2026-11-25", "2026-11", "2026", "soon"].map((d) => wvPpEventDate(d, "en-GB"))).to.deep.equal(["25 Nov 2026", "Nov 2026", "2026", "soon"]);
+    });
+    it("an id has the status of the source that gave it, and is there once; a page already known adds nothing", () => {
+        const orcid = "0000-0000-0000-9001", idref = "90000001X";
+        const link = [L("link.advisor", "D. Lostrel", "me", { ref: { orcid, wikidata: "Q9000001" } }), L("link.advisor", "D. Lostrel", "wikidata", { ref: { orcid } }), L("link.advisor", "D. Lostrel", "thesesfr", { ref: { idref } })];
+        expect(wvPpRefLines({ orcid, idref, wikidata: "Q9000001" }, link)).to.deep.equal([L("orcid", orcid, "wikidata"), L("idref", idref, "thesesfr", { status: "confirmed" }), L("wikidata", "Q9000001", "me", { status: "chosen" })]);
+        expect(wvPpRefLines(undefined, link)).to.deep.equal([]);
+        const r = fresh();
+        wvPpMerge(r, [L("openalex", "A9000001", "openalex"), L("openalex", "A9000001", "wikidata")], "2026-11-01");
+        expect(wvPpIds(r, "openalex")).to.deep.equal(["A9000001"]);
+        const url = "https://openalex.org/A9000001", l = L("topics", "Mud", "openalex", { url });
+        expect(wvPpGivenToo(l, [url])).to.equal(false);
+        expect(l).to.not.have.property("of");
+        expect(wvPpGiversOf(L("grant", "Mud", "openalex", { url: "https://fund.example/1" }))).to.deep.equal([]);
+        expect(WV_PP_FACTS_SHOWN).to.deep.equal(["position", "institution", "country", "phd.institution", "phd.country", "phd.year", "phd.thesis", "birth.year", "web", "topics"]);
+    });
+    it("restore on a value kept changes nothing", () => {
+        const r = fresh();
+        wvPpMerge(r, [L("country", "FR", "orcid")], "2026-11-01");
+        wvPpAct(r, "country", "FR", "keep");
+        wvPpAct(r, "country", "FR", "restore");
+        expect(statuses(r, "country")).to.deep.equal([["FR", "orcid", "chosen", false]]);
+    });
+    it("a field on the wrong fact is dropped; what an old file says is kept", () => {
+        const lines = (...ls: object[]) => wvPpNormalizeRecord({ id: "p9", last: "Quill", first: "Ada", lines: ls })!.lines, u = "https://a.example/1";
+        const plain = { fact: "institution", value: "MarFlo", source: "orcid", status: "confirmed" };
+        expect(lines({ ...plain, page: u, as: "phd", check: { n: 1, of: 2 }, grant: { by: "Silt Fund" }, at: ["MarFlo"], noYears: true })).to.deep.equal([plain]);
+        expect(lines({ ...plain, of: [u, u] })[0].of).to.deep.equal([u]);
+        expect(lines({ fact: "scholar", value: "AAAAAAAAAAAJ", source: "me", status: "chosen", check: { n: 5, of: 3 } })[0]).to.not.have.property("check");
+        expect(lines({ fact: "grant", value: "Mud", source: "orcid", grant: {} })[0]).to.not.have.property("grant");
+        const old = wvPpNormalizeRecord({ id: "p9", last: "Quill", first: "Ada", variants: ["A. Quill"], scholar: "AAAAAAAAAAAJ",
+            lines: [{ fact: "link.linked", value: "A. Quill", source: "me" }, { fact: "scholar", value: "AAAAAAAAAAAJ", source: "wikidata", status: "suggested" }] })!;
+        expect(old.lines.map((l) => [l.fact, l.source, l.status])).to.deep.equal([["link.linked", "me", "chosen"], ["scholar", "wikidata", "suggested"], ["name.other", "openalex", "suggested"], ["scholar", "me", "chosen"]]);
+        const s2 = { id: "900001", name: "Ada Quill", url: "https://www.semanticscholar.org/author/Ada-Quill/900001", h: 1, cites: 2, papers: 3, date: "2026-12-01" };
+        expect(wvPpS2Join([s2], [])).to.deep.equal([s2]);
     });
 });

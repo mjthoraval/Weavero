@@ -56,19 +56,25 @@ describe("Weavero — its item-pane icons are drawn on the grid they are shown a
         return bad;
     }
 
+    const allThere = () => wvT.waitFor(() => ALL.every(n => ours("sidenav").some(b => nameOf(b) === n) && ours("header").some(b => nameOf(b) === n)) || null, 15000, 100);
+
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         win = Zotero.getMainWindow();
         item = await wvT.createItem("journalArticle", { title: "WV item-pane icon grid", abstractNote: "An abstract." });
         // A linked URL (no file, no network): the Attachments head shows, for the pictures beside Zotero's own.
         att = await Zotero.Attachments.linkFromURL({ url: "https://example.org/wv-icon-grid", parentItemID: item.id, title: "WV icon grid link" });
         await win.ZoteroPane.selectItem(item.id);
-        await wvT.waitFor(() => ALL.every(n => ours("sidenav").some(b => nameOf(b) === n) && ours("header").some(b => nameOf(b) === n)) || null, 15000, 100);
+        await allThere();
     });
 
     after(async function () {
         if (att) await wvT.erase(att);
         if (item) await wvT.erase(item);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("every Weavero section's SIDE-NAVIGATION icon, light and dark: an SVG of 20 x 20 with the viewBox 0 0 20 20", function () {
         assert.includeMembers(ours("sidenav").map(nameOf), ALL, "every Weavero section has its side-navigation button");
@@ -81,7 +87,7 @@ describe("Weavero — its item-pane icons are drawn on the grid they are shown a
     });
 
     // Read from the pixels: what is drawn above the middle and what below, not how the SVG says it.
-    it("every icon, in the side navigation and in the head, light and dark: the ink above the middle, Weavero's amber below", async function () {
+    async function halves() {
         const rgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
         const near = (d, i, c) => d[i + 3] > 200 && c.every((v, k) => Math.abs(d[i + k] - v) <= 12);
         const bad = [];
@@ -107,7 +113,21 @@ describe("Weavero — its item-pane icons are drawn on the grid they are shown a
                 }
             }
         }
-        assert.deepEqual(bad, [], "ink above, amber below (design §2.6)");
+        return bad;
+    }
+
+    it("every icon, in the side navigation and in the head, light and dark: the ink above the middle, Weavero's amber below", async function () {
+        assert.deepEqual(await halves(), [], "ink above, amber below (design §2.6)");
+    });
+
+    it("the one section Connections, the default: its icon the same way, 20 px and 16 px, its two halves", async function () {
+        await wvT.withPref("weavero.itemPaneConnections", "one", async () => {
+            const has = (kind) => ours(kind).some(b => nameOf(b) === "weavero-connections");
+            assert.isOk(await wvT.waitFor(() => (has("sidenav") && has("header") && !ours("sidenav").some(b => nameOf(b) === "weavero-references")) || null, 15000, 100), "Connections in place of the four");
+            assert.deepEqual([...faults("sidenav"), ...faults("header")], [], "drawn for another size than it is shown at");
+            assert.deepEqual(await halves(), [], "ink above, amber below");
+        });
+        assert.isOk(await allThere(), "the four again, for the next case");
     });
 
     // Pictures (design review), only when WV_TEST_OUT names a folder (.claude/rules/tests.md), as

@@ -3,7 +3,7 @@
 // check (URL_REGEX assembly is pref-driven there; here we test the pure
 // assembly and classification directly).
 import { expect } from "chai";
-import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvFileURLAsRead, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads, wvLinkReadable, wvLinkShown, wvOutlineURL, wvURLText } from "../../src/lib/links";
+import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvFileURLAsRead, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads, wvLinkReadable, wvLinkShown, wvOutlineURL, wvURLText, wvIsRemoteFileURL, wvLinkClassRules, wvLinkColor, wvLinkVars, wvLinkVarsByScheme } from "../../src/lib/links";
 import { wvTrimTrailing } from "../../src/lib/text";
 
 describe("lib/links — the URL pattern stays linear on crafted text", () => {
@@ -70,6 +70,11 @@ describe("lib/links — wvLabelMisleads()", () => {
         expect(wvLabelMisleads("doi:10.1038/x", "https://doi.org/10.1038/x")).to.equal(false);
         expect(wvLabelMisleads("Smith 2020, p. 4", "zotero://open/library/items/ABCD2345")).to.equal(false);
         expect(wvLabelMisleads("the dataset", "https://evil.example")).to.equal(false);
+    });
+    it("another kind of link to the same site misleads; http is the web too; an address as its own label never does", () => {
+        expect(wvLabelMisleads("https://example.org/a", "ftp://example.org/a")).to.equal(true);
+        expect(wvLabelMisleads("http://example.org/a", "http://example.org/b")).to.equal(false);
+        for (const same of ["10.5555/wv.2020.1", "https://example.org:99999/a"]) expect(wvLabelMisleads(same, same), same).to.equal(false);
     });
 });
 
@@ -138,6 +143,11 @@ describe("lib/links — wvRemoteFileTarget()", () => {
         }
         expect(wvRemoteFileTarget("file://server/%E0%A4%A")!.host).to.equal("?");
         expect(wvRemoteFileTarget("file://?x")!.host).to.equal("?");
+    });
+    it("wvIsRemoteFileURL says yes or no", () => {
+        expect(wvIsRemoteFileURL("file://server.example/share/a.pdf")).to.equal(true);
+        expect(wvIsRemoteFileURL("file:///home/x/a.pdf")).to.equal(false);
+        expect(wvIsRemoteFileURL("https://example.org/a")).to.equal(false);
     });
 });
 
@@ -405,5 +415,27 @@ describe("lib/links -- wvFileURLAsRead(): a file address in its normal form", ()
         expect(asked).to.deep.equal([]);
         expect(wvFileURLAsRead("file:///a/x.pdf", none)).to.equal("file:///a/x.pdf");
         expect(asked).to.deep.equal(["file:///a/x.pdf"]);
+    });
+});
+
+describe("lib/links -- a label that is a DOI address without its https", () => {
+    it("is read as the DOI alone is", () => {
+        for (const l of ["doi.org/10.5555/x", "dx.doi.org/10.5555/x"]) {
+            expect(wvLabelMisleads(l, "https://example.org/a"), l).to.equal(true);
+            expect(wvLabelMisleads(l, "https://doi.org/10.5555/x"), l).to.equal(false);
+        }
+        expect(wvLabelMisleads("doi.org is down", "https://example.org/a")).to.equal(false);
+    });
+});
+
+describe("lib/links — the link colours", () => {
+    it("as variables, as rules and one by one", () => {
+        expect(wvLinkVars("light")).to.equal("--wv-link-http: #1a73e8; --wv-link-zotero: #8b4513; --wv-link-app: #9333ea;");
+        expect(wvLinkVarsByScheme()).to.equal(":root { " + wvLinkVars("light") + " } @media (prefers-color-scheme: dark) { :root { " + wvLinkVars("dark") + " } }");
+        expect([wvLinkColor("zotero", false), wvLinkColor("zotero", true)]).to.deep.equal(["#8b4513", "#cd853f"]);
+        const rules = wvLinkClassRules("a");
+        expect(rules).to.have.length(8);
+        expect(rules[0]).to.equal("a.wv-link-http{color:#1a73e8;}");
+        expect(rules[4]).to.equal(" a.wv-link-http{color:#8ab4f8;}");
     });
 });

@@ -26,15 +26,17 @@ import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, wvTitleInto, wvTitlePlain } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
-import { WvPpWorkRowLike, wvPpMarkDraw, wvPpWorkRowOf } from "./people-ipane";
+import { WvPpWorkRowLike, wvPpMarkDraw, wvPpRtOf, wvPpWorkRowOf } from "./people-ipane";
+import { wvRtMarkEl, wvRtNow } from "./retraction";
 import { wvPpSplitName } from "../lib/people-record";
 import { wvPpLibPick } from "../lib/people-pick";
 import { wvOpenHow, wvOpenTip } from "../lib/open-how";
 import { WvPpFrom, wvPpFromSame } from "../lib/people-srctip";
 import { wvPpCellTips, wvPpFromTip, wvPpFromTipOa, wvPpOwnTip } from "./people-srctip";
-import { WvPaKid, WvPaLine, WvPaRow, wvPaKey, wvPaLevel, wvPaLines, wvPaOpenAt, wvPaParent, wvPaShown } from "../lib/people-annots";
+import { WvPaKid, WvPaLine, WvPaRow, wvPaKey, wvPaLevel, wvPaLines, wvPaOpenAt, wvPaParent, wvPaShown, wvPaStart } from "../lib/people-annots";
 import { WvPaWork, wvPaLibs, wvPaRefresher, wvPaShownOf } from "./people-wannots";
 import { wvPpAttOf, wvPpAttRank } from "./people-wkids";
+import { wvRefWhere, wvRefWhereText } from "../lib/ref-line";
 import { PmReact, PmReactDom, PmRoot, PmState, wvPmMount } from "./people-mount";
 
 /** What the row's tooltip reads of an item and its attachments. */
@@ -139,12 +141,15 @@ function typedGone(host: Element, lines: ReadonlyArray<{ c?: { id: number } | nu
 /** What the view remembers of the selection: the work (its id), and under it the line selected (`sub`, the attachment's,
  *  note's or annotation's item) with the file that holds an annotation (`up`); several rows: every line's key. */
 interface WtSel { rec: string; id: string; ids?: string[]; sub?: number; up?: number }
+/** The row the keys are on (Zotero's `focused`), selected or not: Space takes it out of the selection, Ctrl+arrow leaves it.
+ *  Its key, those of the lines that hold it, and the selection it was with (`of`): one set by others since, it says no more. */
+interface WtAt { of: WtSel | null; rec: string; key: string; up: string[] }
 const keyOf = (l: WvPaLine<WvPpWtRow>): string => wvPaKey(l, (r) => r.w.id);
 
 /** What the table calls on the plugin. */
 interface WtHost {
     _wvWireTag(): string;
-    _wvPeopleViewOf(win: Window): { wsel?: WtSel | null } | null;
+    _wvPeopleViewOf(win: Window): { wsel?: WtSel | null; wat?: WtAt | null } | null;
     _wvPeopleIpFill(win: Window, ip: HTMLElement, data: { r: WvPpWorkRowLike } | null): void;
     _wvPeopleWorkMenu(win: Window, row: HTMLElement, at: number[] | null): void;
     _wvPeopleIpMulti(win: Window, ip: HTMLElement, count: number): void;
@@ -335,13 +340,9 @@ export function wvPpWtSortRows<T extends WvPpWtRow>(rows: T[], sort: { col: stri
     return out;
 }
 
-/** The citation of a row: "Journal 12 (3), 45–67". */
-export function wvPpWtCite(r: { venue: string; volume: string; issue: string; pages: string }): string {
-    let cite = r.venue;
-    if (r.volume) cite += (cite ? " " : "") + r.volume;
-    if (r.issue) cite += (cite ? " " : "") + "(" + r.issue + ")";
-    if (r.pages) cite += (cite ? ", " : "") + r.pages;
-    return cite;
+/** The citation of a row: "Journal 12 (3), 45–67", as every list writes it (lib/ref-line.ts). */
+export function wvPpWtCite(r: { venue: string; volume: string; issue: string; pages: string; w?: { year: number | null } }): string {
+    return wvRefWhereText(wvRefWhere({ year: String(r.w?.year || ""), journal: r.venue, volume: r.volume, issue: r.issue, pages: r.pages }));
 }
 
 /** The Creator column's words for a row, as the items list's (ptable140 cut 3): Zotero's firstCreator rule
@@ -471,10 +472,17 @@ export const WV_PP_WT_CSS = `
    Paper) the checkbox, its margin and a gap. */
 .wv-pp-wtable { --wv-pp-wtlead: calc(16px + 4px); }
 .wv-pp-wtable[data-wv-pp-wown] { --wv-pp-wtlead: calc(13px + 2px + 4px + 16px + 4px); }
-/* A work with something under it: the twisty (16 px, 4 of them in the cell's padding) and a gap before the rest (annrows140). */
-.wv-pp-wtable[data-wv-pp-wtree] { --wv-pp-wtlead: calc(16px - 4px + 4px + 16px + 4px); }
-.wv-pp-wtable[data-wv-pp-wtree][data-wv-pp-wown] { --wv-pp-wtlead: calc(16px - 4px + 4px + 13px + 2px + 4px + 16px + 4px); }
 .wv-pp-wtable .virtualized-table-header .cell.title > .label { padding-inline-start: var(--wv-pp-wtlead); }
+/* A work with something under it: the twisty's 16 px at the start of the first cell, whatever its column, and of its title
+   (MJT 2026-12-26: "The expand arrows should always stay to the left, same as in the library tab"; virtualized-table.jsx
+   _addIndentAndTwisty). It takes them from a wide column, as Zotero's; the narrow ones, of an icon alone, are wider by them. */
+.wv-pp-wtable[data-wv-pp-wtree] .virtualized-table-header .cell:first-child > .label { padding-inline-start: 16px; }
+.wv-pp-wtable[data-wv-pp-wtree] .virtualized-table-header .cell.title:first-child > .label { padding-inline-start: calc(16px + var(--wv-pp-wtlead)); }
+.wv-pp-wtable[data-wv-pp-wtree] .cell.lib:first-child { --extra-width: 16px; }
+.wv-pp-wtable[data-wv-pp-wtree] .cell:is(.attach, .annots):first-child { min-width: 48px !important; }
+.wv-pp-wtable[data-wv-pp-wtree] .row .cell:is(.lib, .attach, .annots):first-child { justify-content: flex-start; }
+.wv-pp-wtable[data-wv-pp-wtree] .row .cell:is(.lib, .attach, .annots):first-child > .wv-pp-wtw + * { margin-inline: auto; }
+.wv-pp-wtable .row .cell.title > .wv-pp-wtw { margin-inline-end: -4px; }
 .wv-pp-wtable .row .wv-pp-wmark { margin: 0; align-self: center; }
 /* The cells' words are cut at their end (above); not the mark, whose library badge stands 3 px out of the dot. */
 .wv-pp-wtable .row .cell > .wv-pp-wmark { overflow: visible; }
@@ -483,8 +491,7 @@ export const WV_PP_WT_CSS = `
    people.ts greys the old list's year, count and meta line). */
 .wv-pp-wtable .row :is(.wv-pp-wyear, .wv-pp-wcited, .wv-pp-wauthors, .wv-pp-wvenue) { color: inherit; }
 .wv-pp-wtable .row :is(.wv-pp-wyear, .wv-pp-wcited, .wv-pp-wvolume, .wv-pp-wpages, .wv-pp-wissue) { font-variant-numeric: tabular-nums; }
-/* The old list's count (people.ts .wv-pp-wcited: on the text's baseline, smaller) sat at the row's top: a cell's. */
-.wv-pp-wtable .row .wv-pp-wcited { align-self: center; font-size: inherit; }
+.wv-pp-wtable .row .wv-pp-wcited { align-self: center; }
 /* A title is not a link in the table (ptable140 cut 1, MJT 2026-12-20 22:55: "Items are clickable, but it is not clear
    what the click will do"): a click selects, as on the items tree's titles (Zotero draws them in the row's ink, with the
    default cursor: scss/components/_virtualized-table.scss); the row's tooltip says what a double-click opens. people.ts
@@ -587,6 +594,8 @@ class _PeopleWtableMixin {
         const ws = v && v.wsel;
         const has = (id: number | undefined) => !!id && st.lines.some((l) => keyOf(l) === "#" + id);
         if (ws && ws.sub && !has(ws.sub)) { ws.sub = has(ws.up) ? ws.up : undefined; ws.up = undefined; }
+        const wa = v && v.wat, shown = (k: string) => st.lines.some((l) => keyOf(l) === k);
+        if (wa && !shown(wa.key)) wa.key = wa.up.find(shown) || wa.key;
         this._wvPeopleWtSize(win);
         try { if (st.tree) st.tree.invalidate(); } catch (e) {}
         this._wvPeopleWtRestore(win);
@@ -625,8 +634,8 @@ class _PeopleWtableMixin {
                 containerWidth: width > 100 ? width : undefined,
                 getRowCount: () => { const s = S(); return s ? s.lines.length : 0; },
                 // A tree (annrows140): VirtualizedTable's own Left / Right open, close and go to the line that holds it
-                // (virtualized-table.jsx _onKeyDown); its subclass VirtualizedTree only adds a twisty, always in the first
-                // cell, here the mark's: ours is drawn before the title (_wvPeopleWtRow).
+                // (virtualized-table.jsx _onKeyDown); its subclass VirtualizedTree only adds a twisty, in the first
+                // cell whatever its column: ours too (_wvPeopleWtRow), but only while a work has something under it.
                 role: "treegrid",
                 isContainer: (i: number) => { const s = S(); const l = s && s.lines[i]; return !!(l && s.wk && holds(l)); },
                 isContainerEmpty: () => false,
@@ -730,6 +739,9 @@ class _PeopleWtableMixin {
             if (!col || col.hidden || !isCol(col.dataKey)) continue;
             const cell = wvHtmlEl(doc, "span", "cell " + (col.className || col.dataKey), undefined, div);
             cell.setAttribute("data-wv-pp-col", col.dataKey);
+            // The twisty of what is under it, in the first cell as Zotero's; its room alone on a work without any, in a table
+            // where one has some.
+            if (cell === div.firstChild && st.host.hasAttribute("data-wv-pp-wtree")) this._wvPeopleWtTwisty(win, st, div, wvHtmlEl(doc, "span", "wv-pp-wtw", undefined, cell), index);
             switch (col.dataKey) {
                 case "lib": {
                     const mk = wvHtmlEl(doc, "span", "wv-pp-wmark", undefined, cell);
@@ -739,8 +751,6 @@ class _PeopleWtableMixin {
                 case "year": wvHtmlEl(doc, "span", "wv-pp-wyear", w.year ? String(w.year) : "", cell); break;
                 case "title": {
                     cell.classList.add("primary");
-                    // The twisty of what is under it; the room alone on a work without any, in a table where one has some.
-                    if (st.host.hasAttribute("data-wv-pp-wtree")) this._wvPeopleWtTwisty(win, st, div, wvHtmlEl(doc, "span", "wv-pp-wtw", undefined, cell), index);
                     // Count as My Paper (citing.ts), on the You record's rows: a press on it is the box's, not the row's.
                     if (r.own) {
                         const own = r.own;
@@ -763,6 +773,9 @@ class _PeopleWtableMixin {
                         ic.setAttribute("data-item-type", r.icon);
                         try { ic.setAttribute("title", Zotero.ItemTypes.getLocalizedString(r.type) || r.type); } catch (e) {}
                     }
+                    // Asked for the whole list (people.ts _wvPeopleWorksTools), which is drawn again when one is retracted.
+                    const said = wvRtNow(wvPpRtOf(r));
+                    if (said) cell.appendChild(wvRtMarkEl(doc, said));
                     const t = wvTitleInto(wvHtmlEl(doc, "span", "cell-text wv-pp-wtitle", undefined, cell) as HTMLElement, w.title || w.doi || w.id);
                     // No hover card nor link tooltip on a row (DEC-46 gesture): the item pane shows the work.
                     if (r.url) t.setAttribute("data-wv-url", r.url);
@@ -824,21 +837,21 @@ class _PeopleWtableMixin {
         });
     }
 
-    /** What the lines under a work share: no work's marks, the selection, where they start -- `step` px in from the
-     *  work's twisty, past the mark's column while that one is first. */
-    _wvPeopleWtSubRow(st: WtState, div: HTMLElement, index: number, selection: VtSelection | null, columns: VtColumn[], step: number) {
+    /** What the lines under a work share: no work's marks, the selection, where they start (lib/people-annots.ts wvPaStart). */
+    _wvPeopleWtSubRow(st: WtState, div: HTMLElement, index: number, selection: VtSelection | null, columns: VtColumn[]) {
         for (const k of ["data-wv-pp-work", "data-in", "data-wv-pp-wtype"]) div.removeAttribute(k);
         div.classList.toggle("selected", !!(selection && selection.isSelected(index)));
         div.classList.toggle("focused", !!(selection && selection.focused === index));
         const first = (columns || []).find((c) => c && !c.hidden);
-        div.style.setProperty("--wv-pp-wannlead", (first && first.dataKey === "lib" ? 18 : 0) + 8 + (st.host.hasAttribute("data-wv-pp-wown") ? 19 : 0) + step + "px");
+        const at = wvPaStart(!!(first && first.dataKey === "lib"), st.host.hasAttribute("data-wv-pp-wown"));
+        for (const k of ["arrow", "gap", "ann"] as const) div.style.setProperty("--wv-pp-wsub-" + k, at[k] + "px");
     }
 
     /** The line of an attachment or a note `c` of the work `r` (people-wannots.ts draws its cells): its icon under the
      *  work's title, its twisty before it. */
     _wvPeopleWtKidRow(win: Window, st: WtState, div: HTMLElement, r: WvPpWtRow, c: WvPaKid, index: number, selection: VtSelection | null, columns: VtColumn[]) {
         const P = this as unknown as WtLive;
-        this._wvPeopleWtSubRow(st, div, index, selection, columns, 12);
+        this._wvPeopleWtSubRow(st, div, index, selection, columns);
         div.setAttribute("data-wv-pp-wkid", String(c.id));
         div.setAttribute("data-wv-pp-wopen", c.kind);
         div.setAttribute("title", wvTitlePlain(c.title));
@@ -849,7 +862,7 @@ class _PeopleWtableMixin {
 
     /** The line of an annotation `a` of the work `r` (people-wannots.ts draws its cells): its icon under its file's title. */
     _wvPeopleWtAnnRow(win: Window, st: WtState, div: HTMLElement, r: WvPpWtRow, a: WvPaRow, index: number, selection: VtSelection | null, columns: VtColumn[]) {
-        this._wvPeopleWtSubRow(st, div, index, selection, columns, 52);
+        this._wvPeopleWtSubRow(st, div, index, selection, columns);
         div.setAttribute("data-wv-pp-wannot", String(a.id));
         div.setAttribute("data-wv-pp-wopen", "annotation");
         div.setAttribute("title", wvStr("weavero-people-ann-open-tip", null, null));
@@ -1107,6 +1120,8 @@ class _PeopleWtableMixin {
                 if (ws && line && line.c) { ws.sub = line.a ? line.a.id : line.c.id; if (line.a) ws.up = line.c.id; }
                 if (ws && lines.length > 1) ws.ids = lines.map(keyOf);
                 v.wsel = ws;
+                const f = st.lines[sel.focused];
+                v.wat = f ? { of: ws, rec: st.rec, key: keyOf(f), up: f.c ? (f.a ? ["#" + f.c.id, f.r.w.id] : [f.r.w.id]) : [] } : null;
             }
             if (lines.length > 1) this._wvPeopleWtFillMulti(win, lines.length);
             else this._wvPeopleWtFill(win, line || null);
@@ -1197,6 +1212,8 @@ class _PeopleWtableMixin {
             const at = atSub >= 0 ? atSub : want ? byKey(want) : -1;
             // Several rows remembered (issue #86): those shown selected again, the focused one kept.
             const many = ws && ws.ids && ws.ids.length > 1 ? ws.ids.map(byKey).filter((k) => k >= 0) : [];
+            // The keys' own row, when it is shown (pubfocus145): else, as before, one still selected.
+            const wa = v && v.wat && v.wat.of === (v.wsel || null) && v.wat.rec === st.rec ? byKey(v.wat.key) : -1;
             const sel = st.tree.selection;
             st.restoring = true;
             try {
@@ -1211,6 +1228,7 @@ class _PeopleWtableMixin {
                     sel.focused = one;
                 }
                 else if (sel.count) sel.clearSelection();
+                if (wa >= 0) sel.focused = wa;
                 sel.selectEventsSuppressed = false;
             }
             finally { st.restoring = false; }

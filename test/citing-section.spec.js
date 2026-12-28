@@ -221,8 +221,8 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
         it("a title is plain text, as in References: a click opens nothing; a double-click opens the paper, Ctrl+click and a middle click its PDF as before", async function () {
             await redraw();
             const r = rows()[3], t = r.querySelector(".wv-ct-title"), it = cits[4];   // cits[3], 200 days old, is not among them
-            const st = win.getComputedStyle(t), of = win.getComputedStyle(t.parentElement);
-            assert.equal(st.color, of.color, "the ink of the row");
+            const st = win.getComputedStyle(t), of = win.getComputedStyle(r.querySelector(".wv-pp-wmeta"));
+            assert.equal(st.color, of.color, "muted, as every list draws a title; no link");
             assert.equal(st.textDecorationLine, "none");
             assert.equal(st.cursor, "default");
             assert.isFalse(t.hasAttribute("role"), "no link");

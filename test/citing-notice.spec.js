@@ -1,6 +1,6 @@
 /* global describe, it, before, after, beforeEach, afterEach, assert, wvT */
 // File > Citing My Work without a "You" record opens the Researchers tab on its table with a line
-// saying how to choose one (citing.ts _wvCitingNotice). GUI exploration A1 (2026-12-13, mjt station,
+// saying how to choose one (citing.ts _wvCitingNotice). GUI exploration A1 (2026-12-13, linux-a station,
 // Zotero 11.0-beta.10 + Weavero 1.3.3): the line was put before the table's toolbar, whose negative
 // margins (people-table.ts `.wv-pp-tabletb`, -12px -18px 8px) drew the toolbar over it -- the help
 // was unreadable, twice. It now goes right after the toolbar, where the table's own hints go.

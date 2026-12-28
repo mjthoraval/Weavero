@@ -6,7 +6,7 @@
 // keeps pins among pins and the rest after them); setPinned puts a tab at the
 // end of the pins, or right after them when unpinned.
 //
-// Weavero 1.0.4 there (D:/tmp/wv-itempin-probe.txt): two Pin Tab entries on a note
+// Weavero 1.0.4 there (<tmp>/wv-itempin-probe.txt): two Pin Tab entries on a note
 // tab (Zotero's and Weavero's), two pin systems side by side (Weavero's item
 // pins in its own store, Zotero's on the tab), Close N Tabs closing a tab Zotero
 // pinned (close() itself closes it; only the user's close is refused), Move to
@@ -323,7 +323,7 @@ describe("Weavero — any tab pinned by Zotero's own Pin Tab", function () {
     });
 
     // Alignment review 2026-11-11 §1.1, reproduced on Zotero main d569d42f5
-    // (D:/tmp/pin-restart-probe.txt): Weavero's hardened copy of
+    // (<tmp>/pin-restart-probe.txt): Weavero's hardened copy of
     // Zotero_Tabs.restoreState never re-pinned a tab saved as pinned (Zotero's own
     // loop calls setPinned, tabs.js:878-881), so a closed window reopened through
     // Zotero came back with its pins lost; without Weavero they stayed.

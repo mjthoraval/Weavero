@@ -98,7 +98,7 @@ describe("Weavero — Researchers: names in Chinese characters are written whole
     });
 
     it("the Publications' own window is named as the page is", async function () {
-        const b = await wvT.waitFor(() => q("[data-wv-pp-sec='works'] > .wv-pp-sectitle > [data-wv-pp-pop='open']"), 8000, 50);
+        const b = await wvT.waitFor(() => q("[data-wv-pp-sec='works'] > .wv-pp-sectitle .wv-pp-popbtn[data-wv-pp-popof='works']"), 8000, 50);
         assert.isOk(b, "Move to New Window");
         b.click();
         const w = await wvT.waitFor(() => { const x = wv._wvPpPopOf(win); return x && x.document && /奎/.test(x.document.title) ? x : null; }, 10000, 50);

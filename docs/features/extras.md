@@ -1,10 +1,10 @@
 ---
 layout: default
-title: "Extras"
-description: "Items-list columns, group-library marks, window extras, duplicates and more."
+title: "Lists, columns and panes"
+description: "Columns of the items list, duplicates, the item pane, undo and redo, the title bar, the Plugins Manager."
 ---
 
-# Extras
+# Lists, columns and panes
 
 Smaller features. Where one has a switch, its place in *Settings → Weavero* is given with it.
 
@@ -41,7 +41,14 @@ Click a number in the Tags, Related, Backlinks, Item Links or External Links col
 
 ## Item pane
 
-- **Sections locked at the top or the bottom**: a section header's menu has **Lock at Top** and **Lock at Bottom**; several sections can be locked at once. Weavero's sections come right after Zotero's own.
+- **Sections locked at the top or the bottom**: a section header's menu has **Lock at Top** and **Lock at Bottom**; several sections can be locked at once. When it is locked, *Connections* uses its whole height: its open lists, *Suggested* included, share it and show more rows. Weavero's sections come right after Zotero's own.
+- **Connections, one section for four lists**: the *References*, *Citing Papers*, *Item Links* and *Backlinks* of an item are by default in one section, *Connections*, with a line for each: its count, a few rows, and *Show All* for the whole list.
+  - The buttons at its top choose the lines: click one to see that list alone, whole, or Alt+click to hide it.
+  - Beside a PDF, *References* shows those cited on the page you are reading.
+  - From 8 papers on, an *Overview* comes first, with their years, journals and authors. What you choose there is written under the buttons, each choice with its own **×**.
+  - *so far* after the number of citing papers means that more may come: point at it for the reason, such as *Weavero is still reading your PDFs (120 of 300)*.
+  - The line *Suggested* names papers you do not have that this one leads to: see [Suggested papers](suggested.md). The window button in the header opens the same paper in [the Connections window](connections.md), as a map.
+  - **Four sections instead**, each with its full list: *Show as Four Sections* in the right-click menu of the section's header, or *Four sections* in *Settings → Weavero → Library → Pane Layout*, under *References, Citing Papers and Links in the Item Pane*. *Show as One Section*, in the same menu of any of the four, goes back. The four return in the order, and with the locks, they had.
 - **Pinned section headers**: each section's header stays pinned at the top of the item pane while its section scrolls past, the next header pushing it out, with a hairline under it while rows pass beneath; inside *Item Links*, *Backlinks* and the widened *Tags* and *Related* sections, the heading of the part whose rows are passing stays under it, as the collections pane pins a parent and its child. A click on a pinned header still collapses its section. In the library's item pane and the reader and note tabs' context panes. On by default, *Settings → Weavero → Library → Pane Layout*.
 - **Side panes stop at their minimum width**: dragging the edge of the collections pane, the item pane, the context pane of reader tabs or the item pane of reader windows stops at the narrowest width instead of snapping the pane shut; collapse them with their buttons or *View → Layout*. Off, every one of them snaps shut, as in Zotero. On by default, *Settings → Weavero → Library → Pane Layout*.
 
@@ -57,25 +64,6 @@ Click a number in the Tags, Related, Backlinks, Item Links or External Links col
 
 - **Collections pane toggle**: a collapse / expand button at the window's top-left that stays put when the pane goes, the twin of the item pane's and the reader's; *View → Layout → Collections Pane* keeps working. The collections search box, once open, takes a line of its own at the pane's full width. One switch in *Settings → Weavero → Library → Pane Layout*.
 
-### Hiding collections, saved searches and libraries
-
-Right-click a collection (or several), a saved search or a group library → *Hide …*; a hidden collection takes its sub-collections with it, and a collection whose sub-collections are all hidden loses its expand arrow. One switch in *Settings → Weavero → Library → Collections Tree*.
-
-- **Zotero's special collections** (*Unfiled Items*, *Duplicate Items*, *My Publications*, *Retracted Items*, *Recently Read*) hide the same way, per window. Zotero's own *Hide* on them is a setting for every window, which Weavero leaves alone; what that setting hides is listed too, marked *(all windows)*, and comes back through it. The Trash is never hidden.
-- **Libraries and whole sections**: *My Library* itself can be hidden too, like a group library, as long as another library stays shown; the *Group Libraries* line brings it back. Right-click the *Group Libraries* heading → *Hide* (every group, groups you join later included; offered while *My Library* is shown), or the *Feeds* row → *Hide* (every feed); both come back from *My Library*'s *Show Hidden ▸* menu or the manager, where the heading and the *Feeds* row move across like any row. A single feed hides on its own too (right-click it → *Hide*): the *Feeds* row then carries the dot and *Show Hidden Feeds ▸*.
-- **Per window**: each main window keeps its own set, so two windows can show different parts of your library. A new window starts with everything shown, and the set travels with its window: back after a restart, after *Save and Close Window* and reopening, and per tab session (each session remembers its windows' sets).
-- **Showing them again**: a blue dot at the end of the *My Library* (or group library) line, or of the *Group Libraries* line, says something is hidden; right-click that line → *Show Hidden Collections ▸* (in Zotero's Show group, each entry with its row's icon) / *Show Hidden Group Libraries ▸*, then one entry at a time, *Show All*, or *Manage Hidden…*. With nothing hidden, *Manage Hidden…* sits in that same spot as a plain item. With every group hidden the *Group Libraries* line itself is gone, so *My Library*'s menu lists them then (*Show Hidden Collections and Libraries ▸*).
-- **Display only**: nothing changes in your library, items stay in *My Library* and searches, Zotero's own "Add to Collection" menus still list them, and without Weavero everything shows. Weavero's filter pickers leave hidden collections out.
-
-#### The Collections and Libraries Manager
-
-*Manage Hidden…* opens a resizable window (named for its main window when several are open) with two of Zotero's own collection trees: what this window shows on the left, open and closed as the collections pane shows it, and what it hides on the right, with Zotero's *Filter Collections* box over both, and the collections pane's pinned parents (the *Keep parent collections pinned* setting) in both trees.
-
-- **Rows that cannot move** from where they are (the last library shown, the headings and library rows that only hold hidden entries) are in gray italics with a tooltip saying why, and cannot be selected. What a hidden collection, library or section hides with it can be selected, and *← Show* brings that holder back with it (the tooltip says so).
-- **Selecting**: <kbd>Ctrl</kbd>+<kbd>A</kbd> takes the rows of the selection's level as in the collections pane, saved searches and special collections included. Select on either side (mouse or the collections tree's own keys) and press *Hide →* / *← Show* (or double-click, or <kbd>Enter</kbd>), or *← Show All* for everything at once. The window holds one selection, so selecting on one side clears the other and only that side's button is on; every move applies at once, and the window stays until you close it.
-- **Right-click** offers Zotero's collection menu on the manager's own rows: *New Subcollection…*, *Rename* (inline, <kbd>F2</kbd>), *Move To ▸*, *Copy To ▸*, *Hide →* / *← Show*, *Delete Collection…* (the <kbd>Delete</kbd> key), *Export…*; a collection keeps its expansion when it moves across.
-- **Drag and drop** works as in the collections pane (a drop on a row moves the collection under it, a library row takes it back to the root; the target opens and the moved collection is selected there), with the pane deciding the rest: a drop on a row of the *Hidden* pane also hides the collection, one on a row of the *Shown* pane shows it, and a drop on a pane's free area hides or shows what you dragged: collections, saved searches and libraries alike.
-
 ### Selector handles
 
 A small pill on the top edge of two selectors that Zotero gives no switch for: the **Tag Selector** of the library tab and the **color / tag selector** at the foot of the reader's annotations pane. One click folds the selector to that edge, the next brings it back.
@@ -86,29 +74,24 @@ A small pill on the top edge of two selectors that Zotero gives no switch for: t
 
 ## Reader
 
+- **Shortcuts in the tooltips**: point at a button of the reader's toolbar, and its tooltip also says the keyboard shortcut, when Zotero has one for it: *Back (Alt+Left)*, or *Back (⌘[)* on macOS. The shortcuts are Zotero's own.
 - **<kbd>Ctrl</kbd>+<kbd>F</kbd> in a reader tab**: with the focus in the item pane on the right, or anywhere on the window outside the reader itself, <kbd>Ctrl</kbd>+<kbd>F</kbd> opens the reader's find bar; Zotero's own shortcut only selects the library search box, which is hidden there. A note being edited in the context pane keeps its own <kbd>Ctrl</kbd>+<kbd>F</kbd>. One switch in *Settings → Weavero → Reading → Reader Keys and Undo*.
 - **View → Layout follows the tab**: Zotero's *View → Layout* items (*Collections Pane*, *Item Pane*, *Tag Selector*) toggle the library's panes whatever tab is in front, which is confusing in a reader ([zotero/zotero#2814](https://github.com/zotero/zotero/issues/2814), open since 2022). In a reader tab the submenu now shows the reader's own panes, **Sidebar**, **Context Pane** and the **Color and Tag Selector** at the foot of the annotations pane (hidden entirely, pill included, like the library's Tag Selector; the pill only folds it), with their real state as check marks; a note tab shows *Context Pane*, plus *Outline Pane* when another plugin adds an outline there; the library tab keeps Zotero's items. A separate reader window, which has no Layout submenu at all, gets one with the same entries (its *Context Pane* is Weavero's reader-window item pane). It works with the keyboard like the rest of the menu bar (letter navigation, custom shortcuts). One switch in *Settings → Weavero → Tabs and Windows → Tab Bar*.
 
-### PDF outline text highlight
+## Undo and redo {#undo}
 
-On by default; best effort: on scanned pages or unusual fonts it may just jump, without a highlight. Clicking a PDF outline (table of contents) entry flashes the actual **heading text**, not just the page. It recovers the heading position for embedded outlines (which only store a target point) and uses it directly for outlines Zotero generates itself, painting the highlight in place and keeping the timing even on rapid clicks (working around [zotero/zotero forums #122030](https://forums.zotero.org/discussion/122030)). The same highlight applies to text-selection bookmarks. *Settings → Weavero → Reading → Reader Outline*.
+Every change to document bookmarks, library bookmarks and outline entries can be undone with Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y on Windows), from **Edit → Undo**, and from the two **Undo / Redo arrows** in the reader toolbar after the annotation tools (right-click an arrow for the history), from anywhere in the reader tab: the page, the Outline tab or the Bookmarks tab.
 
-**Built on Zotero's open-source reader (AGPL-3.0):** it reuses the reader's text-analyzer glyph data (`getProcessedData` / `getPageData`) and its in-place highlight and outline-navigation internals; see [`zotero/pdf.js@2ec80d8` "Implement text analyzer"](https://github.com/zotero/pdf.js/commit/2ec80d8581) (mrtcode, 2023-03-09; a direct commit: Zotero's pdf.js and reader forks don't use pull requests) and [`zotero/reader` → `src/pdf/pdf-view.js`](https://github.com/zotero/reader/blob/master/src/pdf/pdf-view.js). Weavero only adds the *join*: matching the outline's title text against those glyph positions to recover the heading box that Zotero leaves as a bare point for embedded tables of contents ([zotero/zotero#2285](https://github.com/zotero/zotero/issues/2285), [#3752](https://github.com/zotero/zotero/issues/3752)).
+- **One history per tab**: its outline, its bookmarks and the reader's own annotation undo are merged, whichever sidebar tab is showing, and the most recent action goes first: a bookmark you just added is undone before an older highlight, a highlight you just made before an older outline entry.
+- **An undone step is always shown**: a collapsed sidebar reopens, switches to the step's pane and selects what came back.
+- **The History menu** (right-click a toolbar arrow): Undo / Redo with their shortcuts, then the 12 most recent steps. Hovering a row brackets in blue the steps that must go with it (later steps that touched the same entries, or newer annotation steps); clicking the row undoes exactly that group and leaves unrelated steps alone. To undo several groups at once, tick their boxes (or Ctrl+click the rows) and press **Undo N selected**. Once something has been undone, a **Redo history** list follows with the same controls.
+
+Histories last the current Zotero session and survive plugin updates. Related-item and annotation-comment edits made from Weavero go into Zotero's own undo instead (Edit → Undo in the main window, Zotero 10 and later).
 
 ## Window and utility extras
 
 - **Hide title bar (Firefox-style)**: replace the title bar with a browser-style bar (menus move out of the way, press <kbd>Alt</kbd> to bring them up; window buttons move into the tab strip). One box per window type (main window / separate reader window / separate note window / Plugins Manager). **On by default, on Windows and Linux**, in *Settings → Weavero → Tabs and Windows → Window Titles*. On macOS every window keeps the system's title bar; on Zotero 10, reader and note windows still get their row of tabs, under it.
 - **Open in External Viewer**: a right-click entry that opens an item's best attachment in the system's default application (below *Show File* in the items list and *Show in Library* in the tab menu). It works for any stored file; the entry's icon follows the attachment type. *Settings → Weavero → Links and Files → Files and Attachments*.
-
-### Maximize across monitors
-
-Right-click a window's maximize button for the monitors that sit side by side: *Maximize to Left + Middle*, *Maximize to Middle + Right*, *Maximize to All Three* (with four or more, the monitors are numbered from left to right; stacked ones are *Top* and *Bottom*).
-
-- The window fills those monitors' free area, taskbar uncovered; over monitors of different heights it keeps to the band all of them have free, and over monitors of different display scales it is drawn at one of them (the entries say so, and come after the others).
-- While it spans, the maximize button shows the restore glyph: a click on it, or a double-click on the title bar, puts the window back where and as it was; choosing the checked entry again does the same.
-- It is not the system's maximize (<kbd>Win</kbd>+<kbd>↑</kbd> and Snap still fill one monitor), and the span comes back after a restart.
-- It is offered where Zotero draws the window buttons (the main window, the Plugins Manager, Weavero's reader windows on Zotero 10); a window with the system's own title bar has no button to right-click.
-- **Windows; Linux (X11) untested; not on macOS, where a window cannot span displays, nor under Wayland.**
 
 ### Plugins Manager
 

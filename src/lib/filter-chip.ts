@@ -60,6 +60,22 @@ export function wvChipFocusKeep(bar: HTMLElement, last: () => HTMLElement | null
     };
 }
 
+/** A small chip that names one value alone, with its ×: for a line that says what is chosen, where the value says of what it is. `fill`
+ *  writes it; `name`: the whole of it, for the tooltip and a screen reader; `out`: hidden, crossed out as elsewhere. */
+export function wvFilterChipShort(doc: Document, o: { fill(seg: HTMLElement): void; name: string; out: boolean; removeTip: string; remove(): void }): HTMLElement {
+    const chip = wvHtmlEl(doc, "span", "wv-filter-chip wv-chip-short") as HTMLElement, val = wvHtmlEl(doc, "span", "wv-chip-seg wv-chip-value", undefined, chip) as HTMLElement;
+    chip.title = o.name;
+    chip.setAttribute("role", "group");
+    chip.setAttribute("aria-label", o.name);
+    if (o.out) chip.setAttribute("data-excluded", "true");
+    o.fill(val);
+    const x = wvHtmlEl(doc, "span", "wv-chip-seg wv-chip-remove", "×", chip) as HTMLElement;
+    x.title = o.removeTip;
+    x.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) o.remove(); });
+    asButton(x, o.removeTip + ": " + o.name, () => o.remove());
+    return chip;
+}
+
 /** A chip (`.wv-filter-chip`): its field, operator and value in the order the UI's language reads them
  *  (weavero-filter-chip-order), the × last. */
 export function wvFilterChipEl(doc: Document, o: WvFilterChipOpts): HTMLElement {

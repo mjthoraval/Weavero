@@ -21,7 +21,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
     const rowAt = (i) => doc.getElementById("wv-pp-wtbl-row-" + i);
     const rowOf = (key) => rowAt(lines().indexOf(key));
     const ip = () => q(".wv-pp-ip");
-    const until = (fn, what) => wvT.waitFor(() => (fn() ? true : null), 8000, 30).then((v) => assert.isOk(v, what));
+    const until = (fn, what) => wvT.waitFor(() => (fn() ? true : null), 8000, 30).then((v) => assert.isOk(v, typeof what === "function" ? what() : what));
     const mouse = (el, type, o = {}) => el.dispatchEvent(new win.MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, button: 0, view: win }, o)));
     // The page draws itself again when the library's list of papers is read again, and its rows are away meanwhile: wait for the row.
     const shown = (k) => until(() => rowOf(k), "the row of " + k);
@@ -72,6 +72,7 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
     }
 
     before(async function () {
+        anns.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPaToggle", "_wvPaPane", "_wvPaChanged", "_wvPeopleWtProbe", "_wvPeopleWtSortSet", "_openAnnotationInReader"]) wvT.method(m);
         win = Zotero.getMainWindow(); doc = win.document;
@@ -155,7 +156,118 @@ describe("Weavero — Researchers: a publication's annotations under it", functi
         assert.strictEqual(rowOf(W(1)).getAttribute("aria-expanded"), "false");
         assert.isFalse(rowOf(W(3)).hasAttribute("aria-expanded"));
         const mk = rowOf(W(1)).querySelector(".wv-pp-wmark").getBoundingClientRect();
-        assert.isBelow(mk.right, twisty(W(1)).getBoundingClientRect().left + 0.5, "the circle first");
+        assert.isAbove(mk.left, twisty(W(1)).getBoundingClientRect().right - 0.5, "the arrow first, then the circle");
+    });
+
+    // MJT 2026-12-26, dev.348: "The expand arrows should always stay to the left, same as in the library tab". Zotero's are in
+    // the row's first cell, whatever its column (virtualized-table.jsx _addIndentAndTwisty).
+    it("the arrows stay at the row's start whichever column is first, moved, hidden, narrow or right to left; every title stays over its cells", async function () {
+        const T = "weavero.people.workColumns", REST = ["lib", "title", "authors", "year", "venue", "cited", "attach", "annots", "volume", "pages", "issue"];
+        const R = (e) => e.getBoundingClientRect(), mid = (e) => R(e).left + R(e).width / 2;
+        const text = (e) => { const g = doc.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
+        const frame = () => new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => r(undefined))));
+        const file1 = up(anns[1]), DAR = "ui.systemUsesDarkTheme";
+        const head = (k) => table().querySelector(".virtualized-table-header .cell." + k);
+        const check = (what, first, rtl = false) => {
+            const from = (e, r) => (rtl ? R(r).right - R(e).right : R(e).left - R(r).left), edge = rtl ? "right" : "left";
+            const wrong = [], near = (x, y, w) => { if (!(Math.abs(x - y) <= 0.5)) wrong.push(w + ": " + Math.round(x * 100) / 100 + ", not " + Math.round(y * 100) / 100); };
+            for (const k of [W(1), W(3)]) {
+                const r = rowOf(k), c = r.querySelector(".cell");
+                if (c.getAttribute("data-wv-pp-col") !== first) wrong.push("first: " + c.getAttribute("data-wv-pp-col"));
+                if (r.querySelectorAll(".wv-pp-wtw").length !== 1 || twisty(k) !== c.firstChild) wrong.push("one room, in the first cell");
+                near(from(twisty(k), r), 0, "the arrow's room at the row's start");
+                near(R(twisty(k)).width, 16, "its width");
+                for (const cell of r.querySelectorAll(".cell")) {
+                    const col = cell.getAttribute("data-wv-pp-col");
+                    near(R(cell)[edge], R(head(col))[edge], col + " under its title");
+                    near(R(cell).width, R(head(col)).width, col + " as wide as its title");
+                }
+                near(text(r.querySelector(".wv-pp-wtitle"))[edge], text(head("title").querySelector(".label"))[edge], "the word Title over the titles");
+                if (r.querySelector(".wv-pp-wmark") && head("lib")) near(mid(r.querySelector(".wv-pp-wmark")), mid(head("lib").querySelector(".wv-pp-wthmark")), "the ring over the circles");
+                const n = r.querySelector("[data-wv-pp-wannots]");
+                if (n && head("annots")) near(mid(n), mid(head("annots").querySelector(".wv-pp-wthannots")), "the count under its picture");
+                const at = r.querySelector(".attachment-type");
+                if (k === W(1) && !at) wrong.push("no attachment's icon");
+                if (at && head("attach")) near(mid(at), mid(head("attach").querySelector(".wv-pp-wthattach")), "the clip over the icons");
+                if (first === "year") near(text(r.querySelector(".wv-pp-wyear"))[edge], text(head("year").querySelector(".label"))[edge], "the year under its title");
+            }
+            const f = rowOf(file1), icon = (r) => (rtl ? R(rowOf(W(1))).right - R(r.querySelector(".wv-pp-wicon")).right : R(r.querySelector(".wv-pp-wicon")).left - R(rowOf(W(1))).left);
+            near(from(twisty(file1), f), 16, "its file's arrow one step in");
+            if (first === "lib" || first === "title") near(icon(f), icon(rowOf(W(1))) + 16, "its file's icon one step in from its own");
+            assert.deepEqual(wrong, [], what);
+        };
+        const order = async (list, hide = []) => {
+            const o = { v: 3 };
+            [...list, ...REST.filter((k) => !list.includes(k))].forEach((k, i) => { o[k] = { ordinal: i }; if (hide.includes(k)) o[k].shown = false; });
+            Zotero.Prefs.set(T, JSON.stringify(o));
+            wv._wvPeopleWtRebuild(win);
+            // The titles and the rows are drawn one after the other: both in the new order, and the same columns.
+            const heads = () => Array.from(table().querySelectorAll(".virtualized-table-header .cell .label")).map((l) => REST.find((k) => l.classList.contains(k))).filter(Boolean).join();
+            const cells = () => (rowOf(W(1)) && rowOf(W(3)) && rowOf(file1) ? Array.from(rowOf(W(1)).querySelectorAll(".cell")).map((c) => c.getAttribute("data-wv-pp-col")).join() : "no row");
+            await until(() => heads() === cells() && heads().split(",")[0] === list[0] && !hide.some((k) => heads().split(",").includes(k)), () => "first " + list[0] + ", without " + hide.join() + ": titles " + heads() + "; cells " + cells());
+            await frame();
+        };
+        const pictures = async (name) => {
+            if (!outDir()) return;
+            for (const dark of [0, 1]) {
+                Services.prefs.setIntPref(DAR, dark);
+                await wvT.waitFor(() => win.matchMedia("(prefers-color-scheme: dark)").matches === !!dark, 3000, 50);
+                await wvT.sleep(300);   // fixed-wait: the theme's repaint.
+                await png("arrow-" + name + (dark ? "-dark" : "-light"));
+            }
+            Services.prefs.clearUserPref(DAR);
+        };
+        // The page's lower part whole: in a low window the third paper has no row once the first is open (GitHub's Mac, 2026-12-28).
+        wvT.method("_wvPeoplePsplitSet");
+        wv._wvPeoplePsplitSet(win, "max");
+        await press(W(1));
+        await until(() => lines().includes(file1) && rowOf(file1) && rowOf(W(3)), "a paper open");
+        // Drawn once the file was looked for on the disk: after the row.
+        await until(() => rowOf(W(1)).querySelector(".attachment-type"), "the attachment's icon");
+        const box = table();
+        try {
+            check("the default columns", "lib");
+            await pictures("default");
+            box.style.width = "320px";
+            await frame();
+            check("320 px", "lib");
+            await pictures("narrow");
+            box.style.width = "";
+            await frame();
+            const vt = box.querySelector(".virtualized-table[dir]");
+            vt.setAttribute("dir", "rtl"); box.style.direction = "rtl";
+            await frame();
+            check("right to left", "lib", true);
+            vt.setAttribute("dir", "ltr"); box.style.direction = "";
+            await order(["title", "lib"]);
+            check("the title first", "title");
+            await pictures("title-first");
+            for (const k of ["year", "authors", "cited", "annots", "attach"]) {
+                await order([k]);
+                try { check(k + " first", k); } catch (e) { throw new Error(k + " first: " + e); }
+            }
+            await order(["title"], ["lib"]);
+            check("the circles hidden", "title");
+            // Its arrow works there: a press closes it, Right opens it.
+            await press(W(1));
+            await until(() => lines().length === N, "closed by its arrow");
+            await select(W(1));
+            key("ArrowRight");
+            await until(() => lines().includes(file1), "opened by Right");
+        }
+        finally {
+            try { Services.prefs.clearUserPref(DAR); } catch (e) {}
+            wv._wvPeoplePsplitSet(win, "");
+            box.style.width = ""; box.style.direction = "";
+            const vt = box.querySelector(".virtualized-table[dir='rtl']");
+            if (vt) vt.setAttribute("dir", "ltr");
+            Zotero.Prefs.clear(T);
+            wv._wvPeopleWtRebuild(win);
+            await until(() => rowOf(W(1)) && rowOf(W(1)).querySelector(".cell").getAttribute("data-wv-pp-col") === "lib", "the default columns again");
+            if (lines().length !== N) await press(W(1));
+            await until(() => lines().length === N, "closed");
+            key("Escape");
+        }
     });
 
     it("the twisty opens it: its annotations in reading order, file by file, each with its icon, words and page; again closes it", async function () {

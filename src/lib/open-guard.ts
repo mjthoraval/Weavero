@@ -45,9 +45,13 @@ const IMAGE = new Set(WV_IMAGE_EXTENSIONS);
 
 /** The extension of a file name (lower case, no dot; "" when it has none).
  *  Trailing dots and spaces go first: Windows drops them, so "run.exe ." is
- *  "run.exe" to the system. A path's folders are ignored. */
+ *  "run.exe" to the system. A path's folders are ignored, a last slash too
+ *  (a macOS application is a folder: "Tool.app/"). */
 export function wvFileExt(name: unknown): string {
     let s = String(name == null ? "" : name);
+    let to = s.length;
+    while (to > 0 && (s[to - 1] === "/" || s[to - 1] === "\\")) to--;
+    s = s.slice(0, to);
     const slash = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
     if (slash >= 0) s = s.slice(slash + 1);
     let end = s.length;
@@ -58,10 +62,14 @@ export function wvFileExt(name: unknown): string {
     return s.slice(dot + 1).toLowerCase();
 }
 
+/** The folders macOS runs or installs: with a last slash a name is a folder's, and only these count
+ *  ("three.js/" is a folder like any other). */
+const RUNNABLE_FOLDER = new Set(["app", "pkg", "mpkg", "prefpane", "workflow", "action", "osax", "kext", "scptd"]);
+
 /** A file the system would run rather than show. */
 export function wvIsRunnableFile(name: unknown): boolean {
     const ext = wvFileExt(name);
-    return !!ext && RUNNABLE.has(ext);
+    return !!ext && (typeof name === "string" && /[\\/]$/.test(name) ? RUNNABLE_FOLDER : RUNNABLE).has(ext);
 }
 
 /** Whether a file NAME has no extension: none after the last dot, or a dot

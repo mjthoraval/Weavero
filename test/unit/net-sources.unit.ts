@@ -69,12 +69,12 @@ describe("lib/net-sources -- one table, one gate, in the code", () => {
     it("the pages of a researcher list the same, in the same order; each language says what every one gives", () => {
         const shown = Object.keys(WV_NET_SOURCES).filter((k) => (WV_NET_IDS as readonly string[]).includes(k));
         expect(shown).to.deep.equal([...WV_NET_IDS]);
-        expect(WV_NET_PEOPLE).to.deep.equal(Object.keys(WV_NET_SOURCES).filter((k) => k !== "crossref"));
+        expect(WV_NET_PEOPLE).to.deep.equal(Object.keys(WV_NET_SOURCES).filter((k) => k !== "crossref" && k !== "ads"));
         for (const loc of ["en-US", "de", "es-ES", "fr-FR", "it-IT", "zh-CN"]) {
             const ftl = readFileSync(join(ROOT, "src", "locale", loc, "weavero.ftl"), "utf8").replace(/\r/g, "");
             const m = /^weavero-pref-source-gives =\n((?:[ \t].*\n)+)/m.exec(ftl);
             expect(m, loc).to.not.equal(null);
-            for (const k of [...WV_NET_IDS, "s2key"]) expect(m![1], loc + ": " + k).to.match(new RegExp("^\\s+\\*?\\[" + k + "\\] \\S", "m"));
+            for (const k of [...WV_NET_IDS, "s2key", "adskey"]) expect(m![1], loc + ": " + k).to.match(new RegExp("^\\s+\\*?\\[" + k + "\\] \\S", "m"));
         }
     });
 });
@@ -180,7 +180,7 @@ describe("lib/net-gate -- what passes", () => {
     // several lookups were given up, and sent all the same.
     it("a limited request: its time starts with its turn; one never answered is given up; one nobody wants any more is not sent and takes no turn", async function () {
         this.timeout(9000);
-        const ask = (n: number | string, off?: () => boolean) => wvNetWithin(500, "https://api.crossref.org/" + n, {}, off).then((x) => x, (e: unknown) => String((e as Error).message));
+        const ask = (n: number | string, off?: () => boolean) => wvNetWithin(500, "https://api.crossref.org/" + n, {}, { off }).then((x) => x, (e: unknown) => String((e as Error).message));
         const t0 = Date.now();
         const three = await Promise.all([ask(1), ask(2), ask(3)]);
         expect(three.map((x) => typeof x), "each answered, though the third waited 2 s").to.deep.equal(["object", "object", "object"]);

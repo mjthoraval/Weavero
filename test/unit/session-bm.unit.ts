@@ -92,6 +92,9 @@ describe("lib/session-bm -- names", () => {
         expect(wvSessBmLabel({ type: "session", sessionId: "gone", originalLabel: "Was" }, store())).to.equal("Was");
         expect(wvSessBmLabel({ type: "session", sessionId: "gone" }, store())).to.equal("");
     });
+    it("no live name without a bookmark, or from a store that cannot tell, whatever list it holds", () => {
+        expect([wvSessBmDefaultName(null, store()), wvSessBmDefaultName(bmOf("b"), store({ loaded: false })), wvSessBmDefaultName(bmOf("b"), store({ readOnly: true }))]).to.deep.equal([null, null, null]);
+    });
 });
 
 describe("lib/session-bm -- wvSessBmFor()", () => {

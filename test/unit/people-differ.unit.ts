@@ -109,4 +109,11 @@ describe("lib/people-list -- the rule on a record: wvPpConflicts(), wvPpMoreOf()
         wvPpFactBack(w, "web", wl);
         expect(wvPpConflicts(w).map((c) => c.fact)).to.deep.equal(["web"]);
     });
+    it("a choice taken back: the same value given since by another source stays", () => {
+        const r = rec([["country", "NL", "orcid"]]), was = wvPpFactLines(r, "country");
+        wvPpAct(r, "country", "NL", "keep");
+        wvPpMerge(r, [{ fact: "country", value: "NL", source: "wikidata", status: "suggested" }], "2026-12-20");
+        wvPpFactBack(r, "country", was);
+        expect(r.lines.map((l) => l.source)).to.deep.equal(["orcid", "wikidata"]);
+    });
 });

@@ -59,13 +59,14 @@
 //   (the You record's "do not count as my paper"); on the You record a hidden
 //   work is not counted either (Q5 = A, lib/citing.ts wvCtCounted).
 
-import { wvHanName, wvHanOf, wvHanSplits, wvHanTurned, wvNamesIn } from "./people-han";
+import { wvHanName, wvHanOf, wvHanTurned, wvNamesIn } from "./people-han";
 import { wvNetName } from "./net-sources";
 import { wvPpNoteValid } from "./people-note";
-import { WV_PP_ORG_FACTS, wvPpInspireSame, wvPpOrgKey, wvPpRorId } from "./people-org";
+import { WV_PP_ORG_FACTS, wvPpInspireNearest, wvPpOrgKey, wvPpRorId } from "./people-org";
 import { WV_PP_PROFILES, WV_PP_PROFILE_KEYS, WV_PP_PROFILE_OTHER, wvPpProfile, wvPpProfileId } from "./people-profiles";
-import { wvGiApart, wvGiIncoming, wvGiRefused } from "./people-grantid";
+import { wvGiAgain, wvGiApart, wvGiIncoming, wvGiRefused } from "./people-grantid";
 import type { WvPpS2 } from "./people-sources";
+import { wvPpGivenFirst, wvPpNameAgain, wvPpNameTidy, wvPpSplitName } from "./people-cut";
 
 export type WvPpStatus = "chosen" | "confirmed" | "suggested" | "alternative" | "rejected";
 /** "items": a spelling of the name on your libraries' items (people4, the
@@ -572,12 +573,20 @@ export function wvPpEventDate(date: string, locale?: string): string {
     catch (e) { return date; }
 }
 
+export { wvPpNameTidy, wvPpSplitName };
 // ---- text helpers -----------------------------------------------------------
 
-/** Lower case, no accents, punctuation as spaces, one space between words. */
+/** The signs written over and under a word that may as well be left out: every accent of the Latin, Greek and Cyrillic letters, the
+ *  vowel points and the hamza of the Arabic ones, the points of the Hebrew and Syriac ones; with them the Arabic letter-stretcher and
+ *  what has no width (the join and direction signs). A Hindi vowel sign or a Thai one is none of these: another sign, another name. */
+const ORNAMENT = new RegExp("[" + "\u0300-\u036f \u0483-\u0489 \u0591-\u05bd \u05bf \u05c1 \u05c2 \u05c4 \u05c5 \u05c7 \u0610-\u061a \u061c \u0640 \u064b-\u065f \u0670 \u06d6-\u06dc \u06df-\u06e4 \u06e7 \u06e8 \u06ea-\u06ed \u0711 \u0730-\u074a \u08d3-\u08e1 \u08e3-\u08ff \u1ab0-\u1aff \u1dc0-\u1dff \u20d0-\u20ff \ufe20-\ufe2f \u00ad \u200b-\u200f \u202a-\u202e \u2060-\u2069 \ufeff".split(" ").join("") + "]", "g");
+/** Lower case, no accents, punctuation as spaces (an apostrophe written as a letter too: "\u02bfAli"), one space between words. A
+ *  word of any script stays one word (peoplefix357, P1: Arabic, Hindi and Japanese ones were cut at their signs). */
 export function wvPpFold(s: string): string {
-    return String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
-        .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    let t = String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    // What NFKD took apart and is no ornament goes together again: the Japanese voicing mark, the Korean syllables.
+    if (/[^ -~]/.test(t)) t = t.replace(ORNAMENT, "").normalize("NFC").replace(/[\u02b9-\u02bf]/g, " ");
+    return t.replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 }
 
 /** An identifier as Weavero writes it, from what a hand or a source wrote
@@ -642,6 +651,16 @@ const sameLine = (fact: string, l: WvPpLine, v: string, ref?: WvPpRef) => wvPpSa
 /** A name wholly in Chinese characters, its two parts together ("奎" + "艾达", or "奎艾达" in one field); "" for any other. */
 export function wvPpHanWhole(last: string, first: string): string { return wvHanName(String(last || "") + String(first || "")); }
 
+/** What a click on a phone number opens: its digits; the "(0)" of "+33 (0)1 99 00 12 34", dialled at home alone, left out.
+ *  Italy, San Marino and the Vatican dial it from abroad too (https://en.wikipedia.org/wiki/Trunk_prefix, read 2026-12-27). */
+export const wvPpTel = (value: string): string => "tel:" + String(value || "").replace(/^(\s*\(?\s*(?:\+|00)(?!\s*(?:39|378|379)(?!\d))[\d\s]+\)?[\s.-]*)\(0\)/, "$1").replace(/[^\d+]/g, "");
+
+/** A name as a search by words reads it: its parts in both orders, and in Chinese characters whole, as it is shown (typed
+ *  "奎艾达", no space tells the parts). The one rule of the Researchers list and of the maps (guard test/unit/people-find.unit.ts). */
+export function wvPpOwnWords(p: { last: string; first: string }): string[] { const h = wvPpHanWhole(p.last, p.first); return [p.first, p.last, p.last, p.first, ...(h ? [h] : [])]; }
+/** The same folded, a space at each end and between the words. */
+export const wvPpOwnText = (p: { last: string; first: string }): string => " " + wvPpFold(wvPpOwnWords(p).join(" ")) + " ";
+
 /** What names are looked up by before they are compared: the last name folded, a name in Chinese characters whole. */
 export function wvPpLastKey(last: string, first: string): string { return wvPpHanWhole(last, first) || wvPpFold(last); }
 
@@ -654,6 +673,12 @@ export function wvPpNameKey(last: string, first: string): string {
 /** "Aldwin", "A.", "A. B." -- the initials of a first name. */
 function initials(first: string): string {
     return wvPpFold(first).split(" ").filter(Boolean).map((w) => w[0]).join("");
+}
+
+/** A given name written out, with a word of it or, in Chinese characters or in Hangul, with one character ("伟"): initials alone fit
+ *  too many people to be one's for sure. */
+export function wvPpGivenWhole(last: string, first: string): boolean {
+    return Array.from(wvPpHanWhole(last, first)).length > 1 || wvPpFold(first).split(" ").some((w) => w.length > 1 || /\p{Script=Hangul}/u.test(w));
 }
 
 /** How a creator's name fits a person's: "exact" (same last and first
@@ -681,34 +706,10 @@ export function wvPpNameMatch(aLast: string, aFirst: string, bLast: string, bFir
     return "initials";
 }
 
-/** A name as a source wrote it, without the comma it left at an end ("S Thorvelsen ," with no first name after it;
- *  rowalign140, the master 2026-12-22 15:20); its spaces single. The value kept is the source's. */
-export function wvPpNameTidy(name: string): string {
-    return String(name || "").replace(/\s+/g, " ").replace(/^[\s,;]+|[\s,;]+$/g, "");
-}
-
-/** "First Last" (one string, as OpenAlex and theses.fr write names) split
- *  into last and first names: the last word is the last name, unless a
- *  particle stands before it ("Le Dizèrn", "van der Waals", "de Gessard"); in
- *  Chinese characters the last name comes first (lib/people-han.ts). */
-export function wvPpSplitName(name: string): { last: string; first: string } {
-    const s = wvPpNameTidy(name);
-    const c = s.indexOf(",");
-    if (c > 0) return { last: s.slice(0, c).trim(), first: s.slice(c + 1).trim() };
-    const han = wvHanSplits(s)[0];
-    if (han) return han;
-    const parts = s.split(" ");
-    if (parts.length < 2) return { last: s, first: "" };
-    let k = parts.length - 1;
-    const particle = /^(le|la|de|du|des|van|von|der|den|da|di|del|della|dos|ten|ter|al|el|bin|ibn|st\.?)$/i;
-    while (k > 1 && particle.test(parts[k - 1])) k--;
-    return { last: parts.slice(k).join(" "), first: parts.slice(0, k).join(" ") };
-}
-
 /** A name whose two parts are known, in one string: "First Last", as sources write names; in Chinese characters as
  *  wvPpSplitName reads it back in the same two parts. */
 export function wvPpNameJoin(last: string, first: string): string {
-    return wvHanOf(last, first) || [first, last].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+    return wvHanOf(last, first) || wvPpGivenFirst(String(last || "").trim(), String(first || "").trim());
 }
 
 /** A form of a name as it is compared: its last and first names folded, in
@@ -814,7 +815,7 @@ export function wvPpRename(rec: WvPpRecord, last: string, first: string, by: WvP
 
 /** The person's name as people read it: "Aldwin Saubrel". */
 export function wvPpDisplayName(rec: { last: string; first: string }): string {
-    return wvPpHanWhole(rec.last, rec.first) || [rec.first, rec.last].filter((x) => x && String(x).trim()).join(" ").trim();
+    return wvPpHanWhole(rec.last, rec.first) || wvPpGivenFirst(String(rec.last || "").trim(), String(rec.first || "").trim());
 }
 
 /** How a place of the Researchers tab writes a name (people3, MJT 2026-11-24:
@@ -831,7 +832,7 @@ export function wvPpNameAs(n: { last: string; first: string }, order: WvPpNameOr
     if (!last) return first;
     const han = wvPpHanWhole(last, first);
     if (han) return han;
-    return order === "first" ? first + " " + last : last + ", " + first;
+    return order === "first" ? wvPpGivenFirst(last, first) : last + ", " + first;
 }
 
 /** A name a source wrote in one string ("Mikhel Le Barvel", a link's value)
@@ -932,7 +933,7 @@ export function wvPpNormalizeRecord(r: any): WvPpRecord | null {
     if (!r || typeof r !== "object" || typeof r.id !== "string" || !r.id) return null;
     const str = (v: any) => (typeof v === "string" ? v : "");
     const lines: WvPpLine[] = [];
-    const own = wvPpNameKey(str(r.last), str(r.first));
+    const name = r.nameBy === "me" ? { last: str(r.last), first: str(r.first) } : wvPpNameAgain(str(r.last), str(r.first)), own = wvPpNameKey(name.last, name.first);
     for (const l of Array.isArray(r.lines) ? r.lines : []) {
         if (!l || typeof l !== "object" || !wvPpFact(str(l.fact)) || !str(l.value)) continue;
         const src = str(l.source) as WvPpSource;
@@ -991,7 +992,7 @@ export function wvPpNormalizeRecord(r: any): WvPpRecord | null {
     }
     formsTurned(lines, own);
     const out: WvPpRecord = {
-        id: r.id, last: str(r.last), first: str(r.first),
+        id: r.id, last: name.last, first: name.first,
         variants: [],
         lines, followed: r.followed === true, check: r.check === true, notes: str(r.notes),
         created: str(r.created), modified: str(r.modified),
@@ -1242,9 +1243,16 @@ export function wvPpDiffer(several: boolean, values: readonly WvPpStanding[]): "
 /** The year an open post started ("2015–"); 0 for one that ended, or without years. */
 export const wvPpOpenSince = (years: string | undefined): number => Number((/^(\d{4})\s*[-–]$/.exec(String(years || "").trim()) || [])[1] || 0);
 
+/** The same for a source that dates posts: a fixed term, "2024–2028", is open until its last year (peoplefix357, P8). OpenAlex's
+ *  years are those of papers. */
+const postSince = (l: WvPpLine): number => {
+    const term = l.source === "openalex" ? null : /^(\d{4})(?:\s*[-–]\s*(\d{4}))?$/.exec(String(l.years || "").trim());
+    return term && Number(term[2] || term[1]) >= new Date().getFullYear() ? Number(term[1]) : wvPpOpenSince(l.years);
+};
+
 /** A post that is no longer the news: `l` ended (or was noted in a year gone by), or it started before the open one shown
  *  (`since`). Nothing to disagree with (the Weavero master, 2026-12-23 22:16). */
-const pastPost = (l: WvPpLine, since: number): boolean => { const own = wvPpOpenSince(l.years); return !!l.years && (own ? own < since : /^\d{4}(\s*[-–]\s*\d{4})?$/.test(l.years.trim())); };
+const pastPost = (l: WvPpLine, since: number): boolean => { const own = postSince(l); return !!l.years && (own ? own < since : /^\d{4}(\s*[-–]\s*\d{4})?$/.test(l.years.trim())); };
 
 /** What the tab shows for `fact`: one value for a one-value fact, every
  *  standing value for a multi-value one -- the user's choice first, then a
@@ -1281,7 +1289,7 @@ export function wvPpShown(rec: WvPpRecord, fact: string): WvPpShown[] {
         const yl = dated.includes(b) && b.years ? b : dated.find((l) => l.years);
         if (yl && !b.noYears) out.years = yl.years;
         if (b.url) out.url = b.url;
-        return { out, r: rank(b), since: d.several ? wvPpOpenSince(b.years) : 0, alt: g.every((l) => l.status === "alternative"), g };
+        return { out, r: rank(b), since: d.several ? postSince(b) : 0, alt: g.every((l) => l.status === "alternative"), g };
     }).sort((a, b) => a.r - b.r || b.since - a.since);
     const live = entries.filter((e) => !e.alt);
     if (!live.length) return [];
@@ -1302,9 +1310,12 @@ export function wvPpGroups(rec: WvPpRecord, fact: string): WvPpLine[][] {
     return groupLines(wvPpLiveLines(rec), fact);
 }
 
+/** Two links with an id of one kind, not the same: two people. */
+const idsDiffer = (a: WvPpRef | undefined, b: WvPpRef | undefined): boolean => WV_PP_ID_KEYS.some((k) => a && b && a[k] && b[k]) && !wvPpSameRef("", a, "", b);
+
 function groupLines(lines: readonly WvPpLine[], fact: string): WvPpLine[][] {
     const groups: WvPpLine[][] = [];
-    const org = WV_PP_ORG_FACTS.includes(fact);
+    const org = WV_PP_ORG_FACTS.includes(fact), link = !!wvPpFact(fact)?.link;
     // Grants are compared by their folded title (wvPpSame) and there may be hundreds: each is folded once.
     if (fact === "grant") {
         const by = new Map<string, WvPpLine[]>();
@@ -1319,9 +1330,14 @@ function groupLines(lines: readonly WvPpLine[], fact: string): WvPpLine[][] {
         if (l.fact !== fact) continue;
         // An institution's lines: the same as any of the group's (one by its words, another by its ROR id); a line that is
         // both puts the two groups together.
-        const gs = groups.filter((x) => (org ? x : x.slice(0, 1)).some((y) => sameLine(fact, y, l.value, l.ref)));
+        // A linked person's too, unless another of its lines has a different id of one kind: then they are two of one name.
+        const gs = groups.filter((x) => (org || link ? x : x.slice(0, 1)).some((y) => sameLine(fact, y, l.value, l.ref))
+            && !(link && x.some((y) => idsDiffer(y.ref, l.ref))));
         if (!gs.length) { groups.push([l]); continue; }
-        if (org) for (const g of gs.slice(1)) { gs[0].push(...g); groups.splice(groups.indexOf(g), 1); }
+        if (org || link) for (const g of gs.slice(1)) {
+            if (link && gs[0].some((x) => g.some((y) => idsDiffer(x.ref, y.ref)))) continue;
+            gs[0].push(...g); groups.splice(groups.indexOf(g), 1);
+        }
         gs[0].push(l);
     }
     return groups;
@@ -1419,7 +1435,10 @@ export function wvPpPlaceAs(l: WvPpLine, lines: readonly WvPpLine[], words: read
  *  written: the place restored, all of it is back. */
 function placesLeft<L extends WvPpLine>(lines: L[]): L[] {
     const no = lines.filter((l) => l.fact === "place" && l.status === "rejected" && !onPhd(l, lines)), all = lines.filter((l) => l.fact === "institution");
-    const same = (a: WvPpLine, b: WvPpLine) => wvPpSame("institution", a.value, b.value, a.ref, b.ref) || ((a.source === "inspire" || b.source === "inspire") && wvPpInspireSame(a.value, b.value));
+    // INSPIRE's short name goes with the nearest of the names there alone, not with every one like it.
+    const named = [...no, ...all].filter((l) => l.source !== "inspire").map((l) => ({ name: l.value }));
+    const near = (a: WvPpLine, b: WvPpLine) => a.source === "inspire" && wvPpInspireNearest(a.value, b.source === "inspire" ? [{ name: b.value }] : named).some((x) => x.name === b.value);
+    const same = (a: WvPpLine, b: WvPpLine) => wvPpSame("institution", a.value, b.value, a.ref, b.ref) || near(a, b) || near(b, a);
     const word = (l: WvPpLine) => l.source === "me" || l.status === "chosen";
     const out = new Set(all.filter((l) => !word(l) && (l.status === "rejected" ? !all.some((x) => x.status !== "rejected" && same(x, l)) : no.some((n) => same(n, l)))));
     if (!out.size) return lines;
@@ -1505,17 +1524,19 @@ export function wvPpMerge(rec: WvPpRecord, incoming: WvPpLine[], date: string): 
     const before = rec.lines.slice(), live = new Set<WvPpLine>(wvPpLiveLines(rec));
     const own = wvPpNameKey(rec.last, rec.first);
     if (incoming.some((l) => l.fact === "grant")) wvGiApart(rec.lines, wvPpFold);
+    const grants = wvGiAgain(incoming, wvPpFold);
     for (const given of incoming.flatMap((l) => formsApart(l, own))) {
         const d = wvPpFact(given.fact);
         if (!d || !given.value) continue;
         // A grant is known by its number before its title (lib/people-grantid.ts).
-        const inc = given.fact === "grant" ? wvGiIncoming(rec.lines, given, wvPpFold) : given;
+        const inc = given.fact === "grant" ? wvGiIncoming(rec.lines, given, wvPpFold, grants.again) : given;
         lineTurned(rec, inc);
         // A source's line is one per item it was read through (`via`): the same
         // advisor from the person's own Wikidata item and from a same-person
         // item are two lines.
         const same = rec.lines.find((l) => l.fact === inc.fact && l.source === inc.source && (l.via || "") === (inc.via || "") && sameLine(inc.fact, l, inc.value, inc.ref));
         if (same) {
+            grants.seen(same);
             same.date = date;
             wvPpGivenToo(same, wvPpGiversOf(inc));
             if (inc.url) same.url = inc.url;
@@ -1551,15 +1572,16 @@ export function wvPpMerge(rec: WvPpRecord, incoming: WvPpLine[], date: string): 
         if (inc.thesis) line.thesis = inc.thesis;
         if (inc.grant) line.grant = Object.assign({}, inc.grant);
         if (inc.at) line.at = inc.at.slice();
-        if (wvGiRefused(ofFact, inc) || ofFact.some((l) => l.status === "rejected" && sameLine(inc.fact, l, inc.value, inc.ref))) line.status = "rejected";
+        if (wvGiRefused(ofFact, inc, wvPpFold) || ofFact.some((l) => l.status === "rejected" && sameLine(inc.fact, l, inc.value, inc.ref))) line.status = "rejected";
         else {
             // Another person's values are nothing to disagree with (wvPpLiveLines).
             const held = ofFact.filter((l) => live.has(l)), chosen = held.find((l) => l.status === "chosen");
             const known = held.some((l) => l.status !== "rejected" && sameLine(inc.fact, l, inc.value, inc.ref));
-            if (!d.multi && chosen && !sameLine(inc.fact, chosen, inc.value, inc.ref)) { line.status = "alternative"; line.isNew = true; }
+            if (!d.multi && chosen && !sameLine(inc.fact, chosen, inc.value, inc.ref)) { line.status = "alternative"; if (!known) line.isNew = true; }
             else if (held.length && !known && !d.forms && !d.adds) line.isNew = true;
         }
         rec.lines.push(line);
+        grants.seen(line);
         if (!wvPpOnlyPapers(line)) added++;
     }
     wvPpNormalize(rec);
@@ -1660,6 +1682,15 @@ export function wvPpFactBack(rec: WvPpRecord, fact: string, was: readonly WvPpLi
     rest.splice(at < 0 ? rest.length : at, 0, ...was.map((l) => Object.assign({}, l)), ...since);
     rec.lines = rest;
     wvPpNormalize(rec);
+}
+
+/** A value typed with its years between brackets at the end, "Fen Institute (2010-2014)", in two. Only years are taken: a
+ *  laboratory's number ("UMR 7646"), a grant's or a unit's named by its capitals ("UMR 2014") stays in the name (review349 G7). */
+export function wvPpYearsTyped(text: string): { value: string; years: string } {
+    const m = text.match(/\s*\(([^()]*)\)\s*$/), said = m ? m[1].trim() : "", ns: string[] = said.match(/\d+/g) || [];
+    const years = ns.filter((n) => /^(?:1[5-9]|20)\d\d$/.test(n)), range = years.length > 1 || /\d{4}\s*[-\u2013\u2014]/.test(said);
+    if (!m || !years.length || ns.some((n) => n.length > 2 && !years.includes(n)) || (!range && /\p{Lu}{2,}[^\p{L}\d]*\d{4}/u.test(said))) return { value: text, years: "" };
+    return { value: text.slice(0, m.index).trim(), years: said };
 }
 
 /** The user's own value for `fact` (source "me", kept): Edit, or a link

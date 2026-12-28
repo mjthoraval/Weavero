@@ -9,7 +9,7 @@
 // Shapes read from pub.orcid.org and api.openalex.org on 2026-12-22. Pure: no Zotero, no request.
 
 import { WvPpGrantInfo, WvPpGrantSign, WvPpLine, WvPpRecord, wvPpAct, wvPpFold, wvPpGivenToo, wvPpGrantLed, wvPpGroups, wvPpIsOrcidPage, wvPpMerge, wvPpOrcidOff } from "./people-record";
-import { wvGiFind, wvGiFinder, wvGiValue, wvPpGrantNo } from "./people-grantid";
+import { wvGiFind, wvGiFinder, wvGiHeld, wvGiValue } from "./people-grantid";
 import type { WvGhHold } from "./people-holder";
 export { wvPpGrantNo } from "./people-grantid";
 
@@ -24,13 +24,17 @@ const span = (from: number, to: number): string => (from && to && from !== to ? 
 /** The years of one of OpenAlex's awards. */
 export const wvPpGrantYears = (a: Record<string, unknown>): string => span(year(a.start_year), year(a.end_year));
 
+/** The periods a line's `years` were made of, while an answer is read. */
+const periods = new WeakMap<WvPpLine, string[]>();
+
 /** `out` with one more grant. One the source already gave (the same title, and the same number or none) is one grant with both
  *  periods, past two their whole span; another number is another grant (lib/people-grantid.ts). */
 function put(out: WvPpLine[], base: Pick<WvPpLine, "source" | "status" | "url" | "of">, title: string, info: WvPpGrantInfo, years: string): void {
     if (!title && !info.no) return;
     const { value, had } = wvGiValue(out, title || info.no || "", info.no, wvPpFold, info.by);
     if (had) {
-        const all = [...(had.years || "").split(", "), years].filter((y, i, a) => y && a.indexOf(y) === i);
+        const all = [...(periods.get(had) || (had.years || "").split(", ")), years].filter((y, i, a) => y && a.indexOf(y) === i);
+        periods.set(had, all);
         const ys = all.flatMap((y) => y.split("–").map(Number));
         const joined = all.length > 2 ? span(Math.min(...ys), Math.max(...ys)) : all.join(", ");
         if (joined) had.years = joined;
@@ -41,7 +45,7 @@ function put(out: WvPpLine[], base: Pick<WvPpLine, "source" | "status" | "url" |
     }
     const l: WvPpLine = { fact: "grant", value, ...base };
     if (years) l.years = years;
-    if (info.by || info.no || info.under || info.iD) l.grant = { ...(info.by ? { by: info.by } : {}), ...(info.no ? { no: info.no } : {}), ...(info.under ? { under: info.under } : {}), ...(info.iD ? { iD: info.iD } : {}), ...(info.lead ? { lead: true, ...(info.leadOf ? { leadOf: info.leadOf } : {}) } : {}) };
+    if (info.by || info.no || info.under || info.iD || info.lead) l.grant = { ...(info.by ? { by: info.by } : {}), ...(info.no ? { no: info.no } : {}), ...(info.under ? { under: info.under } : {}), ...(info.iD ? { iD: info.iD } : {}), ...(info.lead ? { lead: true, ...(info.leadOf ? { leadOf: info.leadOf } : {}) } : {}) };
     out.push(l);
 }
 
@@ -64,10 +68,10 @@ export function wvPpGrantsFromOrcid(json: unknown, page: string): WvPpLine[] {
  *  not said twice. */
 export function wvPpGrantsFromAwards(json: unknown, held: readonly WvPpLine[]): WvPpLine[] {
     const out: WvPpLine[] = [];
-    const nos = new Set(held.map((l) => wvPpGrantNo(l.grant && l.grant.no, l.grant && l.grant.by)).filter(Boolean));
+    const has = wvGiHeld(held, wvPpFold);
     for (const a of grantObjects(obj(json).results)) {
         const no = text(a.funder_award_id);
-        if (text(a.funding_type).toLowerCase() === "prize" || nos.has(wvPpGrantNo(no, text(obj(a.funder).display_name)))) continue;
+        if (text(a.funding_type).toLowerCase() === "prize" || has(text(a.display_name), no, text(obj(a.funder).display_name))) continue;
         put(out, { source: "openalex", status: "suggested", url: web(a.landing_page_url) || web(a.id) || undefined, ...(Array.isArray(a.of) && a.of.length ? { of: a.of as string[] } : {}) },
             text(a.display_name), { by: text(obj(a.funder).display_name), no, under: text(a.under), ...(a.iD === "only" || a.iD === "too" ? { iD: a.iD } : {}), ...(a.lead === true ? { lead: true, ...(text(a.leadOf) ? { leadOf: text(a.leadOf) } : {}) } : {}) }, wvPpGrantYears(a));
     }

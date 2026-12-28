@@ -1,7 +1,7 @@
 // Node-tier unit tests for lib/people-list.ts wvPpMergeInto (what the user did on the record that goes) and
 // lib/people-sources.ts wvPpMetrics (a profile that was not read), pplrev141. Every record is invented.
 import { expect } from "chai";
-import { WvPpLine, WvPpRecord, wvPpMatchLines, wvPpNewRecord, wvPpNormalizeRecord, wvPpShown } from "../../src/lib/people-record";
+import { WvPpLine, WvPpRecord, wvPpMatchLines, wvPpNewRecord, wvPpNormalizeRecord, wvPpShown, wvPpPlaceAs } from "../../src/lib/people-record";
 import { wvPpMergeInto } from "../../src/lib/people-list";
 import { wvPpPlaceAct, wvPpPlaceRows, wvPpPlaces } from "../../src/lib/people-places";
 import { wvPpMetrics } from "../../src/lib/people-sources";
@@ -69,6 +69,46 @@ describe("lib/people-list -- wvPpMergeInto(), the user's word", () => {
             wvPpMergeInto(keep, drop);
             expect(wvPpShown(keep, "topics").map((s) => s.why)).to.deep.equal(["chosen"]);
         }
+    });
+    it("a Reject on the record that goes holds beside another value kept; a source's own status is not the user's word", () => {
+        const fact = "phd.institution";
+        const a = rec("Ann", [{ fact, value: "Nowhere", source: "me", status: "chosen" }, { fact, value: "Elsewhere" }]);
+        wvPpMergeInto(a, rec("A.", [{ fact, value: "Elsewhere", status: "rejected" }]));
+        expect(of(a, fact)).to.deep.equal(["Nowhere me chosen", "Elsewhere openalex rejected"]);
+        const b = rec("Ann", [{ fact, value: "Dune College", source: "thesesfr", status: "confirmed" }]);
+        wvPpMergeInto(b, rec("A.", [{ fact, value: "Dune College", source: "thesesfr", status: "suggested", unsure: true }]));
+        expect(of(b, fact)).to.deep.equal(["Dune College thesesfr confirmed"]);
+        const c = rec("Ann", [{ fact: "topics", value: "Foams", status: "rejected" }, { fact: "topics", value: "Foams", status: "chosen", source: "me" }]);
+        wvPpMergeInto(c, rec("A.", [{ fact: "topics", value: "Foams", source: "wikidata" }]));
+        expect(of(c, "topics")).to.deep.equal(["Foams openalex rejected", "Foams me chosen", "Foams wikidata suggested"]);
+    });
+    it("the kept record's evidence and years stay, years taken off too; the posts a country is read from add up", () => {
+        const ev = (page: string) => ({ group: null, key: "ABCD2345", page });
+        const keep = rec("Ann", [{ fact: "link.advisor", value: "Nemo Nobodi", ev: ev("3") }, { fact: "position", value: "Reader", years: "2018–" },
+            { fact: "institution", value: "Nowhere", source: "me", status: "chosen", noYears: true }, { fact: "country", value: "NL", source: "orcid", status: "confirmed", at: ["Dune College"] }]);
+        wvPpMergeInto(keep, rec("A.", [{ fact: "link.advisor", value: "Nemo Nobodi", ev: ev("7") }, { fact: "position", value: "Reader", years: "2015–2017" },
+            { fact: "institution", value: "Nowhere", source: "me", status: "chosen", years: "2018–" }, { fact: "country", value: "NL", source: "orcid", status: "confirmed", at: ["Fjord University"] }]));
+        const l = (fact: string) => keep.lines.find((x) => x.fact === fact)!;
+        expect([l("link.advisor").ev!.page, l("position").years, l("institution").years]).to.deep.equal(["3", "2018–", undefined]);
+        expect(l("country").at).to.deep.equal(["Dune College", "Fjord University"]);
+        expect(l("country")).to.not.have.property("ev");
+    });
+    it("the record's own fields: keep's first, drop's where keep has none; the counted works of both", () => {
+        const from = (key: string) => ({ lib: 1, key, title: "On " + key });
+        const keep = rec("Ann", []), drop = rec("A.", []);
+        keep.check = drop.check = false;
+        Object.assign(keep, { from: from("AAAA2222"), aft: "11", created: "2026-01-01T00:00:00.000Z", notSame: [drop.id, "p5"], own: { add: ["W1"], drop: ["W2"] } });
+        Object.assign(drop, { from: from("BBBB3333"), aft: "22", created: "2026-05-01T00:00:00.000Z", own: { add: ["W2", "W3"], drop: ["W1", "W4"] } });
+        wvPpMergeInto(keep, drop);
+        expect([keep.followed, keep.check, keep.from!.key, keep.aft, keep.created, keep.notSame]).to.deep.equal([false, false, "AAAA2222", "11", "2026-01-01T00:00:00.000Z", ["p5"]]);
+        expect(keep.own).to.deep.equal({ add: ["W1", "W3"], drop: ["W2", "W4"] });
+        const bare = wvPpMergeInto(rec("Ann", []), drop);
+        expect([bare.from!.key, bare.aft, bare.own]).to.deep.equal(["BBBB3333", "22", { add: ["W2", "W3"], drop: ["W1", "W4"] }]);
+    });
+    it("the name of the record that goes, already a form of the kept one: one line", () => {
+        const keep = rec("Ann", [{ fact: "name.other", value: "A. Testa", source: "orcid", status: "confirmed" }]);
+        wvPpMergeInto(keep, rec("A.", []));
+        expect(of(keep, "name.other")).to.deep.equal(["A. Testa orcid confirmed"]);
     });
 });
 
@@ -164,6 +204,16 @@ describe("lib/people-list -- wvPpMergeInto(), the user's word on the PhD and on 
         r.lines.find((l) => l.fact === "place")!.as = "phd";
         expect(has()).to.equal(true);
     });
+    it("a word of before `as`, its record without the source's lines: the PhD, as the same source's word there says", () => {
+        const l: WvPpLine = { fact: "place", value: FJORD, source: "orcid", status: "chosen" };
+        expect(wvPpPlaceAs(l, [l], [l, { ...l, as: "phd" }])).to.equal("phd");
+        expect(wvPpPlaceAs(l, [l], [l, { ...l, as: "phd", source: "inspire" }])).to.equal("post");
+    });
+    it("a word of before `as` on the record that goes: that record is as it was", () => {
+        const drop = old(person("A.", ps, [FJORD, "post", "reject"])), before = JSON.stringify(drop);
+        wvPpMergeInto(person("Ann", ps, [FJORD, "phd", "keep"]), drop);
+        expect(JSON.stringify(drop)).to.equal(before);
+    });
 });
 
 describe("lib/people-sources -- wvPpMetrics(), a profile that was not read", () => {
@@ -174,4 +224,11 @@ describe("lib/people-sources -- wvPpMetrics(), a profile that was not read", () 
         expect([m.from, m.h, m.profiles]).to.deep.equal(["works", 1, 1]);
     });
     it("the only one, read: its own figures", () => { expect(wvPpMetrics([a], works)!.from).to.equal("openalex"); });
+    it("the only one, not read: the figures of the works, no error", () => {
+        expect(wvPpMetrics([undefined], works)).to.deep.equal({ h: 1, i10: 0, cites: 4, from: "works", profiles: 0, works: 2 });
+    });
+    it("the i10-index counts the works cited ten times or more", () => {
+        const cited = [25, 10, 9].map((n, i) => ({ id: "W" + i, cited: n })) as unknown as Parameters<typeof wvPpMetrics>[1];
+        expect(wvPpMetrics([], cited)).to.include({ h: 3, i10: 2, cites: 44 });
+    });
 });

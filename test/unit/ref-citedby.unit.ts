@@ -9,15 +9,16 @@
 // "no" for a reference the matcher does name is a missed Cited by row. The
 // invariant below ties the two: every documented match in ref-match.unit.ts's
 // style must pass wvCbMayCite.
+import { wvCbChunksSteps, wvCbSectionsSteps, wvCbRun, wvCbEntriesUsable, wvCbEntryTokens, wvCbSection } from "../../src/lib/ref-citedby";
 import { expect } from "chai";
 import {
     wvCbIndexNew, wvCbPut, wvCbDrop, wvCbCiters, wvCbEntryOf, wvCbShardOf, wvCbShardDoc, wvCbShardLoad, wvCbFilterOf, wvCbFilterHas,
     wvCbFilterEncode, wvCbFilterDecode, wvCbFilterOfEntries, wvCbItemKeys, wvCbMayCite, wvCbEntryKeys, wvCbTextEntries, wvCbChunks, WvCbTokenSink,
-    wvCbWorksSteps, wvCbWorks, WV_STEP_MS, wvStepClock, wvCbUnsure,
+    wvCbWorksSteps, wvCbWorks, WV_STEP_MS, wvStepClock, wvCbUnsure, wvCbBookOnly,
 } from "../../src/lib/ref-citedby";
 import type { WvCbWorkItem } from "../../src/lib/ref-citedby";
 import type { WvCbRec } from "../../src/lib/ref-citedby";
-import { wvRefIndexNew, wvRefIndexPut, wvRefMatch } from "../../src/lib/ref-match";
+import { wvRefIndexNew, wvRefIndexPut, wvRefMatch, wvRefArxivIds, wvRefCompact, wvRefDOIs } from "../../src/lib/ref-match";
 import type { WvRefItem } from "../../src/lib/ref-match";
 
 const rec = (c: number[][], s = "sdt:1:1"): WvCbRec => ({ s, src: "sdt", p: 0, l: 1, g: 1, c });
@@ -72,6 +73,75 @@ describe("lib/ref-citedby -- the reverse index", () => {
         wvCbShardLoad(back, JSON.parse(JSON.stringify(wvCbShardDoc(ix, 1, 16, 3))), 3);
         expect(answers(back)).to.deep.equal(want);
         expect([back.recs.get(1)!.k, back.recs.get(17)!.k, back.recs.get(17)!.u]).to.deep.equal(["h>7", undefined, undefined]);
+    });
+    it("a book is cited by its chapters alone when every entry that names it is on a chapter; it survives the disk", () => {
+        const ix = wvCbIndexNew();
+        // Entries 0 and 1 cite chapters of book 7 (8 its copy); 2 a chapter of 5, 3 the book 5 itself.
+        wvCbPut(ix, 1, { ...rec([[0, 7, 8], [1, 7, 8], [2, 5], [3, 5], [4, 9]]), b: [0, 1, 2] });
+        wvCbPut(ix, 17, rec([[0, 7]]));
+        const answers = (i: typeof ix) => [7, 8, 5, 9, 0].map((id) => wvCbBookOnly(i, 1, id)).concat(wvCbBookOnly(i, 17, 7), wvCbBookOnly(i, 99, 7));
+        const want = [true, true, false, false, false, false, false];
+        expect(answers(ix)).to.deep.equal(want);
+        const back = wvCbIndexNew();
+        wvCbShardLoad(back, JSON.parse(JSON.stringify(wvCbShardDoc(ix, 1, 16, 3))), 3);
+        expect(answers(back)).to.deep.equal(want);
+        expect(back.recs.get(17)!.b).to.equal(undefined);
+        expect(wvCbUnsure(ix, 1, 7), "sure of the book").to.equal(false);
+    });
+    const wi = (id: number, title: string, first: string, year: string, o: Partial<WvCbWorkItem> = {}): WvCbWorkItem => ({ id, lib: 1, title, ct: wvRefCompact(title), dois: [], first, year, ...o });
+    const worksOf = (list: WvCbWorkItem[], pdfs: Array<[number, number, WvCbRec["src"]]>, pref = 1, user = 1) => {
+        const ix = wvCbIndexNew(), items = new Map(list.map((x) => [x.id, x]));
+        for (const [att, p, src] of pdfs) wvCbPut(ix, att, { s: src + ":1:1", src, p, l: 1, g: 1, c: [[0, 5]] });
+        return wvCbWorks(ix, 5, (id) => items.get(id), pref, user);
+    };
+    it("never the paper itself; of a paper's PDFs, the one with real entries opens", () => {
+        const r = worksOf([wi(5, "The cited paper itself", "orme", "2001"), wi(10, "Drops on cold films", "quill", "2012")],
+            [[104, 5, "ft"], [100, 10, "ft"], [101, 10, "sdt"], [102, 10, "ft"]]);
+        expect(r.map((w) => [w.ids, w.att, w.src])).to.deep.equal([[[10], 101, "sdt"]]);
+    });
+    it("a work's copies: the cited item's library, then My Library, then the groups; the first one's PDF opens", () => {
+        const c = (id: number, lib: number) => wi(id, "Drops on cold films", "quill", "2012", { lib, dois: ["10.9999/c"] });
+        const r = worksOf([c(12, 3), c(10, 1), c(11, 7)], [[200, 12, "ft"], [201, 10, "ft"], [202, 11, "ft"]], 7, 1);
+        expect(r.map((w) => [w.ids, w.att])).to.deep.equal([[[11, 10, 12], 202]]);
+    });
+    it("newest first, then by title, then the oldest item; no year last", () => {
+        const l = [wi(20, "Zinc ripples in a tank", "quill", "2012"), wi(50, "Aged yarn of thin films", "quill", ""), wi(31, "Abacus of drops", "tansley", "2012"),
+            wi(40, "Aged bubbles in oil", "quill", "1999"), wi(30, "Abacus of drops", "quill", "2012"), wi(60, "Old bells underwater", "quill", "2020")];
+        expect(worksOf(l, l.map((x) => [100 + x.id, x.id, "ft"])).map((w) => w.ids[0])).to.deep.equal([60, 30, 31, 20, 40, 50]);
+    });
+    it("an entry's keys: Adobe's small capitals and old-style figures; a Chinese title, none when too short", () => {
+        const k = wvCbEntryKeys("H\uf761\uf772\uf76c\uf76f\uf777, F. H. \uf731\uf739\uf736\uf737 The splash of a drop. J. Tests 38, 3866.");
+        expect([k[0], k[1]]).to.deep.equal(["harlow", "1967"]);
+        expect(wvCbEntryKeys("[2] 奎艾达, 满林. 液滴撞击薄液膜的试验研究[J]. 试验学报, 2010, 28(1): 10-20.")[2]).to.equal("液滴撞击薄液膜的试验研究");
+        expect(wvCbEntryKeys("[5] 奎艾. 水论. 1999.")[2]).to.equal("");
+    });
+    it("entries read by other code are not used; a shard of an older generation does not lower the index's", () => {
+        const doc = { v: 1, s: "ft:1:1", src: "ft", lf: "code-a", kf: "k", x: ["[1] A. Quill"], k: [] };
+        expect(wvCbEntriesUsable(doc, 1, "ft:1:1", "code-a")).to.deep.equal(["[1] A. Quill"]);
+        expect(wvCbEntriesUsable(doc, 1, "ft:1:1", "code-b")).to.equal(null);
+        const ix = wvCbIndexNew();
+        for (const gen of [4, 2]) wvCbShardLoad(ix, { v: 3, gen, recs: {} }, 3);
+        expect(ix.gen).to.equal(4);
+    });
+    it("an item's keys: each word and pair once, its year a number", () => {
+        const k = wvCbItemKeys({ title: "Drop impact on drop impact", ct: "dropimpactondropimpact", dois: [], first: "quill", year: "2016" });
+        expect([k.words, k.pairs, k.year, k.ctLen]).to.deep.equal([["drop", "impact"], ["drop_impact", "impact_drop"], 2016, 22]);
+    });
+    it("a name of several words is one word anywhere in an entry", () => {
+        const s = new Set<string>();
+        wvCbEntryTokens("Quill, I. R., Orme, J. M. & van der Meer, D. 2013 Splash of a disc. J. Tests 7, 5.", s);
+        expect(s.has("vandermeer")).to.equal(true);
+    });
+    it("2,500 citers, a clock that never runs out: a step each 1,000, in every loop", () => {
+        const ix = wvCbIndexNew(), items = new Map<number, WvCbWorkItem>();
+        for (let i = 0; i < 2500; i++) {
+            items.set(10000 + i, { id: 10000 + i, lib: 1, title: "synthetic citer " + i, ct: "syntheticciter" + i, dois: ["10.9999/s-" + i], first: "citer", year: "2001" });
+            wvCbPut(ix, 50000 + i, { s: "ft:1:1", src: "ft", p: 10000 + i, l: 1, g: 1, c: [[0, 5]] });
+        }
+        const g = wvCbWorksSteps(ix, 5, (id) => items.get(id), 1, 1, undefined, { due: () => false, over: () => false, resumed: () => {} });
+        let yields = 0;
+        while (!g.next().done) yields++;
+        expect(yields).to.equal(9);
     });
 });
 
@@ -186,6 +256,38 @@ describe("lib/ref-citedby -- the full-text route", () => {
         expect([k[0], k[1], k[3], k[4]]).to.deep.equal(["vandermeer", "2005", "10.1063/1.x", "7|8"]);
         expect(wvCbEntryKeys("")).to.deep.equal(["", "", "", "", ""]);
     });
+    it("a list \"1. Name\" with no heading is found and cut", () => {
+        const es = ["1. Quill, A. Drops on cold films. J. Tests 12, 34 (2001).", "2. Orme, B. Rims of thin sheets. J. Tests 5, 61 (2003).", "3. Tansley, C. Frost on a window. J. Tests 7, 81 (2005)."];
+        const t = "Some text of the paper.\n".repeat(30) + es.join("\n");
+        expect(wvCbTextEntries(t)).to.deep.equal({ how: "numbered", entries: es });
+        expect(wvCbSection(t)).to.deep.equal({ start: t.indexOf("1. Quill"), how: "numbered" });
+        expect(wvCbSection("Some text.")).to.deep.equal({ start: -1, how: "none" });
+    });
+    it("a list \"[1]\" with no heading, a note without a year first", () => {
+        const es = ["[1] See Supplemental Material at http://nowhere.example for the films.", "[2] A. Quill, Phys. Tests 12, 34 (2001).", "[3] B. Orme, Phys. Tests 5, 6 (2003)."];
+        expect(wvCbTextEntries("Some text of the paper.\n".repeat(30) + es.join("\n"))).to.deep.equal({ how: "numbered", entries: es });
+    });
+    it("the next number in turn cuts after bare pages, and with no space after its period", () => {
+        const t = "1. Quill A (2001) Drops on cold films. J Tests 12:34–56 2. Orme B (2003) Rims of thin sheets. J Tests 5:61–69\n3. Tansley C (2005) Frost on a window. J Tests 7:81–88\n"
+            + "4. Cole D (2007) Oil on a pond. J Tests 9:101–110\n5. Abel E (2008) Ripples in a tank. J Tests 10:11–19\n6. Morel F (2009) Bells in water. J Tests 11:21–29.\n7.Kahn G (2010) Bubbles in a gap. J Tests 13:31–39.";
+        expect(wvCbChunks(t).map((e) => e.slice(0, 2))).to.deep.equal(["1.", "2.", "3.", "4.", "5.", "6.", "7."]);
+    });
+    it("\"1A. Quill\" (AIP) and \"(1) Quill, A.;\" (ACS) are cut at their numbers", () => {
+        const aip = "1A. Quill and B. Orme, J. Tests 12, 34 (2001).\n2C. Tansley, J. Tests 5, 6 (2003).\n3D. Cole, J. Tests 7, 8 (2005).\n4Fundamentals of Invented Printing, edited by E. Kahn (Nowhere, 2007).";
+        expect(wvCbChunks(aip)).to.deep.equal(aip.split("\n"));
+        const acs = "(1) Quill, A.; Orme, B. J. Tests 1990, 19, 93-99.\n(2) Tansley, C. J. Tests 2001, 20, 3-9.\n(3) Cole, D. J. Tests 2003, 21, 5-8.";
+        expect(wvCbChunks(acs)).to.deep.equal(acs.split("\n"));
+    });
+    it("an entry over 700 characters is cut at a sentence's end, or at 700", () => {
+        expect(wvCbChunks("the drops spread on the wall. ".repeat(60)).map((e) => e.length)).to.deep.equal([689, 689, 419]);
+        expect(wvCbChunks("x".repeat(1500)).map((e) => e.length)).to.deep.equal([700, 700, 100]);
+    });
+    it("a book with a list a chapter: 3,000 entries at most in all", () => {
+        const list = Array.from({ length: 1700 }, (_, i) => `[${i + 1}] A. Quill, Drop number ${i + 1}, J. Tests ${i + 1}, 5 (2001).`).join("\n");
+        const t = "Some text of the book.\n".repeat(600) + "References\n" + list + "\nReferences\n" + list;
+        expect(t.length, "fixture: a book").to.be.above(150000);
+        expect(wvCbTextEntries(t).entries.length).to.equal(3000);
+    });
 });
 
 describe("lib/ref-citedby -- the works' steps stay short", () => {
@@ -231,5 +333,244 @@ describe("lib/ref-citedby -- the works' steps stay short", () => {
         expect(Math.max(...durs), "the longest step, fake ms (" + durs.length + " steps)").to.be.at.most(WV_STEP_MS + 16 * 0.1 + 1e-9);
         expect(durs.filter((d) => d >= WV_STEP_MS).length, "steps ended by the clock").to.be.above(0);
         expect(JSON.stringify(r.value)).to.equal(JSON.stringify(wvCbWorks(ix, 5, (id) => items.get(id), 1, 1)), "the same works, in the same order");
+    });
+});
+
+describe("lib/ref-citedby -- the title of a Chinese entry", () => {
+    it("is what stands before its type mark, not its authors, nor its journal", () => {
+        for (const [t, want] of [["[6] 奎艾达, 满林. 基于PIV的液滴内部流动测量[J]. 试验学报, 2012, 30(3): 31-40.", "基于piv的液滴内部流动测量"],
+            ["[4] 奎艾达, 满林德, 欧阳满, 等. 液膜破裂[J]. 试验学报, 2011, 29(2): 21-30.", "液膜破裂"], ["[5] 奎艾达，满林．液滴 撞击3.5 mm液膜[D]．北京：某大学，2010．", "液滴撞击35mm液膜"],
+            ["[7] 奎艾达,满林.液膜的破裂过程[J/OL].试验学报,2011.", "液膜的破裂过程"]]) expect(wvCbEntryKeys(t)[2], t).to.equal(want);
+        expect(wvCbEntryKeys("[8] QUILL A, TAMSEN O. Drops falling on cold walls[J]. J. Tests, 2011, 2: 3-4.")[2]).to.equal("dropsfallingoncoldwalls");
+    });
+});
+
+describe("lib/ref-citedby -- a volume's contents after the references", () => {
+    it("are cut off for a review whose name holds commas too", () => {
+        for (const name of ["Fluid Mechanics", "Ecology, Evolution, and Systematics", "Control, Robotics, and Autonomous Systems"]) {
+            const t = Array.from({ length: 60 }, (_x, i) => "Drops fall on films in case " + i + " and spread there.").join("\n")
+                + "\nReferences\nQuill A. 2001. Drops on walls. J. Test 1:1-9\nTansley B. 2002. Films on walls. J. Test 2:1-9\nAnnual Review of " + name + "\nVolume 45, 2014\nContents\nFlows of dense media\nOrvil Tamsen 1\n";
+            const { regions } = wvCbRun(wvCbSectionsSteps(t));
+            expect(regions.map(([a, b]) => t.slice(a, b).trim().slice(-10)), name).to.deep.equal(["Test 2:1-9"]);
+        }
+    });
+});
+
+describe("lib/ref-citedby -- papers of one title", () => {
+    const of = (...its: Array<[first: string, year: string, doi?: string]>) => {
+        const T = "introductiontothespecialissue", ix = wvCbIndexNew();
+        const items = new Map(its.map(([first, year, doi], i) => [i + 1, { id: i + 1, lib: 1, title: T, ct: T, dois: doi ? [doi] : [], first, year, type: "journalArticle" }]));
+        its.forEach((_x, i) => wvCbPut(ix, 101 + i, { s: "ft:1:1", src: "ft", p: i + 1, l: 1, g: 1, c: [[0, 50]] }));
+        return wvCbRun(wvCbWorksSteps(ix, 50, (id) => items.get(id) || null, 1, 1)).map((w) => w.ids.join("+")).sort();
+    };
+    it("two authors' papers are not joined by a third that names neither author nor year", () => {
+        expect(of(["quill", "2012"], ["", ""], ["tansley", "2015"])).to.deep.equal(["1+2", "3"]);
+        expect(of(["quill", "2012"], ["", "2012"], ["quill", ""])).to.deep.equal(["1+2+3"]);
+    });
+    it("a copy of one of two joined by their DOI is still theirs, though the other names another author", () => {
+        expect(of(["quill", "2012", "10.9999/a"], ["quil", "2012", "10.9999/a"], ["quill", "2012"])).to.deep.equal(["1+2+3"]);
+    });
+});
+
+describe("lib/ref-citedby -- a Chinese title the line cut", () => {
+    const k = wvCbItemKeys({ title: "液滴撞击薄液膜的试验研究", ct: "液滴撞击薄液膜的试验研究", dois: [], first: "奎艾达", year: "2010" });
+    const may = (...entries: string[]) => wvCbMayCite(wvCbFilterOfEntries(entries), k);
+    it("is foreseen by the filter, cut once or twice", () => {
+        expect(may("[2] 奎艾达, 满林. 液滴撞击薄液膜的试验研究[J]. 试验学报, 2010, 28(1): 10-20.")).to.equal(true);
+        expect(may("[2] 奎艾达, 满林. 液滴撞击薄 液膜的试验研究[J]. 试验学报, 2010, 28(1): 10-20.")).to.equal(true);
+        expect(may("[2] 奎艾达, 满林. 液滴撞 击薄液膜 的试验研究[J]. 试验学报, 2010, 28(1): 10-20.")).to.equal(true);
+        expect(may("[2] 奎艾达, 满林. 液滴撞击厚 液膜的试验研究[J]. 试验学报, 2010, 28(1): 10-20."), "another title").to.equal(false);
+    });
+});
+
+describe("lib/ref-citedby -- wvCbMayCite(), rule by rule", () => {
+    const may = (o: { title: string; first: string; year: string; dois?: string[]; axs?: string[]; vps?: string[] }, ...entries: string[]) =>
+        wvCbMayCite(wvCbFilterOfEntries(entries), wvCbItemKeys({ ct: wvRefCompact(o.title), dois: [], ...o }));
+    const FM = { title: "Fluid mechanics", first: "orme", year: "1987" };
+    it("a short title wants its author, and all its words", () => {
+        expect(may(FM, "[3] P. Quill and I. Tansley, Fluid Mechanics (Nowhere Press, 1987).")).to.equal(false);
+        // Its author and year, one word of two, another volume and page.
+        expect(may({ ...FM, vps: ["96|124501"] }, "[3] A. Orme, Theory of fluid films (Nowhere Press, 1987).")).to.equal(false);
+    });
+    it("another form of the title wants the item's year", () => {
+        const it2 = { title: "Fluid mechanics of thin films", first: "quill", year: "2004" };
+        expect(may(it2, "[2] A. Quill, Mechanics of thin films, J. Tests 3, 1 (1999).")).to.equal(false);
+        expect(may(it2, "[2] A. Quill, Mechanics of thin films, J. Tests 3, 1 (2004).")).to.equal(true);
+    });
+    it("a DOI or an arXiv number wants the author or a near year", () => {
+        const lime = { title: "Lime cover of the old dead", first: "quill", year: "1987" };
+        const d = "[4] B. Other, Salt marsh birds, J. Nowhere 3, 5 (1999). doi:10.9999/nowhere.77", a = "[5] B. Other, Salt marsh birds, arXiv:2101.00001 (1999).";
+        const dois = wvRefDOIs(d), axs = wvRefArxivIds(a);
+        expect([dois.length, axs.length], "fixture").to.deep.equal([1, 1]);
+        expect(may({ ...lime, dois }, d)).to.equal(false);
+        expect(may({ ...lime, axs }, a)).to.equal(false);
+    });
+    it("a title of one word: the word and the author, no year needed", () => {
+        const one = { title: "Turbulence", first: "orme", year: "1975" };
+        expect(may(one, "[8] J. Orme, Turbulence (Nowhere Press, New York).")).to.equal(true);
+        expect(may(one, "[8] J. Orme, Splitting of drops, J. Tests 3, 1 (1955).")).to.equal(false);
+        expect(may(one, "[8] B. Quill, Salt marsh birds, J. Tests 3, 1 (1955).")).to.equal(false);
+    });
+    it("a title with no word to ask: the author and the year", () => {
+        const num = { title: "1851", first: "orme", year: "1949" };
+        expect(may(num, "[1] A. Quill, Drops on films, J. Tests 3, 1 (1999).")).to.equal(false);
+        expect(may(num, "[1] G. Orme (1949), 1851. Nowhere Press.")).to.equal(true);
+    });
+    it("a title the entry stops inside of: its first pairs, with author and year", () => {
+        const long = { title: "Inverse sliding effect: levitating drops on liquid nitrogen", first: "quill", year: "2016" };
+        expect(may(long, "[5] A. Quill, Inverse sliding effect: levitating ... (2016).")).to.equal(true);
+        expect(may(long, "[5] B. Orme, Inverse sliding effect: levitating ... (1999).")).to.equal(false);
+    });
+});
+
+describe("lib/ref-citedby -- the full text's list ends at the appendix (a thesis, MJT 2026-12-27)", () => {
+    const BODY = "Some text about rain on the roofs of a town, and of what the wind does.\n";
+    const long = BODY.repeat(2400), short = BODY.repeat(40);
+    const by = (names: string[], what: string) => names.map((n, k) => `${n}, A. B. (200${k}). ${what} of a town. Journal of Rain, ${k + 3}, 10–20.`);
+    const refs = by(["Alder", "Birch", "Cole", "Dunn", "Yew"], "Rain on the roofs"), own = by(["Fox", "Gale", "Holm", "Reed"], "Snow on the roads");
+    const code = "143 GfsBox { step = 0.01 start = 0.02 end = 0.03 }\n144 binary = 1 format = gfs }\n145 # Boundary conditions\n";
+    const read = (t: string) => wvCbTextEntries(t).entries;
+    const names = (t: string) => read(t).map((e) => /^\p{Lu}\p{Ll}+/u.exec(e)?.[0] || "?").join(" ");
+    it("a long text and a short one: nothing of what stands in the appendices", () => {
+        expect(long.length).to.be.above(150000);
+        for (const body of [long, short]) {
+            expect(read(body + "References\n" + refs.join("\n") + "\nAppendices\nAppendix A. Numerical simulations\n" + code + BODY.repeat(20) + "Appendix B. Publications\n" + own.join("\n"))).to.deep.equal(refs);
+        }
+    });
+    it("in the six languages, and where only the page's running head says so", () => {
+        for (const h of ["Appendix", "APPENDICES", "Appendix A", "Appendix A Drops", "Appendix B. Publications and conferences 157", "158 Appendix B. Publications and conferences", "Annexe 1 : Gouttes", "Annexes", "Anhang A: Tropfen", "Apéndice A", "Anexo 1", "Appendice A", "Allegato 1", "附录A 液滴"]) {
+            expect(names(long + "References\n" + refs.join("\n") + "\n" + h + "\n" + code + BODY.repeat(9)), h).to.equal("Alder Birch Cole Dunn Yew");
+        }
+    });
+    it("the author's own works, when the appendix's title or the line under it says so", () => {
+        for (const h of ["Appendix B. Publications and conferences 157", "158 Appendix B. Publications and conferences", "Appendix B\nList of publications", "Annexe 1 : Publications", "Anhang B: Eigene Veröffentlichungen", "Anexo 1: Publicaciones"]) {
+            expect(names(long + "References\n" + refs.join("\n") + "\n" + h + "\n" + own.join("\n")), h).to.equal("Alder Birch Cole Dunn Yew");
+        }
+    });
+    it("works again after a bare appendix line stay, in any order and however their authors are written", () => {
+        const all = ["Holm, H.", "Alder, A.", "Reed, R.", "Cole, C."], next: Array<(k: number) => string> = [(k) => ["Yarn, Y.", "Birch, B.", "Elm, E."][k], (k) => ["Yarn Y", "Birch B", "Elm E"][k], (k) => ["Y. Yarn", "B. Birch", "E. Elm"][k],
+            (k) => ["Yves Yarn", "Bea Birch", "Eva Elm"][k], (k) => ["de Gand, G.", "van Fall, F.", "Łuk, L."][k], (k) => ["———.", "Dorn Survey Office", "Elm Reed, E."][k], (k) => ["Гало, Г.", "Дунин Д. Е.", "Øst, O."][k]];
+        const ref = (n: string, k: number) => `${n} (200${k}). Rain on the roofs of town q${"abcdefg"[k]}z. Journal of Rain, ${k + 3}, 10–20.`;
+        for (const f of next) for (const many of [1, 3]) for (const h of ["Appendix A", "Appendix A. Drops"]) {
+            const got = read(short + "References\n" + all.map(ref).join("\n") + "\n" + h + "\n" + Array.from({ length: many }, (_x, k) => ref(f(k), k + 4)).join("\n")).join(" ");
+            for (let k = 0; k < many; k++) expect(got, f(k) + " " + h).to.contain("q" + "efg"[k] + "z");
+        }
+    });
+    it("a chapter's list, its own appendix, then \"References\" again: both lists", () => {
+        for (const body of [long, short]) {
+            expect(names(body + "References\n" + refs.join("\n") + "\nAppendix A. Drops\n" + BODY.repeat(20) + "References\n" + own.join("\n")), String(body.length)).to.equal("Alder Birch Cole Dunn Yew Fox Gale Holm Reed");
+        }
+    });
+    it("an appendix before the list, or named in a contents page, ends nothing", () => {
+        expect(names(short + "Appendix A. Drops\n" + BODY.repeat(5) + "References\n" + refs.join("\n"))).to.equal("Alder Birch Cole Dunn Yew");
+        const toc = "Contents\nReferences\nAppendix A. Drops\n";
+        expect(names(BODY.repeat(200) + toc + long + "References\n" + refs.join("\n"))).to.match(/Alder Birch Cole Dunn Yew$/);
+    });
+    it("a numbered list that goes on after such a line is one list", () => {
+        const n = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_x, k) => `[${from + k}] A. Quill, Drop number ${from + k}, J. Tests ${from + k}, 5 (2001).`).join("\n");
+        for (const body of [long, short]) expect(read(body + "References\n" + n(1, 5) + "\nAppendix A. Supplementary data\n" + n(6, 10))).to.have.length(10);
+        expect(read(short + "References\n" + n(1, 5) + "\nAppendix A. Publications\n" + BODY + n(1, 4))).to.have.length(5);
+    });
+    it("a sentence or a reference that starts with the word ends nothing", () => {
+        for (const t of ["Appendix A gives the rates for all the towns,", "Appendix, B. C. (2009). Rain on roads. Journal of Rain, 2, 10–20.", "Annex Press, Oslo, 2009.", "Appendix B, 12–14.", "Annex Press", "Annexe II regulations", "Annex BH, Reed RS. Growth of drops on"]) {
+            expect(names(short + "References\n" + refs.join("\n") + "\n" + t + "\n" + own.join("\n")), t).to.match(/Alder Birch Cole Dunn Yew (?:\S+ )*Fox Gale Holm Reed$/);
+        }
+    });
+    it("a title's line that starts with the word: the entry and those after it stay", () => {
+        for (const w of ["Appendix Vergiliana", "Appendix Vermiformis in Children", "Annex VI Regulations", "Anhang Technische Regeln", "Annexe II", "Anexo Técnico", "Appendix A", "Annex I to Regulation (EU) on rain"]) {
+            const wrapped = "Tullo, R. (2001). The minor poems of the\n" + w + "\nand their readers. Classic Rain 12, 33–40.";
+            const got = read(short + "References\n" + refs.join("\n") + "\n" + wrapped + "\n" + own.join("\n"));
+            expect(got.join(" "), w).to.contain("and their readers. Classic Rain 12, 33–40.");
+            expect(got.join(" "), w).to.contain(own[3]);
+        }
+    });
+    it("a list inside an appendix, its running head on the next page", () => {
+        for (const h of ["Appendix B. Works", "Appendix"]) for (const body of [short, long]) {
+            expect(names(body + h + "\nReferences\n" + refs.join("\n") + "\n\f158 " + h + "\n" + own.join("\n")), h).to.equal("Alder Birch Cole Dunn Yew Fox Gale Holm Reed");
+        }
+    });
+    it("a numbered list that goes on, a number lost, far on, bare, or after a page's end", () => {
+        const e = (k: number, l = `[${k}] `) => `${l}A. Quill, Drop number ${k}, J. Tests ${k}, 5 (2001).`;
+        const all = (to: number, from: number, sep: string, l?: (k: number) => string) => read(short + "References\n" + [1, 2, 3, 4].slice(0, to).map((k) => e(k, l && l(k))).join("\n") + "\nAppendix" + sep + [0, 1, 2, 3, 4].map((k) => e(from + k, l && l(from + k))).join("\n")).join(" ");
+        for (const got of [all(4, 5, "\f"), all(4, 6, "\n"), all(4, 5, "\n", (k) => k + " ")]) expect(got).to.contain("J. Tests 9, 5 (2001)");
+    });
+    it("a list by author that goes on in the alphabet, whatever stands around the line", () => {
+        const a = by(["Alder", "Birch", "Cole", "Dunn"], "Rain on the roofs");
+        for (const x of ["\nAppendix A\n", "\nAppendix A. Drops\n", "\n\f158 Appendix B. Works\n", "\nAppendix A\nTown 1 2 3\nField 4 5 6\n"]) expect(names(short + "References\n" + a.join("\n") + x + own.join("\n")), x).to.match(/^Alder Birch Cole Dunn (?:\S+ )*Fox Gale Holm Reed$/);
+    });
+    it("works again, written as the list's own entries are, stay whatever their style", () => {
+        const first = "Anna Bea Carl Dora Eva Finn Gus Hugo".split(" "), sur = "Holm Alder Reed Cole Yarn Birch Vane Dunn".split(" ");
+        const styles = [(k: number) => `${first[k]} ${sur[k]}. Rain on roof q${k}z. Journal of Rain ${k + 3}, 200${k}.`, (k: number) => `${sur[k].toUpperCase()} (${first[k][0]}.), Rain on roof q${k}z, Journal of Rain ${k + 3}, 200${k}.`,
+            (k: number) => `[${sur[k].slice(0, 3)}0${k}] ${first[k]} ${sur[k]}. Rain on roof q${k}z. Journal of Rain ${k + 3}, 200${k}.`];
+        for (const f of styles) {
+            const all = Array.from({ length: 8 }, (_x, k) => f(k)), got = read(short + "References\n" + all.slice(0, 4).join("\n") + "\nAppendix A\n" + all.slice(4).join("\n")).join(" ");
+            for (let k = 0; k < 8; k++) expect(got, f(k)).to.contain("q" + k + "z");
+        }
+    });
+    it("a numbered list, then an appendix that cites it", () => {
+        const n = [1, 2, 3, 4, 5].map((k) => `[${k}] A. Quill, Drop number ${k}, J. Tests ${k}, 5 (2001).`).join("\n");
+        expect(read(short + "References\n" + n + "\nAppendix A\nAs shown in [3] the film drains. " + BODY.repeat(5))).to.have.length(5);
+    });
+    it("many such lines, or many empty ones, take no time", () => {
+        const n = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_x, k) => `[${from + k}] A. Quill, Drop ${from + k}, J. Tests ${from + k}, 5 (2001).`);
+        const t = short + "References\n" + n(1, 600).join("\nAppendix A" + "\n".repeat(60));
+        const t0 = performance.now();
+        expect(read(t).length).to.be.above(500);
+        expect(performance.now() - t0).to.be.below(1500);
+    });
+    it("many short lines before many such lines: no long step", () => {
+        const head = [1, 2, 3, 4].map((k) => `PELT${"ABCD"[k - 1]} (A.), Rain on roof ${k}, Journal of Rain ${k}, 200${k}.`).join("\n"), t = short + "References\n" + head + "\n" + ("1999)\n".repeat(100) + "Appendix A\n").repeat(200);
+        read(t);
+        const worst = () => { const it = wvCbSectionsSteps(t); let w = 0; for (;;) { const t0 = performance.now(), r = it.next(); w = Math.max(w, performance.now() - t0); if (r.done) return w; } };
+        expect(Math.min(worst(), worst(), worst())).to.be.below(15);
+    });
+    it("works with no year, no page and no initials are kept in a list by author and year", () => {
+        const films = Array.from({ length: 12 }, (_x, k) => `Roberta Tullo and Marcus Pell, invented films of kind ${"ABCDEFGHIJKL"[k]} between plates, manuscript in preparation, Nowhere.`);
+        const got = read(short + "References\n" + refs.join("\n") + "\n" + films.join("\n")).join(" ");
+        for (const f of films) expect(got).to.contain(f.slice(0, 60));
+    });
+    it("running prose after a list by author and year is no entry", () => {
+        const prose = "The drops spread on the wall and the wind takes them away. ".repeat(60);
+        const got = read(short + "References\n" + refs.join("\n") + "\n" + prose);
+        expect(got.slice(0, 4)).to.deep.equal(refs.slice(0, 4));
+        expect(got).to.have.length(5);
+    });
+    it("... while a list whose entries ran together keeps them all", () => {
+        const run = Array.from({ length: 30 }, (_x, k) => `Kade B. C. and Lorn D. E. ${1960 + k} rain on roof ${k} and its edge; Oslo Papers ${k}, 1–9`).join(". ");
+        const all = read(short + "References\n" + refs.join("\n") + "\n" + run).join(" ");
+        for (let k = 0; k < 30; k++) expect(all).to.contain("rain on roof " + k + " and");
+    });
+});
+
+describe("lib/ref-citedby -- a list with long blank runs in it", () => {
+    const n = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_x, k) => `[${from + k}] A. Quill, Drop number ${from + k}, J. Tests ${from + k}, 5 (2001).`);
+    const by = ["Alder", "Birch", "Cole", "Dunn", "Yew"].map((w, k) => `${w}, A. B. (200${k}). Rain on the roofs of a town. Journal of Rain, ${k + 3}, 10–20.`);
+    const blanks = ["\n", " ", " \n", "\n\f"].map((b) => b.repeat(100000 / b.length));
+    it("is cut in short steps: 100,000 blank characters after it", () => {
+        for (const l of [n(1, 9), by]) for (const b of blanks) {
+            let longest = 0, at = performance.now();
+            const g = wvCbChunksSteps(l.join("\n") + b);
+            for (let r = g.next(); ; r = g.next()) {
+                longest = Math.max(longest, performance.now() - at);
+                if (r.done) { expect(r.value).to.deep.equal(l); break; }
+                at = performance.now();
+            }
+            // Some 500 ms each before; the bound is 15 in Zotero, wide here for a busy machine.
+            expect(longest, JSON.stringify(b.slice(0, 2))).to.be.below(100);
+        }
+    });
+    it("is found in a short time, wherever it stands, and its text has every entry", () => {
+        const body = "Some text about rain on the roofs of a town.\n".repeat(200);
+        for (const b of ["\n", " \n", "\n\f"]) {
+            const t = body + "References\n" + n(1, 9).join("\n") + b.repeat(400000 / b.length), at = performance.now();
+            expect(wvCbTextEntries(t).entries, JSON.stringify(b)).to.deep.equal(n(1, 9));
+            expect(performance.now() - at, JSON.stringify(b)).to.be.below(1000);
+        }
+    });
+    it("and between two entries: a line's end stays one", () => {
+        for (const b of ["\n".repeat(500), " ".repeat(500) + "\n", "\n" + " ".repeat(500)]) {
+            expect(wvCbRun(wvCbChunksSteps(n(1, 4).join("\n") + b + n(5, 9).join("\n")))).to.deep.equal(n(1, 9));
+            expect(wvCbRun(wvCbChunksSteps([...by.slice(0, 3)].join("\n") + b + by.slice(3).join("\n")))).to.deep.equal(by);
+        }
     });
 });

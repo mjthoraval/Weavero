@@ -66,6 +66,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvStr } from "../lib/l10n";
 import { wvStoreRead, wvStoreWrite, wvStorePath, wvStoreDir, wvStoreChain, wvStoreSettled, wvStoreGate } from "../lib/store";
+import { wvAsideOf } from "../lib/store-aside";
 import { wvBkClassify, wvBkSkipDir } from "../lib/backup";
 import { WV_DL_DIR } from "./doc-layer";
 import { WV_RO_DIR } from "./refs-online";
@@ -650,7 +651,8 @@ class _SdtBuildMixin {
             // write of both at once is harmless: the same PDF's pack, each through its
             // own temporary file, each renamed over in one step.
             if (await IOUtils.exists(path)) return true;
-            await IOUtils.makeDirectory(PathUtils.parent(path), { ignoreExisting: true, createAncestors: true });
+            const dir = PathUtils.parent(path);
+            if (dir) await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
             await IOUtils.write(path, new Uint8Array(r.buf), { tmpPath: path + SB_TMP });
             // Deleted during the write: the pack goes, and its folder when empty.
             if (await gone()) {
@@ -1175,7 +1177,7 @@ class _SdtBuildMixin {
     _wvSbDetailsSync(w: WvSbWin | null) {
         const P = this;
         const doc = w && !w.closed ? w.document : null;
-        if (!doc || !doc.getElementById("wv-sbd")) return;
+        if (!w || !doc || !doc.getElementById("wv-sbd")) return;
         const $ = (id: string): WvSbNode => doc.getElementById(id);
         const say = (el: WvSbNode, text: string | null) => {
             if (!el) return;
@@ -1331,12 +1333,18 @@ class _SdtBuildMixin {
         return { files, dirs: dirs.reverse() };
     }
 
-    /** A store's files (a folder's whole tree, or the file itself). */
+    /** A store's files (a folder's whole tree, or the file itself and its unreadable copies, `<file>.corrupt-<time>`). */
     async _wvSbCleanStoreFiles(s: { dir: boolean; path: string }): Promise<{ files: Array<{ path: string; size: number }>; dirs: string[] }> {
         if (s.dir) return this._wvSbCleanWalk(s.path);
-        let st: any = null;
-        try { st = await IOUtils.stat(s.path); } catch (e) {}
-        return { files: st && st.type !== "directory" ? [{ path: s.path, size: Number(st.size) || 0 }] : [], dirs: [] };
+        const name = PathUtils.filename(s.path), files: Array<{ path: string; size: number }> = [];
+        let near: string[] = [];
+        try { near = await IOUtils.getChildren(PathUtils.parent(s.path) as string); } catch (e) {}   // ignored: no folder, no file
+        for (const p of near) {
+            const n = PathUtils.filename(p), a = wvAsideOf(n);
+            if (n !== name && !(a && a.name === name)) continue;
+            try { const st = await IOUtils.stat(p); if (st.type !== "directory") files.push({ path: p, size: Number(st.size) || 0 }); } catch (e) {}   // ignored: gone since the listing
+        }
+        return { files, dirs: [] };
     }
 
     /** What the built data takes now: the packs (count, bytes) and the stores' files,

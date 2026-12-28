@@ -117,6 +117,9 @@ const BLOCK = "wv-scope-block";
  *  them on. */
 const OLD_BUTTON = "wv-scope";
 const PRESS_KEY = "wvScopePress";
+/** A list in the one section Connections has a filter of its own, under this name before its kind (connections.ts). */
+const ONE = "one:";
+const inOne = (el: Element | null): boolean => !!(el && el.closest(".wv-conn"));
 
 class _PaneScopeMixin {
     /** The gate of what Weavero adds to Zotero's Tags and Related sections
@@ -152,8 +155,9 @@ class _PaneScopeMixin {
 
     /** A plugin section's header title, from its body. */
     _wvScopeSectionTitle(body: any): any {
-        const el = body && body.closest && body.closest("item-pane-custom-section");
-        return el && el.querySelector("collapsible-section > .head .title");
+        // Its own section's: a list in the one section Connections is a section inside one, its head the line (connections.ts).
+        const sec = body && body.closest && body.closest("collapsible-section");
+        return sec && sec.querySelector(":scope > .head .title");
     }
 
     /** The levels' counts beside a header's title (MJT 2026-10-29: "I
@@ -380,24 +384,25 @@ class _PaneScopeMixin {
      *  in the settings what is the default for new windows and after
      *  restart"): the levels checked shown alone (all or none checked: no
      *  filter), the internal links hidden when unchecked. */
-    _wvScopeFilterFor(win: any, kind: WvScopeKind): WvScopeFilter {
+    _wvScopeFilterFor(win: any, kind: WvScopeKind, one = false): WvScopeFilter {
+        const at = one ? ONE + kind : kind;
         let all: any = null;
         try { all = win ? (win._wvScopeFilters || (win._wvScopeFilters = {})) : null; } catch (e) { all = null; }
-        if (all && all[kind]) {
+        if (all && all[at]) {
             // A filter a window kept from an older build lacks the newer
             // states: they start from their defaults, the rest is kept (an
             // update hot-reloads the plugin under open windows; dev.121's
             // first install drew the broken links' count stateless).
-            const old = all[kind];
+            const old = all[at];
             if (old.broken == null || old.ref == null) {
-                const d = this._wvScopeDefaults(kind);
+                const d = this._wvScopeDefaults(kind, one);
                 if (old.broken == null) old.broken = d.broken;
                 if (old.ref == null) old.ref = d.ref;
             }
             return old;
         }
-        const f = this._wvScopeDefaults(kind);
-        if (all) all[kind] = f;
+        const f = this._wvScopeDefaults(kind, one);
+        if (all) all[at] = f;
         return f;
     }
 
@@ -415,15 +420,18 @@ class _PaneScopeMixin {
     /** The filter a window starts from for `kind`: the Settings grid's
      *  default row (lib/pane-scope-defaults.ts wvScopeDefaults; the two
      *  kinds of reference as the levels since dev.153, MJT 2026-11-02,
-     *  "The new additions are missing from here"). A fresh object each call. */
-    _wvScopeDefaults(kind: WvScopeKind): WvScopeFilter {
+     *  "The new additions are missing from here"). A fresh object each call.
+     *  `one`: a list in the one section Connections, which opens on all that its line counts;
+     *  only the broken links, which no line counts, stay as Settings has them. */
+    _wvScopeDefaults(kind: WvScopeKind, one = false): WvScopeFilter {
         const d = wvScopeDefaults(kind, (cell) => this._wvScopeCellPref(kind, cell));
+        if (one) return { inc: [], exc: [], loop: 0, broken: d.broken, ref: 0 };
         return { inc: d.inc.slice() as WvScopeLevel[], exc: [], loop: d.loop, broken: d.broken, ref: d.ref };
     }
 
     /** Whether `f` is `kind`'s defaults (the section menu's reset greyed). */
-    _wvScopeAtDefaults(kind: WvScopeKind, f: WvScopeFilter): boolean {
-        const d = this._wvScopeDefaults(kind);
+    _wvScopeAtDefaults(kind: WvScopeKind, f: WvScopeFilter, one = false): boolean {
+        const d = this._wvScopeDefaults(kind, one);
         const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.indexOf(x) >= 0);
         return same(f.inc, d.inc) && !f.exc.length && f.loop === d.loop && f.broken === d.broken && f.ref === d.ref;
     }
@@ -455,15 +463,15 @@ class _PaneScopeMixin {
     _wvScopeFilterIn(el: any, kind: WvScopeKind): WvScopeFilter | null {
         let win: any = null;
         try { win = el && el.ownerDocument && el.ownerDocument.defaultView; } catch (e) { win = null; }
-        return win ? this._wvScopeFilterFor(win, kind) : null;
+        return win ? this._wvScopeFilterFor(win, kind, inOne(el)) : null;
     }
 
     /** Drop `win`'s filters (`kind`'s, or all): the next draw starts from
      *  the Settings defaults again. */
-    _wvScopeFilterReset(win: any, kind?: WvScopeKind) {
+    _wvScopeFilterReset(win: any, kind?: WvScopeKind, one = false) {
         try {
             if (!win || !win._wvScopeFilters) return;
-            if (kind) delete win._wvScopeFilters[kind]; else delete win._wvScopeFilters;
+            if (kind) delete win._wvScopeFilters[one ? ONE + kind : kind]; else delete win._wvScopeFilters;
         } catch (e) {}
     }
 
@@ -507,7 +515,7 @@ class _PaneScopeMixin {
         let win: any = null;
         try { win = sec.ownerDocument.defaultView; } catch (e) { win = null; }
         if (!win) return;
-        const f = this._wvScopeFilterFor(win, kind);
+        const f = this._wvScopeFilterFor(win, kind, inOne(sec));
         if (key === "loop") f.loop = alt ? (f.loop === -1 ? 0 : -1) : (f.loop === 1 ? 0 : 1);
         else if (key === "broken") f.broken = alt ? (f.broken === -1 ? 0 : -1) : (f.broken === 1 ? 0 : 1);
         // Links and Zotero's references are one state: only the links is

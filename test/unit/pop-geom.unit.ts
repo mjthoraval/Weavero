@@ -38,4 +38,8 @@ describe("lib/pop-geom — a window's remembered size and place", () => {
         // Taller than the screen now (a smaller monitor): the screen's height, at its top.
         expect(wvGeomPlace({ x: 100, y: 0, w: 1000, h: 1300 }, [left], fb)).to.deep.equal({ x: 100, y: 0, w: 1000, h: 1040 });
     });
+    it("the monitor below unplugged: over the main window; a place far above is refused", () => {
+        expect(wvGeomPlace({ x: 100, y: 1000, w: 1000, h: 700 }, [left], fb)).to.deep.equal(fb);
+        expect(wvGeomParse(JSON.stringify({ x: 0, y: -40000, w: 800, h: 600 }))).to.equal(null);
+    });
 });

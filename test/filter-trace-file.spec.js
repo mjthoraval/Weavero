@@ -14,7 +14,7 @@
 //  - `extensions.zotero.weavero.filterTrace` = false turns it off.
 describe("Weavero — the filter's persistent trace (filter-trace.json)", function () {
     this.timeout(60000);
-    let wv, lib, path;
+    let wv, lib, path, atStart = false;
     // Healthy time (test/000-helpers.spec.js): the runner's lag is added to the waits and the budgets.
     const sleep = (ms) => wvT.sleep(ms);
     /** The file's text read SYNCHRONOUSLY (works while the thread is blocked). Opened with SHARE_DELETE: the trace
@@ -59,7 +59,10 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         if (!lib || typeof lib.wvTraceFilePush !== "function") wvT.absent("lib.wvTraceFilePush (lib/trace-file.ts)");
         path = lib.wvTraceFilePath("filter-trace");
         Zotero.Prefs.clear("weavero.filterTrace");
-        // Make the file exist (the first push prepares the directory).
+        // Ready since the plugin's start, before any record of this spec (rolling review of 2026-12-27, M1). Run alone, no filter was used yet.
+        const st0 = (/** @type {any} */ (Zotero)._wvTraceFiles || {})["filter-trace"];
+        atStart = !!(st0 && st0.ready);
+        // Make the file exist.
         lib.wvTraceFilePush("filter-trace", { t: "spec", ev: "spec-start" }, { urgent: true });
         assert.isOk(await until(async () => (await IOUtils.exists(path)) || null, 5000), "the trace file appears");
     });
@@ -68,6 +71,10 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         Zotero.Prefs.clear("weavero.filterTrace");
         try { wv._filterState = { groups: [wv._emptyFilterGroup()], activeGroupIndex: 0 }; wv._applyItemsListFilter({ deliberate: true }); } catch (e) {}
         await sleep(400);
+    });
+
+    it("the file is ready from the plugin's start: the first gesture's record does not wait for it", function () {
+        assert.isTrue(atStart, traceState());
     });
 
     it("a gesture's apply is on disk while it still runs on a blocked main thread", async function () {
@@ -137,20 +144,31 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         const st = /** @type {any} */ (Zotero)._wvTraceFiles && /** @type {any} */ (Zotero)._wvTraceFiles["filter-trace"];
         assert.isOk(st && st.ready, "fixture: the trace is ready: " + traceState());
         const marker = "wvTraceInflight" + Date.now();
+        // A plain write dispatched with it, as in the case before: on a standing disk both land late (linux-a, 2026-12-26: a
+        // plain write and the record both 1205 ms after the push; the reds were 1000 to 2020 ms).
+        const ctrlPath = PathUtils.join(PathUtils.parent(path), "filter-trace-spec-control.txt");
+        await IOUtils.writeUTF8(ctrlPath, "-");
+        let ctrlAtMs = -1;
         // gapMs 1: written at once (an ordinary record 2 s after the last write), its completion not run yet.
         lib.wvTraceFilePush("filter-trace", { t: "x", ev: "spec-ordinary" }, { max: 300, gapMs: 1 });
         assert.isTrue(st.inflight, "fixture: the ordinary record's write is in flight: " + traceState());
         lib.wvTraceFilePush("filter-trace", { t: "x", ev: "spec-urgent", state: marker }, { urgent: true, max: 300 });
+        IOUtils.writeUTF8(ctrlPath, marker, { tmpPath: ctrlPath + ".tmp" }).catch(() => {});
         const atPush = traceState();
-        // Block the main thread and watch the file: the record must land while it is blocked (3 s at most).
+        // Block the main thread and watch the file: the record must land while it is blocked (6 s at most).
         let seenAtMs = -1;
         const t0 = Date.now();
-        while (seenAtMs < 0 && Date.now() - t0 < 3000) {
+        while (seenAtMs < 0 && Date.now() - t0 < 6000) {
             if (readSync(path).includes(marker)) seenAtMs = Date.now() - t0;
+            if (ctrlAtMs < 0 && readSync(ctrlPath).includes(marker)) ctrlAtMs = Date.now() - t0;
             const t1 = Date.now(); while (Date.now() - t1 < 20) { /* spin */ }
         }
-        assert.isAtLeast(seenAtMs, 0, "the urgent record reached the disk while the thread was blocked (after the push: " + atPush + ")");
-        assert.isBelow(seenAtMs, 1000, "within a second");
+        try { await IOUtils.remove(ctrlPath); } catch (e) {}
+        assert.isAtLeast(seenAtMs, 0, "the urgent record reached the disk while the thread was blocked (a plain write: "
+            + (ctrlAtMs < 0 ? "not seen either" : ctrlAtMs + " ms") + "; after the push: " + atPush + ")");
+        // The plain write not there yet when the record is: the disk's time, not the trace's (1901 and 1880 ms, 2026-12-26).
+        assert.isTrue(seenAtMs < 1000 || ctrlAtMs < 0 || seenAtMs < ctrlAtMs + 500, "within a second (" + seenAtMs
+            + " ms), or no later than a plain write (" + (ctrlAtMs < 0 ? "not seen yet" : ctrlAtMs + " ms") + ")");
         // And the file ends with every record: the ordinary one too, and nothing torn.
         const both = (recs) => recs.some(r => r.ev === "spec-ordinary") && recs.some(r => r.state === marker);
         const recs = await until(async () => { const r = await records(); return both(r) ? r : null; }, 3000);

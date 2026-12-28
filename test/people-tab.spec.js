@@ -11,8 +11,8 @@
 //   - left out of what Zotero saves (its restoreState aborts on a type it has no
 //     hook for) and kept by Weavero instead: closed by a disable or reload,
 //     back where it was after it;
-//   - no move to another window in v1: Zotero's own has no hook for it,
-//     Weavero's move targets and Group Tabs leave it out, Show in Library hides;
+//   - to another window as a reader tab goes (page-tabs.spec.js); Group Tabs leaves it
+//     out, Show in Library hides;
 //   - nothing written into any library.
 describe("Weavero — People tab: one per window, split view, kept by Weavero", function () {
     this.timeout(180000);
@@ -21,6 +21,20 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
     const libTab = () => ZT._tabs.find(t => String(t.type).startsWith("library"));
     const ppTab = () => ZT._tabs.find(t => String(t.type).startsWith("wvpeople")) || null;
     const tabOfItem = (it) => ZT._tabs.find(t => t && t.data && t.data.itemID === it.id) || null;
+    /** The Researchers tab, opened again when a case that failed left it closed. */
+    const ppTabHere = async () => { if (!ppTab()) wv._wvPeopleTabOpen(win); return wvT.waitFor(() => ppTab(), 8000, 100); };
+    /** The record written now, read once its write has ended: a record of an earlier case reads the
+     *  same way. The save a tab event has set for later (800 ms) comes first: its text has no "run",
+     *  so on a slow computer it changed the record after this read (a Mac, 2026-12-28). */
+    const recordedNow = async (path) => {
+        assert.ok(await wvT.waitFor(() => !wv._wvPpTabsPersistT, 5000, 50), "no save is set for later");
+        wv._wvPeopleTabsPersist(true);
+        await (/** @type {any} */ (Zotero)._wvStoreChains || {})[path];
+        const txt = await IOUtils.readUTF8(path);
+        assert.strictEqual(txt, wv._wvPpTabsLast, "the record is what was written last");
+        assert.match(txt, /"sel":true/, "recorded");
+        return txt;
+    };
     const shown = (id) => {
         const el = doc.getElementById(id);
         if (!el) return null;
@@ -215,15 +229,11 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
     // instance had not read the record yet (the read waits for the update backup), and
     // its stop wrote "no tab" over it: the tab never came back.
     it("an instance stopped before it read the recorded tabs leaves the record alone", async function () {
-        const P = ppTab();
+        const P = await ppTabHere();
         assert.ok(P);
         ZT.select(P.id); await sleep(200);
         const path = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people-tabs.json");
-        wv._wvPeopleTabsPersist(true);
-        let txt = "";
-        for (let i = 0; i < 50 && !/"sel":true/.test(txt); i++) { await sleep(100); try { txt = await IOUtils.readUTF8(path); } catch (e) {} }
-        assert.match(txt, /"sel":true/, "recorded");
-        const before = txt;
+        const before = await recordedNow(path);
         // The state of an instance between its start and its read of the record.
         wv._wvPeopleTabClose(win);
         await sleep(300);
@@ -234,7 +244,7 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
         try {
             wv._wvPeopleTabsPersist(true);
             await sleep(800);
-            assert.strictEqual(await IOUtils.readUTF8(path), before, "the record is unchanged");
+            const after = await IOUtils.readUTF8(path); assert.isTrue(after === before, "the record is unchanged: " + after + " was " + before);
         }
         finally { wv._wvPpTabsRead = wasRead; }
         delete wv._wvPpTabsPending;
@@ -245,18 +255,12 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
 
     it("a record that is there but cannot be read is not written over, and comes back at the next start", async function () {
         const Z = /** @type {any} */ (Zotero);
-        const P = ppTab();
+        const P = await ppTabHere();
         assert.ok(P);
         ZT.select(P.id);
         await sleep(200);   // fixed-wait: the selection reaches the record through a notifier
         const path = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people-tabs.json");
-        wv._wvPeopleTabsPersist(true);
-        let before = "";
-        for (let i = 0; i < 50 && !/"sel":true/.test(before); i++) {
-            await sleep(100);   // fixed-wait: a poll of the file on disk
-            try { before = await IOUtils.readUTF8(path); } catch (e) {}
-        }
-        assert.match(before, /"sel":true/, "recorded");
+        const before = await recordedNow(path);
         wv._wvPeopleTabClose(win);
         await sleep(300);   // fixed-wait: the close goes through the tab notifier
         const real = Z.File.getContentsAsync;
@@ -267,7 +271,7 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
         finally { Z.File.getContentsAsync = real; }
         wv._wvPeopleTabsPersist(true);
         await sleep(800);   // fixed-wait: room for the write that must not come
-        assert.strictEqual(await IOUtils.readUTF8(path), before, "the record is unchanged");
+        const after = await IOUtils.readUTF8(path); assert.isTrue(after === before, "the record is unchanged: " + after + " was " + before);
         delete wv._wvPpTabsPending;
         await wv._wvPeopleTabsLoad();
         wv._wvPeopleTabsRestoreAll();
@@ -281,7 +285,7 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
     it("List all tabs lists every tab, the Researchers tab too (its person icon), pinned or not", async function () {
         const panel = doc.getElementById("zotero-tabs-menu-panel");
         if (!panel || typeof panel.refreshList !== "function") wvT.absent("the tabs menu panel");
-        const P = ppTab();
+        const P = await ppTabHere();
         assert.ok(P);
         const list = () => panel._tabsList || panel.querySelector("#zotero-tabs-menu-list");
         const listed = () => Array.from(list().querySelectorAll(".row[data-tab-id]")).map(r => r.dataset.tabId);
@@ -305,12 +309,8 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
         }
     });
 
-    it("no move to another window in v1: Zotero offers none, Weavero's move targets and Group Tabs leave it out, Show in Library is hidden", async function () {
-        const P = ppTab();
-        // Zotero 11 (zotero#6035) moves tabs between its windows through a transfer hook;
-        // Zotero 10 has neither.
-        if (typeof ZT._hasHook === "function") assert.isFalse(ZT._hasHook("wvpeople", "transfer"), "Zotero: no transfer hook, so no Move to New Window");
-        if (typeof ZT.moveToWindow === "function") assert.isNull(await ZT.moveToWindow(P.id, win), "Zotero's moveToWindow refuses it");
+    it("its tab menu: Group Tabs leaves it out, Show in Library is hidden, no other window to move to is made up", async function () {
+        const P = await ppTabHere();
         // The tab bar draws the unpin of the test before this one on a later
         // frame: on Zotero 10 nothing above awaits, and a synchronous read found
         // no drawn tab in CI's macOS release job (three attempts within 20 ms,
@@ -327,7 +327,7 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
             const sil = Zotero.getString("general.showInLibrary");
             assert.notOk(visible.some(mi => mi.getAttribute("label") === sil), "no Show in Library");
             assert.notOk(visible.some(mi => mi.classList.contains("wv-grouptabs")), "no Group Tabs");
-            assert.notOk(pops.some(p => p.querySelector(".wv-mv-target")), "no Weavero move target");
+            if (Zotero.getMainWindows().length === 1) assert.notOk(pops.some(p => p.querySelector(".wv-mv-target")), "no Weavero move target");
         }
         finally { for (const p of pops) { try { p.hidePopup(); } catch (e) {} } }
     });

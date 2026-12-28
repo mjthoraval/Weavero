@@ -88,7 +88,7 @@ describe("Weavero — a plugin reload leaves no listener of the previous instanc
      *  every pane when the saved order differs (itemDetails.js 375-377,
      *  433-465). Its listener acts on nothing either:
      *  the handler returns when the item is gone (annotation.ts
-     *  _wireAnnotationRowContextMenu). gatefix123, gf123a-B1 on mjt: the one
+     *  _wireAnnotationRowContextMenu). gatefix123, gf123a-B1 on linux-a: the one
      *  row lost across the reload was annotation 8, erased, hidden, and no
      *  annotation-row was left after the reload. An unreadable id counts as
      *  live (never skipped). */

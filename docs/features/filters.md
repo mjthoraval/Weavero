@@ -1,12 +1,12 @@
 ---
 layout: default
 title: "Filters"
-description: "The items-list filter, the reader's annotation filters, the tabs menu."
+description: "The items-list filter, the reader's annotation filters, the sort of annotations."
 ---
 
 # Filters
 
-Narrow what a list shows without changing anything in your library: the items list, a document's annotations, the annotations pane, and the tabs menu each have a filter. A filter applies in one window and writes nothing.
+Narrow what a list shows without changing anything in your library: the items list, a document's annotations and the annotations pane each have a filter. A filter applies in one window and writes nothing.
 
 <figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/4-items-filter-dark.png"><img src="../screenshots/readme/4-items-filter.png" width="677" alt="The items list's filter popup, with active filters shown as chips above the list"></picture></figure>
 
@@ -43,6 +43,10 @@ Active filters show as a **chip bar** above the items list: one removable chip e
 
 <div align="center"><img src="../screenshots/06-items-filter.png" width="500" alt="Items-tree filter popup"></div>
 
+### Adding a paper while a filter is on
+
+A paper you add (from the browser connector, with *Add Item by Identifier* or as a new item) does not take the filter off. It is shown and selected at once, whether it matches or not. A paper that does not match stays as long as it is selected, and for at least 10 seconds; then it leaves the list by itself, never while you are editing a field in the item pane. Following a link to a paper the filter hides still clears the filter, so that you see the paper.
+
 ## Intersection of selected collections
 
 Select several collections or saved searches in the collections pane and Zotero lists every item in *any* of them. The **∩** button in the list's "N collections selected" header shows how many items are in *all* of them (**∩: 2**); click it to list only those, Alt+click for the items in some but not all, and click again to go back. It works per library, independently of the filter popup, and switches off when you go back to a single collection.
@@ -64,45 +68,13 @@ A second funnel, beside the reader sidebar's search box, filters the **annotatio
 
 Right-click the **Annotations** tab in the reader sidebar to sort that document's annotations by position, date added or date modified (or by hand, once you drag a card). Sorted by a date, each card shows both dates, the sorted one first. To see the dates whatever the sort, tick **Date Added** and/or **Date Modified** under *Show on cards* in the same menu (that document only), or set them for every document in *Settings → Weavero → Reading → Annotations in the Reader*. Hovering a card's header (or one of its dates) always shows both dates in full: Zotero's own tooltip there shows only the date modified. Annotations imported from a PDF made in another program carry the date Zotero imported them.
 
-<!-- TODO 1.4.0: the Attachments funnel, once it is in the build. -->
+## A researcher's publications
+
+The funnel over a researcher's **Publications** has filters of the same kind, also on what is below a paper: its files, its notes and its annotations. See [Researchers and Citing My Work](researchers.md#publication-annotations).
 
 ## The tabs menu
 
-The "List all tabs" dropdown gets a structured layout, a wider search and a funnel. The search and the funnel change only what the list shows; the tabs stay in the tab bar (a box in the gear's menu lets the funnel hide them there too).
-
-- **Grouped by library**: section headers (the library's icon, its name and its tab count); the Library tab stays above all sections.
-- **A filter by library**: click a library's box to show only it, Alt+click to hide it.
-- **The search field** finds a tab by its title and also by its item: the authors and other creators, the year and the tags of the item, and the title of the paper a file or a note belongs to. Type several words in any order, or put words between quotation marks to find them together; accents and capitals do not matter. When a row is there for something you cannot read on it, a small gray label says what it was (a tag, a creator, the year), and its tooltip has the full list. The search does not read the documents' text.
-- **A file-type filter** (the funnel button): the same attachment icons as the items-list filter (PDF / EPUB / Snapshot / Image / Video / Web Link / Other File), plus a yellow Note tile. The funnel has the libraries too.
-- **A filter by tag** (in the same funnel): click a tag to show only its tabs. See [Finding your tabs by tag](#tabs-by-tag).
-- **Clear** at the foot of the funnel takes everything off, **Clear and Close** closes the panel too. The tabs-menu button takes an accent tint while a filter is active, and the counts read *3 of 12*.
-- **The other windows too**: the search and the funnel also reach the tabs of your other windows, your saved windows and tab groups, and the other sessions. The tab list of a separate reader window searches the same way.
-- **Settings** (the gear button): *Sort Tabs by Library*, *Show Annotations Count*, *Search All Sessions*, *Search Saved Windows and Groups* and *Also Filter the Tab Bar*.
-  - *Search All Sessions* (ticked at first) lets the search and the funnel reach the tabs of every stored session; unticked, they cover the current session only (its windows, the saved windows and tab groups).
-  - *Search Saved Windows and Groups* (ticked at first) does the same for the saved windows and the saved tab groups: unticked, the search and the funnel leave them out; with nothing searched or chosen, the list shows them as before.
-  - *Also Filter the Tab Bar* (not ticked at first) also hides from the tab bar the tabs the funnel leaves out. The Library tab always stays.
-
-<div class="shots"><img src="../screenshots/03-tabs-menu.png" width="360" alt="Tabs menu popup with library grouping"> <img src="../screenshots/04-filetype-filter.png" width="360" alt="File-type filter popup"></div>
-
-### Finding your tabs by tag {#tabs-by-tag}
-
-The tags you give to your papers in Zotero can also sort out a long list of tabs.
-
-1. Open "List all tabs" and click the funnel. Below the file types and the libraries are the tags of your open tabs, each with the number of tabs that have it. The tags with a color in Zotero come first.
-2. With more than ten tags, type in **Filter Tags** to find one.
-3. Click a tag: the list shows only the tabs that have it. Click a second tag, and a tab must have both. <kbd>Alt</kbd>+click a tag to hide its tabs instead.
-4. Click a tag again to let it go, or **Clear** to take off every choice.
-
-**To put these tabs in a [tab group](tabs-and-windows.md#tab-groups)**, tick *Also Filter the Tab Bar* in the gear's menu: the tab bar then shows only them, and the Library tab. Click the first one, <kbd>Shift</kbd>+click the last one (or <kbd>Ctrl/Cmd</kbd>+click the others one by one), then right-click one of them and choose *Group Tabs* (it is there when none of them is in a group yet). The hidden tabs that stand between two others are not taken.
-
-Good to know:
-
-- **Which tags count**: those of the open file or note, and those of the paper it belongs to. The tags of its annotations do not. Automatic tags count only while *Show Automatic* is ticked in the menu of Zotero's tag selector.
-- **Where it applies**: a choice you make in one window applies in all of them. It also reaches the saved windows, the saved tab groups and the other sessions, as the gear's menu says. The funnel lists the tags of open tabs only: for a tag that only a saved tab has, type it in the search field.
-- **Tabs without an item**, such as the Researchers tab, are hidden while you show only a tag. The Library tab always stays.
-- **How long it lasts**: until you clear it or close Zotero. After a restart, the list shows every tab.
-- No command moves, groups or closes all the tabs found at once.
-- With *Tabs menu funnel filter* off in Settings, there is no funnel, so no filter by tag. The search field still finds tags.
+The "List all tabs" dropdown has a search and a funnel too, by file type, library and tag: see [The tabs menu](tabs-and-windows.md#the-tabs-menu).
 
 ## In Settings {#settings}
 
@@ -125,11 +97,11 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 ### Filters {#settings-filters}
 
 - **Items-tree filter pane**: The toolbar ▾ button next to the search box, plus the filter popup (color/type/file-type, tags, authors, collections, saved searches).
-- **Read Status filter**: Adds a Read Status toggle row to the items-tree filter popup when a reading-list plugin that keeps a Read Status for each item is installed — filter by ⭐ New / 📙 To Read / 📖 In Progress / 📗 Read / … (Alt+click to exclude).
+- **Read Status filter**: Adds a Read Status toggle row to the items-tree filter popup while the plugin [Zotero Reading List](works-with.md#zotero-reading-list) is running — filter by ⭐ New / 📙 To Read / 📖 In Progress / 📗 Read / … (Alt+click to exclude).
 - **Collapse Advanced Search back to Quick Search**: Zotero’s collapse button hides the Advanced Search editor but keeps its filter applied, leaving only an “Advanced Search” label. With this on, collapsing instead returns to the Quick Search box showing the same query — the natural inverse of expanding it with the funnel button — whenever the search is one Quick Search can express (plain words in Title/Creator/Year, All Fields & Tags or Everything). A search using anything else, such as a creator or date condition, still collapses the way Zotero does. The close ✕ always clears and closes.
-- **Funnel above the collections pane**: A funnel button filters what the collections pane lists: collections, saved searches, feeds, the special rows (Duplicate Items, Unfiled Items, Trash…) and each library. It is in the pane’s toolbar: at the end of Zotero’s “Filter Collections” field, which the magnifier opens, or next to the magnifier, where it stays, with a dot, while a filter is on. Click a chip to show only it, Alt+click to hide it. Each window keeps its own filter, saved with its session; “Use as Default” in the funnel makes it the filter every window starts from.
+- **Funnel above the collections pane**: Chooses which kinds of rows and which libraries the collections pane lists: see [The collections pane's funnel](bookmarks.md#the-collections-panes-funnel).
 
 ### Tabs Menu {#settings-tabsmenu}
 
 - **Tabs menu per-library filter**: A checkbox next to each library header in the “List all tabs” popup, hiding those tabs.
-- **Tabs menu funnel filter**: The funnel button in the “List all tabs” popup: it filters by kind of file, by library and [by tag](#tabs-by-tag). Off, the button is gone, and its choices with it.
+- **Tabs menu funnel filter**: The funnel button in the “List all tabs” popup: it filters by kind of file, by library and [by tag](tabs-and-windows.md#tabs-by-tag). Off, the button is gone, and its choices with it.

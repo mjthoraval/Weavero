@@ -17,8 +17,6 @@
 describe("Weavero — Settings: is the key right?", function () {
     this.timeout(90000);
     const FAKE = "wvFAKEkey0000";
-    /** The settings that hold the keys. */
-    const PREF = { oa: "", s2: "" };
     const HOST = { oa: "https://api.openalex.org/", s2: "https://api.semanticscholar.org/" };
     const INVITE = "Create an account with the user's email";
     let wv, pw = null, asked, logged, answer, origRequest, origDebug;
@@ -29,7 +27,7 @@ describe("Weavero — Settings: is the key right?", function () {
     const says = (k, want, ms = 6000) => wvT.waitFor(() => (line(k) === want ? true : null), ms, 20);
     const reply = (status, response, headers) => ({ status, response: response === undefined ? {} : response, getResponseHeader: (n) => (headers && n in headers ? headers[n] : null) });
     const put = (k, v) => { const i = $("wv-" + k + "-key"); i.value = v; i.dispatchEvent(new pw.Event("change", { bubbles: true })); };
-    const clear = () => { for (const k of ["oa", "s2"]) Zotero.Prefs.set(PREF[k], ""); Zotero.Prefs.set("weavero.keyChecks", "{}"); };
+    const clear = () => { for (const s of ["openalex", "s2"]) wvT.key(s, ""); Zotero.Prefs.set("weavero.keyChecks", "{}"); };
     const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
     const open = async () => {
         // A window still closing would be handed back, and its unload ends every check.
@@ -50,7 +48,6 @@ describe("Weavero — Settings: is the key right?", function () {
 
     before(function () {
         wv = wvT.plugin();
-        Object.assign(PREF, { oa: wvT.lib().WV_OA_KEY_PREF, s2: wvT.lib().WV_S2_KEY_PREF });
         for (const m of ["_wvKeyCheck", "_wvKeyLast", "_wvKeyLink", "_wvKeyOpen"]) wvT.method(m);
     });
     beforeEach(async function () {
@@ -68,7 +65,7 @@ describe("Weavero — Settings: is the key right?", function () {
     });
     afterEach(async function () {
         await close();
-        // The pref set back ends a check that still waits.
+        // The key taken away ends a check that still waits.
         clear();
         Zotero.HTTP.request = origRequest; Zotero.debug = origDebug;
         for (const l of logged) { assert.notInclude(l, FAKE); assert.notInclude(l, INVITE); }
@@ -199,7 +196,7 @@ describe("Weavero — Settings: is the key right?", function () {
     });
 
     it("refused during a lookup: the same words with a link to the field, and Settings knows it; a check that accepts it ends the stop", async function () {
-        Zotero.Prefs.set(PREF.oa, FAKE);
+        wvT.key("openalex", FAKE);
         wv._wvPeopleGet = async () => { throw Object.assign(new Error("HTTP 401"), { status: 401, xmlhttp: { response: { error: INVITE }, getResponseHeader: () => null } }); };
         const win = Zotero.getMainWindow(), host = win.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
         win.document.documentElement.appendChild(host);

@@ -127,10 +127,16 @@ describe("Weavero — Researchers: citation counts and h-index", function () {
         /** Semantic Scholar's batch answer (srcauto140): these authors on every paper asked for. */
         const batchOf = (authors) => async (url, body) => { if (!String(url).startsWith("https://api.semanticscholar.org/graph/v1/paper/batch?")) throw new Error("unexpected " + url); return body.ids.map((id) => ({ paperId: id, externalIds: { DOI: id.replace("DOI:", "") }, authors })); };
 
-        // The failure's words: not those of a wait, said in the same place with a Stop (keycheck140).
-        const s2Failed = () => { const m = q(".wv-pp-s2msg"); return m && !m.querySelector("[data-wv-pp-act='s2-stop']") ? m : null; };
+        /** Look Up Online Again, the other sources answering nothing: Google Scholar and Semantic Scholar are asked after them
+         *  (rhead142; which click asks them, which does not: people-look-two.spec.js). */
+        // Clicked once the one before has ended: until then a click asks nothing (_wvPeopleLookUp), and its figures can be on
+        // the page while its file is still being written, seconds on a busy disk (refline148, 2026-12-26).
+        const look = async () => { assert.isOk(await wvT.waitFor(() => (wv._wvPeopleLooking(rec.id, false) ? null : true), 20000, 20), "the look-up before has ended"); wv._wvPeopleRefresh = async () => ({ added: 0, errors: [], notes: [], candidates: null, date: "2026-12-25" }); q(".wv-pp-head [data-wv-pp-act='lookup']").click(); };
+        const plain = (s) => String(s || "").replace(/[\u2068\u2069]/g, "");
+        /** What their number's tooltip says of the last try, once nothing is being asked any more. */
+        const lastTry = (fact) => { const e = q("[data-wv-pp-sec='ids'] [data-wv-pp-fact='" + fact + "'] .wv-pp-vtext"), t = e && !q("[data-wv-pp-two]") ? plain(e.title).split("\n").find((l) => l.startsWith("Last try, ")) : ""; return t || null; };
 
-        it("Semantic Scholar, on a click only: the author through their papers' DOIs, then the figures, a link to the profile", async function () {
+        it("Semantic Scholar, asked by Look Up Online Again: the author through their papers' DOIs, then the figures, a link to the profile", async function () {
             const asked = [];
             const launched = [];
             wv._launchURL = (u) => { launched.push(String(u)); };
@@ -143,7 +149,7 @@ describe("Weavero — Researchers: citation counts and h-index", function () {
             };
             try {
                 assert.lengthOf(asked, 0, "nothing asked before the click");
-                q("[data-wv-pp-act='s2']").click();
+                await look();
                 const s2 = await wvT.waitFor(() => q(".wv-pp-s2"), 6000, 40);
                 assert.isOk(s2, "the figures");
                 assert.strictEqual(s2.getAttribute("data-wv-pp-s2"), "4");
@@ -152,22 +158,20 @@ describe("Weavero — Researchers: citation counts and h-index", function () {
                 assert.deepEqual(asked, [lib.WV_PP_API.s2Batch("externalIds,authors") + " " + ["w1", "w2", "w3", "w7"].map((w) => "DOI:10.9999/wv-metrics-" + w).join(" "), lib.WV_PP_API.s2Author("123")]);
                 s2.click();
                 assert.deepEqual(launched, ["https://www.semanticscholar.org/author/123"]);
-                // A refusal is said, and the figures read before stay. psplit140 (MJT 2026-12-20 21:59): asked again
-                // first (Retry-After 0: 1 s each, 3 tries), then the friendly words, the code in their tooltip.
+                // A refusal: the number and the figures read before stay; its tooltip says so, with the way out.
                 wv._wvPeoplePost = async () => { throw throttled(429); };
-                q("[data-wv-pp-act='s2']").click();
-                assert.isOk(await wvT.waitFor(s2Failed, 9000, 40), "the failure said");
-                assert.strictEqual(q(".wv-pp-s2msg").textContent, "Semantic Scholar refuses most requests made without a key. Add your own free key in Settings.");
-                assert.include(q(".wv-pp-s2msg").getAttribute("title"), "429");
+                await look();
+                assert.match(String(await wvT.waitFor(() => lastTry("s2"), 9000, 40)), /^Last try, \d{4}-\d\d-\d\d: Semantic Scholar refuses most requests made without a key\. Add your own free key in Settings\.$/);
+                assert.isNull(q(".wv-pp-s2msg"), "no line of its own beside a number");
                 assert.isOk(q(".wv-pp-s2"), "the last figures kept");
             }
-            finally { delete wv._wvPeopleGet; delete wv._wvPeoplePost; delete wv._launchURL; }
+            finally { delete wv._wvPeopleRefresh; delete wv._wvPeopleGet; delete wv._wvPeoplePost; delete wv._launchURL; }
         });
 
         // psplit140 (MJT 2026-12-20 21:59, "Semantic Scholar did not answer: HTTP 429" shown between the buttons):
-        // a 429 or a 503 is asked again (Zotero.HTTP's rule: the Retry-After, at most 3 tries in about a minute); the
-        // button busy and disabled meanwhile; the failure on its line of the identifiers (gsqrow141), the toolbar unmoved.
-        it("Semantic Scholar's refusals: asked again, busy meanwhile; after three, the friendly words on its line, the toolbar unmoved", async function () {
+        // a 429 or a 503 is asked again (Zotero.HTTP's rule: the Retry-After), once without a key (WV_PP_RETRY_SHORT);
+        // the header says it meanwhile (rhead142); the failure in its number's tooltip, the toolbar unmoved.
+        it("Semantic Scholar's refusals: asked again, said in the header meanwhile; after two, in its number's tooltip, the toolbar unmoved", async function () {
             const asked = [];
             let n = 0;
             // Where each button sits in its row: x and width (the whole part may move up or down when the line of the identifiers
@@ -185,46 +189,38 @@ describe("Weavero — Researchers: citation counts and h-index", function () {
                 return { authorId: "123", name: "Wv Metrics", url: "https://www.semanticscholar.org/author/123", hIndex: 5, citationCount: 99, paperCount: 7 };
             };
             try {
-                const btn = q("[data-wv-pp-act='s2']");
-                btn.click();
-                const busy = await wvT.waitFor(() => { const b = q("[data-wv-pp-act='s2']"); return b && b.disabled && b.getAttribute("aria-busy") === "true" ? b : null; }, 3000, 20);
-                assert.isOk(busy, "busy and disabled while it asks");
+                await look();
+                assert.isOk(await wvT.waitFor(() => q(".wv-pp-hstatus [data-wv-pp-two='s2']"), 3000, 20), "said beside the button while it asks");
                 assert.isOk(await wvT.waitFor(() => { const e = q(".wv-pp-s2"); return e && e.getAttribute("data-wv-pp-s2") === "5" ? e : null; }, 9000, 40), "429 then 200: the figures");
-                assert.isNull(q(".wv-pp-s2msg"), "no failure said");
+                assert.isNull(lastTry("s2"), "no failure said");
                 assert.strictEqual(asked[0], asked[1], "the same request asked again");
-                // Three 429s: the friendly words on its line, the code in their tooltip; the buttons where they were.
-                const tools = q("[data-wv-pp-sec='works'] .wv-pp-wtools");
+                // Two 429s: the friendly words in its tooltip; the buttons where they were.
+                const tools = q("[data-wv-pp-sec='works'] .wv-pp-ptool[data-wv-pp-toolsof='works']");
                 const before = Array.from(tools.querySelectorAll("button")).map(rect);
                 wv._wvPeoplePost = async (url) => { asked.push(String(url)); throw throttled(429); };
                 asked.length = 0;
-                q("[data-wv-pp-act='s2']").click();
-                const msg = await wvT.waitFor(s2Failed, 9000, 40);
-                assert.isOk(msg, "the failure said");
-                assert.lengthOf(asked, 3, "three tries");
-                assert.strictEqual(msg.textContent, "Semantic Scholar refuses most requests made without a key. Add your own free key in Settings.");
-                assert.strictEqual(msg.lastElementChild.getAttribute("role"), "link", "the way to add a key");
-                assert.include(msg.getAttribute("title"), "HTTP 429");
-                assert.isOk(msg.closest("[data-wv-pp-sec='ids'] [data-wv-pp-fact='s2']"), "on its line of the identifiers (gsqrow141)");
-                assert.isNull(q("[data-wv-pp-sec='works'] .wv-pp-s2msg"), "not over the Publications");
-                const t2 = q("[data-wv-pp-sec='works'] .wv-pp-wtools");
+                await look();
+                assert.include(String(await wvT.waitFor(() => lastTry("s2"), 9000, 40)), "refuses most requests made without a key", "the failure said");
+                assert.lengthOf(asked, 2, "two tries");
+                assert.isNull(q("[data-wv-pp-sec='works'] .wv-pp-s2msg"), "nothing over the Publications");
+                const t2 = q("[data-wv-pp-sec='works'] .wv-pp-ptool[data-wv-pp-toolsof='works']");
                 assert.deepEqual(Array.from(t2.querySelectorAll("button")).map(rect), before, "the buttons unmoved");
                 // Not reached at all: its own words.
                 wv._wvPeoplePost = async () => { throw new Error("NS_ERROR_UNKNOWN_HOST"); };
-                q("[data-wv-pp-act='s2']").click();
-                assert.isOk(await wvT.waitFor(() => { const m = q(".wv-pp-s2msg"); return m && m.textContent === "Semantic Scholar could not be reached." ? m : null; }, 6000, 40), "unreachable");
-                assert.notOk(q(".wv-pp-s2msg").getAttribute("title"), "it answered nothing: no tooltip of its answer");
+                await look();
+                const gone = () => { const t = lastTry("s2"); return t && /: Semantic Scholar could not be reached\.$/.test(t) ? t : null; };
+                assert.isOk(await wvT.waitFor(gone, 6000, 40), "unreachable");
                 // An answer of another shape: the same words, no English of the code in a tooltip.
                 // (Waited for from the request on: before it, the message on screen is still the last failure's.)
                 let odd = 0;
                 wv._wvPeoplePost = async () => { odd++; return { odd: 1 }; };
-                q("[data-wv-pp-act='s2']").click();
-                assert.isOk(await wvT.waitFor(() => { const b = q("[data-wv-pp-act='s2']"), m = q(".wv-pp-s2msg"); return odd && b && !b.disabled && m && m.textContent === "Semantic Scholar could not be reached." ? m : null; }, 6000, 40), "said");
-                assert.notOk(q(".wv-pp-s2msg").getAttribute("title"));
+                await look();
+                assert.isOk(await wvT.waitFor(() => (odd && gone() ? true : null), 6000, 40), "said");
             }
-            finally { delete wv._wvPeopleGet; delete wv._wvPeoplePost; }
+            finally { delete wv._wvPeopleRefresh; delete wv._wvPeopleGet; delete wv._wvPeoplePost; }
         });
 
-        it("Google Scholar: a profile the user gives, read on a click; a refusal is said", async function () {
+        it("Google Scholar: a profile the user gives, read by Look Up Online Again; a refusal is said in its tooltip, the figures kept", async function () {
             const TABLE = '<div id="gsc_rsb_cit"><table id="gsc_rsb_st"><thead><tr><th></th><th class="gsc_rsb_sth">All</th><th class="gsc_rsb_sth">Since 2021</th></tr></thead><tbody>'
                 + '<tr><td class="gsc_rsb_sc1"><a class="gsc_rsb_f">Citations</a></td><td class="gsc_rsb_std">3,120</td><td class="gsc_rsb_std">1,204</td></tr>'
                 + '<tr><td class="gsc_rsb_sc1"><a class="gsc_rsb_f">h-index</a></td><td class="gsc_rsb_std">24</td><td class="gsc_rsb_std">18</td></tr>'
@@ -239,16 +235,19 @@ describe("Weavero — Researchers: citation counts and h-index", function () {
             wv._wvPeopleGetText = async (url) => { asked.push(String(url)); return TABLE; };
             try {
                 await wv._wvPeopleProfileSet(rec.id, "scholar", "AbCdEfGhIjKl");
-                assert.isOk(await wvT.waitFor(() => q("[data-wv-pp-act='gs-read']"), 6000, 40), "Read, once the profile is known");
+                assert.isOk(await wvT.waitFor(() => q("[data-wv-pp-sec='ids'] [data-wv-pp-fact='scholar'] .wv-pp-vtext"), 6000, 40), "on its line, once the profile is known");
                 assert.lengthOf(asked, 0, "nothing read before the click");
-                q("[data-wv-pp-act='gs-read']").click();
+                wv._wvPeoplePost = async () => { throw new Error("NS_ERROR_UNKNOWN_HOST"); };
+                await look();
                 const gs = await wvT.waitFor(() => q(".wv-pp-gs"), 6000, 40);
                 assert.isOk(gs);
                 assert.strictEqual(gs.getAttribute("data-wv-pp-gs"), "24");
                 assert.deepEqual(asked, ["https://scholar.google.com/citations?user=AbCdEfGhIjKl&hl=en"]);
                 wv._wvPeopleGetText = async () => "<html>unusual traffic</html>";
-                q("[data-wv-pp-act='gs-read']").click();
-                assert.isOk(await wvT.waitFor(() => q(".wv-pp-gsmsg"), 6000, 40), "the refusal said");
+                assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-two]") ? null : true), 6000, 40), "that look-up at its end");
+                assert.isNull(lastTry("scholar"), "read: nothing to say");
+                await look();
+                assert.include(String(await wvT.waitFor(() => lastTry("scholar"), 6000, 40)), "Google Scholar refused the page", "the refusal said");
                 assert.isOk(q(".wv-pp-gs"), "the last figures kept");
                 // Forgotten: Reject, in the right-click menu of its line of the identifiers (gsqrow141).
                 q("[data-wv-pp-sec='ids'] [data-wv-pp-fact='scholar'] > .wv-pp-val").dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
@@ -258,7 +257,7 @@ describe("Weavero — Researchers: citation counts and h-index", function () {
                 assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-act='gs-add']") ? true : null), 6000, 40), "forgotten");
                 assert.deepEqual(wv._wvPeopleGetRec(rec.id).lines.filter((l) => l.fact === "scholar").map((l) => l.status), ["rejected"], "no update brings it back");
             }
-            finally { delete wv._wvPeopleGetText; }
+            finally { delete wv._wvPeopleGetText; delete wv._wvPeoplePost; delete wv._wvPeopleRefresh; }
         });
 
         // ppcols140 part 7: the sort is the table's Cited column (weavero.people.workColumns), no more the Sort chip's

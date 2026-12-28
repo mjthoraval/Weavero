@@ -51,9 +51,9 @@ describe("Weavero — reader annotation filter hides annotations", function () {
     // The reader's own visibility model: an annotation will render (sidebar
     // AND view) iff it is present in the manager's list and not flagged
     // hidden. Waive Xrays — the manager holds plain content-side objects.
-    function visibleKeys() {
-        const am = reader && reader._internalReader
-            && reader._internalReader._annotationManager;
+    function visibleKeys(rd = reader) {
+        const am = rd && rd._internalReader
+            && rd._internalReader._annotationManager;
         if (!am) return null;
         const w = Components.utils.waiveXrays(am);
         const anns = w._annotations || [];
@@ -146,5 +146,92 @@ describe("Weavero — reader annotation filter hides annotations", function () {
             return k && k.length === 3 ? k : null;
         }, 5000).catch(() => null);
         expect(back, "every annotation back under an empty filter, got " + JSON.stringify(visibleKeys())).to.exist;
+    });
+
+    // Zotero puts a changed annotation back in the reader; Weavero's re-apply, 400 ms later, left out the ones it had
+    // taken out before (review, 2026-12-26).
+    it("a hidden annotation changed elsewhere stays hidden", async function () {
+        await applyAndSettle(st => { st.types = ["highlight"]; st.typesExcl = []; st.colorsExcl = []; });
+        expect(visibleKeys().sort(), "fixture: the note is hidden").to.eql([annHl1.key, annHl2.key].sort());
+        annNote.annotationComment = "changed elsewhere"; await annNote.saveTx();
+        await wvT.sleep(1500);   // fixed-wait: Zotero's push, then the re-apply 400 ms later
+        expect(visibleKeys().sort(), "the note is still hidden").to.eql([annHl1.key, annHl2.key].sort());
+    });
+
+    it("two hidden annotations changed one just after the other both stay hidden", async function () {
+        await applyAndSettle(st => { st.types = ["note"]; });
+        expect(visibleKeys(), "fixture: the highlights are hidden").to.eql([annNote.key]);
+        annHl1.annotationComment = "one"; await annHl1.saveTx();
+        await wvT.sleep(150);    // fixed-wait: within the 400 ms of the first
+        annHl2.annotationComment = "two"; await annHl2.saveTx();
+        await wvT.sleep(1500);   // fixed-wait: Zotero's pushes, then the re-apply
+        expect(visibleKeys(), "only the note").to.eql([annNote.key]);
+    });
+
+    // The second change starts the 400 ms again: the first one's reader was forgotten.
+    it("one changed in each of two readers, one just after the other: both stay hidden", async function () {
+        const pdf2 = await wvT.createTestPDFItem("wv-filter-second");
+        try {
+            const hl = await createAnnotation("highlight", pdf2), note = await createAnnotation("note", pdf2);
+            const second = await wvT.openReaderTab(pdf2.id);
+            expect(await wvT.waitFor(() => ((visibleKeys(second) || []).length === 2 ? true : null), 20000), "fixture: two in the second reader").to.exist;
+            await applyAndSettle(st => { st.types = ["highlight"]; st.typesExcl = []; st.colorsExcl = []; });
+            p._wvReaderFilterState(second).types = ["highlight"];
+            await p._wvApplyReaderFilter(second);
+            await wvT.sleep(400);    // fixed-wait: the reader's own pass
+            expect(visibleKeys().sort(), "fixture: the first reader's note is hidden").to.eql([annHl1.key, annHl2.key].sort());
+            expect(visibleKeys(second), "fixture: the second reader's too").to.eql([hl.key]);
+            annNote.annotationComment = "first"; await annNote.saveTx();
+            await wvT.sleep(150);    // fixed-wait: within the 400 ms of the first
+            note.annotationComment = "second"; await note.saveTx();
+            await wvT.sleep(1500);   // fixed-wait: Zotero's pushes, then the re-apply
+            expect(visibleKeys(second), "the second reader").to.eql([hl.key]);
+            expect(visibleKeys().sort(), "the first reader").to.eql([annHl1.key, annHl2.key].sort());
+            wvT.closeReaderTab(second);
+            await wvT.sleep(800);    // fixed-wait: the tab's own close
+        }
+        finally { await wvT.erase(pdf2); }
+    });
+
+    it("a hidden annotation changed into a match shows", async function () {
+        await applyAndSettle(st => { st.types = []; st.colorsExcl = ["#ff6666"]; });
+        expect(visibleKeys().sort(), "fixture: the red one is hidden").to.eql([annHl1.key, annNote.key].sort());
+        annHl2.annotationColor = "#ffd400"; await annHl2.saveTx();
+        await wvT.sleep(1500);   // fixed-wait: Zotero's push, then the re-apply
+        expect(visibleKeys().sort(), "yellow now: shown").to.eql([annHl1.key, annHl2.key, annNote.key].sort());
+    });
+
+    // The filter put back all it had taken out, and did not look in the bin (review, 2026-12-26).
+    it("a hidden annotation put in the bin does not come back when the filter is cleared at once", async function () {
+        const others = [annHl1.key, annHl2.key].sort();
+        await applyAndSettle(st => { st.types = ["highlight"]; st.typesExcl = []; st.colorsExcl = []; });
+        expect(visibleKeys().sort(), "fixture: the note is hidden").to.eql(others);
+        annNote.deleted = true; await annNote.saveTx();
+        try {
+            await applyAndSettle(st => { st.types = []; });   // before the re-apply 400 ms after the change
+            expect(visibleKeys().sort(), "filter cleared").to.eql(others);
+        }
+        finally { annNote.deleted = false; await annNote.saveTx(); }
+        await wvT.sleep(1500);   // fixed-wait: Zotero's push, then the re-apply
+        expect(visibleKeys().sort(), "back from the bin: all three").to.eql([annHl1.key, annHl2.key, annNote.key].sort());
+    });
+
+    it("a hidden annotation put in the bin does not come back, filter on or cleared", async function () {
+        const others = [annHl1.key, annHl2.key].sort();
+        await applyAndSettle(st => { st.types = ["highlight"]; st.typesExcl = []; st.colorsExcl = []; });
+        expect(visibleKeys().sort(), "fixture: the note is hidden").to.eql(others);
+        annNote.deleted = true; await annNote.saveTx();
+        try {
+            await wvT.sleep(1500);   // fixed-wait: Zotero's answer to the bin, then the re-apply 400 ms later
+            expect(visibleKeys().sort(), "filter on").to.eql(others);
+            await applyAndSettle(st => { st.types = []; });
+            expect(visibleKeys().sort(), "filter cleared").to.eql(others);
+            await applyAndSettle(st => { st.types = ["highlight"]; });
+        }
+        finally { annNote.deleted = false; await annNote.saveTx(); }
+        await wvT.sleep(1500);   // fixed-wait: Zotero's push, then the re-apply
+        expect(visibleKeys().sort(), "back from the bin: filtered").to.eql(others);
+        await applyAndSettle(st => { st.types = []; });
+        expect(visibleKeys().sort(), "no filter: all three").to.eql([annHl1.key, annHl2.key, annNote.key].sort());
     });
 });

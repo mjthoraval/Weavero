@@ -59,6 +59,8 @@ describe("Weavero — Researchers: the affiliations as a history", function () {
         if (url.startsWith("https://www.ebi.ac.uk/europepmc/")) return { hitCount: 0, resultList: { result: [] } };
         if (url.startsWith("https://theses.fr/")) return { personnes: [] };
         if (url.startsWith("https://query.wikidata.org/")) return { results: { bindings: [] } };
+        // Nothing there, as the ANR says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const HISTORY = ["Silt Institute · Sweden | 2011–", "Fjord University · Norway | 2004–2010", "Peat University · Sweden | PhD 1999–2003"];
@@ -192,9 +194,12 @@ describe("Weavero — Researchers: the affiliations as a history", function () {
             v.pageEdit = true; v.pageEditFor = r.id;
             v.evForm = { rec: r.id, fact: "institution", value: "Hall 1", ref: undefined, link: "", quote: "", err: "" };
             wv._wvPeopleTabRender(win);
-            const f = q(".wv-pp-places [data-wv-pp-evf='link']");
+            let f = q(".wv-pp-places [data-wv-pp-evf='link']");
             assert.isOk(f, "the evidence's field, the history not read yet");
             await wvT.sleep(60);   // fixed-wait: the form's own first focus (a timer).
+            // The page may have drawn itself again meanwhile (2 s after an item another file erased): the field that is there now.
+            f = q(".wv-pp-places [data-wv-pp-evf='link']");
+            assert.isOk(f, "the evidence's field, still there");
             f.focus();
             f.value = "https://example.org/hall";
             f.setSelectionRange(2, 4);
@@ -246,16 +251,18 @@ describe("Weavero — Researchers: the affiliations as a history", function () {
     });
 
     it("at the card's narrowest, nothing runs over its edge", async function () {
-        const m = main(), card = () => main().querySelector("[data-wv-pp-sec='facts']");
-        const width = async (px) => { m.style.flex = px ? "0 0 " + px : ""; m.style.minWidth = px; m.style.maxWidth = px; await wvT.sleep(250); };   // fixed-wait: the container queries' relayout.
-        await width("480px");
-        const edge = card().getBoundingClientRect().right;
-        for (const e of field("place").querySelectorAll("*")) if (e.getClientRects().length) assert.isAtMost(e.getBoundingClientRect().right, edge + 0.5, e.className);
-        tidy();
-        await shot("page-narrow", () => field("place"), main);
-        await width("560px");
-        await shot("page-560", () => field("place"), main);
-        await width("");
+        const card = () => main().querySelector("[data-wv-pp-sec='facts']");
+        const width = async (px) => { wvT.pageWidth(win, px); await wvT.sleep(250); };   // fixed-wait: the container queries' relayout.
+        try {
+            await width(480);
+            const edge = card().getBoundingClientRect().right;
+            for (const e of field("place").querySelectorAll("*")) if (e.getClientRects().length) assert.isAtMost(e.getBoundingClientRect().right, edge + 0.5, e.className);
+            tidy();
+            await shot("page-narrow", () => field("place"), main);
+            await width(560);
+            await shot("page-560", () => field("place"), main);
+        }
+        finally { await width(0); }
     });
 
     it("what the user typed is first, with its country; its right click edits it: the two fields come back, the history under them", async function () {

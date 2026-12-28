@@ -3,7 +3,7 @@
 // MJT 2026-11-22 (1.2.1-citations.28/29, 11.0-beta.5, a 48k-item library):
 // "Clicking a few filters seems to have made Zotero unresponsive" -- twice,
 // clicking the attachment-type buttons (PDF, Image, Snapshot). Measured on a
-// copy of his database (D:/tmp/freeze-probe-*.txt): each file-type click held
+// copy of his database (<tmp>/freeze-probe-*.txt): each file-type click held
 // the main thread 7-15 s, and two thirds of a 35-s profile was NOT the clicks
 // but the data-change ladder -- every notification Zotero's items view hears
 // (a feed's housekeeping "delete feedItem" in a library the window does not

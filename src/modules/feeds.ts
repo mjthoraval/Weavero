@@ -41,20 +41,20 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
-import { WV_AMBER_LIGHT, WV_AMBER_DARK, WV_STAR_LINE_THEMED, WV_STAR_THEMED, wvAmberHalfIconUri } from "./constants";
-import { WV_HEAD_VIEWBOX, WV_PAPER_SIDE_VIEWBOX } from "../lib/link-glyph";
+import { WV_AMBER_LIGHT, WV_AMBER_DARK, WV_STAR_LINE_THEMED, WV_STAR_THEMED, wvAmberHalfIconUri, wvMenuHalfIcons } from "./constants";
+import { WV_HEAD_VIEWBOX, WV_PAPER_SIDE_VIEWBOX, wvEyeBody } from "../lib/link-glyph";
 import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { WV_BLUE_INK_DARK, WV_BLUE_INK_LIGHT } from "../lib/notice";
-import { wvSvgEl } from "../lib/svg";
 import { wvStarGlyphEl } from "../lib/star-glyph";
 import { WvFdWhyCreator, WvFdWhyRow, wvFdWhy, wvFdWhyCreator, wvFdWhyFit, wvFdWhyForms, wvFdWhyLevel, wvFdWhyNames, wvFdWhyPerson, wvFdWhyShown } from "../lib/feed-why";
 import { wvHanShown } from "../lib/people-han";
 import { wvLibBadgeEl, wvLibBadgeMarkup } from "../lib/library-badge";
 import { wvStr, wvL10n } from "../lib/l10n";
-import { wvHtmlEl, wvSetBoolAttr, wvTitleInto, wvTitlePlain } from "../lib/dom";
+import { wvHtmlEl, wvSetBoolAttr, wvTitlePlain } from "../lib/dom";
+import { wvRefDraw, wvRefOfItem } from "./ref-line";
 import { wvPaneClosed, wvPaneForget, wvPaneOnceOpen } from "../lib/pane-open";
 import { wvStoreRead, wvStoreWrite, wvStoreDir, wvStoreRetry, wvStoreRemove } from "../lib/store";
 import type { WvStoreReadResult } from "../lib/store";
@@ -63,13 +63,13 @@ import { wvMainWins, wvLibraryViews, wvViewerBrowserAway } from "../lib/windows"
 import { wvRefCleanDOI, wvRefCompact } from "../lib/ref-match";
 import { WvSectionDesc } from "./backlinks";
 import { WV_PP_ICON } from "./people";
-import { WV_REFS_ICONS, wvRefsExternal, wvRefsMarkExternal, wvRefsBtnOff, wvRefsBtnCSS, wvRefsBtnsOverCSS } from "./refs";
+import { wvRefsIconInto, wvRefsExternal, wvRefsMarkExternal, wvRefsBtnOff, wvRefsBtnCSS, wvRefsBtnsOverCSS } from "./refs";
 import {
     WV_FD_TEXT_K, WV_FD_MIN_COSINE, WV_FD_MIN_JOURNAL, WvFdCorpus, WvFdVec, WvFdReason, WvFdLists,
     wvFdTokenize, wvFdVector, wvFdCosine, wvFdCorpusSteps, wvFdNeighbours, wvFdNameParse, wvFdCreatorName,
     wvFdNameMatches, wvFdNameKey, wvFdAlertParse, wvFdAlertMatches, wvFdAlertText, WvFdAlertText, wvFdParseRadar, wvFdScore, wvFdImportAlerts,
     wvFdMergeList, wvFdExportDoc, wvFdIsNotice, wvFdGivenKey, wvFdNearLevel, WvFdName, wvFdJournalKey, wvFdNameVariants, wvFdDocPrint, wvFdDueAt,
-    wvFdOwnCopies, wvFdAlertCheck, wvFdWatchedAt, wvFdWatchedLine, wvFdWatchedIs, wvFdWatchedKeys, wvFdWatchedUnique, WV_FD_TITLE_MIN,
+    wvFdOwnCopies, wvFdAlertCheck, wvFdWatchedAt, wvFdWatchedWithout, wvFdWatchedLine, wvFdWatchedIs, wvFdWatchedKeys, wvFdWatchedUnique, WV_FD_TITLE_MIN,
 } from "../lib/feed-score";
 import {
     WvFdMove, WvFdFollow, WvFdFollowRec, WvFdMovePlan, wvFdMoveNorm, wvFdMoveEmpty, wvFdMoved, wvFdFollows, wvFdIdentity, wvFdFollowedIn,
@@ -207,7 +207,7 @@ interface FdPeopleHost {
     _wvPeopleDB?: { people: WvFdFollowRec[]; readOnly?: boolean; roWhy?: string } | null;
     _wvPeopleLoad?: () => Promise<WvFdFollowRec[]>;
     _wvPeopleAllSync?: () => WvFdFollowRec[];
-    _wvPeopleSave?: (touch?: WvFdFollowRec[]) => Promise<boolean>;
+    _wvPeopleSave?: (touch?: WvFdFollowRec[], told?: boolean) => Promise<boolean>;
     _wvPeopleRenderAll?: () => void;
     _wvPeopleNewID?: () => string;
     _wvPeoplePath?: () => string;
@@ -381,8 +381,7 @@ const SEC_CSS = `
 .wv-fd-row:hover { --wv-refs-row-tint: var(--fill-quinary, rgba(128,128,128,0.12)); background: var(--wv-refs-row-tint); }
 .wv-fd-row .wv-fd-icon { flex: none; width: 16px; height: 16px; }
 .wv-fd-row .wv-fd-icon > .icon { display: block; width: 16px; height: 16px; }
-.wv-fd-text { flex: 1 1 auto; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.wv-fd-meta { color: var(--fill-secondary, GrayText); }
+.wv-fd-text { flex: 1 1 auto; min-width: 0; }
 /* The tag of the related paper a reason points at, in the score box's accent; the
    paper's own closeness at the row's end (MJT 2026-11-22). */
 .wv-fd-reltag { font-size: 0.85em; padding: 0 5px; border-radius: 4px; white-space: nowrap;
@@ -465,7 +464,7 @@ const RANKS_MAX = 20000;
 const RANK_READ = 60;
 const RANK_SLICE_MS = 12;
 /** The feed items by DOI, read once and again after a feed item came, changed or went (_wvFdByDoi): 52 ms for 20,000
- *  of them, where one look in the database takes 22 to 27 (mjt, 2026-12-23). */
+ *  of them, where one look in the database takes 22 to 27 (linux-a, 2026-12-23). */
 let feedDois: Promise<Map<string, number>> | null = null;
 /** The plugin's own state the two methods for such a publication read. */
 interface FdWorkHost { _wvCbRelText(): Promise<void>; _wvFdIx: FdIndex | null; _wvDestroyed?: boolean; _wvFdChain: Promise<unknown> | null; _wvCbSecCtx(body: Element, item: Zotero.Item, doc: Document): unknown }
@@ -530,8 +529,6 @@ const hash = (s: string): string => {
     return h.toString(36);
 };
 
-const yearOf = (d: string): string => { const m = String(d || "").match(/\d{4}/); return m ? m[0] : ""; };
-
 class _FeedsMixin {
     [k: string]: any;
 
@@ -554,11 +551,11 @@ class _FeedsMixin {
     async _wvFdSettingsGet(): Promise<WvFdListsMv> {
         const P: any = this;
         if (P._wvFdSettings) return P._wvFdSettings;
-        const read = async (path: string): Promise<WvStoreReadResult | null> => {
+        const read = async (path: string, guard = false): Promise<WvStoreReadResult | null> => {
             const got: { r: WvStoreReadResult | null } = { r: null };
             try {
                 await wvStoreRetry("feeds settings read", path, async () => {
-                    const r = got.r = await wvStoreRead(path);
+                    const r = got.r = await wvStoreRead(path, { guard });
                     if (r.status === "io-error") throw r.error || new Error(path);
                 });
             }
@@ -569,7 +566,7 @@ class _FeedsMixin {
             }
             return got.r;
         };
-        const r = await read(fdPath("settings.json"));
+        const r = await read(fdPath("settings.json"), true);
         if (P._wvFdSettings) return P._wvFdSettings;
         const d = r && r.status === "ok" && r.doc ? r.doc : {};
         const s: WvFdListsMv = { myNames: normList(d.myNames), followed: normList(d.followed), alerts: normList(d.alerts), watched: normList(d.watched), citedPersons: normList(d.citedPersons) };
@@ -652,7 +649,8 @@ class _FeedsMixin {
                 throw fdWriteFailed(FD_MARK_FILE);
             }
         }
-        const out = await wvStoreWrite(fdPath("settings.json"), Object.assign({}, P._wvFdSettingsOther || {}, { v: 1 }, s), { report: true });
+        // The lists as they are NOW: one changed while the mark was written is not put back. Guard: test/feeds-watch-item.spec.js.
+        const out = await wvStoreWrite(fdPath("settings.json"), Object.assign({}, P._wvFdSettingsOther || {}, { v: 1 }, s, P._wvFdSettings || {}), { report: true });
         if (!out.ok && strict) {
             await takeBack();
             if (moveChange) await copyBack();
@@ -798,7 +796,7 @@ class _FeedsMixin {
         };
         P._wvFdCommitting = (P._wvFdCommitting || 0) + 1;
         try {
-            const wrote = P._wvPeopleSave ? await P._wvPeopleSave(touch) : false;
+            const wrote = P._wvPeopleSave ? await P._wvPeopleSave(touch, true) : false;
             if (!wrote) {
                 putBack();
                 // Another save during this write's retries (an edit in Researchers, an author's
@@ -913,7 +911,7 @@ class _FeedsMixin {
         const P = this as unknown as FdPeopleHost;
         const none = { names: [] as string[], canWrite: false };
         try {
-            const s: WvFdListsMv | undefined = P._wvFdSettings;
+            const s: WvFdListsMv | null | undefined = P._wvFdSettings;
             if (!s) {
                 if (!P._wvFdAskLoading) {
                     P._wvFdAskLoading = true;
@@ -1378,7 +1376,7 @@ class _FeedsMixin {
         const cited = wvFdCitedIn(s.citedPersons || [], follows || s.followed.map((name) => ({ name, forms: [] })), names.map((x) => x.n));
         const split = read && s.alerts.length ? wvFdAlertText(text) : null;
         const alerts = split ? s.alerts.filter((q) => wvFdAlertMatches(wvFdAlertParse(q), split)) : [];
-        let journal = null;
+        let journal: { name: string; n: number; share: number } | null = null;
         if (journals && d.pub) {
             const j = ix.journals.get(wvFdJournalKey(d.pub));
             if (j && j.n >= WV_FD_MIN_JOURNAL && ix.maxJ > 0) journal = { name: j.name, n: j.n, share: Math.log(1 + j.n) / Math.log(1 + ix.maxJ) };
@@ -2494,8 +2492,9 @@ class _FeedsMixin {
                         const lp = wvLivePlugin() as unknown as FdWhyHost | null;
                         if (!lp || !lp._wvPeopleItemsByName || !lp._wvPeopleWtShowInLib) return;
                         const ids = await lp._wvPeopleItemsByName(c.lastName, c.firstName, undefined, true);
-                        // Zotero selects the items of one library: My Library's, else the first one's.
-                        const lib = (id: number) => { const it = Zotero.Items.get(id); return it ? it.libraryID : 0; };
+                        // Zotero selects the items of one library: My Library's, else the first one's. Items.get throws for a
+                        // paper in a group not opened yet; its library is known, and Zotero loads it when it selects it.
+                        const lib = (id: number) => { const at = Zotero.Items.getLibraryAndKeyFromID(id); return at ? at.libraryID : 0; };
                         const u = Zotero.Libraries.userLibraryID;
                         const at = ids.some((id) => lib(id) === u) ? u : ids.map(lib).find((l) => l) || 0;
                         await lp._wvPeopleWtShowInLib(win, ids.filter((id) => lib(id) === at));
@@ -2681,15 +2680,9 @@ class _FeedsMixin {
             if (r.libIDs.indexOf(id) >= 0) row.setAttribute("data-wv-fd-same", "true");
             const ic = wvHtmlEl(doc, "span", "wv-fd-icon", undefined, row);
             try { const el = icons && typeof icons.getCSSItemTypeIcon === "function" ? icons.getCSSItemTypeIcon(it.getItemTypeIconName()) : null; if (el) ic.appendChild(el); } catch (e) {}
-            let title = "";
-            try { title = String(it.getDisplayTitle() || ""); } catch (e) {}
+            // The paper as every list draws it; its tag on the line after.
             const tx = wvHtmlEl(doc, "span", "wv-fd-text", undefined, row);
-            wvTitleInto(tx, title || wvStr("weavero-common-untitled"));
-            let creator = "", year = "";
-            try { creator = String(it.getField("firstCreator") || ""); } catch (e) {}
-            try { year = yearOf(it.getField("date", true, true)); } catch (e) {}
-            const meta = [creator, year].filter((x) => x).join(" · ");
-            if (meta) { tx.appendChild(doc.createTextNode(" ")); wvHtmlEl(doc, "span", "wv-fd-meta", meta, tx); }
+            wvRefDraw(tx, wvRefOfItem(it), "full");
             const tagKind = ownR && ownR.id === id ? "own" : watchR && watchR.id === id ? "watched" : nearR && nearR.id === id ? "near" : "";
             const tag = tagKind === "own" ? wvStr("weavero-feeds-reltag-own", null, null)
                 : tagKind === "watched" ? wvStr("weavero-feeds-reltag-watched", null, null)
@@ -2710,8 +2703,7 @@ class _FeedsMixin {
                 b.setAttribute("data-wv-fd-act", a);
                 b.setAttribute("title", wvStr("weavero-refs-act-" + a, null, "title"));
                 if (ext && (a === "tab" || a === "split")) wvRefsMarkExternal(b);
-                const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: 16, height: 16 }, b);
-                for (const [tagName, attrs] of WV_REFS_ICONS[a] || []) wvSvgEl(doc, tagName, attrs, svg);
+                wvRefsIconInto(b, a);
             }
             const itemID = it.id;
             row.addEventListener("click", (e: any) => {
@@ -2753,7 +2745,7 @@ class _FeedsMixin {
                     e.preventDefault();
                     e.stopPropagation();
                     const lp: any = wvLivePlugin();
-                    if (lp) lp._wvRefsMenu(ctx, [itemID], "none", row, { at: [e.screenX, e.screenY], opens: true });
+                    if (lp) lp._wvRowMenu(ctx, [itemID], row, { at: [e.screenX, e.screenY] });
                 } catch (er) {}
             });
         }
@@ -3004,6 +2996,7 @@ class _FeedsMixin {
         const itemMenus = [{
             menuType: "menuitem",
             l10nID: "weavero-feeds-menu-watch",
+            ...wvMenuHalfIcons(wvEyeBody),
             onShowing: (_ev: unknown, ctx: FdMenuCtx) => {
                 try {
                     const lp = wvLivePlugin();
@@ -3074,17 +3067,17 @@ class _FeedsMixin {
         return wvFdWatchedAt(lines, k.doi, k.title);
     }
 
-    /** Watch for Citations chosen: the item's line added to the watched papers, or the line that
-     *  names it taken out -- on the list as it is now, nothing else changed. `want`: watched or
+    /** Watch for Citations chosen: the item's line added to the watched papers, or the lines that
+     *  name it taken out -- on the list as it is now, nothing else changed. `want`: watched or
      *  not, whatever the list says now (what the entry offered); nothing when it is so already. */
     async _wvFdWatchToggle(it: Zotero.Item, want?: boolean): Promise<void> {
         const s = await this._wvFdSettingsGet();
-        const list = (s.watched || []).slice();
+        let list = (s.watched || []).slice();
         const at = this._wvFdWatchedAt(list, it);
         if (want !== undefined && want === at >= 0) return;
-        if (at >= 0) list.splice(at, 1);
+        const k = this._wvFdWatchKey(it);
+        if (at >= 0) list = wvFdWatchedWithout(list, k.doi, k.title);
         else {
-            const k = this._wvFdWatchKey(it);
             const line = wvFdWatchedLine(k.doi, k.title);
             if (!line) return;
             list.push(line);
@@ -3212,7 +3205,7 @@ class _FeedsMixin {
     /** How many feed items of the last 30 days `q` matches; null when `q` cannot match. */
     async _wvFdAlertCount(q: string, texts?: Array<string | WvFdAlertText>): Promise<number | null> {
         const c = wvFdAlertCheck(q);
-        if (!c.ok) return null;
+        if (!c.ok || !c.alert) return null;
         const all = texts || await this._wvFdAlertTexts();
         let n = 0;
         for (const t of all) if (wvFdAlertMatches(c.alert, t)) n++;

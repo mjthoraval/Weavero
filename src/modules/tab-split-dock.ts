@@ -577,20 +577,9 @@ class _TabSplitDockMixin {
             const d = this._wvTabDockOf(win);
             if (!d) return;
             const s = d.split;
-            const st = win._wvTSplitPanes;
-            const mine = !!st && st.id === s.id;
-            // What the user did to Zotero's pane is the live side's, before it moves.
-            if (mine) { try { P._wvTabSplitPanesCapture(win, s); } catch (e) {} }
             this._wvTabDockKeepLibPanes(win, d);
+            P._wvTabSplitExchange(win, s);
             d.side = d.side === "left" ? "right" : "left";
-            s.ratio = 1 - s.ratio;
-            const l = s.left; s.left = s.right; s.right = l;
-            if (s.panes) {
-                const pl = s.panes.left, pr = s.panes.right;
-                if (pr) s.panes.left = pr; else delete s.panes.left;
-                if (pl) s.panes.right = pl; else delete s.panes.right;
-            }
-            if (mine && st.live) st.live = st.live === "left" ? "right" : "left";
             P._wvTabSplitRing("lock: to the " + d.side);
             P._wvTabSplitPersist();
             P._wvTabSplitSync(win);

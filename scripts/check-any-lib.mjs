@@ -17,10 +17,12 @@ const REGEX_AFTER_PUNCT = new Set("([{,;:=!&|?+-*%<>~^".split("").map((ch) => ch
 
 const isIdent = (k) => (k >= 97 && k <= 122) || (k >= 65 && k <= 90) || (k >= 48 && k <= 57) || k === 95 || k === 36;
 const isSpace = (k) => k === 32 || k === 9 || k === 10 || k === 13;
-const blank = (s) => s.replace(/[^\n]/g, " ");
+const blank = (s, fill = " ") => s.replace(/[^\n]/g, fill);
 
-/** `src` with comments, strings, template text and regex literals replaced by spaces (newlines kept). */
-export function stripNonCode(src) {
+/** `src` with comments, strings, template text and regex literals replaced by spaces (newlines kept, every
+ *  offset too). `lit`: another character for the literals, for a reader that must tell them from nothing
+ *  (check-ignored-lib.mjs). */
+export function stripNonCode(src, lit = " ") {
     const out = [];
     const n = src.length;
     let i = 0, seg = 0;     // seg: start of the code run not yet copied to `out`
@@ -28,16 +30,16 @@ export function stripNonCode(src) {
     let lastWord = "";      // the identifier that ended at `last`, if any
     const tmplDepth = [];   // brace depth at each open `${` of a template literal
     let braces = 0;
-    const skip = (e) => { out.push(src.slice(seg, i), blank(src.slice(i, e))); i = seg = e; };
+    const skip = (e, fill = lit) => { out.push(src.slice(seg, i), blank(src.slice(i, e), fill)); i = seg = e; };
     while (i < n) {
         const c = src.charCodeAt(i), d = src.charCodeAt(i + 1);
         if (c === 47 && d === 47) {                                   // line comment
             const j = src.indexOf("\n", i);
-            skip(j < 0 ? n : j); continue;
+            skip(j < 0 ? n : j, " "); continue;
         }
         if (c === 47 && d === 42) {                                   // block comment
             const j = src.indexOf("*/", i + 2);
-            skip(j < 0 ? n : j + 2); continue;
+            skip(j < 0 ? n : j + 2, " "); continue;
         }
         if (c === 39 || c === 34) {                                   // '...' "..."
             let j = i + 1;

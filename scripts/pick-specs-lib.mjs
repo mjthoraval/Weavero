@@ -22,6 +22,11 @@ export const FILE_RULES = [
   [/^src\/modules\/filter/, (s) => /^filter/.test(s), "filter changed"],
 ];
 
+/** The file names in scripts/cut-specs.txt: one per line, `#` starts a comment. */
+export function parseCutList(text) {
+  return String(text).split(/\r?\n/).map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
+}
+
 /** Source files that no runtime file imports and the build leaves out: a
  *  change to them needs no Zotero spec. src/features.ts is the feature
  *  registry (data; its guard is `npm run check:features`, which

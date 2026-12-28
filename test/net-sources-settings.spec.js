@@ -10,7 +10,7 @@
 
 describe("Weavero — Settings: Data Sources, every service Weavero asks", function () {
     this.timeout(90000);
-    const BR = "extensions.zotero.weavero.", DARK = "ui.systemUsesDarkTheme", TODAY = "weavero._sourcesToday", KEY = "weaveroKeys.semanticScholar";
+    const BR = "extensions.zotero.weavero.", DARK = "ui.systemUsesDarkTheme", TODAY = "weavero._sourcesToday";
     const FOLDS = [BR + "_prefsOpenG5", BR + "_prefsOpenG11"];
     const IDS = ["openalex", "orcid", "hal", "zbmath", "thesesfr", "idref", "wikidata", "s2", "epmc", "inspire", "anr", "scholar"];
     const NAMES = ["OpenAlex", "ORCID", "HAL", "zbMATH Open", "theses.fr", "IdRef", "Wikidata", "Semantic Scholar", "Europe PMC", "INSPIRE-HEP", "ANR", "Google Scholar"];
@@ -24,7 +24,7 @@ describe("Weavero — Settings: Data Sources, every service Weavero asks", funct
     const count = (id) => txt(row(id).querySelector(".wv-src-today"));
     const gives = (id) => txt(row(id).querySelector(".wv-src-gives"));
     const pop = () => doc.getElementById("wv-src-pop");
-    const blocks = () => [...doc.querySelectorAll('.wv-pane > .wv-block[data-wv-in~="g11-sources"]')];
+    const blocks = () => [...doc.querySelectorAll('.wv-pane > .wv-block[data-wv-in~="g11-sources"]:not([hidden])')];   // SciX is there, hidden until it is offered (ads.spec.js)
     const day = (n) => JSON.stringify({ day: new Date().toLocaleDateString("en-CA"), n });
 
     const shot = async (state, pic) => {
@@ -53,7 +53,9 @@ describe("Weavero — Settings: Data Sources, every service Weavero asks", funct
         for (const p of FOLDS) saved.push([p, Services.prefs.prefHasUserValue(p) ? Services.prefs.getStringPref(p) : null]);
         for (const k of IDS) assert.isFalse(Services.prefs.prefHasUserValue(BR + "sources." + k), "fixture: " + k + " as installed");
         Zotero.Prefs.clear(TODAY);
-        Zotero.Prefs.clear(KEY);
+        // SciX is offered by itself in a -dev.N build (ads.spec.js): not here.
+        Zotero.Prefs.set("weavero.adsTrial", false);
+        wvT.key("s2", "");
         Services.prefs.setStringPref(FOLDS[1], "@A,@B,g11-sources");
         pw = Zotero.Utilities.Internal.openPreferences("zotero-prefpane-general");
         const id = await until(() => [...pw.Zotero_Preferences.panes.keys()].find((k) => /weavero@mjthoraval/.test(k)), "Weavero's pane registered");
@@ -70,14 +72,15 @@ describe("Weavero — Settings: Data Sources, every service Weavero asks", funct
         try { Services.prefs.clearUserPref(DARK); } catch (e) {}
         try { if (pw && !pw.closed) pw.close(); } catch (e) {}
         await wvT.waitFor(() => !Services.wm.getEnumerator("zotero:pref").hasMoreElements() || null, 8000, 50);
-        for (const p of [TODAY, KEY, "weavero.citedByOnlineAuto", "weavero.referencesCitedBy", ...IDS.map((k) => "weavero.sources." + k)]) try { Zotero.Prefs.clear(p); } catch (e) {}
+        wvT.key("s2", "");
+        for (const p of [TODAY, "weavero.adsTrial", "weavero.citedByOnlineAuto", "weavero.referencesCitedBy", ...IDS.map((k) => "weavero.sources." + k)]) try { Zotero.Prefs.clear(p); } catch (e) {}
         // The runner's own value (zotero-plugin.config.ts): no question by itself in the suite.
         try { Zotero.Prefs.set("weavero.citedByOnlineAuto", false); } catch (e) {}
         for (const [p, v] of saved) { try { if (v === null) Services.prefs.clearUserPref(p); else Services.prefs.setStringPref(p, v); } catch (e) {} }
     });
 
     it("one list: every service, all on, what each gives, no request yet today", async function () {
-        const rows = [...doc.querySelectorAll(".wv-src-row")];
+        const rows = [...doc.querySelectorAll(".wv-block:not([hidden]) > .wv-src-row")];
         assert.deepEqual(rows.map((r) => r.querySelector(".wv-src-name").textContent), NAMES);
         for (const k of IDS) {
             await until(() => box(k).checked === true, k + " on");
@@ -149,9 +152,9 @@ describe("Weavero — Settings: Data Sources, every service Weavero asks", funct
     });
 
     it("Semantic Scholar's line says that a key is set, once it is", async function () {
-        Zotero.Prefs.set(KEY, "made-up-key-of-the-spec-0123456789");
+        void wvT.plugin()._wvKeyPut("s2", "made-up-key-of-the-spec-0123456789");
         await until(() => gives("s2") === "Citations, missing abstracts. Your key: set", gives("s2"));
-        Zotero.Prefs.clear(KEY);
+        wvT.key("s2", "");
         await until(() => /no key: mostly refused/.test(gives("s2")), gives("s2"));
     });
 
@@ -159,7 +162,9 @@ describe("Weavero — Settings: Data Sources, every service Weavero asks", funct
         const all = blocks(), cb = doc.querySelector('checkbox[preference="' + BR + 'citedByOnlineAuto"]');
         const at = all.indexOf(cb.closest(".wv-block"));
         assert.equal(at, all.length - 2, "after the services");
-        assert.equal(all.indexOf(row("scholar").closest(".wv-block")), at - 1);
+        // The address for Crossref between them (crossref-mail.spec.js).
+        assert.equal(all.indexOf(doc.getElementById("wv-cr-mail").closest(".wv-block")), at - 1);
+        assert.equal(all.indexOf(row("scholar").closest(".wv-block")), at - 2);
         await until(() => !all[at].classList.contains("wv-disabled"), "usable");
         Zotero.Prefs.set("weavero.sources.openalex", false);
         await until(() => all[at].classList.contains("wv-disabled"), "OpenAlex off: nothing to ask");

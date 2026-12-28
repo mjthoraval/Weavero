@@ -89,4 +89,12 @@ describe("lib/people-tree-fit -- the tree in a low view", () => {
         const p = wvLtFitPlace({ ...TREE, card: null, above: 0, below: 0, vh: 300 });
         expect(p.ty + (TREE.ch / 2) * p.scale).to.be.closeTo(150, 1e-9);
     });
+    it("mentors only, or a person at the side of a wide tree: still the person in the middle", () => {
+        expect(at({ vh: 460, below: 0 }).mid).to.equal(230);
+        expect(at({ vh: 460, card: { ...CARD, x: 100 } }).tx).to.equal(900 / 2 - (100 + 110));
+    });
+    it("a tree that fits whole at a zoom of 1: the user's larger zoom is theirs", () => {
+        const p = at({ vh: 320, ch: 2 * 28 + 160 + 96, card: { ...CARD, y: 28 + 160 }, below: 0, scale: 2 });
+        expect([p.scale, p.mid]).to.deep.equal([2, 160]);
+    });
 });

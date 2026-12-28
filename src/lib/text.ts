@@ -16,6 +16,13 @@ export function makeInvisibleRe(): RegExp {
     return new RegExp(INVISIBLE_RE_SOURCE, "g");
 }
 
+/** Does an annotation's comment show nothing: empty, white, or tags with nothing between them? Zotero's own editor writes only
+ *  i, b, sub, sup, br and div (reader, components/common/editor.js clean()), but the item keeps any text it is given, by a plugin
+ *  or a sync: "<p></p>" is one (addsure149, 2026-12-26). Only the tags a comment is written with are passed over: "<3" is a comment. */
+export function wvCommentBlank(comment: string | null | undefined): boolean {
+    return !String(comment || "").replace(/<\/?(?:p|div|br|span|i|em|b|strong|u|s|sub|sup)(?:\s[^<>]*)?\/?>|&nbsp;|&#160;/gi, "").replace(makeInvisibleRe(), "").trim();
+}
+
 /** Trailing punctuation to strip from detected URLs. No `g` flag — a
  *  single shared instance is stateless. Kept for tests and matching only: to
  *  STRIP, use `wvTrimTrailing` -- this pattern is quadratic on a long run of

@@ -1,12 +1,12 @@
 ---
 layout: default
 title: "Tabs and windows"
-description: "Pinned tabs, tab groups, split view, Lock Tab, tab sessions, reader windows with their own tabs."
+description: "Pinned tabs, tab groups, split view, Lock Tab, tab sessions, the tabs menu, reader windows with their own tabs."
 ---
 
 # Tabs and windows
 
-Tab and window management on top of Zotero's tab bar. Most pieces have a switch in *Settings → Weavero → Tabs and Windows*; pinned tabs, moving tabs, *Recently Closed* and *Maximize across monitors* are among those that have none. The "List all tabs" dropdown's grouping by library and its filters are on the [Filters](filters.md#the-tabs-menu) page: that is the tabs *menu*; this page is tab *management*.
+Tab and window management on top of Zotero's tab bar. Most pieces have a switch in *Settings → Weavero → Tabs and Windows*; pinned tabs, moving tabs, *Recently Closed* and *Maximize across monitors* are among those that have none.
 
 <figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/readme/7-tabs-split-view-dark.png"><img src="../screenshots/readme/7-tabs-split-view.png" width="880" alt="Zotero's main window with pinned tabs, a tab group and two PDFs in a split view"></picture></figure>
 
@@ -20,7 +20,7 @@ Drag a tab into the pinned region (or *Pin Tab* in the tab's right-click menu) f
 
 ## Tab groups
 
-Named, color-coded groups on the tab bar: click to collapse or expand, hover to preview, right-click to rename, recolor, ungroup or close. Right-click a tab → *Group Tab* to start a group. Add other tabs by dragging them, or with the *Move Tab* submenu, which lists the groups of each window (in a reader window, *Add Tab to Group ▸* does it too); saved groups can be reopened from the "List all tabs" dropdown.
+Named, color-coded groups on the tab bar: click to collapse or expand, hover to preview, right-click to rename, recolor, ungroup or close. Right-click a tab → *Group Tab* to start a group, or drag a tab onto another one, hold it there until that one is highlighted, and drop it: the two make a new group (the other tabs slide aside as you drag; stay on the one you want). Add other tabs by dragging them, or with the *Move Tab* submenu, which lists the groups of each window (in a reader window, *Add Tab to Group ▸* does it too); saved groups can be reopened from the "List all tabs" dropdown.
 
 **Groups move between windows as a whole**: drag the group's chip onto any other main or reader window (released anywhere on it) and every member travels with it; drag it onto the desktop to pop the group into a new window of its own.
 
@@ -28,14 +28,14 @@ Named, color-coded groups on the tab bar: click to collapse or expand, hover to 
 
 Two tabs side by side in one window, as in Firefox: right-click a tab → *Add Split View* and pick the other tab from the list, or select two tabs and choose *Open in Split View*.
 
-- **Opening beside**: in the items list, *Open PDF in Split View* (EPUB, Snapshot, Note) opens it beside the library, as <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Return</kbd>) does; links in notes and annotation comments offer *Open Link in Split View*, as <kbd>Ctrl/Cmd</kbd>+click does. From a tab already in a split, the link goes to the other side (see [Where a link opens](links.md#where-a-link-opens)). The library can stay beside every tab as a side panel: see [Lock a tab on one side](#lock-a-tab-on-one-side).
+- **Opening beside**: in the items list, *Open PDF in Split View* (EPUB, Snapshot, Note) opens it beside the library, as <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Return</kbd>) does: the same file as Zotero's own *Open* entry, your default attachment first when the item has several; links in notes and annotation comments offer *Open Link in Split View*, as <kbd>Ctrl/Cmd</kbd>+click does. From a tab already in a split, the link goes to the other side (see [Where a link opens](links.md#where-a-link-opens)). The library can stay beside every tab as a side panel: see [Lock a tab on one side](#lock-a-tab-on-one-side).
 - **In the tab bar**: the two tabs keep their order and sit together, joined as one pair, and drag as one block (a pinned tab leaves the pinned tabs while it is in a split and goes back afterwards).
 - **Using it**: everything in both sides answers the first click; drag the bar between them to resize (double-click it for half and half).
-- **Each side is complete in itself**: its own item pane, sidebars and pinned item-pane sections, opened, closed and sized per side and independently of your normal tabs, which get their panes back as they were when you separate the split. Two PDFs side by side start with their panes closed.
+- **Each side is complete in itself**: its own item pane, sidebars and pinned item-pane sections, opened, closed and sized per side and independently of your normal tabs, which get their panes back as they were when you separate the split. Each side's item pane keeps its own item when you go to the other side, and a field you were editing stays in its own pane, with what you had typed. *Reverse Tabs* takes each side's item pane, sidebar and widths along with its tab. Two PDFs side by side start with their panes closed.
 - **Each side is laid out for its own width**, as a window of that width would be: narrower than the 930 px at which Zotero stacks a window, or with *View → Layout → Stacked*, it takes Zotero's stacked layout (a document's item pane under it, inside its side; a library's items list above its item pane), and back to the standard layout as you widen it, each side on its own and without changing Zotero's layout setting (on Zotero 10 a library side keeps Zotero's layout).
 - **Its menus**: a side whose item pane is closed shows its tab's icon and title in its bottom corner, with a menu to *Separate Tabs*, *Reverse Tabs*, *Close Tab* (that side's tab only: the other one then shows alone; not on a tab that stays open, such as a pinned one) or *Close Both Tabs* (a setting turns these labels off); the tab menu has *Separate Split View* and *Reverse Tabs*.
 
-Splits come back after a restart and with tab sessions.
+Splits come back after a restart and with tab sessions. With *Split view* off in Settings, the two tabs of a pair are ordinary tabs; turn it on again and they are a pair again.
 
 ## Lock a tab on one side
 
@@ -60,6 +60,44 @@ While windows or tabs are still coming back, after Zotero starts or after a chan
 - **Moving tabs to a session**: *Move Tab → Move to Session* on a tab's menu (main or reader window, Zotero 10 reader windows included) moves the tab, or the selected tabs, into another saved session: they leave this window and wait as the last tabs of that session's first window until you switch to it. A document the session already holds is not added twice; pinned, Researchers and library tabs stay where they are.
 - **Bookmarking a session**: *Bookmark Session* bookmarks a tab session. A click on such a bookmark, or *Switch to This Session* in its menu, asks first, then switches (*Settings → Weavero → Tabs and Windows → Split View and Sessions → Ask before a session bookmark switches sessions*). A bookmark whose session is gone stays, dimmed.
 
+## The tabs menu
+
+The "List all tabs" dropdown gets a structured layout, a wider search and a funnel. The search and the funnel change only what the list shows; the tabs stay in the tab bar (a box in the gear's menu lets the funnel hide them there too).
+
+- **Grouped by library**, with *Sort Tabs by Library* ticked in the gear's menu (it is not at first): section headers (the library's icon, its name and its tab count); the Library tab stays above all sections.
+- **A filter by library**: click a library's box to show only it, Alt+click to hide it. The tabs of no library (*Other*) have no box, and no choice of a library hides them.
+- **The search field** finds a tab by its title and also by its item: the authors and other creators, the year and the tags of the item, and the title of the paper a file or a note belongs to. Type several words in any order, or put words between quotation marks to find them together; accents and capitals do not matter. When a row is there for something you cannot read on it, a small gray label says what it was (a tag, a creator, the year), and its tooltip has the full list. The search does not read the documents' text.
+- **A file-type filter** (the funnel button): the same attachment icons as the items-list filter (PDF / EPUB / Snapshot / Image / Video / Web Link / Linked File / Other File), plus a yellow Note tile. The funnel has the libraries too.
+- **A filter by tag** (in the same funnel): click a tag to show only its tabs. See [Finding your tabs by tag](#tabs-by-tag).
+- **Clear** at the foot of the funnel takes everything off, **Clear and Close** closes the panel too. The tabs-menu button takes an accent tint while a filter is active, and the counts read *3 of 12*.
+- **The other windows too**: the search and the funnel also reach the tabs of your other windows, your saved windows and tab groups, and the other sessions. The tab list of a separate reader window searches the same way.
+- **Settings** (the gear button): *Sort Tabs by Library*, *Show Annotations Count*, *Search All Sessions*, *Search Saved Windows and Groups* and *Also Filter the Tab Bar*.
+  - *Search All Sessions* (ticked at first) lets the search and the funnel reach the tabs of every stored session; unticked, they cover the current session only (its windows, the saved windows and tab groups).
+  - *Search Saved Windows and Groups* (ticked at first) does the same for the saved windows and the saved tab groups: unticked, the search and the funnel leave them out; with nothing searched or chosen, the list shows them as before.
+  - *Also Filter the Tab Bar* (not ticked at first) also hides from the tab bar the tabs the funnel leaves out. The Library tab always stays.
+
+<div class="shots"><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/03-tabs-menu-dark.png"><img src="../screenshots/03-tabs-menu.png" width="352" alt="The List all tabs menu with its tabs sorted by library: five in My Library and one in the group library Journal Club"></picture></figure><figure class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="../screenshots/04-filetype-filter-dark.png"><img src="../screenshots/04-filetype-filter.png" width="352" alt="The same menu with the funnel open: a tile for each file type and one for notes, the two libraries, and the tags of the open tabs with their counts"></picture></figure></div>
+
+### Finding your tabs by tag {#tabs-by-tag}
+
+The tags you give to your papers in Zotero can also sort out a long list of tabs.
+
+1. Open "List all tabs" and click the funnel. Below the file types and the libraries are the tags of your open tabs, each with the number of tabs that have it. The tags with a color in Zotero come first.
+2. With more than ten tags, type in **Filter Tags** to find one.
+3. Click a tag: the list shows only the tabs that have it. Click a second tag, and a tab must have both. <kbd>Alt</kbd>+click a tag to hide its tabs instead.
+4. Click a tag again to let it go, or **Clear** to take off every choice.
+
+**To put these tabs in a [tab group](#tab-groups)**, tick *Also Filter the Tab Bar* in the gear's menu: the tab bar then shows only them, and the Library tab. Click the first one, <kbd>Shift</kbd>+click the last one (or <kbd>Ctrl/Cmd</kbd>+click the others one by one), then right-click one of them and choose *Group Tabs* (it is there when none of them is in a group yet). The hidden tabs that stand between two others are not taken.
+
+Good to know:
+
+- **Which tags count**: those of the open file or note, and those of the paper it belongs to. The tags of its annotations do not. Automatic tags count only while *Show Automatic* is ticked in the menu of Zotero's tag selector.
+- **Where it applies**: a choice you make in one window applies in all of them. It also reaches the saved windows, the saved tab groups and the other sessions, as the gear's menu says. The funnel lists the tags of open tabs only: for a tag that only a saved tab has, type it in the search field.
+- **Tabs without an item**, such as the Researchers tab, are hidden while you show only a tag. The Library tab always stays.
+- **How long it lasts**: until you clear it or close Zotero. After a restart, the list shows every tab.
+- No command moves, groups or closes all the tabs found at once.
+- With *Tabs menu funnel filter* off in Settings, there is no funnel, so no filter by tag. The search field still finds tags.
+
 ## Moving tabs between windows
 
 - **Several tabs at once**: <kbd>Ctrl/Cmd</kbd>+click to add or remove a tab, <kbd>Shift</kbd>+click for a range, then move or close them together.
@@ -75,7 +113,7 @@ The list is kept on this computer and is still there after a restart. A window y
 
 ## Reader windows
 
-- **Several tabs in a reader window**: a separate reader window gets its own tab bar: hold several documents and notes in one window, with a Firefox-style **+** button (opens Zotero's item picker to add a tab, right after the last tab) and its own "List all tabs" button. Reader windows and their tabs, groups included, are restored on restart.
+- **Several tabs in a reader window**: a separate reader window gets its own tab bar: hold several documents and notes in one window, with a Firefox-style **+** button (opens Zotero's item picker to add a tab, right after the last tab) and its own "List all tabs" button. Reader windows and their tabs, groups included, are restored on restart. On Zotero 10, a saved reader window reopens as a window of its own even when some of its documents are open elsewhere; when all of them already have a window, or when it cannot be opened, a message says so and it stays in the list of saved windows.
 - **An item pane in reader windows**: a separate reader window can show the same item pane as the main window (Info, Attachments, Related, Notes, Tags, Libraries and Collections), resizable, its width remembered.
 - **A reader toolbar that fits**: when a PDF's toolbar has no room (a narrow window, a side of a split view), the controls that do not fit move into a *More Tools* button at its end, in the order Zotero plans for its own reader ([zotero/zotero#4185](https://github.com/zotero/zotero/issues/4185)): plugin buttons and annotation tools first, then zoom, then navigation. The sidebar button, the page number and the item-pane button always stay.
 
@@ -89,11 +127,25 @@ The list is kept on this computer and is still there after a restart. A window y
 
 *Edit → Advanced Search in New Window*, <kbd>Shift</kbd>+click or middle-click the Advanced Search funnel (on Zotero 10, Shift+click works on *Edit → Advanced Search* too), or right-click the funnel → *Open in New Window*. A second main window opens with Advanced Search already open, so the first window keeps showing what you were looking at. In Zotero 10 it opens on My Library; in Zotero 11, on the collection you are in, or on the library or collection chosen in Zotero's setting *Open new library tabs to*. It opens at a modest size rather than the main window's (it remembers the size you give it), like the separate Advanced Search window of Zotero 9, and without the collections and item panes: the search and its results (a setting brings the panes back).
 
-Zotero's own shortcut, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (<kbd>⇧⌘F</kbd>), does it too: the old separate-window reflex, back (a switch under *Settings → Weavero → Tabs and Windows → Multiple Main Windows* gives the shortcut back to Zotero's search in the window). Zotero 10 and 11; Zotero 9's Advanced Search is already a separate window.
+Zotero's own shortcut, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> (<kbd>⇧⌘F</kbd>), does it too: the old separate-window reflex, back (a switch under *Settings → Weavero → Tabs and Windows → Multiple Main Windows* gives the shortcut back to Zotero's search in the window).
 
 ### Maximize across monitors
 
-With several monitors side by side, right-click a window's maximize button to fill two or more of them (*Maximize to Left + Middle*, *Maximize to All Three*, …), the taskbar left free. The restore button, or a double-click on the title bar, puts the window back. Not on macOS, where that button is the system's, nor on Linux with Wayland, where a window cannot place itself. Details: [Extras](extras.md#maximize-across-monitors).
+Right-click a window's maximize button for the monitors that sit side by side: *Maximize to Left + Middle*, *Maximize to Middle + Right*, *Maximize to All Three* (with four or more, the monitors are numbered from left to right; stacked ones are *Top* and *Bottom*).
+
+- The window fills those monitors' free area, taskbar uncovered; over monitors of different heights it keeps to the band all of them have free, and over monitors of different display scales it is drawn at one of them (the entries say so, and come after the others).
+- While it spans, the maximize button shows the restore glyph: a click on it, or a double-click on the title bar, puts the window back where and as it was; choosing the checked entry again does the same.
+- It is not the system's maximize (<kbd>Win</kbd>+<kbd>↑</kbd> and Snap still fill one monitor), and the span comes back after a restart.
+- It is offered where Zotero draws the window buttons (the main window, the Plugins Manager, Weavero's reader windows on Zotero 10); a window with the system's own title bar has no button to right-click.
+- **Windows; Linux (X11) untested; not on macOS, where a window cannot span displays, nor under Wayland.**
+
+### Telling windows apart {#telling-windows-apart}
+
+With several windows open, each one has a mark of its own, the same wherever the window is named: in its title bar, in *List all tabs*, in the menus that move a tab to another window and, on Windows, on its taskbar icon.
+
+- **The shape says what it is**: a square is a main window, a circle a reader window. On Zotero 10, the ⚓ is the primary window.
+- **The color says which one it is**, and nothing else. There are six colors: with more windows than that, they come again. Right-click the mark in a window's title bar for **Manage Window**, to give that window a name or another color.
+- **Without colors**: the same shapes can stand before the title of each window (■ □ ▣ for main windows, ● ○ ◉ for reader windows), for the systems other than Windows; off until you turn it on in [Window Titles](#settings-wintitles).
 
 ## On a Zotero with its own windows
 

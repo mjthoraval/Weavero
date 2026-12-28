@@ -7,11 +7,17 @@
 // publication_year, primary_location.source.display_name, authorships[].author.display_name) and a
 // list's `meta` (count, next_cursor).
 
+import { CB_PARTICLES } from "./ref-citedby";
+import { wvAdBibcode, wvAdPage } from "./ads";
 import { wvDoiUrl } from "./text";
-import { WvOaAuthorship, wvOaAbstract, wvOaAuthorName } from "./openalex";
+import { WvOaAuthorship, wvOaAbstract, wvOaAuthorName, wvOaPages } from "./openalex";
+
+/** Where in `pub` a work is, as OpenAlex's `biblio` says; `place`: what `pub` is when that is no journal (the source's type:
+ *  "repository", "conference"...). Each absent when OpenAlex has none, and all of them in an answer kept before 1.4.0. */
+export interface WvCoWhere { volume?: string; issue?: string; pages?: string; place?: string }
 
 /** One work citing the item, as OpenAlex lists it. */
-export interface WvCoWork {
+export interface WvCoWork extends WvCoWhere {
     /** OpenAlex's id, "W123". */
     id: string;
     /** Its DOI, bare and lower-case ("10.1017/jfm.2020.1"), "" for none. */
@@ -91,6 +97,21 @@ export function wvCoWhy(e: unknown): WvCoWhy {
     return why("other", text || "unknown error");
 }
 
+/** Those of `o`'s fields that are there: to write a work in a kept file, and to read it back. */
+export function wvCoWhere(o: { volume?: unknown; issue?: unknown; pages?: unknown; place?: unknown }): WvCoWhere {
+    const w: WvCoWhere = {};
+    for (const k of ["volume", "issue", "pages", "place"] as const) { const v = str(o[k]).trim(); if (v) w[k] = v; }
+    return w;
+}
+
+/** The user's line for a failure (a string's id, its arguments): OpenAlex is off in Settings (`on` false: turned off while it was
+ *  asked), it answers no more for now (`limited`, HTTP 429), or its own reason. */
+export function wvCoFailed(why: WvCoWhy | null, limited: boolean, on: boolean): [string, Record<string, string> | null] {
+    if (!on) return ["weavero-source-off", { how: "alone", source: "OpenAlex" }];
+    if (limited || (why && why.status === 429)) return ["weavero-citedby-online-limit", null];
+    return ["weavero-citedby-online-failed", { why: why ? why.kind : "other", status: String(why ? why.status : 0) }];
+}
+
 /** The page `json` (works?filter=cites:...), read; null when it is not a list. */
 export function wvCoPage(json: unknown): WvCoPage | null {
     const j = json as { results?: unknown; meta?: { count?: unknown; next_cursor?: unknown } } | null;
@@ -98,7 +119,8 @@ export function wvCoPage(json: unknown): WvCoPage | null {
     const works: WvCoWork[] = [];
     type Raw = { id?: unknown; doi?: unknown; display_name?: unknown; title?: unknown; publication_year?: unknown;
         authorships?: Array<WvOaAuthorship | null>;
-        primary_location?: { source?: { display_name?: unknown } | null } | null; abstract_inverted_index?: unknown };
+        primary_location?: { source?: { display_name?: unknown; type?: unknown } | null } | null;
+        biblio?: { volume?: unknown; issue?: unknown } | null; abstract_inverted_index?: unknown };
     for (const r of j.results as Raw[]) {
         if (!r) continue;
         const id = wvCoWorkId(r);
@@ -115,6 +137,7 @@ export function wvCoPage(json: unknown): WvCoPage | null {
             id, doi: wvCoDoi(r.doi), title, authors,
             year: str(r.publication_year),
             pub: str(src && src.display_name).trim(),
+            ...wvCoWhere({ volume: r.biblio && r.biblio.volume, issue: r.biblio && r.biblio.issue, pages: wvOaPages(r.biblio), place: src && src.type !== "journal" ? src.type : "" }),
         };
         // Asked for (lib/people-sources.ts openalexCiting): null when OpenAlex has none.
         if (r.abstract_inverted_index !== undefined) {
@@ -150,14 +173,22 @@ export function wvCoAfter(asked: string, page: WvCoPage, listed: number): { next
     return n * WV_CO_PAGE >= WV_CO_NUMBERED ? { next: "", capped: true } : { next: "#" + (n + 1), capped: false };
 }
 
+/** The parts of a name OpenAlex writes given names first ("Ada van der Quill"): a lower-case particle is the surname's
+ *  (lib/feed-score.ts particlesToSurname has the same rule), "Jr." is none, nor is "II" (but "Ii" is a surname); "Quill, Ada" is read too. */
+export function wvCoNameParts(name: string): { given: string[]; last: string; suffix: string } {
+    const s = String(name || "").trim(), m = /^(.*\S),?\s+([JjSs][Rr]\.?|I{2,3}|IV)$/.exec(s), whole = m ? m[1].replace(/,$/, "") : s;
+    const at = whole.indexOf(","), ws = (at > 0 ? whole.slice(at + 1) + " " + whole.slice(0, at) : whole).split(/\s+/).filter(Boolean);
+    let i = at > 0 ? whole.slice(at + 1).split(/\s+/).filter(Boolean).length : Math.max(0, ws.length - 1);
+    while (i > 0 && /^\p{Ll}{2,}$/u.test(ws[i - 1]) && CB_PARTICLES.has(ws[i - 1])) i--;
+    return { given: ws.slice(0, i), last: ws.slice(i).join(" "), suffix: m ? m[2] : "" };
+}
+
 /** "M.-J. Thoranel": a name OpenAlex writes "Mette-Jane Thoranel" as the References card writes an
  *  author (refs.ts _wvRefsCardAuthors): the given names' initials, then the last word. */
 export function wvCoInitials(name: string): string {
-    const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
-    if (parts.length < 2) return parts.join("");
-    const last = parts.pop() as string;
-    const ini = parts.map((w) => w.split("-").map((p) => (p ? p[0].toUpperCase() + "." : "")).join("-")).join(" ");
-    return ini + " " + last;
+    const { given, last, suffix } = wvCoNameParts(name);
+    const ini = given.map((w) => w.split("-").map((p) => (p ? p[0].toUpperCase() + "." : "")).join("-"));
+    return [...ini, last, suffix].filter(Boolean).join(" ");
 }
 
 /** The authors as a Citing Papers row prints them: three, then `etAl` ("et al."). */
@@ -174,9 +205,10 @@ export function wvCoRefText(w: WvCoWork): string {
     return parts.filter(Boolean).join(" ");
 }
 
-/** The work's web address: its DOI's, else its OpenAlex page. */
+/** The work's web address: its DOI's, else its OpenAlex page; its page at SciX (NASA ADS) when it came from there, as that is to be named. */
 export function wvCoUrl(w: WvCoWork): string {
-    return w.doi ? wvDoiUrl(w.doi) : "https://openalex.org/" + w.id;
+    const ads = wvAdBibcode(w.id);
+    return ads ? wvAdPage(ads) : w.doi ? wvDoiUrl(w.doi) : "https://openalex.org/" + w.id;
 }
 
 // ---- the section's one list (citerow141, MJT 2026-12-23 21:08) ----------------------------------------
@@ -228,11 +260,11 @@ export interface WvCoKnown { yours: number; only: number; started: boolean; more
 /** The header. "counted": one total, the sum of the parts, all of them listed; "none": no number. `part`: the total is
  *  OpenAlex's own count, its list not being read to its end -- a sum would then be false; whose count it is, is said in
  *  the title's tooltip (MJT 2026-12-23), never in the title. A count of OpenAlex's that is not above what your
- *  libraries already give says nothing more. */
+ *  libraries already give, or what the list holds with its pages read so far, says nothing more. */
 export interface WvCoHead { state: "counted" | "none"; count: number; part: boolean }
 export function wvCoHead(k: WvCoKnown): WvCoHead {
-    if (k.started ? k.more : k.count > k.yours) return { state: "counted", count: k.count, part: true };
     const n = k.yours + (k.started ? k.only : 0);
+    if ((k.more || !k.started) && k.count > n) return { state: "counted", count: k.count, part: true };
     return { state: n ? "counted" : "none", count: n, part: false };
 }
 

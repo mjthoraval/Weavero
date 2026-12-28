@@ -23,7 +23,9 @@
 
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
-import { wvHtmlEl, wvSetBoolAttr, wvTitleInto, wvTitlePlain } from "../lib/dom";
+import { wvHtmlEl, wvSetBoolAttr, wvTitlePlain } from "../lib/dom";
+import { wvRefCite, wvRefYear } from "../lib/ref-line";
+import { wvRefDraw, wvRefOfItem, wvRefTitle } from "./ref-line";
 import { wvFilterIconTile, wvFilterTileFocus, wvTypeIconNamed } from "../lib/filter-tile";
 import { wvDismissOff, wvOutsideClick } from "../lib/dismiss";
 import { wvPopupFocus, wvPopupKeys, wvPopupKeysOff } from "../lib/popup-keys";
@@ -82,10 +84,8 @@ const SLICE_MS = 8;
 export const WV_CT_CSS = `
 .wv-ct-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .wv-pp-unread .wv-pp-tnametext { font-weight: 600; }
-.wv-ct-row.wv-ct-new .wv-ct-title { font-weight: 600; }
-/* Plain text, as in every list of papers (MJT 2026-12-23, References and Citing Papers). */
-.wv-ct-row .wv-ct-title { color: inherit; cursor: default; }
-.wv-ct-row .wv-ct-title:hover { text-decoration: none; }
+.wv-ct-row { cursor: default; }
+.wv-ct-row.wv-ct-new .wv-ref-what { font-weight: 600; }
 .wv-ct-head { display: flex; align-items: baseline; gap: 8px; }
 .wv-ct-month { margin: 10px 0 2px; font-size: 0.85em; font-weight: 600; opacity: 0.7; }
 .wv-ct-month:first-child { margin-top: 2px; }
@@ -210,7 +210,12 @@ class _CitingMixin {
         await this._wvPeopleLoad();
         const rec: WvPpRecord | null = this._wvPeopleGetRec(id);
         if (!rec) return;
-        const own = wvCtToggle(rec.own, w, on);
+        const items: string[] = [];
+        if (!on && !w.id.startsWith("item:") && wvCtOwnItems(rec.own).length) {
+            const m: Map<string, number[]> = await this._wvPeopleWorksInLib([w]);
+            for (const n of m.get(w.id) || []) { const k = Zotero.Items.getLibraryAndKeyFromID(n); if (k) items.push("item:" + k.libraryID + "/" + k.key); }
+        }
+        const own = wvCtToggle(rec.own, w, on, items);
         if (own.add.length || own.drop.length) rec.own = own;
         else delete rec.own;
         await this._wvPeopleSave([rec]);
@@ -249,7 +254,7 @@ class _CitingMixin {
         if (hit) return hit;
         let doc: unknown = null, held: "newer" | "unreadable" | "" = "";
         try {
-            const r = await wvStoreRead(this._wvCitingStorePath(id));
+            const r = await wvStoreRead(this._wvCitingStorePath(id), { guard: true });
             doc = r.status === "ok" ? r.doc : null;
             // Not read (another program holds it), or a newer Weavero's: never written over, and read again at the next ask
             // (safe140, 2026-12-22: taken for empty, what was seen went at the next write).
@@ -263,6 +268,14 @@ class _CitingMixin {
         const mem = this._wvCitingMemMap();
         if (!mem.has(id)) mem.set(id, wvCtStoreNorm(doc));
         return mem.get(id) as WvCtStore;
+    }
+
+    /** For a change of the store: read, then what gives it as it is at that moment. Two that ask at once get the same
+     *  object, and the second's change, made on it, took the first's away (2026-12-27). Nothing waits between the
+     *  answer's call and the write. */
+    async _wvCitingStoreNow(id: string): Promise<() => WvCtStore> {
+        const st = await this._wvCitingStoreRead(id);
+        return () => this._wvCitingMemMap().get(id) || st;
     }
 
     /** Write record `id`'s store (lib/store.ts, the only writer of the stores), then
@@ -295,8 +308,8 @@ class _CitingMixin {
     async _wvCitingMarkSeen(keys: string[], on: boolean): Promise<void> {
         const rec = this._wvCitingSelf();
         if (!rec || !keys.length) return;
-        const st = await this._wvCitingStoreRead(rec.id);
-        await this._wvCitingStoreWrite(rec.id, wvCtMarkSeen(st, keys, on));
+        const st = await this._wvCitingStoreNow(rec.id);
+        await this._wvCitingStoreWrite(rec.id, wvCtMarkSeen(st(), keys, on));
     }
 
     /** Mark All as Seen: what the section of `win` shows now -- its funnel and search
@@ -431,11 +444,12 @@ class _CitingMixin {
         st.slices++; st.workMs += d; if (d > st.maxSliceMs) st.maxSliceMs = d;
         st.citers = agg.list.length;
         P._wvCitingStat = st;
-        const store = await this._wvCitingStoreRead(rec.id);
+        const now = await this._wvCitingStoreNow(rec.id);
         if ((P._wvCbEpoch || 0) !== ep || P._wvDestroyed) return;
+        const store = now();
         const ix: WvCbIndex | null = P._wvCbIx || null;
         const r = wvCtDiff(store, dated, new Date(), ix ? ix.seq : 0, agg.cited);
-        const same = !!store.base && !r.added.length && !r.gone.length && !r.back.length && store.cited.join(",") === agg.cited.join(",");
+        const same = !!store.base && !r.added.length && !r.gone.length && !r.back.length && !r.moved.length && store.cited.join(",") === agg.cited.join(",");
         if (same) return;
         await this._wvCitingStoreWrite(rec.id, r.store);
     }
@@ -468,7 +482,7 @@ class _CitingMixin {
         const out: CtRow[] = [];
         await this._wvCitingLibsReady(agg.list);
         for (const c of agg.list) {
-            let it = null;
+            let it: Zotero.Item | false | null = null;
             try { it = Zotero.Items.get(c.ids[0]); }
             catch (e) {}
             if (!it) continue;
@@ -727,12 +741,10 @@ class _CitingMixin {
         if (o.rec === id && (!ae || ae.contains(list))) o.back(list, search);
     }
 
-    /** One citing work: the References' mark, the year, Zotero's item-type icon, the
-     *  title (plain text; a double-click on the row or Enter opens the paper; Ctrl+click
-     *  on the title opens its PDF beside, Shift+click in a window, a middle click in the
-     *  background, Weavero's open rules -- each marks it seen),
-     *  the authors, venue and the paper of yours it cites, "self", and ✓ (Mark as
-     *  Seen / Mark as Unseen). */
+    /** One citing work: the References' mark, Zotero's item-type icon, the paper as every list draws it (modules/ref-line.ts;
+     *  a double-click on the row or Enter opens it; Ctrl+click on its words opens its PDF beside, Shift+click in a window, a
+     *  middle click in the background, Weavero's open rules -- each marks it seen), then the paper of yours it cites and
+     *  "self", and ✓ (Mark as Seen / Mark as Unseen). */
     _wvCitingRow(win: CtWin, list: Element, r: CtRow) {
         const doc = win.document;
         const c = r.c;
@@ -751,11 +763,12 @@ class _CitingMixin {
         row.setAttribute("tabindex", "0");
         row.setAttribute("role", "group");
         row.setAttribute("aria-label", wvTitlePlain(r.title));
-        wvHtmlEl(doc, "span", "wv-pp-wyear", /^\d{4}/.test(r.date) && !r.date.startsWith("0000") ? r.date.slice(0, 4) : "", row);
         const ic = wvHtmlEl(doc, "span", r.type ? "icon icon-css icon-item-type wv-pp-wicon" : "wv-pp-wicon", undefined, row);
         if (r.type) ic.setAttribute("data-item-type", r.type);
         const b = wvHtmlEl(doc, "div", "wv-pp-wbody", undefined, row);
-        const t = wvTitleInto(wvHtmlEl(doc, "span", "wv-pp-wtitle wv-ct-title", undefined, b) as HTMLElement, r.title);
+        const it0 = c.ids.length ? Zotero.Items.get(c.ids[0]) : null;
+        const t = wvRefDraw(b as HTMLElement, it0 ? wvRefOfItem(it0) : { cite: wvRefCite(r.authors, wvRefYear(r.date)), title: r.title, pub: r.venue, journal: false, nums: "" }, "full");
+        wvRefTitle(t).classList.add("wv-ct-title");
         let cites = "";
         if (c.cites.length) {
             const titles: string[] = [];
@@ -765,9 +778,8 @@ class _CitingMixin {
             }
             if (titles.length) cites = wvStr("weavero-citing-cites", { titles: titles.join("; ") + (c.cites.length > 2 ? "; …" : "") }, null);
         }
-        const meta = [r.authors, r.venue, cites].filter(Boolean).join(" · ");
-        const m = wvHtmlEl(doc, "div", "wv-pp-wmeta", meta, b);
-        if (r.self) wvHtmlEl(doc, "span", "wv-ct-self", wvStr("weavero-citing-self", null, null), m).setAttribute("data-wv-ct-selfmark", "true");
+        const m = cites || r.self ? wvHtmlEl(doc, "div", "wv-pp-wmeta", cites, b) : null;
+        if (m && r.self) wvHtmlEl(doc, "span", "wv-ct-self", wvStr("weavero-citing-self", null, null), m).setAttribute("data-wv-ct-selfmark", "true");
         const seen = wvHtmlEl(doc, "button", "wv-ct-seen", "✓", row);
         seen.setAttribute("type", "button");
         seen.setAttribute("data-wv-ct-seen", "true");
@@ -1034,7 +1046,7 @@ class _CitingMixin {
 
     /** The line, drawn after the table's toolbar, where the table's own hints go (people-table.ts _wvPeopleRenderTable):
      *  the toolbar's negative margins (-12px -18px 8px, it spans the pane's padding) drew it over a line put before it,
-     *  and the line was unreadable (GUI exploration A1, mjt station, 2026-12-13). */
+     *  and the line was unreadable (GUI exploration A1, linux-a station, 2026-12-13). */
     _wvCitingChooseDraw(win: CtWin, main: Element, v: CtChooseView) {
         if (!v.choose) return;
         const n = wvHtmlEl(win.document, "div", "wv-pp-status", wvStr("weavero-citing-choose", null, null), main);

@@ -53,6 +53,69 @@ export function pageNames(text) {
   return names;
 }
 
+/** A page of the site -> the anchors its headings get, as kramdown makes them on GitHub Pages: `{#own}`, else the
+ *  heading's words, lower case, joined by "-", without punctuation; a second one of the same words gets "-1". */
+export function pageAnchors(text) {
+  const out = new Set(), seen = new Map();
+  let fence = false;
+  for (const ln of String(text).split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(ln)) { fence = !fence; continue; }
+    const m = fence ? null : /^#{1,6}\s+(.+?)\s*$/.exec(ln);
+    if (!m) continue;
+    const own = /\{:?\s*#([\w-]+)[^}]*\}$/.exec(m[1]);
+    if (own) { out.add(own[1]); continue; }
+    const a = m[1].replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "").replace(/^[^A-Za-z]+/, "").replace(/[^\p{L}\p{N}\- ]/gu, "").replace(/ /g, "-").toLowerCase() || "section";
+    const n = seen.get(a) || 0;
+    seen.set(a, n + 1);
+    out.add(n ? a + "-" + n : a);
+  }
+  return out;
+}
+
+/** The addresses of the site in the code -> [{ page, anchor }]: `features/links#settings-links`. Those built with `${` or `+` are not whole: left out. */
+export function siteLinks(text) {
+  return [...String(text).matchAll(/https:\/\/mjthoraval\.github\.io\/Weavero\/([\w/-]*)(?:\.html)?(?:#([\w-]+))?(?=["'`\s<)])/g)].map((m) => ({ page: m[1] || "index", anchor: m[2] || "" }));
+}
+
+/**
+ * The guide against the code (docsmap140, MJT 2026-12-27: "All the information should be organised in the documentation").
+ * input: {
+ *   features                                 WV_FEATURES
+ *   anchors: (page under docs/) => Set | null    null: no such page
+ *   links: [{ page, anchor, file }]          the site's addresses written in src/
+ *   services: [{ name, words: RegExp, asked: boolean, texts: { where: text } }]   the online services, and the pages that must name them
+ * }
+ * returns string[]: the errors
+ */
+export function checkGuide({ features, anchors, links, services }) {
+  const errors = [];
+  for (const f of features) {
+    const at = `feature "${f.id}"`;
+    const infra = f.kind === "infrastructure";
+    if (f.docs == null) {
+      if (f.status !== "trial" && !infra && !f.noDocs) errors.push(`${at}: the guide does not explain it: write it and name its section in docs ("features/page.md#section"), or say why not in noDocs`);
+      continue;
+    }
+    if (f.noDocs) errors.push(`${at}: docs and noDocs: one only`);
+    if (f.status === "trial") errors.push(`${at}: a trial has no public page: its docs come when it leaves the trial`);
+    const [page, anchor] = f.docs.split("#");
+    if (page === "index.md") errors.push(`${at}: docs names the landing page: name the page that explains it`);
+    const has = anchors(page);
+    if (has && anchor != null && !has.has(anchor)) errors.push(`${at}: docs/${page} has no section "#${anchor}"`);
+  }
+  for (const l of links) {
+    const has = anchors(l.page + ".md");
+    if (!has) errors.push(`${l.file} links to the page ${l.page}, which docs/ does not have`);
+    else if (l.anchor && !has.has(l.anchor)) errors.push(`${l.file} links to ${l.page}#${l.anchor}: docs/${l.page}.md has no such section`);
+  }
+  for (const s of services) for (const [where, text] of Object.entries(s.texts)) {
+    const named = s.words.test(text);
+    if (s.asked && !named) errors.push(`Weavero asks ${s.name} (net-sources.ts) and ${where} does not name it`);
+    if (!s.asked && named) errors.push(`${where} names ${s.name}, which only a development build asks`);
+  }
+  return errors;
+}
+
 /**
  * input: {
  *   registry: { features, groups, surfaces, sectionMasters }   src/features.ts
@@ -93,7 +156,7 @@ export function checkFeatures(input) {
     if (f.master == null && !f.noSwitch && !f.partOf) err(`${at}: no master pref, and no noSwitch reason or partOf`);
     for (const m of f.modules || []) if (!exists("src/" + m)) err(`${at}: module src/${m} does not exist`);
     if (!(f.modules || []).length) err(`${at}: no module`);
-    if (f.docs != null && !exists("docs/" + f.docs)) err(`${at}: docs page docs/${f.docs} does not exist`);
+    if (f.docs != null && !exists("docs/" + f.docs.split("#")[0])) err(`${at}: docs page docs/${f.docs} does not exist`);
     for (const s of f.specs || []) if (!exists("test/" + s)) err(`${at}: spec test/${s} does not exist`);
     for (const w of f.wiring || []) if (!wires.includes(w)) err(`${at}: wiring id "${w}" is in neither WV_MAIN_WIRES nor WV_READER_WIRES ("reader:<id>")`);
     for (const n of f.readme || []) if (!readme.names.has(readmeNorm(n))) err(`${at}: README has no feature named "${n}"`);
@@ -168,11 +231,11 @@ export function checkFeatures(input) {
   for (const f of features) kinds[f.kind || "feature"] = (kinds[f.kind || "feature"] || 0) + 1;
   notes.push(`kinds: ${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(", ")}; status: ${["stable", "trial", "deprecated"].map((s) => `${s} ${features.filter((f) => f.status === s).length}`).join(", ")}`);
   notes.push(`prefs: ${tableKeys.length} in the table (${Object.keys(prefs).length} boolean + ${Object.keys(prefValues).length} values), ${Object.keys(sectionMasters).length} of them section masters; ${settingsKeys.length} keys + ${settingsFamilies.length} families bound by Settings`);
-  const noDocs = features.filter((f) => f.docs == null).map((f) => f.id);
+  const noDocs = features.filter((f) => f.docs == null && !f.noDocs && f.kind !== "infrastructure").map((f) => f.id);
   const noSpecs = features.filter((f) => !(f.specs || []).length).map((f) => f.id);
   const noGrad = features.filter((f) => f.status === "trial" && f.graduation == null).map((f) => f.id);
   const noSwitchTodo = features.filter((f) => f.master == null && /TODO/.test(f.noSwitch || "")).map((f) => f.id);
-  notes.push(`fields empty or unknown: ${noDocs.length + noSpecs.length + noGrad.length + noSwitchTodo.length} -- no docs page ${noDocs.length}, no spec ${noSpecs.length}, trial graduation date ${noGrad.length}, switch reason (TODO) ${noSwitchTodo.length}`);
+  notes.push(`fields empty or unknown: ${noDocs.length + noSpecs.length + noGrad.length + noSwitchTodo.length} -- no docs page (trials) ${noDocs.length}, no spec ${noSpecs.length}, trial graduation date ${noGrad.length}, switch reason (TODO) ${noSwitchTodo.length}`);
   if (noDocs.length) notes.push(`  no docs page: ${noDocs.join(", ")}`);
   if (noSpecs.length) notes.push(`  no spec: ${noSpecs.join(", ")}`);
   if (noGrad.length) notes.push(`  trial without a graduation date: ${noGrad.join(", ")}`);
@@ -201,4 +264,51 @@ export function checkFeatures(input) {
   const freeMods = modules.filter((m) => !owned.has(m));
   notes.push(`source files claimed by no feature: ${freeMods.length} of ${modules.length}${freeMods.length ? " -- " + freeMods.join(", ") : ""}`);
   return { errors, notes };
+}
+
+/** A feature's name in the guide's list: `title`, else `name` without its last parenthesis. */
+export const listName = (f) => f.title || f.name.replace(/\s*\([^()]*\)$/, "");
+
+/** The pages of docs/_data/nav.yml -> [{ group, title, page }], in the site's order (the home page and other sites left out). */
+export function navPages(yml) {
+  const out = [];
+  let group = "", title = "";
+  for (const ln of String(yml).split(/\r?\n/)) {
+    let m;
+    if ((m = /^- group:\s*(.+?)\s*$/.exec(ln))) group = m[1];
+    else if ((m = /^\s+- title:\s*(.+?)\s*$/.exec(ln))) title = m[1];
+    else if ((m = /^\s+url:\s*\/(\S+)\s*$/.exec(ln))) out.push({ group, title, page: m[1] + ".md" });
+  }
+  return out;
+}
+
+/** Pages with no entry of their own in the navigation -> the page they are listed under. */
+const UNDER = { "relations.md": "features/links.md", "plugin-api.md": "features/development.md" };
+
+/**
+ * docs/features/all.md, the guide's list of every feature, made from the registry (npm run make:features-page).
+ * input: { features, nav: navPages(...), offByDefault: (master) => boolean }
+ * returns { text, errors }
+ */
+export function featuresPage({ features, nav, offByDefault }) {
+  const errors = [], byPage = new Map(nav.map((p) => [p.page, []]));
+  let count = 0;
+  for (const f of features) {
+    if (!f.docs || f.status === "trial" || f.kind === "infrastructure") continue;
+    const page = f.docs.split("#")[0], name = listName(f);
+    const list = byPage.get(UNDER[page] || page);
+    if (!list) { errors.push(`feature "${f.id}": its page docs/${page} is not in the site's navigation (docs/_data/nav.yml)`); continue; }
+    if (/WV-|#\d|\bR\d\b|[Cc]olour/.test(name)) errors.push(`feature "${f.id}": "${name}" is no name for the guide: give it a title`);
+    const to = f.docs.startsWith("features/") ? f.docs.slice("features/".length) : "../" + f.docs;
+    list.push(`- [${name}](${to})${f.master && offByDefault(f.master) ? ": off until you turn it on" : ""}`);
+    count++;
+  }
+  const out = ["---", "layout: default", 'title: "Every feature"', 'description: "Every feature of Weavero, each with a link to the place that explains it."', "---", "",
+    "<!-- Made from src/features.ts by `npm run make:features-page`: do not edit by hand. -->", "", "# Every feature", "",
+    `The ${count} features of Weavero, by the page that explains them.`, ""];
+  for (const p of nav) {
+    const list = byPage.get(p.page);
+    if (list.length) out.push(`## ${p.title}`, "", ...list, "");
+  }
+  return { text: out.join("\n"), errors };
 }

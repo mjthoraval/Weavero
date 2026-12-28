@@ -2,7 +2,7 @@
 
 // A researcher page's Publications in a window of their own, popwin140 (MJT 2026-12-22 07:52: "move the Publications
 // pane to a separate window, still interconnected to the original researcher profile, so that the filters still apply
-// there"): "Move to New Window" on the section's head and in its right-click menu; the window draws the page's own
+// there"): "Move to New Window" in the section's tab and in its right-click menu; the window draws the page's own
 // list from the tab's view (the overview's filters apply both ways); the page holds a line with Show Window and Bring
 // Back; the researcher changes, the window follows; a double-click opens in the main window; Bring Back, the window's
 // close and the tab's close leave no window, table state or listener behind.
@@ -34,12 +34,12 @@ describe("Weavero — Researchers: the Publications in a window of their own", f
     };
     const openWin = async () => {
         // The section's head comes with the works, once their cache is read (after the overview): waited for.
-        const b = await wvT.waitFor(() => q("[data-wv-pp-sec='works'] > .wv-pp-sectitle > [data-wv-pp-pop='open']"), 8000, 50);
-        assert.isOk(b, "Move to New Window on the Publications' head");
-        // The tabs first (people-ptabs.ts), the button drawn at the end.
-        const head = b.parentElement;
-        assert.isOk(head.firstElementChild && head.firstElementChild.classList.contains("wv-pp-ptabs"), "the tabs first on the head");
-        assert.strictEqual(win.getComputedStyle(b).order, "99", "the button at the head's end");
+        const b = await wvT.waitFor(() => q("[data-wv-pp-sec='works'] > .wv-pp-sectitle .wv-pp-popbtn[data-wv-pp-popof='works']"), 8000, 50);
+        assert.isOk(b, "Move to New Window in the Publications' tab");
+        // Beside the tab it opens, drawn in its shape (people-ptabs.ts, rhead142).
+        const tab = b.previousElementSibling;
+        assert.strictEqual(tab && tab.getAttribute("data-wv-pp-ptabof"), "works", "right after its tab");
+        assert.strictEqual(tab.getAttribute("aria-selected"), "true", "fixture: the Publications shown");
         b.click();
         assert.isOk(await wvT.waitFor(() => (wv._wvPpPopProbe(win).ready && wv._wvPpPopProbe(win).rec === rec.id ? true : null), 15000, 50), "the window drawn: " + JSON.stringify(wv._wvPpPopProbe(win)));
         assert.isOk(await wvT.waitFor(() => (pids() && pids().length === 6 ? true : null), 15000, 50), "the window's table, every publication: " + JSON.stringify(pids()));
@@ -168,7 +168,10 @@ describe("Weavero — Researchers: the Publications in a window of their own", f
         await click(bar(2022));
         assert.isOk(await wvT.waitFor(() => (JSON.stringify(pids()) === JSON.stringify([W(2), W(3)]) ? true : null), 5000, 50), "2022's publications in the window: " + JSON.stringify(pids()));
         assert.strictEqual(q("[data-wv-pp-track='main'] .wv-pp-wkslot[data-wv-pp-year='2022']").getAttribute("data-wv-pp-fstate"), "in", "the page's bar marked");
+        const years = () => Array.from(root().querySelectorAll("[data-wv-pp-track='main'] .wv-pp-wkpick")).map((el) => el.textContent).join(" ");
+        assert.strictEqual(years(), "2022", "and its year under it");
         await click(bar(2022));
+        assert.isOk(await wvT.waitFor(() => (years() === "" ? true : null), 5000, 50), "let go: " + years());
         await click(chip("Bee, Ze"));
         assert.isOk(await wvT.waitFor(() => (JSON.stringify(pids()) === JSON.stringify([W(1), W(3), W(5)]) ? true : null), 5000, 50), "Bee's in the window: " + JSON.stringify(pids()));
         await click(venue("Journal of Fluid Mechanics"));
@@ -215,6 +218,9 @@ describe("Weavero — Researchers: the Publications in a window of their own", f
             return same ? el : null;
         }, 8000, 250);
         assert.isOk(s, "the search field");
+        // Folded to its magnifier in a narrow window (taboneline150): opened by it.
+        const mag = pq("#wv-pp-pop-root [data-wv-pp-tfind]");
+        if (mag && mag.getClientRects().length) mag.click();
         // Its own inner field: `value` alone is a plain property on an element nobody defined.
         assert.isOk(s.inputField && s.inputField.getBoundingClientRect().width > 40, "a field in it");
         assert.isOk(s.inputField.placeholder, "its words at rest");
@@ -322,7 +328,8 @@ describe("Weavero — Researchers: the Publications in a window of their own", f
 
     // Zotero 11's items-toolbar margin (-4 px) moved them out of the list; the window's section cut them there.
     // Its first one was Ask Semantic Scholar until gsqrow141 (now on its line of the identifiers): a source's figures since.
-    it("what the list's toolbar starts with starts at the table's edge, in the window and in the page", async function () {
+    // On the line of the tabs, at its end, since taboneline150.
+    it("the list's tools end at the table's right edge, its figures inside it, in the window and in the page", async function () {
         const c = await wv._wvPeopleCacheRead(rec.id);
         await wv._wvPeopleCacheWrite(rec.id, { ...c, s2: { id: "88160001", name: "", url: "https://www.semanticscholar.org/author/88160001", h: 3, cites: 9, papers: 6, date: "2026-12-22" } });
         wv._wvPeopleWorksForget(rec.id);
@@ -330,13 +337,16 @@ describe("Weavero — Researchers: the Publications in a window of their own", f
         if (!pop()) await openWin();
         clear();
         const lefts = (doc) => {
-            const at = (sel) => { const el = doc.querySelector(".wv-pp-sec[data-wv-pp-sec='works'] " + sel); return el ? el.getBoundingClientRect().left : NaN; };
-            return { first: at(".wv-pp-tbrow"), table: at(".wv-pp-wtable"), figures: at(".wv-pp-s2") };
+            const at = (sel) => { const el = doc.querySelector(".wv-pp-sec[data-wv-pp-sec='works'] " + sel); return el && el.getClientRects().length ? el.getBoundingClientRect() : null; };
+            const f = at("[data-wv-pp-wfunnel]"), t = at(".wv-pp-wtable"), s2 = at(".wv-pp-stats"), back = at(".wv-pp-sectitle [data-wv-pp-pop='back']");
+            // In the window Bring Back ends the line (taboneline150), the funnel right before it.
+            return { gap: back && f ? back.left - f.right : 0, first: back ? back.right : f && f.right, table: t && t.right, figures: s2 && t && s2.left >= t.left - 0.6 && s2.right <= t.right + 0.6 ? 1 : 0 };
         };
         const ready = (get) => wvT.waitFor(() => { const l = lefts(get()); return l.first > 0 && l.table > 0 && l.figures > 0 ? l : null; }, 8000, 50);
         const inWindow = await ready(() => pw().document);
         assert.isOk(inWindow, "the window's figures and table");
         assert.closeTo(inWindow.first, inWindow.table, 0.6, "in the window");
+        assert.isTrue(inWindow.gap > 0 && inWindow.gap <= 10, "the funnel beside Bring Back: " + inWindow.gap);
         const w = pw();
         pq("#wv-pp-pop-root [data-wv-pp-pop='back']").click();
         await closed(w);

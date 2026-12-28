@@ -467,4 +467,23 @@ describe("lib/people-store -- genealogy: data safety (trees plan Phase A)", () =
         expect(wvPpStoreReadOnly({ status: "ok", doc: { v: 8, people: [bad] } })).to.equal("newer");
         expect(wvPpStoreReadOnly({ status: "ok", doc: { v: "2", people: [] } })).to.equal("newer");
     });
+
+    // review350 M1 (2026-12-26): a line with the name alone let the second of two different iDs in, in two orders of six.
+    it("an advisor's name alone, and two different ORCID iDs of that name: two people, in every order", () => {
+        const L = (source: string, ref?: object) => ({ fact: "link.advisor", value: "Rae Fewcombe", source, status: "suggested", ...(ref ? { ref } : {}) });
+        const perms = <T,>(a: T[]): T[][] => (a.length < 2 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
+        const n = (ls: object[]) => perms(ls).map((lines) => wvPpGroups({ id: "p1", last: "Thoranel", first: "Mette-Jane", lines } as unknown as WvPpRecord, "link.advisor").length);
+        const a = L("orcid", { orcid: "0000-0001-0000-0001" }), b = L("idref", { orcid: "0000-0002-0000-0002" }), q = L("wikidata", { wikidata: "Q1" });
+        expect(n([L("me"), a, b])).to.deep.equal([2, 2, 2, 2, 2, 2]);
+        expect(n([a, q, L("idref", { orcid: "0000-0001-0000-0001", wikidata: "Q2" })])).to.deep.equal([2, 2, 2, 2, 2, 2]);
+        expect(n([L("me"), a, q]), "nothing says they are two").to.deep.equal([1, 1, 1, 1, 1, 1]);
+    });
+    it("read again: an advisor from two items is two lines; two references stay two; the own item is not its own double", () => {
+        const adv = { fact: "link.advisor", value: "Dorvin Lostrel", source: "wikidata", status: "suggested" };
+        const r = wvPpNormalizeRecord({ id: "p1", last: "Quill", first: "Ada", lines: [adv, { ...adv, via: "Q9000077" }] })!;
+        expect(r.lines.map((l) => l.via)).to.deep.equal([undefined, "Q9000077"]);
+        expect(wvPpSourceRefsNorm([{ qid: "Q9000001" }, { qid: "Q9000002" }])).to.deep.equal([{ qid: "Q9000001" }, { qid: "Q9000002" }]);
+        r.lines.push({ fact: "wikidata", value: "Q9000055", source: "me", status: "chosen" }, { fact: "wikidata.same", value: "Q9000055", source: "me", status: "chosen" }, { fact: "wikidata.same", value: "Q9000077", source: "me", status: "chosen" });
+        expect(wvPpWdItems(r)).to.deep.equal({ own: "Q9000055", also: ["Q9000077"] });
+    });
 });

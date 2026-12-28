@@ -85,7 +85,8 @@ describe("Weavero — Researchers: what a Google Scholar profile says of them", 
         winSize = [win.outerWidth, win.outerHeight];
         try { win.resizeTo(Math.max(win.outerWidth, 1500), Math.max(win.outerHeight, 1000)); } catch (e) {}
         stub("_wvPeopleGet", async (url) => { const a = answer(String(url)); if (!a) throw Object.assign(new Error("HTTP 404"), { status: 404 }); return a; });
-        stub("_wvOaGet", async () => ({ results: [], meta: { count: 0 } }));
+        // As when OpenAlex is turned off in Settings: nothing taken from it, nothing said.
+        stub("_wvOaGet", async () => { throw Object.assign(new Error("OpenAlex is off in Settings"), { wvOff: "openalex" }); });
         stub("_wvPeopleGetText", async (url) => {
             reads.push(String(url));
             const p = pages[new URL(String(url)).searchParams.get("user")];
@@ -173,9 +174,7 @@ describe("Weavero — Researchers: what a Google Scholar profile says of them", 
         // short name is no other value.
         assert.deepEqual(lib.wvPpConflicts(wv._wvPeopleGetRec(r.id)).map((c) => c.fact), ["position"], "no question about the institution");
         pages[wdGives] = page("Rae Fewcombe", T.slice(0, 20), 25, "Reader, " + ORG("WUST"), "", ["Slow water", "Stirred sand"]);
-        // The Publications' line is drawn after the facts, once the works are read from the cache.
-        await until(() => { const b = q("[data-wv-pp-act='gs-read']"); return b && !b.disabled; }, "Read Google Scholar");
-        q("[data-wv-pp-act='gs-read']").click();
+        await wv._wvPeopleLookUp(win, r.id);
         await until(() => vals("topics").length === 3, "read again on the user's click");
         assert.lengthOf(reads, 2);
         assert.sameMembers(vals("topics"), ["Slow water", "Wet clay", "Stirred sand"]);

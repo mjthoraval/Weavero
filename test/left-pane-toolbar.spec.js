@@ -103,6 +103,7 @@ describe("Weavero — the left pane's row 1 as a toolbar (layout D): section jum
     const selectByHand = async (id) => { await Promise.race([cv.selectByID(id), wvT.sleep(4000)]); await settle(() => focusedID() === id && shownID() === id, "fixture: " + id + " selected by hand"); };
 
     before(async function () {
+        colls.length = 0;   // a rerun alone runs this again: the first pass's are erased
         this.timeout(120000);
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -234,7 +235,10 @@ describe("Weavero — the left pane's row 1 as a toolbar (layout D): section jum
         }
         // The Feeds jump in a tree that scrolls: it moved the view (not trivially at 0).
         command(jump("feeds"), false);
-        await settle(() => scrollOf("F1").now > 0, "the tree scrolled for the Feeds row (" + JSON.stringify(scrollOf("F1")) + ")");
+        await wvT.waitFor(() => scrollOf("F1").now > 0, 8000, 50);
+        // Read after the wait: until 2026-12-26 the message gave the numbers from before it, always 0.
+        assert.isAbove(scrollOf("F1").now, 0, "the tree scrolled for the Feeds row (" + JSON.stringify(scrollOf("F1")) + "; focused " + focusedID() + ", shown " + shownID()
+            + ", F1 open " + open("F1") + ", head " + idx("F1") + ", rows " + cv.rowCount + ", scrollTop " + Math.round(cv.tree._jsWindow.targetElement.scrollTop) + ")");
     });
 
     it("a plain click selects: My Library and Feeds their own rows; Group Libraries the row last viewed there in this window, else the first; nothing when it is already selected", async () => {

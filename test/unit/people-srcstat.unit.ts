@@ -2,7 +2,7 @@
 // "including all statistics of where the data already included and what could still be used to complete the data").
 // Every expected number is counted by hand from the invented record beside it.
 import { expect } from "chai";
-import { WV_PS_OLD_DAYS, wvPsAsked, wvPsDays, wvPsEpmc, wvPsEpmcNone, wvPsKindOf, wvPsPlan, wvPsS2None, wvPsStats } from "../../src/lib/people-srcstat";
+import { WV_PS_OLD_DAYS, wvPsAsked, wvPsDays, wvPsEpmc, wvPsEpmcNone, wvPsKindOf, wvPsNoneKeep, wvPsPlan, wvPsS2None, wvPsStats, wvPsTalksNone } from "../../src/lib/people-srcstat";
 import type { WvPsInput, WvPsWork } from "../../src/lib/people-srcstat";
 import { WV_PP_FACTS_LIVE, wvPpAct, wvPpEdit, wvPpMerge, wvPpNewRecord } from "../../src/lib/people-record";
 import type { WvPpLine, WvPpRecord } from "../../src/lib/people-record";
@@ -268,6 +268,13 @@ describe("lib/people-srcstat -- wvPsStats()", () => {
         expect(plan.indexOf("epmcAbs")).to.be.greaterThan(-1).and.lessThan(plan.indexOf("s2abs"));
         const only = wvPsStats(input(full(), { works: [w("o", { epmc: "MED/3" })] })).gaps.find((g) => g.key === "abstracts");
         expect(only, "by Look Up What Is Missing alone, no button").to.deep.equal({ key: "abstracts", sources: ["epmc"], act: "talks", n: 1, epmc: 1 });
+        expect(wvPsPlan([only!]), "its own request, no look-up").to.deep.equal(["epmcAbs"]);
+        expect(wvPsPlan([{ ...only!, relook: true }]), "one that may find more").to.deep.equal(["lookup", "epmcAbs"]);
+        // One kept before 2026-12-27 may lack a part: Europe PMC alone is asked for it again, while it is on and until it said no.
+        const old = (o: object, more: object = {}) => wvPsStats(input(full(), { works: [w("oda", { epmc: "MED/8", epmcAbs: true, epmcOld: true, ...o })], ...more })).gaps.find((g) => g.key === "abstracts");
+        expect(old({})).to.deep.equal({ key: "abstracts", sources: ["epmc"], act: "talks", n: 1, epmc: 1 });
+        expect(wvPsEpmc([w("oda", { epmc: "MED/8", epmcOld: true }), w("oda", { epmc: "MED/9" })])).to.deep.equal(["MED/8"]);
+        expect([old({ epmcNo: true }), old({ itemAbs: true }), old({ epmcOld: false }), old({}, { off: ["epmc"] })]).to.deep.equal([undefined, undefined, undefined, undefined]);
         const vain = wvPsStats(input(full(), { works: [w("o", { epmc: "MED/3", epmcNo: true })], epmcAsked: "2026-12-22" })).gaps.find((g) => g.key === "abstracts");
         expect(vain).to.deep.equal({ key: "abstracts", sources: [], act: "none", n: 1, no: 1, date: "", noEpmc: 1, epmcDate: "2026-12-22" });
         expect(wvPsPlan([vain!])).to.deep.equal([]);
@@ -323,5 +330,46 @@ describe("lib/people-srcstat -- wvPsStats()", () => {
         expect(wvPsS2None(c("2026-12-01"), "2026-12-22")).to.deep.equal(["10.5555/a"]);
         expect(wvPsS2None(c("2026-05-01"), "2026-12-22")).to.deep.equal([]);
         expect(wvPsS2None(null, "2026-12-22")).to.deep.equal([]);
+    });
+
+    // G42 (2026-12-27): one day for all the works asked in vain, today's at every asking.
+    it("somebody looked up every few months: each work asked in vain is asked for again six months after its own asking", () => {
+        const got = new Set<string>();
+        let kept: ReturnType<typeof wvPsNoneKeep> = wvPsNoneKeep(null, ["MED/1", "MED/2"], got, "2026-01-10");
+        expect(kept, "one asking: no day of its own to keep").to.deep.equal({ date: "2026-01-10", none: ["MED/1", "MED/2"] });
+        // A new paper in April: only that one is asked for.
+        kept = wvPsNoneKeep(kept, ["MED/3"], got, "2026-04-10");
+        expect(wvPsEpmcNone({ epmcabs: kept }, "2026-04-10")).to.deep.equal(["MED/1", "MED/2", "MED/3"]);
+        // 2026-07-09 is 180 days after 2026-01-10: the last day; then the first two are asked for, the third is not.
+        expect(wvPsDays("2026-01-10", "2026-07-09")).to.equal(WV_PS_OLD_DAYS);
+        expect(wvPsEpmcNone({ epmcabs: kept }, "2026-07-09")).to.deep.equal(["MED/1", "MED/2", "MED/3"]);
+        for (const none of [wvPsEpmcNone({ epmcabs: kept }, "2026-07-10"), wvPsTalksNone({ aps: kept }, "2026-07-10"), wvPsS2None({ s2abs: kept }, "2026-07-10").map((d) => d.toUpperCase())]) expect(none).to.deep.equal(["MED/3"]);
+        // One of them given at last, the other still not.
+        kept = wvPsNoneKeep(kept, ["MED/2"], new Set(["MED/1"]), "2026-07-10");
+        expect(kept).to.deep.equal({ date: "2026-07-10", none: ["MED/3", "MED/2"], days: { "MED/3": "2026-04-10" } });
+    });
+
+    it("a list kept by an earlier version, one day for all: that day is each work's", () => {
+        const was = { date: "2026-03-01", none: ["MED/1"] }, kept = wvPsNoneKeep(was, ["MED/2"], new Set<string>(), "2026-05-01");
+        expect(wvPsEpmcNone({ epmcabs: kept }, "2026-08-28")).to.deep.equal(["MED/1", "MED/2"]);
+        expect(wvPsEpmcNone({ epmcabs: kept }, "2026-08-29")).to.deep.equal(["MED/2"]);
+        expect(wvPsNoneKeep({ date: "?", none: "x", days: 3 }, [], new Set<string>(), "2026-05-01")).to.deep.equal({ date: "2026-05-01", none: [] });
+    });
+    it("each gap by its own source; the days and kinds of what was read", () => {
+        const fig = (source: string) => [{ source, n: 3, date: "2026-12-20" }], gaps = (r: WvPpRecord, more: Partial<WvPsInput>) => wvPsStats(input(r, more)).gaps;
+        const s = full(); s.lines.push({ fact: "scholar", value: "abcDEF123AAJ", source: "me", status: "chosen" });
+        expect(gaps(s, { works: [work("oda")], figures: fig("openalex") }).map((g) => g.key)).to.include.members(["scholarFigures", "s2Figures"]);
+        expect(gaps(full(), { works: Array.from({ length: 5000 }, () => work("oad")), worksCount: 6000, worksLack: 1 }).map((g) => g.key).filter((k) => k.startsWith("works"))).to.deep.equal(["worksMore"]);
+        const o = blank(); fetched(o, "2026-12-20", [["orcid", "0000-0002-1825-0097", "orcid"]]);
+        expect(gaps(o, {}).find((g) => g.key === "openalex")!.act).to.equal("add");
+        const sc = [{ key: "scholar" as const, sources: ["scholar"], act: "scholar" as const }];
+        expect([wvPsPlan(sc), wvPsPlan(sc, ["orcid", "wikidata"])]).to.deep.equal([["lookup"], []]);
+        expect(["birth.year", "grant", "web", "topics", "kumquat"].map(wvPsKindOf)).to.deep.equal(["birth", "grants", "web", "topics", "other"]);
+        const f = full(); fetched(f, "2026-12-20", [["phd.institution", "Univ. A", "thesesfr"]]);
+        const asked = wvPsAsked(f, { date: "2026-12-20", scholar: { date: "2026-12-19" } });
+        expect([asked.thesesfr.found, asked.scholar]).to.deep.equal([true, { date: "2026-12-19", found: true }]);
+        expect(wvPsDays("", "2026-12-22")).to.equal(0);
+        const at = (w: Partial<WvPsWork>, more: Partial<WvPsInput>) => wvPsStats(input(full(), { works: [{ ...work("oda"), epmc: "MED/1", ...w }], epmcRead: "2026-12-01", ...more })).sources.find((x) => x.key === "epmc")!.date;
+        expect([at({}, {}), at({ epmcAbs: true }, { epmcAsked: "2026-12-21" })]).to.deep.equal(["2026-12-01", "2026-12-21"]);
     });
 });

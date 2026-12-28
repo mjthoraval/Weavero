@@ -15,6 +15,8 @@
     "www.semanticscholar.org": { "category": "scholarly-api", "note": "hosts.yaml:236" },
     "api.openalex.org": { "category": "scholarly-api", "note": "hosts.yaml:237" },
     "openalex.org": { "category": "scholarly-api", "note": "hosts.yaml:238" },
+    "api.adsabs.harvard.edu": { "category": "scholarly-api", "note": "hosts.yaml:251; REQUESTED with the user's own key only (src/lib/ads.ts, WV_AD_HOST), offered in development builds alone" },
+    "ui.adsabs.harvard.edu": { "category": "scholarly-api", "note": "hosts.yaml:250; a paper's page and the page of the keys, opened in the user's browser on a click (they lead to scixplorer.org), and its terms; never requested (src/lib/ads.ts, src/lib/net-sources.ts)" },
     "pub.orcid.org": { "category": "scholarly-api", "note": "hosts.yaml:264" },
     "orcid.org": { "category": "scholarly-api", "note": "hosts.yaml:407" },
     "scholar.google.com": { "category": "scholarly-api", "note": "hosts.yaml:267" },

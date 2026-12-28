@@ -199,4 +199,42 @@ describe("lib/people-store -- the file's format with the profiles", () => {
         REC.wvPpEdit(typed, "scholarmate", "https://www.scholarmate.com/P/QbY3Ab", D);
         expect(wvPpStoreDoc([typed], null).v).to.equal(3);
     });
+    it("the advisors and the students: one link an item, its first ids, its English name; two namesakes are two", () => {
+        const name = (value: string, lang: string) => ({ type: "literal", value, "xml:lang": lang });
+        const row = (rel: string, q: string, more: object = {}) => ({ p: uri("http://www.wikidata.org/entity/Q999"), rel: uri("http://www.wikidata.org/prop/direct/" + rel), o: uri("http://www.wikidata.org/entity/" + q), ...more });
+        const got = SRC.wvPpFromWikidata({ results: { bindings: [
+            row("P184", "Q11", { oLabel: name("U. Veld", "mul"), oOrcid: lit(OTHER), oIdref: lit("12345678X"), oOa: lit("A5000000001") }),
+            row("P184", "Q11", { oLabel: name("Una Veld", "en"), oOrcid: lit("0000-0001-2345-6789"), oIdref: lit("000000027"), oOa: lit("A5000000002") }),
+            row("P184", "Q11", { oLabel: name("U. V.", "mul") }),
+            row("P185", "Q12", { oLabel: name("Bo Lime", "en") }), row("P185", "Q13", { oLabel: name("Bo Lime", "en") }), row("P185", "Q14"),
+        ] } })!;
+        expect(got.lines.filter((l) => l.fact.startsWith("link.")).map((l) => [l.fact, l.value, l.ref])).to.deep.equal([
+            ["link.advisor", "Una Veld", { wikidata: "Q11", orcid: OTHER, idref: "12345678X", openalex: "A5000000001" }],
+            ["link.student", "Bo Lime", { wikidata: "Q12" }], ["link.student", "Bo Lime", { wikidata: "Q13" }], ["link.student", "Q14", { wikidata: "Q14" }]]);
+        for (const none of [null, {}, { results: {} }]) expect(SRC.wvPpFromWikidata(none)).to.equal(null);
+    });
+    it("asked by the item, else by the ORCID iD; nothing to go by: no query", () => {
+        expect(SRC.wvPpWikidataQuery({ qid: "Q999", orcid: ORCID })).to.include("VALUES ?p { wd:Q999 }");
+        expect(SRC.wvPpWikidataQuery({ qid: "Q999" })).to.include("VALUES ?p { wd:Q999 }");
+        expect(SRC.wvPpWikidataQuery({ orcid: ORCID })).to.include("?p wdt:P496 \"" + ORCID + "\"");
+        for (const by of [{}, { qid: "", orcid: "" }, { orcid: "12" }]) expect(SRC.wvPpWikidataQuery(by)).to.equal(null);
+    });
+    it("each other profile has its own page; two addresses of one site stay as the person wrote them", () => {
+        const got = SRC.wvPpFromOrcid(orcidRecord([ext("Loop profile", "12345", "https://loop.example.org/people/12345"), ext("GND", "GND 118540238", "https://d-nb.info/gnd/118540238")],
+            ["https://example.org/ondarra", "http://www.example.org/ondarra/"]), ORCID);
+        expect(got.filter((l) => l.fact === "profile.other").map((l) => l.page)).to.deep.equal(["https://loop.example.org/people/12345", "https://d-nb.info/gnd/118540238"]);
+        expect(got.filter((l) => l.fact === "web").map((l) => l.value)).to.deep.equal(["https://example.org/ondarra", "http://www.example.org/ondarra/"]);
+    });
+    it("a record with holes gives what it has, no error", () => {
+        const got = SRC.wvPpFromOrcid({ "activities-summary": { employments: { "affiliation-group": [{ summaries: [null, {}, { "employment-summary": { "role-title": "Reader", organization: null } }] }] } },
+            person: { "researcher-urls": { "researcher-url": [null, { url: null }] } } }, ORCID);
+        expect(got.map((l) => [l.fact, l.value])).to.deep.equal([["orcid", ORCID], ["position", "Reader"]]);
+    });
+    it("another site's address, an address with words after it, a known page under an unknown name, half an identifier", () => {
+        const RG = "https://www.researchgate.net/profile/Ute-Ondarra", loop = "https://loop.example.org/1";
+        expect(PROF.wvPpProfileId("hal", RG)).to.equal("");
+        expect(PROF.wvPpProfileRead(RG + "/ (my page)")).to.equal(null);
+        expect(PROF.wvPpProfileOfOrcid("ScholarMate", "x", "https://www.scholarmate.com/P/QbY3Ab")).to.deep.equal({ fact: "scholarmate", value: "QbY3Ab" });
+        expect([PROF.wvPpProfileOfOrcid("Loop profile", "", loop), PROF.wvPpProfileOfOrcid("", "12345", loop)]).to.deep.equal([null, null]);
+    });
 });

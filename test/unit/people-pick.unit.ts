@@ -21,4 +21,10 @@ describe("wvPpLibPick: one library's items for the selected rows", function () {
         expect(wvPpLibPick([{ ids: null }, { ids: [99] }, { ids: [6] }], libOf, 1)).to.deep.equal([6]);
         expect(wvPpLibPick([{ ids: null }, { ids: [] }], libOf, 1)).to.deep.equal([]);
     });
+    it("two copies in one library count once; unknown items are no library; the order of the rows does not decide", function () {
+        expect(wvPpLibPick([{ ids: [1, 2] }], libOf, 1)).to.deep.equal([1]);
+        expect(wvPpLibPick([{ ids: [6] }, { ids: [99] }, { ids: [98] }], libOf, 1)).to.deep.equal([6]);
+        expect(wvPpLibPick([{ ids: [1] }, { ids: [3] }, { ids: [4] }], libOf, 1)).to.deep.equal([3, 4]);
+        expect(wvPpLibPick([{ ids: [3] }, { ids: [1] }], libOf, 1)).to.deep.equal([1]);
+    });
 });

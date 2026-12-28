@@ -1,27 +1,27 @@
 {
   "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
-  "total": 5298,
+  "total": 5252,
   "rules": {
     "(disable directive)": 1,
-    "(test fixed wait)": 1792,
+    "(test fixed wait)": 1790,
     "eslint(no-control-regex)": 4,
     "eslint(no-self-assign)": 1,
     "eslint(no-unused-expressions)": 87,
-    "eslint(no-unused-vars)": 9,
+    "eslint(no-unused-vars)": 8,
     "eslint(no-useless-escape)": 11,
     "typescript(await-thenable)": 8,
     "typescript(ban-ts-comment)": 2,
-    "typescript(no-base-to-string)": 1527,
-    "typescript(no-floating-promises)": 205,
+    "typescript(no-base-to-string)": 1509,
+    "typescript(no-floating-promises)": 202,
     "typescript(no-implied-eval)": 3,
     "typescript(no-misused-promises)": 37,
     "typescript(no-redundant-type-constituents)": 2,
     "typescript(only-throw-error)": 6,
     "typescript(prefer-promise-reject-errors)": 3,
     "typescript(require-array-sort-compare)": 2,
-    "typescript(restrict-plus-operands)": 1502,
+    "typescript(restrict-plus-operands)": 1484,
     "typescript(switch-exhaustiveness-check)": 1,
-    "typescript(unbound-method)": 10,
+    "typescript(unbound-method)": 6,
     "unicorn(no-new-array)": 10,
     "unicorn(no-useless-fallback-in-spread)": 3,
     "unicorn(no-useless-length-check)": 3,
@@ -30,15 +30,15 @@
   },
   "files": {
     "src/bootstrap.js": {
-      "eslint(no-unused-vars)": 6,
+      "eslint(no-unused-vars)": 5,
       "typescript(no-base-to-string)": 1,
       "typescript(restrict-plus-operands)": 1
     },
     "src/index.ts": {
       "eslint(no-unused-expressions)": 2,
       "typescript(await-thenable)": 4,
-      "typescript(no-base-to-string)": 83,
-      "typescript(restrict-plus-operands)": 83,
+      "typescript(no-base-to-string)": 79,
+      "typescript(restrict-plus-operands)": 79,
       "unicorn(no-useless-spread)": 2,
       "unicorn(prefer-string-starts-ends-with)": 2
     },
@@ -86,8 +86,8 @@
       "unicorn(prefer-string-starts-ends-with)": 1
     },
     "src/lib/public-api.ts": {
-      "typescript(no-base-to-string)": 6,
-      "typescript(restrict-plus-operands)": 6
+      "typescript(no-base-to-string)": 5,
+      "typescript(restrict-plus-operands)": 5
     },
     "src/lib/ref-list.ts": {
       "unicorn(no-useless-spread)": 1
@@ -130,17 +130,17 @@
     },
     "src/modules/backlinks.ts": {
       "eslint(no-useless-escape)": 1,
-      "typescript(no-base-to-string)": 15,
+      "typescript(no-base-to-string)": 14,
       "typescript(no-floating-promises)": 12,
       "typescript(no-misused-promises)": 1,
       "typescript(no-redundant-type-constituents)": 1,
-      "typescript(restrict-plus-operands)": 15,
+      "typescript(restrict-plus-operands)": 14,
       "unicorn(prefer-string-starts-ends-with)": 1
     },
     "src/modules/backups.ts": {
-      "typescript(no-base-to-string)": 12,
+      "typescript(no-base-to-string)": 10,
       "typescript(only-throw-error)": 3,
-      "typescript(restrict-plus-operands)": 9
+      "typescript(restrict-plus-operands)": 7
     },
     "src/modules/bookmarks-pane.ts": {
       "typescript(no-base-to-string)": 10,
@@ -150,9 +150,9 @@
     },
     "src/modules/bookmarks.ts": {
       "eslint(no-unused-expressions)": 1,
-      "typescript(no-base-to-string)": 41,
+      "typescript(no-base-to-string)": 39,
       "typescript(no-floating-promises)": 29,
-      "typescript(restrict-plus-operands)": 41,
+      "typescript(restrict-plus-operands)": 39,
       "unicorn(no-new-array)": 1
     },
     "src/modules/cite-zones.ts": {
@@ -264,11 +264,11 @@
       "eslint(no-useless-escape)": 1,
       "typescript(await-thenable)": 3,
       "typescript(ban-ts-comment)": 2,
-      "typescript(no-base-to-string)": 154,
+      "typescript(no-base-to-string)": 152,
       "typescript(no-floating-promises)": 16,
       "typescript(no-implied-eval)": 1,
       "typescript(prefer-promise-reject-errors)": 1,
-      "typescript(restrict-plus-operands)": 153,
+      "typescript(restrict-plus-operands)": 151,
       "typescript(unbound-method)": 2,
       "unicorn(no-useless-spread)": 1,
       "unicorn(prefer-string-starts-ends-with)": 2
@@ -295,9 +295,9 @@
       "typescript(restrict-plus-operands)": 8
     },
     "src/modules/people.ts": {
-      "typescript(no-base-to-string)": 19,
+      "typescript(no-base-to-string)": 18,
       "typescript(no-floating-promises)": 3,
-      "typescript(restrict-plus-operands)": 19
+      "typescript(restrict-plus-operands)": 18
     },
     "src/modules/prefs-observers.ts": {
       "(disable directive)": 1
@@ -314,7 +314,7 @@
       "eslint(no-unused-expressions)": 9,
       "eslint(no-useless-escape)": 4,
       "typescript(no-base-to-string)": 176,
-      "typescript(no-floating-promises)": 60,
+      "typescript(no-floating-promises)": 58,
       "typescript(no-misused-promises)": 18,
       "typescript(only-throw-error)": 1,
       "typescript(require-array-sort-compare)": 1,
@@ -331,11 +331,11 @@
     "src/modules/reader.ts": {
       "eslint(no-unused-expressions)": 28,
       "eslint(no-unused-vars)": 1,
-      "typescript(no-base-to-string)": 220,
-      "typescript(no-floating-promises)": 25,
+      "typescript(no-base-to-string)": 216,
+      "typescript(no-floating-promises)": 24,
       "typescript(no-implied-eval)": 2,
       "typescript(prefer-promise-reject-errors)": 1,
-      "typescript(restrict-plus-operands)": 217,
+      "typescript(restrict-plus-operands)": 213,
       "typescript(unbound-method)": 1,
       "unicorn(prefer-string-starts-ends-with)": 5
     },
@@ -411,12 +411,12 @@
       "typescript(restrict-plus-operands)": 5
     },
     "src/modules/upstream-fixes.ts": {
-      "typescript(no-base-to-string)": 19,
+      "typescript(no-base-to-string)": 18,
       "typescript(no-floating-promises)": 1,
       "typescript(only-throw-error)": 1,
       "typescript(prefer-promise-reject-errors)": 1,
-      "typescript(restrict-plus-operands)": 19,
-      "typescript(unbound-method)": 5,
+      "typescript(restrict-plus-operands)": 18,
+      "typescript(unbound-method)": 1,
       "unicorn(prefer-string-starts-ends-with)": 1
     },
     "src/modules/url.ts": {
@@ -719,7 +719,7 @@
       "(test fixed wait)": 1
     },
     "test/people-tab.spec.js": {
-      "(test fixed wait)": 24
+      "(test fixed wait)": 23
     },
     "test/people-table.spec.js": {
       "(test fixed wait)": 1
@@ -812,7 +812,7 @@
       "(test fixed wait)": 2
     },
     "test/refs-cards.spec.js": {
-      "(test fixed wait)": 8
+      "(test fixed wait)": 7
     },
     "test/refs-file-change.spec.js": {
       "(test fixed wait)": 2

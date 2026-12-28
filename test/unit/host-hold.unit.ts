@@ -2,7 +2,7 @@
 // to make sure it is not going to be blocked."): a refusal (HTTP 429 or 503) is remembered for the time the host asks, a
 // minute without one; the time the user reads; how Weavero names itself to Wikidata.
 import { expect } from "chai";
-import { wvHoldHost, wvHoldLeast, wvHoldTime, wvHoldUntil, wvIsWikidata, wvNamedAgent, wvNamesItself, wvRetryAfterMs } from "../../src/lib/host-hold";
+import { wvHoldHost, wvHoldKept, wvHoldLeast, wvHoldTime, wvHoldUntil, wvIsWikidata, wvNamedAgent, wvNamesItself, wvRetryAfterMs } from "../../src/lib/host-hold";
 
 const NOW = Date.parse("2026-12-22T17:00:10Z");
 
@@ -36,6 +36,15 @@ describe("lib/host-hold", () => {
         expect(wvHoldUntil(429, null, NOW, least)).to.equal(NOW + 60000);
         expect(wvHoldLeast("https://query.wikidata.org/sparql")).to.equal(1000);
         for (const s of [0, 200, 400, 404, 500, 502, 504]) expect(wvHoldUntil(s, "186", NOW), String(s)).to.equal(0);
+    });
+
+    // Two requests under way at once: refused for an hour, then for no time said (rolling review of 2026-12-27).
+    it("of two refusals the one that lasts longer stands, whichever came first", () => {
+        const hour = { status: 429, until: NOW + 3600000 }, minute = { status: 503, until: NOW + 60000 };
+        expect(wvHoldKept(hour, minute)).to.equal(hour);
+        expect(wvHoldKept(minute, hour)).to.equal(hour);
+        expect(wvHoldKept(undefined, minute)).to.equal(minute);
+        expect(wvHoldKept({ status: 429, until: NOW - 1 }, minute), "one gone by").to.equal(minute);
     });
 
     it("the time the user reads is never before the end of the hold: the next whole minute; another day's carries its date", () => {

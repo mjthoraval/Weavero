@@ -49,6 +49,9 @@ describe("Weavero — Researchers: grants and Europe PMC's publications read in 
         if (url.startsWith("https://inspirehep.net/api/authors?")) return { hits: { total: 0, hits: [] } };
         if (url.startsWith("https://theses.fr/")) return { personnes: [] };
         if (url.startsWith("https://query.wikidata.org/")) return { results: { bindings: [] } };
+        // Nothing there, as each of the two says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (url.startsWith("https://pub.orcid.org/")) return { person: {}, "activities-summary": {} };
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const show = async () => { wv._wvPeopleTabOpen(win, { personID: rec.id }); await until(main, "their page"); wv._wvPeoplePtabSet(win, "works"); };
@@ -127,7 +130,7 @@ describe("Weavero — Researchers: grants and Europe PMC's publications read in 
         assert.strictEqual(held(), 200);
         await until(() => said("grants"), "the line");
         assert.strictEqual(said("grants"), "200 of 320 grants read from OpenAlex, back to 2017");
-        assert.strictEqual(line("grants").closest("[data-wv-pp-sec]").getAttribute("data-wv-pp-sec"), "grants", "on the Grants tab");
+        assert.isOk(line("grants").closest(".wv-pp-bpane[data-wv-pp-ptab='grants'] [data-wv-pp-toolsof='grants']"), "on the Grants tab");
         assert.include(plain(line("grants").getAttribute("title")), "The older ones are missing here. Of 2017, some may be missing too.");
         assert.strictEqual(plain(act("grants", "rest").textContent), "Read the Rest");
         await shot("grants-cut", () => line("grants"));
@@ -227,7 +230,7 @@ describe("Weavero — Researchers: grants and Europe PMC's publications read in 
         assert.isNotNull(line("epmc").closest("[data-wv-pp-works], .wv-pp-sectitle, .wv-pp-sec"), "with the Publications");
         // In the toolbar beside the figures, or under them, never over them: they do not wrap, so the line is not among them.
         const mine = Array.from(line("epmc").children).map((e) => e.getBoundingClientRect());
-        const stats = Array.from(line("epmc").closest(".wv-pp-wtools").querySelectorAll(".wv-pp-stats > *")).map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+        const stats = Array.from(line("epmc").closest(".wv-pp-tinfo").querySelectorAll(".wv-pp-stats > *")).map((e) => e.getBoundingClientRect()).filter((r) => r.width);
         assert.isAbove(stats.length, 0, "the figures are there");
         for (const x of mine) for (const y of stats) {
             assert.isFalse(x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 0.5 && y.top < x.bottom - 0.5, "over the figures: " + JSON.stringify([x, y]));

@@ -28,7 +28,7 @@ const PLAN_DOC = {
         },
         {
             id: "r3k9x2b1q", type: "partOf",
-            from: { kind: "item", lib: "g5499703", key: "EFGH2345" }, to: { kind: "item", lib: "g5499703", key: "JKLM6789" },
+            from: { kind: "item", lib: "g1234567", key: "EFGH2345" }, to: { kind: "item", lib: "g1234567", key: "JKLM6789" },
             status: "rejected", source: "inferred", created: "2026-12-09T10:15:00Z", modified: "2026-12-09T10:15:00Z",
         },
     ],
@@ -163,6 +163,35 @@ describe("lib/rel-store — reading a file", () => {
         expect(wvTrStoreFromRead({ status: "ok", doc: [1] }, clock()).readOnly).to.equal(true);
         expect(wvTrStoreFromRead({ status: "ok", doc: PLAN_DOC }, clock())).to.deep.include({ readOnly: false });
     });
+    it("two records of one relation: an earlier or equal modified changes nothing", () => {
+        for (const later of ["2026-12-09T09:00:00Z", "2026-12-09T10:00:00Z"]) {
+            const p = wvTrParseStore({ relations: [
+                { id: "r1", type: "partOf", from: CH, to: BOOK, status: "confirmed", modified: "2026-12-09T10:00:00Z" },
+                { id: "r2", type: "partOf", from: CH, to: BOOK, status: "rejected", modified: later },
+            ] }, clock())!;
+            expect(p.store.relations.map((r) => [r.id, r.status]), later).to.deep.equal([["r1", "confirmed"]]);
+        }
+    });
+    it("a record of the wrong kinds, or from an end to itself, is kept and unused", () => {
+        const p = wvTrParseStore({ relations: [
+            { id: "r1", type: "partOf", from: person("pa"), to: BOOK }, { id: "r2", type: "partOf", from: CH, to: CH },
+        ] }, clock())!;
+        expect(p.store.relations.map(wvTrUsable)).to.deep.equal([false, false]);
+    });
+    it("role, years and note trimmed, empty ones left out; v 0 is version 1", () => {
+        const p = wvTrParseStore({ v: 0, relations: [
+            { id: "r1", type: "advisorOf", from: person("pa"), to: person("pb"), role: "", years: " 2010–2014 ", note: "  " },
+        ] }, clock())!;
+        expect(p.store.v).to.equal(1);
+        expect(p.store.relations[0].years).to.equal("2010–2014");
+        expect(p.store.relations[0]).to.not.have.any.keys("role", "note");
+    });
+    it("a new id never takes one that a later record has", () => {
+        const id = wvTrNewId(T0, seq());
+        const p = wvTrParseStore({ relations: [{ type: "partOf", from: CH, to: BOOK }, { id, type: "partOf", from: CH2, to: BOOK }] }, clock())!;
+        expect(p.store.relations[1].id).to.equal(id);
+        expect(p.store.relations[0].id).to.not.equal(id);
+    });
 });
 
 describe("lib/rel-store — changes", () => {
@@ -258,5 +287,37 @@ describe("lib/rel-store — changes", () => {
     it("years are kept only on a type that takes them", () => {
         wvTrAdd(s, { type: "partOf", from: CH, to: BOOK, years: "2019" }, clock());
         expect(s.relations[0]).to.not.have.property("years");
+    });
+    it("a rejected relation can be confirmed again; one of a cycle in the file can be rejected", () => {
+        const r = wvTrAdd(s, { type: "partOf", from: CH, to: BOOK, status: "rejected", source: "inferred" }, clock()) as { record: { id: string } };
+        expect(wvTrSetStatus(s, r.record.id, "confirmed", clock())).to.deep.include({ status: "confirmed" });
+        const p = wvTrParseStore({ relations: [
+            { id: "r1", type: "partOf", from: CH, to: BOOK }, { id: "r2", type: "partOf", from: BOOK, to: CH },
+        ] }, clock())!;
+        expect(wvTrSetStatus(p.store, "r1", "rejected", clock())).to.deep.include({ id: "r1", status: "rejected" });
+    });
+    it("with two records: found from either end, edges of one type, the right one removed", () => {
+        wvTrAdd(s, { type: "partOf", from: CH, to: BOOK }, clock());
+        const second = wvTrAdd(s, { type: "related", from: CH2, to: CH }, clock()) as { record: { id: string } };
+        expect(wvTrFind(s, CH)).to.have.length(2);
+        expect(wvTrBetween(s, CH, BOOK)).to.have.length(1);
+        expect(wvTrEdges(s, "partOf")).to.have.length(1);
+        expect(wvTrRemove(s, "nope")).to.equal(false);
+        expect(wvTrRemove(s, second.record.id)).to.equal(true);
+        expect(s.relations.map((r) => r.type)).to.deep.equal(["partOf"]);
+    });
+    it("added again: role and years kept when not given, changed when given, taken out when empty", () => {
+        const base = { type: "advisorOf", from: person("pa"), to: person("pb") };
+        wvTrAdd(s, { ...base, role: "co", years: "2010–2014" }, clock());
+        wvTrAdd(s, base, clock());
+        expect(s.relations[0]).to.deep.include({ role: "co", years: "2010–2014" });
+        wvTrAdd(s, { ...base, role: "", years: "2011–2015" }, clock());
+        expect(s.relations[0]).to.not.have.property("role");
+        expect(s.relations[0].years).to.equal("2011–2015");
+        wvTrAdd(s, { ...base, years: "" }, clock());
+        expect(s.relations[0]).to.not.have.property("years");
+        wvTrAdd(s, { type: "partOf", from: CH, to: BOOK }, clock());
+        wvTrAdd(s, { type: "partOf", from: CH, to: BOOK, years: "2019" }, clock());
+        expect(s.relations[1]).to.not.have.property("years");
     });
 });

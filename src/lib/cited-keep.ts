@@ -3,16 +3,20 @@
 // paper looked at. Pure: the files are read and written by modules/cited-by.ts (_wvCbKeptLook, _wvCbKeep), one a paper,
 // under <data dir>/weavero/cited-by/online/ -- a cache (lib/backup.ts): in no backup, gone with Remove Built Data.
 
+import { wvCoWhere } from "./cited-online";
 import type { WvCoWork } from "./cited-online";
+import { wvSiDoc, wvSiRead } from "./similar";
+import type { WvSiKept } from "./similar";
 
 /** An answer is kept this many days, from the day its first page was asked. */
 export const WV_CK_DAYS = 30;
 /** One with no citing paper (none listed, or a paper OpenAlex does not have): its section can be hidden, with nothing
  *  to press, so it is asked again sooner. */
 export const WV_CK_NONE_DAYS = 7;
-/** The folder holds at most this, the oldest answers removed first. */
-export const WV_CK_MAX_FILES = 4000;
-export const WV_CK_MAX_BYTES = 40 * 1024 * 1024;
+/** The folder holds at most this, the oldest answers removed first. Only a set of papers comes near it, asked for by a press: a set is
+ *  asked for no more papers than this (WV_CK_MAX_FILES), else its own first answers would go for its last ones. */
+export const WV_CK_MAX_FILES = 20000;
+export const WV_CK_MAX_BYTES = 200 * 1024 * 1024;
 const V = 1;
 const DAY = 86400000;
 
@@ -22,6 +26,8 @@ export interface WvCkAnswer {
     doi: string; at: number; date: string; wid: string; cited: number; citedDate: string;
     count: number; read: number; listed: number; pages: number; next: string; capped: boolean; unknown: boolean;
     works: WvCoWork[];
+    /** The papers OpenAlex finds similar to it; absent: never asked (an answer kept before 1.4.0). */
+    sim?: WvSiKept;
 }
 
 /** Two passes of FNV-1a over `s`, 16 hexadecimal digits. */
@@ -56,7 +62,8 @@ export function wvCkDoc(a: WvCkAnswer): object {
     return {
         v: V, doi: a.doi, at: a.at, date: a.date, wid: a.wid, cited: a.cited, citedDate: a.citedDate, count: a.count, read: a.read,
         listed: a.listed, pages: a.pages, next: a.next, capped: a.capped, unknown: a.unknown,
-        works: a.works.map((w) => ({ id: w.id, doi: w.doi, title: w.title, year: w.year, authors: w.authors.slice(0, WV_CK_AUTHORS), pub: w.pub, ...(w.rel === undefined ? {} : { rel: w.rel }) })),
+        works: a.works.map((w) => ({ id: w.id, doi: w.doi, title: w.title, year: w.year, authors: w.authors.slice(0, WV_CK_AUTHORS), pub: w.pub, ...wvCoWhere(w), ...(w.rel === undefined ? {} : { rel: w.rel }) })),
+        ...(a.sim ? { sim: wvSiDoc(a.sim) } : {}),
     };
 }
 
@@ -71,7 +78,7 @@ export function wvCkRead(doc: unknown, doi: string, now: number, old = false): W
     for (const u of d.works as unknown[]) {
         const w = u as Record<string, unknown> | null;
         if (!w || !/^W\d+$/.test(text(w.id)) || !text(w.title)) return null;
-        const work: WvCoWork = { id: text(w.id), doi: text(w.doi), title: text(w.title), year: text(w.year), authors: (Array.isArray(w.authors) ? w.authors : []).filter((x) => typeof x === "string") as string[], pub: text(w.pub) };
+        const work: WvCoWork = { id: text(w.id), doi: text(w.doi), title: text(w.title), year: text(w.year), authors: (Array.isArray(w.authors) ? w.authors : []).filter((x) => typeof x === "string") as string[], pub: text(w.pub), ...wvCoWhere(w) };
         const rel = w.rel;
         if (rel === null) work.rel = null;
         else if (typeof rel === "number" && rel >= 0) work.rel = rel;
@@ -81,6 +88,8 @@ export function wvCkRead(doc: unknown, doi: string, now: number, old = false): W
         doi, at: num("at", 0), date: text(d.date), wid: text(d.wid), cited: num("cited", -1), citedDate: text(d.citedDate), count: num("count", 0), read: num("read", 0),
         listed: num("listed", 0), pages: num("pages", 0), next: text(d.next), capped: d.capped === true, unknown: d.unknown === true, works,
     };
+    const sim = wvSiRead(d.sim);
+    if (sim) a.sim = sim;
     if (!/^\d{4}-\d\d-\d\d$/.test(a.date) || (!a.unknown && !/^W\d+$/.test(a.wid))) return null;
     return old || wvCkFresh(a, now) ? a : null;
 }

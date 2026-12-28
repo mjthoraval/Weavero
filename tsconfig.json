@@ -19,8 +19,8 @@
     //   or `alwaysStrict` makes it emit "use strict" atop every bundle: a
     //   RUNTIME change (sloppy -> strict mode) that needs its own step and a
     //   full suite. strictPropertyInitialization needs strictNullChecks.
-    // STAGED: strictNullChecks for src/ next, module by module, after the
-    //   refsvc and speed-work merges (work/TODO.md).
+    // STAGED: strictNullChecks holds for src/ file by file, in tsconfig.nulls.json
+    //   (scripts/check-nulls.mjs), never here: esbuild reads this file.
     // OFF: noImplicitAny -- the explicit `any` count is held by a ratchet
     //   instead (scripts/check-any.mjs, run by prebuild).
     // ON: noUnusedLocals / noUnusedParameters (tidy140, 2026-12-19). An unused

@@ -69,3 +69,10 @@ export function wvTabsMenuUnloadedRow(id: unknown, title: unknown): WvTabsMenuUn
     } catch (e) {}
     return { item: null, unloaded: true, title: typeof title === "string" ? title : "", libraryID, itemID };
 }
+
+/** An attachment's file name. Zotero reads a linked file's with PathUtils.filename (item.js attachmentFilename), which throws on a
+ *  path written on another system (C:\... on Linux or macOS, /... on Windows): then the path's last part. */
+export function wvTabsFileName(item: { attachmentFilename?: string; attachmentPath?: string | false }): string {
+    try { return item.attachmentFilename || ""; }
+    catch (e) { return (item.attachmentPath || "").split(/[/\\]/).pop() || ""; }
+}

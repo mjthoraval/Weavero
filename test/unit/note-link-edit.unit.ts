@@ -73,6 +73,10 @@ describe("lib/note-link-edit: the passage a link covers", () => {
         expect(wvLinkSpotAt(d, 1), "no link there").to.equal(null);
         expect(wvLinkSpotAt(d, 18), "the paragraph's end").to.equal(null);
     });
+    it("words after a citation can be typed over; a passage from outside a paragraph cannot, and does not throw", () => {
+        expect(wvLinkSpot(doc(p(S.node("citation"), t("abc"))), 2, 5)).to.deep.equal({ from: 2, to: 5, text: "abc", plain: true });
+        expect(wvLinkSpot(doc(p(t("ab"))), 0, 1).plain).to.equal(false);
+    });
 });
 
 describe("lib/note-link-edit: the text's change", () => {

@@ -17,6 +17,7 @@
  *  Ordering: alphabetical within tier (bare-colon `name:` first,
  *  then slash `name://`). Keep in sync with the SCHEMES list in
  *  prefs.js and the grid in prefs.html. */
+import { wvTopBox } from "../lib/top-box";
 import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvLinkReadable, wvLinkShown, wvRemoteFileHost, wvURLText, wvRemoteFileTarget, wvFileURLAsRead } from "../lib/links";
 import { wvTimeout } from "../lib/timers";
 import { wvInPane } from "../lib/reader-pane-at";
@@ -174,7 +175,7 @@ type WvUrlThis = { [k: string]: any };
 
 /** What _wvClickPage reads of a reader: its panes and the page each is at. */
 interface WvClickReader {
-    _internalReader?: { _secondaryView?: unknown; _state?: { primaryViewStats?: { pageIndex?: number }; secondaryViewStats?: { pageIndex?: number } } };
+    _internalReader?: { _secondaryView?: Parameters<typeof wvInPane>[0]; _state?: { primaryViewStats?: { pageIndex?: number }; secondaryViewStats?: { pageIndex?: number } } };
 }
 
 export const urlMethods = {
@@ -595,7 +596,7 @@ export const urlMethods = {
             } catch (e) {}
             const ids = (item.getAttachments && item.getAttachments()) || [];
             const rank = (t) => (t === "pdf" ? 0 : t === "epub" ? 1 : t === "snapshot" ? 2 : 3);
-            let best = null, bestRank = 99;
+            let best: Zotero.Item | null = null, bestRank = 99;
             for (const id of ids) {
                 // `Zotero.Items.get` returns FALSE for a missing id (typed since
                 // zotero-types 4.1.3) -- guard before touching the item.
@@ -962,7 +963,7 @@ export const urlMethods = {
             const pt = this._wvClickPointToPdf(reader, event);
             if (pt) return pt.pageIndex;
             const ir = reader && reader._internalReader, st = ir && ir._state, p = (event && event.params) || {};
-            const stats = st && (wvInPane(ir._secondaryView, p.x, p.y) ? st.secondaryViewStats : st.primaryViewStats);
+            const stats = st && (p.x !== undefined && p.y !== undefined && wvInPane(ir._secondaryView, p.x, p.y) ? st.secondaryViewStats : st.primaryViewStats);
             if (stats && typeof stats.pageIndex === "number" && stats.pageIndex >= 0) return stats.pageIndex;
         } catch (e) {}
         return null;
@@ -1187,7 +1188,7 @@ export const urlMethods = {
                 // The QUARTER rule -- the same landing every outline and
                 // bookmark navigation uses, rather than the reader's centring
                 // (asked 2026-07-31).
-                // Through the one landing (reader-panels.ts _wvReaderLand): the last word
+                // Through the one landing (reader-land.ts _wvReaderLand): the last word
                 // over the reader's own `page=` navigation or saved place, which come later
                 // on a document just opened.
                 this._wvReaderLand(reader, { pageIndex, rect: top }, () => {
@@ -1210,11 +1211,32 @@ export const urlMethods = {
                 return;
             }
         } catch (e) {}
-        if (n >= 60) this._wvLinkRing("highlightAfterOpen: GAVE UP after 60 tries");
+        if (n >= 60) {
+            this._wvLinkRing("highlightAfterOpen: not there after 60 tries, waited for without looking");
+            this._wvHighlightLate(itemID, position, kind).catch((e: Error) => this._wvLinkRing("highlightAfterOpen: late landing threw " + e.message));
+        }
         if (n < 60) {
             const st = wvTimeout;
             st(() => this._wvHighlightAfterOpen(itemID, position, n + 1, kind), 150);
         }
+    },
+
+    /** The same when the PDF was not there after _wvHighlightAfterOpen's 9 s (60 x 150 ms): the
+     *  one landing waits for it (reader-land.ts _wvReaderOpened, _wvReaderLand), however long a
+     *  held disk takes. Reading mode, known only once the reader is there, goes its own way. */
+    async _wvHighlightLate(itemID: number, position: { pageIndex?: number; rects?: number[][] } | null, kind: string): Promise<void> {
+        const rects = position && position.rects;
+        if (!Array.isArray(rects) || !rects.length) return;
+        const pageIndex = (position && position.pageIndex) || 0;
+        const reader = await this._wvReaderOpened(null, itemID);
+        await this._wvReaderLand(reader, async () => {
+            if (!this._wvReadingModeActive(reader)) return { pageIndex, rect: wvTopBox(rects) };
+            this._wvHighlightAfterOpen(itemID, position, 0, kind);
+            return null;
+        }, (pv) => {
+            if (kind === "pin") this._wvPlacePinWhenRendered(reader, pv, pageIndex, rects, 0);
+            else this._wvOutlineHighlightInPlace(pv, pageIndex, rects, this._wvHlNext(pv), 0);
+        });
     },
 
     /** The CURRENT text selection as `{position, text}` in PDF space, for
@@ -1379,7 +1401,7 @@ export const urlMethods = {
     _isExternalOpenTarget(item) {
         try {
             if (!item) return false;
-            let att = null;
+            let att: Zotero.Item | false | null = null;
             if (item.isAnnotation && item.isAnnotation()) {
                 att = item.parentItem
                     || (item.parentItemID && Zotero.Items.get(item.parentItemID));
@@ -1388,7 +1410,7 @@ export const urlMethods = {
             } else if (item.isRegularItem && item.isRegularItem()) {
                 att = this._openableAttachmentFor(item);
             }
-            if (!this._isOpenableFileAttachment(att)) return false;
+            if (!att || !this._isOpenableFileAttachment(att)) return false;
             const t = att.attachmentReaderType;
             return !(t === "pdf" || t === "epub" || t === "snapshot");
         } catch (e) { return false; }
@@ -1399,9 +1421,16 @@ export const urlMethods = {
      *  (zotero://note/..., `_buildNoteLink`), "external" for one item whose
      *  file opens in another application, else "open". */
     _wvOpenLinkTarget(items) {
-        const own = items.filter((it) => !!this._buildOpenLink(it));
-        if (own.length && own.every((it) => it.isNote && it.isNote())) return "note";
-        return own.length === 1 && this._isExternalOpenTarget(own[0]) ? "external" : "open";
+        let n = 0, one: Zotero.Item | null = null, notes = true;
+        for (const it of items) {
+            if (!this._buildOpenLink(it)) continue;
+            n++;
+            one = one || it;
+            if (!(it.isNote && it.isNote())) notes = false;
+            if (n > 1 && !notes) return "open";   // said, however many follow
+        }
+        if (n && notes) return "note";
+        return n === 1 && this._isExternalOpenTarget(one) ? "external" : "open";
     },
 
     /** Copy `items`' links to the clipboard, one per line.
@@ -1967,7 +1996,7 @@ export const urlMethods = {
             const w = winOf(el), bc = w && w.browsingContext;
             const readers = (Zotero.Reader && Zotero.Reader._readers) || [];
             const readerIn = (b: unknown) => (b ? readers.find((r: { _iframeWindow?: Window }) => r._iframeWindow && r._iframeWindow.browsingContext === b) : null);
-            const reader = (r: { _item?: Lib; itemID?: number }) => lib(r._item || Zotero.Items.get(r.itemID));
+            const reader = (r: { _item?: Lib; itemID?: number }) => lib(r._item || (r.itemID !== undefined && Zotero.Items.get(r.itemID)));
             const page = readerIn(bc && bc.parent);
             if (page) return reader(page);
             const frame = bc && bc.embedderElement, note = frame && frame.closest ? frame.closest("note-editor") as Element & { item?: Lib } | null : null;
@@ -2077,7 +2106,7 @@ export const urlMethods = {
     _wvAskOpenAppLink(win: Window | null, q: WvAppQuestion): boolean {
         const box = q.link.length > WV_LINK_BOX_FROM ? this._wvLinkBoxWatch(q) : null;
         try {
-            const ps = (this as unknown as { _wvPromptOverride?: typeof Services.prompt })._wvPromptOverride || Services.prompt;
+            const ps = (this as unknown as { _wvPromptOverride?: WvPromptService })._wvPromptOverride || Services.prompt as WvPromptService;
             const flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING
                 + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_CANCEL
                 + ps.BUTTON_POS_1_DEFAULT;
@@ -2511,7 +2540,7 @@ export const urlMethods = {
             // Skipping needs BOTH to be set. We touch the pref AND the
             // handler info per scheme; either one alone leaves the
             // user with a prompt for many real-world schemes.
-            let externalSvc = null, handlerSvc = null;
+            let externalSvc: nsIExternalProtocolService | null = null, handlerSvc: nsIHandlerService | null = null;
             try {
                 externalSvc = Components.classes[
                     "@mozilla.org/uriloader/external-protocol-service;1"]
@@ -2564,9 +2593,14 @@ export const urlMethods = {
                     if (!handlerInfo) continue;
                     const at = mine.indexOf(def.name);
                     if (shouldSkip) {
+                        // It opens without a question already, and not by Weavero: the user's own choice.
+                        if (at === -1 && !handlerInfo.alwaysAskBeforeHandling) continue;
                         handlerInfo.alwaysAskBeforeHandling = false;
-                        handlerInfo.preferredAction =
-                            Components.interfaces.nsIHandlerInfo.useSystemDefault;
+                        // The application the user chose for it stays; else the system's.
+                        const I = Components.interfaces.nsIHandlerInfo;
+                        if (handlerInfo.preferredAction !== I.useHelperApp || !handlerInfo.preferredApplicationHandler) {
+                            handlerInfo.preferredAction = I.useSystemDefault as number;
+                        }
                         if (at === -1) mine.push(def.name);
                     } else if (at !== -1) {
                         // Restore the safe default: ask before

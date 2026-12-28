@@ -40,6 +40,9 @@ describe("Weavero — a closed pane is not in view: its sections ask nothing and
         if (itemID) await win.ZoteroPane.itemsView.selectItem(itemID);
     };
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvPeopleGet", "_wvFdSecAsyncRender", "_wvGaSecAsyncRender", "_wvCbSecInView", "_wvCbOnlineForget", "_wvCbKeptForget", "_wvCbLoad", "_wvGaFetch", "_wvGaForget", "_wvFdRefresh", "_wvRefsPrepare"]) wvT.method(m);
@@ -76,12 +79,16 @@ describe("Weavero — a closed pane is not in view: its sections ask nothing and
         try { if (reader) wvT.closeReaderTab(reader); } catch (e) {}
         try { win.Zotero_Tabs.select("zotero-pane"); } catch (e) {}
         try { win.ZoteroContextPane.collapsed = wasCtx; win.ZoteroPane.itemPane.collapsed = wasItem; } catch (e) {}
+        // Zotero's setter opens the document tabs' pane whatever tab is in front: put away again, as Zotero does for the
+        // library (contextPane.js _handleTabSelect), or it lies over the library's item pane in the files after this one.
+        win.document.getElementById("zotero-context-pane").setAttribute("collapsed", "true");
         try { await selectRow("L" + Zotero.Libraries.userLibraryID); } catch (e) {}
         try { await wv._wvCbKeptForget(); wv._wvGaForget(); } catch (e) {}
         try { if (feed) await feed.eraseTx(); } catch (e) {}
         await wvT.erase(...[paper].filter(Boolean));
         try { if (feedsHad === undefined) Zotero.Prefs.clear("weavero.leftTabFeeds"); else Zotero.Prefs.set("weavero.leftTabFeeds", feedsHad); } catch (e) {}
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     // The two places a section stands in: beside a reader tab, and in the library.
     const PLACES = {

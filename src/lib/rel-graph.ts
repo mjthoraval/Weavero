@@ -145,6 +145,9 @@ export function wvTrRoman(s: string): number {
  *  the first run of digits ("123-145" -> 123, "e123" -> 123, "S12" -> 12).
  *  Null when there is no page to read. */
 export function wvTrFirstPage(pages: string | undefined): { roman: boolean; n: number } | null {
+    // "II-1013–II-1016": the volume's numeral printed with each page.
+    const vol = /^([ivxlcdm]+)[-‐‑](\d+)\s*[-‐‑‒–—]+\s*\1[-‐‑]\d+$/i.exec(String(pages || "").trim());
+    if (vol) return { roman: false, n: Number(vol[2]) };
     const first = String(pages || "").trim().split(/\s*[-‐‑‒–—,;]\s*/)[0] || "";
     if (!first) return null;
     const r = wvTrRoman(first);
@@ -153,9 +156,9 @@ export function wvTrFirstPage(pages: string | undefined): { roman: boolean; n: n
     return m ? { roman: false, n: Number(m[0]) } : null;
 }
 
-/** A volume as a number ("2", "II", "vol. 3" -> 3), or NaN. */
+/** A volume as a number ("2", "II", "Vol. II", "vol. 3" -> 3), or NaN. */
 export function wvTrVolumeNumber(v: string | undefined): number {
-    const s = String(v || "").trim();
+    const s = String(v || "").trim().replace(/^(?:vol(?:ume)?|v|tome|t|band|bd)(?:\.\s*|\s+)(?=[ivxlcdm]+$)/i, "");
     if (!s) return NaN;
     const r = wvTrRoman(s);
     if (!isNaN(r)) return r;

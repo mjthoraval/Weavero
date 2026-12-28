@@ -52,9 +52,9 @@ const setOut = (w: WvSessionWindowRecord): string[] => [
     ...listOf(w.splits).map((r) => "split " + splitText(r)).sort()];
 
 /** Nothing a change of session would lose: no document, no tab group, nothing set on a window, one
- *  plain library tab, no split view. */
+ *  plain library tab, no split view, no further window. */
 export function wvKeepNothing(windows: readonly WvSessionWindowRecord[], groups: readonly WvKeepGroup[]): boolean {
-    return !groups.length && !windows.some((w) => (w.tabs || []).length || SET_ON_WINDOW.some((k) => w[k]) || setOut(w).length);
+    return !groups.length && windows.length < 2 && !windows.some((w) => (w.tabs || []).length || SET_ON_WINDOW.some((k) => w[k]) || setOut(w).length);
 }
 
 /** What makes two workspaces the same: each window's documents in their order, with their pins and
@@ -62,9 +62,10 @@ export function wvKeepNothing(windows: readonly WvSessionWindowRecord[], groups:
 function wvKeepShape(windows: readonly WvSessionWindowRecord[], groups: readonly WvKeepGroup[]): string {
     const wins = windows.map((w) => [w.kind || "main", ...SET_ON_WINDOW.map((k) => w[k] || null),
         ...(w.tabs || []).map((t) => [String(t.libraryID), t.itemKey, !!t.pinned, t.groupId || ""]), ...setOut(w)]);
-    // A window with nothing on it is no part of it: only the first main one is recorded at all.
+    // One window with nothing on it is no part of it: before Zotero 11's further windows, only the first
+    // main one was recorded so, and only when it was the first.
     const full = wins.filter((w) => w.slice(1).some(Boolean)).map((w) => JSON.stringify(w)).sort();
-    return JSON.stringify([full, groups.map((g) => JSON.stringify([g.id, g.name, g.color, !!g.saved, membersOf(g)])).sort()]);
+    return JSON.stringify([full, Math.max(0, wins.length - full.length - 1), groups.map((g) => JSON.stringify([g.id, g.name, g.color, !!g.saved, membersOf(g)])).sort()]);
 }
 
 /** The session that already has these windows and groups. */

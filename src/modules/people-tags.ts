@@ -37,6 +37,7 @@ import { wvHtmlEl, wvSetBoolAttr, wvActiveOption } from "../lib/dom";
 import { wvFocusKeep } from "../lib/focus-keep";
 import { wvMenuItem } from "../lib/menu";
 import { wvAccelAny } from "../lib/keys";
+import { wvMainWins } from "../lib/windows";
 import { WvPpRecord } from "../lib/people-record";
 import { WV_PP_TABLE_ID } from "./people-table";
 import {
@@ -380,6 +381,12 @@ class _PeopleTagsMixin {
         });
     }
 
+    /** The selected tags of every main window's list: a tag renamed or deleted in one window, still selected in another,
+     *  left that one's list empty. */
+    _wvPeopleTagSelEach(f: (sel: string[]) => string[]) {
+        for (const w of wvMainWins()) { const v = this._wvPeopleViewOf(w); if (v && v.tagSel) v.tagSel = f(v.tagSel); }
+    }
+
     /** A tag renamed for every researcher (`to`: else asked), its colour and
      *  selection following; merged into a tag of that name already there. */
     async _wvPeopleTagRename(win: any, from: string, to?: string): Promise<boolean> {
@@ -391,7 +398,7 @@ class _PeopleTagsMixin {
             if (!ok) return false;
             next = String(val.value || "");
         }
-        const t = wvPpTagSpelling(next, this._wvPeopleTagNames().filter((n) => n !== from), this._wvPeopleItemTagsSync());
+        const t = wvPpTagSpelling(next, this._wvPeopleTagNames().filter((n) => n !== from), this._wvPeopleItemTagsSync(), from);
         if (!t || t === from) return false;
         await this._wvPeopleLoad();
         const changed: WvPpRecord[] = [];
@@ -405,8 +412,7 @@ class _PeopleTagsMixin {
         }
         const db = (this as any)._wvPeopleDB;
         if (db) db.tagColors = wvPpTagColorRename(this._wvPeopleTagColors(), from, t);
-        const v = this._wvPeopleViewOf(win);
-        if (v && v.tagSel) v.tagSel = Array.from(new Set((v.tagSel as string[]).map((x) => (x === from ? t : x))));
+        this._wvPeopleTagSelEach((sel) => Array.from(new Set(sel.map((x) => (x === from ? t : x)))));
         await this._wvPeopleSave(changed);
         return true;
     }
@@ -424,8 +430,7 @@ class _PeopleTagsMixin {
         const changed = wvPpTagSet(recs, name, false);
         const db = (this as any)._wvPeopleDB;
         if (db) db.tagColors = this._wvPeopleTagColors().filter((c) => c.name !== name);
-        const v = this._wvPeopleViewOf(win);
-        if (v && v.tagSel) v.tagSel = (v.tagSel as string[]).filter((x) => x !== name);
+        this._wvPeopleTagSelEach((sel) => sel.filter((x) => x !== name));
         await this._wvPeopleSave(changed);
         return true;
     }

@@ -103,6 +103,7 @@ describe("Weavero — the left pane's row 1 (layout D): the Bookmarks Toolbar, i
     };
 
     before(async function () {
+        bms.length = 0;   // a rerun alone runs this again: the first pass's are erased
         this.timeout(180000);
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -283,6 +284,162 @@ describe("Weavero — the left pane's row 1 (layout D): the Bookmarks Toolbar, i
         await toMyLibrary();
     });
 
+    // MJT 2026-12-25 22:57: "When in the bookmarks toolbar, the first letter of a collection printed on top of the collection
+    // icon would help make it recognizable". Which letter: test/unit/pin-letter.unit.ts.
+    it("a pinned collection and a pinned saved search show their letter in a 20-px folder; the defaults and the lists keep plain icons; a renamed collection updates its letter", async () => {
+        const made = [], added = [];
+        const pin = async (bm) => { wv._bmDoc.bookmarks.push(bm); await wv._bmPersistSilent(); await wv._wvTbPinAdd(bm.id); added.push(bm); await settle(() => pinOf(bm.id), "pinned: " + bm.label); return pinOf(bm.id); };
+        const letter = (p) => p.getAttribute("data-wv-pin-letter");
+        const drawnText = (p) => { const m = /<text [^>]*>([^<]*)</.exec(decodeURIComponent(p.getAttribute("image") || "")); return m ? m[1] : null; };
+        try {
+            const mk = async (name) => { const c = /** @type {any} */ (new Zotero.Collection()); c.name = name; c.libraryID = LIB(); await c.saveTx({ skipSelect: true }); made.push(c); return c; };
+            const cs = [await mk("Teaching"), await mk("Tubes"), await mk("学生"), await mk("α - Problems")];
+            for (const c of cs) await pin(bmOf(c));
+            const S = /** @type {any} */ (new Zotero.Search()); S.name = "Recent drops"; S.libraryID = LIB(); S.addCondition("title", "contains", "drop");
+            await S.saveTx(); made.push(S);
+            const sp = await pin({ id: "wv-pins-" + Zotero.Utilities.randomString(6), type: "treerow", rowID: "S" + S.id, libraryID: LIB(), label: S.name, originalLabel: S.name, created: new Date().toISOString() });
+            const P = () => cs.map((c) => pinOf(added.find((b) => b.collectionKey === c.key).id));
+            await settle(() => P().map(letter).join() === "Te,Tu,学,P", "the letters: " + P().map(letter).join());
+            assert.deepEqual(P().map(drawnText), ["Te", "Tu", "学", "P"], "drawn in the icon");
+            assert.equal(letter(sp), "R", "the saved search's letter");
+            assert.include(decodeURIComponent(sp.getAttribute("image")), "<circle", "its magnifier kept");
+            assert.deepEqual(P().map((p) => p.getAttribute("tooltiptext")), cs.map((c) => c.name), "the tooltip stays the full title");
+            assert.deepEqual(P().map((p) => p.getAttribute("aria-label")), cs.map((c) => c.name), "the accessible name too");
+            for (const j of ["lib", "groups", "feeds"]) { assert.isFalse(defPin(j).hasAttribute("data-wv-pin-letter"), j + ": no letter"); assert.isFalse(defPin(j).hasAttribute("image"), j + ": its own icon"); }
+            const seen = [...P(), sp].find((p) => shown(p));
+            assert.ok(seen, "fixture: a lettered pin shown");
+            const icon = seen.querySelector(".toolbarbutton-icon");
+            assert.approximately(R(icon).width, 20, 0.5, "20 px"); assert.approximately(R(icon).height, 20, 0.5, "20 px high"); assert.approximately(R(seen).width, 28, 0.5, "in the 28-px box");
+            assert.isAtMost(Math.abs((R(icon).left + R(icon).width / 2) - (R(seen).left + R(seen).width / 2)), 0.5, "centred");
+            assert.include(win.getComputedStyle(seen).getPropertyValue("-moz-context-properties"), "stroke", "the outline's color reaches the image");
+            // The dropdown's rows: the plain folder.
+            wv._openBookmarksPopup(bmBtn());
+            try {
+                const rows = Array.from(doc.getElementById("wv-bookmarks-inner").querySelectorAll(".wv-bm-popup-pin")).filter((r) => added.some((b) => b.id === r.getAttribute("data-wv-bm-id")));
+                assert.isAbove(rows.length, 0, "fixture: some pins head the dropdown");
+                for (const r of rows) assert.match(r.querySelector("img").getAttribute("src"), /collection-tree\/16\/(light|dark)\/(collection|search)\.svg$/, "a plain icon in the dropdown");
+            }
+            finally { wv._bmHidePopup(win); }
+            // Renamed in Zotero: the letter and the title follow; "Teaching" is alone with its T again.
+            cs[1].name = "Films"; await cs[1].saveTx();
+            await settle(() => P().map(letter).join() === "T,F,学,P", "after the rename: " + P().map(letter).join());
+            assert.equal(P()[1].getAttribute("tooltiptext"), "Films", "the tooltip follows");
+            // A bookmark the user renamed keeps its own title.
+            await wv._bmRenameBookmark(added[1].id, "Zebra");
+            await settle(() => letter(P()[1]) === "Z", "the bookmark's own title");
+            cs[1].name = "Jets"; await cs[1].saveTx();
+            await frame();
+            assert.equal(letter(P()[1]), "Z", "and keeps it when the collection is renamed");
+        }
+        finally {
+            for (const b of added) { try { await wv._bmRemove(b.id); } catch (e) {} }
+            for (const o of made) { try { await o.eraseTx(); } catch (e) {} }
+        }
+    });
+
+    // The same live name in the three places that show a bookmark: row 1's pin, the Bookmarks section, the ▾ dropdown.
+    it("a renamed collection or saved search: its pin, its row in the section and in the dropdown follow; a bookmark the user renamed does not; a deleted one keeps its stored name", async () => {
+        const made = [], added = [];
+        const store = async (bm) => { wv._bmDoc.bookmarks.push(bm); await wv._bmPersistSilent(); added.push(bm); return bm; };
+        const stored = (id) => wv._bmFlatten().find((b) => b.id === id).label;
+        const sectionName = (id) => { const l = lbar().parentElement.querySelector('.wv-bmp-row[data-wv-bm-id="' + id + '"] > .wv-bm-label'); return l && l.textContent; };
+        // Its own rows, not the pins over row 1's room at its head; they carry no id, so by their order in the store.
+        const dropdownNames = () => {
+            wv._openBookmarksPopup(bmBtn());
+            try { return Array.from(doc.getElementById("wv-bookmarks-inner").querySelectorAll(".wv-bm-scroll .wv-bm-row:not(.wv-bm-popup-top) > .wv-bm-label"), (l) => l.textContent).slice(-2); }
+            finally { wv._bmHidePopup(win); }
+        };
+        const pinName = (id) => pinOf(id).getAttribute("tooltiptext");
+        try {
+            const C = /** @type {any} */ (new Zotero.Collection()); C.name = "Tubes"; C.libraryID = LIB(); await C.saveTx({ skipSelect: true }); made.push(C);
+            const S = /** @type {any} */ (new Zotero.Search()); S.name = "Recent drops"; S.libraryID = LIB(); S.addCondition("title", "contains", "drop"); await S.saveTx(); made.push(S);
+            const search = () => ({ id: "wv-pins-" + Zotero.Utilities.randomString(6), type: "treerow", rowID: "S" + S.id, libraryID: LIB(), label: "Recent drops", originalLabel: "Recent drops", created: new Date().toISOString() });
+            // Each target twice: on the toolbar, and at the top level, where the section and the dropdown list it.
+            const pinned = [await store(bmOf(C)), await store(search())];
+            for (const b of pinned) await wv._wvTbPinAdd(b.id);
+            const listed = [await store(bmOf(C)), await store(search())];
+            wv._wvBmSecLock(win, "top");
+            await settle(() => pinned.every((b) => pinOf(b.id)) && listed.every((b) => sectionName(b.id)), "fixture: two pins, two rows");
+            assert.deepEqual(listed.map((b) => sectionName(b.id)), ["Tubes", "Recent drops"]);
+
+            C.name = "Films"; await C.saveTx(); S.name = "Old drops"; await S.saveTx();
+            await settle(() => pinned.map((b) => pinName(b.id)).join() === "Films,Old drops", "the pins follow");
+            await settle(() => listed.map((b) => sectionName(b.id)).join() === "Films,Old drops", "the section follows: " + listed.map((b) => sectionName(b.id)).join());
+            assert.deepEqual(dropdownNames(), ["Films", "Old drops"], "the dropdown follows");
+            assert.deepEqual([...pinned, ...listed].map((b) => stored(b.id)), ["Tubes", "Recent drops", "Tubes", "Recent drops"], "nothing written to the bookmarks");
+            // The search and the sort by name go by the name shown.
+            const found = (text) => wv._bmListView({ text, searchOpen: true, chips: null }).nodes.map((n) => n.id);
+            assert.include(found("films"), listed[0].id, "found by the name shown");
+            assert.notInclude(found("tubes"), listed[0].id, "not by the old one");
+            assert.equal(wv._wvBmNodeSortLabel(listed[0]), "films", "sorted by it");
+
+            wv._wvReaderShowBmHoverCard(null, doc, bmBtn(), listed[0]);
+            const card = doc.querySelector(".wv-hc-name");
+            assert.equal(card && card.textContent, "Films", "the hover card says the name of its row");
+            wv._wvReaderHideBmHoverCard(doc);
+
+            // Renamed by the user: none follows, not even back to the name the store had.
+            await wv._bmRenameBookmark(pinned[0].id, "Mine"); await wv._bmRenameBookmark(listed[0].id, "Mine");
+            C.name = "Jets"; await C.saveTx();
+            await settle(() => sectionName(listed[0].id) === "Mine" && pinName(pinned[0].id) === "Mine", "the bookmark's own name");
+            await frame(); await frame();
+            assert.deepEqual([pinName(pinned[0].id), sectionName(listed[0].id), dropdownNames()[0]], ["Mine", "Mine", "Mine"], "none follows");
+
+            // Deleted: the stored name.
+            await S.eraseTx(); made.pop();
+            await settle(() => sectionName(listed[1].id) === "Recent drops", "the section, its search deleted: " + sectionName(listed[1].id));
+            assert.equal(dropdownNames()[1], "Recent drops", "the dropdown too");
+        }
+        finally {
+            wv._wvBmSecLock(win, "");
+            for (const b of added) { try { await wv._bmRemove(b.id); } catch (e) {} }
+            for (const o of made) { try { await o.eraseTx(); } catch (e) {} }
+        }
+    });
+
+    // Both seen in pictures while the attributes were right: an emoji under context-fill is painted as nothing, and Zotero 10
+    // paints a text under context-fill black, whatever the theme.
+    it("the letter and the emoji are really painted inside the folder, the letter in the toolbar's ink in both themes", async () => {
+        const DARK = "ui.systemUsesDarkTheme";
+        const made = [], added = [], pane = /** @type {any} */ (lbar().parentElement), width = pane.style.width;
+        try {
+            pane.style.width = "430px";
+            for (const name of ["Teaching", "🔥 Flames"]) {
+                const c = /** @type {any} */ (new Zotero.Collection()); c.name = name; c.libraryID = LIB(); await c.saveTx({ skipSelect: true }); made.push(c);
+                const bm = bmOf(c); wv._bmDoc.bookmarks.push(bm); await wv._bmPersistSilent(); await wv._wvTbPinAdd(bm.id); added.push(bm);
+            }
+            await settle(() => added.every((b) => pinOf(b.id) && shown(pinOf(b.id))), "both pins shown");
+            assert.deepEqual(added.map((b) => pinOf(b.id).getAttribute("data-wv-pin-letter")), ["T", "🔥"]);
+            for (const b of added) {
+                // The folder's body inside its lines, on the 20-px grid (lib/pin-letter.ts WV_PIN_ROOM): anything but the ground.
+                const inked = async () => {
+                    const r = R(pinOf(b.id).querySelector(".toolbarbutton-icon"));
+                    const bmp = await wvT.picture(win, new win.DOMRect(r.left + 3, r.top + 8, 14, 8), 1);
+                    const c = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+                    c.width = bmp.width; c.height = bmp.height;
+                    const g = c.getContext("2d"); g.drawImage(bmp, 0, 0);
+                    const d = g.getImageData(0, 0, c.width, c.height).data;
+                    // How many pixels are inked, and how many of these are lighter than the ground.
+                    const n = { ink: 0, lighter: 0, ground: d[0] };
+                    for (let i = 4; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 60) { n.ink++; if (d[i + 1] > d[1]) n.lighter++; }
+                    return n;
+                };
+                for (const dark of [0, 1]) {
+                    Services.prefs.setIntPref(DARK, dark);
+                    const good = (n) => n.ink >= 8 && (n.ground < 128) === !!dark && (b !== added[0] || n.lighter === (dark ? n.ink : 0));
+                    let n = await inked();
+                    for (const t = wvT.budget(4000); !good(n) && !t.over(); n = await inked()) await wvT.sleep(200); // fixed-wait: between two pictures
+                    assert.isTrue(good(n), (dark ? "dark" : "light") + ", painted: " + b.label + " " + JSON.stringify(n));
+                }
+            }
+        }
+        finally {
+            pane.style.width = width; Services.prefs.clearUserPref(DARK);
+            for (const b of added) { try { await wv._bmRemove(b.id); } catch (e) {} }
+            for (const o of made) { try { await o.eraseTx(); } catch (e) {} }
+        }
+    });
+
     it("a drop onto row 1 pins (a bookmark, a collection from Zotero's tree); a pin dropped on a pin moves before it", async () => {
         drop(lbar(), { "weavero/bookmark": bms[1].id, "text/plain": bms[1].id });
         await settle(() => wv._wvTbPinIsPinned(bms[1].id), "the dragged bookmark pinned");
@@ -304,6 +461,25 @@ describe("Weavero — the left pane's row 1 (layout D): the Bookmarks Toolbar, i
         // Back after the defaults, through the store (not what is tested here).
         drop(pinOf(bms[0].id), { "weavero/bookmark": bms[1].id, "text/plain": bms[1].id });
         await settle(() => pinnedIDs().join() === [defOf("lib").id, defOf("groups").id, defOf("feeds").id, bms[1].id, bms[0].id].join(), "fixture: order back");
+    });
+
+    it("a saved search that has a bookmark already is pinned by a drop onto row 1, as a collection is", async () => {
+        const S = /** @type {any} */ (new Zotero.Search()); S.name = "Dropped twice"; S.libraryID = LIB(); S.addCondition("title", "contains", "drop");
+        await S.saveTx();
+        const all = () => wv._bmFlatten().filter((b) => b.type === "treerow" && b.rowID === "S" + S.id);
+        try {
+            assert.isTrue(wv._bmAddTreeRowSync("S" + S.id, LIB(), S.name));
+            assert.isFalse(wv._bmAddTreeRowSync("S" + S.id, LIB(), S.name), "the menus still make one");
+            await wv._bmPersistSilent();
+            drop(lbar(), { "zotero/search": String(S.id) });
+            await settle(() => folder().children.some((b) => b.rowID === "S" + S.id), "on the toolbar");
+            assert.lengthOf(all(), 2, "the one in the list stays where it is");
+        }
+        finally {
+            for (const b of all()) await wv._bmRemove(b.id);
+            await S.eraseTx();
+            await settle(() => pins().length === 5, "five pins again");
+        }
     });
 
     it("Remove from Toolbar on a default: off row 1 and out of the folder, kept in the list; Ctrl+Z right after puts it back", async () => {
@@ -416,6 +592,84 @@ describe("Weavero — the left pane's row 1 (layout D): the Bookmarks Toolbar, i
         await settle(() => openSet().join() === before.join() && !gFolded(), "the folds as they were (" + openSet().join() + " vs " + before.join() + ")");
         assert.equal(cv.rowCount, rowsBefore, "the same rows");
         await toMyLibrary();
+    });
+
+    it("two quick Alt+clicks on a collection pin: the second waits for the first, and the folds are as they were", async () => {
+        const kid = bmOf(colls.alphaKid);
+        wv._bmDoc.bookmarks.push(kid);
+        await wv._bmPersistSilent();
+        await wv._wvTbPinAdd(kid.id);
+        await settle(() => pinOf(kid.id), "fixture: Alpha kid pinned");
+        await wv._wvLjShowAll(win, colPane());
+        await settle(() => isOpen("L" + LIB()) && isOpen("F1") && !gFolded(), "fixture: every section open");
+        await openRow("C" + colls.beta.id);
+        await toMyLibrary();
+        const before = openSet();
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvTbPinFolds"), real = wv._wvTbPinFolds, runs = [];
+        wv._wvTbPinFolds = function (...a) { const r = real.apply(this, a); runs.push(r); return r; };
+        try {
+            command(pinOf(kid.id), true);
+            command(pinOf(kid.id), true);
+            assert.lengthOf(runs, 2, "fixture: both clicks taken");
+            await Promise.all(runs);
+        }
+        finally { if (own) wv._wvTbPinFolds = real; else delete wv._wvTbPinFolds; }
+        try {
+            await settle(() => openSet().join() === before.join() && !gFolded(), "the folds as they were (" + openSet().join() + " vs " + before.join() + ")");
+        }
+        finally {
+            await wv._wvLjShowAll(win, colPane());
+            await toMyLibrary();
+        }
+    });
+
+    it("Add Link: a title typed for a link to a collection is the bookmark's name, kept by a Save of the edit window; left empty or the collection's own, the live name", async () => {
+        const own = Object.prototype.hasOwnProperty.call(wv, "_bmShowEditDialog"), real = wv._bmShowEditDialog;
+        const url = "zotero://select/library/collections/" + colls.beta.key, ids = () => wv._bmFlatten().map((b) => b.id);
+        let dlg = null;
+        const add = async (title) => {
+            const had = new Set(ids());
+            await wv._bmAddLinkDialog(win, () => {});
+            await dlg.onSave(title, null, url);
+            return wv._bmFlatten().find((b) => !had.has(b.id));
+        };
+        const added = [];
+        wv._bmShowEditDialog = (_d, _w, o) => { dlg = o; };
+        try {
+            const bm = await add("To read this week");
+            added.push(bm.id);
+            assert.equal(bm.type, "collection", "fixture");
+            assert.equal(wv._bmShownLabel(bm) || bm.label, "To read this week", "shown");
+            await wv._bmShowBookmarkEditor(win, bm, { rename: (t) => wv._bmRenameBookmark(bm.id, t), resetName: () => wv._bmResetBookmarkName(bm.id), setUrl: async () => {}, setComment: async () => {}, reRender: () => {} });
+            assert.equal(dlg.titleValue, "To read this week", "the edit window has it");
+            assert.equal(dlg.originalTitle, colls.beta.name, "and offers the collection's");
+            await dlg.onSave(dlg.titleValue, "a comment", null);
+            assert.equal(wv._bmFlatten().find((b) => b.id === bm.id).label, "To read this week", "and keeps it");
+            for (const t of ["", colls.beta.name]) {
+                const b = await add(t);
+                added.push(b.id);
+                assert.isNotOk(b.renamed, "no name of the user's: " + t);
+                assert.equal(wv._bmShownLabel(b), colls.beta.name);
+            }
+        }
+        finally {
+            if (own) wv._bmShowEditDialog = real; else delete wv._bmShowEditDialog;
+            for (const id of added) { try { await wv._bmRemove(id); } catch (e) {} }
+        }
+    });
+
+    it("a link to a collection with a typed title, in a document's own bookmarks: the names brought up to date there leave it alone", () => {
+        const url = "zotero://select/library/collections/" + colls.beta.key;
+        const rec = (id, title) => Object.assign({ id }, wv._wvLinkToBookmarkRec(url, title));
+        const mine = rec("wv-pins-doc1", "To read this week"), auto = rec("wv-pins-doc2", colls.beta.name);
+        const persist = wv._bmPersistSilent;
+        wv._bmReaderDoc = () => ({ local: [], global: [mine, auto] });
+        wv._bmPersistSilent = async () => {};
+        try { wv._bmReaderSyncLabels(LIB(), "WVPINS01"); }
+        finally { delete wv._bmReaderDoc; delete wv._bmPersistSilent; }
+        assert.equal(wv._bmPersistSilent, persist, "fixture: put back");
+        assert.deepEqual([mine.label, mine.renamed, mine.originalLabel], ["To read this week", true, colls.beta.name]);
+        assert.deepEqual([auto.label, auto.renamed], [colls.beta.name, false], "the collection's own name is no rename");
     });
 
     it("the folder and its defaults persist: the store's normalisation keeps the mark and the `jump` of each default", async () => {

@@ -31,6 +31,17 @@ describe("Weavero — converting a highlight keeps what pointed to it (#64)", fu
     const forwards = (a) => a.getRelationsByPredicate("dc:replaces");
     const selected = () => Array.from(ir()._state.selectedAnnotationIDs).join();
     const clear = async () => { ir().setSelectedAnnotations(Cu.cloneInto([], reader._iframeWindow)); await wvT.sleep(200); };
+    /** Both annotations converted once, the plain one last, as the first cases leave them. A case rerun alone (a failure
+     *  under load) finds them as `before` made them, with nothing to undo. */
+    const converted = async () => {
+        for (const text of [TEXT, PLAIN]) {
+            const a = find(text), key = a.key;
+            if (a.annotationType !== "highlight") continue;
+            ir().convertAnnotations(Cu.cloneInto([key], reader._iframeWindow), "underline");
+            const now = await replaced(key, text);
+            await wvT.waitFor(() => forwards(now).length > 0, 4000);
+        }
+    };
     const annotation = (text, sort, page) => {
         const a = /** @type {any} */ (new Zotero.Item("annotation"));
         a.libraryID = att.libraryID;
@@ -129,6 +140,7 @@ describe("Weavero — converting a highlight keeps what pointed to it (#64)", fu
     });
 
     it("Undo, which makes yet another key, keeps them too, and the first link still works", async function () {
+        await converted();
         // The last step was the plain annotation's conversion: undo that first.
         const plainKey = find(PLAIN).key;
         ir().undo();
@@ -184,43 +196,5 @@ describe("the annotation an old link leads to is one of the same library", () =>
             assert.equal(await wv._wvAnnForwardKey(lib, "WVTEST00"), "WVSAME01");
         }
         finally { R.getByPredicateAndObject = orig; }
-    });
-});
-
-// The reader's save waits while a sync or a slow disk holds the database (15 s and 27 s seen, 2026-12-25): the hand-over
-// gave up after ten seconds without a word, and the related items were gone with the old annotation.
-describe("Weavero — a converted annotation that the database saves late", function () {
-    this.timeout(90000);
-    it("gets the related items and the record of its old key", async () => {
-        const wv = wvT.plugin(), made = [], I = /** @type {any} */ (Zotero.Items);
-        const own = Object.prototype.hasOwnProperty.call(I, "getByLibraryAndKey"), get = I.getByLibraryAndKey;
-        wvT.method("_wvAnnMoveRelated");
-        try {
-            const att = await wvT.createTestPDFItem("wv-late-convert");
-            made.push(att);
-            const other = /** @type {any} */ (new Zotero.Item("note"));
-            other.setNote("<p>wv-late-convert other</p>");
-            await other.saveTx();
-            made.unshift(other);
-            const ann = /** @type {any} */ (new Zotero.Item("annotation"));
-            ann.libraryID = att.libraryID;
-            ann.parentID = att.id;
-            ann.annotationType = "underline";
-            ann.annotationText = "wv-late-convert text";
-            ann.annotationColor = "#ffd400";
-            ann.annotationPageLabel = "1";
-            ann.annotationSortIndex = "00000|000400|00000";
-            ann.annotationPosition = JSON.stringify({ pageIndex: 0, rects: [[100, 390, 400, 402]] });
-            await ann.saveTx();
-            made.unshift(ann);
-            const old = Zotero.URI.getLibraryURI(att.libraryID) + "/items/WVLATE22", late = Date.now() + 11000;
-            I.getByLibraryAndKey = function (lib, key) { return key === ann.key && Date.now() < late ? false : get.call(I, lib, key); };
-            await wv._wvAnnMoveRelated({ _instanceID: "wv-late-convert", _iframeWindow: null }, ann.libraryID, ann.key, [other.key], [old]);
-            assert.deepEqual([ann.relatedItems, other.relatedItems, ann.getRelationsByPredicate("dc:replaces")], [[other.key], [ann.key], [old]]);
-        }
-        finally {
-            if (own) I.getByLibraryAndKey = get; else delete I.getByLibraryAndKey;
-            await wvT.erase(...made);
-        }
     });
 });

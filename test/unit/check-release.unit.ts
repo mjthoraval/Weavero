@@ -36,7 +36,7 @@ describe("check-release — what CI runs", () => {
         const { scripts } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
         const c = ciChecks(scripts, calls);
         expect(c.missing).to.deep.equal([]);
-        expect(c.run.map((r: string[]) => r[1])).to.include.members(["check:lint", "check:any", "check:sync-io", "check:atlas", "test:unit"]);
+        expect(c.run.map((r: string[]) => r[1])).to.include.members(["check:lint", "check:any", "check:sync-io", "check:ignored", "check:size", "check:atlas", "test:unit"]);
     });
 });
 

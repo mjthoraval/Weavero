@@ -68,6 +68,16 @@ describe("lib/row-select — keys", () => {
     it("Ctrl+A selects every row", () => {
         expect(sel(wvRsKey(at(1), "all", 5, false, true))).to.deep.equal([0, 1, 2, 3, 4]);
     });
+    it("a list that got shorter: the old pivot and focus are out of it", () => {
+        const old = wvRsClick(wvRsEmpty(), 7, 8, false, false);
+        expect(sel(wvRsClick(old, 1, 4, true, false))).to.deep.equal([1]);
+        expect(sel(wvRsKey(old, "down", 4, false, false))).to.deep.equal([0]);
+        expect(wvRsKey(old, "space", 4, false, false)).to.equal(null);
+    });
+    it("Ctrl+Down on the last row: unchanged", () => {
+        const st = at(4);
+        expect(wvRsKey(st, "down", 5, false, true)).to.equal(st);
+    });
 });
 
 describe("lib/add-icon — the Add icon (Zotero's new-collection pattern)", () => {

@@ -49,9 +49,6 @@ describe("Weavero — the items list: a comment and the name of who added it sta
     /** Every row drawn by Weavero, with the member's name known to it. */
     const drawn = () => Object.keys(want()).every((k) => { const c = cellOf(A[k]); return c && c.hasAttribute("data-wv-added-by") && c.querySelector(".wv-text-wrap"); });
     const settled = async (what) => {
-        // The row class is patched at a change of the list that comes after its first annotation row; alone in a fresh
-        // Zotero none may come. Asked here, so that the badge is there to be read.
-        await wvT.waitFor(() => { wv._ensureAnnotationRowPatched(); return drawn() || null; }, 15000, 100);
         assert.isOk(await wvT.waitFor(() => drawn() || null, 15000, 50), "the rows are drawn: " + what);
         await wvT.sleep(400);   // fixed-wait: a second pass within it must change nothing (cells are not drawn again under 300 ms).
     };
@@ -126,6 +123,32 @@ describe("Weavero — the items list: a comment and the name of who added it sta
         assert.deepEqual(shown(), want());
         wv._markCellLinks(doc);
         assert.deepEqual(shown(), want(), "a pass that has nothing to draw");
+    });
+
+    it("a press on a row's comment icon, and its click from the keyboard, open the popup with the comment alone", async () => {
+        await settled("before the presses");
+        const own = Object.getOwnPropertyDescriptor(wv, "openCommentPopup"), w = /** @type {Record<string, any>} */ (want());
+        /** @type {string[]} */ let got = [];
+        wv.openCommentPopup = (text) => { got.push(text); };
+        const mouse = (el, type, detail) => el.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: win, button: 0, detail }));
+        try {
+            // Without the text kept on the cell, it is read from what the cell shows, where the member's name stands too.
+            for (const kept of [true, false]) for (const k of Object.keys(w)) for (const how of ["press", "keyboard"]) {
+                const cell = cellOf(A[k]), icon = cell.querySelector(".wv-tree-icon"), text = cell.getAttribute("data-comment-text"), what = k + ", " + how + (kept ? "" : ", no text kept");
+                assert.isOk(icon, "fixture: the icon of " + k);
+                got = [];
+                try {
+                    if (!kept) cell.removeAttribute("data-comment-text");
+                    if (how === "press") for (const type of ["mousedown", "mouseup", "click"]) mouse(icon, type, 1);
+                    else mouse(icon, "click", 0);
+                }
+                finally { cell.setAttribute("data-comment-text", text); }
+                await wvT.waitFor(() => got.length || null, 3000, 10);
+                await wvT.sleep(30);   // fixed-wait: a second popup of the same press would be asked for by now.
+                assert.deepEqual(got, [kept ? w[k].kept : w[k].text], what);
+            }
+        }
+        finally { if (own) Object.defineProperty(wv, "openCommentPopup", own); else delete wv.openCommentPopup; }
     });
 
     /** Every stored comment, from the database and as Zotero holds it. */

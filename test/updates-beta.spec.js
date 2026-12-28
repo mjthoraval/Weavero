@@ -218,6 +218,22 @@ describe("Weavero — the opt-in beta channel", function () {
         });
     });
 
+    // Until 2026-12-26 it was taken for one under way, waited for, and never started: "Installing..." for good.
+    it("an update Zotero's own check found and did not install: the button installs", async function () {
+        const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+        const found = await AddonManager.getInstallForURL("http://127.0.0.1:9/v9.9.8/weavero.xpi", { name: "Weavero", version: "9.9.8", telemetryInfo: { source: "test" } });
+        let started = 0;
+        stub("_wvUpdGetInstall", async () => ({ addListener() {}, install: async () => { started++; } }));
+        try {
+            assert.strictEqual(found.state, AddonManager.STATE_AVAILABLE, "fixture: found, not started");
+            assert.include(await AddonManager.getAllInstalls(), found, "fixture: Zotero lists it");
+            assert.isTrue(await wv._wvUpdInstall(entry("9.9.8")));
+            assert.strictEqual(started, 1, "an install is started");
+            assert.isTrue(await wv._wvUpdInstallEnd, "and its end is known");
+        }
+        finally { found.cancel(); }
+    });
+
     it("the install takes no entry with another address, and no file but Weavero at that version", async function () {
         const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
         const asked = [];

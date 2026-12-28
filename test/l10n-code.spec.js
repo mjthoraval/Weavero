@@ -18,7 +18,7 @@
 // from. Debug output (Zotero.debug, the ring buffers), CSS, selectors, ids,
 // names and symbols are not words a translator owns. What legitimately
 // remains is written in ALLOW, each with its reason. The twin for a
-// developer, on the sources: D:/tmp/wv-scripts/l10n_guard.py (private).
+// developer, on the sources: <tmp>/wv-scripts/l10n_guard.py (private).
 //
 // Also: every weavero- id the code hands to wvStr / wvL10n / wvAttr is in
 // en-US weavero.ftl, and every ZOTERO id it hands to wvStr resolves on the

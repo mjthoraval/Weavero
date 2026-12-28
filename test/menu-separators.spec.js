@@ -1,10 +1,10 @@
 /* global describe, it, before, after, assert, Zotero, wvT */
 // No doubled or dangling separators in the menus Weavero adds entries to (GUI exploration of
-// 2026-12-13, Zotero 11.0-beta.10 + Weavero 1.3.3; still there on 1.4.0-guifix.1, mjt station):
-// - B-02 (marjane): the item menu of a parent item showed two separators in a row before
+// 2026-12-13, Zotero 11.0-beta.10 + Weavero 1.3.3; still there on 1.4.0-guifix.1, linux-a station):
+// - B-02 (linux-b): the item menu of a parent item showed two separators in a row before
 //   "Add Related…";
-// - B-09 (marjane): the Trash's menu ended on a separator under "Empty Trash" (none without Weavero);
-// - A5 (mjt): File, opened while the Researchers tab is selected, showed two separators in a row
+// - B-09 (linux-b): the Trash's menu ended on a separator under "Empty Trash" (none without Weavero);
+// - A5 (linux-a): File, opened while the Researchers tab is selected, showed two separators in a row
 //   between "Citing My Work" and "Quit".
 // The check reads the menu as shown: its children laid out (display not none, a box), and fails
 // listing them, so the message is the map a fix needs.

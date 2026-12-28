@@ -1,7 +1,7 @@
 // The pure parts of the pictures fetched ahead (gafast140; src/lib/graphical-abstract.ts).
 import { assert } from "chai";
 import { wvIsLocalHost } from "../../src/lib/links";
-import { wvGaAheadRows, wvGaPictureURL, wvGaPlaceHeight, WvGaStore } from "../../src/lib/graphical-abstract";
+import { wvGaAheadRows, wvGaAttr, wvGaDataURI, wvGaFit, wvGaPictureURL, wvGaPlaceHeight, wvGaSniff, WvGaStore } from "../../src/lib/graphical-abstract";
 
 describe("gafast140 -- the rows fetched ahead (wvGaAheadRows)", () => {
     it("the next 3 the way the user goes, nearest first, then the previous 1", () => {
@@ -75,4 +75,41 @@ describe("the addresses a feed's picture is taken from (wvGaPictureURL, wvIsLoca
     it("no user name nor password", () => {
         for (const u of ["https://me@example.org/a.png", "https://me:pw@example.org/a.png", "https://:pw@example.org/a.png"]) assert.isNull(wvGaPictureURL(u, feed), u);
     });
+    it("the second number alone makes no address local", () => {
+        assert.isFalse(wvIsLocalHost("8.100.0.1"));
+        assert.isFalse(wvIsLocalHost("8.20.0.1"));
+    });
+    it("a feed without a usable address: an absolute picture only; http and https only", () => {
+        for (const base of [null, "", "not an address"]) {
+            assert.equal(wvGaPictureURL("https://static.example.org/a.png", base), "https://static.example.org/a.png");
+            assert.isNull(wvGaPictureURL("/a.png", base));
+        }
+        for (const u of ["ftp://static.example.org/a.png", "data:image/png;base64,AAAA", "file:///C:/a.png", "javascript:void(0)"]) assert.isNull(wvGaPictureURL(u, feed), u);
+    });
+});
+
+describe("a picture's bytes, size and text (wvGaSniff, wvGaDataURI, wvGaFit, wvGaAttr)", () => {
+    const bytes = (...p: Array<string | number>) => Uint8Array.from(p.flatMap((x) => (typeof x === "string" ? Array.from(x, (c) => c.charCodeAt(0)) : [x])));
+    it("the type and size from the first bytes, whatever the server says", () => {
+        const S = "application/octet-stream";
+        assert.deepEqual(wvGaSniff(bytes(0x89, "PNG\r\n\x1a\n", 0, 0, 0, 13, "IHDR", 0, 0, 1, 44, 0, 0, 0, 200), S), { mime: "image/png", w: 300, h: 200 });
+        assert.deepEqual(wvGaSniff(bytes("GIF89a", 44, 1, 200, 0), S), { mime: "image/gif", w: 300, h: 200 });
+        assert.deepEqual(wvGaSniff(bytes(0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 17, 8, 0, 200, 1, 44, 3), S), { mime: "image/jpeg", w: 300, h: 200 });
+    });
+    it("an SVG only when the server calls it one; anything else is no picture", () => {
+        assert.deepEqual(wvGaSniff(bytes("<svg >"), "image/svg+xml"), { mime: "image/svg+xml", w: 0, h: 0 });
+        assert.isNull(wvGaSniff(bytes("<svg >"), "text/html"));
+        assert.isNull(wvGaSniff(bytes("<html>"), "image/png"));
+        assert.isNull(wvGaSniff(new Uint8Array(0)));
+    });
+    it("the data address, of 3, 2 and 1 bytes at the end", () => {
+        assert.deepEqual(["Man", "Ma", "M"].map((s) => wvGaDataURI("image/png", bytes(s))), ["TWFu", "TWE=", "TQ=="].map((x) => "data:image/png;base64," + x));
+    });
+    it("scaled down to fit, never up, never to nothing", () => {
+        assert.deepEqual(wvGaFit(1000, 500, 400, 400), [400, 200]);
+        assert.deepEqual(wvGaFit(100, 50, 400, 400), [100, 50]);
+        assert.deepEqual(wvGaFit(5000, 1, 400, 400), [400, 1]);
+        assert.deepEqual(wvGaFit(0, 50, 400, 400), [0, 0]);
+    });
+    it("an attribute's text", () => assert.equal(wvGaAttr('a "b" <c> & d'), "a &quot;b&quot; &lt;c&gt; &amp; d"));
 });

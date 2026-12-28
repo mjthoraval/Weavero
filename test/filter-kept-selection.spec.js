@@ -1,13 +1,12 @@
 /* global describe, it, before, after, assert, Zotero, wvT */
 
-// A selection of more than 500 papers, changed by one after a refresh, is what a filter click keeps (review of dev.349,
+// A selection of more than 500 papers, changed by one after an edit, is what a filter click keeps (review of dev.349,
 // 2026-12-26). The kept copy was trusted for having the same NUMBER of rows, and above 500 a change neither made a new
 // copy nor dropped the old one: the papers of before were selected again, and the next tag or trash went to a wrong one.
 describe("Weavero — a large selection changed by one is kept as it is", function () {
     this.timeout(180000);
     const N = 503;
     let wv, win, iv, coll, ids = [];
-    const rp = () => iv().rowProvider || iv();
     const selected = () => win.ZoteroPane.getSelectedItems().map((x) => x.id).sort((a, b) => a - b);
     const idAt = (i) => iv().getRow(i).ref.id;
 
@@ -36,18 +35,27 @@ describe("Weavero — a large selection changed by one is kept as it is", functi
         if (coll) await coll.eraseTx();
     });
 
-    it("one paper taken out and another put in: a filter click keeps that selection", async function () {
+    // A filter first: Weavero follows the view's selection from the first one on. Without it there is no old copy, and the
+    // case passed on the unrepaired code too (2026-12-26).
+    it("a filter on, one paper taken out and another put in: the next filter click keeps that selection", async function () {
+        wv._activeGroup().itemType = ["book"];
+        wv._renderFilterBar();
+        wv._applyItemsListFilter({ cascade: true });
+        await wvT.sleep(1200);   // fixed-wait: the filter's own re-applies are over
         const sel = iv().selection;
         sel.rangedSelect(0, N - 2);
-        await rp().refresh({ restoreSelection: true });
-        await wvT.sleep(700);   // fixed-wait: the refresh's own re-applies (300 ms windows) are over
-        assert.lengthOf(selected(), N - 1, "fixture: all but the last, after a refresh too");
+        // A paper edited: Zotero copies the selection before it changes the rows, and Weavero keeps that copy. (A plain
+        // refresh of the rows copies nothing: with it the case passed on the unrepaired code.)
+        const it = /** @type {any} */ (Zotero.Items.get(ids[5]));
+        it.setField("title", it.getField("title") + " b"); await it.saveTx();
+        await wvT.sleep(1200);   // fixed-wait: the edit's own re-applies are over
+        assert.lengthOf(selected(), N - 1, "fixture: all but the last, after the edit too");
         const out = idAt(0), put = idAt(N - 1);
         sel.toggleSelect(0); sel.toggleSelect(N - 1);
         const want = selected();
         assert.lengthOf(want, N - 1, "fixture: as many as before");
         assert.isFalse(want.includes(out), "fixture: the first taken out"); assert.isTrue(want.includes(put), "fixture: the last put in");
-        wv._activeGroup().itemType = ["book"];
+        wv._activeGroup().itemType = ["book", "journalArticle"];
         wv._renderFilterBar();
         wv._applyItemsListFilter({ cascade: true });
         await wvT.sleep(1200);   // fixed-wait: the filter's own re-applies are over

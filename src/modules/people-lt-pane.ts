@@ -119,7 +119,7 @@ const rowOf = (win: Window): HTMLElement | null => {
 function apply(win: Window, row: HTMLElement | null = rowOf(win)) {
     if (!row) return;
     const fold = isFold(win, row), was = row.getAttribute("data-wv-lt-pane");
-    const b = row.parentElement ? row.parentElement.querySelector(":scope > .wv-pp-lt-bar > .wv-pp-tb-toggle") : null;
+    const sec = row.closest(".wv-pp-bpane, .wv-pp-sec"), b = sec ? sec.querySelector(".wv-pp-lt-bar > .wv-pp-tb-toggle") : null;
     if (b && b.getAttribute("aria-expanded") !== String(!fold)) {
         const tip = wvStr("weavero-people-lt-pane-toggle", { state: fold ? "closed" : "open" }, null);
         b.setAttribute("aria-expanded", String(!fold));

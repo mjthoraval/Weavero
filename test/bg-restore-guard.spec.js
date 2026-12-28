@@ -397,6 +397,54 @@ describe("Weavero — the background-restore focus guard reads the user's presse
         });
     });
 
+    // Raising a window that is not in front closes its popups on Windows, before the press reaches the row or the button
+    // under it: the place clicked in the Add popup's tree was not chosen (GitHub's Windows machines, Zotero 10, first
+    // attempts, 2026-12-26). What closes a popup is the system's: seen on Windows only, the call that causes it anywhere.
+    it("a press inside an open popup, a menu or a frame in a panel claims its window and does not raise it; one beside it does", async function () {
+        const doc = win.document, host = doc.getElementById("mainPopupSet") || doc.documentElement;
+        const panel = doc.createXULElement("panel"), menu = doc.createXULElement("menupopup");
+        panel.setAttribute("noautofocus", "true");
+        const inside = doc.createXULElement("label");
+        inside.setAttribute("value", "WV-TEST");
+        const frame = doc.createElementNS("http://www.w3.org/1999/xhtml", "iframe");
+        frame.srcdoc = "<p>WV-TEST</p>";
+        const item = doc.createXULElement("menuitem");
+        item.setAttribute("label", "WV-TEST");
+        panel.append(inside, frame);
+        menu.append(item);
+        host.append(panel, menu);
+        const own = Object.getOwnPropertyDescriptor(win, "focus");
+        let raised = 0;
+        try {
+            const page = await wvT.waitFor(() => { const d = frame.contentDocument; return d && d.querySelector("p"); }, 5000, 20);
+            assert.isOk(page, "fixture: the frame's page");
+            panel.openPopupAtScreen(win.screenX + 40, win.screenY + 80, false);
+            assert.isOk(await wvT.waitFor(() => (panel.state === "open" ? true : null), 5000, 20), "fixture: the panel is open");
+            start();
+            Object.defineProperty(win, "focus", { configurable: true, writable: true, value: () => { raised++; } });
+            const press = (el, type) => { const w = el.ownerDocument.defaultView; el.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0 })); };
+            for (const [what, el] of [["a panel", inside], ["a menu", item], ["a frame in a panel", page]]) {
+                for (const type of ["pointerdown", "mousedown"]) {
+                    wv._wvBgUserChosenWin = null;
+                    raised = 0;
+                    press(el, type);
+                    assert.isTrue(wv._wvBgUserChosenWin === win, type + " in " + what + " claims the window");
+                    assert.strictEqual(raised, 0, type + " in " + what + " does not raise it");
+                }
+            }
+            raised = 0;
+            press(doc.documentElement, "mousedown");
+            assert.strictEqual(raised, 1, "a press beside them raises it as before");
+        }
+        finally {
+            if (own) Object.defineProperty(win, "focus", own); else delete win.focus;
+            wv._wvBgRestoreStop();
+            try { panel.hidePopup(); } catch (e) {}
+            panel.remove();
+            menu.remove();
+        }
+    });
+
     // A click on a PDF page lands in the reader's page, two frames below the
     // reader window's chrome (reader.html, then the pdf.js view), and the
     // reader cancels its pointerdown (src-ts-core.md, THE READER CANCELS

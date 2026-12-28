@@ -6,7 +6,7 @@
 // 2026-11-10: "Whose pin for My Library? Zotero's own"; "A pinned My Library
 // added to a group: Same as Firefox" (it unpins, tabgroup.mjs addTabs).
 //
-// Before (1.0.3 on Zotero main 49b48f5d0, D:/tmp/wv-nativepin-probe.txt): two Pin
+// Before (1.0.3 on Zotero main 49b48f5d0, <tmp>/wv-nativepin-probe.txt): two Pin
 // Tab entries on My Library, My Library drawn twice after Zotero's Pin Tab,
 // Weavero's item pin drawn before it, two moves refused per order pass, and
 // Weavero blind to the pin.

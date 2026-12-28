@@ -6,10 +6,10 @@
 import { expect } from "chai";
 import {
     wvOutlineBuild, wvOlNorm, wvOlFixOcr, wvOlOcrWords, wvOlNumbering, wvOlIsSectionWord, wvOlSameTree, wvOlCutGarble, wvOlFileLabel, wvOlIdLabel,
-    wvOlCleanLabel, wvOlGoodBookmarks, wvOlPageMarkBookmarks, wvOlPosFromPageRects, wvOlBlockText, wvOlContents,
+    wvOlCleanLabel, wvOlGoodBookmarks, wvOlPageMarkBookmarks, wvOlPosFromPageRects, wvOlBlockText, wvOlContents, wvOlCloseSpaces, wvOlRunningHeaders,
 } from "../../src/lib/outline-build";
 import type { WvOlNode, WvOlBlock, WvOlMeta } from "../../src/lib/outline-build";
-import { wvDlFlatten, wvDlUnflatten, wvDlStale, wvDlChainFps, wvDlMetaSig, wvDlGone, WV_DL_FORMAT, WV_DL_V } from "../../src/lib/doc-layer";
+import { wvDlFlatten, wvDlUnflatten, wvDlStale, wvDlChainFps, wvDlMetaSig, wvDlGone, WV_DL_FORMAT, WV_DL_V, wvDlAssemble, wvDlComputeParts, wvDlOpenPack, wvDlOutlineOf, wvDlOutlineSdt } from "../../src/lib/doc-layer";
 import type { WvDlNow } from "../../src/lib/doc-layer";
 import { wvOutlineFromSdt } from "../../src/lib/outline-sdt";
 import { wvDlLabelRepairs, wvDlPageLabels } from "../../src/lib/doc-layer-pl";
@@ -291,6 +291,31 @@ describe("lib/outline-build -- helpers", () => {
         expect(toc!.landed, JSON.stringify(got)).to.equal(1);
         expect(toc!.pass, JSON.stringify(got)).to.equal(false);
     });
+    it("bookmark labels and page marks, at the limits", () => {
+        const bm = (title: string, page: number, source = "native") => ({ title, source, target: { position: { pageIndex: page } } });
+        const pageOf = (it: any) => it.target.position.pageIndex;
+        expect(wvOlFileLabel("Drag coefficient C_D")).to.equal(false);
+        expect(["ch01_Introduction", "temp:book:Preface"].map(wvOlIdLabel)).to.deep.equal([false, true]);
+        expect(wvOlPageMarkBookmarks([bm("Page 1", 0), bm("Page 2", 1)], 2, pageOf), "two are too few").to.equal(false);
+        expect(wvOlPageMarkBookmarks(Array.from({ length: 12 }, (_, i) => bm("Panel " + String.fromCharCode(65 + i), 0)), 1, pageOf), "a poster of 12 panels").to.equal(false);
+        expect(wvOlPageMarkBookmarks([10, 20, 30, 40].map((n) => bm("Page " + n, n - 1)), 100, pageOf), "four pages of 100").to.equal(false);
+        expect(wvOlGoodBookmarks([bm("Intro", 0, "zotero"), bm("Methods", 3, "zotero"), bm("Results", 9, "zotero")], 10), "not the file's own").to.equal(false);
+        expect(wvOlGoodBookmarks([bm("Methods", 4), bm("Results", 6), bm("Refs", 9)], 10), "starts too late").to.equal(false);
+    });
+    it("OCR repairs leave right words alone", () => {
+        const V = (o: Record<string, number>) => new Map(Object.entries(o));
+        const ocr: Array<[string, Record<string, number>, string]> = [
+            ["LAKE BED", { lake: 5, red: 5 }, "LAKE BED"], ["MOIST AIR", { air: 5, must: 5 }, "MOIST AIR"], ["BOAT RAMP", { ramp: 5, mat: 5 }, "BOAT RAMP"],
+            ["FILRN FLOW", { film: 5, flow: 5 }, "FILM FLOW"], ["THF", { film: 5 }, "THF"], ["PIANO SONATA OP 109", { film: 5 }, "PIANO SONATA OP 109"],
+            ["Flow near the FOB terminal", { film: 5 }, "Flow near the FOB terminal"], ["ETUOE DES FILMS", { "étude": 2, etude: 2, films: 3 }, "ETUDE DES FILMS"],
+        ];
+        for (const [t, v, want] of ocr) expect(wvOlOcrWords(t, V(v)), t).to.equal(want);
+        const spaces: Array<[string, Record<string, number>]> = [["Group B Lock Tests", { block: 3 }], ["Water fall heights", { waterfall: 3, water: 1 }], ["Drift of the n values", { the: 5, then: 2 }]];
+        for (const [t, v] of spaces) expect(wvOlCloseSpaces(t, null, V(v))).to.equal(t);
+        expect(wvOlCutGarble("Heat flux over the plate rrJ'cR 2dt")).to.equal("Heat flux over the plate");
+        expect(wvOlCutGarble("Heat flux over the plate 2dt 0•")).to.equal("Heat flux over the plate");
+        expect(wvOlCutGarble("Residence Time , 'c"), "two words before it").to.equal("Residence Time , 'c");
+    });
 });
 
 describe("lib/outline-build -- the OCR letters pass counts the document's words only for a title in capitals (review of the K3 rounds)", () => {
@@ -419,6 +444,13 @@ describe("lib/doc-layer -- staleness", () => {
         expect(wvDlMetaSig({ title: "T", creators: [{ lastName: "A" }] })).to.not.equal(wvDlMetaSig({ title: "T", creators: [{ lastName: "B" }] }));
         expect(wvDlMetaSig(null)).to.equal(wvDlMetaSig({}));
     });
+    it("a file of another format, without its stamps, or without one component", () => {
+        expect(wvDlStale({ ...doc(), format: "another-layer" }, now())).to.deep.equal(["pl", "ol"]);
+        for (const src of [undefined, { pdf: doc().src.pdf }, { pack: doc().src.pack }]) expect(wvDlStale({ ...doc(), src }, now()), JSON.stringify(src)).to.deep.equal(["pl", "ol"]);
+        expect(wvDlStale({ ...doc(), pageLabels: undefined }, now())).to.deep.equal(["pl"]);
+        const sig = (firstName: string) => wvDlMetaSig({ title: "T", creators: [{ lastName: "Writer", firstName }] });
+        expect(sig("Ann")).to.not.equal(sig("Bea"));
+    });
 });
 
 describe("lib/doc-layer -- what a deletion takes out (safety-7)", () => {
@@ -440,6 +472,10 @@ describe("lib/doc-layer -- what a deletion takes out (safety-7)", () => {
         expect(wvDlGone("delete", "group", [4242], { 4242: { libraryID: 5 } }, segOf)).to.deep.equal({ files: [], segs: ["g4242"] });
         expect(wvDlGone("modify", "group", [4242], {}, segOf).segs).to.deep.equal([]);
     });
+    it("a deleted collection or search takes nothing out, nor does a group id that is none", () => {
+        for (const type of ["collection", "search"]) expect(wvDlGone("delete", type, [11], { 11: { libraryID: 1, key: "ABCD2345" } }, segOf), type).to.deep.equal({ files: [], segs: [] });
+        expect(wvDlGone("delete", "group", [0, -3, 1.5, "x"], {}, segOf).segs).to.deep.equal([]);
+    });
 });
 
 describe("lib/doc-layer-pl -- rule pl1 (page labels)", () => {
@@ -452,6 +488,7 @@ describe("lib/doc-layer-pl -- rule pl1 (page labels)", () => {
         ["too few numeric labels", ["2024", "2", "x"], []],
         ["no clear offset", ["1", "2", "30", "31", "50", "51"], []],
         ["a repaired number below 1 is not made", ["7", "1", "2", "3", "4"], []],
+        ["Roman front matter does not count against the offset", ["i", "ii", "iii", "1", "2", "3", "4", "5", "12"], [[8, "6", "12"]]],
     ];
     for (const [name, labels, want] of rows) {
         it(name, () => expect(wvDlLabelRepairs(labels).map((c) => [c.i, c.to, c.was])).to.deep.equal(want));
@@ -461,5 +498,205 @@ describe("lib/doc-layer-pl -- rule pl1 (page labels)", () => {
         expect(wvDlPageLabels(["2024", "2", "3", "4", "5"].map((label) => ({ label })))).to.deep.equal({ changes: [{ i: 0, to: "1", was: "2024", pv: "pl1" }] });
         expect(wvDlPageLabels(["2024", "2", "3", "4"].map((label) => ({ label })))).to.deep.equal({ same: true });
         expect(wvDlPageLabels([{ label: "1" }, {}, null])).to.deep.equal({ same: true });
+    });
+});
+
+describe("lib/doc-layer -- the parts computed and the file made of them", () => {
+    it("the outline component gives back what the builder made, other fields included", () => {
+        const o = { embedded: [node("Own", [node("Sub", [], 1)], 0)], zotero: [] as WvOlNode[], extracted: [node("Mine", [], 2)], notes: ["a note"], embeddedFirst: true };
+        expect(wvDlOutlineSdt(wvDlOutlineOf(o))).to.deep.equal(o);
+    });
+    it("a pack is computed only when it is this PDF's, in this Zotero's format", async () => {
+        const rd = { header: { packVersion: 3, schemaVersion: "2.4" }, getMetadata: async () => ({ processor: { type: "pdf", version: 7 }, source: { hash: "h1" } }),
+            getCatalog: async () => ({ pages: ["2024", "2", "3", "4", "5"].map((label) => ({ label })) }) };
+        const input = (o = {}) => ({ want: ["pl" as const], meta: {}, hash: "h1", format: { pack: 3, schema: "2.1" }, ...o });
+        let t = 0;
+        expect(await wvDlComputeParts(rd, input(), () => (t += 5))).to.deep.equal({ pack: { packVersion: 3, schema: "2.4", processor: 7, hash: "h1" },
+            pageLabels: { changes: [{ i: 0, to: "1", was: "2024", pv: "pl1" }] }, ms: 5 });
+        expect(await wvDlComputeParts(null, input())).to.deep.equal({ unusable: "no pack" });
+        expect(await wvDlComputeParts(rd, input({ hash: "h2" }))).to.deep.equal({ unusable: "another file's pack" });
+        expect(await wvDlComputeParts(rd, input({ format: { pack: 4, schema: "2.1" } }))).to.deep.equal({ unusable: "pack format 3/2.4" });
+        expect(await wvDlComputeParts({ ...rd, getMetadata: async () => ({ processor: { type: "epub" } }) }, input())).to.deep.equal({ unusable: "not a PDF's pack" });
+    });
+    it("the new file keeps the component not computed, with its own fingerprint, unless the old file has another format", () => {
+        const outline = { entries: [], zotero: [], embedded: [] };
+        const prev: any = { format: WV_DL_FORMAT, v: WV_DL_V, fp: { pl: "pl:old", ol: "ol:old" }, pageLabels: { same: true }, outline };
+        const ctx: any = { doc: { lib: "u", key: "ABCD2345", att: 1 }, src: {}, fp: { q: "q:new", tx: "tx:new", pl: "pl:new", ol: "ol:new" }, by: "test", trigger: "test" };
+        const d = wvDlAssemble(prev, { pageLabels: { changes: [] }, ms: 12.4 }, ctx);
+        expect([d.pageLabels, d.outline, d.fp, d.built.ms]).to.deep.equal([{ changes: [] }, outline, { q: "q:new", tx: "tx:new", pl: "pl:new", ol: "ol:old" }, 12]);
+        expect(wvDlAssemble({ ...prev, v: WV_DL_V + 1 }, { pageLabels: { same: true } }, ctx).outline).to.equal(undefined);
+    });
+    it("a pack is opened on its own bytes, wherever they start in their buffer", async () => {
+        const mod = { openStructuredDocumentTextPack: (source: any, o: any) => ({ source, o }) }, pako = { inflateRaw: (b: any) => ["raw", b] };
+        const part = new Uint8Array([9, 1, 2, 3, 4, 9]).subarray(1, 5);
+        for (const b of [part, part.slice().buffer]) {
+            const r = await wvDlOpenPack(mod, pako, b);
+            expect(r.source.byteLength).to.equal(4);
+            expect([...new Uint8Array(await r.source.read(1, 2))]).to.deep.equal([2, 3]);
+            expect(r.o.inflate("x")).to.deep.equal(["raw", "x"]);
+        }
+    });
+});
+
+describe("lib/outline-build -- a Contents line and its page (rule 18, Roman letters)", () => {
+    const read = (lines: string[]) => {
+        const rows = ["Contents", ...lines].map((text, k) => ({ i: k, type: k ? "paragraph" : "heading", text, pageRects: [[2, 72, 700 - 14 * k, 400, 712 - 14 * k]] }));
+        return wvOlContents(rows, Array.from({ length: 100 }, () => ({ viewRect: [0, 0, 612, 792] })))!.entries;
+    };
+    const of = (lines: string[]) => read(lines).map((e) => [e.title, e.printed]);
+    it("stays in the title", () => {
+        expect(of(["1 Drops 5", "3.2 Derivative with respect to x ........ 57", "4 Numero di Reynolds 60", "5 Works of civil Engineering 70"])).to.deep.equal(
+            [["1 Drops", "5"], ["3.2 Derivative with respect to x", "57"], ["4 Numero di Reynolds", "60"], ["5 Works of civil Engineering", "70"]]);
+        expect(of(["1 Derivative with respect to x ........ 5", "2 Films 20", "3 Sprays 40"])[0]).to.deep.equal(["1 Derivative with respect to x", "5"]);
+    });
+    it("front matter keeps its Roman pages, alone or two on a line", () => {
+        expect(of(["Preface xi Acknowledgements xiii", "Notation xv 1 Drops 1", "2 Films 20"])).to.deep.equal(
+            [["Preface", "xi"], ["Acknowledgements", "xiii"], ["Notation", "xv"], ["1 Drops", "1"], ["2 Films", "20"]]);
+    });
+});
+
+describe("lib/outline-build -- a Contents line and its page (rule 18, back matter after Parts)", () => {
+    const read = (lines: string[]) => {
+        const rows = ["Contents", ...lines].map((text, k) => ({ i: k, type: k ? "paragraph" : "heading", text, pageRects: [[2, 72, 700 - 14 * k, 400, 712 - 14 * k]] }));
+        return wvOlContents(rows, Array.from({ length: 100 }, () => ({ viewRect: [0, 0, 612, 792] })))!.entries;
+    };
+    it("the bibliography and the index at the top; an unnumbered chapter stays in its Part", () => {
+        expect(read(["Part I Water 3", "1 Drops 5", "Part II Oil 40", "2 Jets 200", "Remarks on oil 250", "Bibliography 300", "Index 310"]).map((e) => e.level))
+            .to.deep.equal([0, 1, 0, 1, 1, 0, 0]);
+        expect(read(["Part I Water 3", "Drops 5", "References 30", "Part II Oil 40", "Jets 60", "References 90"]).map((e) => e.level)).to.deep.equal([0, 1, 2, 0, 1, 2]);
+    });
+});
+
+describe("lib/outline-build -- a Contents line and its page (rule 18, a label glued to its title)", () => {
+    const read = (lines: string[]) => {
+        const rows = ["Contents", ...lines].map((text, k) => ({ i: k, type: k ? "paragraph" : "heading", text, pageRects: [[2, 72, 700 - 14 * k, 400, 712 - 14 * k]] }));
+        return wvOlContents(rows, Array.from({ length: 100 }, () => ({ viewRect: [0, 0, 612, 792] })))!.entries;
+    };
+    it("only a whole numeral before a capital is set apart", () => {
+        expect(read(["Part II Oil 5", "Chapter III Films 8", "Particle flows 10", "Partial wetting 20", "PARTICLE FLOWS 25", "CHAPTER 4FORMATION OF DROPS 30", "CHAPTER VDRYING 40"]).map((e) => e.title)).to.deep.equal(
+            ["Part II Oil", "Chapter III Films", "Particle flows", "Partial wetting", "PARTICLE FLOWS", "CHAPTER 4 FORMATION OF DROPS", "CHAPTER V DRYING"]);
+    });
+});
+
+describe("lib/outline-build -- page furniture", () => {
+    const PAGES = (n: number) => Array.from({ length: n }, () => ({ viewRect: [0, 0, 612, 792] }));
+    const mk = (rows: Array<[string, number, number]>): WvOlBlock[] => rows.map(([text, p, y], i) => ({ i, type: "heading", text, pageRects: [[p, 100, y, 400, y + 12]] }));
+    it("a header on 30 % of the pages, a stamp anywhere on half of them", () => {
+        const rows: Array<[string, number, number]> = [1, 5, 9].map((p) => ["Journal of Invented Drops " + p, p, 760]);
+        for (let p = 0; p < 5; p++) rows.push(["Copy of the author", p, 400]);
+        for (let p = 0; p < 4; p++) rows.push(["Samples", p, 300]);
+        expect([...wvOlRunningHeaders(mk(rows), PAGES(10))].sort()).to.deep.equal(["copy of the author", "journal of invented drops"]);
+    });
+    it("a section at its page's top stays; a footer on two pages goes", () => {
+        const got = flat(wvOutlineBuild([], mk([["1 Introduction", 0, 600], ["Samples", 2, 740], ["Samples", 3, 400], ["Invented Letters", 5, 20], ["Invented Letters", 6, 20], ["Open questions", 8, 740]]), PAGES(12), {}));
+        expect(got.map(([t]) => t)).to.deep.equal(["1 Introduction", "Samples", "Samples", "Open questions"]);
+    });
+});
+
+describe("lib/outline-build -- rule 18: a Contents page's lines, levels and landing", () => {
+    type Row = [number, string, string?, number?];      // page, text, type, y
+    const PG = (label?: (k: number) => string) => Array.from({ length: 100 }, (_, k) => ({ viewRect: [0, 0, 612, 792], ...(label ? { label: label(k) } : {}) }));
+    const LONG = "The drops of this invented book fall from a needle into a wide tank of still water, and the reader may watch them from the side of the tank for as long as the pump is off and the lamp is on.";
+    /** "Contents" on page index 2, its lines one paragraph each, then `rest`. */
+    const book = (lines: string[], rest: Row[] = []): WvOlBlock[] => {
+        const rows: Row[] = [[2, "Contents", "heading", 740], ...lines.map((t, k): Row => [2, t, "paragraph", 700 - 14 * k]), ...rest];
+        return rows.map(([p, text, type = "heading", y = 600], i) => ({ i, type, text, pageRects: [[p, 72, y, 400, y + 12]] }));
+    };
+    const read = (lines: string[], rest: Row[] = [], pages: any[] = PG()) => wvOlContents(book(lines, rest), pages)!;
+
+    const levels: Array<[string, string[], number[]]> = [
+        ["Roman, letters (C. after B.), numbers", ["I. Drops 5", "A. Impact 6", "B. Splash 9", "C. Rebound 12", "1. Height 13", "II. Films 20", "A. Draining 21", "III. Sprays 40"], [0, 1, 1, 1, 2, 0, 1, 0]],
+        ["letters under a section", ["1 Drops 5", "1.2 Impact 6", "a. Slow drops 7", "b. Fast drops 8", "2 Films 20"], [0, 1, 2, 2, 0]],
+        ["numbers under chapters", ["Chapter 1 Drops 5", "1. Impact 5", "2. Splash 9", "Chapter 2 Films 20", "1. Draining 20"], [0, 1, 1, 0, 1]],
+        ["Roman under chapters", ["Chapter 1 Drops 5", "I. Impact 5", "II. Splash 9", "Chapter 2 Films 20", "I. Draining 20"], [0, 1, 1, 0, 1]],
+        ["section signs", ["Chapter 1 Drops 5", "§ 1. Impact 5", "§ 2. Splash 9", "Chapter 2 Films 20", "§ 3. Draining 20"], [0, 1, 1, 0, 1]],
+        ["parts", ["Part I Water 3", "1 Drops 5", "1.1 Impact 6", "Part II Oil 40", "2 Films 41"], [0, 1, 2, 0, 1]],
+        ["appendices", ["1 Drops 5", "2 Films 20", "3 Sprays 40", "Appendices 90", "A. Tables of data 90", "B. Invented constants 94"], [0, 0, 0, 0, 1, 1]],
+        ["a lettered appendix without a dot", ["1 Drops 5", "1.1 Impact 6", "B Comparison of tanks 80", "B.1 Water 80", "Notes on glycerol 82", "B.2 Oil 84"], [0, 1, 0, 1, 1, 1]],
+        ["unnumbered lines in a chapter", ["1 Drops 5", "1.1 Impact 6", "Summary of impact 10", "1.2 Splash 11", "Problems 15", "2 Films 20", "2.1 Draining 21", "Problems 30", "3 Sprays 40"], [0, 1, 1, 1, 1, 0, 1, 1, 0]],
+        ["numbers from 1 again", ["DROPS AT REST 4", "1. Impact 5", "2. Splash 9", "FILMS AT REST 20", "1. Draining 20", "2. Rupture 25", "SPRAYS AT REST 40", "1. Nozzles 40", "2. Angles 45"], [0, 1, 1, 0, 1, 1, 0, 1, 1]],
+        ["a number before the first chapter", ["1 How to read this book 1", "Chapter 1 Drops 5", "Chapter 2 Films 20"], [0, 0, 0]],
+    ];
+    for (const [name, lines, want] of levels) it("levels: " + name, () => expect(read(lines).entries.map((e) => e.level)).to.deep.equal(want));
+    // ... tests 14 to 18 here
+    const lineCases: Array<[string, string[], string[]]> = [
+        ["a label and its title, two paragraphs", ["Chapter 1", "Drops at rest 5", "Chapter 2", "Films at rest 20", "Sprays at rest 40"], ["Chapter 1 Drops at rest 5", "Chapter 2 Films at rest 20", "Sprays at rest 40"]],
+        ["a chapter without a page", ["Chapter 3 Kinematics", "3.1 Rigid motion 50", "Chapter 4 Dynamics 60", "4.1 Forces 61"], ["Chapter 3 Kinematics 50", "3.1 Rigid motion 50", "Chapter 4 Dynamics 60", "4.1 Forces 61"]],
+        ["an unnumbered line without a page", ["1 Drops 5", "Remarks on the invented tank", "2 Films 20", "3 Sprays 40"], ["1 Drops 5", "2 Films 20", "3 Sprays 40"]],
+        ["a paragraph of text", ["1 Drops 5", LONG, "Films at rest 20", "Sprays at rest 40"], ["1 Drops 5", "Films at rest 20", "Sprays at rest 40"]],
+        ["the page's own number", ["1 Drops 5", "7", "Films at rest 20", "Sprays at rest 40"], ["1 Drops 5", "Films at rest 20", "Sprays at rest 40"]],
+        ["a line of numbers", ["1 Drops 5", "4 17", "Films at rest 20", "Sprays at rest 40"], ["1 Drops 5", "Films at rest 20", "Sprays at rest 40"]],
+        ["a list of figures under its title", ["1 Drops 5", "2 Films 20", "3 Sprays 40", "List of Figures", "1.1 Drop on a plate 45"], ["1 Drops 5", "2 Films 20", "3 Sprays 40"]],
+        ["a list that starts low again", ["1 Drops 5", "2 Films 20", "3 Sprays 40", "4 Jets 60", "5 Waves 80", "1 A drop on a plate 7", "2 A film on a wire 9"], ["1 Drops 5", "2 Films 20", "3 Sprays 40", "4 Jets 60", "5 Waves 80"]],
+    ];
+    for (const [name, lines, want] of lineCases) it("lines: " + name, () => expect(read(lines).entries.map((e) => e.title + " " + e.printed)).to.deep.equal(want));
+    it("lines: a word of Roman letters that is no numeral is no page", () => {
+        expect(read(["1 Drops 5", "2 Works of civil Engineering 20", "3 Sprays 40"]).entries.map((e) => e.printed)).to.not.include("civil");
+    });
+    it("pages: a second page is read, body text and a later table are not, nor a Contents in the middle of the book", () => {
+        const four = ["1 Drops 5", "2 Films 20", "3 Sprays 40", "4 Jets 60"];
+        const P = "paragraph";
+        expect(read(four.slice(0, 3), [[3, "4 Jets 60", P], [3, "5 Waves 80", P]]).parsed).to.equal(5);
+        expect(read(four, [[3, LONG, P], [4, LONG, P], [5, LONG, P], [8, "Water 998", P], [8, "Glycerol 1260", P], [8, "Ethanol 789", P]]).parsed).to.equal(4);
+        expect(read(four, [[3, "We saw it first in 1987", P], [3, LONG, P], [3, LONG, P], [3, LONG, P], [4, LONG, P]]).parsed).to.equal(4);
+        expect(wvOlContents(book(four).map((b) => ({ ...b, pageRects: [[40, ...(b.pageRects as number[][])[0].slice(1)]] })), PG())).to.equal(null);
+    });
+    it("landing: the heading before the running head, a title inside a paragraph, never on a part of a title", () => {
+        const lines = ["1 Impact of drops 10", "2 Breakup of liquid sheets 20", "3 On the use of the balance 30", "4 Drops 40", "5 Splash of rain 50", "6 Invented tables 400"];
+        const rest: Row[] = [[15, "Impact of drops", "paragraph", 760], [15, "1 Impact of drops"], [25, "Part two of this book: breakup of liquid sheets in still air. " + LONG, "paragraph"],
+            [35, "On the use of a pump"], [45, "We then saw drops fall", "paragraph"], [55, "5 Splash of rain"]];
+        const e = read(lines, rest).entries;
+        expect(e.map((x) => x.landed)).to.deep.equal([true, true, false, false, true, false]);
+        expect(e[0].position).to.deep.equal({ pageIndex: 15, rects: [[72, 600, 400, 612]] });
+        expect(e[1].position, "no first line: the page's top").to.deep.equal({ pageIndex: 25, rects: [[0, 792, 0, 792]] });
+        expect(e[5].pageIndex, "past the end").to.equal(null);
+        const withLine = book(lines, rest).map((b) => ((b.pageRects as number[][])[0][0] === 25 ? { ...b, line: [25, 72, 700, 540, 712] } : b));
+        expect(wvOlContents(withLine, PG())!.entries[1].position).to.deep.equal({ pageIndex: 25, rects: [[72, 700, 540, 712]] });
+    });
+    it("landing: labels that begin again count once, the first time; wrong labels lose to the offset", () => {
+        const lines = ["1 Impact of drops 10", "2 Breakup of sheets 20", "3 Draining of films 30", "4 Splash of rain 50"];
+        const heads: Row[] = [[15, "1 Impact of drops"], [25, "2 Breakup of sheets"], [35, "3 Draining of films"], [55, "4 Splash of rain"]];
+        const twice = read(lines, heads, PG((k) => (k < 6 ? "" : String(k < 80 ? k - 5 : k - 79))));
+        expect([twice.mapping, twice.landed]).to.deep.equal(["page labels", 4]);
+        const wrong = read(lines, [[9, "Impact of drops", "paragraph"], ...heads], PG((k) => String(k + 1)));
+        expect([wrong.mapping, wrong.landed]).to.deep.equal(["offset 6", 4]);
+    });
+    it("drift: the nearest heading of the same title, numbered or not; none on two entries' support", () => {
+        const lines = ["1 Impact of drops 10", "2 Breakup of sheets 20", "3 Draining of films 40", "4 Splash of rain 60", "5 Waves in canals 80"];
+        const ok = read(lines, [[15, "1 Impact of drops"], [25, "2 Breakup of sheets"], [45, "3 Draining of films"], [63, "Splash of rain"], [67, "4 Splash of rain"], [88, "The shape of jets"]]);
+        expect([ok.mapping, ok.landed, ok.entries[3].pageIndex, ok.entries[4].landed]).to.deep.equal(["offset 6", 4, 63, false]);
+        const weak = read(lines.slice(0, 4), [[15, "1 Impact of drops"], [25, "2 Breakup of sheets"], [48, "3 Draining of films"], [70, "4 Splash of rain"]]);
+        expect([weak.landed, weak.pass]).to.deep.equal([2, false]);
+    });
+    const tree = (lines: string[], at: Array<[number, string]>) => flat(wvOutlineBuild([], book(lines, at.map(([p, t]): Row => [p, t, "paragraph"])), PG(), {}));
+    it("tree: a Part and a section that did not land", () => {
+        expect(tree(["Part I Water 3", "1 Drops at rest 5", "1.1 Slow drops 6", "1.2 Fast drops 8", "2 Films at rest 20", "Part II Oil 40", "3 Sprays at rest 41"],
+            [[10, "1 Drops at rest"], [13, "1.2 Fast drops"], [25, "2 Films at rest"], [45, "Part II Oil"], [46, "3 Sprays at rest"]]))
+            .to.deep.equal([["1 Drops at rest", 0], ["1.2 Fast drops", 1], ["2 Films at rest", 0], ["Part II Oil", 0], ["3 Sprays at rest", 1]]);
+    });
+    it("tree: numbers begin again under each letter; Roman chapters are the numbered ones", () => {
+        const at: Array<[number, string]> = [[10, "I. Drops at rest"], [11, "A. Slow impact"], [12, "1. On glass"], [13, "2. On steel"], [15, "B. Fast impact"], [16, "1. On paper"], [25, "II. Films at rest"], [26, "A. Thin films"], [45, "III. Sprays at rest"]];
+        expect(tree([...at.map(([p, t]) => t + " " + (p - 5)), "Sources of pictures 50", "Makers of tanks 52", "Names of ships 54"], at))
+            .to.deep.equal(at.map(([, t], k) => [t, [0, 1, 2, 2, 1, 2, 0, 1, 0][k]]));
+    });
+    it("tree: sections of a chapter the Contents lacks go up", () => {
+        const at: Array<[number, string]> = [[9, "DROPS AT REST"], [10, "1. Impact on glass"], [14, "2. Impact on steel"], [25, "1. Draining of films"], [30, "2. Rupture of films"], [45, "1. Nozzles at work"], [50, "2. Angles of sprays"]];
+        expect(tree(at.map(([p, t]) => t + " " + (p - 5)), at)).to.deep.equal(at.map(([, t], k) => [t, [0, 1, 1, 0, 0, 0, 0][k]]));
+    });
+    it("tree: chapters Zotero nested under the first one are not Extracted's chapters", () => {
+        const T = ["Impact of drops", "Breakup of sheets", "Draining of films"];
+        const blocks = book(T.map((t, k) => t + " " + 10 * (k + 1)), T.map((t, k): Row => [15 + 10 * k, t]));
+        const n = blocks.length;
+        for (const b of blocks.slice(n - 2)) (b.pageRects as number[][])[0][4] = 609;      // smaller: rule 7 leaves them nested
+        const cat = [{ title: T[0], ref: [n - 3], children: [{ title: T[1], ref: [n - 2] }, { title: T[2], ref: [n - 1] }] }];
+        expect(flat(wvOutlineBuild(cat, blocks, PG(), {}))).to.deep.equal(T.map((t) => [t, 0]));
+    });
+    it("blocks with no box break nothing", () => {
+        const b = (i: number, type: string, text: string, pageRects: any[]): WvOlBlock => ({ i, type, text, pageRects });
+        const blocks = [b(0, "heading", "1 Introduction", [[0, 72, 600, 400, 612]]), b(1, "heading", "Open questions", []), b(2, "heading", "Slow drops", []),
+            b(3, "paragraph", LONG, []), b(4, "paragraph", "References", [])];
+        expect(flat(wvOutlineBuild([], blocks, PG().slice(0, 5), {})).map(([t]) => t)).to.deep.equal(["1 Introduction", "Open questions", "Slow drops", "References"]);
+        const lines = book(["1 Drops 5", "2 Films 20", "3 Sprays 40"]);
+        expect(wvOlContents([...lines, b(lines.length, "paragraph", "Ghost drops 12", [])], PG())!.parsed).to.equal(3);
     });
 });

@@ -4,7 +4,7 @@ Proves that a user on a previous Weavero release who updates to the new build
 keeps all of Weavero's data and settings, automatically, on each Zotero version
 it is run on. It is a system test: real Zotero instances, a real add-on update,
 a real restart. It never touches a real profile -- each pair gets a throwaway
-profile and data directory under `.scaffold/upgrade/<from>__<zotero>/`.
+profile and data directory under `.scaffold/upgrade/<from>__<zotero>/`, on Linux also a HOME of its own there.
 
 ```
 npm run build

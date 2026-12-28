@@ -1,6 +1,6 @@
 // lib/people-rest.ts: a list of publications read from OpenAlex in part, and the rest of it (worksall141).
 import { expect } from "chai";
-import { WV_PP_WORKS_MAX, WV_PP_YEAR_NONE, wvPpCutOf, wvPpGrantsOver, wvPpHatch, wvPpOldest, wvPpReach, wvPpWalkLeft, wvPpWalkNext, wvPpWalkSplit, wvPpWorksFirst, wvPpWorksRest, wvPpYearRead } from "../../src/lib/people-rest";
+import { WV_PP_WORKS_MAX, WV_PP_YEAR_NONE, wvPpCutOf, wvPpGrantsOver, wvPpHatch, wvPpOldest, wvPpReach, wvPpWalkLeft, wvPpWalkNext, wvPpWalkSplit, wvPpWorksFirst, wvPpWorksHad, wvPpWorksMore, wvPpWorksRest, wvPpYearRead } from "../../src/lib/people-rest";
 import type { WvPpWork } from "../../src/lib/people-sources";
 
 const work = (id: string, year: number | null, more: object = {}) => ({ id, year, doi: "", title: id, venue: "", authors: [], nAuthors: 0, ...more }) as unknown as WvPpWork;
@@ -151,6 +151,21 @@ describe("people-rest: a list read in part", () => {
             const end = wvPpWorksRest(c, of("A1", some(2001, 9)), { who: ["A1"], start: 2018, count: 9, ended: true, left });
             expect(wvPpCutOf(end)).to.deep.include({ total: 0, from: 2018 });
         });
+        it("a look-up cut short of the end keeps the older works of the profile it asked, too", () => {
+            const was = { works: [...of("A1", some(2020, 3)), ...of("A2", some(2021, 2)), ...of("A1", some(2001, 1)), ...of("A2", some(1990, 1))], worksBy: ["A1", "A2"], worksCount: 7, worksFrom: 0, worksBack: { 1: 0, 2: 0 } };
+            const next = wvPpWorksFirst(of("A1", some(2020, 2)), { total: 40, whole: false, was, same: false, wasYear: 2026, who: ["A1"], ids: ["A1", "A2"] });
+            expect(ids(next.works)).to.deep.equal(["A2W2021-0", "A2W2021-1", "A1W2020-0", "A1W2020-1", "A1W2020-2", "A1W2001-0", "A2W1990-0"]);
+        });
+        it("one profile alone leaves nothing of the others'; without OpenAlex's count, how many are left is not known", () => {
+            const one = { works: [...some(2020, 3), ...some(2018, 2)], worksBy: ["A1"], worksCount: 12, worksFrom: 2018 };
+            expect(wvPpWalkLeft(one, ["A1"], 2018, 9)).to.equal(0);
+            expect(wvPpWalkLeft(c, ["A1"], 2018, 0)).to.equal(-1);
+        });
+        it("a look-up by one of two who sign a paper past its kept authors: the other signs it still, and nothing is of before", () => {
+            const big = (own: string) => work("big", 2015, { aids: "70 71", own }), was = { works: [big("1 2")], worksBy: ["A1", "A2"], worksCount: 1, worksFrom: 0, worksBack: { 1: 0, 2: 0 } };
+            const next = wvPpWorksFirst([big("1")], { total: 1, whole: true, was, same: true, wasYear: 2026, who: ["A1"], ids: ["A1", "A2"] });
+            expect([next.works.length, next.works[0].own, next.older]).to.deep.equal([1, "1 2", false]);
+        });
     });
 
     it("OpenAlex does not say how many: cut all the same, without a number", () => {
@@ -169,10 +184,76 @@ describe("people-rest: a list read in part", () => {
         expect(wvPpGrantsOver([g("G2", 5)], [...works, work("d", 2001)], ["A1"]).map((x) => [x.id, x.n])).to.deep.equal([["G2", 5]]);
     });
 
+    it("what a later list has more: by id and by DOI; not one of a year the list of before was not read back to; nothing at the first look-up", () => {
+        const was = wvPpWorksHad({ works: [work("a", 2020, { doi: "10.5555/A" }), work("b", 2019), null] });
+        const now = { works: [work("a2", 2020, { doi: "10.5555/a" }), work("b", 2019), work("c", 2021), work("d", 1999), work("e", null)] };
+        expect(wvPpWorksMore(was, now), "a joined work has another id, the same DOI").to.equal(3);
+        const cut = wvPpWorksHad({ works: some(2015, 3), worksCount: 9, worksFrom: 2015 });
+        expect(wvPpWorksMore(cut, { works: [...some(2015, 5), ...some(2003, 4), work("n", 2016)] }), "2015 and before were not all read").to.equal(1);
+        for (const none of [null, {}, { works: [] }]) expect(wvPpWorksMore(wvPpWorksHad(none), now)).to.equal(0);
+        expect(wvPpWorksMore(was, null)).to.equal(0);
+    });
+
     it("the hatch stays in its box", () => {
         const d = wvPpHatch(10, 5, 40, 20, 5), at = [...d.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
         expect(at.length).to.be.greaterThan(10);
         for (const [x, y] of at) { expect(x).to.be.within(10, 50); expect(y).to.be.within(5, 25); }
         expect(wvPpHatch(0, 0, 0, 0, 5)).to.equal("");
+    });
+    it("a grant named twice: the latest word on it; by two profiles: whose papers name it", () => {
+        const named = [{ id: "G1", name: "Drops", n: 1 }, { id: "G1", name: "Drops, old title", n: 9 }] as unknown as Parameters<typeof wvPpGrantsOver>[0];
+        const works = [work("a", 2020, { gr: "G1", aids: "1 2" }), work("b", 2019, { gr: "G1", aids: "2" })];
+        expect(wvPpGrantsOver(named, works, ["A1", "A2"])).to.deep.equal([{ id: "G1", name: "Drops", n: 2, asked: ["A1 A2", "A2"] }]);
+    });
+    it("the edges: a page that did not come, a work without a year, all read before the last page, a hole in the list", () => {
+        const got = [...some(2020, 3), ...some(2018, 2)];
+        expect(wvPpWorksFirst(got, { total: 40, whole: false, short: true, was: { works: [work("W2020-9", 2020), ...got], worksCount: 6, worksFrom: 0 }, same: true, wasYear: 2021 })).to.deep.include({ worksFrom: 2018, worksCount: 40 });
+        const two = { works: [work("dated", 2020, { aids: "1" }), work("undated", null, { aids: "2" })], worksBy: ["A1", "A2"] };
+        expect(ids(wvPpWalkSplit(two, ["A2"], WV_PP_YEAR_NONE).in)).to.deep.equal(["undated"]);
+        const cut = { works: got, worksBy: ["A1"], worksCount: 12, worksFrom: 2018 };
+        expect(wvPpWorksRest(cut, [...some(2018, 3), ...some(1990, 6)], { who: ["A1"], start: 2018, count: 9, ended: false })).to.deep.include({ worksFrom: 0, worksCount: 12 });
+        expect(wvPpWorksMore(wvPpWorksHad({ works: [work("a", 2020)] }), { works: [null, work("c", 2021)] })).to.equal(1);
+    });
+    // Review 12271328-2, M1: OpenAlex took works away since; the works of before that are gone fill the count up.
+    it("read in part, and OpenAlex has fewer works than before: the count does not make it whole", () => {
+        const all = [...some(2020, 600), ...some(2000, 300), ...some(1989, 50)], was = { works: all, worksBy: ["A1"], worksCount: 1000, worksFrom: 1989, worksBack: { 1: 1989 } };
+        const o = { total: 940, whole: false, was, same: true, wasYear: 2026 };
+        const next = wvPpWorksFirst(some(2020, 600), o);
+        expect(next).to.deep.include({ worksFrom: 1989, worksCount: 0, older: true });
+        expect(wvPpCutOf(next)).to.deep.equal({ read: 950, total: 0, from: 1989, max: false });
+        // Twelve new, ten gone, 995 of 1,000 read before: more in all than before, and as many as are there, yet not whole.
+        const most = { ...was, works: [...some(2020, 600), ...some(2000, 345), ...some(1989, 50)] }, more = wvPpWorksFirst([...some(2026, 12), ...some(2020, 600)], { ...o, total: 1002, was: most });
+        expect(more).to.deep.include({ worksFrom: 1989, worksCount: 0, older: true });
+        expect(more.works.length).to.equal(1007);
+        // By one of two profiles, the other read whole.
+        const b = [...some(2020, 600), ...some(2000, 300), ...some(1989, 50)].map((w) => ({ ...w, aids: "1" })), theirs = [{ ...work("theirs", 1995), aids: "2" }] as unknown as WvPpWork[];
+        const two = { works: [...b, ...theirs], worksBy: ["A1", "A2"], worksCount: 1001, worksFrom: 1989, worksBack: { 1: 1989, 2: 0 } };
+        const half = (total: number) => wvPpWorksFirst(b.slice(0, 600), { ...o, total, was: two, who: ["A1"], ids: ["A1", "A2"] });
+        expect(half(940)).to.deep.include({ worksFrom: 1989, worksCount: 0 });
+        expect(half(1000)).to.deep.include({ worksFrom: 1989, worksCount: 1001 });
+    });
+    // 1.3.x wrote no `worksBy` and no `worksFrom`: whose list it was is not said, but that it was whole is.
+    it("a whole list of 1.3.x, and a Refresh refused on its second page: whole still", () => {
+        const got = [work("new", 2026), ...some(2020, 3)], works = [...some(2020, 3), work("gone", 2019), ...some(2010, 2)], was = { works, worksCount: 6 };
+        const o = { total: 6, whole: false, short: true, was, same: false, wasYear: 2026, who: ["A1"], ids: ["A1"] };
+        const next = wvPpWorksFirst(got, o);
+        expect(next).to.deep.include({ worksCount: 7, worksFrom: 0, older: true });
+        expect(wvPpCutOf(next)).to.equal(null);
+        // Not when it was cut itself, was another profile's, was read before the year these stop at, or when OpenAlex has more by now.
+        expect(wvPpWorksFirst(got, { ...o, was: { works, worksCount: 7 } })).to.deep.include({ worksCount: 0, worksFrom: 2020 });
+        expect(wvPpWorksFirst(got, { ...o, was: { ...was, worksBy: ["A9"], worksFrom: 0 } })).to.deep.include({ worksCount: 0, worksFrom: 2020 });
+        expect(wvPpWorksFirst(got, { ...o, wasYear: 2020 })).to.deep.include({ worksCount: 0, worksFrom: 2020 });
+        expect(wvPpWorksFirst(got, { ...o, total: 9 })).to.deep.include({ worksCount: 9, worksFrom: 2020 });
+    });
+    it("read in part, and the count says no work is missing: whole", () => {
+        const got = some(2020, 3), was = { works: [...got, ...some(2018, 2)], worksCount: 5, worksFrom: 2018 };
+        expect(wvPpWorksFirst(got, { total: 5, whole: false, was, same: true, wasYear: 2026 })).to.deep.include({ worksFrom: 0, worksCount: 5 });
+        expect(wvPpWorksFirst(got, { total: 3, whole: false })).to.deep.include({ worksFrom: 0, worksCount: 3 });
+        // The list of before was whole: whole still, whatever is gone.
+        expect(wvPpWorksFirst(got, { total: 4, whole: false, was: { ...was, worksFrom: 0 }, same: true, wasYear: 2026 }).worksFrom).to.equal(0);
+    });
+    it("a work without a year at the end does not make the list whole", () => {
+        expect(wvPpOldest([work("a", 1999), work("b", 2003), work("c", null)])).to.equal(1999);
+        expect(wvPpCutOf({ works: [...some(2016, 3), ...some(2015, 2), work("undated", null)], worksCount: 14 })).to.deep.include({ from: 2015 });
     });
 });

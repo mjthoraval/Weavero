@@ -52,7 +52,7 @@ describe("Weavero — a switch that fails is recorded over no session", function
         win = Zotero.getMainWindows()[0];
         for (const it of items) for (const t of tabsOf(win, it.id)) { try { win.Zotero_Tabs.close(t.id); } catch (e) {} }
         await store(JSON.parse(doc0).sessions, JSON.parse(doc0).activeSessionId);
-        for (const b of win.document.querySelectorAll(".wv-notice-toast")) b.remove();
+        for (const w of Zotero.getMainWindows()) for (const b of w.document.querySelectorAll(".wv-notice-toast")) wvT.lib().wvNoticeClose(b);
         await wvT.sleep(300);   // fixed-wait: the closes above finish their tab-notifier work before the next test opens tabs
     });
 
@@ -86,6 +86,30 @@ describe("Weavero — a switch that fails is recorded over no session", function
         })],
     ]);
 
+    // Review of 27 December 2026 (S2): looked at once ALL its windows were back, a document of the first
+    // one that the user had closed meanwhile was taken for one that did not open, and the switch failed.
+    it("a document of the first window closed while the other windows open: the switch is made", async () => {
+        const b = S("b", [2, 3]);
+        b.windows.push(native() ? { kind: "main", tabs: [rec(1)] } : { kind: "reader", tabs: [rec(1)] });
+        await store([S("a", [0]), b], "a");
+        await openDoc(0);
+        const next = native() ? [wv, "_wvWindowsOpened"] : [wv, "_wvTabSessionReconstructReaderWindow"];
+        assert.isFunction(next[0][next[1]], "fixture: " + next[1]);
+        let closed = false;
+        swap(next[0], next[1], real => /** @this {any} */ function (...a) {
+            for (const t of tabsOf(win, items[3].id)) { win.Zotero_Tabs.close(t.id); closed = true; }
+            return real.apply(this, a);
+        });
+        await wv._wvTabSessionSwitch("b");
+        while (undo.length) undo.pop()();
+        assert.isTrue(closed, "fixture: it was open, and the user closed it");
+        assert.isTrue(open(2), "the other document is open");
+        assert.isFalse(open(3), "the closed one stays closed");
+        assert.equal(wv._wvTabSessionGetActiveId(), "b", "the session is the current one");
+        assert.isFalse(Zotero.getMainWindows().some(w => w.document.getElementById("wv-session-wait-toast")), "and no message says it failed");
+        for (const w of [...Services.wm.getEnumerator("zotero:reader")]) w.close();
+    });
+
     for (const [who, id] of [["the automatic session", AUTO], ["a session of the user's", "a"]]) {
         for (const [where, fail] of WHERE) {
             it(who + " is current, the switch fails: " + where, async () => {
@@ -96,6 +120,9 @@ describe("Weavero — a switch that fails is recorded over no session", function
                 try { await wv._wvTabSessionSwitch("b"); } catch (e) {}
                 while (undo.length) undo.pop()();
                 assert.isFalse(open(0) || open(1), "fixture: the session left is closed");
+                const said = Zotero.getMainWindows().map(w => w.document.getElementById("wv-session-wait-toast")).find(Boolean);
+                assert.isOk(said, "the user is told");
+                assert.include(said.textContent, wvT.lib().wvStr("weavero-session-not-whole"));
                 await openDoc(4);
                 await wv._wvTabSessionTrackingFlush({ force: true });
                 await wvT.sleep(900);   // fixed-wait: the recording planned by the document opened (700 ms) has run
@@ -111,16 +138,19 @@ describe("Weavero — a switch that fails is recorded over no session", function
         it(who + " is current, Zotero fails once on a document: the switch is made, whole", async () => {
             await store([S(id, [0, 1]), S("b", [2, 3])], id);
             await openDoc(0);
-            let n = 0;
+            let n = 0, coming = false;
             swap(win.Zotero_Tabs, "restoreState", real => /** @this {any} */ function (l) {
                 n++;
+                coming = (/** @type {any} */ (win)._wvDevComing || {}).tabs === l;
                 return real.call(this, l.slice(0, 2)).then(() => { throw new Error("wv-test: stopped"); });
             });
             await wv._wvTabSessionSwitch("b");
             while (undo.length) undo.pop()();
             if (!native()) assert.equal(n, 1, "fixture: Zotero's own restore stopped");
+            if (!native()) assert.isTrue(coming, "closed meanwhile, the window is saved with what comes into it (window-closing.ts)");
             assert.isTrue(open(2) && open(3), "both documents are open");
             assert.equal(wv._wvTabSessionGetActiveId(), "b");
+            assert.isFalse(Zotero.getMainWindows().some(w => w.document.getElementById("wv-session-wait-toast")), "and says nothing");
             await wv._wvTabSessionTrackingFlush({ force: true });
             assert.deepEqual(keysOf(wv._wvTabSessionDoc.sessions.find(s => s.id === "b")), K(2, 3));
         });

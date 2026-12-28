@@ -1,6 +1,6 @@
 // Pick the spec files a change needs, instead of the full suite.
 //
-//   node scripts/pick-specs.mjs [--base <ref>] [--head <ref>] [--list]   (npm run test:pick -- --list)
+//   node scripts/pick-specs.mjs [--base <ref>] [--head <ref>] [--cut] [--list]   (npm run test:pick -- --list)
 //
 // Prints a WV_TEST_ENTRIES value (comma-separated spec paths) for
 // `WV_TEST_ENTRIES=<value> npm test -- --exit-on-finish`; with --list, one
@@ -25,7 +25,9 @@
 //     change meant the full suite);
 //   - a FILE RULE matches a changed file or a file the change reaches
 //     (strings, Settings, wiring, split view, tab groups, filter);
-//   - it is in the BASE set (always run).
+//   - it is in the BASE set (always run);
+//   - with --cut, it is in scripts/cut-specs.txt: the stores, sessions, notes,
+//     restarts and reloads that every build runs before it is installed.
 // A name in more than COMMON spec files (a shared helper such as `_wvWireTag`)
 // picks nothing and is listed as too common.
 // It says "run the full suite" -- with the reason -- when src/index.ts or the
@@ -41,11 +43,12 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parseDiff, pickSpecs } from "./pick-specs-lib.mjs";
+import { parseCutList, parseDiff, pickSpecs } from "./pick-specs-lib.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const LIST = args.includes("--list");
+const CUT = args.includes("--cut");
 
 const git = (...a) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 256 << 20 }).trim();
 const lines = (s) => s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
@@ -100,6 +103,13 @@ const config = tree.get("zotero-plugin.config.ts") || "";
 const entries = [...config.matchAll(/entryPoints:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1]));
 
 const { picked, full, common, graph } = pickSpecs({ changed, diff: parseDiff(diffText), src, specs, entries });
+
+if (CUT) {
+  for (const s of parseCutList(readFileSync(new URL("./cut-specs.txt", import.meta.url), "utf8"))) {
+    if (!specs.has(s)) { console.error(`[pick-specs] scripts/cut-specs.txt names ${s}, which is not in test/`); process.exit(1); }
+    if (!picked.has("test/" + s)) picked.set("test/" + s, "every build (scripts/cut-specs.txt)");
+  }
+}
 
 if (LIST) {
   console.error(`[pick-specs] ${base}...${head || "the working tree"}: ${changed.length} changed files`);

@@ -36,8 +36,7 @@ describe("Weavero — filter panel search: a mode switch supersedes the load in 
         try { const p = doc.getElementById("wv-filter-popup"); if (p) p.hidePopup(); } catch (_) {}
         for (const s of stubs.reverse()) { if (s.own) wv[s.name] = s.orig; else delete wv[s.name]; }
         for (const k of KEEP) wv[k] = saved[k];
-        wv._cachedAnnotationTags = null;
-        wv._cachedAnnotationAuthors = null;
+        wv._wvPanelValues = null;
     });
 
     it("a slow load of the previous mode never fills the new mode's list", async () => {

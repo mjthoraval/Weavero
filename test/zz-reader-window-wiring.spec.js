@@ -26,7 +26,7 @@
 // Ctrl+N, its window controls and its close-time cleanup.
 // `wv-pane-stub-style` on every reader page (1.4.0-togglestub.1, pane-stub.ts:
 // the band behind the parked context-pane toggle; edited by hand from the
-// Zotero 10 run's received object on tournesol, tsl2, 2026-12-15).
+// Zotero 10 run's received object on linux-c, tsl2, 2026-12-15).
 // `_wvGlyphLazy` beside `_wvTitleGlyphIdx` (1.0.1-dev.4): where the window's
 // colour came from, the pool or a choice (tabs.ts _wvGlyphRestore).
 // `wv-tbo-more` / `wv-tbo-style` on every reader page (2026-11-12): the
@@ -47,10 +47,22 @@
 // is locked there (citations.23, MJT 2026-11-22: "Just put the closed padlock
 // and no open padlock"). `wv-panelock-hmi-lock-top` / `wv-panelock-mi-lock-top`:
 // Lock at Top in the same menus (branch locktop, 1.2.1-locktop.1).
+// `wv-abs4-style` and the two `abs4:` listeners on the document (abstract-lines.ts, abstract4, 2026-12-25): the item
+// pane's Abstract section, its first four lines then More.
+// `wv-conn-hmi-design` / `wv-conn-hmi-sep`: one section or four, in the header menus of the four sections (connections.ts,
+// connsec142), which the recording lacked since 1.4.0-dev.336.
 // `wv-outline-takeover` on every reader page's root (reader-panels.ts
 // RP_OUTLINE_ON_ROOT: Weavero's outline on, Zotero's loading one hidden;
 // 2026-11-25), which the recording lacked since: added 2026-11-27 (devfix2),
 // the only difference left once a reload no longer stripped reader windows.
+// `wv-refs-sec-approx` / `wv-refs-sec-list` in a reader window: its References section finds the window's own reader (refs.ts
+// _wvRefsSecReader, 2026-12-27) and says what it read there; before, it stayed empty. From the Zotero 10.0.11 run.
+// One section, Connections, in place of the four (`wv-conn`, `wv-connections-style`, the header menu's `wv-conn-hmi-*`): the default
+// since onesec357 (2026-12-27; from the Zotero 10.0.11 run). What it lists is not wiring: wiringNormalize leaves its lines out.
+// `_wvReaderPaneParentID` beside `_wvReaderPaneItemID`: the paper the item pane was bound with (reader.ts _wvReaderPaneSync,
+// 2026-12-26), null for a document without one; the values from the Zotero 10.0.11 run's received object.
+// `readerTipKeys` on the document of a reader or tabbed window, never a note's (lib/tip-keys.ts, tipkeys358, 2026-12-27; same run
+// kind): the shortcut in the tooltips of Zotero's reader toolbar.
 
 describe("Weavero — reader and note window wiring, characterized (reloads the plugin)", function () {
     this.timeout(300000);
@@ -133,6 +145,36 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
         await sleep(ms);
     }
 
+    /** What the recording says, platform-neutral; on macOS the window keeps its own title bar (issue #96). */
+    const recorded = () => wvT.wiringNormalize(Zotero.isMac ? JSON.parse(JSON.stringify(WIRING2_EXPECTED).replace(/customtitlebar=true/g, "customtitlebar=null")) : WIRING2_EXPECTED);
+    const recording = () => { try { return Services.env.get("WV_WIRING2_RECORD"); } catch (e) { return ""; } };
+
+    /** At least `ms` (what comes late and should not is seen too), then until each window of `W` has the marks recorded for
+     *  `step`: on a loaded machine a note window's outline came back later than the fixed wait (2026-12-27). A mark that is
+     *  still not there after 30 s is missing, and the cases below say so. */
+    async function settleTo(W, step, ms) {
+        await settle(ms);
+        if (recording()) return;
+        const want = recorded(), t0 = Date.now();
+        const late = () => Object.entries(W).filter(([label, w]) => {
+            const n = label + "." + step;
+            try { assert.deepEqual(wvT.wiringNormalize({ [n]: marks(w) })[n], want[n]); return false; }
+            catch (e) { return true; }
+        });
+        if (!late().length) return;
+        await wvT.waitFor(() => !late().length, 30000).catch(() => {});
+        const left = late().map(([label, w]) => {
+            const ne = w.document.querySelector("note-editor");
+            let why = "";
+            try { why = ne ? wvT.plugin()._wvNnState(ne).noDraw : ""; } catch (e) {}
+            return label + (why ? " (outline: " + why + ")" : "");
+        });
+        const line = "  [wv-test] wiring " + step + ": " + (left.length ? "not as recorded after " : "as recorded only after ") + (ms + Date.now() - t0) + " ms" + (left.length ? ": " + left.join(", ") : "");
+        try { wvT.trace("STEP zz-wiring" + line); } catch (e) {}
+        // The runner's log; a spec's console.log does not reach it.
+        try { /** @type {any} */ (globalThis).debug(line.trim()); } catch (e) {}
+    }
+
     async function openReaderWindow(itemID) {
         const before = new Set(windowsOf("zotero:reader"));
         await Zotero.Reader.open(itemID, null, { openInWindow: true });
@@ -164,13 +206,13 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
         else Zotero.Prefs.set(p, v);
     }
 
-    async function reloadPlugin(addon) {
+    async function reloadPlugin(addon, W, step) {
         /** @type {any} */ (Zotero)._weaveroReady = false;
         await addon.reload();
         for (let i = 0; i < 600 && /** @type {any} */ (Zotero)._weaveroReady !== true; i++) await sleep(100);
         assert.strictEqual(/** @type {any} */ (Zotero)._weaveroReady, true, "the plugin is back after the reload");
         // Past init's deferred passes (the reader-window self-heal at 2 s).
-        await settle(5000);
+        await settleTo(W, step, 5000);
     }
 
     let got = null;
@@ -220,11 +262,11 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
             step("open deck1");
             W.deck1 = await wvT.plugin()._wvOpenNoteInDeckWindow(deckNote.id, null);
             assert.isOk(W.deck1 && W.deck1._wvWT, "deck window opened");
-            await settle(4000);
+            await settleTo(W, "on.open", 4000);
             snap("on.open");
 
             step("reload 1");
-            await reloadPlugin(addon);
+            await reloadPlugin(addon, W, "on.reload");
             step("reload 1 done");
             snap("on.reload");
 
@@ -240,26 +282,26 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
             step("title bars off");
             Zotero.Prefs.set("weavero.compactTitleBarReader", false);
             Zotero.Prefs.set("weavero.compactTitleBarNote", false);
-            await settle(3000);
+            await settleTo(W, "toOff.pref", 3000);
             snap("toOff.pref");
 
             step("open reader2");
             W.reader2 = await openReaderWindow(pdfB.id);
             step("open note2");
             W.note2 = await openStockNoteWindow(note2.id);
-            await settle(4000);
+            await settleTo({ reader2: W.reader2, note2: W.note2 }, "off.open", 4000);
             got["reader2.off.open"] = marks(W.reader2);
             got["note2.off.open"] = marks(W.note2);
 
             step("reload 2");
-            await reloadPlugin(addon);
+            await reloadPlugin(addon, W, "off.reload");
             step("reload 2 done");
             snap("off.reload");
 
             step("title bars on");
             Zotero.Prefs.set("weavero.compactTitleBarReader", true);
             Zotero.Prefs.set("weavero.compactTitleBarNote", true);
-            await settle(3000);
+            await settleTo(W, "toOn.pref", 3000);
             snap("toOn.pref");
             step("setup done");
         }
@@ -286,6 +328,15 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
         return out;
     };
 
+    /** `got` as the recording is compared: without what Zotero draws only once a section comes into view (a section menu's
+     *  "Reset Filters to Default" was there before a reload and not yet after it, 2026-12-27). The theme class, which the
+     *  recording leaves out for a light machine, is kept: within one run it must stay. */
+    const settled = () => {
+        const n = wvT.wiringNormalize(got), dark = "wv-ui-dark";
+        for (const [k, m] of Object.entries(got)) if ((m["page.classes"] || []).includes(dark)) n[k]["page.classes"] = [...new Set([...(n[k]["page.classes"] || []), dark])];
+        return n;
+    };
+
     // Reload: the outline takeover re-initializes each open reader, which
     // leaves its native-outline watcher slot set to null (reader state, not
     // window wiring).
@@ -293,9 +344,9 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
 
     it("a reload leaves each window wired as it was opened", () => {
         assert.isOk(got && got["reader1.on.open"], "recorded");
-        const out = {};
+        const out = {}, now = settled();
         for (const [w, mode] of [["reader1", "on"], ["note1", "on"], ["deck1", "on"], ["reader2", "off"], ["note2", "off"]]) {
-            const open = got[w + "." + mode + ".open"], reload = got[w + "." + mode + ".reload"];
+            const open = now[w + "." + mode + ".open"], reload = now[w + "." + mode + ".reload"];
             const lost = lacking(open, reload);
             const gained = lacking(reload, open, RELOAD_EXTRA);
             if (Object.keys(lost).length) out[w + " lost"] = lost;
@@ -309,13 +360,13 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
 
     it("a live title-bar toggle wires the window as an open in that mode does", () => {
         assert.isOk(got && got["reader1.toOff.pref"], "recorded");
-        const out = {};
+        const out = {}, now = settled();
         for (const [toggled, opened] of [
             ["reader1.toOff.pref", "reader2.off.open"], ["note1.toOff.pref", "note2.off.open"],
             ["reader1.toOn.pref", "reader1.on.open"], ["reader2.toOn.pref", "reader1.on.open"],
             ["note2.toOn.pref", "note1.on.open"],
         ]) {
-            const m = lacking(got[opened], got[toggled]);
+            const m = lacking(now[opened], now[toggled]);
             if (Object.keys(m).length) out[toggled + " lacks"] = m;
         }
         // Guard for 2026-10-12: toggling the reader strip off live left the
@@ -341,28 +392,25 @@ describe("Weavero — reader and note window wiring, characterized (reloads the 
 
     it("matches the recording", async () => {
         assert.isOk(got && got["reader1.on.open"], "recorded");
-        let rec = null;
-        try { rec = Services.env.get("WV_WIRING2_RECORD"); } catch (e) {}
+        const rec = recording();
         if (rec) {
             await IOUtils.writeUTF8(rec, JSON.stringify(got, null, 1));
             return;
         }
-        // Platform- and theme-neutral (recorded on Windows, dark): wvT.wiringNormalize.
-        // On macOS the window keeps its own title bar (issue #96).
-        const want = Zotero.isMac ? JSON.parse(JSON.stringify(WIRING2_EXPECTED).replace(/customtitlebar=true/g, "customtitlebar=null")) : WIRING2_EXPECTED;
-        assert.deepEqual(wvT.wiringNormalize(got), wvT.wiringNormalize(want));
+        assert.deepEqual(wvT.wiringNormalize(got), recorded());
     });
 });
 
 const WIRING2_EXPECTED = {
     "reader1.on.open": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvCompactMenubar:object",
             "_wvGlyphLazy:number", "_wvIdentityTag:string", "_wvOvActivateHandler:function", "_wvOvBirthMon:string",
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderDragOverlaySync:function", "_wvReaderMergeAbsorberWired:boolean",
-            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
+            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:null", "_wvRedoKeyH:function",
             "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
             "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
@@ -375,7 +423,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -387,10 +435,10 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
             "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon", "wv-reader-pane-splitter",
-            "wv-refs-sec", "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
+            "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
             "wv-window-max", "wv-window-min", "wv-window-newtab-btn", "wv-window-tab", "wv-window-tab-close",
             "wv-window-tab-icon", "wv-window-tab-title", "wv-window-tabfill", "wv-window-tablist-btn",
             "wv-window-tabs", "wv-window-tabstrip",
@@ -441,13 +489,14 @@ const WIRING2_EXPECTED = {
         ],
     },
     "deck1.on.open": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvCompactMenubar:object",
             "_wvGlyphLazy:number", "_wvIdentityTag:string", "_wvNoteDeckHidden:boolean", "_wvNoteDeckRevealTimer:null",
             "_wvOvActivateHandler:function", "_wvOvBirthMon:string", "_wvOvFollowWired:number",
             "_wvOvMoveHandler:function", "_wvOvPollId:number", "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderDragOverlaySync:function",
-            "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number",
+            "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:number",
             "_wvRedoKeyH:function", "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object",
             "_wvThemeMQ:object", "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTClosed:object",
             "_wvWTMultiSelOff:function", "_wvWTRestored:boolean", "_wvWinIconName:string",
@@ -460,7 +509,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -472,12 +521,12 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles", "wv-wt-note-1",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip",
             "wv-note-outline-list", "wv-note-outline-search", "wv-note-outline-search-btn",
             "wv-note-outline-search-input", "wv-note-outline-title", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top",
             "wv-panelock-mi-sep", "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon",
-            "wv-reader-pane-splitter", "wv-refs-sec", "wv-window-close", "wv-window-control x3",
+            "wv-reader-pane-splitter", "wv-window-close", "wv-window-control x3",
             "wv-window-controls", "wv-window-drag-spacer", "wv-window-max", "wv-window-min", "wv-window-newtab-btn",
             "wv-window-tab", "wv-window-tab-close", "wv-window-tab-icon", "wv-window-tab-title",
             "wv-window-tabfill", "wv-window-tablist-btn", "wv-window-tabs", "wv-window-tabstrip", "wv-wt-note",
@@ -489,13 +538,14 @@ const WIRING2_EXPECTED = {
         ],
     },
     "reader1.on.reload": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvCompactMenubar:object",
             "_wvGlyphLazy:number", "_wvIdentityTag:string", "_wvOvActivateHandler:function", "_wvOvBirthMon:string",
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderDragOverlaySync:function", "_wvReaderMergeAbsorberWired:boolean",
-            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
+            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:null", "_wvRedoKeyH:function",
             "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
             "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
@@ -508,7 +558,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -520,10 +570,10 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
             "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon", "wv-reader-pane-splitter",
-            "wv-refs-sec", "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
+            "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
             "wv-window-max", "wv-window-min", "wv-window-newtab-btn", "wv-window-tab", "wv-window-tab-close",
             "wv-window-tab-icon", "wv-window-tab-title", "wv-window-tabfill", "wv-window-tablist-btn",
             "wv-window-tabs", "wv-window-tabstrip",
@@ -574,13 +624,14 @@ const WIRING2_EXPECTED = {
         ],
     },
     "deck1.on.reload": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvCompactMenubar:object",
             "_wvGlyphLazy:number", "_wvIdentityTag:string", "_wvNoteDeckHidden:boolean", "_wvNoteDeckRevealTimer:null",
             "_wvOvActivateHandler:function", "_wvOvBirthMon:string", "_wvOvFollowWired:number",
             "_wvOvMoveHandler:function", "_wvOvPollId:number", "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderDragOverlaySync:function",
-            "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number",
+            "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:number",
             "_wvRedoKeyH:function", "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object",
             "_wvThemeMQ:object", "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTClosed:object",
             "_wvWTMultiSelOff:function", "_wvWTRestored:boolean", "_wvWinIconName:string",
@@ -593,7 +644,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -605,12 +656,12 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles", "wv-wt-note-1",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-note-outline", "wv-note-outline-bar", "wv-note-outline-empty", "wv-note-outline-grip",
             "wv-note-outline-list", "wv-note-outline-search", "wv-note-outline-search-btn",
             "wv-note-outline-search-input", "wv-note-outline-title", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top",
             "wv-panelock-mi-sep", "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon",
-            "wv-reader-pane-splitter", "wv-refs-sec", "wv-window-close", "wv-window-control x3",
+            "wv-reader-pane-splitter", "wv-window-close", "wv-window-control x3",
             "wv-window-controls", "wv-window-drag-spacer", "wv-window-max", "wv-window-min", "wv-window-newtab-btn",
             "wv-window-tab", "wv-window-tab-close", "wv-window-tab-icon", "wv-window-tab-title",
             "wv-window-tabfill", "wv-window-tablist-btn", "wv-window-tabs", "wv-window-tabstrip", "wv-wt-note",
@@ -622,12 +673,13 @@ const WIRING2_EXPECTED = {
         ],
     },
     "reader1.toOff.pref": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvGlyphLazy:number", "_wvIdentityTag:string",
             "_wvOvActivateHandler:function", "_wvOvBirthMon:string", "_wvOvFollowWired:number",
             "_wvOvMoveHandler:function", "_wvOvPollId:number", "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderDragOverlaySync:function",
-            "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number",
+            "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:null",
             "_wvRedoKeyH:function", "_wvTabGroupWinDnDOff:function", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
             "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
@@ -639,7 +691,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer",
         ],
         ids: [
-            "wv-backlinks-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
             "wv-reader-drag-overlay", "wv-reader-item-details", "wv-reader-item-sidenav", "wv-reader-notes-context",
             "wv-reader-pane", "wv-reader-pane-deck", "wv-reader-pane-splitter", "wv-reader-pane-style",
             "wv-refs-sec-style", "wv-selected-tab-ring", "wv-tab-group-styles", "wv-view-menuitem-outline",
@@ -647,9 +699,9 @@ const WIRING2_EXPECTED = {
             "wv-window-badge-dot-style", "wv-window-tab-context-menu", "wv-window-tab-tooltip",
         ],
         classes: [
-            "wv-bl-body", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", "wv-lk-body",
+            "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", 
             "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep", "wv-panelock-mi-unlock",
-            "wv-reader-pane-splitter", "wv-refs-sec",
+            "wv-reader-pane-splitter", 
         ],
         rootClasses: [],
         rootAttrs: [],
@@ -684,11 +736,12 @@ const WIRING2_EXPECTED = {
         ],
     },
     "reader2.off.open": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvGlyphLazy:number", "_wvIdentityTag:string", "_wvOvActivateHandler:function", "_wvOvBirthMon:string",
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean",
-            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
+            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:null", "_wvRedoKeyH:function",
             "_wvTitleGlyphIdx:number", "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey",
             "listen ovFollow:unload", "listen readerNotes:unload", "listen readersCleanup:unload",
             "listen reopenClosedKey", "listen wvWT:teardown",
@@ -697,16 +750,16 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer",
         ],
         ids: [
-            "wv-backlinks-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
             "wv-reader-item-details", "wv-reader-item-sidenav", "wv-reader-notes-context", "wv-reader-pane",
             "wv-reader-pane-deck", "wv-reader-pane-splitter", "wv-reader-pane-style", "wv-refs-sec-style",
             "wv-view-menuitem-outline", "wv-view-menuitem-pane", "wv-view-menuitem-selector",
             "wv-view-menuitem-sidebar", "wv-window-badge-dot-style",
         ],
         classes: [
-            "wv-bl-body", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", "wv-lk-body",
+            "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", 
             "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep", "wv-panelock-mi-unlock",
-            "wv-reader-pane-splitter", "wv-refs-sec",
+            "wv-reader-pane-splitter", 
         ],
         rootClasses: [],
         rootAttrs: [],
@@ -742,12 +795,13 @@ const WIRING2_EXPECTED = {
     // with the title bar kept nothing wires them again -- the recording had the
     // reloaded-away instance's (2026-11-22, zz-stale-instance-calls.spec.js).
     "reader1.off.reload": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvCloseBtnPending:boolean", "_wvGlyphLazy:number", "_wvIdentityTag:string",
             "_wvOvActivateHandler:function", "_wvOvBirthMon:string", "_wvOvFollowWired:number",
             "_wvOvMoveHandler:function", "_wvOvPollId:number", "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderDragOverlaySync:function",
-            "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number",
+            "_wvReaderMergeAbsorberWired:boolean", "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:null",
             "_wvRedoKeyH:function", "_wvTabGroupWinDnDOff:function",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
             "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
@@ -758,7 +812,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer",
         ],
         ids: [
-            "wv-backlinks-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
             "wv-reader-drag-overlay", "wv-reader-item-details", "wv-reader-item-sidenav", "wv-reader-notes-context",
             "wv-reader-pane", "wv-reader-pane-deck", "wv-reader-pane-splitter", "wv-reader-pane-style",
             "wv-refs-sec-style", "wv-selected-tab-ring", "wv-tab-group-styles", "wv-view-menuitem-outline",
@@ -766,9 +820,9 @@ const WIRING2_EXPECTED = {
             "wv-window-badge-dot-style", "wv-window-tab-context-menu", "wv-window-tab-tooltip",
         ],
         classes: [
-            "wv-bl-body", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", "wv-lk-body",
+            "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", 
             "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep", "wv-panelock-mi-unlock",
-            "wv-reader-pane-splitter", "wv-refs-sec",
+            "wv-reader-pane-splitter", 
         ],
         rootClasses: [],
         rootAttrs: [],
@@ -803,11 +857,12 @@ const WIRING2_EXPECTED = {
         ],
     },
     "reader2.off.reload": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvGlyphLazy:number", "_wvIdentityTag:string", "_wvOvActivateHandler:function", "_wvOvBirthMon:string",
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean",
-            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
+            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:null", "_wvRedoKeyH:function",
             "_wvTitleGlyphIdx:number", "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey",
             "listen ovFollow:unload", "listen readerNotes:unload", "listen readersCleanup:unload",
             "listen reopenClosedKey", "listen wvWT:teardown",
@@ -816,16 +871,16 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer",
         ],
         ids: [
-            "wv-backlinks-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-layout-menu", "wv-layout-menu-popup", "wv-panelock-style",
             "wv-reader-item-details", "wv-reader-item-sidenav", "wv-reader-notes-context", "wv-reader-pane",
             "wv-reader-pane-deck", "wv-reader-pane-splitter", "wv-reader-pane-style", "wv-refs-sec-style",
             "wv-view-menuitem-outline", "wv-view-menuitem-pane", "wv-view-menuitem-selector",
             "wv-view-menuitem-sidebar", "wv-window-badge-dot-style",
         ],
         classes: [
-            "wv-bl-body", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", "wv-lk-body",
+            "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep", 
             "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep", "wv-panelock-mi-unlock",
-            "wv-reader-pane-splitter", "wv-refs-sec",
+            "wv-reader-pane-splitter", 
         ],
         rootClasses: [],
         rootAttrs: [],
@@ -857,13 +912,14 @@ const WIRING2_EXPECTED = {
         ],
     },
     "reader1.toOn.pref": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvCompactMenubar:object",
             "_wvGlyphLazy:number", "_wvIdentityTag:string", "_wvOvActivateHandler:function", "_wvOvBirthMon:string",
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderDragOverlaySync:function", "_wvReaderMergeAbsorberWired:boolean",
-            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
+            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:null", "_wvRedoKeyH:function",
             "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
             "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
@@ -876,7 +932,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -888,10 +944,10 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
             "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon", "wv-reader-pane-splitter",
-            "wv-refs-sec", "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
+            "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
             "wv-window-max", "wv-window-min", "wv-window-newtab-btn", "wv-window-tab", "wv-window-tab-close",
             "wv-window-tab-icon", "wv-window-tab-title", "wv-window-tabfill", "wv-window-tablist-btn",
             "wv-window-tabs", "wv-window-tabstrip",
@@ -942,13 +998,14 @@ const WIRING2_EXPECTED = {
         ],
     },
     "reader2.toOn.pref": {
+        document: ["listen abs4:focusin", "listen abs4:mousedown", "listen readerTipKeys"],
         window: [
             "_wvCloseBtnPending:boolean", "_wvCloseBtnRO:object", "_wvCompactMenubar:object",
             "_wvGlyphLazy:number", "_wvIdentityTag:string", "_wvOvActivateHandler:function", "_wvOvBirthMon:string",
             "_wvOvFollowWired:number", "_wvOvMoveHandler:function", "_wvOvPollId:number",
             "_wvOvPosKey:string", "_wvOvSettled:boolean",
             "_wvReaderDragOverlaySync:function", "_wvReaderMergeAbsorberWired:boolean",
-            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvRedoKeyH:function",
+            "_wvReaderNotesObsID:string", "_wvReaderPaneItemID:number", "_wvReaderPaneParentID:null", "_wvRedoKeyH:function",
             "_wvTabGroupWinDnDOff:function", "_wvTabStrip:object", "_wvThemeMQ:object",
             "_wvTitleGlyphIdx:number", "_wvWT:object", "_wvWTMultiSelOff:function", "_wvWTRestored:boolean",
             "_wvWinIconName:string", "listen lazy:uiRoots:unload", "listen menuIconsEager", "listen newWindowKey", "listen ovFollow:unload",
@@ -961,7 +1018,7 @@ const WIRING2_EXPECTED = {
             "_wvUndoMenuH", "_wvUndoMenuVer", "listen readerMenubar:editShowing",
         ],
         ids: [
-            "wv-backlinks-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
+            "wv-abs4-style", "wv-backlinks-style", "wv-connections-style", "wv-hamburger-popup", "wv-layout-menu", "wv-layout-menu-popup",
             "wv-panelock-style", "wv-reader-compact-menubar-styles", "wv-reader-copy-bibliography",
             "wv-reader-copy-citation", "wv-reader-drag-overlay", "wv-reader-find-item", "wv-reader-help-menu",
             "wv-reader-help-menu-popup", "wv-reader-item-details", "wv-reader-item-sidenav",
@@ -973,10 +1030,10 @@ const WIRING2_EXPECTED = {
             "wv-window-tabstrip-styles",
         ],
         classes: [
-            "wv-active", "wv-bl-body", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
-            "wv-lk-body", "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
+            "wv-active", "wv-conn", "wv-conn-hmi-design", "wv-conn-hmi-reset", "wv-conn-hmi-sep x2", "wv-hamburger-btn", "wv-layout-item x4", "wv-layout-menu", "wv-layout-sep",
+            "wv-panelock-hmi-lock x15", "wv-panelock-hmi-lock-top x15", "wv-panelock-hmi-sep x15", "wv-panelock-hmi-unlock x15", "wv-panelock-mi-lock", "wv-panelock-mi-lock-top", "wv-panelock-mi-sep",
             "wv-panelock-mi-unlock", "wv-reader-menu x6", "wv-reader-menubar-icon", "wv-reader-pane-splitter",
-            "wv-refs-sec", "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
+            "wv-window-close", "wv-window-control x3", "wv-window-controls", "wv-window-drag-spacer",
             "wv-window-max", "wv-window-min", "wv-window-newtab-btn", "wv-window-tab", "wv-window-tab-close",
             "wv-window-tab-icon", "wv-window-tab-title", "wv-window-tabfill", "wv-window-tablist-btn",
             "wv-window-tabs", "wv-window-tabstrip",

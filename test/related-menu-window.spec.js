@@ -119,6 +119,31 @@ describe("Weavero — a Related row's menu opens in the window clicked", functio
         w2 = null;
     });
 
+    // Review of 26 Dec 2026, J1.
+    it("a note: Open in New Tab opens a tab, also while Zotero's setting opens notes in windows", async function () {
+        const zp = win.ZoteroPane, own = Object.getOwnPropertyDescriptor(zp, "openNote"), pref = "openNoteInNewWindow", had = Zotero.Prefs.get(pref);
+        const note = /** @type {any} */ (new Zotero.Item("note")), calls = [];
+        note.libraryID = A.libraryID; note.setNote("<p>" + stamp + " note</p>");
+        await note.saveTx({ skipSelect: true });
+        try {
+            Zotero.Prefs.set(pref, true);
+            zp.openNote = (id, o) => { calls.push([id, o ? o.openInWindow : "as the setting says"]); return Promise.resolve(null); };
+            wv._openRelatedItemContextMenu(note, win.screenX + 40, win.screenY + 40, {});
+            const menu = win.document.getElementById(ID);
+            assert.isOk(menu, "the menu");
+            const mi = await wvT.waitFor(() => [...menu.querySelectorAll("menuitem")].find((x) => /New Tab$/.test(x.getAttribute("label") || "")) || null, 5000, 20);
+            assert.isOk(mi, "its Open Note in New Tab");
+            mi.doCommand();
+            await wvT.waitFor(() => calls.length || null, 5000, 20);
+            assert.deepEqual(calls, [[note.id, false]]);
+        }
+        finally {
+            if (own) Object.defineProperty(zp, "openNote", own); else delete zp.openNote;
+            if (had === undefined) Zotero.Prefs.clear(pref); else Zotero.Prefs.set(pref, had);
+            await wvT.erase(note);
+        }
+    });
+
     it("a reader window: the menu is there; Show in Library goes to a main window", async function () {
         const before = allWindows();
         /** @type {any} */ let w = null;

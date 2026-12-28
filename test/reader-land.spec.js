@@ -171,4 +171,140 @@ describe("Weavero — a place opened from outside lands a quarter down the view,
             assert.closeTo(box.scrollTop, pg.div.offsetTop + (pg.viewport.viewBox[3] - RECT[3]) * pg.viewport.scale - box.clientHeight / 4, 3);
         });
     });
+
+    // A PDF that comes after the landing has stopped looking (20 s; here 0.4 s, `_wvLandMs`): a slow disk held the
+    // database 25 s (2026-12-24, both Zoteros), the landing gave up, and the page stayed where Zotero centres, 136 px off.
+    describe("in a PDF that comes later than the wait", function () {
+        let was, real, go;
+        const SS = /** @type {any} */ (Zotero).SyncedSettings;
+        before(() => { wvT.method("_wvReadersLate"); });
+        beforeEach(function () {
+            was = wv._wvLandMs; wv._wvLandMs = 400;
+            // The first thing a reader reads (reader.js _open), held as a held database holds it.
+            real = SS.loadAll;
+            const gate = new Promise((r) => { go = r; });
+            SS.loadAll = async function (...a) { await gate; return real.apply(this, a); };
+        });
+        afterEach(function () { go(); SS.loadAll = real; wv._wvLandMs = was; });
+
+        for (const [name, open] of Object.entries(OPENERS)) {
+            for (const unloaded of [false, true]) {
+                it(name + (unloaded ? ", its tab restored but not loaded" : ""), async function () {
+                    const pdf = await paper(false, STATES[1][2]);
+                    if (unloaded) T.add({ type: "reader-unloaded", title: "WV land", data: { itemID: pdf.id }, select: false });
+                    const done = open(pdf);
+                    // The link's own tries take 9 s.
+                    await wvT.sleep(name.startsWith("a link") ? 11000 : 2000);   // fixed-wait: longer than the wait under test
+                    assert.isNotOk(viewOf(pdf.id), "the PDF is not there yet");
+                    go();
+                    await done;
+                    let at = await landed(pdf.id, P, RECT);
+                    for (let i = 0; i < 20 && Math.abs(at.off) > 3; i++) { await wvT.sleep(90); at = await landed(pdf.id, P, RECT); }
+                    out.push(["late", name, unloaded, JSON.stringify(at)].join(" | "));
+                    assert.closeTo(at.off, 0, 3, "a quarter down: " + JSON.stringify(at));
+                });
+            }
+        }
+
+        it("a restored tab closed before its reader comes: nothing waits for it", async function () {
+            const pdf = await paper(false, null);
+            const { id } = T.add({ type: "reader-unloaded", title: "WV land", data: { itemID: pdf.id }, select: false });
+            let got = "waits";
+            wv._wvReaderOpened(null, pdf.id).then((r) => { got = r; });
+            await wvT.sleep(1200);   // fixed-wait: longer than the wait under test
+            assert.equal(got, "waits");
+            T.close(id);
+            await wvT.waitFor(() => got !== "waits", 5000);
+            assert.isNull(got);
+        });
+
+        it("the same PDF opened again: the first one no longer waits", async function () {
+            const pdf = await paper(false, null);
+            T.add({ type: "reader-unloaded", title: "WV land", data: { itemID: pdf.id }, select: false });
+            let got = "waits";
+            wv._wvReaderOpened(null, pdf.id).then((r) => { got = r; });
+            await wvT.sleep(1200);   // fixed-wait: longer than the wait under test
+            wv._wvReaderOpened(null, pdf.id);
+            await wvT.waitFor(() => got !== "waits", 5000);
+            assert.isNull(got);
+        });
+    });
+
+    // The same, step by step: a real page, its reader's start in the test's hands.
+    describe("placed once in a PDF that comes late, unless the user was first", function () {
+        let pdf, was, box, iw, viewer, begin, end, view, reader, marks, frame;
+        const quarter = () => {
+            const pg = viewer._pages[P];
+            return pg.div.offsetTop + (pg.viewport.viewBox[3] - RECT[3]) * pg.viewport.scale - box.clientHeight / 4;
+        };
+        const heard = () => /** @type {any} */ (Components).classes["@mozilla.org/eventlistenerservice;1"].getService(Components.interfaces.nsIEventListenerService).getListenerInfoFor(frame).length;
+        before(() => { wvT.method("_wvReadersLate"); });
+        beforeEach(async function () {
+            pdf = await paper(false, null);
+            await Zotero.Reader.open(pdf.id);
+            await landed(pdf.id, P, RECT);
+            const r = readerOf(pdf.id);
+            iw = viewOf(pdf.id)._iframeWindow; viewer = iw.PDFViewerApplication.pdfViewer;
+            box = iw.document.getElementById("viewerContainer");
+            frame = r._iframe;
+            let started = false;
+            view = { _iframeWindow: iw, _lastNavigationTime: 0, initializedPromise: new Promise((x) => { end = x; }) };
+            reader = { itemID: pdf.id, _iframe: frame, _iframeWindow: r._iframeWindow, get _internalReader() { return started ? { _primaryView: view } : null; } };
+            reader._initPromise = new Promise((x) => { begin = () => { started = true; x(true); }; });
+            marks = 0; box.scrollTop = 0;
+            was = wv._wvLandMs; wv._wvLandMs = 200;
+        });
+        afterEach(() => { wv._wvLandMs = was; });
+        const land = (to) => wv._wvReaderLand(reader, to || { pageIndex: P, rect: RECT }, () => { marks++; });
+        const late = async () => { await wvT.sleep(700); };   // fixed-wait: longer than the wait under test
+
+        it("placed and marked once, after Zotero's own last scroll", async function () {
+            const n = heard(), p = land();
+            await late(); begin(); await wvT.sleep(90);
+            assert.closeTo(box.scrollTop, 0, 1, "not before the reader has finished");
+            box.scrollTop = 900; end(true);
+            assert.isTrue(await p);
+            assert.closeTo(box.scrollTop, quarter(), 3);
+            assert.equal(marks, 1);
+            assert.equal(heard(), n, "no listener left");
+        });
+        for (const kind of ["wheel", "mousedown", "keydown"]) {
+            it("a " + kind + " in the PDF first: the view stays, the place is marked", async function () {
+                const p = land();
+                await late(); begin(); await wvT.sleep(50);
+                Components.utils.unwaiveXrays(iw).windowUtils.dispatchDOMEventViaPresShellForTesting(iw.document.body, new iw.Event(kind, { bubbles: true }));
+                box.scrollTop = 900; end(true);
+                assert.isTrue(await p);
+                assert.closeTo(box.scrollTop, 900, 1, "theirs");
+                assert.equal(marks, 1);
+            });
+        }
+        for (const [what, move] of Object.entries({
+            "the page": () => { viewer.currentPageNumber = 9; },
+            "the zoom": () => { viewer.currentScaleValue = "0.8"; },
+            "the place (a jump of Zotero's)": () => { view._lastNavigationTime = Date.now(); },
+        })) {
+            it(what + " changed meanwhile: the view stays", async function () {
+                let found;
+                const p = land(() => new Promise((x) => { found = x; }));
+                await late(); begin(); end(true);
+                assert.isOk(await wvT.waitFor(() => found, 5000), "asked for the place");
+                move(); await wvT.sleep(90);
+                const at = box.scrollTop;
+                found({ pageIndex: P, rect: RECT });
+                assert.isTrue(await p);
+                assert.closeTo(box.scrollTop, at, 1, "theirs");
+            });
+        }
+        it("a newer landing ends it; so does a reader closed before its end", async function () {
+            const n = heard(), p = land();
+            await late();
+            const p2 = wv._wvReaderLand(reader, { pageIndex: 3, rect: RECT }, null);
+            await late(); begin(); await wvT.sleep(50); end(false);
+            assert.isFalse(await p); assert.isFalse(await p2);
+            assert.equal(marks, 0);
+            assert.closeTo(box.scrollTop, 0, 1);
+            assert.equal(heard(), n, "no listener left");
+        });
+    });
 });

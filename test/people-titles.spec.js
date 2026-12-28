@@ -52,8 +52,8 @@ describe("Weavero — Researchers: titles with markup are drawn, in every list o
     });
 
     it("the latest publications", function () {
-        for (const title of [MARKED, PLAIN]) wv._wvPeoplePaneLatestRow(win, box, { title, year: 2025, ids: [], r: { kind: "web", url: "", ids: [], w: { id: "W1", title, authors: [], nAuthors: 0 } }, workId: "", item: null, w: null });
-        const t = box.querySelectorAll(".wv-pp-wktitle");
+        for (const title of [MARKED, PLAIN]) wv._wvPeoplePaneLatestRow(win, box, { ids: [], r: { kind: "web", url: "", ids: [], w: { id: "W1", title, year: 2025, authors: [], nAuthors: 0 } }, workId: "", item: null, w: null });
+        const t = box.querySelectorAll(".wv-ref-title");
         drawn(t[0], "marked");
         kept(t[1], "plain");
         box.textContent = "";

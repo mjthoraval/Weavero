@@ -5,7 +5,7 @@
 // 47 without, only 9 of them in the memo. The other 38 were 28 PDFs in a library of the
 // hidden skip list and 10 with no file on the computer: they were in no figure at all.
 import { expect } from "chai";
-import { wvSbTally, wvSbTallyOther, wvSbQueue, WvSbCand } from "../../src/lib/sdt-build";
+import { wvSbTally, wvSbTallyOther, wvSbQueue, WvSbCand, wvSbBytesRange, wvSbDurationRange, wvSbEstimate, wvSbEta, wvSbMemoPrune, wvSbOrder, wvSbPages } from "../../src/lib/sdt-build";
 
 const c = (id: number, extra?: Partial<WvSbCand>): WvSbCand =>
     Object.assign({ id, lib: 1, key: "K" + id, added: "2026-01-01 00:00:" + String(id).padStart(2, "0"), bytes: 100, pages: 1, has: false, stamp: "100:" + id }, extra || {});
@@ -61,5 +61,31 @@ describe("sdt-build: the tally of every PDF (Settings' Your libraries)", () => {
     it("an empty library: all zero", () => {
         const t = wvSbTally([], {}, {});
         expect([t.pdfs, t.have, t.haveBytes, t.failed, t.slow, t.file, t.library, t.todo]).to.deep.equal([0, 0, 0, 0, 0, 0, 0, 0]);
+    });
+    it("the estimate, the time left and their ranges", () => {
+        expect([wvSbPages({ pages: 12, bytes: 1 }), wvSbPages({ bytes: 1065760 }), wvSbPages({ bytes: 0 })]).to.deep.equal([12, 10, 1]);
+        const e = wvSbEstimate([{ pages: 10, bytes: 500 }, { pages: 90, bytes: 700 }]);
+        expect([e.pdfs, e.bytes, e.pages]).to.deep.equal([2, 1200, 100]);
+        expect(e.secMid).to.be.closeTo(4.1136, 1e-6);    // 2 x 0.6353 + 100 x 0.02843
+        expect(e.secHi).to.be.closeTo(6.1704, 1e-6);     // x 1.5
+        expect(e.diskMid).to.be.closeTo(441543, 1e-3);   // 2 x 41988 + 100 x 3575.67
+        const left = { pdfs: 10, pages: 100 };
+        expect(wvSbEta({ pdfs: 50, pages: 1, ms: 1e6 }, { pdfs: 0, pages: 0 })).to.equal(0);
+        expect(wvSbEta({ pdfs: 9, pages: 100, ms: 92000 }, left), "too few built: the model").to.be.closeTo(9.196, 1e-6);   // 10 x 0.6353 + 100 x 0.02843
+        expect(wvSbEta({ pdfs: 10, pages: 100, ms: 92000 }, left), "this run's own pace").to.be.closeTo(92, 1e-6);
+        expect(wvSbDurationRange(0, 0)).to.deep.equal({ lo: 1, hi: 1, unit: "minutes" });
+        expect(wvSbDurationRange(1800, 3600)).to.deep.equal({ lo: 30, hi: 60, unit: "minutes" });
+        expect(wvSbDurationRange(3600, 5400)).to.deep.equal({ lo: 1, hi: 1.5, unit: "hours" });
+        expect(wvSbDurationRange(86400, 172800)).to.deep.equal({ lo: 1, hi: 2, unit: "days" });
+        const MB = 1048576;
+        expect(wvSbBytesRange(1.26 * MB, 20 * MB)).to.deep.equal({ lo: 1.3, hi: 20, unit: "MB" });
+        expect(wvSbBytesRange(512 * MB, 2048 * MB)).to.deep.equal({ lo: 0.5, hi: 2, unit: "GB" });
+    });
+    it("the memo keeps only the same files still without structure data; newest first; an older slow file is to build", () => {
+        const memo = { "1/K1": "100:1", "1/K2": "100:2", "1/K3": "an older file", "1/K9": "100:9" };
+        expect(wvSbMemoPrune(memo, [c(1), c(2, { has: true }), c(3)])).to.deep.equal({ "1/K1": "100:1" });
+        for (const o of [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]]) expect(wvSbOrder(o.map((i) => c(i))).map((x) => x.id), String(o)).to.deep.equal([3, 2, 1]);
+        const t = wvSbTally([c(1, { has: true }), c(8)], {}, { "1/K8": "an older file" });
+        expect([t.haveBytes, t.slow, t.todo]).to.deep.equal([0, 0, 1]);
     });
 });

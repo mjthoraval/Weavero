@@ -20,6 +20,7 @@ describe("Weavero — WV-TEMP-6023: an expanded row stays where it was", functio
     const pos = (i) => (typeof tb().getRowPosition === "function" ? tb().getRowPosition(i) : tb()._getItemPosition(i));
 
     before(async function () {
+        items.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvWireTreeScrollAnchorFix", "_wvTeardownTreeScrollAnchorFix", "_wvTreeScrollAnchorNeeded"]) wvT.method(m);
         win = Zotero.getMainWindow(); ZP = win.ZoteroPane;
@@ -101,7 +102,8 @@ describe("Weavero — WV-TEMP-6023: an expanded row stays where it was", functio
         it.setField("title", "000012a");
         await it.saveTx();
         await iv.waitForLoad();
-        assert.strictEqual(pos(iv.getRowIndexByID(it.id)) - tb().scrollOffset, offset);
+        // On GitHub's Mac a row can stand on a third of a pixel (2026-12-28).
+        assert.closeTo(pos(iv.getRowIndexByID(it.id)) - tb().scrollOffset, offset, 0.5);
     });
 
     it("stands down when Zotero's scroll save has changed (the fix shipped, in any form)", function () {

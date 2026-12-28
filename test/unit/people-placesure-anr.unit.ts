@@ -29,4 +29,20 @@ describe("lib/people-places -- the names that can say a grant is theirs", () => 
         wvPpPlaceAct(r, ps.find((p) => p.name === "Dune College")!, "keep", "2026-12-23");
         expect(wvPpPlaceNamesBy(r, ps).shown).to.include("Dune College").and.not.to.include("Fjord University");
     });
+    it("an institution the user removed tells of no grant, nor does another spelling with its ROR id", () => {
+        const ps = wvPpPlaces({ openalex: [author({ institution: { ...FJORD.institution, ror: "https://ror.org/01abcde11" }, years: [2004, 2006, 2008] })] });
+        const no = inst("Fjord University", "openalex", "rejected");
+        expect(wvPpPlaceNames(rec(no), ps)).to.deep.equal([]);
+        expect(wvPpPlaceNames(rec(no, inst("University of the Fjords", "orcid", "confirmed", { ref: { ror: "01abcde11" } })), ps)).to.deep.equal([]);
+    });
+    it("the shown names: every spelling of a shown post, never a removed one, an empty one or a rejected spelling", () => {
+        const org = { name: "Silt Institute", "disambiguated-organization": { "disambiguated-organization-identifier": "https://ror.org/02abcde22" } };
+        const ps = wvPpPlaces({ orcid: { "activities-summary": { employments: { "affiliation-group": [{ summaries: [{ "employment-summary": { "start-date": { year: { value: "2011" } }, organization: org } }] }] } } } });
+        expect(wvPpPlaceNamesBy(rec(inst("Silt Inst. of Mud", "wikidata", "suggested", { ref: { ror: "02abcde22" } })), ps).shown).to.deep.equal(["Silt Institute", "Silt Inst. of Mud"]);
+        const gone = rec({ fact: "country", value: "NO", source: "me", status: "chosen" });
+        wvPpPlaceAct(gone, ps[0], "reject", "2026-12-23");
+        expect(wvPpPlaceNamesBy(gone, ps).shown).to.deep.equal([]);
+        const ROR = { ref: { ror: "05gq02987" } };
+        expect(wvPpPlaceNamesBy(rec(inst("Moss Academy", "me", "chosen", ROR), inst("Moss Acad. of Sands", "openalex", "rejected", ROR)), []).shown).to.deep.equal(["Moss Academy"]);
+    });
 });

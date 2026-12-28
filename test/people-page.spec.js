@@ -97,16 +97,17 @@ describe("Weavero — Researchers: the page's view and edit modes; the family tr
         assert.ok(qa("[data-wv-pp-sec='family'] .wv-pp-lt-chip").some((c) => /Grosswind/.test(c.textContent)), "his advisor, a chip of the tree");
         assert.deepEqual(qa(".wv-pp-head .wv-pp-actions [data-wv-pp-act]").map((b) => b.getAttribute("data-wv-pp-act")), ["follow", "page-edit", "lookup", "srcfilter", "sources", "more"], "six icons (Data Sources: ppage140; its funnel: srcfilter140)");
         assert.strictEqual(q("[data-wv-pp-act='follow'] > svg.wv-star > path").getAttribute("fill"), "none", "not followed: the star's outline");
-        // Look Up Online Again in the header (DEC-46 R1, MJT 2026-12-11): Zotero's refresh drawing, the file
-        // there (a path is a claim: design §2.2), the label and the lookup's date in its tooltip.
+        // Look Up Online Again in the header (DEC-46 R1, MJT 2026-12-11): a globe with a magnifier, not Zotero's refresh drawing
+        // (rhead142, MJT 2026-12-25: "The 'sync' icon for the lookup online button is confusing"); the label and the lookup's
+        // date in its tooltip.
         const look = q(".wv-pp-head [data-wv-pp-act='lookup']");
         const limg = look.querySelector("img");
-        assert.strictEqual(limg.getAttribute("src"), "chrome://zotero/skin/16/universal/refresh.svg");
-        assert.isOk((await win.fetch(limg.getAttribute("src"))).ok, "Zotero ships that drawing");
+        assert.match(limg.getAttribute("src"), /^data:image\/svg\+xml/);
+        assert.isOk(await wvT.waitFor(() => (limg.complete && limg.naturalWidth === 16 ? true : null), 4000, 30), "it is drawn");
         assert.isOk(await wvT.waitFor(() => (look.hasAttribute("data-wv-pp-looked") ? true : null), 4000, 30), "the date read");
         const lookTip = look.getAttribute("title");
         // Three lines since ppcols140 part 12 (MJT 2026-12-20 15:42: "Put the online search targets on a third line").
-        assert.match(lookTip, /^Look Up Online Again\n(Looked up on \d{4}-\d\d-\d\d|Not looked up online yet)\nOpenAlex, ORCID, HAL, zbMATH Open, theses\.fr, IdRef, Wikidata, Europe PMC, INSPIRE-HEP, ANR$/, lookTip);
+        assert.match(lookTip, /^Look Up Online Again\n(Looked up on \d{4}-\d\d-\d\d|Not looked up online yet)\nOpenAlex, ORCID, HAL, zbMATH Open, theses\.fr, IdRef, Wikidata, Europe PMC, INSPIRE-HEP, ANR, Google Scholar, Semantic Scholar$/, lookTip);
         // One line per value: no box.
         const val = q("[data-wv-pp-fact='institution'] .wv-pp-val");
         assert.strictEqual(win.getComputedStyle(val).paddingTop, "0px", "compact");

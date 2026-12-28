@@ -93,6 +93,18 @@ describe("where a Chinese sentence ends, around a citation", () => {
         expect(cut("The end of the films.12 The crown is thin.", "12")).to.equal("The end of the films.**12**");
         expect(cut("See www.example.org for [3] v1.2.b here. Then.", "[3]")).to.equal("See www.example.org for **[3]** v1.2.b here.");
     });
+    it("the less common ends: a quote at the text's end, a number, a letter or a Latin word before the stop", () => {
+        expect(cut("奎艾达[3]称之为“铺展．”", "[3]")).to.equal("奎艾达**[3]**称之为“铺展．”");
+        expect(cut("厚度为 0.35。奎艾达[3]测量了厚度。", "[3]")).to.equal("奎艾达**[3]**测量了厚度。");
+        expect(cut("哪种液滴是A?奎艾达[3]给出了答案。", "[3]")).to.equal("奎艾达**[3]**给出了答案。");
+        expect(cut("这种液滴是A!奎艾达[3]给出了答案。", "[3]")).to.equal("奎艾达**[3]**给出了答案。");
+        expect(cut("液滴铺展于PDMS.奎艾达[3]测量了厚度。", "[3]")).to.equal("奎艾达**[3]**测量了厚度。");
+    });
+    it("right after a stop: a name starts its sentence, \"[3]提出\" too; a number after a plain stop ends the one before", () => {
+        expect(cut("液滴铺展。Quill (2001)测量了厚度。", "Quill (2001)")).to.equal("**Quill (2001)**测量了厚度。");
+        expect(cut("液滴铺展。[3]提出了模型。", "[3]")).to.equal("**[3]**提出了模型。");
+        expect(cut("液滴铺展.厚度随时间减小.[3]随后液滴回缩.", "[3]")).to.equal("厚度随时间减小.**[3]**");
+    });
 });
 
 describe("a Chinese paper that prints its own list twice, in Chinese and then in English", () => {
@@ -129,6 +141,10 @@ describe("a Chinese paper that prints its own list twice, in Chinese and then in
         const doc = (second: string) => ({ content: [para(0, BODY), para(1, BODY), head("参考文献"), refs(1, list(zh, 6).split("\n")), head("References"), refs(2, second.split("\n"))] });
         expect(wvRefList(doc(list(en, 6)), { strict: true }).entries.length).to.equal(12);
         expect(wvRefList(doc(list(off, 6)), { strict: true }).entries.length).to.equal(6);
+    });
+    it("full text: the two headings together before the two lists: both are the paper's", () => {
+        const es = wvCbTextEntries(BODY + "\f参考文献\nReferences\n" + list(zh, 6) + "\n\f" + list(en, 6)).entries;
+        expect([es.filter((e) => /液滴撞击第/.test(e)).length, es.filter((e) => /Drops on the wall/.test(e)).length]).to.deep.equal([6, 6]);
     });
 });
 

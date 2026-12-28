@@ -1,0 +1,8 @@
+{
+  // src/ once more, with strictNullChecks on: a value that may be null or undefined says so. Read by
+  // scripts/check-nulls.mjs only (its header says which files must pass); esbuild reads tsconfig.json,
+  // so nothing here can change the built code.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "strictNullChecks": true },
+  "include": ["src/**/*.js", "src/**/*.ts", "test/*.d.ts"]
+}

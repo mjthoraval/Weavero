@@ -2,7 +2,7 @@
 // answers read, the rows' authors and the matcher's text (the in-Zotero guard is
 // test/cited-by.spec.js "the online part (OpenAlex)").
 import { expect } from "chai";
-import { wvCoDoi, wvCoWorkId, wvCoCited, wvCoHttpStatus, wvCoWhy, wvCoAfter, wvCoAsk, wvCoPage, wvCoInitials, wvCoAuthors, wvCoRefText, wvCoUrl, wvCoSplit, wvCoMerge, wvCoHead, wvCoNext, WvCoWork } from "../../src/lib/cited-online";
+import { wvCoDoi, wvCoWorkId, wvCoCited, wvCoHttpStatus, wvCoWhy, wvCoFailed, wvCoAfter, wvCoAsk, wvCoPage, wvCoInitials, wvCoAuthors, wvCoRefText, wvCoUrl, wvCoSplit, wvCoMerge, wvCoHead, wvCoNext, WvCoWork } from "../../src/lib/cited-online";
 import { WV_PP_API } from "../../src/lib/people-sources";
 
 describe("lib/cited-online — OpenAlex's citing works", () => {
@@ -49,6 +49,21 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         expect(wvCoWhy("odd").text).to.equal("odd");
         expect(wvCoWhy(null)).to.deep.equal({ kind: "other", status: 0, text: "unknown error" });
     });
+    it("the line for a failure: its own reason, never \"cannot be reached\" for another one", () => {
+        const said = (e: unknown, limited = false, on = true) => { const l = wvCoFailed(wvCoWhy(e), limited, on); return l[0].replace("weavero-", "") + (l[1] && l[1].why ? ":" + l[1].why + ":" + l[1].status : ""); };
+        expect(said({ status: 500 })).to.equal("citedby-online-failed:http:500");
+        expect(said({ status: 0 })).to.equal("citedby-online-failed:offline:0");
+        expect(said({ message: "Request timed out after 30000 ms" })).to.equal("citedby-online-failed:timeout:0");
+        // An answer that is no list, one given up: it did not answer, but it was reached, or nobody knows.
+        expect(said(new Error("not a list"))).to.equal("citedby-online-failed:other:0");
+        expect(said({ message: "Request cancelled" })).to.equal("citedby-online-failed:stopped:0");
+        // Too many requests, by its status or by what the caller knows.
+        expect(said({ status: 429 })).to.equal("citedby-online-limit");
+        expect(said(null, true)).to.equal("citedby-online-limit");
+        // Turned off in Settings while it was asked: that, whatever else went wrong.
+        expect(said({ status: 500 }, true, false)).to.equal("source-off");
+        expect(wvCoFailed(null, false, true)).to.deep.equal(["weavero-citedby-online-failed", { why: "other", status: "0" }]);
+    });
     it("a page: its works, OpenAlex's count, the next cursor; a work without an id or a title left out", () => {
         const p = wvCoPage({
             meta: { count: 1234, next_cursor: "IlsxNjA5" },
@@ -71,6 +86,16 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         expect(wvCoPage({ meta: { count: 3, next_cursor: null }, results: [] })).to.deep.equal({ works: [], count: 3, next: "", listed: 0 });
         expect(wvCoPage({ meta: { count: 3 }, results: [{ id: "https://openalex.org/W1" }] }), "a work without a title is listed, not kept").to.deep.equal({ works: [], count: 3, next: "", listed: 1 });
         expect(wvCoPage({ error: "x" })).to.equal(null);
+    });
+    it("where a work is: volume, issue, pages, and what its source is when that is no journal; asked for in the same request", () => {
+        const one = (o: object) => { const { volume, issue, pages, place } = wvCoPage({ results: [{ id: "W1", display_name: "A", ...o }] })!.works[0]; return [volume, issue, pages, place]; };
+        const at = (type: string) => ({ source: { display_name: "S", type } });
+        expect(one({ primary_location: at("journal"), biblio: { volume: "12", issue: "3", first_page: "45", last_page: "67" } })).to.deep.equal(["12", "3", "45–67", undefined]);
+        expect(one({ primary_location: at("journal"), biblio: { volume: "70", issue: null, first_page: "114502", last_page: "114502" } })).to.deep.equal(["70", undefined, "114502", undefined]);
+        expect(one({ primary_location: at("repository"), biblio: { volume: null, issue: null, first_page: null, last_page: null } })).to.deep.equal([undefined, undefined, undefined, "repository"]);
+        expect(one({ biblio: null })).to.deep.equal([undefined, undefined, undefined, undefined]);
+        expect(WV_PP_API.openalexCiting("W1", "#1")).to.match(/[=,]biblio[,&]/);
+        expect(WV_PP_API.openalexWorksById(["W1"])).to.match(/[=,]biblio[,&]/);
     });
     it("an abstract asked for: its words in their order; null when OpenAlex has none; nothing when it was not asked", () => {
         const w = (o: object) => ({ id: "https://openalex.org/W1", display_name: "T", ...o });
@@ -99,9 +124,9 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         expect([url.hash, decodeURIComponent(url.pathname)]).to.deep.equal(["", "/" + old]);
     });
     it("the requests: the item by its DOI, then its citing works, 200 a page, cursor paging, newest first", () => {
-        expect(WV_PP_API.openalexWorkId("10.1/a")).to.equal("https://api.openalex.org/works/doi:10.1/a?select=id,doi,cited_by_count");
+        expect(WV_PP_API.openalexWorkId("10.1/a")).to.equal("https://api.openalex.org/works/doi:10.1/a?select=id,doi,cited_by_count,related_works");
         // What a DOI or an id may hold never becomes a part of the request.
-        expect(WV_PP_API.openalexWorkId("10.1000/a?b#c&d%2F")).to.equal("https://api.openalex.org/works/doi:10.1000/a%3Fb%23c%26d%252F?select=id,doi,cited_by_count");
+        expect(WV_PP_API.openalexWorkId("10.1000/a?b#c&d%2F")).to.equal("https://api.openalex.org/works/doi:10.1000/a%3Fb%23c%26d%252F?select=id,doi,cited_by_count,related_works");
         expect(WV_PP_API.openalexWork("10.1002/(SICI)1:2<3::AID>3.0.CO;2-A")).to.include("/works/doi:10.1002/(SICI)1:2%3C3::AID%3E3.0.CO%3B2-A?select=");
         expect(new URL(WV_PP_API.openalexWork("10.1000/../../authors/A1")).pathname).to.match(/^\/works\/doi:10\.1000%2F/);
         expect(WV_PP_API.openalexAuthor("orcid:0000-0001-0000-0000")).to.include("/authors/orcid:0000-0001-0000-0000?select=");
@@ -177,6 +202,8 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         // 4 yours + 4 only = 8, though OpenAlex counts 7: one of yours is not in its list.
         expect(wvCoHead({ yours: 10, only: 194, started: true, more: true, count: 1240 })).to.deep.equal({ state: "counted", count: 1240, part: true });
         // Not read yet: OpenAlex's count when it is known and says more than yours, else yours alone.
+        // Some of yours OpenAlex does not list: more in the list already than its count, never a title below its own list.
+        expect(wvCoHead({ yours: 15, only: 195, started: true, more: true, count: 205 })).to.deep.equal({ state: "counted", count: 210, part: false });
         expect(wvCoHead({ yours: 1, only: 0, started: false, more: false, count: 3 })).to.deep.equal({ state: "counted", count: 3, part: true });
         expect(wvCoHead({ yours: 5, only: 0, started: false, more: false, count: 3 })).to.deep.equal({ state: "counted", count: 5, part: false });
         expect(wvCoHead({ yours: 2, only: 0, started: false, more: false, count: -1 })).to.deep.equal({ state: "counted", count: 2, part: false });
@@ -187,5 +214,12 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         expect(wvCoNext(1240, 200)).to.equal(200);
         expect(wvCoNext(250, 200)).to.equal(50);
         expect(wvCoNext(200, 200)).to.equal(1);
+    });
+});
+
+describe("lib/cited-online -- the parts of a name", () => {
+    it("a particle is the surname's, \"Jr.\" no surname, \"Quill, Ada\" read too", () => {
+        for (const [name, want] of [["Ada van der Quill", "A. van der Quill"], ["Orvil Tamsen Jr.", "O. Tamsen Jr."], ["Orvil Tamsen III", "O. Tamsen III"], ["Ren Ii", "R. Ii"], ["Ren Iii", "R. Iii"], ["Orvil Tamsen JR", "O. Tamsen JR"], ["Orvil Tamsen jr.", "O. Tamsen jr."], ["Quill, Ada B.", "A. B. Quill"],
+            ["Mette-Jane Thoranel", "M.-J. Thoranel"], ["Ada Van Quill", "A. V. Quill"], ["van der Quill", "van der Quill"], ["Tamsen Jr.", "Tamsen Jr."], ["Quill", "Quill"], ["", ""]]) expect(wvCoInitials(name), name).to.equal(want);
     });
 });

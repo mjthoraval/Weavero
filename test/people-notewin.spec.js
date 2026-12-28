@@ -12,7 +12,7 @@ describe("Weavero — Researchers: the note in a window of its own", function ()
     const q = (s) => { const r = root(); return r ? r.querySelector(s) : null; };
     const tabOf = (t) => q(".wv-pp-ptab[data-wv-pp-ptabof='" + t + "']");
     const pane = () => q(".wv-pp-upane > .wv-pp-notepane");
-    const button = () => q(".wv-pp-upane > .wv-pp-uhead > .wv-pp-popbtn");
+    const button = () => q(".wv-pp-upane > .wv-pp-uhead .wv-pp-popbtn");
     const seen = (el) => !!el && el.getClientRects().length > 0 && el.ownerDocument.defaultView.getComputedStyle(el).visibility === "visible";
     const rec = (id) => wv._wvPeopleGetRec(id);
     const disk = async () => JSON.parse(await IOUtils.readUTF8(wv._wvPeoplePath())).people;
@@ -99,13 +99,15 @@ describe("Weavero — Researchers: the note in a window of its own", function ()
 
     // ---- the window --------------------------------------------------------------------------------
 
-    it("the button at the end of the row, on Notes alone; the window: a note window of Zotero's, its editor and nothing else; one editor; the tab says where the note is", async function () {
+    it("the button in the Notes tab, on Notes alone; the window: a note window of Zotero's, its editor and nothing else; one editor; the tab says where the note is", async function () {
         await reset();
         await notesOf("p-nw-1");
         await ready(win, "on the page");
         assert.isTrue(seen(button()), "on Notes");
-        assert.strictEqual(button().getAttribute("title"), q(".wv-pp-bpane .wv-pp-popbtn").getAttribute("title"), "the bottom pane's words");
-        assert.closeTo(button().getBoundingClientRect().right, q(".wv-pp-uhead").getBoundingClientRect().right, 1, "at the row's end");
+        assert.strictEqual(button().getAttribute("title"), q(".wv-pp-bpane .wv-pp-popbtn[data-wv-pp-popof='tree']").getAttribute("title"), "the bottom pane's words");
+        const tb = tabOf("notes").getBoundingClientRect(), bb = button().getBoundingClientRect();
+        assert.isTrue(bb.left > tb.left && bb.right <= tb.right && bb.top >= tb.top && bb.bottom <= tb.bottom, "inside its tab's shape");
+        assert.isNull(button().closest("[role='tab']"), "a button of its own for the keyboard and a screen reader");
         tabOf("overview").click();
         assert.isFalse(seen(button()), "not on the Overview");
         tabOf("notes").click();

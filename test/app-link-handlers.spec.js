@@ -19,11 +19,11 @@ describe("Weavero — app-link handlers: only Weavero's own changes are given ba
         hs = Components.classes["@mozilla.org/uriloader/handler-service;1"]
             .getService(Components.interfaces.nsIHandlerService);
         const hi = info();
-        saved = { ask: hi.alwaysAskBeforeHandling, action: hi.preferredAction, list: Zotero.Prefs.get("weavero.appLinkHandlersSkipped") };
+        saved = { ask: hi.alwaysAskBeforeHandling, action: hi.preferredAction, app: hi.preferredApplicationHandler, list: Zotero.Prefs.get("weavero.appLinkHandlersSkipped") };
     });
 
     after(() => {
-        try { const hi = info(); hi.alwaysAskBeforeHandling = saved.ask; hi.preferredAction = saved.action; hs.store(hi); } catch (e) {}
+        try { const hi = info(); hi.alwaysAskBeforeHandling = saved.ask; hi.preferredAction = saved.action; hi.preferredApplicationHandler = saved.app; hs.store(hi); } catch (e) {}
         if (saved.list === undefined) Zotero.Prefs.clear("weavero.appLinkHandlersSkipped");
         else Zotero.Prefs.set("weavero.appLinkHandlersSkipped", saved.list);
         wv._applyAppLinkConfirmPref();
@@ -53,6 +53,31 @@ describe("Weavero — app-link handlers: only Weavero's own changes are given ba
                     assert.isTrue(info().alwaysAskBeforeHandling, "skip off: Firefox asks again");
                     assert.notInclude(String(Zotero.Prefs.get("weavero.appLinkHandlersSkipped") || "").split(","), SCHEME, "forgotten");
                 });
+            }));
+    });
+
+    for (const ask of [true, false]) it("the application the user chose for a scheme stays theirs, on and off (" + (ask ? "Firefox asked before it" : "remembered") + ")", async () => {
+        Zotero.Prefs.clear("weavero.appLinkHandlersSkipped");
+        const I = Components.interfaces, app = /** @type {any} */ (Components.classes["@mozilla.org/uriloader/web-handler-app;1"].createInstance(I.nsIWebHandlerApp));
+        app.name = "WV-TEST mail"; app.uriTemplate = "https://mail.example/?to=%s";
+        const hi = info();
+        hi.preferredApplicationHandler = app; hi.preferredAction = I.nsIHandlerInfo.useHelperApp; hi.alwaysAskBeforeHandling = ask;
+        hs.store(hi);
+        const now = () => { const x = info(), a = x.preferredApplicationHandler; return [x.preferredAction === I.nsIHandlerInfo.useHelperApp, a ? a.name : null, x.alwaysAskBeforeHandling]; };
+        assert.deepEqual(now(), [true, "WV-TEST mail", ask], "fixture: the user's choice is kept");
+        await wvT.withPref("weavero.enableAppLinks", true, () =>
+            wvT.withPref("weavero.enableMailtoScheme", true, async () => {
+                for (const off of ["switched off", "disabled"]) {
+                    await wvT.withPref("weavero.enableAppLinksSkipConfirm", true, async () => {
+                        wv._applyAppLinkConfirmPref();
+                        assert.deepEqual(now(), [true, "WV-TEST mail", false], "no question, the same application");
+                        if (off === "disabled") { wv._wvAppLinkHandlersRestore(); assert.deepEqual(now(), [true, "WV-TEST mail", ask], off); }
+                    });
+                    await wvT.withPref("weavero.enableAppLinksSkipConfirm", false, async () => {
+                        wv._applyAppLinkConfirmPref();
+                        assert.deepEqual(now(), [true, "WV-TEST mail", ask], off);
+                    });
+                }
             }));
     });
 

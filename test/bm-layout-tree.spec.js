@@ -280,7 +280,7 @@ describe("Weavero — bookmarks layout tree: the bookmarks as rows of the collec
         W2 = await wvT.openMainWindow();
         try {
             assert.ok(W2, "fixture: a second main window");
-            try { win.focus(); } catch (e) {}
+            await wvT.front(win);
             await settle(() => W2.ZoteroPane && treeOf(W2) && colPane(W2), "fixture: the second window's tree");
             await settle(() => ids(treeOf(W2))[0] === HEAD, "the block in the second window too");
             await cv.selectLibrary(L);

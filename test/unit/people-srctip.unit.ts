@@ -112,4 +112,8 @@ describe("lib/people-srctip -- where a value comes from", () => {
         expect(f("", "", ""), "an empty cell").to.deep.equal([]);
         expect(wvPpFromText(f("Drops", "Drops", "Drops"), W)).to.equal("From: OpenAlex (2026-12-10) and your items");
     });
+    it("of two days for one source, the later", () => {
+        const l = (source: WvPpLine["source"], date: string) => ({ fact: "topics", value: "Mud", source, status: "suggested", date }) as WvPpLine;
+        expect(wvPpFromLines([l("wikidata", "2026-12-10"), l("wikidata", "2026-11-01")], ORDER)).to.deep.equal([{ source: "wikidata", date: "2026-12-10" }]);
+    });
 });

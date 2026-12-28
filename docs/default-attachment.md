@@ -160,7 +160,7 @@ doubly so for AI-written code, so here is the honest layering:
   edge case — this page is such an audit, published — and the resulting
   contracts (trash, merge, reparent, read-only libraries,
   plural-vs-singular resolution, cache invalidation, …) are locked into an
-  automated test suite (177 tests at the time of writing) that runs before
+  automated test suite that runs before
   every release: see
   [TESTING.md](https://github.com/mjthoraval/Weavero/blob/main/TESTING.md).
 - *What remains true anyway.* It is one researcher's plugin in active

@@ -39,6 +39,12 @@ Walk the high-risk surfaces (each has bitten before):
 - row provider / filter interaction (#5658 advanced-search-in-main, #5954),
 - reader internals (annotation manager, view setAnnotations, sidebar),
 - tabs/session machinery, item pane rendering.
+- Zotero now does something Weavero did: add its line to
+  `test/upstream-twins.json` in the same session. `test/upstream-twins.spec.js`
+  then stays red on that Zotero until Weavero's part stands down (`nativeOff`).
+  Two such doubles had sat in the notes for weeks (2026-12-26).
+  A new wiring entry says it from the start (`nativeOff`, `twins` or `noTwin`);
+  each check takes a few of the old ones off `notSaid` and lowers its count.
 - A PDF.js or reader bump: list every pdf.js / reader API Weavero calls
   (`grep -o "pdfDoc\.\w\+\|pdfDocument\.\w\+\|_internalReader\.\w\+" src/`)
   and check each still exists on the new build (one bridge eval on an open

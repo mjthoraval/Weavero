@@ -11,7 +11,7 @@
 // - a drop of Zotero objects on the Bookmarks tab still bookmarks (the coexist row of the plan's table).
 // The pure order logic: test/unit/left-tab-order.unit.ts.
 //
-// Written UNRUN (6 Dec, ★ Weavero 3: no Zotero runner on this PC): run it on mjt with
+// Written UNRUN (6 Dec, ★ Weavero 3: no Zotero runner on this PC): run it on linux-a with
 // `WV_TEST_ENTRIES=test/left-tabs-order.spec.js` (Z11, then Z10) before relying on it.
 
 describe("Weavero — the left-pane tabs' order", function () {

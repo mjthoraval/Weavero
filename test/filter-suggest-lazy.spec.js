@@ -34,7 +34,7 @@ describe("Weavero — the filter panel builds a long suggestion list only when i
         item = await wvT.createItem("book", { title: "WV-TEST lazy tags" });
         for (let i = 0; i < N; i++) item.addTag("wvlazy-" + String(i).padStart(4, "0"));
         await item.saveTx({ skipSelect: true });
-        wv._cachedAnnotationTags = null;
+        wv._wvPanelValues = null;
         wv._unifiedSearchMode = "tag";
         inWin(() => { wv._filterState = { groups: [wv._emptyFilterGroup()], activeGroupIndex: 0 }; });
     });
@@ -43,7 +43,7 @@ describe("Weavero — the filter panel builds a long suggestion list only when i
         try { const p = popup(); if (p) p.hidePopup(); } catch (e) {}
         try { inWin(() => wv._clearAllFilters()); } catch (e) {}
         try { await item.eraseTx(); } catch (e) {}
-        wv._cachedAnnotationTags = null;
+        wv._wvPanelValues = null;
     });
 
     it("a hidden list of more than 500 tags holds no buttons; shown, it lists them all", async function () {

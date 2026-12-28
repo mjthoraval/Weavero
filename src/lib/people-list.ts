@@ -11,12 +11,14 @@
 // are a menu entry of their own ("Unknown"); ties go by last name.
 
 import {
-    WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, WvPpSource, WV_PP_COUNTRY_FACTS, WV_PP_FACTS_LIVE, WV_PP_ID_KEYS, wvPpCountryName, wvPpFact, wvPpFold, wvPpFormKey, wvPpGivenToo, wvPpGiversOf, wvPpNameAs, wvPpNameJoin, wvPpNameForms, wvPpHanWhole, wvPpNameKey, wvPpNameMatch, wvPpNameTextAs, wvPpNormalize, wvPpLastKey, wvPpRecordIs,
-    wvPpRefOf, wvPpRejectedForms, wvPpS2Join, wvPpShown, wvPpSplitName, WV_PP_LINKS, wvPpGroups, wvPpIds, wvPpPlaceAs, wvPpSame, WV_PP_NAME_FACT, WvPpContactKind, WV_PP_CONTACT_LABELS, WvPpShown } from "./people-record";
+    WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, WvPpSource, WV_PP_COUNTRY_FACTS, WV_PP_FACTS_LIVE, WV_PP_ID_KEYS, wvPpCountryName, wvPpFact, wvPpFold, wvPpFormKey, wvPpGivenToo, wvPpGiversOf, wvPpNameAs, wvPpNameJoin, wvPpNameForms, wvPpNameKey, wvPpNameMatch, wvPpNameTextAs, wvPpNormalize, wvPpLastKey, wvPpOnlyPapers,
+    wvPpRefOf, wvPpRejectedForms, wvPpS2Join, wvPpShown, wvPpSplitName, wvPpOwnWords, WV_PP_LINKS, wvPpGroups, wvPpIds, wvPpPlaceAs, wvPpSame, WV_PP_NAME_FACT, WvPpContactKind, WV_PP_CONTACT_LABELS, WvPpShown } from "./people-record";
 import { wvGiJoin, wvGiRefused } from "./people-grantid";
 import { wvLfFold, wvLfMarks } from "./list-filter";
 import { wvHanInitials, wvHanName, wvHanShown } from "./people-han";
 import { wvPpNoteJoin } from "./people-note";
+import { wvPpNameWhole } from "./people-cut";
+import { wvPpFindNamed } from "./people-which";
 
 /** Two records that may be one researcher (the Nodus study's idea 3, MJT
  *  2026-11-26), with the reasons: "id-orcid" / "id-openalex" / "id-idref" /
@@ -32,7 +34,7 @@ export interface WvPpDupe { a: WvPpRecord; b: WvPpRecord; reasons: string[]; str
 export function wvPpDuplicates(all: WvPpRecord[]): WvPpDupe[] {
     const out: WvPpDupe[] = [];
     const ids = (r: WvPpRecord, k: string) => wvPpIds(r, k).map((x) => String(x).toUpperCase());
-    const inst = (r: WvPpRecord) => { const s = wvPpShown(r, "institution")[0]; return s ? wvPpFold(String(s.value)) : ""; };
+    const inst = (r: WvPpRecord) => { return wvPpShown(r, "institution")[0]; };
     const formKeys = (r: WvPpRecord) => new Set(wvPpNameForms(r).map((f) => wvPpFormKey(f)).filter(Boolean));
     const ownKey = (r: WvPpRecord) => wvPpFormKey(wvPpNameJoin(r.last, r.first));
     // What a pair is compared by, read once per record: the tab counts the pairs at each redraw (pplrev141, 2026-12-23).
@@ -57,7 +59,8 @@ export function wvPpDuplicates(all: WvPpRecord[]): WvPpDupe[] {
                 if ((ob.own && oa.forms.has(ob.own)) || (oa.own && ob.forms.has(oa.own))) { reasons.push("form"); strength = Math.max(strength, 2); }
                 else if (nm === "initials") { reasons.push("initials"); strength = Math.max(strength, 1); }
             }
-            if (oa.inst && oa.inst === ob.inst) { reasons.push("institution"); if (strength === 1) strength = 2; }
+            // Only for a pair with something else in common: the comparison is not free.
+            if (strength && oa.inst && ob.inst && wvPpSame("institution", oa.inst.value, ob.inst.value, oa.inst.ref, ob.inst.ref)) { reasons.push("institution"); if (strength === 1) strength = 2; }
             if (strength < 2) continue;
             out.push({ a, b, reasons, strength });
         }
@@ -90,6 +93,8 @@ export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
         if (l.ev && !dup.ev) dup.ev = { ...l.ev };
         if (l.years && !dup.years && !dup.noYears) dup.years = l.years;
         wvPpGivenToo(dup, wvPpGiversOf(l));
+        // Suggested on keep, and sure on drop.
+        if (dup.unsure && !l.unsure) { delete dup.unsure; if (dup.status === "suggested" && l.status === "confirmed") dup.status = l.status; }
         if (l.at && dup.at) dup.at = [...new Set([...dup.at, ...l.at])];
         // What the user said of it on drop (Keep, Reject), when they said nothing of it on keep (safe140, 2026-12-22).
         if ((l.status !== "chosen" && l.status !== "rejected") || dup.status === "chosen" || dup.status === "rejected") continue;
@@ -101,7 +106,7 @@ export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
     for (const fact of new Set(keep.lines.filter((l) => l.status === "rejected").map((l) => l.fact))) {
         const word = (g: readonly WvPpLine[], of: Map<WvPpLine, string>) => ["chosen", "rejected"].find((s) => g.some((l) => of.get(l) === s));
         for (const g of wvPpGroups(keep, fact).flatMap((all) => [undefined, "phd", "post"].map((as) => all.filter((l) => l.as === as)))) {
-            const w = word(g, said) || word(g, gone) || (g.some((l) => wvGiRefused(keep.lines, l)) ? "rejected" : "");
+            const w = word(g, said) || word(g, gone) || (g.some((l) => wvGiRefused(keep.lines, l, wvPpFold)) ? "rejected" : "");
             if (w === "rejected") for (const l of g) l.status = "rejected";
             else if (w === "chosen") for (const l of g) if (l.status === "rejected" && gone.has(l) && !said.has(l)) l.status = "chosen";
         }
@@ -118,7 +123,7 @@ export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
     const dropName = wvPpNameJoin(drop.last, drop.first);
     const k = wvPpFormKey(dropName);
     if (k && k !== wvPpFormKey(wvPpNameJoin(keep.last, keep.first))
-            && !keep.lines.some((x) => x.fact === WV_PP_NAME_FACT && wvPpFormKey(x.value) === k)) {
+            && !keep.lines.some((x) => x.fact === WV_PP_NAME_FACT && !wvPpOnlyPapers(x) && wvPpFormKey(x.value) === k)) {
         keep.lines.push({ fact: WV_PP_NAME_FACT, value: dropName, source: "me", status: "chosen" });
     }
     const joinById = <T extends { id: string }>(a?: T[], b?: T[]): T[] | undefined => {
@@ -154,23 +159,11 @@ export function wvPpMergeInto(keep: WvPpRecord, drop: WvPpRecord): WvPpRecord {
     return keep;
 }
 
-/** The researcher a link names: an id in common first, else exactly that name
- *  (or one of a record's other forms) with no id that contradicts the link's.
- *  The pure twin of people.ts _wvPeopleFindByRef. */
-export function wvPpFindLinked(all: WvPpRecord[], name: string, ref?: WvPpRef): WvPpRecord | null {
-    const byId = all.find((r) => wvPpRecordIs(r, ref));
-    if (byId) return byId;
-    const n = wvPpSplitName(name);
-    const clashes = (r: WvPpRecord) => {
-        const ids = wvPpRefOf(r) as any;
-        return !!ref && WV_PP_ID_KEYS.some((k) => ref[k] && ids[k] && String(ids[k]).toUpperCase() !== String(ref[k]).toUpperCase());
-    };
-    for (const r of all) if (wvPpNameMatch(r.last, r.first, n.last, n.first) === "exact" && !clashes(r)) return r;
-    for (const r of all) {
-        const hit = wvPpNameForms(r).some((f) => { const s = wvPpSplitName(f); return wvPpNameMatch(s.last, s.first, n.last, n.first) === "exact"; });
-        if (hit && !clashes(r)) return r;
-    }
-    return null;
+/** The researcher a link names: an id in common first, else the only one of exactly that name (lib/people-which.ts); null when two
+ *  can be. */
+export function wvPpFindLinked(all: readonly WvPpRecord[], name: string, ref?: WvPpRef): WvPpRecord | null {
+    const named = wvPpFindNamed(all, name, ref);
+    return named.length === 1 ? named[0] : null;
 }
 
 /** wvPpFindLinked for many links over the same records, `not` aside: what they are found by is read once per record. The
@@ -179,7 +172,7 @@ export function wvPpFindLinked(all: WvPpRecord[], name: string, ref?: WvPpRef): 
 export function wvPpLinkFinder(all: readonly WvPpRecord[]): (name: string, ref: WvPpRef | undefined, not: string) => WvPpRecord | null {
     const byId = new Map<string, number[]>(), byName = new Map<string, number[]>(), byForm = new Map<string, number[]>();
     const put = (m: Map<string, number[]>, key: string, i: number) => { const a = m.get(key); if (!a) m.set(key, [i]); else if (a[a.length - 1] !== i) a.push(i); };
-    const key = (last: string, first: string) => (wvPpLastKey(last, first) ? wvPpNameKey(last, first) : "");
+    const key = (last: string, first: string) => { const n = wvPpNameWhole(last, first); return wvPpLastKey(n.last, n.first) ? wvPpNameKey(n.last, n.first) : ""; };
     all.forEach((r, i) => {
         for (const k of WV_PP_ID_KEYS) for (const v of k === "wikidata" ? wvPpIds(r, k).concat(wvPpIds(r, "wikidata.same")) : wvPpIds(r, k)) put(byId, k + ":" + v.toUpperCase(), i);
         const own = key(r.last, r.first);
@@ -198,7 +191,7 @@ export function wvPpLinkFinder(all: readonly WvPpRecord[]): (name: string, ref: 
         if (hit >= 0) return all[hit];
         const clashes = (i: number) => !!ref && WV_PP_ID_KEYS.some((k) => ref[k] && idsOf(i)[k] && (idsOf(i)[k] || "").toUpperCase() !== String(ref[k]).toUpperCase());
         const n = wvPpSplitName(name), want = key(n.last, n.first);
-        for (const m of [byName, byForm]) for (const i of m.get(want) || []) if (all[i].id !== not && !clashes(i)) return all[i];
+        for (const m of [byName, byForm]) { const named = (m.get(want) || []).filter((i) => all[i].id !== not && !clashes(i)); if (named.length) return named.length === 1 ? all[named[0]] : null; }
         return null;
     };
 }
@@ -394,63 +387,22 @@ export interface WvPpInfo {
  *  read, `n`, `mine` and `groups` are the items' until then. */
 export interface WvPpLibStat { n: number; thesis: number; mine: number; groups: number; items?: number[]; both?: number; copies?: number; counting?: boolean }
 
-const yearOf = (v: string): number | null => { const m = /^\s*(\d{4})\b/.exec(String(v || "")); return m ? Number(m[1]) : null; };
+const yearOf = (v: string): number | null => { const m = /\b(\d{4})\b/.exec(String(v || "")); return m ? Number(m[1]) : null; };
 const one = (rec: WvPpRecord, fact: string): string => { const s = wvPpShown(rec, fact)[0]; return s ? String(s.value || "").trim() : ""; };
 
 /** Every researcher's list facts. A student link is seen from both sides: a
  *  researcher's own student links, and any other researcher's advisor or
  *  co-advisor link that names them -- by an id they hold, else by their exact
- *  name when no id contradicts it (as people.ts _wvPeopleFindByRef). One pass:
- *  the ids and names are looked up in maps. */
+ *  name when no id contradicts it (wvPpLinkFinder, as their page). */
 export function wvPpInfos(records: WvPpRecord[]): Map<string, WvPpInfo> {
     const out = new Map<string, WvPpInfo>();
-    const byId = new Map<string, WvPpRecord>();
-    const byName = new Map<string, WvPpRecord[]>();
-    const refs = new Map<string, any>();
-    for (const r of records) {
-        const ref = wvPpRefOf(r);
-        refs.set(r.id, ref);
-        for (const k of WV_PP_ID_KEYS) {
-            const vals = k === "openalex" ? ref.openalexAll : (ref[k] ? [ref[k] as string] : []);
-            for (const v of vals) { const key = k + ":" + String(v).toUpperCase(); if (!byId.has(key)) byId.set(key, r); }
-        }
-        const nk = wvPpNameKey(r.last, r.first);
-        if (!byName.has(nk)) byName.set(nk, []);
-        (byName.get(nk) as WvPpRecord[]).push(r);
-    }
-    // Then each one's other forms of the name (people4), after every own name.
-    for (const r of records) {
-        for (const f of wvPpNameForms(r)) {
-            const n = wvPpSplitName(f);
-            const nk = wvPpNameKey(n.last, n.first);
-            if (!byName.has(nk)) byName.set(nk, []);
-            const a = byName.get(nk) as WvPpRecord[];
-            if (!a.includes(r)) a.push(r);
-        }
-    }
-    const resolve = (value: string, ref?: WvPpRef): WvPpRecord | null => {
-        if (ref) {
-            for (const k of WV_PP_ID_KEYS) {
-                const v = ref[k];
-                if (!v) continue;
-                const hit = byId.get(k + ":" + String(v).toUpperCase());
-                if (hit && wvPpRecordIs(hit, ref)) return hit;
-            }
-        }
-        const n = wvPpSplitName(value);
-        for (const r of byName.get(wvPpNameKey(n.last, n.first)) || []) {
-            const ids = refs.get(r.id) || {};
-            const clash = ref && WV_PP_ID_KEYS.some((k) => ref[k] && ids[k] && String(ids[k]).toUpperCase() !== String(ref[k]).toUpperCase());
-            if (!clash) return r;
-        }
-        return null;
-    };
+    const find = wvPpLinkFinder(records);
     const students = new Set<string>();
     for (const r of records) {
         for (const f of ["link.advisor", "link.coadvisor"]) {
             for (const s of wvPpShown(r, f)) {
-                const t = resolve(s.value, s.ref);
-                if (t && t.id !== r.id) students.add(t.id);
+                const t = find(s.value, s.ref, r.id);
+                if (t) students.add(t.id);
             }
         }
     }
@@ -712,9 +664,38 @@ export function wvPpFilterClick(filters: WvPpFilters, key: string, value: string
     return f;
 }
 
-/** A researcher's own name as the search reads it: its parts in both orders, and in Chinese characters whole, as the tab
- *  shows it (typed "奎艾达", no space tells the parts). */
-const ownWords = (r: WvPpRecord): string[] => { const h = wvPpHanWhole(r.last, r.first); return [r.first, r.last, r.last, r.first, ...(h ? [h] : [])]; };
+export interface WvPpNameHit { rec: WvPpRecord; match: "exact" | "initials" }
+/** How the name `last`, `first` fits a record: its own name, else one of the other forms of it (`forms`). These are read whenever
+ *  its own is not an EXACT fit, an initials fit too (MJT 2026-11-23: "A. L. Yarvell", variant "Alaric L. Yarvell", and the author
+ *  "Yarvell, Alaric L." still got Add beside Show). A rejected form is never read. */
+function nameFit(rec: WvPpRecord, forms: () => ReadonlyArray<{ last: string; first: string }>, last: string, first: string): "exact" | "initials" | null {
+    let m = wvPpNameMatch(rec.last, rec.first, last, first);
+    if (m !== "exact") for (const n of forms()) {
+        const v = wvPpNameMatch(n.last, n.first, last, first);
+        if (v === "exact") return v;
+        if (v && !m) m = v;
+    }
+    return m;
+}
+const splitForms = (rec: WvPpRecord) => wvPpNameForms(rec).map((v) => wvPpSplitName(v));
+const exactFirst = (out: WvPpNameHit[]): WvPpNameHit[] => out.sort((a, b) => (a.match === "exact" ? 0 : 1) - (b.match === "exact" ? 0 : 1));
+/** The records whose name fits an author's, exact names first. */
+export function wvPpFindByName(recs: readonly WvPpRecord[], last: string, first: string): WvPpNameHit[] {
+    const out: WvPpNameHit[] = [];
+    for (const rec of recs) { const match = nameFit(rec, () => splitForms(rec), last, first); if (match) out.push({ rec, match }); }
+    return exactFirst(out);
+}
+/** wvPpFindByName for many authors at once: the same answers, each author compared with the records of their family name alone
+ *  (two names that fit have one wvPpLastKey). For one drawing: a record changed since is read as it was. */
+export function wvPpNameFinder(recs: readonly WvPpRecord[]): (last: string, first: string) => WvPpNameHit[] {
+    const by = new Map<string, Set<number>>(), forms = recs.map(splitForms);
+    recs.forEach((r, i) => { for (const n of [r, ...forms[i]]) { const k = wvPpLastKey(n.last, n.first), s = by.get(k); if (s) s.add(i); else by.set(k, new Set([i])); } });
+    return (last, first) => {
+        const out: WvPpNameHit[] = [];
+        for (const i of by.get(wvPpLastKey(last, first)) || []) { const match = nameFit(recs[i], () => forms[i], last, first); if (match) out.push({ rec: recs[i], match }); }
+        return exactFirst(out);
+    };
+}
 
 /** The researchers the list shows: the chip (To check / Followed / All), the
  *  search (any order of the name's words, the variants too), every filter --
@@ -732,7 +713,7 @@ export function wvPpListFilter(records: WvPpRecord[], infos: Map<string, WvPpInf
             // No mode named (a caller of before the modes): the names and the tags
             // (1.3.0-peoplenet.17: the search finds a researcher by a tag).
             const hay = opts.mode ? wvPpSearchHay(r, opts.mode, opts.cname)
-                : wvPpFold([...ownWords(r), ...wvPpNameForms(r, true), ...(r.tags || [])].join(" "));
+                : wvPpFold([...wvPpOwnWords(r), ...wvPpNameForms(r, true), ...(r.tags || [])].join(" "));
             if (!wvPpHayHas(hay, fq)) return false;
         }
         const info = infos.get(r.id);
@@ -790,7 +771,7 @@ export function wvPpSearchHay(r: WvPpRecord, mode: WvPpSearchMode, cname?: (code
     let m = hayMemo.get(r);
     if (!m || m.key !== key) {
         const text = (of: WvPpSearchMode) => {
-            const parts = ownWords(r);
+            const parts = wvPpOwnWords(r);
             for (const s of wvPpSearchSources(r, of, cname)) parts.push(...s.read);
             return wvPpFold(parts.join(" "));
         };

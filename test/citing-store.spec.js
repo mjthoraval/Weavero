@@ -76,6 +76,80 @@ describe("Weavero — Citing my work: the store", function () {
         }
     });
 
+    it("changed from outside while Zotero runs: copied aside before a mark goes over it, once", async function () {
+        const p = wv._wvCitingStorePath(you.id), text = await IOUtils.readUTF8(p);
+        const made = async () => (await IOUtils.getChildren(citingDir())).filter((x) => x.startsWith(p + ".replaced-"));
+        try {
+            // The case before put the file back by hand: that change is copied by the first save, rightly. From there it is Weavero's own.
+            await wv._wvCitingMarkSeen(["L1/ABCD2345"], false);
+            for (const x of await made()) await IOUtils.remove(x);
+            await wv._wvCitingMarkSeen(["L1/ABCD2345"], true);
+            assert.lengthOf(await made(), 0, "Weavero's own save makes none");
+            const put = JSON.stringify(Object.assign(JSON.parse(text), { wvOutside: "put back by hand" }));
+            await IOUtils.writeUTF8(p, put);
+            for (const on of [false, true]) await wv._wvCitingMarkSeen(["L1/ABCD2345"], on);
+            const copies = await made();
+            assert.lengthOf(copies, 1, "one copy");
+            assert.strictEqual(await IOUtils.readUTF8(copies[0]), put, "the file as it was put there");
+            assert.isTrue(JSON.parse(await IOUtils.readUTF8(p)).citers["L1/ABCD2345"].seen, "and the mark is saved");
+            assert.strictEqual(lib.wvBkClassify("citing/" + PathUtils.filename(copies[0])), "transient", "in no backup");
+        }
+        finally {
+            for (const x of await made()) await IOUtils.remove(x);
+            await IOUtils.writeUTF8(p, text);
+            wv._wvCitingMem = null;
+            await wv._wvCitingStoreRead(you.id);
+        }
+    });
+
+    it("asked for again while the first read ends, the file changed from outside between the two: the change is copied aside by the next save", async function () {
+        const p = wv._wvCitingStorePath(you.id), text = await IOUtils.readUTF8(p), real = Zotero.File.getContentsAsync;
+        const made = async () => (await IOUtils.getChildren(citingDir())).filter((x) => x.startsWith(p + ".replaced-"));
+        const put = JSON.stringify(Object.assign(JSON.parse(text), { wvOutside: "between the two" }));
+        let second = null;
+        /** @type {any} */ (Zotero.File).getContentsAsync = async function (path, ...a) {
+            const got = await real.call(this, path, ...a);
+            if (String(path) === p && !second) {
+                await IOUtils.writeUTF8(p, put);
+                second = wv._wvCitingStoreRead(you.id);
+            }
+            return got;
+        };
+        try {
+            wv._wvCitingMem = null;
+            await wv._wvCitingStoreRead(you.id);
+            await second;
+            await wv._wvCitingMarkSeen(["L1/ABCD2345"], true);
+            assert.deepEqual(await Promise.all((await made()).map((x) => IOUtils.readUTF8(x))), [put]);
+        }
+        finally {
+            Zotero.File.getContentsAsync = real;
+            for (const x of await made()) await IOUtils.remove(x);
+            await IOUtils.writeUTF8(p, text);
+            wv._wvCitingMem = null;
+            await wv._wvCitingStoreRead(you.id);
+        }
+    });
+
+    it("two papers marked at the same moment, the store in memory or not yet read: both marks are kept", async function () {
+        const p = wv._wvCitingStorePath(you.id), text = await IOUtils.readUTF8(p), t = new Date().toISOString();
+        const keys = ["L1/ABCD2345", "L1/BCDE3456"];
+        try {
+            for (const cold of [false, true]) {
+                await wv._wvCitingStoreWrite(you.id, { v: 1, base: t, cited: [5], diffs: [], citers: Object.fromEntries(keys.map((k) => [k, { first: t, seen: false, dois: [] }])) });
+                if (cold) wv._wvCitingMem = null;
+                await Promise.all(keys.map((k) => wv._wvCitingMarkSeen([k], true)));
+                const got = JSON.parse(await IOUtils.readUTF8(p)).citers;
+                assert.deepEqual(keys.map((k) => got[k].seen), [true, true], cold ? "not yet read" : "in memory");
+            }
+        }
+        finally {
+            await IOUtils.writeUTF8(p, text);
+            wv._wvCitingMem = null;
+            await wv._wvCitingStoreRead(you.id);
+        }
+    });
+
     it("a DATA store in the backups' table; not among Remove Built Data's stores", function () {
         assert.strictEqual(lib.wvBkClassify("citing/" + you.id + ".json"), "data");
         const stores = wv._wvSbCleanStores().map((s) => s.rel);

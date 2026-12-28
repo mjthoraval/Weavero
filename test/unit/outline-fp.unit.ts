@@ -207,4 +207,9 @@ describe("outline build fingerprint (wvOutlineBuildFp)", function () {
         expect(a).to.match(/^ob:[0-9a-z]+:[0-9a-z]+$/);
         expect(wvOutlineBuildFp()).to.equal(a);
     });
+    it("is made from the code's own text", function () {
+        const [, hash, length] = wvOutlineBuildFp().split(":");
+        expect(parseInt(length, 36), "the text's length").to.be.above(20000);
+        expect(parseInt(hash, 36), "not the hash's start value").to.not.equal(2166136261);
+    });
 });

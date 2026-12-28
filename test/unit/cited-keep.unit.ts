@@ -25,6 +25,11 @@ describe("lib/cited-keep — OpenAlex's answers kept", () => {
         const a = answer({ next: "#2", count: 450, read: 200 });
         expect(back(a)).to.deep.equal(a);
     });
+    it("volume, issue, pages and the kind of source are kept; an answer kept before they were asked for reads as it did", () => {
+        const a = answer({ works: [{ ...work(1), volume: "12", issue: "3", pages: "45–67" }, { ...work(2), place: "repository" }, work(3)] });
+        expect(back(a)).to.deep.equal(a);
+        expect(back(answer({ works: [{ ...work(1), volume: { x: 1 } as unknown as string }] }))!.works[0]).to.deep.equal(work(1));
+    });
     it("30 days, not a moment more; an answer with no citing paper, 7", () => {
         expect(back(answer({ at: NOW - 30 * DAY + 1 }))).to.not.equal(null);
         expect(back(answer({ at: NOW - 30 * DAY }))).to.equal(null);
@@ -69,10 +74,17 @@ describe("lib/cited-keep — OpenAlex's answers kept", () => {
         expect(wvCkTidy([f("a", 1), f("b", 2), f("c", 3)], NOW, 2)).to.deep.equal(["c"]);
         expect(wvCkTidy([f("c", 3), f("a", 1), f("b", 2)], NOW, 100, 25)).to.deep.equal(["c"]);
         expect(wvCkTidy([], NOW)).to.deep.equal([]);
+        // A set of 5,000 papers, asked for by a press, keeps its answers (8 kB each).
+        expect(wvCkTidy(Array.from({ length: 5000 }, (_x, i) => ({ name: "" + i, size: 8192, at: NOW - i * 1000 })), NOW)).to.deep.equal([]);
         // OpenAlex turned off: none for its age, still the oldest beyond the limits.
         expect(wvCkTidy([f("a", 1), f("b", 40), f("c", 90)], NOW, 2, 1000, true)).to.deep.equal(["c"]);
     });
     it("a cache: in no backup", () => {
         expect(wvBkClassify("cited-by/online/" + wvCkFile("10.5555/x"))).to.equal("cache");
+    });
+    it("a work with a title but no id, or none at all: not a kept answer; a paper OpenAlex does not have is kept as such", () => {
+        for (const w of [{ ...work(1), id: "x" }, null]) expect(wvCkRead({ ...wvCkDoc(answer()), works: [w] }, "10.5555/wv-cited", NOW)).to.equal(null);
+        const a = answer({ wid: "", unknown: true, count: 0, cited: -1, works: [], at: NOW - DAY });
+        expect(back(a)).to.deep.equal(a);
     });
 });

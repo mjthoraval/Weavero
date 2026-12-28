@@ -38,7 +38,7 @@ describe("Weavero — the filter's Author list has the annotations' authors", fu
     async function openPopup() {
         try { const p = popup(); if (p && p.state === "open") p.hidePopup(); } catch (e) {}
         await wvT.waitFor(() => (!popup() || popup().state !== "open" ? true : null), 5000, 20);
-        wv._cachedAnnotationAuthors = null;
+        wv._wvPanelValues = null;
         inWin(() => wv._openFilterPanel());
         const input = await wvT.waitFor(() => { const p = popup(); return p && p.state === "open" ? p.querySelector(".wv-filter-panel-inner .wv-filter-search-input") : null; }, 10000, 30);
         assert.isOk(input, "the filter's search line");
@@ -75,7 +75,7 @@ describe("Weavero — the filter's Author list has the annotations' authors", fu
         try { const p = popup(); if (p) p.hidePopup(); } catch (e) {}
         try { inWin(() => wv._clearAllFilters()); } catch (e) {}
         wv._unifiedSearchMode = "tag";
-        wv._cachedAnnotationAuthors = null;
+        wv._wvPanelValues = null;
         try { await win.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID); } catch (e) {}
         try { await mine.it.eraseTx(); } catch (e) {}
         try { await group.eraseTx(); } catch (e) {}
@@ -97,7 +97,7 @@ describe("Weavero — the filter's Author list has the annotations' authors", fu
 
     it("the funnel's Author search offers both in the group, and a click keeps the paper they annotated", async function () {
         await win.ZoteroPane.collectionsView.selectLibrary(group.libraryID);
-        assert.isOk(await wvT.waitFor(() => (win.ZoteroPane.getSelectedLibraryID() === group.libraryID ? true : null), 10000, 30), "the group's library");
+        assert.isOk(await wvT.waitFor(() => ((win.ZoteroPane.getSelectedLibraryIDs ? win.ZoteroPane.getSelectedLibraryIDs()[0] : win.ZoteroPane.getSelectedLibraryID()) === group.libraryID ? true : null), 10000, 30), "the group's library");
         wv._unifiedSearchMode = "author";
         inWin(() => { wv._filterState = { groups: [wv._emptyFilterGroup()], activeGroupIndex: 0 }; });
         await openPopup();

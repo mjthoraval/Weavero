@@ -66,6 +66,10 @@ paths:
   comment on its line or the line above (`npm run check:lint` counts the
   others, baseline in scripts/lint-baseline.json). Guard:
   test/zz-load-guard.spec.js, run only when named (it stalls Zotero ~20 s).
+  `WV_TEST_SECOND_PASS=1`: at the end every spec runs once more, in order, in
+  the same Zotero, and "[wv-test] SECOND PASS" lists the cases red only then: a
+  spec that keeps something of its first pass (empty its lists at the start of
+  `before()`). Once a week on a free Linux runner; never a release condition.
   `WV_TEST_PAUSE_FLAG=<file>`: the run waits between spec files while that
   file exists and is fresh (the maintainer's gate raises it when he is at
   the machine).
@@ -127,6 +131,11 @@ paths:
   items just created pass every filter, so the first test ran on an
   unfiltered list and went red on its own fixture. The fixture asserts the
   items it means to hide are hidden (2026-12-18).
+- A main window is `closed` at once, but `Zotero.getMainWindow()` still answers
+  it until it leaves Zotero's list, a turn of the event loop later. The harness
+  waits for that before each suite and each test; within ONE test, after your
+  own `close()`, await `wvT.closedMainWindowsGone()` before asking for the main
+  window (2026-12-26, menu-latest-showing on macOS).
 - A new spec file is listed in its feature's `specs` in `src/features.ts`:
   `check:features` only notes a spec no feature claims, it never fails
   (2026-12-18).

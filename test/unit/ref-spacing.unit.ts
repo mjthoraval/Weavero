@@ -127,7 +127,7 @@ describe("lib/ref-spacing -- a letter-spaced reference closed up (lspace)", () =
             expect(wvRefListFlagged(d).map((e) => e.text)).to.deep.equal(["9 Smith, J., Data at Standard and Low Gravity, by Quéré, D., 1962, pp. 553."]);
         });
         // MJT's own case (master 23:35): Hosler & Westwater 1962 as entry 9 of Baumeister & Simon
-        // 1973 prints it (D:/tmp/hosler-check/b1973.txt, lines 1066-1070): letter-spaced, its
+        // 1973 prints it (<tmp>/hosler-check/b1973.txt, lines 1066-1070): letter-spaced, its
         // second line ending "pp. 553-" where pdf.js dropped the hyphen (a flagged line), "558."
         // on the next. A guard: it passed on the code it was written for (dev.11).
         it("MJT's case: \"pp. 553-\" at a flagged line's end, \"558.\" on the next, reads \"pp. 553-558.\"", () => {

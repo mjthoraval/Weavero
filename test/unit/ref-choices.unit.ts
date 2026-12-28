@@ -4,7 +4,7 @@
 
 import { expect } from "chai";
 import {
-    WvRcChoice, WvRcStore, WvRcRef, WvRcLive, wvRcEmpty, wvRcParse, wvRcFromRead, wvRcHash, wvRcFind, wvRcPut, wvRcForget,
+    WvRcChoice, WvRcStore, WvRcRef, WvRcLive, wvRcEmpty, wvRcParse, wvRcFromRead, wvRcHash, wvRcFind, wvRcPut, wvRcForget, wvRcMove, wvRcWorkOf,
     wvRcFollow, wvRcApply, wvRcSplit, wvRcSig,
 } from "../../src/lib/ref-choices";
 import { wvRefIndexNew, wvRefIndexPut, wvRefMatch, wvRefCopiesOfItem, WvRefItem } from "../../src/lib/ref-match";
@@ -82,6 +82,19 @@ describe("a reference's chosen item: the store", () => {
         expect(wvRcFromRead({ status: "parse-error" }).readOnly, "not moved aside").to.equal(true);
         expect(wvRcFromRead({ status: "parse-error", movedTo: "x" }).readOnly).to.equal(false);
         expect(wvRcFromRead({ status: "missing" })).to.deep.equal({ store: wvRcEmpty(), readOnly: false });
+    });
+    it("a good file read gives its choices, and may be written", () => {
+        const s = wvRcEmpty();
+        wvRcPut(s, who, 11, wvRcHash(E), A, [B], T);
+        expect(wvRcFromRead({ status: "ok", doc: JSON.parse(JSON.stringify(s)) })).to.deep.equal({ store: s, readOnly: false });
+    });
+    it("the hash is written to disk: its form is fixed", () => {
+        expect(wvRcHash("a")).to.equal("1r9wi7g.18ovp4h.1");
+    });
+    it("a choice without a paper or a PDF is not kept", () => {
+        const s = wvRcEmpty();
+        wvRcPut(s, { lib: "u", item: "", att: "" }, 0, wvRcHash(E), A, [B], T);
+        expect(s.choices).to.deep.equal([]);
     });
 });
 
@@ -177,6 +190,10 @@ describe("a reference's chosen item: what it does to a match", () => {
         expect(wvRcSig([["h1", 0]]), "a choice that is not applied signs nothing").to.equal("");
         expect(wvRcSig([])).to.equal("");
     });
+    it("a new candidate that is not the matcher's first is told too", () => {
+        const r = wvRcApply({ ids: [1, 101], ambiguous: [1, 3, 2] }, live(2, [1]), copies, none);
+        expect(r && [r.cands, r.fresh]).to.deep.equal([[1, 2], [3]]);
+    });
 });
 
 describe("a reference's chosen item: an item's copies from the index", () => {
@@ -192,5 +209,50 @@ describe("a reference's chosen item: an item's copies from the index", () => {
         expect(wvRefCopiesOfItem(ix, 9)).to.deep.equal([]);
         const m = wvRefMatch(ix, "Smith J. 2008. " + t + ". 10.1000/a", undefined);
         expect(m && m.ids).to.deep.equal([1, 3]);
+    });
+});
+
+describe("a reference's chosen item: an entry cut in several works since (refslearn147)", () => {
+    const live = (to: number, ...others: number[]): WvRcLive => ({ to, others });
+    const none = null;
+    it("goes to the one work that names the item chosen", () => {
+        expect(wvRcWorkOf(live(7, 8), [{ ids: [8] }, { ids: [7] }])).to.equal(1);
+        expect(wvRcWorkOf(live(7, 8), [{ ids: [1] }, { ids: [3], ambiguous: [3, 7] }])).to.equal(1);
+        expect(wvRcWorkOf(live(7), [{ ids: [3], ambiguous: [3, 7] }, { ids: [7] }]), "a match before a doubt").to.equal(1);
+    });
+    it("to none of them when none names it, or two do: never a guess", () => {
+        expect(wvRcWorkOf(live(7, 8), [none, none])).to.equal(-1);
+        expect(wvRcWorkOf(live(7, 8), [{ ids: [1] }, { ids: [2] }])).to.equal(-1);
+        expect(wvRcWorkOf(live(7, 8), [none, none, { ids: [8] }]), "an item not chosen says nothing").to.equal(-1);
+        expect(wvRcWorkOf(live(7), [{ ids: [7] }, { ids: [7] }])).to.equal(-1);
+    });
+    it("to none when the item chosen is not there now (in the trash, its group not synced)", () => {
+        expect(wvRcWorkOf(live(0), [none, { ids: [5] }])).to.equal(-1);
+        expect(wvRcWorkOf(live(0, 5), [none, { ids: [5] }])).to.equal(-1);
+        expect(wvRcWorkOf(undefined, [{ ids: [5] }, none])).to.equal(-1);
+    });
+
+    const WHOLE = wvRcHash("Alder A, Birch B. J. Wet 1, 2 (2001); J. Dry 3, 4 (2002)."), SECOND = wvRcHash("Alder A, Birch B. J. Dry 3, 4 (2002).");
+    const made = () => { const s = wvRcEmpty(); wvRcPut(s, who, 4, WHOLE, A, [B], T); return s; };
+    it("moved once, whoever asks: the reader's reading and the background's at the same time", () => {
+        const s = made(), c = wvRcFind(s, who, WHOLE)!;
+        expect(wvRcMove(s, who, c, 5, SECOND)).to.equal(true);
+        expect(wvRcMove(s, who, c, 5, SECOND)).to.equal(false);
+        expect(s.choices).to.deep.equal([{ ...who, i: 5, h: SECOND, to: A, others: [B], t: T }]);
+    });
+    it("a choice made meanwhile on the new row wins, the old one goes", () => {
+        const s = made(), c = wvRcFind(s, who, WHOLE)!, later = "2026-12-26T11:00:00.000Z";
+        wvRcPut(s, who, 5, SECOND, B, [A], later);
+        expect(wvRcMove(s, who, c, 5, SECOND)).to.equal(true);
+        expect(s.choices).to.deep.equal([{ ...who, i: 5, h: SECOND, to: B, others: [A], t: later }]);
+    });
+    it("a choice replaced or taken back meanwhile is not brought back", () => {
+        const s = made(), c = wvRcFind(s, who, WHOLE)!;
+        wvRcPut(s, who, 4, WHOLE, B, [A], T);
+        expect(wvRcMove(s, who, c, 5, SECOND)).to.equal(false);
+        expect(s.choices.map((x) => [x.h, x.to])).to.deep.equal([[WHOLE, B]]);
+        wvRcForget(s, who, WHOLE);
+        expect(wvRcMove(s, who, c, 5, SECOND)).to.equal(false);
+        expect(s.choices).to.deep.equal([]);
     });
 });

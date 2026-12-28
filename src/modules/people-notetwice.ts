@@ -125,6 +125,9 @@ interface Pane {
     odd: number;
     /** One more at each note put in it: what was under way for the one before leaves it alone. */
     turn: number;
+    /** Ends at the next `turn` (`goOn`): what waits for a save stops there, for a save that is refused has no end. */
+    left: Promise<void>;
+    goOn: () => void;
     /** Its editor's own text as it was last given to the note, or opened with. */
     last?: string | null;
     /** Another at each editor made in it: what an earlier one had asked for says nothing of the note as this one has it. */
@@ -306,7 +309,7 @@ function unsaved(p: Pane, inst: Inst): NoteData | null {
 /** The save `w` of our editor `inst`, followed to its end. */
 const saving = (p: Pane, inst: Inst, w: Promise<void>, what: Sent): Promise<void> => {
     const g = what.gen;
-    const seen = w.then(() => true, () => false).then((done) => {
+    const seen = w.then(() => true, () => false).then((done) => {   // ignored: `w` goes back to the caller, its error with it
         p.saves.delete(seen);
         under.delete(seen);
         // The merged text its page did not take is in the note: drawn from there.
@@ -322,6 +325,15 @@ function redraw(p: Pane, g: Gen, inst: Inst) {
 }
 /** Our own saves of the note `id` under way. */
 const waiting = (id: number): Array<Promise<unknown>> => Array.from(under).filter(([, of]) => of === id).map(([w]) => w);
+
+/** `p` begins another turn. */
+function turned(p: Pane) {
+    p.turn++;
+    p.goOn();
+    p.left = new Promise((r) => { p.goOn = r; });
+}
+/** The saves `w`, or another note chosen in `p` meanwhile. */
+const savedOrLeft = (p: Pane, w: Array<Promise<unknown>>): Promise<unknown> => Promise.race([Promise.all(w), p.left]);
 
 /** One text as another, but for what item.js setNote takes out. */
 const bare = (html: string): string => html.replace(/\p{Cc}/gu, "").trim();
@@ -746,8 +758,11 @@ async function yields(p: Pane) {
             }
             await drained(inst);
         }
-        // Until they are written, retries included: a read-only editor saves nothing.
-        while (p.saves.size) await Promise.all(Array.from(p.saves.keys()));
+        // Until they are written, retries included: a read-only editor saves nothing. Those of this note: the ones of
+        // another shown here before write on by themselves, and may be refused for long.
+        const id = p.id, own = () => Array.from(p.saves.keys()).filter((w) => (under.get(w) ?? id) === id);
+        while (p.turn === turn && own().length) await savedOrLeft(p, own());
+        if (p.turn !== turn) return;
         inst._readOnly = true;
     }
     if (present(p) && p.turn === turn) await reload(p, "view");
@@ -760,7 +775,7 @@ async function resumes(p: Pane) {
     const back = () => { if (p.turn === turn) p.state = "view"; };
     // The last save of an editor that closes is a transaction of its own: after it.
     try { await Zotero.DB.executeTransaction(async () => {}); } catch (e) { back(); return; }
-    await Promise.all(waiting(p.id));
+    await savedOrLeft(p, waiting(p.id));
     if (!present(p) || p.turn !== turn) return;
     if (holderOf(p)) { back(); return; }
     await reload(p, "edit");
@@ -903,9 +918,9 @@ class _PeopleNotetwiceMixin {
     _wvNtOpen(win: Window, box: Element, ed: NoteEd, it: NoteItem, editable: boolean) {
         this._wvNtWire();
         let p = panes.get(ed);
-        if (!p) { p = { win, box, ed, id: it.id, want: false, state: "view", busy: 0, on: false, odd: 0, turn: 0, last: null, gen: born(null), saves: new Map(), hand: null, retry: 0 }; panes.set(ed, p); }
+        if (!p) { p = { win, box, ed, id: it.id, want: false, state: "view", busy: 0, on: false, odd: 0, turn: 0, left: Promise.resolve(), goOn: () => {}, last: null, gen: born(null), saves: new Map(), hand: null, retry: 0 }; panes.set(ed, p); }
         const pane = p;
-        pane.turn++;
+        turned(pane);
         pane.retry = 0;
         const put = (mode: "edit" | "view"): (() => Promise<void>) => {
             // This very note again before the other one opened: its editor was closed to keys, it is made anew.
@@ -941,7 +956,8 @@ class _PeopleNotetwiceMixin {
             pane.state = "view";
             line(pane, null);
             run(pane, async () => {
-                await Promise.all(waiting(it.id));
+                await savedOrLeft(pane, waiting(it.id));
+                if (pane.turn !== turn) return;
                 if (h && near && !await release(pane, h)) pane.retry = Date.now() + RETRY_MS;
                 if (pane.turn !== turn || !present(pane)) return;
                 const open = put(holderOf(pane) ? "view" : "edit");

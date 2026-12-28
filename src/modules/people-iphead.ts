@@ -10,6 +10,8 @@
 
 import { wvCslClean } from "../lib/csl-html";
 import { wvHtmlEl } from "../lib/dom";
+import { wvStr } from "../lib/l10n";
+import { wvSchemaReady } from "../lib/schema-ready";
 import { wvLivePlugin } from "../lib/live";
 import type { WvZItem, WvPpWorkRowLike } from "./people-ipane";
 
@@ -38,11 +40,11 @@ declare const Zotero: HeadZotero;
 /** The look of _itemPaneHeader.scss, on our own classes. */
 export const WV_IP_HEAD_CSS = `
 .wv-pp-ip-title { font-weight: 600; line-height: 1.333; }
-.wv-pp-ip-cy { color: var(--fill-secondary); }
+.wv-pp-ip-cy, .wv-pp-ip-early { color: var(--fill-secondary); }
 .wv-pp-ip-title + .wv-pp-ip-cy { margin-top: calc(var(--editable-text-tight-padding-block, 2px) + 1px); }
 .wv-pp-ip-bib { line-height: 1.5; }
 .wv-pp-ip-bib[data-wv-loading] { color: var(--fill-secondary); }
-:is(.wv-pp-ip-title, .wv-pp-ip-cy, .wv-pp-ip-bib) { padding-inline: calc(var(--editable-text-tight-padding-inline, 4px) + 1px); overflow-wrap: anywhere; user-select: text; cursor: text; }
+:is(.wv-pp-ip-title, .wv-pp-ip-cy, .wv-pp-ip-early, .wv-pp-ip-bib) { padding-inline: calc(var(--editable-text-tight-padding-inline, 4px) + 1px); overflow-wrap: anywhere; user-select: text; cursor: text; }
 .wv-pp-ip-bib a[href] { cursor: pointer; }
 `;
 
@@ -111,18 +113,27 @@ function entryInto(into: HTMLElement, it: WvZItem, unsaved: UnsavedItem | null):
     return true;
 }
 
+/** Zotero's styles were waited for in vain (they wait for its start-up update, which may never end): until they come, the
+ *  title, the creators and the year, and why. Guard: test/people-ipane-form.spec.js. */
+let late = false;
+
 /** The head of the paper `r` in `box`, as View As has it: `item`, its copy in your libraries, or `who`, its authors as they are
  *  known. `titleInto` draws a title with its own markup; `again` is called once Zotero has read its styles. */
 export function wvIpHeadDraw(box: HTMLElement, r: WvPpWorkRowLike, item: WvZItem | null, who: readonly WvIpCreator[], titleInto: (el: HTMLElement) => void, again: () => void) {
     const doc = box.ownerDocument, unsaved = item ? null : unsavedOf(r, who), it = item || (unsaved as UnsavedItem);
-    let mode = Zotero.Prefs.get(MODE) || "title";
+    let mode = Zotero.Prefs.get(MODE) || "title", early = false;
     box.textContent = "";
     if (mode === "bibEntry") {
         const el: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-ip-bib", undefined, box);
         if (!Zotero.Styles.initialized()) {
-            el.textContent = Zotero.getString("general.loading");
-            el.setAttribute("data-wv-loading", "true");
-            Zotero.Styles.init().then(again).catch((e: unknown) => Zotero.debug("[Weavero] people item pane styles err: " + (e instanceof Error ? e.message : "?")));
+            const styles = Zotero.Styles.init(), err = (e: unknown) => Zotero.debug("[Weavero] people item pane styles err: " + (e instanceof Error ? e.message : "?"));
+            if (late) { el.remove(); mode = "titleCreatorYear"; early = true; }
+            else {
+                el.textContent = Zotero.getString("general.loading");
+                el.setAttribute("data-wv-loading", "true");
+                wvSchemaReady(styles).then((ok) => { if (!ok) { late = true; again(); } }).catch(err);
+            }
+            styles.then(() => { late = false; again(); }).catch(err);
         }
         else {
             let ok = false;
@@ -149,4 +160,5 @@ export function wvIpHeadDraw(box: HTMLElement, r: WvPpWorkRowLike, item: WvZItem
     const by = String(it.getField("firstCreator") || ""), year = String(it.getField("year") || "");
     const line = (by + (year ? " (" + year + ")" : "")).trim();
     if (line) wvHtmlEl(doc, "div", "wv-pp-ip-cy", line, box);
+    if (early) wvHtmlEl(doc, "div", "wv-pp-ip-early", wvStr("weavero-people-ip-early", null, null), box);
 }

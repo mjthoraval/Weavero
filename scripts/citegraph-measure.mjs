@@ -204,7 +204,7 @@ function main() {
     // ---- the library ----
     // `immutable`: SQLite takes no lock and creates nothing beside the file (no -shm,
     // no -wal), so the folder is left exactly as it was.
-    // pathToFileURL: a Windows path (D:\tmp\...) made into the file URL SQLite reads.
+    // pathToFileURL: a Windows path (C:\...) made into the file URL SQLite reads.
     const url = pathToFileURL(sqlite);
     url.search = "immutable=1";
     const db = new DatabaseSync(url, { readOnly: true });

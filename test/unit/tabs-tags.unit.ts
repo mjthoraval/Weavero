@@ -111,6 +111,25 @@ describe("tabs-tags: the chips of the open tabs (Q10, Q18)", function () {
         // red (My Library, position 0) and blue (its library's position 0) tie: the name decides.
         expect(order).to.deep.equal(["blue", "red", "green", "🔥 hot", "Alpha", "zeta"]);
     });
+    it("a picked tag that open tabs carry keeps its colour and place", () => {
+        const chips = byName(wvTtCollect({ ...base, tabs: [{ libraryID: USER, names: ["red"] }], picked: ["red"] }));
+        expect(chips.red.colors).to.deep.equal([{ color: "#ff6666", libraryIDs: [USER] }]);
+        expect(chips.red.position).to.equal(0);
+        expect(chips.red.count).to.equal(1);
+    });
+    it("the order holds whichever of the two is asked first", () => {
+        const chip = (name: string, position: number | null, emoji = false): WvTtChip => ({ name, count: 1, colors: [], position, emoji });
+        const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+        const pairs: Array<[WvTtChip, WvTtChip]> = [
+            [chip("zeta", 0), chip("Alpha", null)],
+            [chip("zzz 🔥", null, true), chip("Alpha", null)],
+            [chip("Alpha", null), chip("zeta", null)],
+        ];
+        for (const [a, b] of pairs) {
+            expect(wvTtCompare(a, b, cmp), a.name + " before " + b.name).to.be.below(0);
+            expect(wvTtCompare(b, a, cmp), b.name + " after " + a.name).to.be.above(0);
+        }
+    });
 });
 
 describe("tabs-tags: the field from 11 tags (Q11) and what a typed text shows", function () {

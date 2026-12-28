@@ -154,6 +154,29 @@ export function wvRcApply(m: { ids: number[]; ambiguous?: number[] } | null, liv
     return { ids, cands: s.known.map((id) => (ids.includes(id) ? live.to : id)), fresh: s.fresh };
 }
 
+/** An entry read as one work before is several now (lib/ref-list.ts moreWorks): which of them a choice made on the
+ *  whole is about -- `answers`, each one's match: the one that names the item chosen. -1 when none does, when two do,
+ *  or when that item is not there now (`live.to` 0): the user chose, and which work they meant is not guessed. */
+export function wvRcWorkOf(live: WvRcLive | undefined, answers: ReadonlyArray<{ ids: number[]; ambiguous?: number[] } | null>): number {
+    const to = live ? live.to : 0;
+    if (!to) return -1;
+    for (const says of [(m: { ids: number[] }) => m.ids, (m: { ambiguous?: number[] }) => m.ambiguous || []]) {
+        const at = answers.flatMap((m, i) => (m && says(m).includes(to) ? [i] : []));
+        if (at.length) return at.length === 1 ? at[0] : -1;
+    }
+    return -1;
+}
+
+/** The choice `c`, made on an entry whole, kept on its work `h` (place `i`) instead; true when the store changed. Not
+ *  when `c` is no longer the one kept there: moved already by another reading of the same list, replaced, or taken
+ *  back. A choice the user made on the work itself since stands. */
+export function wvRcMove(store: WvRcStore, who: WvRcWho, c: WvRcChoice, i: number, h: string): boolean {
+    if (!h || h === c.h || wvRcFind(store, who, c.h) !== c) return false;
+    wvRcForget(store, who, c.h);
+    if (!wvRcFind(store, who, h)) wvRcPut(store, c, i, h, c.to, c.others, c.t);
+    return true;
+}
+
 /** What a paper's applied choices answer, as one string ("" for none): the Cited by record
  *  made with other answers is matched again (cited-by.ts). `answers`: [entry hash, item id]. */
 export function wvRcSig(answers: ReadonlyArray<readonly [string, number]>): string {

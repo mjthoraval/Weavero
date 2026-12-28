@@ -46,6 +46,13 @@ function wvOnlineSection(md: string): string {
     return next ? rest.slice(0, next.index) : rest;
 }
 
+/** Its one list of what is asked while the switch is ticked: from that line to the one that says what unticking it stops; "" without it. */
+function wvByItself(md: string): string {
+    const ftl: string = readFileSync(join(LOC, "en-US", "weavero.ftl"), "utf8"), label = /^weavero-pref-relations-references-citedby-auto =\r?\n\s+\.label = (.+)$/m.exec(ftl)![1];
+    const sec = wvOnlineSection(md), i = sec.indexOf("**By itself, while *" + label + "* is ticked**"), j = sec.indexOf("Untick it, and none of these is sent any more without a click, also after a choice you made before.");
+    return i >= 0 && j > i ? sec.slice(i, j) : "";
+}
+
 /** Each locale's way of saying "nothing goes online", as its References line said it until
  *  2026-12-22 (the safety-1 wording): found in a Settings line without the condition (Crossref
  *  named), it is the unconditional claim safety-1 removed. */
@@ -83,6 +90,55 @@ describe("References: what goes online is said once, in the guide (safety-1; MJT
         expect(guide).to.contain("](#online)");
     });
 
+    // retract146, pubver146 (2026-12-26): the two questions asked without a click.
+    // online357 (2026-12-27; the master: "one short list in one place", the other pages point to it).
+    it("one list says all that is asked without a click while the switch is ticked, and what only a click sends; the other pages lead to it", () => {
+        const auto = wvByItself(guide), sec = wvOnlineSection(guide), ftl: string = readFileSync(join(LOC, "en-US", "weavero.ftl"), "utf8");
+        expect(auto.match(/^- \*[^*]+\*:/gm)).to.deep.equal(["- *The papers that cite an item*:", "- *Its similar papers*:", "- *The references of your papers without a PDF*:", "- *How often papers are cited*:", "- *The published versions of preprints*:"]);
+        for (const where of ["**Citing Papers** section", "**Connections** section", "**Connections** window", "after you restart Zotero", "**Suggested**"]) expect(auto).to.contain(where);
+        const click = sec.slice(sec.indexOf("**Only when you click**"));
+        for (const id of ["weavero-citedby-online-find", "weavero-conn-similar-show", "weavero-refs-online-get", "weavero-conn-refs-dois"]) expect(click, id).to.contain("*" + message("en-US", id) + "*");
+        for (const way of ["citing", "near"]) expect(click).to.contain("*" + new RegExp("^weavero-suggested-ask-way =[\\s\\S]*?\\[" + way + "\\] (.+)$", "m").exec(ftl)![1] + "*");
+        for (const page of [["researchers.md"], ["suggested.md"], ["connections.md"], ["..", "philosophy.md"]]) expect(readFileSync(join(ROOT, "docs", "features", ...page), "utf8"), page.join("/")).to.contain("references.md#online)");
+    });
+
+    it("the guide names the check for retracted papers, and says what is sent and to whom", () => {
+        const sec = wvOnlineSection(guide);
+        expect(sec).to.contain("**By itself, whatever that switch says**: the check for [retracted papers](#retracted)");
+        const p = sec.split(/\r?\n/).find((l) => l.startsWith("**Retracted papers**")) || "";
+        expect(p).to.contain("Zotero's server");
+        expect(p).to.contain("five characters only, never the DOI or the title");
+        expect(p).to.contain("extensions.zotero.retractions.enabled");
+    });
+
+    it("the published versions of preprints: when, what is sent, its switch in Settings' own words", () => {
+        const p = wvOnlineSection(guide).split(/\r?\n/).find((l) => l.startsWith("**Published versions of preprints**")) || "";
+        expect(p).to.contain("the DOIs of the preprints it cites are sent, all in one request");
+        expect(p, "Suggested's own").to.contain("with the switch unticked it is not sent");
+        expect(wvByItself(guide)).to.contain("- *The published versions of preprints*: the DOIs of the preprints.");
+    });
+
+    // counts150 (2026-12-26): the third.
+    it("the references of the papers without a PDF: when, what is sent, how many requests, its switch", async () => {
+        const p = wvOnlineSection(guide).split(/\r?\n/).find((l) => l.startsWith("**References of your papers without a PDF**")) || "";
+        expect(p).to.contain("the DOIs of your own papers around the one in the center whose references Weavero has not read are sent, up to 100 in one request");
+        const code: string = readFileSync(join(ROOT, "src", "modules", "online-lists.ts"), "utf8");
+        expect(p).to.contain("**Connections** window");
+        expect(wvByItself(guide)).to.contain("whose references Weavero has not read, then the numbers of these references. While the Connections window is open.");
+        expect(p, "as many as the code allows").to.contain(/const REQUESTS = (\d+)/.exec(code)![1] + " requests at most");
+        const rest = /const REST_MS = (\d+), REST_MOST = (\d+)/.exec(code)!;
+        expect(p, "and at rest").to.contain(`one request every ${Number(rest[1]) / 1000} seconds and ${rest[2]} more at most`);
+    });
+
+    // bandrefs354 (2026-12-27): the presses in the list of the papers whose references are not known, in the interface's words.
+    it("the guide names the two presses of that list and the one that writes a DOI, and what each sends", () => {
+        const sec = wvOnlineSection(guide), ftl: string = readFileSync(join(LOC, "en-US", "weavero.ftl"), "utf8"), get = /^weavero-conn-refs-go =[\s\S]*?\*\[get\] (.+)$/m.exec(ftl)![1], ask: string = readFileSync(join(ROOT, "src", "lib", "band-refs.ts"), "utf8");
+        expect(sec).to.contain("**" + get + "** sends their DOIs to Crossref, then, for those Crossref has no list of or does not answer for, to OpenAlex");
+        expect(sec).to.contain("**" + message("en-US", "weavero-conn-refs-dois") + "**, for the papers without one, sends Crossref the title, first author and year of each");
+        expect(sec).to.contain("only **" + message("en-US", "weavero-conn-refs-doi-add") + "** writes it to your item");
+        expect(sec).to.contain("a click that sends " + /WV_BR_ASK_FROM = (\d+)/.exec(ask)![1] + " or more asks you first");
+    });
+
     // refsonline141 (2026-12-23): a third click, in the words of the interface.
     it("the guide names the press that gets an item's references, in the interface's words, and says what it sends", () => {
         const label = message("en-US", "weavero-refs-online-get");
@@ -104,19 +160,19 @@ describe("References: what goes online is said once, in the guide (safety-1; MJT
 
     it("Citing Papers: the guide says it asks OpenAlex, when, and what is sent", () => {
         const sec = wvOnlineSection(guide);
-        const p = sec.split(/\r?\n/).find((l) => l.startsWith("**Citing Papers** asks")) || "";
+        const p = sec.split(/\r?\n/).find((l) => l.startsWith("**Citing Papers**: ")) || "";
         expect(p).to.contain("OpenAlex");
-        expect(p, "when").to.contain("only while the section is open and in view");
-        expect(p, "what").to.contain("it sends the item's DOI");
+        expect(wvByItself(guide), "when").to.contain("When its **Citing Papers** section is open and in view, when the line of the citing papers is unfolded and in view in its open **Connections** section, and when the **Connections** window opens on it.");
+        expect(p, "what").to.contain("the item's DOI is sent to OpenAlex");
     });
 
     it("Citing Papers: the guide claims nowhere that it works offline alone", () => {
         expect(guide).to.not.match(/everything is found offline/i);
         expect(guide).to.not.match(/nothing goes through the internet/i);
-        const i = guide.indexOf("### Cited By {#settings-citedby}");
+        const i = guide.indexOf("### Citing Papers {#settings-citedby}");
         expect(i).to.be.greaterThan(0);
         const set = guide.slice(i, guide.indexOf("\n### ", i + 5));
-        expect(set).to.match(/sends the item’s DOI to OpenAlex/);
+        expect(set).to.match(/asks OpenAlex for the papers citing it that you do not have/);
         expect(set).to.contain("](#online)");
     });
 
@@ -140,7 +196,7 @@ describe("References: what goes online is said once, in the guide (safety-1; MJT
         expect(m, "the switch's label").to.not.equal(null);
         const label = "**" + m![1] + "**";
         expect(wvOnlineSection(guide)).to.contain(label);
-        const i = guide.indexOf("### Cited By {#settings-citedby}");
+        const i = guide.indexOf("### Citing Papers {#settings-citedby}");
         expect(guide.slice(i, guide.indexOf("\n### ", i + 5))).to.contain("- " + label);
         expect(guide, "no note to self left").to.not.match(/<!-- TODO/);
     });
@@ -161,6 +217,16 @@ describe("References: what goes online is said once, in the guide (safety-1; MJT
         const noScholar = wvOnlineSection("### What goes online {#online}\n\nFor your references, nothing goes online unless you click **Add** or **Open in Browser**: Crossref.\n\n### Next\n\nGoogle Scholar.\n");
         expect(noScholar).to.contain("Crossref");
         expect(noScholar, "the section ends at the next heading").to.not.contain("Google Scholar");
+    });
+
+    // docsmap140 (2026-12-27): a source on trial is asked in a development build alone, so a public page that named it would speak of
+    // something a user cannot find; the day it is switched on, the pages on what goes online must name it. Its texts wait on the
+    // branch docsmap140-scix, to be merged with the change of WV_AD_ON.
+    it("SciX (NASA ADS): the pages on what goes online name it when a release asks it, and only then", async () => {
+        const { WV_AD_ON } = await import("../../src/lib/ads");
+        const page = (f: string): string => readFileSync(join(ROOT, "docs", f), "utf8");
+        const texts: Record<string, string> = { "references.md, What goes online": wvOnlineSection(guide), "researchers.md": page("features/researchers.md"), "philosophy.md": page("philosophy.md") };
+        for (const [where, text] of Object.entries(texts)) expect(/SciX|NASA ADS/.test(text), where + ", with WV_AD_ON " + WV_AD_ON).to.equal(WV_AD_ON);
     });
 
     it("the lookup it names is the one the code makes", async () => {

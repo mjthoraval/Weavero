@@ -58,7 +58,7 @@ export function wvGhOf(pages: readonly unknown[], grant: string, who: WvGhWho): 
             if (iD && !nobodys) join(key, "o:" + iD);
             // A full name joins two profiles; an initial says nothing sure.
             for (const n of said) if (n.first.replace(/[^\p{L}]/gu, "").length > 1 || !n.first) join(key, "n:" + wvPpNameKey(n.last, n.first));
-            if (mine.has(prof) || said.some((n) => names.some((m) => wvPpNameMatch(m.last, m.first, n.last, n.first) === "exact"))) join(key, ME);
+            if (mine.has(prof) || (iD && !nobodys && !!who.orcid && iD.toUpperCase() === who.orcid.toUpperCase()) || said.some((n) => names.some((m) => wvPpNameMatch(m.last, m.first, n.last, n.first) === "exact"))) join(key, ME);
             return { key, lead: s.author_position === "last" || s.is_corresponding === true };
         });
         if (au.length) papers.set(id, au);

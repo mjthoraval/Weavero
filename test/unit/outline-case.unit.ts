@@ -160,5 +160,15 @@ describe("lib/outline-case -- Zotero's Title Case / Sentence case on an outline 
         it("a function that throws leaves the title as it was", () => {
             expect(wvOlChangeCase("PART II", () => { throw new Error("no"); })).to.equal("PART II");
         });
+        it("the same number of words, but other words: its result is taken as is", () => {
+            expect(wvOlChangeCase("PART II", () => "Word other")).to.equal("Word other");
+        });
+    });
+});
+
+describe("lib/outline-case -- one letter beside an apostrophe", () => {
+    it("I and V keep their capital, 'M and 'D get none; a French elision is lowered, a numeral in quotes kept", () => {
+        for (const [t, want] of [["WHAT I'M DOING", "What I'm doing"], ["WHAT I\u2019VE LEARNED", "What I\u2019ve learned"], ["HOW WE'D DO IT", "How we'd do it"], ["THE REIGN OF HENRY V'S SON", "The reign of henry V's son"],
+            ["L'IMPACT D'UNE GOUTTE SUR L'EAU", "L'impact d'une goutte sur l'eau"], ["THE CASE 'V' AGAIN", "The case 'V' again"]]) expect(wvOlChangeCase(t, sentence), t).to.equal(want);
     });
 });

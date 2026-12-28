@@ -19,7 +19,7 @@ describe("Weavero — the collection manager deletes only what its confirmation 
         win = Zotero.getMainWindow();
     });
     after(async function () {
-        this.timeout(20000);
+        this.timeout(90000);   // one write a collection: a disk that stands still made 20 s too short (25 Dec 2026)
         for (const id of made) { const c = Zotero.Collections.get(id); if (c) await c.eraseTx(); }
     });
 

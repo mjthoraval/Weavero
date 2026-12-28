@@ -46,10 +46,11 @@ describe("Weavero — Researchers: the Publications list your items by name, sev
     // The by-name rows: "item-<id>" (people.ts _wvPeopleWorksByName), one per paper.
     const extraIds = () => [made[2], made[4]].map((it) => "item-" + it.id);
     const pageReady = async () => {
-        assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-record='" + rec.id + "']") && ov(".wv-pp-cochip") && bar(2021) && pids() && pids().length === 6 ? true : null), 15000, 50), "the page drawn: " + JSON.stringify(pids()));
+        assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-record='" + rec.id + "']") && ov(".wv-pp-cochip") && bar(2021) && pids() && pids().length === 6 && host() ? true : null), 15000, 50), "the page drawn: " + JSON.stringify(pids()));
     };
 
     before(async function () {
+        made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleTabRender", "_wvPeopleRootOf", "_wvPeopleCacheWrite", "_wvPeopleWtProbe",
             "_wvPeopleWtSelect", "_wvPeopleWtContext", "_wvPeopleWtShowInLib", "_wvPeopleItemsByName", "_wvPeopleWorksByName", "_wvPeopleLibIndexBuild",
@@ -106,7 +107,7 @@ describe("Weavero — Researchers: the Publications list your items by name, sev
      *  fails). */
     const unloaded = (ids) => {
         const mine = new Set(ids), get = Zotero.Items.get, failed = wv._wvPpWorksLoadFailed;
-        const st = { loads: 0, go: null, fail: null, loaded: false, undo: () => { Zotero.Items.get = get; delete wv._wvPpLibItemsLoaded; delete wv._wvPpLibItemsLoad; wv._wvPpWorksLoadFailed = failed; } };
+        const st = { loads: 0, go: null, fail: null, loaded: false, undo: () => { Zotero.Items.get = get; wv._wvPpWorksLoading = null; delete wv._wvPpLibItemsLoaded; delete wv._wvPpLibItemsLoad; wv._wvPpWorksLoadFailed = failed; } };
         const load = new Promise((res, rej) => { st.go = () => { st.loaded = true; res(undefined); }; st.fail = () => rej(new Error("invented failure")); });
         load.catch(() => {});
         /** @type {any} */ (Zotero.Items).get = (id) => {
@@ -214,6 +215,113 @@ describe("Weavero — Researchers: the Publications list your items by name, sev
         clear();
     });
 
+    // pubfocus145 (red once each on GitHub's Windows and macOS, 26 Dec): the row the keys are on was remembered only while
+    // it was selected, so a page drawn again between two keys gave the second one to a row still selected.
+    describe("the row the keys are on, not selected, stays theirs when the list is drawn again", function () {
+        const PREF = "weavero.people.workColumns";
+        const press = async (k, ctrl) => {
+            assert.isOk(await wvT.waitFor(() => vt(), 8000, 20), "the table");
+            vt().focus();
+            vt().dispatchEvent(new win.KeyboardEvent("keydown", { key: k, ctrlKey: !!ctrl && !Zotero.isMac, metaKey: !!ctrl && Zotero.isMac, bubbles: true, cancelable: true }));
+            await wvT.sleep(40);   // fixed-wait: React.
+        };
+        /** `how` has the list drawn again: once its rows are back in it, and the selection put on them. */
+        const redraw = async (how) => {
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleWtRestore"), was = wv._wvPeopleWtRestore;
+            let n = 0;
+            wv._wvPeopleWtRestore = function (...a) { const r = was.apply(this, a); n++; return r; };
+            try {
+                await how();
+                assert.isOk(await wvT.waitFor(() => (n && host() && host().isConnected && vt() ? true : null), 8000, 20), "drawn again");
+                await wvT.sleep(60);   // fixed-wait: React draws the table's rows.
+            }
+            finally { if (own) wv._wvPeopleWtRestore = was; else delete wv._wvPeopleWtRestore; }
+        };
+        const page = () => redraw(() => wv._wvPeopleTabRender(win));
+        const picked = () => probe().picked;
+        let order;
+        beforeEach(async function () {
+            clear();
+            await pageReady();
+            order = probe().ids;
+        });
+        afterEach(function () { try { Zotero.Prefs.clear(PREF); } catch (e) {} clear(); });
+
+        it("Space takes a row out: Space again puts that same row back", async function () {
+            wv._wvPeopleWtSelect(win, [0, 2]);
+            await press(" ");
+            assert.deepEqual(picked(), [order[0]], "out");
+            await page();
+            assert.deepEqual(picked(), [order[0]], "the selection stays as it was");
+            await press(" ");
+            assert.deepEqual(picked(), [order[0], order[2]], "back in");
+        });
+
+        it("Space takes a row out: the arrow starts from it", async function () {
+            wv._wvPeopleWtSelect(win, [0, 2]);
+            await press(" ");
+            await page();
+            await press("ArrowDown");
+            assert.deepEqual(picked(), [order[3]], "the row under the one taken out");
+        });
+
+        it("Ctrl+Down (Cmd on a Mac) moved the keys alone: Space adds the row they are on", async function () {
+            wv._wvPeopleWtSelect(win, [0]);
+            await press("ArrowDown", true);
+            await press("ArrowDown", true);
+            assert.deepEqual(picked(), [order[0]], "the selection has not moved");
+            await page();
+            await press(" ");
+            assert.deepEqual(picked(), [order[0], order[2]]);
+        });
+
+        it("the only row selected taken out, the list sorted another way: Space puts the same publication back", async function () {
+            wv._wvPeopleWtSelect(win, [1]);
+            await press(" ");
+            assert.deepEqual(picked(), [], "none selected");
+            await redraw(() => wv._wvPeopleWtSortSet(win, "title", 1));
+            assert.notStrictEqual(probe().ids[1], order[1], "fixture: the row moved");
+            await press(" ");
+            assert.deepEqual(picked(), [order[1]]);
+        });
+
+        it("the row hidden by the search, then shown again: Space puts it back", async function () {
+            wv._wvPeopleWtSelect(win, [0, 2]);
+            await press(" ");
+            const wk = wv._wvPeopleViewOf(win).wk;
+            wk.q = "thesis";
+            await page();
+            assert.deepEqual(probe().ids, [order[0]], "fixture: the row is hidden");
+            wk.q = "";
+            await page();
+            assert.deepEqual(probe().ids, order, "fixture: all of them again");
+            await press(" ");
+            assert.deepEqual(picked(), [order[0], order[2]]);
+        });
+
+        it("on a note under its publication, then closed over it: the keys go to the publication", async function () {
+            const note = new Zotero.Item("note");
+            note.libraryID = made[0].libraryID;
+            note.parentID = made[0].id;
+            note.setNote("<p>WV-TEST pa note</p>");
+            await note.saveTx();
+            try {
+                await page();
+                const at = order.indexOf(W(1)), line = () => probe().lines.indexOf(note.id);
+                await wv._wvPeopleWtToggle(win, at, true);
+                assert.isOk(await wvT.waitFor(() => (line() > 0 ? true : null), 8000, 30), "fixture: the note's line: " + JSON.stringify(probe().lines));
+                wv._wvPeopleWtSelect(win, [0, line()]);
+                await press(" ");
+                assert.deepEqual(picked(), [order[0]], "the note out");
+                await redraw(() => wv._wvPeopleWtToggle(win, at, false));
+                assert.strictEqual(line(), -1, "fixture: closed");
+                await press(" ");
+                assert.deepEqual(picked(), [order[0], W(1)], "the publication that holds it");
+            }
+            finally { await wvT.erase(note); }
+        });
+    });
+
     it("a selection of works none of your libraries holds: Show in Library is off", async function () {
         clear();
         await pageReady();
@@ -265,6 +373,31 @@ describe("Weavero — Researchers: the Publications list your items by name, sev
             delete wv._wvPpLibItemsLoaded;
             delete wv._wvPpLibItemsLoad;
             wv._wvPpWorksLoadFailed = failed;
+        }
+    });
+
+    // peoplefix357 (P7): the counts said one paper, the list two rows.
+    it("a copy without a DOI and one with it are one row, as the counts count them", async function () {
+        const its = [];
+        try {
+            for (const doi of ["", "10.5555/wv-test-pa-rain"]) {
+                const it = new Zotero.Item("journalArticle");
+                it.libraryID = Zotero.Libraries.userLibraryID;
+                it.setField("title", "WV-TEST pa rain on slate");
+                it.setField("date", "2015");
+                if (doi) it.setField("DOI", doi);
+                it.setCreators([{ creatorType: "author", lastName: "Pallis", firstName: "Uma" }]);
+                await it.saveTx();
+                its.push(it);
+            }
+            await wv._wvPeopleLibIndexBuild();
+            const rows = (await wv._wvPeopleWorksByName(rec, [])).filter((r) => r.w.title === "WV-TEST pa rain on slate");
+            assert.deepEqual(rows.map((r) => [r.ids.slice().sort((a, b) => a - b), r.w.doi]), [[its.map((x) => x.id), "10.5555/wv-test-pa-rain"]]);
+        }
+        finally {
+            for (const it of its) await wvT.erase(it);
+            await wv._wvPeopleLibIndexBuild();
+            clear();
         }
     });
 

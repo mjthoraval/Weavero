@@ -226,13 +226,43 @@ describe("Weavero — Researchers: the item pane in a feed item's form", functio
         assert.isOk(await wvT.waitFor(() => q(".wv-pp-ip-bib .csl-entry"), 10000, 20), "and back");
     });
 
+    it("a bibliography entry while Zotero's start-up update never ends: the title, the creators and the year, and why; the entry once it has ended", async function () {
+        await Zotero.Styles.init();
+        const S = /** @type {any} */ (Zotero).Schema, was = S.schemaUpdatePromise, St = /** @type {any} */ (Zotero.Styles), own = St.initialized;
+        /** @type {any} */ let free = null;
+        S.schemaUpdatePromise = new Promise((resolve) => { free = resolve; });
+        St.initialized = () => false;
+        try {
+            view("bibEntry");
+            fill(lib(L1));
+            assert.isOk(q(".wv-pp-ip-bib[data-wv-loading]"), "loading at first");
+            assert.isOk(await wvT.waitFor(() => q(".wv-pp-ip-early"), 45000, 50), "still loading after 45 s");
+            assert.strictEqual(txt(q(".wv-pp-ip-early")), "Zotero has not finished starting, so this entry cannot be shown in your citation style yet.");
+            assert.strictEqual(txt(q(".wv-pp-ip-title")), "WV-TEST a paper with a file");
+            assert.strictEqual(txt(q(".wv-pp-ip-cy")), "Forme and Oduya (2024)");
+            assert.isNull(q(".wv-pp-ip-bib"));
+            fill(lib(L2));
+            assert.isOk(q(".wv-pp-ip-early"), "the next paper: at once");
+        }
+        finally { St.initialized = own; S.schemaUpdatePromise = was; free(); }
+        assert.isOk(await wvT.waitFor(() => q(".wv-pp-ip-bib .csl-entry"), 10000, 20), "the entry, by itself");
+        assert.isNull(q(".wv-pp-ip-early"));
+    });
+
     it("the authors in Info: one per line, whole names, the paper's order, the others in place; more than Weavero keeps: how many are left is said", function () {
         fill(web());
         const lines = () => Array.from(row("author").children).map(txt);
         assert.deepEqual(lines().slice(0, 10), NAMES.slice(0, 10));
         assert.strictEqual(lines()[10], NAMES.length - 10 + " more");
         const m = row("author").querySelector("[data-wv-person='" + mate.id + "']");
-        assert.strictEqual(m.getAttribute("role"), "link", "a researcher of yours");
+        assert.deepEqual([m.className, m.getAttribute("role"), m.getAttribute("tabindex"), txt(m)], ["wv-pp-cmark", "button", "0", ""], "a researcher of yours: the library's mark");
+        const line = m.parentElement, name = line.querySelector(".wv-pp-ip-au"), other = Array.from(row("author").children).find((d) => d.querySelector(".wv-pp-ip-au") && !d.querySelector(".wv-pp-cmark"));
+        assert.isOk(other, "fixture: an author without a page");
+        assert.strictEqual(win.getComputedStyle(name).color, win.getComputedStyle(row("title") || other).color, "the name in the text's colour");
+        assert.strictEqual(name.getBoundingClientRect().left, other.querySelector(".wv-pp-ip-au").getBoundingClientRect().left, "the names under one another");
+        assert.approximately(name.getBoundingClientRect().left - m.getBoundingClientRect().right, 4, 0.5, "the mark right before the name");
+        assert.isAtLeast(m.getBoundingClientRect().left, row("author").parentElement.closest(".wv-pp-ip-sec").getBoundingClientRect().left, "inside the pane");
+        assert.include(plain(m.getAttribute("title")), "Sandvik");
         m.click();
         assert.deepEqual(opened, [[mate.id, false]], "leads to their page");
         row("author").lastElementChild.click();
@@ -598,7 +628,7 @@ describe("Weavero — Researchers: the item pane in a feed item's form", functio
         const latest = (ids) => {
             const list = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"), w = data().r.w;
             ip().appendChild(list);
-            wv._wvPeoplePaneLatestRow(win, list, { title: w.title, year: 2024, ids, r: data().r, workId: w.id, item: null, w });
+            wv._wvPeoplePaneLatestRow(win, list, { ids, r: data().r, workId: w.id, item: null, w });
             const add = !!list.querySelector(".wv-pp-wkadd");
             list.remove();
             return add;
@@ -636,6 +666,85 @@ describe("Weavero — Researchers: the item pane in a feed item's form", functio
             assert.strictEqual(st.loads, 1);
         }
         finally { st.undo(); win.ZoteroPane.viewItems = view; delete wv._launchURL; }
+    });
+
+    // Review of 26 Dec 2026: one copy in a library not loaded took the other copies' card and library badge with it.
+    it("a paper with a second copy in a library not loaded yet: the card of the copy that is loaded, and the mark's library badge", async function () {
+        let gid;
+        do { gid = Zotero.Utilities.rand(100000, 1000000); } while (Zotero.Groups.getLibraryIDFromGroupID(gid));
+        assert.isBelow(gid, 1000000, "a made-up id, in the throwaway range");
+        const group = /** @type {any} */ (new Zotero.Group()), theirs = [], libLoad = wv._wvRefsLibLoad, ownLoad = Object.prototype.hasOwnProperty.call(wv, "_wvRefsLibLoad");
+        Object.assign(group, { id: gid, name: "WV-TEST second copies", description: "", editable: true, filesEditable: true, version: 1, archived: false });
+        await group.saveTx();
+        let st = null;
+        try {
+            for (const title of ["WV-TEST a copy in a group", "WV-TEST another copy in a group"]) {
+                const it = /** @type {any} */ (new Zotero.Item("journalArticle"));
+                it.libraryID = group.libraryID;
+                it.setField("title", title);
+                await it.saveTx();
+                theirs.push(it);
+            }
+            const [near, far] = theirs, asked = [];
+            const mark = () => {
+                const list = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"), d = lib(L1, "pdf");
+                ip().appendChild(list);
+                wv._wvPeoplePaneLatestRow(win, list, { ids: [near.id, far.id], r: d.r, workId: d.r.w.id, item: null, w: d.r.w });
+                const mk = list.querySelector(".wv-pp-wmark"), out = [mk.innerHTML, plain(mk.getAttribute("title"))];
+                list.remove();
+                return out;
+            };
+            const card = () => {
+                wv._wvPeopleWorkCardHide(win, true);
+                wv._wvPeopleWorkCardShow(win, ip(), [L1.id, far.id]);
+                const box = doc.querySelector("[data-wv-pp-whcard]"), out = box ? txt(box) : "no card";
+                wv._wvPeopleWorkCardHide(win, true);
+                return out;
+            };
+            const whole = mark();
+            assert.include(whole[1], "WV-TEST second copies", "fixture: the badge's words name the group");
+            assert.include(card(), "WV-TEST a paper with a file", "fixture: the card, both loaded");
+            wv._wvRefsLibLoad = async (id) => { asked.push(id); };
+            st = unloaded([far.id]);
+            const now = mark();
+            asked.length = 0;
+            const drawn = card();
+            assert.deepEqual([now[0] === whole[0], now[1], drawn.includes("WV-TEST a paper with a file")], [true, whole[1], true], "the same mark, its words, the card of the loaded copy");
+            assert.deepEqual([...new Set(asked)], [far.id], "the card asks for the other copy's library");
+        }
+        finally {
+            if (st) st.undo();
+            if (ownLoad) wv._wvRefsLibLoad = libLoad; else delete wv._wvRefsLibLoad;
+            wv._wvPeopleWorkCardHide(win, true);
+            await wvT.erase(...theirs);
+            await group.eraseTx();
+        }
+    });
+
+    // The master, 27 Dec 2026: "The card must say something sensible, not stand empty."
+    it("a paper whose only copy is in a library not loaded yet: its card comes once the library is loaded, and not when the pointer has gone", async function () {
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsLibLoad"), libLoad = wv._wvRefsLibLoad;
+        const box = () => doc.querySelector("[data-wv-pp-whcard]");
+        const round = async (gone) => {
+            let done;
+            const load = new Promise((res) => { done = res; });
+            wv._wvRefsLibLoad = () => load;
+            const st = unloaded([L1.id]);
+            try {
+                wv._wvPeopleWorkCardShow(win, ip(), [L1.id]);
+                assert.isFalse(!!box(), "no empty card while the library loads");
+                if (gone) wv._wvPeopleWorkCardHide(win, false);
+                st.go(); done(undefined);
+                await wvT.waitFor(() => !!box(), gone ? 300 : 3000);
+                return box() ? txt(box()) : "no card";
+            }
+            finally { st.undo(); wv._wvPeopleWorkCardHide(win, true); }
+        };
+        try {
+            assert.include(await round(false), "WV-TEST a paper with a file", "the pointer still there: the card");
+            assert.strictEqual(await round(true), "no card", "the pointer gone meanwhile");
+        }
+        finally { if (own) wv._wvRefsLibLoad = libLoad; else delete wv._wvRefsLibLoad; }
     });
 
     // j5 finding 3 (2026-12-23): two lists of the same length by chance.

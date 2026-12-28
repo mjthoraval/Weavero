@@ -79,7 +79,8 @@
 //     (`meta.labels.references`, the UI's language) at its first entry: a run
 //     of 4+ entries in the second half of the document -- bracketed or
 //     numbered with a year, or a citation's shape -- most of them with a year
-//     (outline2.10, MJT 2026-11-24);
+//     (outline2.10, MJT 2026-11-24); else the start of the list as
+//     lib/ref-list.ts reads it, in its column (2026-12-26);
 // 17. the spaces a text layer lost come back in Extracted titles, from the
 //     glyph gaps of the heading's text map ("RAINFALL|RATES|AND",
 //     "DISCUSSION|OF"): in a line whose other in-word gaps are (almost all)
@@ -165,6 +166,8 @@
 
 import { wvRefListIsTitle } from "./ref-list";
 import { wvOutlineURL } from "./links";
+import { romanValue, toRoman, wvTocAfter, wvTocOwnNumber, wvTocResumes, wvTocAround, wvTocMissed, ENTRY_START, wvTocKind, wvTocBeside, wvTocWrapped, PAGE_AT_END, wvOlOwnSection, NUM_WORDS } from "./outline-numbers";
+import type { WvTocLines } from "./outline-numbers";
 
 /** One outline node, as the Outline panel renders it. */
 export interface WvOlNode {
@@ -660,6 +663,9 @@ export function wvOlLostSpaces(b: any): { lost: number[]; strong: boolean } | nu
     };
 }
 
+/** Rule 16: the block a reference list starts in, and its first entry's box [page, x1, y1, x2, y2]. */
+export interface WvOlRefStart { i: number; box: number[] }
+
 /** Rule 16: the first entry of an untitled reference list, or null. */
 export function wvOlRefListStart(blocks: WvOlBlock[]): WvOlBlock | null {
     const list = (blocks || []).filter(Boolean);
@@ -694,11 +700,30 @@ export function wvOlRefListStart(blocks: WvOlBlock[]): WvOlBlock | null {
     return null;
 }
 
+/** Rule 16, second reading: where the paper's own reference list (lib/ref-list.ts) starts, for a list whose entries
+ *  wvOlRefListStart does not know by their look (a raised label glued to the name, author-year entries: MJT 2026-12-25,
+ *  three papers). Its first entry's own box, so its column; null for a list that starts in the first half of the
+ *  document (footnotes), at another number than 1, with under 4 entries, or whose entries have no year. */
+export function wvOlRefListStartOf(entries: Array<{ text: string; label?: string; rects: number[][] }>, blocks: WvOlBlock[]): WvOlRefStart | null {
+    const list = (blocks || []).filter(Boolean), es = entries || [];
+    if (!list.length || es.length < 4) return null;
+    if (es.filter((e) => /(?:^|[^\d])(?:1[6-9]\d\d|20\d\d)[a-z]?(?!\d)/.test(e.text)).length < 0.6 * es.length) return null;
+    const num = /^\s*[[(]?\s*(\d{1,3})(?!\d)/.exec(es[0].label || es[0].text), r = es[0].rects[0];
+    if ((num && Number(num[1]) !== 1) || !Array.isArray(r) || !Number.isInteger(r[0]) || !finiteRect(r.slice(1))) return null;
+    const x = (r[1] + r[3]) / 2, y = (r[2] + r[4]) / 2;
+    const at = list.find((b) => (b.pageRects || []).some((q) => q[0] === r[0] && x >= q[1] - 1 && x <= q[3] + 1 && y >= q[2] - 1 && y <= q[4] + 1));
+    if (!at || at.i < list[Math.floor(list.length / 2)].i) return null;
+    return { i: at.i, box: r.slice(0, 5) };
+}
+
 /** Rule 18: Contents titles and the headings that end a Contents (normalized, wvOlNorm). */
 const TOC_TITLES = /^(?:contents|table of contents|brief contents|detailed contents|contents in brief|table des matieres|sommaire|inhalt|inhaltsverzeichnis|indice|indice general|contenido|contenidos|содержание|оглавление|目录|目次)$/;
 const TOC_END = /^(?:list of (?:figures|tables|symbols|illustrations|abbreviations|publications|plates)|liste des (?:figures|tableaux|symboles)|table des figures|abbildungsverzeichnis|tabellenverzeichnis|preface|foreword|avant propos|vorwort|acknowledgments?|acknowledgements?|remerciements|abstract|nomenclature)$/;
 /** Rule 18: a Contents label at a title's start (Part / Chapter / Appendix + numeral, section sign, number, Roman, letter). */
 const TOC_LABEL = /^\s*(?:(?:part|partie|teil|chapter|chap\.?|chapitre|kapitel|lecture|appendix|appendices|annexes?|anhang)\s*(?:[ivxlcdm]+|\d+|[a-z]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)?(?![\p{L}\d])\.?:?|§\s*\d+\.?|\d+(?:\.\d+)*\.?(?=\s|\p{Lu}|$)|[IVXLC]+(?:\.\d+)*[.)](?=\s)|[A-Za-z][.)](?=\s))\s*/iu;
+
+/** Rule 18: a book's back matter in its Contents (normalized): never part of the last Part. */
+const BOOK_BACK = /^(?:(?:general |selected )?bibliography|references|works cited|glossary|(?:(?:author|name|subject|general) )?index|(?:author|name|subject) and (?:author|name|subject) index|bibliographie|index general|literaturverzeichnis|sachverzeichnis|register|glossaire)$/;
 
 /** Rule 18: a block's lines as a Contents page shows them -- a list's items, a
  *  table's cells or rows, else the block's whole text. */
@@ -732,7 +757,11 @@ export interface WvOlTocEntry {
 }
 
 /** Rule 18: a book's Contents page read, mapped and checked; null without one. */
-export interface WvOlToc { contentsPage: number; parsed: number; landed: number; mapping: string; pass: boolean; entries: WvOlTocEntry[]; }
+export interface WvOlToc {
+    contentsPage: number; parsed: number; landed: number; mapping: string; pass: boolean; entries: WvOlTocEntry[];
+    /** Every line from the Contents' title to its first entry's page, read as an entry or not (normalized). */
+    said?: string;
+}
 
 /** Rule 18: the words a page must show for a title -- its leading words, the
  *  label aside, up to its 4th word of 3+ letters; and how many such words. */
@@ -767,7 +796,7 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
     const ENTRY = /(\S.*?)\s+(?:\u0001\s+)?(\d{1,4}|[ivxlcdm]{1,7})(?=$|\s+(?:\u0001\s+)?[\d\p{Lu}§])/gu;
     const startsLabel = (t: string) => /^\s*(?:(?:part|partie|teil|chapter|chap\.?|chapitre|kapitel|lecture|appendix|annexes?|anhang)\b|§|\d+(?:\.\d+)*\.?\s|[IVXLC]+\.\s)/i.test(t);
     const raw: Array<{ title: string; printed: string }> = [];
-    let page = titlePage, misses = 0, lastPage = titlePage, maxArabic = 0, lows = 0, stop = false;
+    let page = titlePage, misses = 0, lastPage = titlePage, maxArabic = 0, lows = 0, stop = false, cols = 0;
     let pending = "", pendLines = 0, head = "";
     // A page's entries count only when most of its lines are entries: a body
     // page after the Contents has a few lines ending in a number, not most.
@@ -778,6 +807,8 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
         buf = []; lines = 0; hits = 0;
         return r;
     };
+    const itemsOf = (b: WvOlBlock): string[] => (b.items && b.items.length ? b.items : [b.text]);
+    const all: WvTocLines = { of: list.map(itemsOf), page: list.map(pageOfB), ends: (t) => TOC_END.test(wvOlNorm(t)), label: startsLabel };
     for (let k = ti + 1; k < list.length && !stop; k++) {
         const b = list[k];
         const p = pageOfB(b);
@@ -788,7 +819,7 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
             const r = flush();
             if ((r === "body" && raw.length) || (r !== "kept" && ++misses >= 2) || p > titlePage + 20) break;
             if (r === "kept") misses = 0;
-            page = p; pending = ""; pendLines = 0; head = "";
+            page = p; pending = ""; pendLines = 0; head = ""; cols = 0;
         }
         const t = String(b.text || "").trim();
         // A heading that ends the Contents (List of figures, Preface...); the
@@ -797,7 +828,9 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
             if (TOC_END.test(wvOlNorm(t))) { if (raw.length || buf.length) break; continue; }
             if (TOC_TITLES.test(wvOlNorm(t))) continue;
         }
-        for (const it of (b.items && b.items.length ? b.items : [b.text])) {
+        const its = all.of[k];
+        for (let j = 0; j < its.length; j++) {
+            const it = its[j];
             // Soft hyphens and "Circula¬ tion" joined; "CHAPTER 4FORMATION"
             // spaced; then (after a line without a page number is joined
             // with this one) a label's numeral tied to its word, never a page.
@@ -806,10 +839,12 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
             let s = String(it || "").replace(/(\p{L})[¬­]\s*(\p{L})/gu, "$1$2")
                 .replace(/^(\s*\d{1,2})\.\s(\d{1,2})(?=\s+\p{Lu})/u, "$1.$2")
                 .replace(/\b(chapter|chapitre|part|partie)\s+([IVX]{1,3})\s([IVX]{1,3})(?=\s?[.:])/gi, (m0, w, a, b) => romanValue(a + b) ? w + " " + a + b : m0)
-                .replace(/^(\s*(?:chapter|chapitre|part|partie|kapitel|teil)\s*(?:\d+|[IVXLC]+))(?=\p{Lu})/iu, "$1 ")
+                .replace(/^(\s*(?:[Cc]hapter|CHAPTER|[Cc]hapitre|CHAPITRE|[Pp]art(?:ie)?|PART(?:IE)?|[Kk]apitel|KAPITEL|[Tt]eil|TEIL)(?:\s*\d+|\s+[IVXLC]+(?![IVXLC])))(?=\p{Lu})/u, "$1 ")
                 .replace(LEADERS, " \u0001 ").replace(/\s+/g, " ").trim();
             if (!s) continue;
             if (s.replace(/[^\p{L}]/gu, "").length >= 3) lines++;
+            // No Contents line is that long (its leaders not counted), and reading one for entries takes seconds (review 2026-12-27).
+            if (s.length > 8000) { pending = ""; pendLines = 0; head = ""; cols = 0; continue; }
             let joined = 0;
             if (pending && !startsLabel(s)) { s = pending + " " + s; joined = pendLines; }
             // A labeled line without a page number before the next labeled one
@@ -819,21 +854,41 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
             else if (pending && startsLabel(pending + " ") && /\p{L}{3}/u.test(pending)) head = pending;
             pending = ""; pendLines = 0;
             s = s.replace(/(^|\s)(part|partie|teil|chapter|chapitre|kapitel|chap\.?|lecture|appendix|annexe?|anhang|§)\s+(\d+|[ivxlcdm]+|[a-z])(?![\p{L}\d])/giu, "$1$2\u0002$3");
-            let m: RegExpExecArray | null, end = 0, found = 0;
+            let m: RegExpExecArray | null, end = 0, found = 0, kept = "", firstPage = 0;
             ENTRY.lastIndex = 0;
             while ((m = ENTRY.exec(s))) {
-                const title = m[1].replace(/[\u0001\u0002]/g, " ").replace(/\s+/g, " ").trim();
-                const printed = m[2];
-                end = ENTRY.lastIndex;
+                let title = (kept + m[1]).replace(/[\u0001\u0002]/g, " ").replace(/\s+/g, " ").trim();
+                let printed = m[2];
                 const roman = !/^\d+$/.test(printed);
-                if (roman && !romanValue(printed.toUpperCase())) continue;
+                // A word made of Roman letters is no page ("with respect to x .... 57", "Numero di Reynolds 23",
+                // "civil Engineering"): it stays in the title. Roman pages come before the first Arabic one.
+                // (After a bare number it is the scan's "20. I" for 20.1: cut off as before.)
+                if (roman && (!romanValue(printed.toUpperCase()) || /\p{L}/u.test(m[1]) && (maxArabic > 0 || /^[^\p{L}\d]+\d{1,4}$/u.test(s.slice(ENTRY.lastIndex))))) {
+                    kept += m[0] + " ";
+                    continue;
+                }
+                const after = s.slice(ENTRY.lastIndex);
+                if (!roman && !after && wvTocWrapped(Number(printed), maxArabic, all, k, j)) { kept += m[0] + " "; continue; }
+                const low = cols || maxArabic;
+                // (Not in a paragraph of entries: there the line's last number is not this entry's.)
+                const own = !roman && after && found < 2 && after.length < 600 && /\p{L}{2}/u.test(title.replace(/^[IVXLC\d.\s]+$/, "")) ? wvTocOwnNumber(title, Number(printed), after, "\u0001", low, maxArabic, all, k, j) : "";
+                if (own === "on") { kept += m[0] + " "; continue; }
+                if (own === "end") {
+                    const e = /^(.*)\s(\d{1,4})$/.exec(after) as RegExpExecArray;
+                    title = (title + " " + printed + e[1]).trim();
+                    printed = e[2];
+                    ENTRY.lastIndex = s.length;
+                }
+                kept = "";
+                end = ENTRY.lastIndex;
                 found++;
                 if (TOC_TITLES.test(wvOlNorm(title.replace(TOC_LABEL, "")))) continue;
                 if (!roman) {
                     const v = Number(printed);
+                    if (!firstPage) firstPage = v;
                     // A list of figures or an index after the Contents starts again low.
                     if (raw.length + buf.length >= 5 && v < maxArabic - 10) {
-                        if (++lows >= 2) { buf.pop(); stop = true; break; }
+                        if (++lows >= 2 && !wvTocResumes(raw.concat(buf).map((e) => e.title), maxArabic, all, k, j)) { buf.pop(); stop = true; break; }
                     }
                     else lows = 0;
                     maxArabic = Math.max(maxArabic, v);
@@ -842,6 +897,8 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
                 buf.push({ title, printed });
                 if (raw.length + buf.length >= 600) { stop = true; break; }
             }
+            // Two entries on the line: maybe two columns read across, and the next lines' first page is under this one's last.
+            if (found > 1 || (cols && found)) cols = firstPage;
             if (found) hits += 1 + joined;
             else head = "";
             if (stop) break;
@@ -858,21 +915,7 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
     if (parsedAll.length < 3) return { contentsPage: titlePage, parsed: parsedAll.length, landed: 0, mapping: "", pass: false, entries: [] };
 
     // Labels and levels.
-    const kindOf = (t: string): { kind: WvOlTocEntry["kind"]; parts: string[] } => {
-        let m = /^\s*(part|partie|teil)\b/i.exec(t);
-        if (m) return { kind: "part", parts: [] };
-        m = /^\s*(?:chapter|chapitre|kapitel|lecture|chap\.?)(?!\p{L})\s*(\d+|[a-z]+)?/iu.exec(t);
-        if (m) return { kind: "chapter", parts: [m[1] ? (romanValue(m[1].toUpperCase()) ? String(romanValue(m[1].toUpperCase())) : String(NUM_WORDS.indexOf(m[1].toLowerCase()) + 1 || m[1])) : ""] };
-        if (/^\s*(?:appendix|appendices|annexes?|anhang)\b/i.test(t)) return { kind: "appendix", parts: [] };
-        if (/^\s*§/.test(t)) return { kind: "sect", parts: [] };
-        m = /^\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)\.?(?=\s|\p{Lu}|$)/u.exec(t);
-        if (m) return { kind: "num", parts: m[1].split(".") };
-        m = /^\s*([IVXLC]+)((?:\.\d+)*)[.)]?(?=\s)/.exec(t);
-        if (m && romanValue(m[1])) return { kind: "roman", parts: [String(romanValue(m[1]))].concat(m[2] ? m[2].slice(1).split(".") : []) };
-        if (/^\s*[A-Za-z][.)]\s/.test(t)) return { kind: "letter", parts: [] };
-        return { kind: "none", parts: [] };
-    };
-    const ks = parsedAll.map((e) => kindOf(e.title));
+    const ks = parsedAll.map((e) => wvTocKind(e.title));
     // "B Comparison of..." before "B.1 ...": an appendix (8A6JDUIL, K7IKEXJK).
     for (let j = 0; j < ks.length; j++) {
         const m = /^\s*([A-Z])\s+\p{Lu}/u.exec(parsedAll[j].title);
@@ -930,7 +973,9 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
                 inside = !!nx && (nx.kind === "letter" || nx.kind === "sect" || ((nx.kind === "num" || nx.kind === "roman") && nx.parts.length > 1 && nx.parts[0] === chapNum)
                     || (numUnder && nx.kind === "num" && nx.parts.length === 1));
             }
-            level = inside ? base + 1 : base;
+            // The book's own back matter, after its last labelled line: at the top, not in the last Part.
+            const back = !inside && BOOK_BACK.test(wvOlNorm(parsedAll[j].title)) && !ks.slice(j + 1).some((k) => k.kind !== "none" && k.kind !== "appendix");
+            level = inside ? base + 1 : back ? 0 : base;
             chapter = !inside;
         }
         if (roman) { level = 0; chapter = false; }
@@ -965,18 +1010,25 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
     const labelIdx = new Map<string, number>();
     pages.forEach((pg: any, k: number) => { const l = String((pg && pg.label) || "").trim().toLowerCase(); if (l && !labelIdx.has(l)) labelIdx.set(l, k); });
     const viaLabel = (e: WvOlTocEntry): number | null => { const k = labelIdx.get(e.printed.toLowerCase()); return k == null ? null : k; };
-    let hitL = 0;
-    for (const e of entries) if (!e.roman && found(e, viaLabel(e))) hitL++;
+    const beside = (e: WvOlTocEntry) => wvTocBeside(Number(e.printed), labelIdx, pages, (k) => !!found(e, k));
+    let hitL = 0, hitB = 0;
+    for (const e of entries) {
+        if (e.roman) continue;
+        if (found(e, viaLabel(e))) hitL++;
+        else if (beside(e) != null) hitB++;
+    }
     let best = { off: 0, hit: -1 };
     for (let off = -40; off <= 80; off++) {
         let h = 0;
         for (const e of entries) if (!e.roman && found(e, Number(e.printed) - 1 + off)) h++;
         if (h > best.hit) best = { off, hit: h };
     }
-    const useLabels = hitL > 0 && hitL >= best.hit;
+    // (The pages beside a label count only where they give clearly more: else the offset, which its drift completes.)
+    const useLabels = (hitL > 0 && hitL >= best.hit) || hitL + hitB > best.hit + 0.1 * entries.length;
     let landed = 0;
     for (const e of entries) {
-        const idx = e.roman ? viaLabel(e) : useLabels ? viaLabel(e) : Number(e.printed) - 1 + best.off;
+        let idx = e.roman ? viaLabel(e) : useLabels ? viaLabel(e) : Number(e.printed) - 1 + best.off;
+        if (useLabels && !e.roman && !found(e, idx)) idx = beside(e) ?? idx;
         e.pageIndex = idx != null && idx >= 0 && idx < pageCount ? idx : null;
         const b = found(e, e.pageIndex);
         if (!b || e.pageIndex == null) continue;
@@ -1031,8 +1083,10 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
             }
         }
     }
+    const till = Math.min(titlePage + 21, ...entries.map((e) => (e.landed && e.pageIndex != null && e.pageIndex > titlePage ? e.pageIndex : Infinity)));
+    const said = all.of.filter((_l, k) => k >= ti && all.page[k] < till).flat().map((x) => wvOlNorm(x.replace(/[^\p{L}\p{N}]+/gu, " "))).join(" | ");
     return { contentsPage: titlePage, parsed: entries.length, landed, mapping: useLabels ? "page labels" : "offset " + best.off,
-        pass: entries.length >= 3 && landed >= 0.6 * entries.length, entries };
+        pass: entries.length >= 3 && landed >= 0.6 * entries.length, entries, said };
 }
 
 /** Rule 21: words of one or two letters that stand alone (never joined to a neighbour). */
@@ -1188,12 +1242,14 @@ export function wvOlFileLabel(t: string): boolean {
 
 /** Rule 19: a bookmark label that is an internal anchor, not a title ("s1",
  *  "s3B1", "f2", "datalink4", "flink7", "temp:book:Section1"): one token with a
- *  digit, or of three characters at most, or colon-separated; file names aside. */
+ *  digit, or of three characters at most, or colon-separated; file names aside.
+ *  In small letters: with a capital first it is a title ("COVID-19", "CO2",
+ *  "CYP1A2"), unless a publisher's own ("Sec1", "Fig2", "S0022112089000017"). */
 export function wvOlIdLabel(t: string): boolean {
     const s = String(t || "").trim();
     if (!s || wvOlFileLabel(s)) return false;
-    if (/^\w+:\w+:/.test(s)) return true;
-    return /^[A-Za-z][\w.:-]*\d[\w.:-]*$/.test(s) || /^[a-z][a-z0-9]{0,2}$/.test(s);
+    if (/^\w+:\w+:/.test(s) || /^(?:Sec(?:tion)?|Fig|Tab|Equ?|Bib|Par|CR|Fn)\d+$|^S\d{10,}/.test(s)) return true;
+    return /^[a-z][\w.:-]*\d[\w.:-]*$/.test(s) || /^[a-z][a-z0-9]{0,2}$/.test(s);
 }
 
 /** Rule 19: a file-name label as words -- its "NN.N_pp_a_b_" prefix and
@@ -1258,7 +1314,10 @@ export function wvOlGoodBookmarks(items: any[], pageCount: number, pageOfRef?: (
     if (flat.length > 1 && flat.every((it) => wvOlNorm(it.title) === wvOlNorm(flat[0].title))) return false;
     // Labels that are the PDF's internal anchors ("s1", "d3", "s3B1", "f2":
     // YX2VNV67, E7GR9W3T, 3FGNK2WV) are no outline: not good with 20 % of them.
-    if (flat.filter((it) => wvOlIdLabel(it.title)).length >= 0.2 * flat.length) return false;
+    // A publisher's in capitals too ("SEC1", "T1", "S3B1", "Table1"): only its own words, since a paper on genes has
+    // a fifth of its sections named "CYP1A2", "ABCG2" (2026-12-27).
+    const anchor = (t: string) => wvOlIdLabel(t) || /^(?:(?:SEC(?:T|TION)?|FIG(?:URE)?|TAB(?:LE)?|TBL|EQU?|BIB|REF|CR|PAR|FN|(?:DATA|F)?LINK)\d[\w.:-]*|(?:[SFTBCDR]\d+)+[A-Z]?)$/i.test(t.trim());
+    if (flat.filter((it) => anchor(it.title)).length >= 0.2 * flat.length) return false;
     // A destination's page, else (Zotero 10.0.8 stores none, only the heading
     // block it found) that block's page.
     const pageOf = (it: any): any => {
@@ -1405,6 +1464,8 @@ export function wvOlFixOcr(title: string): string {
 export function wvOlNumbering(title: string): string[] {
     const m = /^\s*((?:\d+|[A-Za-z]+)(?:[.-](?:\d+|[A-Za-z]+))*)(?=\s|[.)\-:]|$)/.exec(String(title || ""));
     if (!m) return [];
+    // The article: "A small drop falls", "a heated plate" ("A. small drops" and "A Thin films" keep their label).
+    if (/^\s*[aA]\s+\p{Ll}/u.test(title)) return [];
     const parts = m[1].split(/[.-]/);
     for (const p of parts) {
         if (/^\d+$/.test(p)) continue;
@@ -1475,8 +1536,8 @@ let buildFp = "";
 export function wvOutlineBuildFp(): string {
     if (buildFp) return buildFp;
     const src = [wvOutlineBuild, wvOlFixOcr, wvOlNumbering, wvOlIsSectionWord, wvOlNorm, wvOlBlockText, wvOlPosFromPageRects, partChapter,
-        romanValue, toRoman, caseOfText, labelTok, isSentence, isCitation, VERBS_EN, VERBS_FR, VERBS_DE, wvRefListIsTitle, wvOlLead, wvOlRunIns, wvOlRunningHeaders, wvOlCharBoxes, wvOlLostSpaces, glyphGaps, wvOlRefListStart, KERN_PAIRS,
-        wvOlItems, wvOlContents, tocNeedle, tocTree, TOC_TITLES, TOC_END, TOC_LABEL,
+        romanValue, toRoman, wvTocAfter, wvTocOwnNumber, wvTocResumes, wvTocAround, wvTocMissed, ENTRY_START, wvTocKind, wvTocBeside, wvTocWrapped, PAGE_AT_END, wvOlOwnSection, caseOfText, labelTok, isSentence, isCitation, VERBS_EN, VERBS_FR, VERBS_DE, wvRefListIsTitle, wvOlLead, wvOlRunIns, wvOlRunningHeaders, wvOlCharBoxes, wvOlLostSpaces, glyphGaps, wvOlRefListStart, wvOlRefListStartOf, KERN_PAIRS,
+        wvOlItems, wvOlContents, tocNeedle, tocTree, TOC_TITLES, TOC_END, TOC_LABEL, BOOK_BACK,
         wvOlGoodBookmarks, wvOlPageMarkBookmarks, PAGE_WORDS, wvOlFileLabel, wvOlCleanLabel, wvOlIdLabel, NO_FILL, REFS_RANGE, CONNECTOR_ONLY, JOIN_START, JOIN_END,
         wvOlSpaceGaps, wvOlCloseSpaces, wvOlOcrWords, OCR_SHORT, OCR_LOOK, wvOlCutGarble, SHORT_WORDS,
         wvOlSectionLabel, runInStopEnv, wvOlRunInChain, APPENDIX_RUNIN, CREDIT_ROLE, PUBLISHER_BADGE, wvOlGlyphWidths,
@@ -1486,28 +1547,6 @@ export function wvOutlineBuildFp(): string {
     let h = 2166136261;
     for (let i = 0; i < src.length; i++) { h ^= src.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
     return (buildFp = "ob:" + h.toString(36) + ":" + src.length.toString(36));
-}
-
-/** Chapter numbers written as words (rule 11). */
-const NUM_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
-
-/** A Roman numeral's value, upper case and written the standard way only; 0 otherwise. */
-function romanValue(s: string): number {
-    const v: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 };
-    let n = 0;
-    for (let i = 0; i < s.length; i++) {
-        const a = v[s[i]], b = v[s[i + 1]] || 0;
-        if (!a) return 0;
-        n += a < b ? -a : a;
-    }
-    return n > 0 && toRoman(n) === s ? n : 0;
-}
-function toRoman(n: number): string {
-    const t: Array<[number, string]> = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
-    let o = "";
-    for (const [v, r] of t) while (n >= v) { o += r; n -= v; }
-    return o;
 }
 
 /** "caps" when >= 90 % of a text's letters are capitals, "mixed" otherwise, "" without letters. */
@@ -1589,7 +1628,7 @@ interface Entry {
  *  `blocks` (every top-level block summarized, index-aligned or with `i`),
  *  `pages` (catalog.pages), `meta` (the parent item's title and creators);
  *  `notes` collects what a rule kept on one signal alone (debug output). */
-export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: any[], meta: WvOlMeta, notes?: string[]): WvOlNode[] {
+export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: any[], meta: WvOlMeta, notes?: string[], listStart?: () => WvOlRefStart | null): WvOlNode[] {
     const note = (m: string) => { try { if (notes) notes.push(m); } catch (_) {} };
     const items: any[] = Array.isArray(catOutline) ? catOutline : [];
     const pageCount = Array.isArray(pages) ? pages.length : 0;
@@ -1703,10 +1742,14 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         const pr = b && b.type === "heading" && Array.isArray(b.pageRects) && b.pageRects[0];
         return pr && Number.isInteger(pr[0]) && finiteRect(pr.slice(1)) ? pr : null;
     };
+    // `a` is the entry, `up` the line just above: the same, or the last line already joined to `a`.
+    let head: Entry | null = null;
     for (let k = 1; k < entries.length; k++) {
-        const a = entries[k - 1], c = entries[k];
-        if (a.drop || c.drop || a.ref == null || c.ref !== a.ref + 1) continue;
-        const pa = boxOf(a), pc = boxOf(c);
+        const up = entries[k - 1], c = entries[k];
+        const a: Entry = up.drop && head ? head : up;
+        if (!up.drop) head = null;
+        if (a.drop || c.drop || up.ref == null || c.ref !== up.ref + 1) continue;
+        const pa = boxOf(up), pc = boxOf(c);
         if (!pa || !pc || pa[0] !== pc[0]) continue;
         const ha = pa[4] - pa[2], hc = pc[4] - pc[2];
         if (!(ha > 0 && hc > 0 && Math.abs(ha - hc) <= 0.15 * Math.max(ha, hc) && pc[4] <= pa[2] + 0.2 * ha && pa[2] - pc[4] <= 1.2 * ha)) continue;
@@ -1719,6 +1762,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         a.title = a.title + " " + c.title;
         (a as any).joinRefs = ((a as any).joinRefs || []).concat([c.ref]);
         c.drop = true;
+        head = a;
         (c as any).joined = true;
         note("joined heading lines: " + a.title);
     }
@@ -1779,15 +1823,17 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     // Rule 2: the title's lines, first two pages only.
     const titleToks = new Set<string>(wvOlNorm((meta && meta.title) || "").split(" ").filter(Boolean));
     const isTitle = new Set<Entry>();
+    const ownSection = (e: Entry) => wvOlOwnSection(e.title, (meta && meta.title) || "",
+        (e.page || 0) <= 1 && !entries.slice(0, entries.indexOf(e)).some((o) => /^\s*(?:\d|[IVX]+\.)/.test(o.title) || wvOlIsSectionWord(o.title)), wvOlNorm);
     if (titleToks.size) {
         for (const e of entries) {
-            if (e.page == null || e.page > 1) continue;
+            if (e.page == null || e.page > 1 || ownSection(e)) continue;
             const h = wvOlNorm(e.title).split(" ").filter(Boolean);
             if (h.length >= 3 && h.filter((t) => titleToks.has(t)).length / h.length >= 0.8) isTitle.add(e);
         }
         for (let k = 0; k < entries.length; k++) {
             const e = entries[k];
-            if (isTitle.has(e) || e.page == null || e.page > 1 || e.ref == null || wvOlIsSectionWord(e.title)) continue;
+            if (isTitle.has(e) || e.page == null || e.page > 1 || e.ref == null || wvOlIsSectionWord(e.title) || ownSection(e)) continue;
             const h = wvOlNorm(e.title).split(" ").filter(Boolean);
             if (!h.length || !h.every((t) => titleToks.has(t))) continue;
             const near = entries.some((o) => isTitle.has(o) && o.ref != null && Math.abs((o.ref as number) - (e.ref as number)) <= 2);
@@ -1889,7 +1935,11 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         // A numbered entry: the lower-case letters under it start again.
         if (!tok) { if (/^\s*\d+(?:\.\d+)*\.?\s/.test(e.title)) lowerLast = 0; continue; }
         const raw = tok.raw;
-        const want = romanLast + 1;
+        // One label lost before it (III not found, then IV; A., then C.) is stepped over, for a label written
+        // the standard way that is not the next letter of the lettered run ("V." after "U.").
+        const letterOf = /^[A-Z]$/.test(raw) ? raw.charCodeAt(0) - 64 : 0;
+        const skip = !tok.glued && romanLast > 0 && romanValue(raw) === romanLast + 2 && letterOf !== letterLast + 1;
+        const want = romanLast + (skip ? 2 : 1);
         if (!tok.glued && (romanValue(raw) === want || romanValue(raw.replace(/[l|]/g, "I").toUpperCase()) === want)) {
             romanLast = want; romans++; letterLast = 0; lowerLast = 0;
             seq.set(e, { kind: "roman", level: 0 });
@@ -1901,8 +1951,8 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             lowerLast = raw.charCodeAt(0) - 96;
             seq.set(e, { kind: "lower", level: -1 });     // one under the label before it (levels below)
         }
-        else if (romanLast > 0 && /^[A-Za-z]$/.test(raw) && raw.toUpperCase().charCodeAt(0) - 64 === letterLast + 1) {
-            letterLast++; lowerLast = 0;
+        else if (romanLast > 0 && /^[A-Za-z]$/.test(raw) && (raw.toUpperCase().charCodeAt(0) - 64 === letterLast + 1 || (letterLast > 0 && !tok.glued && letterOf === letterLast + 2))) {
+            letterLast = raw.toUpperCase().charCodeAt(0) - 64; lowerLast = 0;
             seq.set(e, { kind: "upper", level: 1 });
             if (tok.glued || raw !== raw.toUpperCase()) repairs.push([e, raw.toUpperCase() + ". " + tok.rest]);
         }
@@ -1970,41 +2020,46 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     }
 
     // Rule 13: a references title Zotero did not list as a heading.
-    if (entries.some((e) => !e.drop) && !entries.some((e) => !e.drop && wvRefListIsTitle(e.title))) {
-        const used = new Set<number>(entries.filter((e) => e.ref != null).map((e) => e.ref as number));
-        let b: WvOlBlock | null = null;
-        // Not a running header or footer ("114 Bibliographie"): outside the
-        // page's top and bottom 7 %, and no page number before it.
-        const inBand = (x: WvOlBlock): boolean => {
-            const pr = Array.isArray(x.pageRects) && x.pageRects[0];
-            const vr = pr && pages[pr[0]] && pages[pr[0]].viewRect;
-            if (!pr || !finiteRect(vr) || !finiteRect(pr.slice(1))) return false;
-            const h = vr[3] - vr[1];
-            return h > 0 && (pr[4] >= vr[3] - h * 0.07 || pr[2] <= vr[1] + h * 0.07);
-        };
-        for (const x of blocks || []) {
-            if (x && !used.has(x.i) && (x.type === "paragraph" || x.type === "heading" || x.type === "caption") && x.text.length <= 40
-                && wvRefListIsTitle(x.text) && !inBand(x) && !/^\s*(?:\d{3,}|[3-9]\d)\b/.test(x.text)) b = x;
-        }
-        if (b) {
-            const at = entries.findIndex((e) => e.ref != null && (e.ref as number) > (b as WvOlBlock).i);
-            const e = mk(b.text.replace(/\s+/g, " ").trim(), b.i, null, null, 0, true);
-            if (at < 0) entries.push(e); else entries.splice(at, 0, e);
-        }
-        // Rule 16: no title at all -- a "References" entry at the list's first entry.
-        else {
-            const s0 = pageCount <= 60 && !entries.some((e) => !e.drop && /^(?:references?|bibliograph|literature cited|works cited|r\u00e9f\u00e9rences|literatur|referencias|bibliografia|sources bibliograph)/.test(wvOlNorm(e.title).replace(/^\d+(?:\s\d+)*\s/, "")))
-                ? wvOlRefListStart(blocks) : null;
-            const pr = s0 && Array.isArray(s0.pageRects) && s0.pageRects[0];
-            if (s0 && pr && Number.isInteger(pr[0]) && finiteRect(pr.slice(1))) {
-                const label = (meta && meta.labels && meta.labels.references) || "References";
-                const at = entries.findIndex((e) => e.ref != null && (e.ref as number) > s0.i);
-                const e = mk(label, s0.i, { position: { pageIndex: pr[0], rect: [pr[1], pr[4], pr[1], pr[4]] } }, null, 0, true);
-                (e as any).placeholder = true;
+    const addReferences = (): void => {
+        if (entries.some((e) => !e.drop) && !entries.some((e) => !e.drop && wvRefListIsTitle(e.title))) {
+            const used = new Set<number>(entries.filter((e) => e.ref != null).map((e) => e.ref as number));
+            let b: WvOlBlock | null = null;
+            // Not a running header or footer ("114 Bibliographie"): outside the
+            // page's top and bottom 7 %, and no page number before it.
+            const inBand = (x: WvOlBlock): boolean => {
+                const pr = Array.isArray(x.pageRects) && x.pageRects[0];
+                const vr = pr && pages[pr[0]] && pages[pr[0]].viewRect;
+                if (!pr || !finiteRect(vr) || !finiteRect(pr.slice(1))) return false;
+                const h = vr[3] - vr[1];
+                return h > 0 && (pr[4] >= vr[3] - h * 0.07 || pr[2] <= vr[1] + h * 0.07);
+            };
+            for (const x of blocks || []) {
+                if (x && !used.has(x.i) && (x.type === "paragraph" || x.type === "heading" || x.type === "caption") && x.text.length <= 40
+                    && wvRefListIsTitle(x.text) && !inBand(x) && !/^\s*(?:\d{3,}|[3-9]\d)\b/.test(x.text)) b = x;
+            }
+            if (b) {
+                const at = entries.findIndex((e) => e.ref != null && (e.ref as number) > (b as WvOlBlock).i);
+                const e = mk(b.text.replace(/\s+/g, " ").trim(), b.i, null, null, 0, true);
                 if (at < 0) entries.push(e); else entries.splice(at, 0, e);
             }
+            // Rule 16: no title at all -- a "References" entry at the list's first entry.
+            else {
+                const none = pageCount <= 60 && !entries.some((e) => !e.drop && /^(?:references?|bibliograph|literature cited|works cited|r\u00e9f\u00e9rences|literatur|referencias|bibliografia|sources bibliograph)/.test(wvOlNorm(e.title).replace(/^\d+(?:\s\d+)*\s/, "")));
+                const b0 = none ? wvOlRefListStart(blocks) : null;
+                const s0: WvOlRefStart | null = b0 ? { i: b0.i, box: (Array.isArray(b0.pageRects) && b0.pageRects[0]) || [] } : none && listStart ? listStart() : null;
+                const pr = s0 && s0.box;
+                if (s0 && pr && Number.isInteger(pr[0]) && finiteRect(pr.slice(1))) {
+                    const label = (meta && meta.labels && meta.labels.references) || "References";
+                    const at = entries.findIndex((e) => e.ref != null && (e.ref as number) > s0.i);
+                    const e = mk(label, s0.i, { position: { pageIndex: pr[0], rect: [pr[1], pr[4], pr[1], pr[4]] } }, null, 0, true);
+                    (e as any).placeholder = true;
+                    if (at < 0) entries.push(e); else entries.splice(at, 0, e);
+                }
+            }
         }
-    }
+    };
+    const hadEntries = entries.some((e) => !e.drop);
+    addReferences();
 
     // Levels. An entry under dropped ones moves up by as many levels; then
     // Part / Chapter, numbering and section words decide (rule 6).
@@ -2061,7 +2116,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         entries.length = 0;
         for (const { it, depth } of base) {
             const pos = it.target && it.target.position;
-            if (!(pos && Number.isInteger(pos.pageIndex))) continue;        // rule 8
+            if (!(pos && Number.isInteger(pos.pageIndex) && pos.pageIndex >= 0 && pos.pageIndex < pageCount)) continue;        // rule 8
             const e = mk(it.title, null, it.target, null, depth, false);
             e.title = e.title.replace(/\s+/g, " ").trim();
             e.level = depth;
@@ -2141,6 +2196,8 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             entries.splice(at, 0, e);
         }
     }
+    // A letter whose only headings are run-in ones had no entry yet above: rules 13 and 16 now (2026-12-26, four letters).
+    if (!hadEntries) addReferences();
     const kept = entries.filter((e) => !e.drop);
     // AIP's declarations (outline1 P2, the narrow form; outlinefix140 B9): the
     // mixed-case, unlabeled headings right after an all-caps "AUTHOR
@@ -2294,7 +2351,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             const dp = it.target && it.target.position && Number.isInteger(it.target.position.pageIndex) ? it.target.position.pageIndex : ref != null ? pageOfBlock(ref) : null;
             if (dp == null || dp < 0 || dp >= pageCount) continue;              // rule 8
             const pos0 = { pageIndex: dp };
-            if (wvOlIdLabel(it.title)) continue;                                // an anchor's name ("datalink4")
+            if (wvOlIdLabel(it.title) && !(it.children && it.children.length)) continue;   // an anchor's name ("datalink4"); never a parent, whose entries would go under the one before
             let title = String(it.title).replace(/\s+/g, " ").trim();
             let e = mk(title, ref, it.target, null, depth, false);
             // A bookmark without its section's number, the heading on its page
@@ -2431,12 +2488,18 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
                 if (matched.has(n) || !/^\s*(?:chapter|chapitre|kapitel)\s*(?:\d+|[ivxlcdm]+|[a-z]+)\b/i.test(n.title) || bare(n.title).replace(/[^\p{L}]/gu, "").length < 3) continue;
                 byEx++;
             }
+            // And the chapters after its last page that its own lines name and its entries do not have.
+            const lastPage = Math.max(-1, ...toc.entries.map((c) => (c.landed && c.pageIndex != null ? c.pageIndex : -1)));
+            byEx += wvTocMissed(tops.filter((n) => !matched.has(n) && !wvOlIsSectionWord(n.title) && !BOOK_BACK.test(wvOlNorm(n.title))), lastPage, toc.said || "", (n) => bare(n), toc.entries.filter((c) => !c.chapter).map((c) => bare(c.title)));
             // Its chapters must land too (>= 60 % of them, as its entries): a
             // skeleton with most chapters missing is no chapter level.
             const use = byToc > byEx && byToc >= 0.6 * chapters.length;
             note("contents page " + toc.contentsPage + ": " + toc.landed + " of " + toc.parsed + " entries kept (" + toc.mapping + "); chapters: "
                 + byToc + " of " + chapters.length + " kept, " + byEx + " in Extracted -> " + (use ? "Contents" : "Extracted"));
-            if (use) return tocTree(toc);
+            if (use) {
+                const plain = (n: WvOlNode): WvOlNode => ({ title: n.title, url: null, position: n.position, href: null, items: [] });
+                return wvTocAround(tocTree(toc), root, toc, plain, wvOlIsSectionWord, wvOlNorm);
+            }
         }
         else if (toc) note("contents page " + toc.contentsPage + ": " + toc.landed + " of " + toc.parsed + " entries kept, under 60 %");
     }

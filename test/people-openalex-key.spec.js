@@ -32,7 +32,7 @@ describe("Weavero — Researchers: the user's OpenAlex key and OpenAlex's daily 
         status, xmlhttp: { response: body || null, getResponseHeader: (n) => (n === "Retry-After" && after !== undefined ? String(after) : null) },
     });
     const BUDGET = () => refusal(429, { error: "Rate limit exceeded", message: "Daily budget spent", reason: "daily_budget" }, 3600);
-    const setKey = (v) => Zotero.Prefs.set(PREF, v);
+    const setKey = (v) => wvT.key("openalex", v);
     const redraw = async () => { wv._wvPeopleTabRender(win); await wvT.waitFor(() => q("[data-wv-pp-sec='works'] .wv-pp-works[data-wv-pp-works]"), 6000, 30); };
 
     before(async function () {
@@ -148,10 +148,10 @@ describe("Weavero — Researchers: the user's OpenAlex key and OpenAlex's daily 
             assert.strictEqual(a.getAttribute("href"), lib.WV_OA_KEY_PAGE);
             inp.value = "  " + FAKE + "2 ";
             inp.dispatchEvent(new pw.Event("change", { bubbles: true }));
-            assert.ok(await wvT.waitFor(() => (Zotero.Prefs.get(PREF) === FAKE + "2" ? true : null), 3000, 30), "written trimmed");
+            assert.ok(await wvT.waitFor(() => (wv._wvKeyText("openalex") === FAKE + "2" ? true : null), 3000, 30), "written trimmed");
             inp.value = "";
             inp.dispatchEvent(new pw.Event("change", { bubbles: true }));
-            assert.ok(await wvT.waitFor(() => (Zotero.Prefs.get(PREF) === "" ? true : null), 3000, 30), "emptied: no key");
+            assert.ok(await wvT.waitFor(() => (wv._wvKeyState("openalex") === "none" ? true : null), 3000, 30), "emptied: no key");
         }
         finally { try { pw.close(); } catch (e) {} setKey(""); }
     });

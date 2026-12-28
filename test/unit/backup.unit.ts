@@ -9,7 +9,7 @@ import { expect } from "chai";
 import { readFileSync } from "node:fs";
 import {
     wvBkSkipDir, wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderName, wvBkParseName, wvBkLocalDay, wvBkKeepDaily,
-    wvBkRetention, wvBkUpdateReason, wvBkIsUpdate, wvBkPrefExcluded, wvBkStable, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkHex, wvBkSha256, wvBkUtf8,
+    wvBkNewer, wvBkRetention, wvBkUpdateReason, wvBkIsUpdate, wvBkPrefExcluded, wvBkStable, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkHex, wvBkSha256, wvBkUtf8,
     wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind, WV_BK_KEEP_DAILY, WV_BK_KEEP_DAILY_MAX, WV_BK_KEEP_OTHER,
 } from "../../src/lib/backup";
 
@@ -23,11 +23,13 @@ describe("lib/backup -- what is backed up", () => {
         ["backups/2026-11-29_100000_daily/x.json", "transient", false],
         ["people.json.tmp", "transient", false],
         ["people.json.corrupt-1700000000", "transient", false],
+        ["bookmarks.json.replaced-1700000000000", "transient", false],
         // The copy set aside before the groups' bookmarks were keyed anew: once per group that comes, and for good.
         ["bookmarks.json.groupid-1700000000000.bak", "transient", false],
         ["tab-groups.json.bak", "data", true],
         // Its documents are this computer's item numbers.
         ["recently-closed.json", "session", true],
+        ["people-map-places.json", "session", true],
         ["trace-boot.json", "transient", false],
         ["filter-trace.prev.json", "transient", false],
         // A folder name used deeper down is not the top-level folder.
@@ -82,6 +84,10 @@ describe("lib/backup -- safe paths and reasons", () => {
     it("reasons: lower case words with dashes, 24 characters at most", () => {
         expect(["daily", "pre-restore", "pre-sync", "a".repeat(24)].map(wvBkValidReason)).to.deep.equal([true, true, true, true]);
         expect(["Daily", "1x", "a b", "a".repeat(25), "", null].map(wvBkValidReason)).to.deep.equal([false, false, false, false, false, false]);
+    });
+    it("a path over 240 characters is refused, though each part is short enough", () => {
+        const path = (n: number) => Array(n).fill("a".repeat(100)).join("/");
+        expect([wvBkValidRel(path(2)), wvBkValidRel(path(3))]).to.deep.equal([true, false]);
     });
 });
 
@@ -147,6 +153,14 @@ describe("lib/backup -- wvBkRetention(): which backups are deleted", () => {
         const list = [{ ...day(1, "before-1-4"), fromVersion: "1.3.10" }, ...[2, 3, 4, 5, 6, 7, 8].map((i) => ({ ...day(i, "update"), fromVersion: "1.4.0-beta." + i }))];
         expect(wvBkRetention(list, 7)).to.deep.equal(["2026-11-02_000000_update", "2026-11-03_000000_update"]);
     });
+    it("two or more of one time: the first made goes first, whatever the order given", () => {
+        const at = new Date(2026, 10, 1, 8, 5, 3).getTime();
+        const e = (n: string, created = at) => ({ name: "2026-11-01_080503" + n + "_manual", reason: "manual", created });
+        const all = [e(""), e("-1"), e("-2"), e("-9"), e("-10"), e("-11"), e("-12")];
+        for (const l of [all, all.slice().reverse()]) expect(wvBkRetention(l, 7)).to.deep.equal([e("").name, e("-1").name].sort());
+        expect(all.slice().sort(wvBkNewer).map((x) => x.name)).to.deep.equal(all.slice().reverse().map((x) => x.name));
+        expect(wvBkNewer(e("-2"), e("", at + 1)), "the time first").to.be.above(0);
+    });
     it("nothing to delete: few backups, or none", () => {
         expect(wvBkRetention([day(1), day(2)], 7)).to.deep.equal([]);
         expect(wvBkRetention([], 7)).to.deep.equal([]);
@@ -160,6 +174,9 @@ describe("lib/backup -- wvBkRetention(): which backups are deleted", () => {
             const newest = daily.map((e) => e.created).sort((a, b) => b - a).slice(0, k);
             expect(kept.sort((a, b) => b - a)).to.deep.equal(newest);
         }
+    });
+    it("back over a main version (2.0 to 1.9): \"update\"", () => {
+        expect(wvBkUpdateReason("2.0.0", "1.9.2", [])).to.equal("update");
     });
 });
 
@@ -204,6 +221,10 @@ describe("lib/backup -- settings and records", () => {
         expect([...wvBkSettingsRecords({ tabGroups: "not json" }).settings.keys()]).to.deep.equal(["tabGroups"]);
         expect(wvBkSettingsRecords(null).settings.size).to.equal(0);
     });
+    it("a setting that holds a list stays a setting", () => {
+        const s = wvBkSettingsRecords({ pinnedTabs: "[12,13]", tabGroups: JSON.stringify([{ id: "g1" }]) });
+        expect([[...s.settings.keys()], [...s.tabGroups.keys()]]).to.deep.equal([["pinnedTabs"], ["g1"]]);
+    });
 });
 
 describe("lib/backup -- bytes", () => {
@@ -224,5 +245,18 @@ describe("lib/backup -- bytes", () => {
         expect(wvBkErrorKind(new Error("EBUSY: resource busy or locked"))).to.equal("locked");
         expect(wvBkErrorKind("whatever")).to.equal("error");
         expect(wvBkErrorKind(null)).to.equal("error");
+    });
+    it("error kinds: the file's path says nothing, whatever it is named", () => {
+        const of = (message: string, name = "OperationError") => wvBkErrorKind({ name, message });
+        const dirs = ["D:\\workspace\\Zotero", "D:\\My Space\\Zotero", "/home/o'space/Zotero", "/mnt/disk full/quota (x86)/Zotero"];
+        for (const d of dirs) {
+            expect(of("Could not write to `" + d + "\\people.json': failed to open file for writing (NS_ERROR_FILE_ACCESS_DENIED)"), d).to.equal("locked");
+            expect(of("Could not open `" + d + "\\people.json'", "NotAllowedError"), d).to.equal("locked");
+            expect(of("Could not open " + d + "\\people.json: access denied"), d).to.equal("locked");
+            expect(of("Could not move `" + d + "' to `" + d + "2': source file does not exist"), d).to.equal("error");
+            expect(of("Could not write to `" + d + "\\people.json': failed to write chunk; the file may be corrupt (NS_ERROR_FILE_NO_DEVICE_SPACE)"), d).to.equal("disk-full");
+        }
+        expect(of("Could not write to `/home/a/Clock/b.json'"), "\"lock\" in a folder's name").to.equal("error");
+        for (const s of ["No space left on device", "ENOSPC: no space left on device, write", "The disk is full", "Disk full", "QuotaExceededError"]) expect(wvBkErrorKind(new Error(s)), s).to.equal("disk-full");
     });
 });

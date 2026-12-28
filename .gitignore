@@ -27,3 +27,6 @@ test-targeted/
 
 # Per-session typecheck marks of the Claude Code hooks (.claude/hooks/).
 .claude/.ts-dirty*
+
+# The copy mutation testing works on (tools/mutation); a stopped run leaves it.
+.stryker-tmp/

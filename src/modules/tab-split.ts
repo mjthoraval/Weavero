@@ -45,7 +45,6 @@ import { wvHtmlEl, wvBoolAttrOn, wvSetBoolAttr, winOf } from "../lib/dom";
 import { wvListen, wvListener, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
-import { wvFoldForSearch } from "../lib/fold";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvUIRoot, wvUIRootsPrune } from "../lib/ui-roots";
 import { wvInjectStyle, wvRemoveStyle, wvViewIdSel } from "../lib/style";
@@ -54,8 +53,12 @@ import { wvIsLibraryTabID, wvIsFixedLibraryTab, wvMainWins, wvFirstMovableIndex,
 import { wvL10n, wvStr } from "../lib/l10n";
 // A tab locked on one side (tab-split-dock.ts): the rules of its mark in the strip.
 import { WV_TAB_DOCK_CSS } from "./tab-split-dock";
+import { wvTabSplitsAgain, WvTabSplitsHost } from "./tab-split-again";
+import { wvSplitPickerFill, wvSplitPickerRenew } from "./tab-split-picker";
 import { wvMMRegister, wvMenuImage, wvMMUnregister } from "../lib/menu";
+import { wvPaneEdit, wvSplitHold } from "../lib/split-hold";
 import { WV_SPLIT_ICON, WV_SPLIT_SEPARATE_ICON, WV_SPLIT_REVERSE_ICON } from "../lib/split-glyph";
+import { wvSplitFocusBack, wvSplitFocusLate, wvSplitFocusOut } from "../lib/split-focus";
 import { refsActIconURI } from "./refs";
 
 declare const Zotero: any;
@@ -79,6 +82,11 @@ const ITEMS_OPEN_CSS = [
 const STYLE_ID = "wv-tsplit-style";
 const LAYER_ID = "wv-tsplit-layer";
 const GHOST_ID = "wv-tsplit-ghost";
+/** Every side's own pane, the one on screen (GHOST_ID) and the one kept for the side selected. */
+const GHOST_CLASS = "wv-tsplit-own";
+/** Zotero's <item-details>, what is used of it here (itemDetails.js). */
+type WvOwnDetails = Element & { item: unknown; parentID: unknown; tabID: string; tabType: string; editable: boolean; skipRender: boolean; _lastScrollTop: number; _paneParent: Element; render(): unknown };
+const detailsOf = (pane: Element) => pane.querySelector("item-details") as WvOwnDetails;
 // Zotero's "Loading..." cover (zoteroPane.xhtml), placed over a card while a split is
 // on screen (_wvTabSplitCoverPlace), and the properties that place it.
 const COVER_ID = "zotero-tab-cover";
@@ -294,7 +302,9 @@ const CSS = `
   position: absolute; display: flex; pointer-events: auto; overflow: clip;
   background: var(--material-sidepane); border-start-end-radius: 7px; border-end-end-radius: 7px;
 }
-#${LAYER_ID} #wv-tsplit-ghost > item-details { flex: 1 1 0; min-width: 0; }
+/* The pane of the side selected, kept with its item (_wvTabSplitGhost): out of sight as Zotero's deck keeps a tab. */
+#${LAYER_ID} > .${GHOST_CLASS}:not(#wv-tsplit-ghost) { position: absolute; visibility: hidden; pointer-events: none; }
+#${LAYER_ID} > .${GHOST_CLASS} > item-details { flex: 1 1 0; min-width: 0; }
 #${LAYER_ID} #wv-tsplit-ghost > item-pane-sidenav { flex: none; }
 /* Stacked (_wvTabSplitGhostLayout): under its side's document, the side navigation a
    row at its bottom, as in Zotero's stacked pane (contextPane.js update). */
@@ -391,10 +401,20 @@ const CSS = `
 }
 `;
 
+/** Pins a split took, by their places. Of two with the same place (a record written before 1.4.0-dev.351: the second
+ *  read with the first gone) the later one stands first. */
+function pinsInOrder<T extends { index: number }>(pins: readonly T[]): T[] {
+    return [...pins].reverse().sort((a, b) => Number(a.index) - Number(b.index));
+}
+
 /** A tab, by id, in `win`. */
 function tabIn(win: any, id: any): any {
     try { return win && win.Zotero_Tabs && id ? win.Zotero_Tabs._tabs.find((t: any) => t && t.id === id) || null : null; } catch (e) { return null; }
 }
+/** The file (or note) Zotero's own Open entry opens for an item (open-where.ts). */
+const usableOf = (P: unknown, item: unknown) => (P as { _wvOpenSeveralUsable(item: unknown): { id: number; attachmentReaderType?: string } | null })._wvOpenSeveralUsable(item);
+/** What _wvTabSplitFooterTitle reads of a main window. */
+type WvTabsWin = Window & { Zotero_Tabs: { _tabs: Array<{ id: string; title?: string }> } };
 /** The tab's base type (library / reader / note / ...), unloaded or not. */
 function baseType(t: any): string { return String((t && t.type) || "").replace(/-(unloaded|loading|reloaded)$/, ""); }
 /** A restart-proof description of a tab: a library tab ("lib"), else its item. */
@@ -404,6 +424,7 @@ function descOf(t: any): string | null {
         if (wvIsLibraryTabID(t.id) || baseType(t) === "library") return "lib";
         // The window's People tab (people.ts): one per window, no item.
         if (baseType(t) === "wvpeople") return "people";
+        if (baseType(t) === "wvsuggested") return "suggested";
         const iid = t.data && t.data.itemID;
         const it = iid ? Zotero.Items.get(iid) : null;
         return it ? baseType(t) + ":" + it.libraryID + "/" + it.key : null;
@@ -597,6 +618,15 @@ class _TabSplitMixin {
                     return orig.apply(this, arguments as any);
                 });
             }
+            // A tab renamed while its side is on screen: its item's new title saved
+            // (Zotero_Tabs.notify), a library tab's collection. No tab event says so.
+            if (typeof Z.rename === "function") {
+                wvWrap(Z, "rename", "splitFooter", (this as unknown as { _wvWireTag(): string })._wvWireTag(), (orig: (...a: unknown[]) => unknown) => function (this: unknown, ...args: unknown[]) {
+                    const r = orig.apply(this, args);
+                    void Promise.resolve(r).then(() => { const lp = live(); if (lp && !lp._wvDestroyed) lp._wvTabSplitFooterTitle(win as WvTabsWin, args[0] as string); }, () => {});   // ignored: the caller has the failed rename itself
+                    return r;
+                });
+            }
             const ZP: any = win.ZoteroPane;
             if (ZP && typeof ZP.serializePersist === "function") {
                 wvWrap(ZP, "serializePersist", "splitPersist", (this as any)._wvWireTag(), (orig: any) => function (this: any, view?: any) {
@@ -639,9 +669,7 @@ class _TabSplitMixin {
                 };
                 win.setTimeout(() => tryRestore(0), 1500);
             }
-            // Splits this window kept across a reload or a re-enable: their pinned
-            // sides, given back by the previous instance's destroy, leave the pins again.
-            for (const s of this._wvTabSplits(win)) this._wvTabSplitTakePins(win, s);
+            wvTabSplitsAgain(this as unknown as WvTabSplitsHost, win);
             this._wvTabSplitSync(win);
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitWire err: " + e); }
     }
@@ -726,11 +754,16 @@ class _TabSplitMixin {
             const P: any = this;
             const Z: any = win.Zotero_Tabs;
             let took = false;
+            // Both places read before either pin goes, one that went earlier counted in (Zotero 10 lists a pin just taken
+            // off for a while, Zotero 11 does not): the places in the whole row of pins, on both.
+            const row: string[] = Z._tabs.filter((x: any) => x && P._wvTabIsPinned(win, x)).map((x: any) => x.id);
+            const gone = pinsInOrder(s.pins || []);
             for (const side of ["left", "right"] as const) {
                 const id = side === "left" ? s.left : s.right;
                 const t = tabIn(win, id);
                 if (!t || wvIsFixedLibraryTab(t.id) || !P._wvTabIsPinned(win, t)) continue;
-                const index = Z._tabs.filter((x: any) => x && P._wvTabIsPinned(win, x)).map((x: any) => x.id).indexOf(id);
+                let index = row.indexOf(id);
+                for (const p of gone) if (p.index <= index) index++;
                 if (!s.pins) s.pins = [];
                 if (!s.pins.some((p) => p.side === side)) s.pins.push({ side, index: Math.max(0, index) });
                 P._wvSetTabPinned(win, t, false);
@@ -742,13 +775,15 @@ class _TabSplitMixin {
 
     /** The pins split `s` took, given back (the tab found in its window, or the
      *  window it moved to; not while it is a side of another pair -- the lock's split
-     *  takes no pin, and a tab shown beside a locked tab gets its own back). */
+     *  takes no pin, and a tab shown beside a locked tab gets its own back). In the
+     *  order of their places: two neighbours came back exchanged (review of dev.349,
+     *  G36). Guard: test/split-strip.spec.js. */
     _wvTabSplitGivePins(win: any, s: WvTabSplit) {
         try {
             if (!s || !s.pins || !s.pins.length) return;
             const pins = s.pins;
             s.pins = [];
-            for (const p of pins) {
+            for (const p of pinsInOrder(pins)) {
                 const id = p.side === "left" ? s.left : s.right;
                 let w: any = win, t: any = tabIn(win, id);
                 if (!t) for (const w2 of wvMainWins()) { const t2 = tabIn(w2, id); if (t2) { w = w2; t = t2; break; } }
@@ -788,9 +823,10 @@ class _TabSplitMixin {
             for (const rec of recs || []) {
                 if (!Array.isArray(rec && rec.pin) || !rec.pin.length) continue;
                 const wins = wvMainWins().slice().sort((a: any, b: any) => (Array.isArray(rec.w) ? fpScore(rec.w, fingerprintOf(b)) - fpScore(rec.w, fingerprintOf(a)) : 0));
-                for (const p of rec.pin) {
+                for (const p of pinsInOrder(rec.pin as Array<{ side: string; index: number }>)) {
                     const desc = p && p.side === "right" ? rec.r : rec.l;
                     for (const w of wins) {
+                        if (rec.back && fpScore(rec.w, fingerprintOf(w)) < FP_MIN) break;   // best first
                         const Z: any = (w as any).Zotero_Tabs;
                         const t = Z && Z._tabs.find((x: any) => { if (!x || !matches(x, desc)) return false; const sp = this._wvTabSplitOf(w, x.id); return !sp || isDock(sp); });
                         if (!t) continue;
@@ -886,6 +922,24 @@ class _TabSplitMixin {
         } catch (e) {}
     }
 
+    /** Split `s`'s two sides take each other's place, each with its width and its own
+     *  panes (`panes` goes by side; what the user did to Zotero's pane is the live
+     *  side's, before it moves). A pair's Reverse Tabs left the panes behind: each
+     *  document took the other's (review 2026-12-27; guard split-panes.spec.js). */
+    _wvTabSplitExchange(win: Window & { _wvTSplitPanes?: { id: string; live?: string } | null }, s: WvTabSplit) {
+        const st = win._wvTSplitPanes;
+        const mine = !!st && st.id === s.id;
+        if (mine) this._wvTabSplitPanesCapture(win, s);
+        const l = s.left; s.left = s.right as string; s.right = l;
+        s.ratio = 1 - s.ratio;
+        if (s.panes) {
+            const pl = s.panes.left, pr = s.panes.right;
+            if (pr) s.panes.left = pr; else delete s.panes.left;
+            if (pl) s.panes.right = pl; else delete s.panes.right;
+        }
+        if (mine && st!.live) st!.live = st!.live === "left" ? "right" : "left";
+    }
+
     /** Swap the two sides (Firefox: Reverse Tabs). */
     _wvTabSplitReverse(win: any, splitID: string) {
         const s = this._wvTabSplits(win).find((x) => x.id === splitID);
@@ -893,7 +947,7 @@ class _TabSplitMixin {
         // A locked tab's split swaps its own way (no tab moves in the strip): the
         // lock goes to the other side.
         if (isDock(s)) { (this as any)._wvTabDockReverse(win); return; }
-        const l = s.left; s.left = s.right; s.right = l; s.ratio = 1 - s.ratio;
+        this._wvTabSplitExchange(win, s);
         // The pins it took go with their tabs: a pin is recorded by SIDE
         // (_wvTabSplitTakePins), and every reader of `pins` -- the give-back at the end of
         // the split, Close Both Tabs, a side's Close, the strip order below, the restart
@@ -1062,7 +1116,7 @@ class _TabSplitMixin {
             const sides: Array<[string | null, string]> = [[s.left, "left"], [s.right, "right"]];
             for (const [id, side] of sides) {
                 const el = id ? doc.getElementById(id) : null;
-                if (!el || el.parentNode !== deck) continue;
+                if (!id || !el || el.parentNode !== deck) continue;
                 el.classList.add("wv-tsplit-panel");
                 el.classList.toggle("wv-tsplit-active", id === sel);
                 if (el.getAttribute("data-wv-side") !== side) el.setAttribute("data-wv-side", side);
@@ -1216,6 +1270,7 @@ class _TabSplitMixin {
         };
         const pick = (ev?: any) => {
             try {
+                if (wvSplitFocusBack(win, ev)) return;
                 const Z = win.Zotero_Tabs;
                 const lp = live();
                 // A side shown as a preview is not selected by a press: selecting it
@@ -1223,13 +1278,18 @@ class _TabSplitMixin {
                 if (lp && lp._wvSplitFollowHolds(win, tabID)) return;
                 if (Z && Z.selectedID !== tabID && lp && lp._wvTabSplitShownOf(win, tabID) && lp._wvTabSplitVisible(win, tabID)) {
                     lp._wvTabSplitRing((ev && ev.type) + " in " + lp._wvTabSplitSideName(win, tabID) + " (selected " + lp._wvTabSplitSideName(win, Z.selectedID) + ") on " + ((ev && ev.target && (ev.target.id || ev.target.className || ev.target.localName)) || "?"));
+                    // Zotero's own late focus, the other side selected since: back to that one (lib/split-focus.ts).
+                    if (wvSplitFocusLate(ev && ev.type, !!win.windowUtils.isHandlingUserInput, (tabIn(win, tabID) || {}).timeUnselected, Zotero.Date.getUnixTimestamp())) {
+                        Z.select(Z.selectedID, false, { keepTabFocused: false });
+                        return;
+                    }
                     try { armToggle(ev); } catch (er) {}
                     Z.select(tabID, false, { skipFocus: true });
                 }
             } catch (e) {}
         };
-        on(el, "tsplit:mousedown", "mousedown", pick, true);
-        on(el, "tsplit:focusin", "focusin", pick, true);
+        for (const k of ["mousedown", "focusin"]) on(el, "tsplit:" + k, k, pick, true);
+        on(el, "tsplit:focusout", "focusout", (ev: FocusEvent) => wvSplitFocusOut(win, Services.focus.activeWindow === win, ev.target), true);
         try {
             const r = Zotero.Reader.getByTabID(tabID);
             const iw = r && r._iframeWindow;
@@ -1275,8 +1335,7 @@ class _TabSplitMixin {
      *  new instance wires only the sides on screen). */
     _wvTabSplitUnwirePanel(el: any) {
         try {
-            wvUnlisten(el, "tsplit:mousedown");
-            wvUnlisten(el, "tsplit:focusin");
+            for (const k of ["mousedown", "focusin", "focusout"]) wvUnlisten(el, "tsplit:" + k);
             const r = Zotero.Reader.getByTabID(el.id);
             if (r && r._iframeWindow) {
                 wvUnlisten(r._iframeWindow, "tsplit:mousedown:" + el.id);
@@ -1473,11 +1532,15 @@ class _TabSplitMixin {
             const H = (tag: string, cls: string, parent: any) => wvHtmlEl(doc, tag, cls || undefined, undefined, parent);
             // The other side's item pane stays (its item-details renders once per
             // item, _wvTabSplitGhost); the rest is drawn again.
-            for (const c of Array.from(layer.children) as any[]) { if (c.id !== GHOST_ID) c.remove(); }
+            // Add Split View's list too, for the same split: only its rows are renewed.
+            const kept: Element | null = s.picker && layer.getAttribute("data-split") === s.id ? layer.querySelector(".wv-tsplit-picker") : null;
+            const renew = wvSplitPickerRenew(kept);
+            for (const c of Array.from(layer.children) as any[]) { if (!c.classList.contains(GHOST_CLASS) && !(renew && c === kept)) c.remove(); }
             layer.setAttribute("data-split", s.id);
             if (s.picker) {
+                if (renew) { renew(); this._wvTabSplitPlaceLayer(win); return; }
                 const pk = H("div", "wv-tsplit-picker", layer);
-                this._wvTabSplitFillPicker(win, s, pk);
+                wvSplitPickerFill(this, win, s, pk);
                 this._wvTabSplitPlaceLayer(win);
                 return;
             }
@@ -1522,6 +1585,17 @@ class _TabSplitMixin {
             }
             this._wvTabSplitPlaceLayer(win);
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitDrawLayer err: " + e); }
+    }
+
+    /** The footer of a side on screen names its tab: its title alone, then its place (its width follows the title). */
+    _wvTabSplitFooterTitle(win: WvTabsWin, tabID: string) {
+        const layer = win.document.getElementById(LAYER_ID);
+        const t = win.Zotero_Tabs._tabs.find((x) => x.id === tabID);
+        const ft = t && layer && Array.from(layer.querySelectorAll(".wv-tsplit-footer")).find((x) => x.getAttribute("data-tab-id") === tabID);
+        const title = ft && ft.querySelector(".wv-tsplit-title");
+        if (!t || !title || title.textContent === (t.title || "")) return;
+        title.textContent = t.title || "";
+        this._wvTabSplitPlaceLayer(win);
     }
 
     /** Put the layer's splitter, footer and picker where the cards are now. */
@@ -1730,7 +1804,7 @@ class _TabSplitMixin {
             // the pointer before the release -- no click on either. Its own pane stays
             // where it is; Zotero's, already showing that side's item, waits hidden
             // over the other card; the swap follows the release (_wvTabSplitHoldRelease).
-            const hold = managed && win._wvTSplitHold && win._wvTSplitHold.until > Date.now() ? win._wvTSplitHold : null;
+            const hold = managed && win._wvTSplitHold?.on?.() ? win._wvTSplitHold : null;   // an earlier build's has no on()
             const holding = !!(hold && hold.id === sel && host === sel && other && ghostID === other);
             if (holding) { host = other; ghostID = sel; }
             const liveID = managed ? (win._wvTSplitPanes.live === "left" ? s.left : (win._wvTSplitPanes.live === "right" ? s.right : null)) : null;
@@ -2315,26 +2389,42 @@ class _TabSplitMixin {
     /** The side not selected shows its own item in the place Zotero's pane takes on
      *  the selected side: a Weavero <item-details> with its own side navigation, in
      *  the layer. Its observer of the tab selection is set aside (it would freeze the
-     *  pane on the first item: reference_zotero_itemdetails_standalone) and it renders
-     *  on a new item only. A press on it selects its side, whose Zotero pane then
-     *  takes over. `tabID` null: gone. */
+     *  pane on the first item: reference_zotero_itemdetails_standalone). A press on it
+     *  selects its side, whose Zotero pane then takes over. `tabID` null: gone.
+     *  A pane never gets another item: Zotero's sections read theirs when what was
+     *  begun in them ends (relatedBox.js add after its window, attachmentsBox.js at the
+     *  menu's entry, tagsBox.js removeAll after its question), so one pane given the
+     *  other side's item in between wrote to the wrong paper (2026-12-27; guard
+     *  split-pane-keeps-item.spec.js). Each side has its own, as each tab has Zotero's
+     *  (contextPane.js _addItemContext); the selected side's waits out of sight. */
     _wvTabSplitGhost(win: any, tabID: string | null, g: { x: number; y: number; w: number; h: number } | null, hr: any) {
         try {
             const doc = win.document;
             const layer = doc.getElementById(LAYER_ID);
-            let gh: any = doc.getElementById(GHOST_ID);
-            if (!tabID || !g || !layer) { if (gh) { gh.remove(); wvUIRootsPrune(); } return; }
+            const all = Array.from(doc.querySelectorAll("." + GHOST_CLASS)) as Element[];
+            const drop = (list: Element[]) => { if (!list.length) return; for (const p of list) p.remove(); wvUIRootsPrune(); };
+            // Its item as Zotero binds a tab's (contextPane.js _addItemContext): a note
+            // itself, an attachment its parent.
+            const t = tabID ? tabIn(win, tabID) : null;
+            const iid = t && t.data && t.data.itemID;
+            const item = iid ? Zotero.Items.get(iid) : null;
+            const target = !item ? null : (item.isNote() ? item : (item.parentID ? Zotero.Items.get(item.parentID) : item));
+            if (!tabID || !g || !layer || !target) { drop(all); return; }
             const tag = (this as any)._wvWireTag();
-            if (gh && (gh.getAttribute("data-wv-tag") !== tag || gh.parentNode !== layer)) { gh.remove(); gh = null; wvUIRootsPrune(); }
+            const s = this._wvTabSplitShownOf(win, tabID);
+            // Gone: an earlier build's, a tab's no longer a side, a file's moved to another item.
+            drop(all.filter((p) => { const id = p.getAttribute("data-tab-id");
+                return p.getAttribute("data-wv-tag") !== tag || p.parentNode !== layer || !s || (id !== s.left && id !== s.right) || (id === tabID && detailsOf(p).item !== target); }));
+            let gh: any = all.find((p) => p.parentNode && p.getAttribute("data-tab-id") === tabID) || null;
+            const fresh = !gh;
             if (!gh) {
                 gh = doc.createXULElement("hbox");
-                gh.id = GHOST_ID;
+                gh.className = GHOST_CLASS;
                 gh.setAttribute("data-wv-tag", tag);
+                gh.setAttribute("data-tab-id", tabID);
                 const det = doc.createXULElement("item-details");
-                det.id = GHOST_ID + "-details";
                 det.className = "zotero-item-pane-content";
                 const sn = doc.createXULElement("item-pane-sidenav");
-                sn.id = GHOST_ID + "-sidenav";
                 sn.className = "zotero-view-item-sidenav";
                 gh.append(det, sn);
                 layer.appendChild(gh);
@@ -2398,6 +2488,8 @@ class _TabSplitMixin {
                             if (lp && (e.button === 0 || e.button === 2)) lp._wvTabSplitHoldPress(win, id, e.button);
                             Z.select(id);
                         }
+                        // Pressed again while still held (its menu open): held for this press too.
+                        else if (lp && id && win._wvTSplitHold && win._wvTSplitHold.id === id && (e.button === 0 || e.button === 2)) lp._wvTabSplitHoldPress(win, id, e.button);
                     } catch (er) {}
                 }, true);
             }
@@ -2406,56 +2498,42 @@ class _TabSplitMixin {
             gh.style.top = px(g.y - hr.top);
             gh.style.width = px(g.w);
             gh.style.height = px(g.h);
-            // Bind its item as Zotero binds a tab's (contextPane.js _addItemContext):
-            // a note itself, an attachment its parent.
-            const t = tabIn(win, tabID);
-            const iid = t && t.data && t.data.itemID;
-            const item = iid ? Zotero.Items.get(iid) : null;
-            const det: any = gh.querySelector("item-details");
-            if (!item || !det) return;
-            const target = item.isNote() ? item : (item.parentID ? Zotero.Items.get(item.parentID) : item);
-            if (gh.getAttribute("data-tab-id") === tabID && det.item === target) return;
-            gh.setAttribute("data-tab-id", tabID);
+            const det = detailsOf(gh), sn = gh.querySelector("item-pane-sidenav");
+            if (gh.id === GHOST_ID) return;
+            // On screen in the place of the other side's, which waits undrawn as an
+            // unselected tab's in Zotero (itemDetails.js _handleTabSelect).
+            for (const p of all) {
+                if (p === gh || p.id !== GHOST_ID) continue;
+                p.removeAttribute("id");
+                detailsOf(p).removeAttribute("id");
+                p.querySelector("item-pane-sidenav")!.removeAttribute("id");
+                detailsOf(p).skipRender = true;
+            }
+            gh.id = GHOST_ID;
+            det.id = GHOST_ID + "-details";
+            sn.id = GHOST_ID + "-sidenav";
             try { det.editable = Zotero.Libraries.get(item.libraryID).editable && !item.deleted && !target.deleted; } catch (e) {}
-            det.tabID = GHOST_ID;
-            try { det.tabType = win.Zotero_Tabs.parseTabType(t.type).tabContentType || baseType(t); } catch (e) { det.tabType = baseType(t); }
-            det.item = target;
-            det.parentID = item.parentID;
+            if (fresh) {
+                det.tabID = tabID;   // the side's own, as Zotero's pane of it: References and Cited By find their document by it
+                try { det.tabType = win.Zotero_Tabs.parseTabType(t.type).tabContentType || baseType(t); } catch (e) { det.tabType = baseType(t); }
+                det.item = target;
+                det.parentID = item.parentID;
+            }
+            // What changed while it waited is drawn, the scroll kept (itemDetails.js notify "refresh").
+            else if (det._paneParent) det._lastScrollTop = det._paneParent.scrollTop;
+            // Its sections locked as in every pane of its view, from its first drawing (pane-lock.ts).
+            if (fresh) live()?._wvPaneLockWireDet(det);
             det.skipRender = false;
             try { det.render(); } catch (e) { Zotero.debug("[Weavero] split ghost render err: " + e); }
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitGhost err: " + e); }
     }
 
     /** A press in the other side's own pane (item 19): the panes keep their places
-     *  until the press is over -- the release of the left button (the click lands
-     *  on the element the press was on), or for the right one the context menu it
-     *  opened closing (its entries act on that pane). Bounded. */
+     *  until the press is over, the menu it opened included (lib/split-hold.ts). */
     _wvTabSplitHoldPress(win: any, id: string, button: number) {
         try {
-            const prev = win._wvTSplitHold;
-            if (prev && typeof prev.stop === "function") prev.stop();
-            const h: any = { id, button, until: Date.now() + (button === 2 ? 15000 : 4000) };
-            const release = () => { h.stop(); win.setTimeout(() => { const lp = live(); if (lp && !lp._wvDestroyed) lp._wvTabSplitHoldRelease(win, h); }, 0); };
-            const onUp = (ev: any) => {
-                if (!ev || ev.button !== button) return;
-                if (button !== 2) { release(); return; }
-                // The right button: the context menu opens after the release, or not.
-                h.menuWait = win.setTimeout(() => { if (!h.menu) release(); }, 500);
-            };
-            const onShown = (ev: any) => { if (button === 2 && ev && ev.target && ev.target.localName === "menupopup") h.menu = ev.target; };
-            const onHidden = (ev: any) => { if (h.menu && ev && ev.target === h.menu) release(); };
-            const onEnd = () => release();
-            h.stop = () => {
-                try { win.removeEventListener("mouseup", onUp, true); win.removeEventListener("dragend", onEnd, true); win.removeEventListener("popupshown", onShown, true); win.removeEventListener("popuphidden", onHidden, true); } catch (e) {}
-                try { win.clearTimeout(h.timer); win.clearTimeout(h.menuWait); } catch (e) {}
-                if (win._wvTSplitHold === h) h.done = true;
-            };
-            win.addEventListener("mouseup", onUp, true);
-            win.addEventListener("dragend", onEnd, true);
-            win.addEventListener("popupshown", onShown, true);
-            win.addEventListener("popuphidden", onHidden, true);
-            h.timer = win.setTimeout(release, h.until - Date.now());
-            win._wvTSplitHold = h;
+            if (win._wvTSplitHold) win._wvTSplitHold.stop();
+            win._wvTSplitHold = wvSplitHold(win, id, button, (h) => { const lp = live(); if (lp && !lp._wvDestroyed) lp._wvTabSplitHoldRelease(win, h); });
             this._wvTabSplitRing("press held in the own pane of " + this._wvTabSplitSideName(win, id) + " (button " + button + ")");
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitHoldPress err: " + e); }
     }
@@ -2469,29 +2547,18 @@ class _TabSplitMixin {
             delete win._wvTSplitHold;
             const doc = win.document;
             const gh = doc.getElementById(GHOST_ID);
-            let field: string | null = null;
-            try {
-                const ae: any = doc.activeElement;
-                const et = ae && gh && gh.contains(ae) && typeof ae.closest === "function" ? ae.closest("editable-text") : null;
-                if (et && et.id) field = et.id;
-            } catch (e) {}
+            const edit = (gh ? wvPaneEdit(gh) : null) || h.edit;
             this._wvTabSplitRelayout(win);
-            if (field) {
-                try {
-                    const cp: any = doc.getElementById("zotero-context-pane-inner");
-                    const det = cp && typeof cp._getItemContext === "function" ? cp._getItemContext(win.Zotero_Tabs.selectedID) : null;
-                    const el = det && det.querySelector("#" + win.CSS.escape(field));
-                    if (el && typeof el.focus === "function") el.focus();
-                } catch (e) {}
-            }
-            this._wvTabSplitRing("press released: panes for " + this._wvTabSplitSideName(win, win.Zotero_Tabs && win.Zotero_Tabs.selectedID) + (field ? ", editing " + field : ""));
+            // Its own pane is off the screen now: another side's is there, or none.
+            if (edit && h.id === win.Zotero_Tabs.selectedID && doc.getElementById(GHOST_ID)?.getAttribute("data-tab-id") !== h.id) edit.move(doc.getElementById("zotero-context-pane-inner")?._getItemContext(win.Zotero_Tabs.selectedID));
+            this._wvTabSplitRing("press released: panes for " + this._wvTabSplitSideName(win, win.Zotero_Tabs && win.Zotero_Tabs.selectedID) + (edit ? ", editing " + edit.what : ""));
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitHoldRelease err: " + e); }
     }
 
     /** A pin set in a side's own pane: that side's own (9b). */
     _wvTabSplitGhostPin(win: any, gh: any) {
         try {
-            const id = gh.getAttribute("data-tab-id");
+            const id = gh.id === GHOST_ID ? gh.getAttribute("data-tab-id") : null;
             const s = id ? this._wvTabSplitShownOf(win, id) : null;
             const det: any = gh.querySelector("item-details");
             if (!s || !s.panes || !det) return;
@@ -2857,6 +2924,8 @@ class _TabSplitMixin {
                 // A library side starts from the pin it shows; a reader side starts
                 // with none (item 14) -- a record from before it, from what it shows.
                 if (typeof own.pin !== "string") { own.pin = det.pinnedPane || ""; continue; }
+                // Locked since, from another pane: given back, the pin would pass for the user's and unlock it (pane-lock.ts).
+                if (own.pin && live()?._wvPaneLockPos(det, own.pin)) own.pin = "";
                 if ((det.pinnedPane || "") !== own.pin) { try { det.pinnedPane = own.pin; } catch (e) {} }
             }
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitPinsApply err: " + e); }
@@ -3472,56 +3541,6 @@ class _TabSplitMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitAddPicker err: " + e); }
     }
 
-    _wvTabSplitFillPicker(win: any, s: WvTabSplit, pk: any) {
-        const doc = win.document;
-        const Z: any = win.Zotero_Tabs;
-        const H = (tag: string, cls: string, parent: any) => wvHtmlEl(doc, tag, cls || undefined, undefined, parent);
-        const cancel = () => { const lp = live(); if (lp) { lp._wvTabSplitRemove(win, s.id); lp._wvTabSplitSync(win); } };
-        const close = H("button", "wv-tsplit-close", pk);
-        close.textContent = "✕";
-        close.setAttribute("title", wvStr("weavero-common-cancel"));
-        close.addEventListener("click", cancel);
-        H("h2", "", pk).textContent = wvStr("weavero-split-picker-title");
-        H("p", "", pk).textContent = wvStr("weavero-split-picker-desc");
-        const input = H("input", "", pk);
-        input.setAttribute("type", "search");
-        input.setAttribute("placeholder", wvStr("weavero-split-picker-search"));
-        const list = H("div", "wv-tsplit-list", pk);
-        const tabs = Z._tabs.filter((t: any) => t && t.id !== s.left && !this._wvTabSplitOf(win, t.id));
-        // Zotero's own name for the library tab when the tab has no title.
-        let myLibrary = "";
-        try { myLibrary = String(Zotero.getString("pane.collections.library") || ""); } catch (e) {}
-        const render = () => {
-            list.textContent = "";
-            // Case- and accent-blind as Zotero's tabs menu (lib/fold.ts,
-            // zotero f56e4691; tabfold 2026-12-12).
-            const q = wvFoldForSearch(String(input.value || ""));
-            for (const t of tabs) {
-                const title = String(t.title || (wvIsLibraryTabID(t.id) ? myLibrary : ""));
-                if (q && !wvFoldForSearch(title).includes(q)) continue;
-                const row = H("div", "wv-tsplit-row", list);
-                row.setAttribute("tabindex", "0");
-                row.setAttribute("data-tab-id", t.id);
-                const ic = H("span", "wv-tsplit-icon", row);
-                this._wvTabSplitIcon(win, t, ic);
-                H("span", "", row).textContent = title;
-                const pick = () => {
-                    const lp = live();
-                    if (!lp) return;
-                    lp._wvTabSplitRemove(win, s.id);
-                    lp._wvTabSplitCreate(win, s.left, t.id, { select: "right", ratio: s.ratio });
-                };
-                row.addEventListener("click", pick);
-                row.addEventListener("keydown", (e: any) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
-            }
-            if (!list.firstChild) H("p", "", list).textContent = wvStr("weavero-split-picker-empty");
-        };
-        input.addEventListener("input", render);
-        pk.addEventListener("keydown", (e: any) => { if (e.key === "Escape") { e.preventDefault(); cancel(); } });
-        render();
-        win.setTimeout(() => { try { input.focus(); } catch (e) {} }, 0);
-    }
-
     /** The context pane beside a split (MJT's pick "Right edge, follows the
      *  PDF"): when the selected side has no context pane of its own (the library)
      *  and the other side does (a reader, a note), Zotero has just collapsed the
@@ -3589,6 +3608,15 @@ class _TabSplitMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitZoteroPaneBack err: " + e); }
     }
 
+    /** The pairs the tab bar draws and keeps together: none with Split View off in
+     *  Settings, where the two are ordinary tabs until it is on again (they stayed
+     *  tied, with no entry to separate them: review 2026-12-27; guard
+     *  split-strip.spec.js). A locked tab marks the strip its own way. */
+    _wvTabSplitPairs(win: Window): Array<WvTabSplit & { right: string }> {
+        if (!this._wvTabSplitOn()) return [];
+        return this._wvTabSplits(win).filter((s): s is WvTabSplit & { right: string } => !s.picker && !!s.right && !isDock(s));
+    }
+
     /** The tab bar draws a split's two tabs as one unit (Firefox's split-view
      *  wrapper: the CSS above, the container in _wvTabSplitPlacePills) and keeps them
      *  side by side. Called on every tab-bar mutation (React redraws the tabs). */
@@ -3597,8 +3625,7 @@ class _TabSplitMixin {
             const doc = win.document;
             this._wvTabSplitKeepTogether(win);
             const want = new Map<string, string>();
-            for (const s of this._wvTabSplits(win)) {
-                if (s.picker || !s.right || isDock(s)) continue;
+            for (const s of this._wvTabSplitPairs(win)) {
                 want.set(s.left, "left"); want.set(s.right, "right");
             }
             // A locked tab marks the strip its own way (its badge).
@@ -3625,8 +3652,7 @@ class _TabSplitMixin {
             if (!Z || !Z._tabs || win._wvDragGeom || win._wvTSplitKeeping) return;
             win._wvTSplitKeeping = true;
             try {
-                for (const s of this._wvTabSplits(win)) {
-                    if (s.picker || !s.right || isDock(s)) continue;
+                for (const s of this._wvTabSplitPairs(win)) {
                     // Where each side stands among the OTHER tabs: the side whose
                     // place changed is the one that moved (an index alone also
                     // changes for the side the mover passed over).
@@ -3678,7 +3704,7 @@ class _TabSplitMixin {
             const wrap = doc.querySelector("#tab-bar-container .tabs-wrapper");
             const tabsEl = wrap && wrap.querySelector(":scope > .tabs");
             let host: any = doc.getElementById("wv-tsplit-pills");
-            const splits = this._wvTabSplits(win).filter((s) => !s.picker && s.right && !isDock(s));
+            const splits = this._wvTabSplitPairs(win);
             if (!wrap || !tabsEl || !splits.length) {
                 // No pair in the strip: its listeners go too (the reload spec holds every
                 // keyed listener to be wired again, and a new instance wires these only
@@ -3822,7 +3848,10 @@ class _TabSplitMixin {
     async _wvTabSplitOpenItem(win: any, item: any) {
         try {
             if (!this._wvTabSplitOn() || !item) return;
-            const it = (item.isNote && item.isNote()) ? item : this._wvTabSplitUsableAttachment(item);
+            // The file Zotero's own Open entry opens, the user's default first
+            // (open-where.ts): with the default not listed first in Settings, the
+            // first of the list was another one (review 2026-12-27; guard split-view.spec.js).
+            const it = usableOf(this, item);
             if (!it) return;
             await (this as any)._wvOpenTarget(win, { item: it }, "beside", win.Zotero_Tabs.selectedID);
             // Following from the start, when Settings asks for it (tab-split-follow.ts):
@@ -3832,24 +3861,6 @@ class _TabSplitMixin {
                 if (made && !isDock(made)) (this as any)._wvSplitFollowAdopt(win, made);
             } catch (e) {}
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitOpenItem err: " + e); }
-    }
-
-    /** The attachment a split opens for `item`, as Zotero's "Open PDF" picks it
-     *  (locateMenu.js _getFirstUsableItem: the item itself or its first attachment
-     *  with a reader type, not a linked URL), synchronously for the menu. */
-    _wvTabSplitUsableAttachment(item: any): any {
-        try {
-            if (!item) return null;
-            const ok = (a: any) => a && a.isAttachment && a.isAttachment() && a.attachmentReaderType
-                && a.attachmentLinkMode !== Zotero.Attachments.LINK_MODE_LINKED_URL;
-            if (ok(item)) return item;
-            if (!item.isRegularItem || !item.isRegularItem()) return null;
-            for (const id of item.getAttachments()) {
-                const a = Zotero.Items.get(id);
-                if (ok(a)) return a;
-            }
-        } catch (e) {}
-        return null;
     }
 
     /** The items list's entry: "Open PDF in Split View" (EPUB / Snapshot / Note),
@@ -3869,7 +3880,7 @@ class _TabSplitMixin {
             let kind: string | null = null;
             if (it.isNote && it.isNote()) kind = "note";
             else {
-                const att = this._wvTabSplitUsableAttachment(it);
+                const att = usableOf(this, it);
                 const t = att && att.attachmentReaderType;
                 kind = t === "pdf" || t === "epub" || t === "snapshot" ? t : null;
                 if (att && Zotero.Prefs.get("fileHandler." + t)) kind = null;   // an external viewer
@@ -3877,7 +3888,7 @@ class _TabSplitMixin {
             if (!kind) return;
             // Nor for an item whose tab is already a side.
             try {
-                const att = kind === "note" ? it : this._wvTabSplitUsableAttachment(it);
+                const att = usableOf(this, it);
                 const open = att && win.Zotero_Tabs._tabs.find((t: any) => t && t.data && t.data.itemID === att.id);
                 const os = open && this._wvTabSplitOf(win, open.id);
                 if (os && !os.picker) return;
@@ -4216,6 +4227,31 @@ class _TabSplitMixin {
         } catch (e) {}
     }
 
+    /** `win` closes. Closed for good, its splits leave the record: at the next start a pin
+     *  they had taken went to the same paper's tab in another window. After the 20 s in which
+     *  a quit's windows close one by one (tabs.ts _wvWindowStoreNoteClosingWindow): theirs
+     *  are to come back. Guard: test/split-window-closed.spec.js. */
+    _wvTabSplitWindowClosed(win: { _wvTSplits?: unknown[]; _wvTDock?: unknown }) {
+        if (!win || !((win._wvTSplits && win._wvTSplits.length) || win._wvTDock)) return;
+        // Its own copy, for Reopen Closed Window (recently-closed.ts).
+        (this as unknown as { _wvRcTakeSplits(w: unknown, r: unknown[]): void })._wvRcTakeSplits(win, this._wvTabSplitRecords(win));
+        wvTimeout(() => {
+            const lp = live();
+            if (lp && !lp._wvDestroyed && !lp._wvQuitting && !Services.startup.shuttingDown && wvMainWins().length) lp._wvTabSplitPersist();
+        }, 20000);
+    }
+
+    /** A closed window comes back (recently-closed.ts): its splits wait for it as at a start,
+     *  beside those already waiting. `back`: a side's pin is given back in that window or
+     *  nowhere (_wvTabSplitExpire). Papers deleted since are no part of it any more: it is known by the
+     *  others. Guard: test/split-window-reopened.spec.js. */
+    _wvTabSplitReopened(recs: Array<{ w?: string[] }>) {
+        const there = (d: string) => { const m = /:(\d+)\/(.+)$/.exec(d); return !m || !!Zotero.Items.getIDFromLibraryAndKey(Number(m[1]), m[2]); };
+        this._wvTabSplitPending().push(...recs.map((r) => ({ ...r, w: (r.w || []).filter(there), back: true })));
+        (this as unknown as { _wvTSplitPendingUntil: number })._wvTSplitPendingUntil = Date.now() + 90000;
+        wvTimeout(() => { const lp = live(); if (lp && !lp._wvDestroyed) lp._wvTabSplitPending(); }, 91000);
+    }
+
     /** Recorded splits not re-formed yet: read from the pref once, at the first
      *  call (the start), and kept for 90 s -- windows come back one by one. A
      *  record a split ON SCREEN already answers is not waiting: a reload or an
@@ -4479,7 +4515,7 @@ class _TabSplitMixin {
                     // they were before (the splits stay recorded; a re-enable or a reload
                     // takes them off again, _wvTabSplitWire).
                     for (const s of this._wvTabSplits(w)) { try { this._wvTabSplitGivePins(w, s); } catch (e) {} }
-                    if (Z) { wvUnwrap(Z, "updateSidebarLayout", "splitSidebar"); wvUnwrap(Z, "select", "splitSelect"); }
+                    if (Z) { wvUnwrap(Z, "updateSidebarLayout", "splitSidebar"); wvUnwrap(Z, "select", "splitSelect"); wvUnwrap(Z, "rename", "splitFooter"); }
                     try { const dk = doc.getElementById("tabs-deck"); if (dk) wvUnlisten(dk, "tsplit:selchange"); } catch (e) {}
                     const ZP: any = (w as any).ZoteroPane;
                     if (ZP) { wvUnwrap(ZP, "serializePersist", "splitPersist"); wvUnwrap(ZP, "unserializePersist", "splitLibPersist"); }

@@ -772,7 +772,7 @@ class _CollFunnelMixin {
                 case "feed": return !cfShown(st.kinds, "feeds") && !this._wvCfFeedsTabOn();
                 case "special": return !cfShown(st.kinds, "special") || !this._wvCfLibShown(st, c.libraryID);
                 case "library": {
-                    if (this._wvCfLibShown(st, c.libraryID) && this._wvCfLibKeeps(cv, win, st, c.libraryID, object)) return false;
+                    if (c.libraryID !== undefined && this._wvCfLibShown(st, c.libraryID) && this._wvCfLibKeeps(cv, win, st, c.libraryID, object)) return false;
                     // A funnel that would leave nothing keeps one library row: Zotero's tree
                     // needs a row to stand on (with none, its `editable` getter reads an
                     // undefined row and Zotero stops at "Please restart Zotero", measured on
@@ -833,7 +833,7 @@ class _CollFunnelMixin {
 
     /** `libraryID` is the row kept when nothing would show: the first library the window
      *  shows (the hidden collections keep one). */
-    _wvCfIsAnchor(cv: any, win: any, st: WvCfState, libraryID: number): boolean {
+    _wvCfIsAnchor(cv: any, win: any, st: WvCfState, libraryID: number | undefined): boolean {
         try {
             if (!this._wvCfNothingShows(cv, win, st)) return false;
             for (const id of this._wvCfTreeLibs()) {
@@ -1542,7 +1542,7 @@ class _CollFunnelMixin {
         try {
             const doc = win.document;
             let inner = panel.querySelector(".wv-cf-inner");
-            if (!inner) inner = wvHtmlEl(doc, "div", "wv-cf-inner", undefined, panel);
+            if (!inner) inner = wvHtmlEl(doc, "div", "wv-cf-inner", undefined, panel) as Element;
             while (inner.firstChild) inner.firstChild.remove();
             const st = this._wvCfState(win);
             const liveSec = (v: string) => v === "folders" && this._wvCfSfOn();

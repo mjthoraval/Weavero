@@ -52,6 +52,13 @@ describe("lib/people-sources -- IdRef", () => {
         expect(SRC.wvPpFromIdref(notice(f("810", ["b", "Ingénieure (en 2011)"])), PPN).find((l) => l.fact === "position")!.status).to.equal("suggested");
     });
 
+    it("a year right after the last word: the word stays, a month goes", () => {
+        for (const [t, v, y] of [["Maître de conférences 2009", "Maître de conférences", "2009"], ["Chercheuse au CNRS 2009", "Chercheuse au CNRS", "2009"], ["Professeur en physique 2009", "Professeur en physique", "2009"],
+            ["Chercheuse au CNRS, 2009-2012", "Chercheuse au CNRS", "2009–2012"], ["Chercheuse au CNRS septembre 2018", "Chercheuse au CNRS", "2018"], ["Chercheuse au CNRS, en août 2018", "Chercheuse au CNRS", "2018"],
+            ["Chercheuse au CNRS vers 1998", "Chercheuse au CNRS", "1998"], ["Chercheuse au CNRS (depuis janvier 2018)", "Chercheuse au CNRS", "2018–"], ["Professeure (nommée 2004)", "Professeure", "2004"]])
+            expect(jobs(["340", t]), t).to.deep.equal([["position", v, y]]);
+    });
+
     it("stored in the record: its ids confirmed, the year of birth and the job still suggested", () => {
         const r = wvPpNewRecord("pX", "Ondarra", "Ute");
         wvPpMerge(r, SRC.wvPpFromIdref(notice(id("ORCID", ORCID), f("103", ["a", 1963]), f("810", ["b", "Ingénieure (en 2011)"])), PPN), "2026-12-22");
@@ -97,5 +104,13 @@ describe("lib/people-sources -- IdRef", () => {
     it("the addresses asked", () => {
         expect(SRC.WV_PP_API.idrefByOrcid(ORCID)).to.equal("https://www.idref.fr/services/id2idref/" + ORCID + "&format=text/json");
         expect(SRC.WV_PP_API.idrefNotice(PPN)).to.equal("https://www.idref.fr/" + PPN + ".json");
+    });
+    it("the newest post wherever it is noted; the title of a source cited is no post", () => {
+        expect(jobs(["340", "Maîtresse de conférences (en 2004)"], ["810", "Chercheuse à l'Université de Nulle-Part, 2009"])).to.deep.equal([["position", "Chercheuse à l'Université de Nulle-Part", "2009"]]);
+        expect(short(SRC.wvPpFromIdref(notice(f("810", ["a", "Astronome des flaques / U. Ondarra, 2004"], ["b", "Page de titre"])), PPN))).to.deep.equal([["idref", PPN]]);
+    });
+
+    it("an id given twice is one, one of the wrong shape none, one of another field none", () => {
+        expect(short(SRC.wvPpFromIdref(notice(id("ORCID", ORCID), id("ORCID", ORCID), id("SCOPUSID", "no number"), f("899", ["a", "0000-0001-2345-6789"], [2, "ORCID"])), PPN))).to.deep.equal([["idref", PPN], ["orcid", ORCID]]);
     });
 });

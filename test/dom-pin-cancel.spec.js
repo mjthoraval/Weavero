@@ -11,6 +11,7 @@ describe("Weavero — DOM pin drag: a cancelled pointer ends the drag", function
     let armed = 0;
 
     before(function () {
+        armed = 0;   // a rerun alone runs this again
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         wvT.method("_wvWireDomPinDrag");

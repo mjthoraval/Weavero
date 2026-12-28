@@ -128,6 +128,21 @@ describe("Weavero — tabs funnel: the tab bar follows the funnel whatever the l
         });
     });
 
+    it("the tabs menu switched off in Settings, the funnel with it: its choices go too", async function () {
+        await wvT.withPref("weavero.tabsMenu", true, () => wvT.withPref("weavero.enableTabsFileTypeFilter", true, async () => {
+            wv._tabsMenuFileTypeFilter.include.add("attachmentEPUB");
+            wv._tabsMenuTagFilter.include.add(TAG);
+            wv._wvTabsMenuFunnelChanged(panel);
+            assert.deepEqual(hidden(), tabIds, "fixture: both tabs out of the bar");
+            Zotero.Prefs.set("weavero.tabsMenu", false);
+            assert.isFalse(wv._wvTabsFilterAnyActive(), "no choice left on");
+            panel.refreshList();
+            assert.isNull(hidden(), "nothing hidden in the bar");
+            const drawn = Array.from(panel._tabsList.querySelectorAll(".row:not(.wv-tabs-menu-row-hidden)")).map((r) => r.dataset.tabId);
+            assert.includeMembers(drawn, tabIds, "nor in the list");
+        }));
+    });
+
     // The choices are every window's, the bars each window's own.
     it("the funnel cleared in one window: another window's bar shows its tabs again", async function () {
         const w2 = await wvT.openMainWindow();

@@ -58,46 +58,66 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { WV_CS_MOST } from "../lib/conn-seeds";
+import type { WvRowOpts } from "./row-menu";
 import { wvLivePlugin } from "../lib/live";
 import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
-import { wvSvgEl } from "../lib/svg";
 import { wvLibBadgeEl } from "../lib/library-badge";
 import { wvPaperHeadBody, wvPaperSideBody, WV_HEAD_VIEWBOX, WV_PAPER_SIDE_VIEWBOX } from "../lib/link-glyph";
 import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { wvStr } from "../lib/l10n";
-import { wvHtmlEl, wvSetBoolAttr, winOf, wvTitleInto, wvTitlePlain } from "../lib/dom";
+import { wvHtmlEl, wvSetBoolAttr, winOf, wvTitlePlain } from "../lib/dom";
 import { wvRowStop } from "../lib/row-stop";
+import { wvRowsFill, wvRowsGoOn, wvRowsRest } from "../lib/rows-rest";
 import { wvStoreRead, wvStoreWrite, wvStoreRemove, wvStoreDir, wvStoreSettled } from "../lib/store";
 import { WvSectionDesc } from "./backlinks";
-import { WV_REFS_ICONS, wvRefsLibIcon, wvRefsLibNames, wvRefsExternal, wvRefsExternalSig, wvRefsMarkExternal, wvRefsBtnOff, refsOnControl, wvRefsSecRowEl, wvRefsSecStyle, wvRefsDotInit, wvRefsRowMenu, wvRefsBtnBusy, refsChipKind, refsChipPass, refsHoldPaneScroll, wvRefsTop } from "./refs";
+import { wvRefsIconInto, wvRefsLibNames, wvRefsExternal, wvRefsExternalSig, wvRefsMarkExternal, wvRefsBtnOff, refsOnControl, wvRefsSecRowEl, wvRefsSecStyle, wvRefsDotInit, wvRefsRowMenu, wvRefsBtnBusy, refsChipKind, refsChipPass, wvRefsTop } from "./refs";
+import { wvRefsIndexPassIn, wvRefsIndexPressed } from "./refs-index-wait";
 import type { WvRefsHit, WvRefsChipState, WvRefsChipCounts, WvRefsChipsOf } from "./refs";
 import type { WvRefSelf } from "../lib/ref-match";
 import type { WvAtIds } from "../lib/add-target";
-import { wvShFit, wvShTip } from "../lib/section-head";
+import { wvShFit, wvShLess, wvShTip } from "../lib/section-head";
+import { wvHoldHead, wvHoldPaneScroll, wvSecLeave, wvSecTake } from "../lib/pane-hold";
 import { WV_LS_MIN_ROWS } from "./list-source";
-import { WV_LF_SECTION_BUTTONS, WvLfList, WvLfRel, WvLfView, wvLfMarkEl, wvLfRelTip, wvLfSortKey } from "./list-filter";
+import { wvLfInConn } from "./connections-sort";
+import { WV_LF_SECTION_BUTTONS, WvLfList, WvLfRel, WvLfView, wvLfMarkEl, wvLfNoneLine, wvLfRelTip, wvLfSortKey } from "./list-filter";
 import { WvLfRow, WvLfField, wvLfFold, wvLfSourcePass } from "../lib/list-filter";
-import { WvRefIndex, wvRefMatch, wvRefIndexGet, wvRefSelfOf, wvRefDittoTexts, wvRefCopiesOfItem, wvRefDOIs, wvRefCleanDOI } from "../lib/ref-match";
+import { WvRefIndex, wvRefMatch, wvRefIndexGet, wvRefSelfOf, wvRefDittoTexts, wvRefCopiesOfItem, wvRefDOIs, wvRefCleanDOI, wvRefVolPages, ocrYearsRead } from "../lib/ref-match";
 import { WV_PP_API } from "../lib/people-sources";
 import { wvPpToday, wvPpWorksDate } from "../lib/people-record";
 import { WvCoWork, WvCoRow, wvCoDoi, wvCoWorkId, wvCoCited, wvCoHttpStatus, WvCoWhy, wvCoWhy, wvCoAfter, wvCoAsk, wvCoPage, wvCoAuthors, wvCoRefText, wvCoUrl, wvCoSplit, wvCoMerge, wvCoHead, WvCoHead, wvCoNext } from "../lib/cited-online";
 import type { WvFdRankRow, WvFdWorkData } from "./feeds";
 import { WvSfSel, wvSfOn } from "../lib/people-srcfilter";
+import { WvRowKeep, wvRowKeep } from "../lib/row-keep";
 import { wvCkFile, wvCkFresh, wvCkDoc, wvCkRead, wvCkTidy } from "../lib/cited-keep";
+import { wvSiIds } from "../lib/similar";
+import type { WvSiKept } from "../lib/similar";
 import type { WvRefsEntry } from "./refs";
 import { wvRcApply, wvRcHash } from "../lib/ref-choices";
-import { wvRefList } from "../lib/ref-list";
+import { wvRefList, wvRefListSteps } from "../lib/ref-list";
+import type { WvRefEntry } from "../lib/ref-list";
+import { wvRefKeep, type WvRefKept } from "../lib/ref-kept";
 import { wvSdtModule, wvSdtOpen, wvSdtVersionOk } from "../lib/sdt";
+import { wvSdtAlone } from "../lib/sdt-turn";
 import { wvNetOn } from "../lib/net-gate";
-import { WV_NET_IDS } from "../lib/net-sources";
+import { WV_NET_IDS, wvNetName } from "../lib/net-sources";
+import { WV_AD_KEEP_DAYS, wvAdBibcode, wvAdExtra } from "../lib/ads";
+import { wvAdBoot, wvAdCitingOf, wvAdForget, wvAdThere, wvAdTidy } from "./ads";
+import { wvCaAct, wvCaGo, wvCaLine, wvCaMay, wvCaShows, type WvCaCtx } from "./cited-ads";
 import { wvPpSrcMark } from "./people-srctip";
 import { wvOpenHow, wvOpenTip } from "../lib/open-how";
+import type { WvRmInfo } from "./refs-multi";
+import { wvRtEntryIs, wvRtInto } from "./retraction";
+import { wvRefDraw, wvRefDrawText, wvRefOfItem, wvRefOfWork } from "./ref-line";
+import { WvRefWords, wvRefWhereText } from "../lib/ref-line";
+import { wvConnMainOf, wvConnMoved, wvConnShows } from "./connections-api";
+import { wvPaneReader } from "../lib/pane-reader";
 import {
-    WvCbIndex, WvCbRec, WvCbItemKeys, WvCbSteps, WvCbTokenSink, WvCbWork, WvCbEntriesDoc, wvCbIndexNew, wvCbPut, wvCbDrop, wvCbCiters, wvCbShardOf, wvCbShardLoad,
-    wvCbTextEntries, wvCbSectionsSteps, wvCbChunksSteps, WV_CB_MAX_TEXT_ENTRIES,
+    WvCbIndex, WvCbRec, WvCbItemKeys, WvCbSteps, WvCbTokenSink, WvCbWork, WvCbEntriesDoc, WvCbEntryKey, wvCbIndexNew, wvCbPut, wvCbDrop, wvCbCiters, wvCbShardOf, wvCbShardLoad,
+    wvTightBlanks, wvCbTextEntries, wvCbSectionsSteps, wvCbChunksSteps, WV_CB_MAX_TEXT_ENTRIES,
     wvCbEntryTokens, wvCbFilterOfSteps, wvCbFilterEncodeSteps, wvCbFilterDecode, wvCbItemKeys, wvCbMayCite,
-    wvCbEntryKeys, wvCbEntryKeysSteps, wvCbEntriesUsable, wvCbWorksSteps, wvCbRun, wvCbUnsure, WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS,
+    wvCbEntryKeys, wvCbEntryKeysSteps, wvCbEntriesUsable, wvCbWorksSteps, wvCbRun, wvCbUnsure, wvCbBookOnly, WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS,
 } from "../lib/ref-citedby";
 
 declare const Zotero: any;
@@ -196,12 +216,13 @@ const STAT_BATCH = 64;
  *  1,308 at most -- at once: 20,000 took 61.5 ms in one call on Zotero 11
  *  (2026-11-21, ~3 µs a PDF; 2,000 ~6 ms). */
 const CB_WORKS_SYNC = 2000;
+/** The lists kept of so many papers: all those in the center of the Connections window, which asks for each at every draw, and a few. */
+const CB_KEEPS = WV_CS_MOST + 4;
 const CB_WORKS_SLICE_MS = 8;
-/** Structure caches larger than this are read as full text instead: the walk
- *  of a materialized structure (lib/ref-list.ts wvRefList) is one call, and on
- *  MJT's 70 caches it took up to 21 ms below 300 KB (55 of them), 14-202 ms
- *  above (books, theses; probe 2026-11-20, plan §7). */
-const SDT_MAX_BYTES = 300000;
+/** Structure caches larger than this are read as full text instead, for the memory their blocks take while the
+ *  list is read in steps: some 145 MB at 2 MB, over 800 at 20 (300 KB until 1.4.0: MJT 2026-12-27, a thesis's list
+ *  with lines of a program in it). One over SDT_LARGE_BYTES is never in memory with another (lib/sdt-turn.ts). */
+const SDT_MAX_BYTES = 2000000, SDT_LARGE_BYTES = 300000;
 const SEC_PANE_ID = "weavero-citedby";
 const SEC_STYLE_ID = "wv-cb-sec-style";
 /** The settings the feature follows, its masters included. */
@@ -246,11 +267,13 @@ const REFLIST_SRC = typeof __WV_REFLIST_SRC__ === "string" ? __WV_REFLIST_SRC__ 
 
 /** The LIST fingerprint: the code that makes a PDF's entries from its caches
  *  (the structure walk, the full text's sections and cuts) -- lib/ref-list.ts
- *  whole, so a helper's change counts too. Records and entries read by other
+ *  whole, so a helper's change counts too; of the matcher's file, the two
+ *  functions it calls (all of it, and each change of the matcher would read
+ *  every PDF again). Records and entries read by other
  *  code are read again (the shard's `lv`). */
 let listFp = "";
 export function wvCbListFp(): string {
-    return listFp || (listFp = cbHash(String(wvRefList) + String(wvCbTextEntries) + String(wvCbSectionsSteps) + String(wvCbChunksSteps) + "|" + WV_CB_MAX_TEXT_ENTRIES + "|" + REFLIST_SRC));
+    return listFp || (listFp = cbHash(String(wvRefList) + String(wvCbTextEntries) + String(wvCbSectionsSteps) + String(wvCbChunksSteps) + String(ocrYearsRead) + String(wvRefVolPages) + "|" + WV_CB_MAX_TEXT_ENTRIES + "|" + REFLIST_SRC));
 }
 
 /** The MATCH fingerprint: the code that matches the entries (the References
@@ -293,7 +316,7 @@ function sigOf(r: { title: string; dois: string[]; first: string; year: string; 
  *  Weavero's other section icons,
  *  drawn on the 16-px grid it is shown at (hicon140; WV_HEAD_VIEWBOX, as Zotero's own heads):
  *  until then the 24-unit glyph at 16 px, its 2-unit lines at 1.33 px. */
-function secIcon(ink: string, amber: string): string {
+export function wvCbHeadIcon(ink: string, amber: string): string {
     return wvAmberHalfIconUri(16, WV_HEAD_VIEWBOX, (p) => wvPaperHeadBody(p, "in"), ink, amber);
 }
 /** The side navigation's icon: Weavero's amber lower half among Zotero's own icons (g5cf.5,
@@ -305,11 +328,11 @@ function sideIcon(ink: string, amber: string): string {
 const CB_SECTION: WvSectionDesc = {
     paneID: SEC_PANE_ID,
     inst: "_wvCbSecKey", glob: "_wvCbSecKey", at: "_wvCbSecUnregAt", timer: "_wvCbSecTimer",
-    header: { l10nID: "weavero-citedby-header", icon: secIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: secIcon("#c8c8c8", WV_AMBER_DARK) },
+    header: { l10nID: "weavero-citedby-header", icon: wvCbHeadIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: wvCbHeadIcon("#c8c8c8", WV_AMBER_DARK) },
     sidenav: { l10nID: "weavero-citedby-sidenav", icon: sideIcon("#5a5a5a", WV_AMBER_LIGHT), darkIcon: sideIcon("#c8c8c8", WV_AMBER_DARK) },
     bodyXHTML: '<html:div class="wv-cb-sec"></html:div>',
     hooks: { init: "_wvCbSecInit", destroy: "_wvCbSecDestroy", itemChange: "_wvCbSecItemChange", render: "_wvCbSecRender", asyncRender: "_wvCbSecAsyncRender" },
-    enabled: (p) => { try { return !!p._wvCbOn(); } catch (e) { return false; } },
+    enabled: (p) => { try { return !!p._wvCbOn() && !p._wvConnSecDesignOne(); } catch (e) { return false; } },
     // The long lists' magnifier (list-filter.ts, citations M4); the sort's chips
     // go before it in the header (lfsort.1).
     buttons: WV_LF_SECTION_BUTTONS,
@@ -317,7 +340,7 @@ const CB_SECTION: WvSectionDesc = {
 
 /** The rows are the References section's (refs.ts wvRefsSecRowEl and its SEC_CSS, injected by
  *  _wvCbSecInit: Zotero's row geometry, the mark, the two-line text, the buttons); here only what
- *  Citing Papers adds -- the journal's italics, the "Also in" line, Show N more, the progress line. */
+ *  Citing Papers adds -- the "Also in" line, Show N more, the progress line. */
 const SEC_CSS = `
 .wv-cb-sec { display: flex; flex-direction: column; gap: 4px; contain: inline-size; }
 .wv-cb-list, .wv-cb-online { display: flex; flex-direction: column; }
@@ -330,7 +353,6 @@ const SEC_CSS = `
    row (geometry measured by cited-by.spec.js). */
 .wv-refs-sec-row.wv-cb-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 4px; row-gap: 2px; align-items: start; }
 .wv-cb-row > .wv-cb-libs { grid-column: 2; }
-.wv-cb-pub { font-style: italic; }
 /* The other libraries holding a copy: a line of their own, never cut with the citation, each a
    chip with the library's badge (MJT 2026-11-21, "the 'also in' information should be in a
    distinct format from the rest of the citation"). */
@@ -349,13 +371,19 @@ const SEC_CSS = `
 .wv-cb-note[hidden] { display: none; }
 `;
 
+/** The rows' sheet in `doc`: the lists of a set of papers draw them too (modules/set-lists.ts). */
+export function wvCbSecStyle(doc: Document): void { wvInjectStyle(doc, SEC_STYLE_ID, SEC_CSS); }
+
 /** The sections' bodies and their redraw (onInit's `refresh`). */
 const secBodies: Map<any, () => any> = new Map();
 /** How many rows a section's body shows for its item ("Show N more" adds a page). The
  *  pages start again when what is asked of the list changes (`fsig`: the filter line and the chips). */
 interface CbShown { item: number; shown: number; fsig: string; qsig: string;
     /** The list is being put in the order of the relevance, its new rows drawn a few at a time. */
-    turning?: boolean }
+    turning?: boolean;
+    /** The rows asked for since then: one that did not come (its library is not loaded yet) does not take the place of
+     *  the others again and again, and does not keep the turn going. */
+    tried?: Set<string | number> }
 /** Rows drawn anew in one task then: 1,400 at once took over 50 ms. */
 const CB_TURN_ROWS = 40;
 const secShown: WeakMap<Element, CbShown> = new WeakMap();
@@ -369,13 +397,21 @@ const cbChips: WeakMap<Window, WvRefsChipState> = new WeakMap();
  *  the two ways a citing paper is known here: the reference lists read in your PDFs, and OpenAlex. */
 const cbSrc: WeakMap<Window, WvSfSel> = new WeakMap();
 const cbSrcOf = (doc: Document): WvSfSel | null => (doc.defaultView && cbSrc.get(doc.defaultView)) || null;
-type CbSource = "pdf" | "openalex";
-const CB_SOURCES: readonly CbSource[] = ["pdf", "openalex"];
-const cbSrcName = (k: CbSource): string => (k === "pdf" ? wvStr("weavero-citedby-source-pdf", null, null) : "OpenAlex");
+type CbSource = "pdf" | "openalex" | "ads";
+const CB_SOURCES: readonly CbSource[] = ["pdf", "openalex", "ads"];
+const cbSrcName = (k: CbSource): string => (k === "pdf" ? wvStr("weavero-citedby-source-pdf", null, null) : wvNetName(k));
+const cbCoSrc = (w: WvCoWork): CbSource => (wvAdBibcode(w.id) ? "ads" : "openalex");
 /** Where row `r` comes from; `both`: the works of the index that OpenAlex lists too (CbModel). */
-const cbSourcesOf = (r: CbRow, both: { has(r: CbRow): boolean }): CbSource[] => (cbCo(r) ? ["openalex"] : both.has(r) ? ["pdf", "openalex"] : ["pdf"]);
+const cbSourcesOf = (r: CbRow, both: { has(r: CbRow): boolean }): CbSource[] => (cbCo(r) ? [cbCoSrc(cbCo(r)!.co)] : both.has(r) ? ["pdf", "openalex"] : ["pdf"]);
 /** The last line of a row's tooltip: its sources. */
 const cbSrcLine = (src: CbSource[]): string => wvStr("weavero-citedby-sources", { count: src.length, sources: src.map(cbSrcName).join(", ") }, null);
+/** The tiles pressed in `win`'s Citing Papers; `next` sets them (refs.ts wvRefsChipsAt). */
+export function wvCbChipsAt(win: Window, next?: WvRefsChipState): WvRefsChipState {
+    if (next) cbChips.set(win, next);
+    return cbChips.get(win) || { inc: [], exc: [] };
+}
+/** The one section (connections.ts) hears of a filter changed in a list. */
+type CbConn = { _wvConnSecFiltered(body: Element): void };
 const cbChipsOf = (doc: Document): WvRefsChipState => (doc.defaultView && cbChips.get(doc.defaultView)) || { inc: [], exc: [] };
 /** What each drawn row stands for: the row is kept as it is while this is the same. */
 const rowSig: WeakMap<Element, string> = new WeakMap();
@@ -400,7 +436,9 @@ interface WvCbOnline { state: "idle" | "busy" | "done"; /** The item's DOI it an
     /** When its first page was asked (ms; `date` is that day): from then on it is kept (lib/cited-keep.ts). `again`: "Ask Again"
      *  was pressed, and what is shown stays until the new answer is whole. */
     at: number; again: boolean;
-    hits: Map<string, WvRefsHit>; mkey: string; matching: boolean }
+    hits: Map<string, WvRefsHit>; mkey: string; matching: boolean;
+    /** The papers similar to the item (connections-similar.ts): their ids come with the work lookup. */
+    sim?: WvSiKept }
 const cbOnlineNew = (doi: string): WvCbOnline => ({ state: "idle", doi, wid: "", count: 0, read: 0, date: "", next: "", works: [], rev: 0, started: false, cited: -1, citedDate: "", failed: false, limited: false, unknown: false, pages: 0, listed: 0, capped: false, at: 0, again: false, hits: new Map(), mkey: "", matching: false });
 /** A row of the section: a citing work of the index of your PDFs, or one that came through OpenAlex. */
 type CbRow = WvCbWork | WvCoRow<WvRefsHit>;
@@ -435,7 +473,7 @@ const ONLINE_KEEP = 50;
 const AGAIN_PAGES = 5;
 /** The answers kept on disk (netset141; lib/cited-keep.ts): cited-by/online/<a hash of the DOI>.jsonlz4. */
 const CB_KEPT_DIR = "online";
-const cbKeptDir = (): string => PathUtils.join(wvStoreDir(), CB_DIR, CB_KEPT_DIR);
+export const wvCbKeptDir = (): string => PathUtils.join(wvStoreDir(), CB_DIR, CB_KEPT_DIR);
 /** By DOI: the read of its file under way, null once there is known to be none to use. */
 const keptLook: Map<string, Promise<void> | null> = new Map();
 /** The folder is looked over for old answers this long after one is read or written, this often at most (ms). */
@@ -450,7 +488,7 @@ let oaLimitUntil = 0;
 interface CbOaRec { cited: number; date: string }
 /** Built from every researcher's cache on first need (_wvCbOaBuild); `key` says which caches. */
 let oaRecs: { key: string; map: Map<string, CbOaRec> } | null = null;
-let oaRecsBuilding: string | null = null;
+let oaRecsBuilding: string | null = null, oaRecsMade: Promise<void> = Promise.resolve();
 /** OpenAlex's figures for the header: its count and date, where they come from, and how many works
  *  its list gives (-1 before the list is asked). */
 interface CbOaFig { cited: number; date: string; src: "researcher" | "live"; listed: number }
@@ -461,10 +499,15 @@ type CbPeople = { _wvPeopleLoad(): Promise<Array<{ id: string }>>; _wvPeopleCach
 type CbOnlineCtx = { wvLib?: boolean; _window?: Window; itemID?: number };
 type CbOnlineDraw = { doc: Document; ctx: CbOnlineCtx | null; split: boolean; words: string[] };
 type CbDraw = CbOnlineDraw & { item: Zotero.Item; busy: boolean; pct: number; unloaded?: boolean };
+/** A row of the lists of a set of papers (modules/set-lists.ts): its tooltip's last lines, and the reference as a
+ *  PDF prints it for a work in none of your libraries (`entry`), whose page is then looked up as in References; the last
+ *  entries of its menu (`tail`) and of the menu for several rows (`many`, WvRmInfo). */
+export interface WvCbRowAs { tip: string; entry: WvRefsEntry | null; tail?: (pop: Element) => void; many?: WvRmInfo["many"] }
 /** What the section says of OpenAlex under the list (_wvCbOnlineLine). */
-interface CbLine { act: "" | "find" | "busy" | "next" | "limit"; text: string; note: string; oa: boolean }
+interface CbLine { act: "" | "find" | "busy" | "next" | "limit" | "ads"; text: string; note: string; oa: boolean }
 /** The libraries' state as the matches of OpenAlex's works depend on it. */
 const cbLibKey = (ix: WvRefIndex): string => ix.seq + ":" + ix.items.size;
+export { cbLibKey as wvCbLibKey };
 /** A library change is matched against OpenAlex's works this long after it is seen (ms). */
 const REMATCH_MS = 1000;
 /** References' header chips (refs.ts), shared. */
@@ -475,9 +518,11 @@ type CbOnlineLive = {
     _launchURL(url: string): void;
     _wvRefsRowSelect(row: Element): void;
     _wvRefsWebMenu(reader: unknown, entry: WvRefsEntry, anchor: Element, at?: number[], report?: boolean): void;
+    _wvRowMenu(ctx: unknown, ids: number[], el: Element, o: WvRowOpts): void;
+    _wvRowWebMenu(ctx: unknown, entry: WvRefsEntry, el: Element, o: WvRowOpts): void;
     _wvRefsMarkTip(reader: unknown, hit: WvRefsHit | null, entry: WvRefsEntry, selfDOIs: string[], statusOnly: boolean): string;
     _wvRefsAct(reader: unknown, act: string, ids: number[], view: string, btn?: Element): Promise<boolean>;
-    _wvRefsMenu(reader: unknown, ids: number[], view: string, btn: Element, opts?: { at?: number[]; entry?: WvRefsEntry | null; report?: "references" | "cited-by" }): void;
+    _wvRefsMenu(reader: unknown, ids: number[], view: string, btn: Element, opts?: { at?: number[]; entry?: WvRefsEntry | null; report?: "references" | "cited-by"; tail?: (pop: Element) => void }): void;
     _wvRefsBadge(hit: WvRefsHit | null): { kind: "user" | "group"; name: string } | null;
     _wvRefsViewItem(row: Element, ids: number[], e: MouseEvent): Promise<boolean>;
     _wvRefsCanSplit(reader: unknown): boolean;
@@ -490,10 +535,12 @@ type CbOnlineLive = {
     _wvFdOn(): boolean;
     _wvFdTexts(works: Array<{ doc: () => WvFdWorkData | null; gave: (text: number) => void }>): Promise<boolean>;
     _wvLfItemFacet(id: number, order: number, text: string, year: number): WvLfRow;
-    _wvRmRowInit?(row: Element, info: { kind: "ref" | "cb"; key: string; ids: number[]; reader: unknown; add?: { ids: WvAtIds | null; hint: string } | null }): void;
+    _wvRmRowInit?(row: Element, info: WvRmInfo): void;
     _wvRmClick?(row: Element, e: MouseEvent): boolean;
     _wvRmContext?(row: Element, e: { screenX: number; screenY: number }): boolean;
     _wvRefsWebTip(reader: unknown, entry: WvRefsEntry, selfDOIs: string[]): string;
+    _wvRefsOpenHow(reader: unknown, hit: WvRefsHit | null, entry: WvRefsEntry, selfDOIs: string[]): string;
+    _wvRefsWebOpen(reader: unknown, entry: WvRefsEntry, btn: Element | null): Promise<unknown>;
     // OpenAlex's one request path (people.ts _wvOaGet, oakey140): the user's key, the polite 429
     // rule, a spent budget or refused key held; and its line for a refusal that stands.
     _wvOaHoldNow(): unknown;
@@ -574,6 +621,9 @@ class _CitedByMixin {
             if (fullGen > ix.gen) ix.gen = fullGen;
             P._wvCbSigs = sigs;
             P._wvCbIx = ix;
+            // The Connections window may wait for it, and its table be made now.
+            wvConnMoved("citing", null);
+            P._wvConnRest?.();
             Zotero.debug("[Weavero] cited by: " + n + " records loaded (" + relist + " read by other code, " + stale + " matched by other code) in " + (Date.now() - t0) + " ms");
             return ix;
         })();
@@ -606,11 +656,14 @@ class _CitedByMixin {
         let release: () => void = () => {};
         const hold = new Promise<void>((res) => { release = res; });
         P._wvCbHold = hold;
-        const free = () => { if (P._wvCbHold === hold) P._wvCbHold = null; release(); };
+        // What was read again while the files were going (a map's lists got online, its numbers) is forgotten too, or the next answer wrote it back.
+        const free = () => { if (P._wvCbHold === hold) { P._wvCbHold = null; P._wvCbEpoch++; wvAdForget(); } release(); };
         for (const k of ["_wvCbPassT", "_wvCbNewT", "_wvCbLibT", "_wvCbTgtT", "_wvCbFlushT"]) { wvClearTimeout(P[k]); P[k] = null; }
         P._wvCbIx = null; P._wvCbLoading = null; P._wvCbSigs = null; P._wvCbDirtySet = null; P._wvCbFiltPending = null;
         P._wvCbNewPdfs = null; P._wvCbChanged = null; P._wvCbFullAt = 0; P._wvCbFullGen = 0; P._wvCbWorksCache = null;
         P._wvCbRerun = null; P._wvCbLibPending = false; P._wvCbPassedGen = 0;
+        // SciX's answers are in the folder too: the next one would write its lists again.
+        wvAdForget();
         if (P._wvCbWorksRun) { P._wvCbWorksRun.stop = true; P._wvCbWorksRun = null; }
         // Every pacing wait, not one: _wvCbPace keeps a handle per wait.
         const wake = () => this._wvCbWakeAll();
@@ -623,6 +676,8 @@ class _CitedByMixin {
             await wvSleep(50);
         }
         if (P._wvCbFlushing) { try { await P._wvCbFlushing; } catch (e) {} }
+        // The map's table is made of it; nothing writes its copy any more.
+        await P._wvConnForget?.();
         Zotero.debug("[Weavero] cited by: the index in memory reset (built data removed)");
         return free;
     }
@@ -852,12 +907,14 @@ class _CitedByMixin {
 
     /** Store the entries PDF `att` was just read into (`rec`: its record): their
      *  keys made in steps, then the file written through the store (compressed,
-     *  atomic, retried; never awaited -- a write per PDF of a pass). False when
+     *  atomic, retried; never awaited -- a write per PDF of a pass). `kept`: the
+     *  rest of a list read from the structure cache (lib/ref-kept.ts). False when
      *  the feature stopped meanwhile. */
-    async _wvCbEntWrite(att: number, rec: WvCbRec, entries: string[], pace: (force?: boolean) => Promise<void>): Promise<boolean> {
+    async _wvCbEntWrite(att: number, rec: WvCbRec, entries: string[], pace: (force?: boolean) => Promise<void>, kept?: WvRefKept): Promise<boolean> {
         const keys = await this._wvCbSteps(wvCbEntryKeysSteps(entries), pace);
         if (!keys) return false;
         const doc: WvCbEntriesDoc = { v: CB_ENT_V, s: rec.s, src: rec.src, lf: wvCbListFp(), kf: wvCbKeysFp(), x: entries, k: keys };
+        if (kept && rec.src === "sdt") doc.d = kept;
         // Written, a library pane that looked for this PDF's list looks again: the
         // References section of a PDF never opened comes up with no polling
         // (refs.ts _wvRefsLibRecheck, citations.6).
@@ -880,6 +937,31 @@ class _CitedByMixin {
         const x = wvCbEntriesUsable(r.doc, CB_ENT_V, s, wvCbListFp());
         if (!x) return null;
         return { x, src: r.doc.src === "sdt" ? "sdt" : "ft" };
+    }
+
+    /** The stored entries of PDF `att` with their keys, as _wvCbEntRead; the keys other code made are made again
+     *  here, not written. For the lists of a set of papers (modules/set-lists.ts). */
+    async _wvCbEntKeys(att: number, s: string): Promise<{ x: string[]; k: WvCbEntryKey[] } | null> {
+        const r = await wvStoreRead(this._wvCbEntPath(att), { decompress: true, onParseError: "keep" });
+        if (r.status !== "ok") return null;
+        const x = wvCbEntriesUsable(r.doc, CB_ENT_V, s, wvCbListFp());
+        if (!x) return null;
+        const k = r.doc.kf === wvCbKeysFp() && Array.isArray(r.doc.k) && r.doc.k.length === x.length ? r.doc.k as WvCbEntryKey[] : wvCbRun(wvCbEntryKeysSteps(x));
+        return { x, k };
+    }
+
+    /** The entries file of PDF `att` (a loaded item) when it is of the structure cache it has NOW,
+     *  read by this code; with that cache's stamp. Null otherwise, and with Cited by off. */
+    async _wvCbKeptDoc(att: Zotero.Item): Promise<{ s: string; doc: WvCbEntriesDoc } | null> {
+        if (!this._wvCbOn() || this._wvCbHold) return null;
+        const st = await this._wvCbStamp({
+            id: att.id, parent: att.parentItemID || 0, lib: att.libraryID, key: att.key, linkMode: att.attachmentLinkMode,
+            path: String(att.attachmentPath || ""), storageHash: "",
+        });
+        if (st.src !== "sdt") return null;
+        const r = await wvStoreRead(this._wvCbEntPath(att.id), { decompress: true, onParseError: "keep" });
+        if (r.status !== "ok" || r.doc.src !== "sdt" || !wvCbEntriesUsable(r.doc, CB_ENT_V, st.s, wvCbListFp())) return null;
+        return { s: st.s, doc: r.doc };
     }
 
     /** Remove PDF `att`'s stored entries (absent is fine). */
@@ -1166,13 +1248,14 @@ class _CitedByMixin {
      *  version, a PDF processor, the file's hash when known), its blocks read
      *  chunk by chunk with `pace` between, then walked (lib/ref-list.ts). Null
      *  when it is not usable. */
-    async _wvCbSdtEntries(bytes: any, opts: { title?: string; hash?: string; pace?: () => Promise<void> }): Promise<string[] | null> {
+    async _wvCbSdtEntries(bytes: any, opts: { title?: string; hash?: string; pace?: () => Promise<void>; att?: number }): Promise<WvRefEntry[] | null> {
         if (!this._wvCbSdtUsable()) return null;
         const rd = await wvSdtOpen(bytes);
         if (!rd || !(await wvSdtVersionOk(rd))) return null;
         const md = await rd.getMetadata();
         if (!md || !md.processor || md.processor.type !== "pdf") return null;
         if (opts.hash && md.source && md.source.hash && md.source.hash !== opts.hash) return null;
+        if (opts.pace) await opts.pace();
         const catalog = await rd.getCatalog();
         const starts: number[] = Array.from(rd.index && rd.index.chunkBlockStarts || []);
         const content: any[] = [];
@@ -1182,8 +1265,12 @@ class _CitedByMixin {
             for (const b of blocks) content.push(b);
         }
         if (opts.pace) await opts.pace();
-        const r = wvRefList({ schemaVersion: rd.header.schemaVersion, metadata: md, catalog, content }, { title: opts.title || "", strict: true });
-        return r.entries.map((e) => e.text);
+        const steps = wvRefListSteps({ schemaVersion: rd.header.schemaVersion, metadata: md, catalog, content }, { title: opts.title || "", strict: true, cites: true });
+        let got = steps.next();
+        for (; !got.done; got = steps.next()) if (opts.pace) await opts.pace();
+        const r = got.value;
+        if (opts.att) await this._wvRcWorks(opts.att, r.entries);
+        return r.entries;
     }
 
     /** Run the steps of `g` (lib/ref-citedby.ts WvCbSteps), `pace` between
@@ -1199,7 +1286,7 @@ class _CitedByMixin {
 
     /** Match `entries` against the library index: [[entry, id, copies...], ...];
      *  each entry's filter tokens put in `tokens` (lib/ref-citedby.ts). With `rec`, its
-     *  record: the uncertain entries (`u`) and the choices applied (`k`) put there. The
+     *  record: the uncertain entries (`u`), those on a book's chapter (`b`) and the choices applied (`k`) put there. The
      *  user's choices (modules/ref-choices.ts) as they are at the start, all along. */
     async _wvCbMatchAll(rix: WvRefIndex, entries: string[], self: any, pace?: () => Promise<void>, tokens?: { add(t: string): unknown }, rec?: WvCbRec): Promise<number[][]> {
         const out: number[][] = [];
@@ -1207,7 +1294,7 @@ class _CitedByMixin {
         const rc = this._wvRcOf(own);
         const sig = this._wvRcSigOf(own);
         if (rec && sig) rec.k = sig;
-        const unsure: number[] = [];
+        const unsure: number[] = [], chapter: number[] = [];
         // The texts to match: a ditto author put back (R37); the filter tokens stay the entries' own.
         const mts = wvRefDittoTexts(entries);
         for (let i = 0; i < entries.length; i++) {
@@ -1222,10 +1309,12 @@ class _CitedByMixin {
             else if (m && m.ids.length) {
                 out.push([i].concat(m.ids));
                 if (m.ambiguous && m.ambiguous.length > 1) unsure.push(i);
+                if (m.book) chapter.push(i);
             }
             if (tokens) wvCbEntryTokens(entries[i], tokens);
         }
         if (rec && unsure.length) rec.u = unsure;
+        if (rec && chapter.length) rec.b = chapter;
         return out;
     }
 
@@ -1237,7 +1326,7 @@ class _CitedByMixin {
      *  reads the PDF again (review of M1, 2026-11-21: an empty list was kept
      *  under the file's stamp, trusted by every re-match until the file changed;
      *  a structure cache's failed read left the full text under its stamp). */
-    async _wvCbReadOne(rix: WvRefIndex, c: WvCbCand, st: { src: "sdt" | "ft" | "none"; s: string; path: string }, gen: number, pace: (force?: boolean) => Promise<void>): Promise<{ rec: WvCbRec; filt?: string; entries: string[] | null; failed?: boolean }> {
+    async _wvCbReadOne(rix: WvRefIndex, c: WvCbCand, st: { src: "sdt" | "ft" | "none"; s: string; path: string }, gen: number, pace: (force?: boolean) => Promise<void>): Promise<{ rec: WvCbRec; filt?: string; entries: string[] | null; kept?: WvRefKept; failed?: boolean }> {
         const P: any = this;
         const rec: WvCbRec = { s: st.s, src: st.src, p: c.parent, l: c.lib, g: gen, c: [] };
         if (st.src === "none") return { rec, filt: "", entries: null };
@@ -1247,7 +1336,7 @@ class _CitedByMixin {
         const top = c.parent ? wvRefIndexGet(rix, c.parent) : null;
         const title = top ? top.title : "";
         const self = wvRefSelfOf(rix, c.parent ? [c.id, c.parent] : [c.id]);
-        let entries: string[] | null = null;
+        let entries: string[] | null = null, kept: WvRefKept | undefined;
         const t0 = Date.now();
         if (st.src === "sdt") {
             this._wvCbIoWait();
@@ -1256,7 +1345,10 @@ class _CitedByMixin {
             if (P._wvDestroyed) return { rec, filt: "", entries: null };
             if (!bytes) return failed();
             await pace(true);
-            try { if (bytes) entries = await this._wvCbSdtEntries(bytes, { title, hash: c.storageHash, pace: () => pace() }); } catch (e) { entries = null; }
+            try {
+                const list = await wvSdtAlone(bytes.length > SDT_LARGE_BYTES, { pace: () => pace(), wake: () => this._wvCbWakeAll(), halt: () => this._wvCbHalt(), sleep: wvSleep }, (step) => this._wvCbSdtEntries(bytes, { title, hash: c.storageHash, pace: step, att: c.id }));
+                if (list) { entries = list.map((e) => e.text); kept = wvRefKeep(list, title); }
+            } catch (e) { entries = null; }
             // Not usable after all (another PDF's, a version this Zotero cannot
             // read): the full text, if there is one. The record keeps the
             // structure cache's stamp, so the next pass does not try it again
@@ -1274,7 +1366,7 @@ class _CitedByMixin {
         if (st.src === "ft") {
             this._wvCbIoWait();
             let text: string | null = null;
-            try { text = await IOUtils.readUTF8(st.path); } catch (e) { text = null; }
+            try { text = wvTightBlanks(await IOUtils.readUTF8(st.path)); } catch (e) { text = null; }
             if (P._wvDestroyed) return { rec, filt: "", entries: null };
             if (text == null) return failed();
             await pace(true);
@@ -1296,11 +1388,11 @@ class _CitedByMixin {
         const tokens = new WvCbTokenSink();
         rec.c = await this._wvCbMatchAll(rix, entries || [], self, () => pace(), tokens, rec);
         await pace();
-        if (!tokens.size) return { rec, filt: "", entries: entries || [] };
+        if (!tokens.size) return { rec, filt: "", entries: entries || [], kept };
         // In steps too: a book's filter, 100,000 tokens, took 46 ms to make.
         const f = await this._wvCbSteps(wvCbFilterOfSteps(tokens), pace);
         const filt = f ? await this._wvCbSteps(wvCbFilterEncodeSteps(f), pace) : null;
-        return { rec, filt: filt || "", entries: entries || [] };
+        return { rec, filt: filt || "", entries: entries || [], kept };
     }
 
     /** Match PDF `c` again from its stored entries, its file unchanged (stamp
@@ -1430,10 +1522,11 @@ class _CitedByMixin {
         // every record it has not skipped is matched in it).
         let read = 0, rematched = 0, complete = false, full = false, regen = false;
         // Stopped for the free space (_wvCbDiskOk): tried again later, not at once.
-        let lowDisk = false;
+        let lowDisk = false, noIndex = 0;   // `noIndex`: no index of the library, asked again when it may be built, in so many ms.
         try {
             const ix = await this._wvCbLoad();
             const rix: WvRefIndex | null = await this._wvRefsIndexEnsure();
+            if (!rix) { noIndex = wvRefsIndexPassIn(); if (only) P._wvCbNewPdfs = new Set([...(P._wvCbNewPdfs || []), ...only]); }
             if (!rix || this._wvCbHalt()) return;
             if (!this._wvCbDiskOk(true)) { lowDisk = true; return; }
             this._wvCbWireNotifier();
@@ -1501,11 +1594,11 @@ class _CitedByMixin {
                     const r = await this._wvCbReadOne(rix, c, sp, ix.gen, pace);
                     // Stopped meanwhile: the record may be partial, never kept.
                     if (this._wvCbHalt()) return false;
-                    if (r.entries) { if (!(await this._wvCbEntWrite(c.id, r.rec, r.entries, pace))) return false; }
+                    if (r.entries) { if (!(await this._wvCbEntWrite(c.id, r.rec, r.entries, pace, r.kept))) return false; }
                     else this._wvCbEntRemove(c.id);
                     // A cache that could not be read (a lock, an antivirus scan): no
                     // stamp, so the next pass reads it again; its matches kept meanwhile.
-                    if (r.failed && had) { r.rec.c = had.c; r.rec.u = had.u; r.rec.k = had.k; }
+                    if (r.failed && had) { r.rec.c = had.c; r.rec.u = had.u; r.rec.b = had.b; r.rec.k = had.k; }
                     st.read[r.rec.src]++;
                     read++;
                     res = r;
@@ -1628,9 +1721,9 @@ class _CitedByMixin {
                 // Paused for the free space: one whole pass later (it takes the new
                 // PDFs and the library's changes left meanwhile), nothing sooner.
                 if (lowDisk) this._wvCbSchedule(CB_LOW_DISK_RETRY_MS, "room on the disk");
-                else if (again) this._wvCbSchedule(1000, again);
+                else if (again) this._wvCbSchedule(noIndex > 2000 ? noIndex : 1000, again);
                 else {
-                    if (!only && !targeted) this._wvCbSchedule(PERIODIC_MS, "periodic");
+                    if (!only && !targeted) this._wvCbSchedule(noIndex || PERIODIC_MS, noIndex ? why : "periodic");
                     // Asked while this pass ran: the new PDFs, the library's changes.
                     if (P._wvCbNewPdfs && P._wvCbNewPdfs.size && !P._wvCbNewT) {
                         P._wvCbNewT = wvTimeout(() => {
@@ -1640,10 +1733,10 @@ class _CitedByMixin {
                             const list = Array.from(P._wvCbNewPdfs || []) as number[];
                             P._wvCbNewPdfs = new Set();
                             if (list.length) lp._wvCbPass("new PDFs", list).catch(() => {});
-                        }, 2000);
+                        }, noIndex || 2000);
                     }
                     if (P._wvCbLibPending) { P._wvCbLibPending = false; this._wvCbLibChanged().catch(() => {}); }
-                    else if (P._wvCbChanged && P._wvCbChanged.size) this._wvCbScheduleTargeted(2000);
+                    else if (P._wvCbChanged && P._wvCbChanged.size) this._wvCbScheduleTargeted(noIndex || 2000);
                 }
             }
         }
@@ -1949,7 +2042,7 @@ class _CitedByMixin {
         const cache = this._wvCbWorksCacheMap();
         cache.delete(id);
         cache.set(id, { key, works });
-        if (cache.size > 8) cache.delete(cache.keys().next().value as number);
+        if (cache.size > CB_KEEPS) cache.delete(cache.keys().next().value as number);
     }
 
     /** The steps of `item`'s works (lib/ref-citedby.ts wvCbWorksSteps) over the two indexes. */
@@ -2032,23 +2125,23 @@ class _CitedByMixin {
                 if (el && el.item && el.item.id === id) return true;
             } catch (e) {}
         }
-        return false;
+        // The Connections section or window, with this section off.
+        return wvConnShows(id);
     }
 
     /** The section's context: the reader its pane belongs to (a reader tab's
-     *  pane), else a stand-in -- { wvLib, itemID, _window, tabID: null } --
+     *  or window's pane), else a stand-in -- { wvLib, itemID, _window, tabID: null } --
      *  the shape refs.ts's menu and opens read. */
     _wvCbSecCtx(body: any, item: any, doc: any): any {
         try {
             const det = body && body.closest ? body.closest("item-details") : null;
             const inLibrary = !!det && (det.tabType === "library" || !!(det.closest && det.closest("#zotero-item-pane")));
             if (!inLibrary) {
-                const tabID = det && (det.tabID || (det.dataset && det.dataset.tabId));
-                const r = tabID ? Zotero.Reader.getByTabID(tabID) : null;
+                const r = wvPaneReader(det, item, doc);
                 if (r) return r;
             }
         } catch (e) {}
-        return { wvLib: true, itemID: item ? item.id : 0, _window: doc && doc.defaultView, tabID: null, type: "pdf" };
+        return { wvLib: true, itemID: item ? item.id : 0, _window: wvConnMainOf(doc && doc.defaultView), tabID: null, type: "pdf" };
     }
 
     _wvCbSecInit({ body, doc, refresh }: any) {
@@ -2057,7 +2150,7 @@ class _CitedByMixin {
             P._wvBlEnsureFtl(doc.defaultView);
             // The References rows' sheet first: the rows are theirs (refs.ts wvRefsSecRowEl).
             wvRefsSecStyle(doc);
-            wvInjectStyle(doc, SEC_STYLE_ID, SEC_CSS);
+            wvCbSecStyle(doc);
             secBodies.set(body, refresh);
             P._wvLfSectionInit(body, doc);
         } catch (e) {}
@@ -2065,6 +2158,8 @@ class _CitedByMixin {
 
     _wvCbSecDestroy({ body }: any) {
         try {
+            const state = secShown.get(body);
+            if (state) wvSecLeave(body, "cb", state.item, { ...state, turning: false });
             secBodies.delete(body); secShown.delete(body);
             const host = body.querySelector(":scope > .wv-cb-sec"), stop = host ? seenWatch.get(host) : undefined;
             if (stop) stop();
@@ -2077,7 +2172,7 @@ class _CitedByMixin {
             const ok = !!(item && item.isRegularItem && item.isRegularItem());
             const works = ok ? this._wvCbWorksOf(item) : null;
             setEnabled(ok && this._wvCbShowOf(item, works));
-            if (works) this._wvCbSecHeader(body, doc, setL10nArgs, item, works);
+            if (works) { this._wvCbSecHeader(body, doc, setL10nArgs, item, works); (this as unknown as { _wvLfBack(b: Element): void })._wvLfBack(body); }
             // Not loaded yet: load it; its end shows the section.
             else if (ok && this._wvCbOn()) this._wvCbLoad().then(() => { const lp: any = wvLivePlugin(); if (lp) lp._wvCbSecRefreshAll(); }, () => {});
         } catch (e) { try { setEnabled(false); } catch (e2) {} }
@@ -2160,23 +2255,25 @@ class _CitedByMixin {
         const st = this._wvCbOnlineOf(item);
         const oa = this._wvCbOaFigures(item);
         const count = st && st.started ? st.count : oa ? oa.cited : -1;
-        const key = (st ? st.wid + ":" + st.rev + ":" + (st.started ? 1 : 0) + (st.next || st.capped ? 1 : 0) : "-") + "|" + count;
+        const oaKey = (st ? st.wid + ":" + st.rev + ":" + (st.started ? 1 : 0) + (st.next || st.capped ? 1 : 0) : "-") + "|" + count, ad = wvAdCitingOf(this._wvCbOnlineDoi(item)), key = oaKey + "|" + (ad ? ad.rev : "");
         const was = cbModels.get(item.id);
         if (was && was.works === works && was.key === key) return was;
         let rows: CbRow[] = works, yours = works.length, only = 0;
         const both = new Map<CbRow, string>();
-        if (st && st.works.length) {
+        // NASA ADS's own, joined here alone: each is kept in files of its own (_wvCbKeep, ads.ts).
+        const more = ad && ad.works.length ? wvAdExtra(ad.works, st ? st.works : []) : [], all = (st ? st.works : []).concat(more);
+        if (all.length) {
             const ids = new Map<number, WvCbWork>();
             for (const w of works) for (const id of w.ids) ids.set(id, w);
-            for (const [co, h] of st.hits) for (const id of h.ids) { const w = ids.get(id); if (w) { if (!both.has(w)) both.set(w, co); break; } }
-            const parts = wvCoSplit(st.works, st.hits, ids);
+            if (st) for (const [co, h] of st.hits) for (const id of h.ids) { const w = ids.get(id); if (w) { if (!both.has(w)) both.set(w, co); break; } }
+            const parts = wvCoSplit(all, more.length ? new Map([...(st ? st.hits : []), ...ad!.hits]) : st!.hits, ids);
             rows = wvCoMerge(works, parts.yours);
             yours = rows.length;
             only = parts.only.length;
             rows = wvCoMerge(rows, parts.only);
         }
-        const started = !!(st && st.started), more = !!(st && (st.next || st.capped));
-        const head = wvCoHead({ yours, only, started, more, count });
+        const started = !!(st && st.started) || more.length > 0;
+        const head = wvCoHead({ yours, only, started, more: !!(st && (st.next || st.capped)), count });
         // The chips count the rows of the list, and find yours among them: also while the total is OpenAlex's own,
         // its list read in part or not asked yet (the title's tooltip says how many are loaded).
         let counts: WvRefsChipCounts | null = null;
@@ -2188,11 +2285,12 @@ class _CitedByMixin {
                 if (hit && hit.away != null) counts.away++;
             }
         }
-        const src = { pdf: works.length, openalex: rows.length - works.length + both.size };
+        const ads = more.length ? rows.filter((r) => { const c = cbCo(r); return !!c && cbCoSrc(c.co) === "ads"; }).length : 0;
+        const src = { pdf: works.length, openalex: rows.length - works.length + both.size - ads, ads };
         const m: CbModel = { key, works, rows, yours, only, head, counts, both, src };
         cbModels.delete(item.id);
         cbModels.set(item.id, m);
-        if (cbModels.size > 8) cbModels.delete(cbModels.keys().next().value as number);
+        if (cbModels.size > CB_KEEPS) cbModels.delete(cbModels.keys().next().value as number);
         return m;
     }
 
@@ -2230,10 +2328,11 @@ class _CitedByMixin {
         const chips = m.counts ? cbChipsOf(doc) : { inc: [], exc: [] };
         // The filter by source, where its funnel can be: a list too short for it is never narrowed by it.
         const src = m.rows.length >= WV_LS_MIN_ROWS ? cbSrcOf(doc) : null;
-        const chipSig = [chips, src || { inc: [], exc: [] }].map((x) => x.inc.join("+") + "/" + x.exc.join("+")).join("|");
-        const lf = this._wvCbLfList(item, works, chips, src);
+        const keep = wvRowKeep(body);
+        const chipSig = [chips, src || { inc: [], exc: [] }].map((x) => x.inc.join("+") + "/" + x.exc.join("+")).join("|") + (keep ? "|" + keep.sig : "");
+        const lf = wvLfInConn(body, this._wvCbLfList(item, works, chips, src, keep));
         lf.src = m.rows.length < WV_LS_MIN_ROWS ? null : {
-            sources: CB_SOURCES.map((k) => ({ key: k, name: cbSrcName(k), tip: wvStr("weavero-citedby-source-tip", { source: k }, null), count: m.src[k] })), sel: src,
+            sources: CB_SOURCES.filter((k) => k !== "ads" || m.src.ads > 0).map((k) => ({ key: k, name: cbSrcName(k), tip: wvStr("weavero-citedby-source-tip", { source: k }, null), count: m.src[k] })), sel: src,
             set: (next) => {
                 if (doc.defaultView) { if (next) cbSrc.set(doc.defaultView, next); else cbSrc.delete(doc.defaultView); }
                 const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
@@ -2241,6 +2340,10 @@ class _CitedByMixin {
             },
         };
         let state = secShown.get(body);
+        if (!state) {
+            const was = wvSecTake<CbShown>(body, "cb", item.id);
+            if (was) { state = was; secShown.set(body, was); }
+        }
         let host = body.querySelector(":scope > .wv-cb-sec");
         const drawn = !!host && host.getAttribute("data-wv-cb-item") === String(item.id) && !!host.querySelector(":scope > .wv-cb-list");
         // Before the head changes: the sort and the magnifier that come with a longer list can make it taller.
@@ -2270,10 +2373,19 @@ class _CitedByMixin {
         let next = seq.slice(0, state.shown);
         if (drawn && same && !wait && (view.turn || state.turning)) {
             const have = new Set(Array.from((host as Element).querySelectorAll("[data-wv-lf-row]")).map((r) => rowKey.get(r)));
+            const tried: Set<string | number> = (state.turning && state.tried) || new Set();
             let made = 0;
-            const now = next.filter((r) => have.has(cbKeyOf(r)) || made++ < CB_TURN_ROWS);
-            state.turning = now.length < next.length;
-            next = now;
+            const now = next.filter((r) => {
+                const k = cbKeyOf(r);
+                if (have.has(k)) return true;
+                if (tried.has(k) || made >= CB_TURN_ROWS) return false;
+                made++;
+                tried.add(k);
+                return true;
+            });
+            state.turning = next.some((r) => !have.has(cbKeyOf(r)) && !tried.has(cbKeyOf(r)));
+            state.tried = state.turning ? tried : undefined;
+            if (state.turning) next = now;
             if (state.turning) wvTimeout(() => { const lp = wvLivePlugin() as unknown as _CitedByMixin | null; if (lp && state && state.turning && secShown.get(body) === state) lp._wvCbSecRedraw(body); }, 0);
         }
 
@@ -2284,11 +2396,16 @@ class _CitedByMixin {
         const left = Math.max(0, seq.length - state.shown);
         let mine = 0;
         if (m.only) for (let i = state.shown; i < seq.length; i++) if (cbYours(seq[i])) mine++;
+        // The way back from "Show N more", in the head; a line of the one section, and the window, have their own.
+        if (!wait && !body.closest(".wv-conn")) {
+            wvShLess(body, wvStr("weavero-conn-less", null, null), Math.min(state.shown, seq.length) <= WV_CB_FIRST_ROWS ? null
+                : () => { const lp = wvLivePlugin() as unknown as _CitedByMixin | null; if (lp) lp._wvCbSecShowLess(body, doc, item); });
+        }
         const page = Math.min(WV_CB_PAGE_ROWS, left);
         const moreText = !left ? "" : mine ? wvStr("weavero-citedby-more-yours", { count: page, left, mine }, null) : wvStr("weavero-citedby-more", { count: page }, null);
-        const line = this._wvCbOnlineLine(item, st);
-        const kept = this._wvCbKeptLine(m, st);
-        const askWord = !kept || !st || !wvNetOn("openalex") || (st.state === "busy" && !st.again) ? "" : wvStr(st.again ? "weavero-citedby-asking" : "weavero-citedby-again", null, null);
+        const line = wvCaAct(this._wvCbAds(item), this._wvCbOnlineLine(item, st));
+        const kept = [this._wvCbKeptLine(m, st), wvCaLine(this._wvCbAds(item), m.src.ads)].filter((s) => !!s).join(" ");
+        const askWord = !kept || !st || !(st.started || st.unknown) || !wvNetOn("openalex") || (st.state === "busy" && !st.again) ? "" : wvStr(st.again ? "weavero-citedby-asking" : "weavero-citedby-again", null, null);
         const none = narrowed && !seq.length && !view.busy;
         const pass = this._wvCbStatsObj() as { done: number; total: number };
         const note = draw.busy ? wvStr("weavero-citedby-building", { done: pass.done, total: pass.total }, null) : "";
@@ -2296,6 +2413,7 @@ class _CitedByMixin {
 
         if (!host) host = wvHtmlEl(doc, "div", "wv-cb-sec", undefined, body) as Element;
         this._wvCbOnlineAuto(item, host, st);
+        this._wvCbAdsAuto(item, host);
         if (st) this._wvCbOnlineRematchSoon(item, st);
         const nodoi = wvNetOn("openalex") && !this._wvCbOnlineDoi(item) ? wvStr("weavero-citedby-online-nodoi", null, null) : "";
         // The title's number is OpenAlex's, more than the list holds: whose it is, and how many are here.
@@ -2304,6 +2422,7 @@ class _CitedByMixin {
         wvShTip(body, tip ? { title: oa ? tip + "\n" + this._wvCbOaTip(oa) : tip, mark: tip } : null);
         if (host.getAttribute("data-wv-cb-sig") === sig && drawn) {
             this._wvCbChipsDraw(body, doc, m, chips);
+            wvRowsGoOn(host.querySelector(":scope > .wv-cb-list") as HTMLElement);
             return;
         }
         host.setAttribute("data-wv-cb-sig", sig);
@@ -2315,11 +2434,20 @@ class _CitedByMixin {
         const at = (cls: string) => host!.querySelector(cls) as HTMLElement;
         if (!wait) {
             const list = at(":scope > .wv-cb-list"), more = at(":scope > .wv-cb-more-rows");
-            this._wvCbRowsSync(list, want, draw);
+            // Opened by a press in Connections: those that fill the window, the others in slices (lib/rows-rest.ts).
+            const first = drawn || !body.closest(".wv-conn") ? want.length : wvRowsFill(list), on = host;
+            this._wvCbRowsSync(list, want.slice(0, first), draw);
+            wvRowsRest(list, first, want.length, (_from, to, out) => {
+                const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
+                if (!lp) return false;
+                lp._wvCbRowsSync(list, want.filter((_x, i) => i < to && !out.has(i)), draw);
+                // As below.
+                if (draw.unloaded) on.removeAttribute("data-wv-cb-sig");
+                return true;
+            });
             for (const n of Array.from(list.querySelectorAll(":scope > .wv-lf-none"))) n.remove();
             if (none) {
-                const box = wvHtmlEl(doc, "div", "wv-lf-none", wvStr("weavero-lf-none", { kind: "citedBy" }, null) + " ", list);
-                this._wvCbPress(wvHtmlEl(doc, "span", "wv-cb-again wv-cb-unfilter", wvStr("weavero-tabs-filter-clear", null, null), box), (lp) => lp._wvCbUnfilter(body));
+                wvLfNoneLine(doc, "citedBy", list, () => { if (keep) keep.clear(); const lp = wvLivePlugin() as unknown as _CitedByMixin | null; if (lp) lp._wvCbUnfilter(body); });
             }
             // Hidden, not empty: the section's gaps are its children's.
             list.hidden = !want.length && !none;
@@ -2365,6 +2493,7 @@ class _CitedByMixin {
         if (win) { cbChips.delete(win); cbSrc.delete(win); }
         (this as unknown as { _wvLfClearSearch(b: Element): void })._wvLfClearSearch(body);
         this._wvCbSecRedraw(body);
+        (this as unknown as CbConn)._wvConnSecFiltered(body);
     }
 
     /** The section's boxes, once per item: the list, its "Show N more", OpenAlex's lines, then the pass's note. */
@@ -2386,7 +2515,7 @@ class _CitedByMixin {
         kept.appendChild(doc.createTextNode(" "));
         const again = wvHtmlEl(doc, "span", "wv-cb-again", undefined, kept);
         again.setAttribute("title", wvStr("weavero-citedby-again-tip", null, null));
-        press(again, (lp) => lp._wvCbOnlineGo(item.id, true));
+        press(again, (lp) => { wvRefsIndexPressed(); lp._wvCbOnlineGo(item.id, true); wvCaGo(lp._wvCbAds(item), true); });
         wvHtmlEl(doc, "div", "wv-cb-note", undefined, host);
     }
 
@@ -2424,16 +2553,18 @@ class _CitedByMixin {
     /** What a row shows, as text (_wvCbRowsSync). */
     _wvCbRowSig(r: CbRow, item: Zotero.Item): string {
         const co = cbCo(r);
-        if (co) return "o" + co.co.id + ":" + (co.hit ? co.hit.ids.join("+") + (co.hit.pdf ? "p" : "") + (co.hit.amb ? "?" : "") + (co.hit.away == null ? "" : "a" + co.hit.away) : "-");
+        // The row draws its item's words (authors, title, journal, pages): changed since, drawn again.
+        const said = (id: number): string => { try { const it = Zotero.Items.get(id); return "@" + (it ? it.dateModified : ""); } catch (e) { return "@"; } };   // ignored: a library not loaded yet
+        if (co) return "o" + co.co.id + ":" + (co.hit ? said(co.hit.ids[0]) + co.hit.ids.join("+") + (co.hit.pdf ? "p" : "") + (co.hit.amb ? "?" : "") + (co.hit.away == null ? "" : "a" + co.hit.away) : "-");
         const w = r as WvCbWork;
-        return w.ids.join("+") + ":" + w.att + (this._wvCbUnsureRow(w, item.id) ? "?" : "") + ":" + w.year + w.ct;
+        return said(w.ids[0]) + w.ids.join("+") + ":" + w.att + (this._wvCbUnsureRow(w, item.id) ? "?" : "") + (this._wvCbChapterRow(w, item.id) ? "c" : "") + ":" + w.year + w.ct;
     }
 
     /** Before rows are added or removed for a reason that is not a press on the filter: what must not move on
      *  the screen. That is the row under the pointer -- a line's: the row before it; for a pointer lower down
      *  in the pane, what it is on --, else the focused or a selected row in view, else, the list's start being
      *  above the view, the first row in it. `settle` scrolls the pane so that it is where it was; Zotero's own
-     *  spacer gives the room at the pane's end (refs.ts refsHoldPaneScroll). `hold`: the rows the user holds
+     *  spacer gives the room at the pane's end (lib/pane-hold.ts). `hold`: the rows the user holds
      *  (the pointer, the focus, the selection, that first row), by key: they stay drawn. `turn`: the same rows come in
      *  another order (the relevance): a pointer that only rests there holds nothing, nor does a row while the list's
      *  start is in view, unless the keyboard is on it -- the first of the new order is what is looked for. `keyOf`:
@@ -2502,7 +2633,7 @@ class _CitedByMixin {
                     }
                     if (Math.abs(d) >= 0.5) {
                         // Zotero's spacer only where the pane is too short: its height is a style all the rows inherit (25 ms in 1,400).
-                        if (pane.scrollHeight < pane.scrollTop + pane.clientHeight + d) refsHoldPaneScroll(host, d);
+                        if (pane.scrollHeight < pane.scrollTop + pane.clientHeight + d) wvHoldPaneScroll(host, d);
                         pane.scrollTop += d;
                         d = on ? box(on).top - y : 0;
                         // Zotero 10 can stop a pixel or more short, at each step of a long list (3 px in all, 2026-12-24): the rest.
@@ -2520,13 +2651,14 @@ class _CitedByMixin {
     _wvCbChipsDraw(body: Element, doc: Document, m: CbModel, st: WvRefsChipState) {
         const P = this as unknown as CbChipsLive;
         if (!m.counts) { P._wvRefsChipsClear(body); return; }
+        const keep = wvRowKeep(body);
         P._wvRefsChipsDraw({
-            body, doc, counts: m.counts, st,
+            body, doc, counts: keep ? keep.counts : m.counts, st,
             now: () => cbChipsOf(doc),
             apply: (next) => {
                 if (doc.defaultView) cbChips.set(doc.defaultView, next);
                 const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
-                if (lp) lp._wvCbSecRedraw(body);
+                if (lp) { lp._wvCbSecRedraw(body); (lp as unknown as CbConn)._wvConnSecFiltered(body); }
             },
         });
     }
@@ -2577,6 +2709,19 @@ class _CitedByMixin {
         return { act: "", text: "", note, oa };
     }
 
+    _wvCbAdsAuto(item: Zotero.Item, host: Element) {
+        if (!wvCaMay(this._wvCbAds(item))) return;
+        if (!this._wvCbSecInView(host)) { this._wvCbOnlineWhenSeen(host); return; }
+        wvTimeout(() => { const lp = wvLivePlugin() as unknown as _CitedByMixin | null; if (lp) wvCaGo(lp._wvCbAds(item)); }, 0);
+    }
+    /** NASA ADS for `item` (cited-ads.ts), as that file needs this one. */
+    _wvCbAds(item: Zotero.Item): WvCaCtx {
+        const rix = (this as unknown as { _wvRefsIx?: WvRefIndex | null })._wvRefsIx;
+        return {
+            doi: this._wvCbOnlineDoi(item), st: this._wvCbOnlineOf(item), auto: this._wvPref("citedByOnlineAuto") !== false, on: this._wvCbOn(), libKey: rix ? cbLibKey(rix) : "",
+            match: (works, hits) => this._wvCbOnlineMatch(item, works, hits), moved: () => { const lp = wvLivePlugin() as unknown as _CitedByMixin | null; if (lp) lp._wvCbSecRefreshAll(); }, disk: () => this._wvCbDiskOk(),
+        };
+    }
     /** The last line under the list, before "Ask Again": that OpenAlex is where the papers you do not have come from,
      *  and the day it answered -- what their heading said until citerow141 -- or how far its list is read, or what
      *  its answer was when it adds no paper: none, only yours, or not the paper ("" before an answer). As
@@ -2619,6 +2764,14 @@ class _CitedByMixin {
         wvTimeout(() => { const lp = cbLive(); if (lp && !onlineOf.has(id)) lp._wvCbOnlineGo(id); }, 0);
     }
 
+    /** _wvCbOnlineAuto for what has no body of this section in view, the Connections section and window: the same request
+     *  under the same conditions. Asked as soon as the look for a kept answer is over; true when it is asked now. */
+    _wvCbOnlineAsk(item: Zotero.Item): boolean {
+        if (this._wvCbOnlineOf(item) || Date.now() < oaLimitUntil || !this._wvCbOnlineDoi(item) || this._wvCbKeptLook(item) !== null || !this._wvCbOaAuto()) return false;
+        this._wvCbOnlineGo(item.id);
+        return true;
+    }
+
     /** The section is out of view -- its pane or itself closed, or further down: looked at again once it is in it. Zotero
      *  draws nothing anew when the pane is opened (measured 2026-12-23): OpenAlex was then not asked before another
      *  item was selected. Two observers: a section of no size counts as seen for the one of the view, which then says
@@ -2632,7 +2785,7 @@ class _CitedByMixin {
             stop();
             const state = host.parentElement ? secShown.get(host.parentElement) : undefined;
             const item = lp && state ? Zotero.Items.get(state.item) as Zotero.Item | false : false;
-            if (lp && item && host.isConnected) lp._wvCbOnlineAuto(item, host, lp._wvCbOnlineOf(item));
+            if (lp && item && host.isConnected) { lp._wvCbOnlineAuto(item, host, lp._wvCbOnlineOf(item)); lp._wvCbAdsAuto(item, host); }
         };
         const size = new win.ResizeObserver(look), view = new win.IntersectionObserver(look, { threshold: [0, 0.01] });
         const stop = () => { size.disconnect(); view.disconnect(); seenWatch.delete(host); };
@@ -2648,6 +2801,8 @@ class _CitedByMixin {
         const go = body.querySelector(".wv-cb-online-go");
         const act = go ? go.getAttribute("data-wv-cb-online") : "";
         if (!state || state.item !== item.id) return;
+        wvRefsIndexPressed();
+        if (act === "ads") { wvCaGo(this._wvCbAds(item)); return; }
         if (act === "next") state.shown += WV_CB_PAGE_ROWS;
         // Every page read, and OpenAlex refused to be asked again: that is what the press asks for.
         const st = this._wvCbOnlineOf(item);
@@ -2725,9 +2880,12 @@ class _CitedByMixin {
             if (!to.wid) {
                 const j = await this._wvCbOaGet(WV_PP_API.openalexWorkId(doi));
                 to.wid = wvCoWorkId(j);
-                if (!to.wid) { to.unknown = true; throw new Error("OpenAlex has no work for doi:" + doi); }
+                if (!to.wid) throw new Error("not a work");   // a failure: only a 404 says that it does not have the paper (below)
                 to.cited = wvCoCited(j);
                 to.citedDate = wvPpToday();
+                // The same papers as before: their words stay.
+                const ids = wvSiIds(j), had = st.sim;
+                to.sim = { ids, works: had && had.works && ids.join() === had.ids.join() ? had.works : null };
             }
             // Nobody cites it on OpenAlex: no list to ask for.
             if (to.cited === 0) { to.count = 0; to.next = ""; now(); }
@@ -2819,7 +2977,7 @@ class _CitedByMixin {
     }
 
     async _wvCbKeptRead(item: Zotero.Item, doi: string): Promise<boolean> {
-        const path = PathUtils.join(cbKeptDir(), wvCkFile(doi)), off = !wvNetOn("openalex");
+        const path = PathUtils.join(wvCbKeptDir(), wvCkFile(doi)), off = !wvNetOn("openalex");
         const r = await wvStoreRead(path, { retries: 0, decompress: true, onParseError: "keep" });
         const a = r.status === "ok" ? wvCkRead(r.doc, doi, Date.now(), off) : null;
         if (!a || (!off && this._wvCbCutShort(a))) {
@@ -2835,11 +2993,23 @@ class _CitedByMixin {
         return true;
     }
 
+    /** What OpenAlex answered for `item`, in memory or kept on disk, for a set of papers: the memory is left as it is
+     *  (it holds the last items shown, a set can be a thousand). Null: never asked, or too long ago. Asks nothing. */
+    async _wvCbKeptOf(item: Zotero.Item): Promise<{ works: WvCoWork[]; date: string; part: boolean; unknown: boolean; at: number; count: number } | null> {
+        const doi = this._wvCbOnlineDoi(item);
+        if (!doi) return null;
+        const st = this._wvCbOnlineOf(item);
+        if (st && (st.started || st.unknown)) return { works: st.works, date: st.date, part: !!st.next || st.capped, unknown: st.unknown === true, at: st.at, count: st.count };
+        const r = await wvStoreRead(PathUtils.join(wvCbKeptDir(), wvCkFile(doi)), { retries: 0, decompress: true, onParseError: "keep" });
+        const a = r.status === "ok" ? wvCkRead(r.doc, doi, Date.now(), !wvNetOn("openalex")) : null;
+        return a ? { works: a.works, date: a.date, part: !!a.next || a.capped, unknown: a.unknown, at: a.at, count: a.count } : null;
+    }
+
     /** Keep the answer `st` on disk (not on a disk nearly full: the index's own rule). */
     _wvCbKeep(st: WvCbOnline) {
         keptLook.delete(st.doi);
         if (!this._wvCbDiskOk()) return;
-        void wvStoreWrite(PathUtils.join(cbKeptDir(), wvCkFile(st.doi)), wvCkDoc(st), { pretty: null, compress: true });
+        void wvStoreWrite(PathUtils.join(wvCbKeptDir(), wvCkFile(st.doi)), wvCkDoc(st), { pretty: null, compress: true });
         this._wvCbKeptTidySoon();
     }
 
@@ -2881,14 +3051,14 @@ class _CitedByMixin {
             P._wvCbKeptT = null;
             keptTidyAt = Date.now();
             const lp = wvLivePlugin() as unknown as _CitedByMixin | null;
-            if (lp) lp._wvCbKeptTidy().catch(() => {});
+            if (lp) lp._wvCbKeptTidy().then(() => wvAdTidy()).catch((e) => Zotero.logError(e as Error));
         }, KEPT_TIDY_MS);
     }
 
     /** The answers past their time, and the oldest beyond the folder's limits, removed (lib/cited-keep.ts wvCkTidy).
      *  Returns how many. */
     async _wvCbKeptTidy(maxFiles?: number, maxBytes?: number): Promise<number> {
-        const dir = cbKeptDir();
+        const dir = wvCbKeptDir();
         let paths: string[] = [];
         try { if (await IOUtils.exists(dir)) paths = await IOUtils.getChildren(dir); } catch (e) {}
         const files: Array<{ name: string; size: number; at: number }> = [];
@@ -2904,9 +3074,10 @@ class _CitedByMixin {
     /** Every answer forgotten, on disk too (the suite). */
     async _wvCbKeptForget(): Promise<void> {
         this._wvCbOnlineForget();
-        await wvStoreSettled(cbKeptDir());
-        try { await IOUtils.remove(cbKeptDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
-        keptLook.clear();
+        await wvStoreSettled(wvCbKeptDir());
+        await wvAdBoot(0);
+        try { await IOUtils.remove(wvCbKeptDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
+        this._wvCbOnlineForget();   // What a section drawn meanwhile read back, too.
     }
 
     /** Which of `works` are papers of your libraries, into `hits` (by work id): by DOI against the works
@@ -2932,7 +3103,7 @@ class _CitedByMixin {
             if (Date.now() - t0 > WV_CB_SLICE_MS) { await wvSleep(0); t0 = Date.now(); }
             let hit = (w.doi && byDoi.get(w.doi)) || null;
             if (!hit && self) { try { hit = P._wvRefsMatchText(rix, wvCoRefText(w), self, item.libraryID); } catch (e) {} }
-            if (hit) hits.set(w.id, hit); else hits.delete(w.id);
+            if (hit && !hit.book) hits.set(w.id, hit); else hits.delete(w.id);
         }
         return key;
     }
@@ -2986,6 +3157,7 @@ class _CitedByMixin {
         const doi = this._wvCbOnlineDoi(item);
         if (!doi) return false;
         const st = this._wvCbOnlineOf(item);
+        if (wvCaShows(doi)) return true;
         if (!wvNetOn("openalex")) { if (!st) void this._wvCbKeptLook(item); return !!st && st.works.length > 0; }
         if (st) return st.state === "busy" || st.limited || st.works.length > 0 || (!st.started && !st.unknown);
         // A kept answer of "none" keeps the section hidden: not shown for the moment its file is read.
@@ -3021,7 +3193,7 @@ class _CitedByMixin {
 
     /** Let go of what OpenAlex answered, item `id`'s or every item's, in memory (_wvCbKeptForget: on disk too). */
     _wvCbOnlineForget(id?: number) {
-        if (id == null) { onlineOf.clear(); keptLook.clear(); cbModels.clear(); oaRecs = null; oaLimitUntil = 0; }
+        if (id == null) { wvAdForget(); onlineOf.clear(); keptLook.clear(); cbModels.clear(); oaRecs = null; oaLimitUntil = 0; }
         else { onlineOf.delete(id); cbModels.delete(id); }
     }
 
@@ -3062,10 +3234,12 @@ class _CitedByMixin {
         const key = this._wvCbOaKey();
         if (!(oaRecs && oaRecs.key === key) && oaRecsBuilding !== key) {
             oaRecsBuilding = key;
-            void this._wvCbOaBuild().catch(() => {});
+            oaRecsMade = this._wvCbOaBuild().catch(() => {});
         }
         return (oaRecs && oaRecs.map.get(doi)) || null;
     }
+    /** Once _wvCbOaRecord knows all there is. */
+    _wvCbOaReady(): Promise<void> { this._wvCbOaRecord(""); return oaRecsMade; }
 
     /** Read every researcher's cache (people.ts: the in-memory copy when there is one, else the
      *  file), one between idle moments, and keep each work's `cited` by DOI -- the newest list's
@@ -3073,8 +3247,11 @@ class _CitedByMixin {
     async _wvCbOaBuild(): Promise<void> {
         const P = this as unknown as CbPeople;
         const map = new Map<string, CbOaRec>();
+        let key = "";
         try {
             const people = await P._wvPeopleLoad();
+            // What it was read from: a list written again before the end makes it old, and it is read once more.
+            key = this._wvCbOaKey();
             for (const rec of people || []) {
                 if (P._wvDestroyed) return;
                 const mem = P._wvPpCacheMem;
@@ -3098,7 +3275,7 @@ class _CitedByMixin {
         }
         catch (e) { Zotero.debug("[Weavero] cited by: the researchers' records not read (" + cbErrText(e) + ")"); }
         finally { oaRecsBuilding = null; }
-        oaRecs = { key: this._wvCbOaKey(), map };
+        oaRecs = { key: key || this._wvCbOaKey(), map };
         this._wvCbSecRefreshAll();
     }
 
@@ -3111,39 +3288,36 @@ class _CitedByMixin {
      *  and on a right-click. A work in your libraries that is not a row of yours (`st.hits`: a citing paper
      *  whose PDF the index has not read): References' dot, badge and buttons for that item, its menu. In the
      *  library pane, the rows join refmulti's selection (refs-multi.ts), as the References rows. */
-    _wvCbOnlineRow(list: Element, w: WvCoWork, draw: CbOnlineDraw, hit: WvRefsHit | null): HTMLElement {
+    _wvCbOnlineRow(list: Element, w: WvCoWork, draw: CbOnlineDraw, hit: WvRefsHit | null, opt?: WvCbRowAs): HTMLElement {
         const P = this as unknown as CbOnlineLive;
         const { doc, ctx } = draw;
         const url = wvCoUrl(w);
         const authors = wvCoAuthors(w.authors, wvStr("weavero-refs-card-et-al", null, null));
         const who = [authors, w.year].filter((s) => !!s).join(" ");
         const titleEnd = /[.?!…]$/.test(w.title) ? "" : ".";
-        // One of yours: as its item is printed, the same words as every row of its part.
+        // Surely one of yours: as its item is printed, the same words as every row of its part.
         let own: Zotero.Item | null = null;
-        if (hit) { try { own = Zotero.Items.get(hit.ids[0]) || null; } catch (e) {} }
+        if (hit && !hit.amb && !hit.book) { try { own = Zotero.Items.get(hit.ids[0]) || null; } catch (e) {} }
         const cite = own ? this._wvCbCiteParts(own) : null;
-        const whole = cite ? this._wvCbCiteText(cite) : ((who ? who + ". " : "") + wvTitlePlain(w.title) + titleEnd + (w.pub ? " " + w.pub : "")).trim();
-        const entry: WvRefsEntry = { text: whole, rects: [], url };
+        const own0 = opt && opt.entry ? opt.entry : null, ref = cite ? cite.ref : wvRefOfWork(w);
+        const whole = cite ? this._wvCbCiteText(cite) : own0 ? own0.text : ((who ? who + ". " : "") + wvTitlePlain(w.title) + titleEnd + " " + wvRefWhereText(ref)).trim();
+        const entry: WvRefsEntry = own0 || { text: whole, rects: [], url };
         // The cards without the library pane's "Go to the Reference in …": this work's reference to
         // the item is in no PDF of yours.
         const menuCtx = ctx && ctx.wvLib ? Object.assign({}, ctx, { wvLib: false }) : ctx;
-        const { row, mark, btns } = wvRefsSecRowEl(doc, list, {
+        const { row, mark, tx, btns } = wvRefsSecRowEl(doc, list, {
             kind: hit ? (hit.pdf ? "pdf" : "nopdf") : "web", badge: hit ? P._wvRefsBadge(hit) : null, uncertain: !!(hit && hit.amb),
             // The References dot's words, saying what a click on it does (it opens the row's menu).
-            markTip: P._wvRefsMarkTip(ctx, hit, entry, [], false), tip: whole + "\n" + cbSrcLine(["openalex"]),
-            openTip: wvOpenTip(wvOpenHow(hit ? { ids: hit.ids, url, pdf: hit.pdf } : { ids: null, url })),
+            markTip: P._wvRefsMarkTip(ctx, hit, entry, [], false), tip: whole + "\n" + (opt ? opt.tip : cbSrcLine([cbCoSrc(w)])),
+            openTip: wvOpenTip(own0 ? P._wvRefsOpenHow(ctx, hit, entry, []) : wvOpenHow(hit ? { ids: hit.ids, url, pdf: hit.pdf } : { ids: null, url })),
             cls: { row: "wv-cb-online-row", text: "wv-cb-text", btns: "wv-cb-btns" },
         }, (t) => {
-            if (cite) {
-                wvTitleInto(t, cite.head);
-                if (cite.pub) wvHtmlEl(doc, "span", "wv-cb-pub", cite.pub, t);
-                if (draw.words.length) wvLfMarkEl(t, draw.words);
-                return;
-            }
-            wvTitleInto(t, (who ? who + ". " : "") + w.title + titleEnd);
-            if (w.pub) { t.appendChild(doc.createTextNode(" ")); wvHtmlEl(doc, "span", "wv-cb-pub", w.pub, t); }
+            if (own0 && !own) wvRefDrawText(t, own0.text); else wvRefDraw(t, ref, "full");
             if (draw.words.length) wvLfMarkEl(t, draw.words);
         });
+        const paper = { ids: hit && !hit.amb ? hit.ids : null, doi: w.doi };
+        wvRtEntryIs(entry, paper);
+        wvRtInto(tx.firstElementChild as HTMLElement, paper);
         row.setAttribute("data-wv-cb-work", w.id);
         if (w.doi) row.setAttribute("data-wv-cb-doi", w.doi);
         if (hit) row.setAttribute("data-wv-cb-inlib", String(hit.ids[0]));
@@ -3155,11 +3329,11 @@ class _CitedByMixin {
         const dotClick = wvRefsDotInit(mark, () => { const w0 = ctx && ctx._window; return w0 && w0.document ? w0.document : doc; }, () => {
             const lp = cbLive();
             if (!lp) return;
-            if (hit) lp._wvRefsMenu(menuCtx, hit.ids, "none", mark, { entry, report: "cited-by" });
+            if (hit) lp._wvRefsMenu(menuCtx, hit.ids, "none", mark, { entry, report: "cited-by", tail: opt && opt.tail });
             else lp._wvRefsWebMenu(menuCtx, entry, mark);
         });
         if (ctx && ctx.wvLib && typeof P._wvRmRowInit === "function") {
-            P._wvRmRowInit(row, { kind: "ref", key: "o" + w.id, ids: hit ? hit.ids.slice() : [], reader: ctx, add: hit ? null : { ids, hint: whole } });
+            P._wvRmRowInit(row, { kind: "ref", key: "o" + w.id, ids: hit ? hit.ids.slice() : [], reader: ctx, add: hit ? null : { ids, hint: whole }, web: hit ? null : own0 ? { entry: own0 } : { url }, many: opt && opt.many });
         }
         for (const a of acts) {
             const b = wvHtmlEl(doc, "span", "wv-refs-btn", undefined, btns);
@@ -3169,8 +3343,7 @@ class _CitedByMixin {
             if (a === "add" && withAdd) { P._wvAmRowButton!(doc, b, ctx && ctx._window, ids); continue; }
             // The globe: References' tooltip, which names the page it opens.
             b.setAttribute("title", a === "web" ? P._wvRefsWebTip(ctx, entry, []) : wvStr("weavero-refs-act-" + a, null, "title"));
-            const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: 16, height: 16 }, b);
-            for (const [tagName, attrs] of WV_REFS_ICONS[a] || []) wvSvgEl(doc, tagName, attrs, svg);
+            wvRefsIconInto(b, a, hit && hit.ids[0]);
         }
         row.addEventListener("click", (e: MouseEvent) => {
             try {
@@ -3184,7 +3357,7 @@ class _CitedByMixin {
                     e.stopPropagation();
                     const act = String(btn.getAttribute("data-wv-cb-act"));
                     if (act === "add") { if (typeof lp._wvAmAdd === "function") wvRefsBtnBusy(btn, () => lp._wvAmAdd!(ctx && ctx._window, ids, whole)); return; }
-                    if (act === "web") { lp._launchURL(url); return; }
+                    if (act === "web") { if (own0) void lp._wvRefsWebOpen(menuCtx, own0, btn).catch((e: unknown) => Zotero.logError(e as Error)); else lp._launchURL(url); return; }
                     if (hit) void lp._wvRefsAct(menuCtx, act, hit.ids, "none", btn).catch(() => {});
                     return;
                 }
@@ -3199,6 +3372,7 @@ class _CitedByMixin {
                 const lp = cbLive();
                 if (!lp) return;
                 if (hit) lp._wvRefsViewItem(row, hit.ids.slice(), e).catch((er: unknown) => Zotero.debug("[Weavero] cited-by dblclick err: " + (er instanceof Error ? er.message : "")));
+                else if (own0) void lp._wvRefsWebOpen(menuCtx, own0, null).catch((e: unknown) => Zotero.logError(e as Error));
                 else lp._launchURL(url);
             } catch (er) {}
         });
@@ -3208,8 +3382,8 @@ class _CitedByMixin {
             // On a selection of several: the menu for several (refs-multi.ts).
             if (ctx && ctx.wvLib && typeof lp._wvRmContext === "function" && lp._wvRmContext(row, { screenX: at[0], screenY: at[1] })) return;
             if (ctx && ctx.wvLib) lp._wvRefsRowSelect(row);
-            if (hit) lp._wvRefsMenu(menuCtx, hit.ids, "none", row, { at, entry, report: "cited-by" });
-            else lp._wvRefsWebMenu(menuCtx, entry, row, at, false);
+            if (hit) lp._wvRowMenu(menuCtx, hit.ids, row, { at, entry, report: "cited-by", tail: opt && opt.tail });
+            else lp._wvRowWebMenu(menuCtx, entry, row, { at });
         });
         return row;
     }
@@ -3218,7 +3392,7 @@ class _CitedByMixin {
      *  first; a row's facet from its best copy (every work of the index has a PDF: the one that cites the
      *  item), a paper only on OpenAlex from what OpenAlex says. In every order, of rows with one key yours
      *  come first (`tie`). */
-    _wvCbLfList(item: Zotero.Item, works: WvCbWork[], chips?: WvRefsChipState, src?: WvSfSel | null): WvLfList {
+    _wvCbLfList(item: Zotero.Item, works: WvCbWork[], chips?: WvRefsChipState, src?: WvSfSel | null, keep?: WvRowKeep | null): WvLfList {
         const P = this as unknown as CbOnlineLive;
         const m = this._wvCbModel(item, works);
         const sorts: WvLfField[] = ["year"];
@@ -3226,15 +3400,15 @@ class _CitedByMixin {
         const rel = P._wvFdOn() ? this._wvCbLfRel(item, m) : null;
         if (rel) sorts.push("relevance");
         sorts.push("title", "author", "added");
-        const byChip = !!chips && (chips.inc.length > 0 || chips.exc.length > 0), on = byChip || wvSfOn(src);
-        const pass = (r: CbRow): boolean => (!byChip || refsChipPass({ hit: this._wvCbRowHit(r, item) }, chips!)) && wvLfSourcePass(src, cbSourcesOf(r, m.both));
+        const byChip = !!chips && (chips.inc.length > 0 || chips.exc.length > 0), on = byChip || wvSfOn(src) || !!keep;
+        const pass = (r: CbRow): boolean => (!byChip || refsChipPass({ hit: this._wvCbRowHit(r, item) }, chips!)) && wvLfSourcePass(src, cbSourcesOf(r, m.both)) && (!keep || keep.pass("co" in r ? "o" + r.co.id : "i" + r.ids[0]));
         const sigOf = (x: { inc: string[]; exc: string[] } | null | undefined): string => (x ? x.inc.join("+") + "/" + x.exc.join("+") : "");
         // A facet's place is the whole list's, whatever the chips keep: facets are kept per list.
         const place = on ? new Map(m.rows.map((r, i) => [r, i] as [CbRow, number])) : null;
         return {
             kind: "citedBy", item: item.id, rows: on ? m.rows.filter(pass) : m.rows,
             // `m.key`: OpenAlex may name papers of yours that were there already. The list is then the same one, and what passes is not.
-            total: m.rows.length, key: m.rows, variant: on ? sigOf(chips) + "|" + sigOf(src) + "|" + m.key : "",
+            total: m.rows.length, key: m.rows, variant: on ? sigOf(chips) + "|" + sigOf(src) + "|" + m.key + (keep ? "|" + keep.sig : "") : "",
             fid: cbKeyOf,
             facet: (r: CbRow, i: number) => {
                 const at = place ? place.get(r) || 0 : i;
@@ -3319,6 +3493,12 @@ class _CitedByMixin {
         return !!ix && wvCbUnsure(ix, w.att, cited);
     }
 
+    /** Does the paper of row `w` cite only chapters of the book `cited`? */
+    _wvCbChapterRow(w: WvCbWork, cited: number): boolean {
+        const ix = (this as unknown as { _wvCbIx?: WvCbIndex | null })._wvCbIx;
+        return !!ix && wvCbBookOnly(ix, w.att, cited);
+    }
+
     /** Where `it` was published, as its Cited by row names it: the journal -- or
      *  the book, the proceedings, the website, through Zotero's base-field mapping
      *  of publicationTitle -- else the publisher's base field (a thesis's
@@ -3334,24 +3514,24 @@ class _CitedByMixin {
     /** A paper as its Citing Papers row prints it, the way a reference list does: `head`, "Authors
      *  Year. Title." -- the References card's authors (refs.ts _wvRefsCardAuthors: three, then "et
      *  al."; else Zotero's first creator), the year, the display title, its full stop unless it
-     *  ends with one, "?" or "!" -- then the journal (`pub`, _wvCbPubOf), "" for none. */
-    _wvCbCiteParts(it: Zotero.Item): { head: string; pub: string } {
+     *  ends with one, "?" or "!" -- then the journal (`pub`, _wvCbPubOf), "" for none; `ref`: the words of
+     *  its row (lib/ref-line.ts), read once for the row and its tooltip. */
+    _wvCbCiteParts(it: Zotero.Item): { head: string; pub: string; ref: WvRefWords } {
         const P = this as unknown as { _wvRefsCardAuthors(item: Zotero.Item): string };
-        let authors = "", year = "", title = "";
+        const ref = wvRefOfItem(it), title = ref.title;
+        let authors = "", year = "";
         try { authors = String(P._wvRefsCardAuthors(it) || ""); } catch (e) {}
         if (!authors) { try { authors = String(it.getField("firstCreator") || ""); } catch (e) {} }
         try { const m = String(it.getField("date", true, true) || "").match(/\d{4}/); year = m ? m[0] : ""; } catch (e) {}
-        try { title = String(it.getDisplayTitle() || "").trim(); } catch (e) {}
-        if (!title) title = wvStr("weavero-common-untitled");
         const who = [authors, year].filter((s) => !!s).join(" ");
         const head = (who ? who + ". " : "") + title + (/[.?!…]$/.test(title) ? "" : ".");
         const pub = this._wvCbPubOf(it);
-        return { head: pub ? head + " " : head, pub };
+        return { head: pub ? head + " " : head, pub, ref };
     }
 
     /** _wvCbCiteParts as one string: the row's tooltip, the whole of what its two lines may cut. */
-    _wvCbCiteText(c: { head: string; pub: string }): string {
-        return (wvTitlePlain(c.head) + c.pub).trim();
+    _wvCbCiteText(c: { head: string; ref: WvRefWords }): string {
+        return (wvTitlePlain(c.head).trim() + " " + wvRefWhereText(c.ref)).trim();
     }
 
     /** One work's row in `list`; null when its best copy cannot be loaded -- a
@@ -3365,7 +3545,7 @@ class _CitedByMixin {
         // marks the library loaded at once (the guard's stand-in; Zotero's own
         // waitForDataLoad awaits the database first) answered it, the mark was
         // missed, Show more wrote its signature and the redraw after the load drew
-        // nothing (mjt run gfxF 2026-12-04; guard cited-by.spec.js "Show more
+        // nothing (linux-a run gfxF 2026-12-04; guard cited-by.spec.js "Show more
         // meets a row whose library is not loaded yet").
         const it: any = this._wvRefsItemNow(w.ids[0], () => { draw.unloaded = true; });
         if (!it || it.deleted) return null;
@@ -3386,13 +3566,18 @@ class _CitedByMixin {
         const away = w.ids.some((id) => libOf(id) === item.libraryID) ? null : it.libraryID;
         const hit: WvRefsHit = { ids: w.ids.slice(), how: "cited-by", pdf: true, away, others: 0 };
         const unsure = this._wvCbUnsureRow(w, item.id);
+        const chapter = this._wvCbChapterRow(w, item.id) ? wvStr("weavero-citedby-chapter", null, null) : "";
         const m = cbModels.get(item.id);
         const openTip = wvOpenTip(wvOpenHow({ ids: w.ids, url: "", pdf: true }));
-        const tipOf = (sources: string): string => ctx && ctx.wvLib ? whole + "\n" + sources : wvStr("weavero-citedby-row", { title: whole + "\n" + sources }, null);
+        const tipOf = (sources: string): string => {
+            const said = whole + "\n" + (chapter ? chapter + "\n" : "") + sources;
+            return ctx && ctx.wvLib ? said : wvStr("weavero-citedby-row", { title: said }, null);
+        };
         // The References dot's words, saying what a click on it does (it opens the row's menu).
         let markTip = P._wvRefsMarkTip(ctx, hit, null, []) as string;
         if (unsure) markTip += "\n" + wvStr("weavero-citedby-uncertain", null, null);
-        const { row, mark, btns } = wvRefsSecRowEl(doc, list, {
+        if (chapter) markTip += "\n" + chapter;
+        const { row, mark, tx, btns } = wvRefsSecRowEl(doc, list, {
             kind: "pdf", badge: away == null ? null : P._wvRefsBadge(hit), uncertain: unsure, markTip,
             // The reader's pane: a click opens the paper at its reference to the item, said under
             // the citation; the library's pane selects the row (below), the citation alone.
@@ -3400,14 +3585,13 @@ class _CitedByMixin {
             openTip,
             cls: { row: "wv-cb-row", text: "wv-cb-text", btns: "wv-cb-btns" },
         }, (t) => {
-            wvTitleInto(t, cite.head);
-            // The journal in italics, as a reference list sets it (MJT 2026-11-21, "I want to see
-            // also the journal where it is published").
-            if (cite.pub) wvHtmlEl(doc, "span", "wv-cb-pub", cite.pub, t);
+            // The journal has a line of its own (MJT 2026-11-21, "I want to see also the journal where it is published").
+            wvRefDraw(t, cite.ref, "full");
             // The filter's words in the title, the authors and the journal (list-filter.ts).
             if (draw.words && draw.words.length) wvLfMarkEl(t, draw.words);
         });
         rowTip.set(row, (sources) => tipOf(sources) + (openTip ? "\n" + openTip : ""));
+        wvRtInto(tx.firstElementChild as HTMLElement, { ids: w.ids });
         row.setAttribute("data-wv-cb-item", String(it.id));
         row.setAttribute("data-wv-cb-att", String(w.att));
         row.setAttribute("data-wv-cb-src", w.src);
@@ -3442,7 +3626,7 @@ class _CitedByMixin {
         // same order (one set on every surface, MJT 2026-11-20; Split before Window, "Open in split
         // view should be before the open in new window"). No ⋯: the dot opens the menu, Show in
         // Library in it, as References' (MJT 2026-12-20 22:29-22:33, wvRefsDotInit below).
-        const acts = ["tab"].concat(split ? ["split"] : [], ["window"]);
+        const acts = ["tab"].concat(split ? ["split"] : [], ["window"]), places = new Map();
         // The citing PDF opened in another application (Zotero's setting): New Tab and
         // Split View greyed, saying why; the row's click opens it there (refs-ui-3 / citedby-7).
         let ext = false;
@@ -3455,15 +3639,14 @@ class _CitedByMixin {
             if (ext && (a === "tab" || a === "split")) wvRefsMarkExternal(b);
             // Its document open already: marked, its tooltip naming where the click goes
             // (modules/open-state.ts; kept up as tabs open and close).
-            else if (!ext && (a === "tab" || a === "split" || a === "window")) P._wvOpenMark(b, a, w.att || it.id, ctx && !ctx.wvLib ? ctx.tabID : null);
-            const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: 16, height: 16 }, b);
-            for (const [tagName, attrs] of (a === "library" ? wvRefsLibIcon(it.id) : WV_REFS_ICONS[a]) || []) wvSvgEl(doc, tagName, attrs, svg);
+            else if (!ext && (a === "tab" || a === "split" || a === "window")) P._wvOpenMark(b, a, w.att || it.id, ctx && !ctx.wvLib ? ctx.tabID : null, places);
+            wvRefsIconInto(b, a, it.id);
         }
         const citedID = item.id, citingID = it.id, attID = w.att, copies = w.ids.slice();
         if (ctx && ctx.wvLib && typeof P._wvRmRowInit === "function") P._wvRmRowInit(row, { kind: "cb", key: "c" + citingID, ids: copies.slice(), reader: ctx });
         const dotClick = wvRefsDotInit(mark, () => { const w0 = ctx && ctx._window; return w0 && w0.document ? w0.document : doc; }, () => {
             const lp: any = wvLivePlugin();
-            if (lp) void lp._wvCbAct(ctx, "more", citingID, attID, mark, copies).catch(() => {});
+            if (lp) void lp._wvCbAct(ctx, "more", citingID, attID, mark, copies, chapter).catch(() => {});
         });
         row.addEventListener("click", (e: any) => {
             try {
@@ -3509,9 +3692,9 @@ class _CitedByMixin {
             // On a selection of several: the menu for several (refs-multi.ts).
             if (ctx && ctx.wvLib && typeof lp._wvRmContext === "function" && lp._wvRmContext(row, { screenX: at[0], screenY: at[1] })) return;
             if (ctx && ctx.wvLib) lp._wvRefsRowSelect(row);
-            // Every copy, best first: the menu's "Also in" entries (refs.ts _wvRefsMenu); on the
-            // library's pane, "Go to the Reference in …" at the citing PDF (`goAtt`).
-            lp._wvRefsMenu(ctx, copies, "none", row, { at, opens: true, report: "cited-by", goAtt: attID });
+            // Every copy, best first (row-menu.ts); on the library's pane, "Go to the Reference in …" at the
+            // citing PDF (`goAtt`).
+            lp._wvRowMenu(ctx, copies, row, { at, report: "cited-by", goAtt: attID });
         });
         return row;
     }
@@ -3529,18 +3712,29 @@ class _CitedByMixin {
         } catch (e) { Zotero.debug("[Weavero] cited by show more err: " + cbErrText(e)); }
     }
 
+    /** "Show Less" in the head: the first rows again, the head where it is on the screen. */
+    _wvCbSecShowLess(body: Element, doc: Document, item: Zotero.Item) {
+        const works = this._wvCbWorksOf(item), head = body.closest("collapsible-section")?.querySelector(":scope > .head");
+        if (!works || !head) return;
+        const back = wvHoldHead(head);
+        // Begun again: no row that is held stays past the first ones (_wvCbSecBuild).
+        secShown.delete(body);
+        this._wvCbSecBuild(body, doc, item, works);
+        back();
+    }
+
     /** A row's button on the citing paper (`citingID`, its PDF `attID`; `copies`:
      *  every copy of the work, best first, for the ⋯ menu's "Also in"). The ⋯ opens the card, which
      *  has no Report a Problem: the row's right-click menu has it (DEC-43 Q2 revised, MJT 2026-12-20
      *  12:14, "Right-click menus only"). */
-    async _wvCbAct(ctx: any, act: string, citingID: number, attID: number, btn?: any, copies?: number[]): Promise<boolean> {
+    async _wvCbAct(ctx: any, act: string, citingID: number, attID: number, btn?: any, copies?: number[], note?: string): Promise<boolean> {
         const P: any = this;
         let it: any = null, att: any = null;
         // Loaded first when their library's items are not (refs-ui-4).
         try { it = await this._wvRefsItemLoad(citingID); att = attID ? await this._wvRefsItemLoad(attID) : null; } catch (e) {}
         const win = this._wvRefsHostWin(ctx);
         if (!it) { this._wvRefsNotOpened(win, "weavero-misc-item-gone", ""); return false; }
-        if (act === "more") { this._wvRefsMenu(ctx, copies && copies.length ? copies : [citingID], "none", btn, { goAtt: attID }); return true; }
+        if (act === "more") { this._wvRefsMenu(ctx, copies && copies.length ? copies : [citingID], "none", btn, { goAtt: attID, note }); return true; }
         if (act === "library") return this._wvRefsShowInLibrary(it, win);
         const target = att || it;
         // Its file first, fetched when missing; a file that is not there, or nothing opened, is said
@@ -3550,9 +3744,7 @@ class _CitedByMixin {
             if (act === "window") {
                 const spec = await P._wvOpenSpecOf(target);
                 if (!spec || spec.kind !== "reader") return this._wvRefsShowInLibrary(it, win);
-                // Open already: reached, another window first (modules/open-state.ts), as the
-                // References rows' Window (refs.ts _wvRefsAct).
-                if (!wvRefsExternal(spec.item) && await P._wvOpenReachFor(win, spec.item.id, "window")) return true;
+                // As the References rows' Window (refs.ts _wvRefsAct).
                 return !!(await P._wvOpenSpecWhere(win, spec, "window"));
             }
             if (act === "split") {
@@ -3609,15 +3801,16 @@ class _CitedByMixin {
             if (!opened) return false;
             const { tab, reached } = at;
             let reader: any = null;
-            const end = Date.now() + 20000;
+            const end = Date.now() + P._wvLandMs;
             while (Date.now() < end && !P._wvDestroyed) {
                 reader = tab ? Zotero.Reader.getByTabID(tab.id) : P._wvOpenReaderAt(reached);
                 const v = reader ? this._wvRefsViewOf(reader) : null;
                 try { if (v && v._iframeWindow.PDFViewerApplication.pdfViewer._pages.length) break; } catch (e) {}
                 await wvSleep(150);
             }
+            if (!reader && tab) reader = await P._wvReaderOpened(null, spec.item.id);
             if (!reader || P._wvDestroyed) return !!reader || !!reached;
-            // The one landing (reader-panels.ts _wvReaderLand): the last word over the place the
+            // The one landing (reader-land.ts _wvReaderLand): the last word over the place the
             // reader puts back by itself, the user's own scroll meanwhile respected.
             let entry: any = null;
             await P._wvReaderLand(reader, async () => {
@@ -3652,13 +3845,17 @@ class _CitedByMixin {
 
     /** Draw every shown section again (the index moved). */
     _wvCbSecRefreshAll() {
+        wvConnMoved("citing", null);
+        // The lists of a collection or several items follow the same index (set-lists.ts).
+        try { (this as unknown as { _wvSlStale?(): void })._wvSlStale?.(); } catch (e) { Zotero.logError(e as Error); }
+        try { (this as unknown as { _wvConnRest?(): void })._wvConnRest?.(); } catch (e) { Zotero.logError(e as Error); }
         for (const [body, refresh] of Array.from(secBodies.entries())) {
             try {
                 if (!body.isConnected) { secBodies.delete(body); continue; }
                 const el = body.closest && body.closest("item-pane-custom-section");
                 // Shown or hidden here first: Zotero renders a hidden section
                 // never (refs.ts _wvRefsSecRefreshFor).
-                if (el && el.item) {
+                if (el && el.item && !body.closest(".wv-conn")) {
                     const works = el.item.isRegularItem && el.item.isRegularItem() ? this._wvCbWorksOf(el.item) : null;
                     const show = !!works && this._wvCbShowOf(el.item, works);
                     if (el.hidden === show) el.hidden = !show;
@@ -3675,12 +3872,24 @@ class _CitedByMixin {
         const P: any = this;
         if (CB_SECTION.enabled(P)) P._wvBlRegisterSectionFor(CB_SECTION);
         else P._wvBlUnregisterSectionFor(CB_SECTION);
+        P._wvConnSecSync();
+    }
+
+    /** One row of the list, as the section draws it (connections.ts). */
+    _wvCbRowPut(list: Element, r: CbRow, draw: CbDraw): Element | null {
+        const co = cbCo(r);
+        return co ? this._wvCbOnlineRow(list, co.co, draw, co.hit) : this._wvCbSecRow(list, r as WvCbWork, draw) as Element | null;
     }
 
     /** init(): the section, the settings' watch, the first pass a little later. */
     _wvCbInit() {
         try { this._wvCbApplySectionPref(); } catch (e) { Zotero.debug("[Weavero] cited by section init err: " + e); }
+        void wvAdBoot(WV_AD_KEEP_DAYS, wvAdThere(this._version)).catch((e) => Zotero.logError(e as Error));
         this._wvCbWirePrefWatch();
+        // A key typed or taken out, as the service's tick: the sections on screen follow it.
+        const P = this as unknown as { _wvCbKeyOff?: (() => void) | null; _wvKeyWatch(fn: (s: string) => void): () => void };
+        P._wvCbKeyOff?.();
+        P._wvCbKeyOff = P._wvKeyWatch((s) => { if (s === "ads" && !this._wvDestroyed) this._wvCbSecRefreshAll(); });
         if (this._wvCbOn()) {
             this._wvCbWireNotifier();
             this._wvCbSchedule(START_DELAY_MS, "start");
@@ -3709,7 +3918,7 @@ class _CitedByMixin {
             // The switch for OpenAlex: the sections on screen follow it at once; the index is as it was.
             g._wvCbPrefObs.push(watch("citedByOnlineAuto", (lp) => lp._wvCbSecRefreshAll()));
             // A service turned off or on (netset141): the section, and the Researchers tab where its facts are marked.
-            for (const id of WV_NET_IDS) g._wvCbPrefObs.push(watch("sources." + id, (lp) => { if (id === "openalex") lp._wvCbSecRefreshAll(); lp._wvPeopleRenderAll(); }));
+            for (const id of WV_NET_IDS) g._wvCbPrefObs.push(watch("sources." + id, (lp) => { if (id === "openalex" || id === "ads") lp._wvCbSecRefreshAll(); lp._wvPeopleRenderAll(); }));
         } catch (e) { Zotero.debug("[Weavero] cited by pref watch err: " + e); }
     }
 
@@ -3722,7 +3931,7 @@ class _CitedByMixin {
             if (lp !== P || P._wvDestroyed) return;
             try { this._wvCbApplySectionPref(); } catch (e) {}
             if (this._wvCbOn()) { this._wvCbWireNotifier(); this._wvCbSchedule(5000, "setting on"); }
-            else { this._wvCbStop(); this._wvCbRelease().catch(() => {}); }
+            else { this._wvCbStop(); P._wvConnForget?.(); this._wvCbRelease().catch(() => {}); }
         }, 50);
     }
 
@@ -3788,6 +3997,7 @@ class _CitedByMixin {
         try { P._wvBlUnregisterSectionFor(CB_SECTION); } catch (e) {}
         this._wvCbStop();
         wvClearTimeout(P._wvCbPrefT); P._wvCbPrefT = null;
+        P._wvCbKeyOff?.(); P._wvCbKeyOff = null;
         let pending: Promise<void> | null = null;
         try {
             const d: Set<number> | null = P._wvCbDirtySet, fp: Map<number, string | null> | null = P._wvCbFiltPending;
@@ -3816,3 +4026,5 @@ class _CitedByMixin {
 const _cbDescriptors = Object.getOwnPropertyDescriptors(_CitedByMixin.prototype);
 delete (_cbDescriptors as any).constructor;
 export const citedByMethods = _cbDescriptors;
+// The section, for the list of the Connections window (connections-window.ts).
+export { CB_SECTION as WV_CB_SECTION };

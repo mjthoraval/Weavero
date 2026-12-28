@@ -42,6 +42,8 @@ function weavero() {
 | `withdrawCommentRenderer({ pluginId })` | `{ ok }` | Gives those surfaces back to Weavero. |
 | `getBacklinks({ item, scope, limit })` | Promise of `{ ok, total, truncated, backlinks }` | What links an item: Zotero links, note citations and quoted annotations. See [Links and backlinks](#links-and-backlinks). |
 | `getLinksFrom({ item, scope, limit })` | Promise of `{ ok, total, truncated, links }` | What an item's notes and annotations link, broken links included. See [Links and backlinks](#links-and-backlinks). |
+| `getReferences({ item, limit, offset })` | Promise of `{ ok, state, source, attachment, asOf, total, truncated, references }` | The references of a paper, as Weavero knows them. See [References and citing papers](#references-and-citing-papers). |
+| `getCitedBy({ item, limit, offset })` | Promise of `{ ok, state, libraries, online, total, truncated, citing }` | The papers citing a paper, in the user's libraries and on OpenAlex. See [References and citing papers](#references-and-citing-papers). |
 
 Every entry takes and returns plain data (strings, numbers, booleans, plain
 objects), never throws, and answers `false` / the fallback when Weavero is
@@ -65,6 +67,8 @@ A call that can fail for more than one reason answers `{ ok: true, ... }`, or
 | `"not-loaded"` | That group library's items are not loaded yet (shortly after Zotero starts): try again later. |
 | `"no-such-annotation"`, `"no-such-collection"`, `"no-such-heading"` | The annotation, collection or note heading the call names is not there. |
 | `"not-a-note"` | The call needs a note. |
+| `"not-a-paper"` | The call needs a regular item (`getReferences` takes a PDF too). |
+| `"not-ready"` | Weavero could not read the libraries' items yet: try again later. |
 | `"no-link"` | Weavero writes no such link for this item (an open link for an item with nothing to open). |
 | `"unknown-plugin"`, `"inactive-plugin"` | No plugin with that id is installed, or it is disabled. |
 | `"failed"` | Something went wrong inside Weavero (it is in Zotero's debug output). |
@@ -325,6 +329,157 @@ asks (two database scans; a moment on a large library), and it follows
 edits through Zotero's notifier, so a note saved a moment ago may not be in
 it yet. They work whether or not the user shows Weavero's Links and
 Backlinks sections.
+
+### References and citing papers
+
+Weavero reads the reference list of the user's PDFs and finds the items of
+their libraries in it. These two calls give what it knows, as its References
+and Citing Papers sections show it:
+
+```js
+async function sureReferences(item) {
+    let api = weavero();   // from "Finding the API"
+    if (!api || !api.entries.getReferences) return null;
+    let r = await api.getReferences({ item: { groupID: null, key: item.key }, limit: 1000 });
+    if (!r.ok || r.state !== "known") return null;   // not known (yet): never "has no references"
+    return r.references.filter(x => x.match === "sure").map(x => x.items[0]);
+}
+
+async function citingPapers(key) {
+    let api = weavero(), all = [];
+    if (!api || !api.entries.getCitedBy) return all;
+    for (let offset = 0; ; offset += 200) {
+        let r = await api.getCitedBy({ item: { groupID: null, key }, offset });
+        if (!r.ok) return all;
+        all.push(...r.citing.filter(x => x.match !== "unsure"));
+        if (!r.truncated) return all;
+    }
+}
+```
+
+**They tell only what Weavero has already kept.** A call asks nothing of any
+online service and reads no PDF, so "not known yet" is a common answer:
+always look at `state`. Take a `state`, a service or a `match` that this page
+does not name as "not known", and go on: some may be added.
+
+Both take `limit` (200 by default, at most 1000) and `offset` (0 by
+default). `total` counts the whole list; `truncated` is `true` when more rows
+follow. Every time (`asOf`) is a full ISO time in UTC, or `null` when it is not
+known; where Weavero keeps only the day, the time is `00:00:00.000Z`.
+
+#### A work
+
+A reference and a citing paper describe their work with the same fields:
+
+| Field | What it holds |
+|---|---|
+| `title` | The title, or `null`. |
+| `year` | A number, or `null`. |
+| `authors` | The names, in order, as their source gives them; `[]` when not known. |
+| `authorsComplete` | `true` when they are all there. A reference read from a PDF has its first author's last name alone. For one from Crossref whose own record Weavero has not used, `authors` is one entry, the publisher's text as given (`"Adams, John"`, or several names in one), and this is `false`. |
+| `journal` | Where it was published (a journal, a book, a repository), or `null`. Not read from a PDF's list. |
+| `volume`, `pages` | Text, or `null`. `pages` can be a first page alone, or an article number. |
+| `doi` | Without `https://doi.org/`, or `null`. |
+| `ids` | Its numbers at other services: `{ openalex: "W123" }`, or `{}`. |
+
+A reference read from a PDF is a printed line: its fields are what Weavero can
+tell from it, `null` when it cannot. When `items` names an item of the
+library, that item's own fields are better.
+
+#### getReferences
+
+**`getReferences({ item, limit, offset })`** (version 1), `item` a regular item
+or a PDF, resolves `{ ok: true, state, source, attachment, asOf, total,
+truncated, references }`, or `{ ok: false, error, references: [] }`.
+
+| `state` | Meaning |
+|---|---|
+| `"known"` | The list is there. |
+| `"not-read"` | Weavero has not read the paper's PDF yet (it does so by itself, when Zotero has the PDF's text). |
+| `"no-text"` | The PDF's text cannot be read (a scan). |
+| `"none-found"` | The PDF was read, and no reference list found in it. |
+| `"no-source"` | No PDF, and no list got online before. |
+| `"off"` | The user turned Weavero's references off. |
+
+`source` is where the list comes from: `"pdf"` (`attachment` is then that PDF),
+`"crossref"` or `"openalex"`; `null` without a list. `asOf`: when the PDF's text
+was read by Zotero, or when the service was asked.
+
+Each row is [a work](#a-work) and:
+
+| Field | What it holds |
+|---|---|
+| `index` | Its place in the list, from 0. |
+| `label` | Its printed number (`"[12]"`, `"12."`), or `null`. |
+| `text` | The reference as printed. |
+| `match` | What it is in the user's libraries, see below. |
+| `items` | The items it is: one work, with its copies in other libraries, the best first. |
+
+| `match` | Meaning |
+|---|---|
+| `"sure"` | `items` are this work. |
+| `"unsure"` | It fits several different works: `items` are all those it may be. Example: "Lund 2012, J. Test Mech." with two papers of Lund in that journal in 2012. Leave these out if you need certainty. |
+| `"book"` | It cites a chapter, and `items` are the whole book. Example: "Mori, T. Drops on plates. In Handbook of Drops, pp. 31-50", when the library has *Handbook of Drops*. |
+| `null` | Not in the libraries. |
+
+#### getCitedBy
+
+**`getCitedBy({ item, limit, offset })`** (version 1), `item` a regular item,
+resolves `{ ok: true, state, libraries, online, total, truncated, citing }`, or
+`{ ok: false, error, citing: [] }`.
+
+`libraries` says how far the user's own PDFs are read: `{ state, pdfsRead,
+pdfsTotal }`, its `state` `"known"` (all), `"partial"` (some: more citing papers
+may come), `"not-read"` or `"off"`; `pdfsTotal` is `null` when not counted yet.
+
+`online` lists the services, `{ service, state, asOf, count, whole }` each; find
+yours by name, `online.find(s => s.service === "openalex")`:
+
+| Field | What it holds |
+|---|---|
+| `state` | `"known"`, `"not-asked"` (the user has not asked for this paper, or too long ago), `"not-found"` (the service does not have the paper) or `"no-doi"`. |
+| `count` | How many citing papers the service counts, or `null`. |
+| `whole` | `false` when only a part of its list is here. |
+
+`state` sums them up: `"known"` when all the PDFs are read, `"partial"` when
+something is known, else `"not-read"` or `"off"`.
+
+`citing` has one row a paper, newest first. Each is [a work](#a-work) and:
+
+| Field | What it holds |
+|---|---|
+| `index` | Its place in the list, from 0. |
+| `from` | Who says that it cites the item: `"pdf"` (a PDF of the user's), `"openalex"`, or both. |
+| `match` | What that PDF says: `"sure"`; `"unsure"` (its reference may be another work); `"book"` (it cites only chapters of the item); `null` when no PDF says it, only a service. |
+| `items` | The citing paper in the user's libraries, with its copies; `[]` when they do not have it, or when it fits several different items and Weavero cannot tell which. |
+| `attachment` | The PDF that cites, or `null`. |
+
+A service that needs a key of the user's own is not told, neither its papers nor
+its name.
+
+#### What a call costs
+
+Measured on 27 December 2026 on one Linux computer, in Zotero 10.0.11 and 11.0,
+with a library of 19,000 invented papers and 18,787 PDFs read. Yours will differ.
+
+| Call | First time | Again |
+|---|---|---|
+| `getReferences`, a paper with 45 references | 0.2 s | about 10 ms |
+| `getReferences`, 200 references of a list of 1,312 | 0.8 to 1.5 s | not measured (the next 200: 0.8 to 1.1 s) |
+| `getReferences`, 1,000 references of that list | 4.3 to 5.3 s | not measured |
+| `getCitedBy`, an item cited by a dozen papers | under 10 ms | |
+| `getCitedBy`, an item cited by 1,308 papers | about 30 ms | about 20 ms |
+| the same, with 1,000 papers kept from OpenAlex | 3.0 to 3.5 s | about 30 ms |
+
+The first call after Zotero starts may take 1.3 to 1.9 s more, to list the
+library's items, when nothing in Weavero has done it yet; `getCitedBy` then also
+reads Weavero's own file of citations, which was not measured.
+
+The work is done in short slices, so Zotero stays usable meanwhile: it was held
+for less than 50 ms at a time, but for one hold of 166 ms, and for up to 137 ms
+while the library's items were listed. Only the references
+you ask for are looked up in the libraries, so ask for the page you show. Do not
+call these for every paper of a library in a loop.
 
 ## Plugins already using it
 

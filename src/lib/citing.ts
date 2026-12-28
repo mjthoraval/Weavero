@@ -57,9 +57,10 @@ export function wvCtCounted(w: WvCtWorkLike, own?: WvCtOwn | null, hidden?: read
 }
 
 /** `own` after the user set `w` counted (`on`) or not: only departures from the
- *  default are kept. A fresh object. */
-export function wvCtToggle(own: WvCtOwn | null | undefined, w: WvCtWorkLike, on: boolean): WvCtOwn {
-    const add = ((own && own.add) || []).filter((x) => x !== w.id);
+ *  default are kept. `items`: its copies in the library ("item:<lib>/<key>"), counted by hand before OpenAlex listed
+ *  it: off, they go too, or the paper would stay counted (review349 G12). A fresh object. */
+export function wvCtToggle(own: WvCtOwn | null | undefined, w: WvCtWorkLike, on: boolean, items: readonly string[] = []): WvCtOwn {
+    const add = ((own && own.add) || []).filter((x) => x !== w.id && (on || !items.includes(x)));
     const drop = ((own && own.drop) || []).filter((x) => x !== w.id);
     const def = w.id.startsWith("item:") ? false : wvCtTypeDefault(w);
     if (on && !def) add.push(w.id);
@@ -128,7 +129,8 @@ export function* wvCtAggregateSteps(ix: WvCbIndex, cited: number[], itemOf: (id:
         for (const att of ix.rev.get(c) || []) {
             if (++n % 1000 === 0 || clk.due()) { yield; clk.resumed(); }
             const rec = ix.recs.get(att);
-            if (!rec || rec.p === c) continue;
+            // The paper's own PDF, also when `c` is its copy in another library: the slip names both.
+            if (!rec || rec.p === c || (rec.c || []).some((m) => m.indexOf(rec.p, 1) > 0 && m.indexOf(c, 1) > 0)) continue;
             const pid = rec.p || att;
             let s = citesOf.get(pid);
             if (!s) { s = new Set(); citesOf.set(pid, s); }
@@ -221,7 +223,7 @@ export function wvCtStoreNorm(raw: unknown): WvCtStore {
  *  its day, else its month's first day; a year only, or nothing, is no date. */
 export function wvCtPublished(date: string): Date | null {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(date || ""));
-    if (!m || m[2] === "00") return null;
+    if (!m || m[1] === "0000" || m[2] === "00") return null;
     const t = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, m[3] === "00" ? 1 : Number(m[3])));
     return isNaN(t.getTime()) ? null : t;
 }
@@ -238,16 +240,20 @@ function recent(date: string, now: Date): boolean {
  *  published in the last 90 days. A citer that left is kept, `gone`; back, it is as
  *  it was. `cited`: the counted papers' items now. A fresh store. */
 export function wvCtDiff(store: WvCtStore, now_: Array<{ key: string; date: string; cites: number[]; dois?: string[] }>, now: Date, seq: number, cited: number[]):
-    { store: WvCtStore; added: string[]; gone: string[]; back: string[] } {
+    { store: WvCtStore; added: string[]; gone: string[]; back: string[]; moved: string[] } {
     const iso = now.toISOString();
     const first = !store.base;
     const before = new Set(store.cited);
     const out: WvCtStore = { v: 1, base: store.base || iso, cited: cited.slice(), citers: {}, diffs: store.diffs.slice() };
     for (const k of Object.keys(store.citers)) out.citers[k] = Object.assign({}, store.citers[k]);
     const added: string[] = [], back: string[] = [], gone: string[] = [];
-    const present = new Set<string>();
+    const present = new Set<string>(now_.map((c) => c.key));
+    // A work's key is its best copy's: copied to My Library, it has another one. Its DOI tells it is the same.
+    const left = new Map<string, string>(), moved: string[] = [];
+    for (const k of Object.keys(out.citers)) if (!present.has(k)) for (const d of out.citers[k].dois || []) left.set(d, k);
     for (const c of now_) {
-        present.add(c.key);
+        const was = out.citers[c.key] ? undefined : (c.dois || []).map((d) => left.get(d)).find((k) => k && out.citers[k]);
+        if (was) { out.citers[c.key] = out.citers[was]; delete out.citers[was]; moved.push(c.key); }
         const had = out.citers[c.key];
         if (had) {
             if (had.gone) { delete had.gone; back.push(c.key); }
@@ -268,7 +274,7 @@ export function wvCtDiff(store: WvCtStore, now_: Array<{ key: string; date: stri
     }
     out.diffs.push({ date: iso, added: added.length, seq });
     out.diffs = out.diffs.slice(-WV_CT_DIFFS_KEPT);
-    return { store: out, added, gone, back };
+    return { store: out, added, gone, back, moved };
 }
 
 /** The You record's store `from` as the one of the record it is merged into, whose own is `to`: what was seen in either is

@@ -118,7 +118,7 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         // enablePeople and collectionsFunnel: on by default in every build since 1.3.0 (MJT 2026-12-08;
         // until then pre-release builds only, test/people-gate.spec.js).
         "enablePeople", "collectionsFunnel",
-        "noteLinkCitations", "enableFeeds", "feedsJournals", "backup.auto", "progressWindowButtons", "peopleToolbarButton",
+        "noteLinkCitations", "enableFeeds", "feedsJournals", "backup.auto", "progressWindowButtons", "peopleToolbarButton", "suggestedToolbarButton",
         "collFunnelShowCollections", "collFunnelShowSearches", "collFunnelShowFeeds", "collFunnelShowSpecial",
         "collFunnelShowFolders", "mergeNewestFirst",
         "paneScope.tags.own", "paneScope.related.own", "paneScope.links.note", "paneScope.links.ann", "paneScope.links.loop", "paneScope.links.broken",

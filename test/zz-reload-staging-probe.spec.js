@@ -8,8 +8,8 @@
 // toolbar, tab bar, title bar). The timeline goes to WV_STAGING_OUT as JSON, `{ runs: [...] }`, one entry per
 // reload: { frames: [[t, src, [visible ids]]], events: [[t, src, "+id" | "-id"]], gaps: [[t, ms]], tNewMs (the new
 // instance seen), initTimes (its _wvInitTimes) } with t in ms from the reload's start.
-// `WV_STAGING_OUT=D:/tmp/x.json runq.py <wt> <tag> z11 test/zz-reload-staging-probe.spec.js`; analysis:
-// D:/tmp/loadfx-stage-analyse.py on the maintainer's machine.
+// `WV_STAGING_OUT=<tmp>/x.json runq.py <wt> <tag> z11 test/zz-reload-staging-probe.spec.js`; analysis:
+// <tmp>/loadfx-stage-analyse.py on the maintainer's machine.
 //
 // ASSERTED (the guard of the pins fix): the row-1 pins come in the same batch as the left bar, never after it.
 // Until loadfx they came ~140-150 ms later, one by one: _wvTbPinSync returned while the new instance had not read

@@ -54,6 +54,15 @@ describe("lib/add-pdf — the fold's watch list", () => {
         expect(wvApSqlUtcMs("")).to.equal(0);
         expect(wvApSqlUtcMs("yesterday")).to.equal(0);
     });
+    it("an unknown date still folds; the latest watch wins in any order; no item or no library, none", () => {
+        const c = { id: 68150, libraryID: 1, doi: w.doi, addedMs: 0 };
+        expect(wvApMatch([w], c, T0 + 1000)).to.equal(w);
+        const w2 = wvApWatchEntry(68141, 1, w.doi, T0 + 120000)!;
+        expect(wvApMatch([w2, w], c, T0 + 130000)).to.equal(w2);
+        expect(wvApMatch([w], { ...c, id: 0 }, T0 + 1000)).to.equal(null);
+        expect(wvApMatch([w], null as never, T0 + 1000)).to.equal(null);
+        expect(wvApWatchEntry(5, 0, "10.5555/x", T0)).to.equal(null);
+    });
 });
 
 describe("lib/add-pdf — Get the PDF in your browser", () => {

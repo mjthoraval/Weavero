@@ -42,7 +42,7 @@ describe("Weavero — the main funnel's top bar, Escape order and 8-px frame", f
         item.addTag("wvtopbar-one");
         item.addTag("wvtopbar-two");
         await item.saveTx({ skipSelect: true });
-        wv._cachedAnnotationTags = null;
+        wv._wvPanelValues = null;
         wv._unifiedSearchMode = "tag";
         inWin(() => { wv._filterState = { groups: [wv._emptyFilterGroup()], activeGroupIndex: 0 }; });
     });
@@ -51,7 +51,7 @@ describe("Weavero — the main funnel's top bar, Escape order and 8-px frame", f
         try { const p = popup(); if (p) p.hidePopup(); } catch (e) {}
         try { inWin(() => wv._clearAllFilters()); } catch (e) {}
         try { await item.eraseTx(); } catch (e) {}
-        wv._cachedAnnotationTags = null;
+        wv._wvPanelValues = null;
     });
 
     it("the Alt+click hint sits in the top bar, between the title and Clear; no bottom hint", async function () {

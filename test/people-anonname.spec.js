@@ -22,6 +22,10 @@ describe("Weavero — Researchers: an author OpenAlex calls Anonymous", function
         if (url.startsWith("https://api.openalex.org/works?")) return { meta: { count: WORKS.length }, results: JSON.parse(JSON.stringify(WORKS)) };
         if (url.startsWith("https://api.openalex.org/awards")) return { meta: { count: 0 }, results: [] };
         if (url.startsWith("https://api.openalex.org/authors/")) return { id: "https://openalex.org/" + OA, display_name: "Ute Ondarra", works_count: 2, last_known_institutions: [] };
+        if (url.startsWith("https://query.wikidata.org/")) return { results: { bindings: [] } };
+        // Nothing there, as each of the two says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (url.startsWith("https://pub.orcid.org/")) return { person: {}, "activities-summary": {} };
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const plain = (s) => String(s || "").replace(/[\u2068\u2069]/g, "");
@@ -83,7 +87,10 @@ describe("Weavero — Researchers: an author OpenAlex calls Anonymous", function
 
     it("the paper pane: its heading and Info", async function () {
         Zotero.Prefs.set("itemPaneHeader", "titleCreatorYear");
-        const w = (await wv._wvPeopleCacheRead(rec.id)).works.find((x) => x.id === "W1"), ip = main().querySelector("[data-wv-pp-sec='works'] .wv-pp-ip");
+        const w = (await wv._wvPeopleCacheRead(rec.id)).works.find((x) => x.id === "W1");
+        // The library read after the record's save draws the page again: its pane is filled anew with the list.
+        await until(() => !wv._wvPpLibT && !wv._wvPpLibBuilding && !wv._wvPpRenderPending && rowOf(1), "the page at rest");
+        const ip = main().querySelector("[data-wv-pp-sec='works'] .wv-pp-ip");
         wv._wvPeopleIpFill(win, ip, { r: { w, ids: null, kind: "web", type: "journalArticle", venue: w.venue, volume: "", issue: "", pages: "", url: "" } });
         await shot("page");
         assert.include(plain(ip.querySelector(".wv-pp-ip-words").textContent), "Wexcombe");

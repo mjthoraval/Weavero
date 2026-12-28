@@ -26,6 +26,8 @@ describe("Weavero — Researchers: a rejected identifier takes what its record g
         if (url.startsWith("https://api.zbmath.org/")) return { result: [] };
         if (url.startsWith("https://theses.fr/")) return { personnes: [] };
         if (url.startsWith("https://api.openalex.org/")) return { meta: { count: 0 }, results: [] };
+        // Nothing there, as the ANR says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     // Where the values of the record are read, each by its own way in.

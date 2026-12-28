@@ -26,6 +26,7 @@ describe("Weavero -- List all Tabs: the search matches tags and creators (curren
     const rowOf = (id) => list().querySelector('.row[data-tab-id="' + id + '"]');
 
     before(async function () {
+        tabIds.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         lib = wvT.lib();
         if (!wv || !lib) wvT.absent("plugin");

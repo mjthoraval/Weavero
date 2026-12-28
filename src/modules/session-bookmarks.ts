@@ -443,5 +443,5 @@ class _SessionBookmarksMixin {
 }
 
 const _sessionBookmarksDescriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(_SessionBookmarksMixin.prototype);
-delete _sessionBookmarksDescriptors.constructor;
+delete (_sessionBookmarksDescriptors as { constructor?: unknown }).constructor;
 export const sessionBookmarksMethods = _sessionBookmarksDescriptors;

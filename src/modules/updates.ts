@@ -75,7 +75,7 @@ interface WvAddonManager {
     shouldAutoUpdate(addon: WvAddon): boolean;
     getAllInstalls(): Promise<WvAddonInstall[]>;
     getInstallForURL(url: string, o: Record<string, unknown>): Promise<WvAddonInstall>;
-    STATE_CANCELLED: number;
+    STATE_AVAILABLE: number; STATE_CANCELLED: number;
     STATE_DOWNLOAD_FAILED: number;
     STATE_INSTALL_FAILED: number;
 }
@@ -141,7 +141,7 @@ class _UpdatesMixin {
     declare _wvUpdInstallEnd: Promise<boolean> | undefined;
     /** The specs' stand-in for Services.prompt: a property set on Services.prompt from the runner's scope is
      *  not seen from the plugin's (each scope has its own reflection of the service), so the real modal opened
-     *  and held both runners (marjane, betaoptp1, 2026-12-09). */
+     *  and held both runners (linux-b, betaoptp1, 2026-12-09). */
     declare _wvPromptOverride: WvUpdPrompt | undefined;
 
     _wvUpdInstalled(): string { return String(this._version || ""); }
@@ -276,7 +276,9 @@ class _UpdatesMixin {
             const installs = await AM.getAllInstalls();
             const busy = installs.find((i) => i && i.version === entry.version
                 && (i.addon ? i.addon.id === ADDON_ID : true)
-                && i.state !== AM.STATE_CANCELLED && i.state !== AM.STATE_DOWNLOAD_FAILED && i.state !== AM.STATE_INSTALL_FAILED);
+                // Found by Zotero's own check and not started (automatic updates off): nothing would end it, and
+                // Settings said "Installing..." for good (2026-12-26). This one is made anew, its link and hash checked.
+                && i.state !== AM.STATE_AVAILABLE && i.state !== AM.STATE_CANCELLED && i.state !== AM.STATE_DOWNLOAD_FAILED && i.state !== AM.STATE_INSTALL_FAILED);
             if (busy) {
                 ends(new Promise((resolve) => {
                     const no = () => resolve(false);
@@ -390,7 +392,9 @@ class _UpdatesMixin {
     /** An offer, once per version per session (auto-updates off, or a test build). */
     _wvUpdOfferNotice(choice: WvUpdChoice) {
         const P = this;
-        const v = choice.entry.version;
+        const entry = choice.entry;
+        if (!entry) return;
+        const v = entry.version;
         P._wvUpdOffered = P._wvUpdOffered || new Set();
         if (P._wvUpdOffered.has(v)) return;
         P._wvUpdOffered.add(v);
@@ -398,12 +402,12 @@ class _UpdatesMixin {
         if (choice.reason === "test-build") {
             this._wvToast(wvStr("weavero-updates-release-out-title", { version: v }, null),
                 [wvStr("weavero-updates-test-build", { version: this._wvUpdInstalled() }, null)],
-                { id: "wv-upd-toast", actions: [{ label: wvStr("weavero-updates-install-version", { version: v }, null), onClick: () => this._wvUpdInstall(choice.entry) }, later] });
+                { id: "wv-upd-toast", actions: [{ label: wvStr("weavero-updates-install-version", { version: v }, null), onClick: () => this._wvUpdInstall(entry) }, later] });
         }
         else {
             this._wvToast(wvStr(choice.reason === "beta" ? "weavero-updates-beta-available-title" : "weavero-updates-release-out-title", { version: v }, null),
                 [wvStr("weavero-updates-offer-manual", null, null)],
-                { id: "wv-upd-toast", accent: "info", actions: [{ label: wvStr("weavero-updates-install", null, null), onClick: () => this._wvUpdInstall(choice.entry) }, later] });
+                { id: "wv-upd-toast", accent: "info", actions: [{ label: wvStr("weavero-updates-install", null, null), onClick: () => this._wvUpdInstall(entry) }, later] });
         }
     }
 

@@ -10,19 +10,35 @@ Connect your whole Zotero library for easier navigation in your research. This d
 
 ## Pages
 
+**Start**
+
 - [Weavero's philosophy](../philosophy.md): why Weavero works the way it does
-- [References and Cited by](references.md)
+- [Every feature](all.md): the whole list, each with a link to its place
+
+**Read a paper**
+
+- [References and Citing Papers](references.md)
+- [Reader outline](outline.md)
 - [Links and relations](links.md)
+- [Notes](notes.md)
+
+**Find papers and people**
+
+- [Researchers and Citing My Work](researchers.md)
+- [Feeds](feeds.md)
+
+**Keep your library in order**
+
 - [Filters](filters.md)
 - [Bookmarks and the collections pane](bookmarks.md)
-- [Reader outline](outline.md)
-- [Notes](notes.md)
 - [Tabs and windows](tabs-and-windows.md)
 - [Default attachment](default-attachment.md)
-- [Feeds](feeds.md)
-- [Researchers and Citing My Work](researchers.md)
-- [Extras](extras.md)
+- [Lists, columns and panes](extras.md)
+
+**Help**
+
 - [Settings, backups and beta versions](settings-and-backups.md)
+- [Report a problem](../reporting.md)
 - [Development](development.md)
 
 ## Before you start
@@ -57,7 +73,7 @@ Most features can be turned on or off in *Settings → Weavero* (see [Settings, 
 
 Each group of features has its page.
 
-- **[References and Cited by](references.md)** — a mark on every reference of a PDF: you have it with its file, you have it without, or you do not have it; a *References* section, with where each one is cited; *Citing Papers*, in your libraries and on OpenAlex; add a paper you do not have, with its PDF when Zotero finds one.
+- **[References and Citing Papers](references.md)** — a mark on every reference of a PDF: you have it with its file, you have it without, or you do not have it; one *Connections* section in the item pane, with the *References*, and where each one is cited, and the *Citing Papers*, in your libraries and on OpenAlex; add a paper you do not have, with its PDF when Zotero finds one.
 - **[Enhanced links and relations](links.md)** — clickable links (URLs, `zotero://`, 17 optional app schemes) in comments and notes; inline or icon + popup, color-coded, with markdown; copy `zotero://` links for items / collections / searches / reader page / location / selection; Ctrl/Shift+click navigation through internal document links (into a split pane or a second window); related-item tools (*Add Related…*, chain badge, *Open Related* submenu, Related column, linked-library highlight).
 - **[Filters](filters.md)** — items-tree filter popup (annotation color/type/comment, attachment & item type, *Has DOI/URL/Related/External Link/Item Links/Edited Outline*, multi-select tag/publication/author/added-by/collection/search) with a removable chip bar; reader annotation filter; Selection Target tri-state; structured tabs menu with a search (title, authors, year, tags) and filters by library, file type and tag.
 - **[Bookmarks](bookmarks.md)** — library bookmarks (items / collections / searches / URLs) via a toolbar dropdown; document bookmarks (in-PDF positions, pages, selected text, annotations) in a reader-sidebar tab, foldered and draggable, with search + funnel filter and hover cards; auto-hide when empty.
@@ -67,7 +83,9 @@ Each group of features has its page.
 - **[Default attachment](default-attachment.md)** — choose which child an item opens: any attachment (PDF or not), a linked URL, or a child note. Stored as a tag, so the choice syncs and survives without the plugin.
 - **[Feeds](feeds.md)** — a Relevance column and sort for feed items, with the reasons for each score; keyword alerts and watched papers; an *In Your Libraries* column.
 - **[Researchers and Citing My Work](researchers.md)** — a record for each researcher you follow, from ORCID, OpenAlex and other sources, looked up when you click; their publications, marked in your libraries or not; their academic family tree; the papers in your libraries that cite yours.
-- **[Extras](extras.md)** — items-list columns (counts of annotations, tags, related items, backlinks, item links and external links); *Added By* for annotations with per-user colors; group-library tab mark; Hide title bar (Firefox-style); *Open in External Viewer*; a searchable **Plugins Manager** with richer plugin cards; *PDF outline text highlight*.
+- **[Lists, columns and panes](extras.md)** — items-list columns (counts of annotations, tags, related items, backlinks, item links and external links); *Added By* for annotations with per-user colors; group-library tab mark; Hide title bar (Firefox-style); *Open in External Viewer*; a searchable **Plugins Manager** with richer plugin cards; *PDF outline text highlight*.
+
+- **[Works with Weavero](works-with.md)** — the plugins Weavero does something for (Annotation Markdown, Better Notes, Default Attachment, Zotero Reading List and two more), with the versions tested.
 
 ## Languages
 

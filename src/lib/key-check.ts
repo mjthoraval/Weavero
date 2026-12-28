@@ -10,16 +10,8 @@
 //   - Semantic Scholar: an unknown key 403 at once; a good one the answer, a 404 for an unknown paper too; often 429,
 //     with a good key as well: that says nothing about the key.
 // The words of an answer's body are never shown nor logged: its status and those fields are all that is read.
+import { WV_KEY_SERVICE_IDS, WvKeyService } from "./key-services";
 import { wvOaKeyTag, wvOaRefusal } from "./openalex";
-
-export type WvKeyService = "openalex" | "s2";
-export const WV_KEY_NAMES: Record<WvKeyService, string> = { openalex: "OpenAlex", s2: "Semantic Scholar" };
-
-/** The one request that tries a key: the cheapest list request; a paper asked for by its DOI. No key in it. */
-export const WV_KEY_URLS: Record<WvKeyService, string> = {
-    openalex: "https://api.openalex.org/works?per-page=1&select=id",
-    s2: "https://api.semanticscholar.org/graph/v1/paper/DOI:10.1038/171737a0?fields=paperId",
-};
 
 /** The pref with the last answers, by service (JSON; "{}" = none). */
 export const WV_KEY_CHECKS_PREF = "weavero.keyChecks";
@@ -45,6 +37,8 @@ export function wvKeyAnswer(service: WvKeyService, status: number, body: unknown
         return good || status === 404 ? say("ok") : status === 401 || status === 403 ? say("refused")
             : status === 429 || status === 503 ? say("busy") : say("unreachable");
     }
+    // NASA ADS: 401 for a wrong key (seen live 2026-12-26); its day used up is not documented, taken for a 429 with nothing left.
+    if (service === "ads" && !good) return say(status === 401 ? "refused" : status === 429 && remaining !== null && Number(remaining) === 0 ? "ok" : status === 429 || status === 503 ? "busy" : "unreachable", status === 429 && remaining !== null && Number(remaining) === 0 ? 0 : null);
     if (good) return say("ok", remaining !== null && /^\d+$/.test(remaining.trim()) ? Number(remaining) : null);
     if (status === 401) return say("refused");
     if (status === 403) return say(/\bkey_not_activated\b/.test(bodyCode(body)) ? "inactive" : "unreachable");
@@ -59,7 +53,7 @@ function kept(json: unknown): Kept {
     try { o = JSON.parse(typeof json === "string" ? json : ""); } catch (e) {}
     const out: Kept = {};
     if (!o || typeof o !== "object") return out;
-    for (const k of ["openalex", "s2"] as const) {
+    for (const k of WV_KEY_SERVICE_IDS) {
         const e = (o as Record<string, { tag?: unknown; at?: unknown; state?: unknown } | null>)[k];
         if (e && typeof e.tag === "string" && e.tag && typeof e.at === "number" && Number.isFinite(e.at) && isVerdict(e.state)) out[k] = { tag: e.tag, at: e.at, state: e.state };
     }

@@ -95,6 +95,39 @@ describe("Weavero — outline undo: add and delete entries", () => {
         await wv._wvUndo(scope);   // the menu test below expects redo = "Delete 2 Outline Entries", undo empty
     });
 
+    // Review of 26 Dec 2026, G14: 2.1 and 2.2 stood under Chapter 1 once "Chapter 2" was deleted.
+    it("a chapter deleted: what is under it stays, one level up, in its place; one undo brings all back", async () => {
+        const at = { libraryID: 1, itemKey: att.itemKey + "L" }, sc = wv._wvOutlineUndoScope(at);
+        const now = () => (wv._wvOutlineDoc(at.libraryID, at.itemKey).entries || []).map((e) => e.indentLevel + " " + e.title);
+        const idOf = (t) => wv._wvOutlineDoc(at.libraryID, at.itemKey).entries.find((e) => e.title === t).id;
+        const full = ["0 One", "1 1.1", "0 Two", "1 2.1", "2 2.1.1", "1 2.2", "0 Three", "1 3.1"];
+        await wv._wvOutlineEnsureCurated(at.libraryID, at.itemKey, "extracted", []);
+        try {
+            for (let i = 0; i < full.length; i++) {
+                await wv._wvOutlineInsertEntry(at.libraryID, at.itemKey, Object.assign(entry(full[i].slice(2), i), { indentLevel: Number(full[i][0]) }), i);
+            }
+            wv._wvUndoClear(sc);
+            const lifted = ["0 One", "1 1.1", "0 2.1", "1 2.1.1", "0 2.2", "0 Three", "1 3.1"];
+            await wv._wvOutlineDeleteEntry(at.libraryID, at.itemKey, idOf("Two"));
+            assert.deepEqual(now(), lifted);
+            assert.deepEqual(wv._wvUndoPeek(sc), { undo: "Delete Outline Entry", redo: null }, "one step, named as a deletion");
+            await wv._wvUndo(sc);
+            assert.deepEqual(now(), full, "undone");
+            await wv._wvRedo(sc);
+            assert.deepEqual(now(), lifted, "done again");
+            await wv._wvUndo(sc);
+            // The chapter and its section at once, in either order.
+            for (const two of [["Two", "2.1"], ["2.1", "Two"]]) {
+                const ids2 = two.map(idOf);
+                await wv._wvUndoBatch(async () => { for (const id of ids2) await wv._wvOutlineDeleteEntry(at.libraryID, at.itemKey, id); });
+                assert.deepEqual(now(), ["0 One", "1 1.1", "0 2.1.1", "0 2.2", "0 Three", "1 3.1"], two.join(" then "));
+                assert.strictEqual(await wv._wvUndo(sc), "Delete 2 Outline Entries");
+                assert.deepEqual(now(), full, two.join(" then ") + ", undone");
+            }
+        }
+        finally { await wv._wvOutlineRevert(at.libraryID, at.itemKey); wv._wvUndoClear(sc); }
+    });
+
     it("the History menu (toolbar arrows): labels + shortcuts, greyed when empty; the tab menu has none", async () => {
         const d = Zotero.getMainWindow().document.implementation.createHTMLDocument("wv-undo-menu");
         // The tab's choice reads the visible panes off the sidebar container.

@@ -75,6 +75,9 @@ export interface WvStoreReadOptions {
      *  gate. ptab140: the Researchers tab's record waited for the copy of every store
      *  (1.6 s at an install on an empty test profile, up to the gate's 20 s cap). */
     gate?: "file";
+    /** The file holds the user's own work: from this read on, one that another hand changed is
+     *  copied aside before any write of Weavero's goes over it ("ANOTHER HAND ON THE FILE"). */
+    guard?: boolean;
 }
 
 /** The part of the startup gate that holds a READ of `path`: a promise, or null for the
@@ -266,6 +269,154 @@ function wvWriteEnds(w: { path: string }): void {
     if (hold) { try { const b = wvQuitBarrier(); if (b) b.removeBlocker(hold); } catch (e) {} }
 }
 
+// ANOTHER HAND ON THE FILE. A store is read once, then lives in memory: a file changed while Zotero runs (a copy
+// put back by hand, a data folder that a sync program shares between two computers) was replaced by the next save,
+// an automatic one too, without a copy or a word (2026-12-27). A store of the user's own work says `guard` when it is
+// read; every write of its file then looks first whether the file is still the one Weavero last read or wrote: by its
+// date and size, and when these differ by its content, for a sync program may touch a file and change nothing. One
+// that did change is copied to `<file>.replaced-<time>`, and the write goes on.
+//  - The same content is kept once: another copy that has it is enough.
+//  - At most WV_REPLACED_KEEP copies of a file, and WV_REPLACED_BYTES of them. Two computers with Zotero open on one folder can answer each other at
+//    every save, and the open session saves up to once every 0.7 s. The first and the last always stay; what goes is
+//    the copy made soonest after the one before it, so the first of an earlier time stays too.
+//  - Read twice in one run, with another content the second time: Weavero may keep the first answer (two that ask at
+//    the same time), so the next write copies the file. One copy too many when it kept the second.
+//  - No copy possible (or the file cannot be looked at): nothing is written, and the write answers that it failed. The
+//    change stays in memory, and the next save tries again. A quit waits WV_STORE_QUIT_MS for it at most.
+//  - Not seen: a change made while the write itself is under way, after the last look (the new file is written beside,
+//    then takes the name); one that keeps the size, made in the instant between Weavero's write and its look at the
+//    date; one that puts size and date back as they were.
+// lib/backup.ts: such a copy is in no backup, and a restore leaves it alone. Nothing else of Weavero's removes one.
+// Guards: test/unit/store-outside.unit.ts, test/store-edits-not-lost.spec.js, test/backups.spec.js.
+
+export const WV_REPLACED_KEEP = 20;
+/** The most the copies of one file take together; the first and the last stay, whatever their size. */
+export const WV_REPLACED_BYTES = 200 * 1024 * 1024;
+
+/** A guarded file as Weavero last read or wrote it. `digest`: "" for no file, "?" for one that could not be looked at. */
+interface WvKnownFile { size: number; at: number; digest: string }
+const wvKnown = new Map<string, WvKnownFile>();
+/** Not known: the next write copies the file. One too many, none lost. */
+const WV_UNKNOWN: WvKnownFile = { size: -1, at: -1, digest: "?" };
+/** The same, while a file is looked at for the first time. */
+const WV_FIRST_LOOK: WvKnownFile = { ...WV_UNKNOWN };
+/** The end of a copy's name until it is whole. Each Weavero has its own: two computers on one folder, writing into the
+ *  same one, could name as whole what the other had just begun. */
+const WV_PART = ".replaced-part-" + Math.random().toString(36).slice(2, 10);
+
+/** The size and date of the file at `path`, null when there is none; one that is there and cannot be looked at throws. */
+async function wvLook(path: string): Promise<{ size: number; at: number } | null> {
+    try { const st = await IOUtils.stat(path); return { size: Number(st.size), at: Number(st.lastModified) }; }
+    catch (e) { if (await IOUtils.exists(path)) throw e; return null; }
+}
+
+/** The file at `path` as it is now, for Weavero's own; `wrote`: the bytes just written to it. Another size, or a date that
+ *  moves while the content is read: another hand came in between, and the file is not taken for Weavero's own ("?"). */
+async function wvSeen(path: string, wrote?: number): Promise<WvKnownFile> {
+    try {
+        const st = await wvLook(path);
+        const digest = st ? await IOUtils.computeHexDigest(path, "sha256") : "";
+        const end = await wvLook(path);
+        if (st && end && st.size === end.size && st.at === end.at && (wrote === undefined || wrote === st.size)) return { ...st, digest };
+        if (!st && !end) return { size: 0, at: 0, digest: "" };
+    }
+    catch (e) { wvLogError(e); }
+    return WV_UNKNOWN;
+}
+
+/** Weavero reads the file at `path`. Read before, it may be the earlier answer that the store keeps (two that ask at the
+ *  same time): another content now is then not taken for known. */
+async function wvKnowRead(path: string): Promise<void> {
+    if (!wvKnown.has(path)) wvKnown.set(path, WV_FIRST_LOOK);
+    const seen = await wvSeen(path), was = wvKnown.get(path);
+    wvKnown.set(path, was && was !== WV_FIRST_LOOK && was.digest !== seen.digest ? WV_UNKNOWN : seen);
+}
+
+/** The copies of `path` made here, the oldest first. */
+async function wvReplacedOf(path: string): Promise<{ path: string; at: number }[]> {
+    const head = PathUtils.filename(path) + ".replaced-", out: { path: string; at: number }[] = [];
+    for (const p of await IOUtils.getChildren(PathUtils.parent(path) as string)) {
+        const n = PathUtils.filename(p);
+        if (n.startsWith(head) && /^\d{13,15}$/.test(n.slice(head.length))) out.push({ path: p, at: Number(n.slice(head.length)) });
+    }
+    return out.sort((a, b) => a.at - b.at);
+}
+
+/** A part older than this is what a crash left, no copy being made. */
+const WV_PART_OLD_MS = 24 * 3600 * 1000;
+
+/** The parts of other starts, or other computers, that no one finishes. A younger one may be being written now. */
+async function wvPartsClean(path: string): Promise<void> {
+    const head = PathUtils.filename(path) + ".replaced-part-";
+    for (const p of await IOUtils.getChildren(PathUtils.parent(path) as string)) {
+        if (!PathUtils.filename(p).startsWith(head)) continue;
+        try {
+            // Both dates: Windows gives a copy the date of what it copies.
+            const st = await IOUtils.stat(p);
+            if (Date.now() - Math.max(Number(st.lastModified) || 0, Number(st.creationTime) || 0) > WV_PART_OLD_MS) await IOUtils.remove(p, { ignoreAbsent: true });
+        }
+        catch (e) { wvLogError(e); }
+    }
+}
+
+/** Too many copies, or too large together: the one made soonest after its predecessor goes, never the first nor the last.
+ *  One that cannot be removed stays, and the next in line goes. */
+async function wvReplacedThin(path: string): Promise<void> {
+    await wvPartsClean(path);
+    const all: { path: string; at: number; size: number }[] = [];
+    for (const c of await wvReplacedOf(path)) {
+        let size = 0;   // not to be looked at: counted as one copy, of no size
+        try { size = (await wvLook(c.path))?.size || 0; } catch (e) { wvLogError(e); }
+        all.push({ ...c, size });
+    }
+    const stays = new Set<string>();
+    while (all.length > WV_REPLACED_KEEP || all.reduce((n, c) => n + c.size, 0) > WV_REPLACED_BYTES) {
+        let i = 0;
+        for (let k = 1; k < all.length - 1; k++) if (!stays.has(all[k].path) && (!i || all[k].at - all[k - 1].at < all[i].at - all[i - 1].at)) i = k;
+        if (!i) return;
+        try { await IOUtils.remove(all[i].path, { ignoreAbsent: true }); all.splice(i, 1); }
+        catch (e) { wvLogError(e); stays.add(all[i].path); }
+    }
+}
+
+/** Before each attempt of a write: a guarded file that is not the one Weavero knows is copied aside. One try: refused, or
+ *  the file changed again meanwhile, it throws, and the attempt has failed (the write's own waits are the only ones). */
+async function wvKeepReplaced(path: string): Promise<void> {
+    const known = wvKnown.get(path);
+    if (!known) return;
+    const st = await wvLook(path);
+    if (!st || (st.size === known.size && st.at === known.at)) return;
+    await wvKeepOne(path, st.size, known.digest);
+    const end = await wvLook(path);
+    if (end && (end.size !== st.size || end.at !== st.at)) throw new Error("changed again while it was looked at");
+}
+
+/** The file at `path`, of `size` bytes, copied aside unless its content is `own` or that of a copy there is. */
+async function wvKeepOne(path: string, size: number, own: string): Promise<void> {
+    const digest = await IOUtils.computeHexDigest(path, "sha256");
+    if (digest === own) return;
+    const all = await wvReplacedOf(path);
+    for (const c of all) {
+        // The size first: a slow disk would read up to WV_REPLACED_KEEP files here, and a quit waits for it.
+        try { if ((await wvLook(c.path))?.size === size && await IOUtils.computeHexDigest(c.path, "sha256") === digest) return; }
+        catch (e) { wvLogError(e); }   // not known to be the same: one more copy
+    }
+    // After every copy there is, one made by a computer whose clock is ahead included: the last one is never thinned.
+    const copy = path + ".replaced-" + Math.max(Date.now(), all.length ? all[all.length - 1].at + 1 : 0);
+    // Whole before it has the name of a copy: one cut short (a full disk) is never taken for one.
+    const part = path + WV_PART;
+    try {
+        await IOUtils.copy(path, part);
+        await IOUtils.move(part, copy, { noOverwrite: true });
+    }
+    catch (e) {
+        try { await IOUtils.remove(part, { ignoreAbsent: true }); } catch (e2) { wvLogError(e2); }   // the next copy goes over it
+        throw e;
+    }
+    Zotero.debug("[Weavero] " + path + " was changed by another program since Weavero read or wrote it: copied to " + copy + " before the save");
+    try { await wvReplacedThin(path); } catch (e) { wvLogError(e); }
+}
+
 /** Issue an atomic, serialised write of `doc` to `path`. The snapshot is
  *  taken NOW; the I/O runs on the path's chain. Returns the chain so a
  *  caller can await durability; it never rejects. A quit waits for it (above).
@@ -289,9 +440,18 @@ export function wvStoreWrite(path: string, doc: any, opts?: WvStoreWriteOptions)
             if (rotate) {
                 let prev: any = null;
                 try { prev = JSON.parse(await IOUtils.readUTF8(path)); } catch (e) {}   // none / unreadable: nothing to rotate
-                try { if (rotate(prev)) await IOUtils.copy(path, path + ".bak"); } catch (e) {}
+                try { if (rotate(prev)) await IOUtils.copy(path, path + ".bak"); } catch (e) { wvLogError(e); }
             }
-            await wvStoreRetry("store write", path, () => IOUtils.writeUTF8(path, snapshot, wopts));
+            let wrote: number | undefined;
+            await wvStoreRetry("store write", path, async () => {
+                // Again at each attempt: what refuses a write on Windows can be the very program that is replacing the file.
+                await wvKeepReplaced(path);
+                wrote = await IOUtils.writeUTF8(path, snapshot, wopts);
+            });
+            if (wvKnown.has(path)) {
+                wvKnown.set(path, WV_UNKNOWN);
+                wvKnown.set(path, await wvSeen(path, wrote));
+            }
         })
         .catch((e: any) => {
             outcome.ok = false;
@@ -325,6 +485,7 @@ export async function wvStoreRead(path: string, opts?: WvStoreReadOptions): Prom
     // Refused, it is no "missing": the read below says what the file is (review 2026-12-24).
     let exists = true;
     try { exists = await IOUtils.exists(path); } catch (e) {}
+    if (opts && opts.guard) await wvKnowRead(path);   // before the content is read: changed between the two, it is copied, not lost
     if (!exists) return { status: "missing", doc: null };
     // Zotero's own reader (not IOUtils.readUTF8): what every store used, and
     // what the suite can stub to simulate a transient read failure. A
@@ -383,9 +544,15 @@ export async function wvStoreRead(path: string, opts?: WvStoreReadOptions): Prom
     }
 }
 
-/** Remove `path` (absent is fine), after its pending writes. */
+/** Zotero's error log, for what the user can do nothing about; never throws. */
+function wvLogError(e: unknown): void {
+    try { Zotero.logError(e as Error); } catch (e2) {}   // ignored: the log itself, nowhere left to say it
+}
+
+/** Remove `path` (absent is fine), after its pending writes; tried again as a write is, for the
+ *  same refusals. One refused for good goes to the error log. */
 export async function wvStoreRemove(path: string): Promise<void> {
     try { await wvStoreGate(); } catch (e) {}
     try { await wvStoreChain(path); } catch (e) {}
-    try { await IOUtils.remove(path, { ignoreAbsent: true }); } catch (e) {}
+    try { await wvStoreRetry("store remove", path, () => IOUtils.remove(path, { ignoreAbsent: true })); } catch (e) { wvLogError(e); }
 }

@@ -12,6 +12,12 @@ before a release (about 15–20 minutes); the exhaustive matrix is
 [resilience-testing](resilience-testing.md) and
 [taskbar-overlay-testing](taskbar-overlay-testing.md).
 
+**The item pane's sections.** *References*, *Citing Papers*, *Item Links* and
+*Backlinks* are by default lines of one *Connections* section. Where a check
+names one of these sections, click *Show All* on its line first, then do the
+check there; do it again after *Show as Four Sections*, in the right-click
+menu of the section's header.
+
 ## Why a synthetic event proves nothing here
 
 1. **The reader cancels presses in `reader.html`.** Its FocusManager calls
@@ -231,6 +237,19 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       an outside wheel in its widget layer while a menu is open (no DOM event
       exists); only a real wheel reaches that code.
 
+- [ ] Reference menu, a click then a key. Open the menu of a reference whose
+      item has more than eight attachments, click **Show N More** and leave the
+      pointer where it is, press Down → the first of the rows just shown is
+      highlighted (Up, in a menu opened again: the row just before them). Then,
+      for a reference that several items fit, choose one, click **Change**,
+      click **Let Weavero Decide**, press Down → the highlight is on a **Use
+      This Item** where that button was, not on the menu's first entry.
+      *Code:* `src/modules/refs.ts` (`refsKeysFrom`, `refsFromStep`). *Why:*
+      Firefox takes the highlight away when an entry goes from under the
+      resting pointer. The specs send trusted mouse events at a chosen point,
+      but no real cursor rests on the menu, and the system may send moves of
+      its own as the menu changes size under it.
+
 ## Items list and collections
 
 - [ ] **Always.** Click a link in an annotation comment row of the items
@@ -259,7 +278,7 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       reference you have with a PDF → its PDF opens, as a double-click on
       that item in the items list opens it; the single click before it still
       shows the entry in the PDF (in a reader tab), once. Double-click a
-      Cited by row → the citing paper's file opens, as from the items list;
+      Citing Papers row → the citing paper's file opens, as from the items list;
       in a reader tab a single click still opens it at the citation. In the
       LIBRARY's item pane: a single click only selects the row (nothing
       opens), a double-click opens ONE tab, and the row's ⋯ → Go to the
@@ -504,8 +523,9 @@ before a release (about 15–20 minutes); the exhaustive matrix is
       place, semibold, in the lesser grey, on the card's first line, light
       and dark; rest the pointer on it → the tooltip says what the column
       is. One line per place, *p. 790*, then *p. 790
-      (2)* for a second place on that page; more than seven places → six
-      lines, then *N more…*. The attachments under it all, the menu's whole
+      (2)* for a second place on that page; more than seven places → seven
+      lines in sight and Zotero's scroll bar at the right, seen without
+      pointing at it, no number under it. The attachments under it all, the menu's whole
       width; the buttons at the card's foot. A reference the paper never
       cites (or Zotero links none to it) → no column, the card as wide as
       before. Then:
@@ -514,11 +534,17 @@ before a release (about 15–20 minutes); the exhaustive matrix is
         at the citation, marked on its words;
       - the keyboard: ↓ through the buttons, then the places, each picture
         at once; Enter → the place; Escape → the picture, then the menu;
-      - *N more…* (a reference cited more than seven times, Barenblatt
-        1996) → a submenu of every place (its page and sentence) opens beside it (pointer or
-        →); resting on one shows its picture beside the submenu; a click →
-        the PDF at the citation; the References section draws no line
-        under the row (MJT 2026-12-20 16:11);
+      - more than seven places (Barenblatt 1996): the wheel over the column
+        scrolls it, never the page behind, also at its first and last place;
+        the picture goes as it scrolls, then the picture of the place now
+        under the pointer comes; ↓ reaches every place and brings it into
+        sight; the bar can be dragged;
+      - the picture beside the card, never behind or over it, with the card
+        near the window's left edge, then near its right edge; the same from
+        the list of a right-click on the row in the References section
+        (*Cited on ▸*: page and sentence): clear of that list AND of its menu;
+      - the References section draws no line under the row (MJT 2026-12-20
+        16:11);
       - a reference in none of your libraries (its grey ring, or a
         right-click on its References row) shows the same column beside the
         ring's card (next case);
@@ -526,7 +552,8 @@ before a release (about 15–20 minutes); the exhaustive matrix is
         125 %: nothing cut in the column (its header whole), no second line
         in a place's label, the tint still reaching the edges;
       - the highlight of a place (pointer or ↓) still reads on the tint.
-      *Code:* `src/modules/refs.ts` (`_wvRefsCardCites`, `_wvRefsCitesMoreMenu`).
+      *Code:* `src/modules/refs.ts` (`_wvRefsCardCites`, `_wvRefsCitesPlaces`),
+      `src/modules/cites-list.ts`, `src/modules/cite-preview.ts`.
       *Why:* the menu is sized by its first layout and drawn by the OS;
       only a real menu shows the column's width, its keys and its pictures
       as they are.

@@ -331,8 +331,7 @@ describe("Weavero — the funnel above the collections pane", function () {
         // this spec only (probed test by test, 2026-11-27).
         try {
             if (focusWas && !focusWas.closed && Services.focus.activeWindow !== focusWas) {
-                focusWas.focus();
-                await wvT.waitFor(() => Services.focus.activeWindow === focusWas || null, 3000, 50);
+                await wvT.waitFor(() => Services.focus.activeWindow === focusWas || (focusWas.focus(), null), 3000, 100);
             }
         } catch (e) {}
     });
@@ -1175,7 +1174,7 @@ describe("Weavero — the funnel above the collections pane", function () {
     it("two windows keep their own funnels", async function () {
         const w2 = await wvT.openMainWindow();
         assert.ok(w2, "a second main window");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         const cv2 = w2.ZoteroPane.collectionsView;
         try {
             await settle(() => has("C" + colA.id, cv2), "fixture: the second window's tree");
@@ -1232,7 +1231,7 @@ describe("Weavero — the funnel above the collections pane", function () {
             assert.isUndefined(wv._wvCfCapture(win), "the window now follows the default");
             w2 = await wvT.openMainWindow();
             assert.ok(w2, "a second main window");
-            try { win.focus(); } catch (e) {}
+            await wvT.front(win);
             const cv2 = w2.ZoteroPane.collectionsView;
             await settle(() => has("C" + colA.id, cv2) && !has("T" + L, cv2) && !has("L" + G.libraryID, cv2), "a new window starts from the default");
             await set({ kinds: { inc: [], exc: [] }, libs: { inc: [], exc: [] }, secs: { inc: [], exc: [] } });
@@ -1629,7 +1628,7 @@ describe("Weavero — the funnel above the collections pane", function () {
             assert.deepEqual(JSON.parse(String(Zotero.Prefs.get(DEF))).pins, [gKey(), kGone], "the default holds the pins");
             w2 = await wvT.openMainWindow();
             assert.ok(w2, "a second main window");
-            try { win.focus(); } catch (e) {}
+            await wvT.front(win);
             assert.deepEqual(wv._wvCfPinned(w2), [gKey()], "a new window starts with the default's pins");
             // Reset to Default after an unpin: the default's pins back.
             await wv._wvCfPin(win, gKey(), false);

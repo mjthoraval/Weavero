@@ -7,8 +7,8 @@ update restart deleted a live Weavero tab group** whose members were BN
 note tabs (see §4; root cause was Weavero's boot-time empty-group
 reconciler, hardened the same day). Companion docs:
 [disable-testing.md](disable-testing.md), [restart-testing.md](restart-testing.md),
-[resilience-testing.md](resilience-testing.md); the honest state of
-plugin-compat automation lives in [TESTING.md](../TESTING.md) (roadmap #6).
+[resilience-testing.md](resilience-testing.md). What is automated is under
+[Automation status](#automation-status) below.
 
 Run this when: a new BN version installs (beta or release), a Weavero
 release touches note-editor / note-tab / link code, or a new Zotero beta
@@ -119,8 +119,13 @@ scriptable end-to-end via the dev bridge.
 
 ## Automation status
 
-Manual protocol today. The roadmap's plugin-compatibility CI tier
-(TESTING.md #6) would install a pinned BN XPI in a separate job and
-encode §1 and §3 as specs; §4 needs a scripted AddonManager
-disable/enable cycle, which the disable protocol already exercises for
-Weavero itself.
+Partly automated. `npm run test:compat` installs a pinned BN and checks,
+in `test/plugin-compat.spec.js`, that both plugins run together, that BN
+still registers the `zotero://note` links of §1, that Weavero's decorations
+appear in an editor BN has changed without altering the stored note, that
+edits are saved, and that Weavero's outline takes the place of BN's in a
+note tab. It runs on the developer's machine, not in CI
+([TESTING.md](https://github.com/mjthoraval/Weavero/blob/main/TESTING.md)).
+
+Still by hand: the rest of §1, §2 and §3, and all of §4 (a restart and an
+update of BN with a live tab group).

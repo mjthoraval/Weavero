@@ -6,7 +6,7 @@
 import { expect } from "chai";
 import {
     WV_PR_BRANCH, WV_PR_KEEP_STATE, wvPrKeep, wvPrPlan, wvPrTypeOf, wvPrValidKey, wvPrFileName, wvPrDoc, wvPrSamePrefs,
-    wvPrParse, wvPrRestorePlan,
+    wvPrParse, wvPrRestorePlan, wvPrErrText,
 } from "../../src/lib/prefs-reset";
 import { WV_BK_SETTINGS_FORMAT, WV_BK_SCHEMA } from "../../src/lib/backup";
 
@@ -53,6 +53,12 @@ describe("lib/prefs-reset -- values and names", () => {
         expect(wvPrFileName("reset", d)).to.equal("prefs-before-reset-20260102-030405.json");
         expect(wvPrFileName("reset", d, 1)).to.equal("prefs-before-reset-20260102-030405.json");
         expect(wvPrFileName("restore", d, 2)).to.equal("prefs-before-restore-20260102-030405-2.json");
+    });
+    it("the lowest whole number Gecko holds, and one below it", () => {
+        expect([wvPrTypeOf(-(2 ** 31)), wvPrTypeOf(-(2 ** 31) - 1)]).to.deep.equal(["int", null]);
+    });
+    it("an error's text", () => {
+        expect([new Error("full"), "x", { message: 5 }, null, undefined].map(wvPrErrText)).to.deep.equal(["full", "x", "5", "null", ""]);
     });
 });
 

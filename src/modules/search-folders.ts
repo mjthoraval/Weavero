@@ -45,6 +45,7 @@ import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { winOf } from "../lib/dom";
 import { wvTimeout } from "../lib/timers";
 import { wvSfBuildTree, wvSfFlatFolders, wvSfChainOf, wvSfIsUnder, WvSfLibStore, WvSfNode, WvSfSearchIn } from "../lib/search-folders";
+import { wvCollMenuRows } from "../lib/coll-menu";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -149,7 +150,7 @@ class _SearchFoldersMixin {
         this._wvSfLoading = (async () => {
             let doc: any = null;
             try {
-                const r = await wvStoreRead(this._wvSfPath());
+                const r = await wvStoreRead(this._wvSfPath(), { guard: true });
                 // lib/store.ts: unreadable = kept, and no write may replace it this session.
                 this._wvSfReadOnly = r.status === "io-error";
                 if (r.status === "ok" && r.doc && r.doc.libs && typeof r.doc.libs === "object" && !Array.isArray(r.doc.libs)) doc = r.doc;
@@ -737,7 +738,7 @@ class _SearchFoldersMixin {
         let row: any = null;
         try {
             if (t && t.cv && Date.now() - t.at < 3000) row = t.cv.getRow(t.index);
-            if (!row) { const cv = win.ZoteroPane && win.ZoteroPane.collectionsView; row = cv ? cv.getRow(cv.selection.focused) : null; }
+            if (!row) row = wvCollMenuRows(win)[0] || null;   // a pinned row: no row of the tree under the pointer
         } catch (e) {}
         if (!row || !this._wvGfIsPaneTree(row.view || (t && t.cv))) {
             // Zotero 10's rows hold no view: the recorded tree stands in.

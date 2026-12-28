@@ -1,0 +1,151 @@
+{
+  "_about": "The files under src/ over the size limit, with their lines, held by scripts/check-size.mjs (prebuild, CI). Written by its --update, never by hand; after a merge conflict take either side and run `node scripts/check-size.mjs --update --cut \"<version>\"`.",
+  "start": {
+    "date": "2026-12-26",
+    "files": 60,
+    "lines": 228875
+  },
+  "files": {
+    "src/features.ts": 2151,
+    "src/index.ts": 6302,
+    "src/lib/cite-find.ts": 2344,
+    "src/lib/outline-build.ts": 2471,
+    "src/lib/people-list.ts": 1383,
+    "src/lib/people-record.ts": 1760,
+    "src/lib/people-sources.ts": 1107,
+    "src/lib/ref-citedby.ts": 1326,
+    "src/lib/ref-cites.ts": 1126,
+    "src/lib/ref-list.ts": 4434,
+    "src/lib/ref-match.ts": 2510,
+    "src/modules/add-missing.ts": 2208,
+    "src/modules/annotation.ts": 1033,
+    "src/modules/attachments.ts": 2537,
+    "src/modules/backlinks.ts": 4710,
+    "src/modules/backups.ts": 1452,
+    "src/modules/bookmarks-pane.ts": 1568,
+    "src/modules/bookmarks.ts": 6033,
+    "src/modules/cited-by.ts": 3990,
+    "src/modules/citing.ts": 1118,
+    "src/modules/coll-funnel.ts": 1988,
+    "src/modules/connections-window.ts": 1181,
+    "src/modules/constants.ts": 3127,
+    "src/modules/feeds-graphical.ts": 1020,
+    "src/modules/feeds.ts": 3479,
+    "src/modules/filter.ts": 16127,
+    "src/modules/group-fold.ts": 1495,
+    "src/modules/left-tabs.ts": 1136,
+    "src/modules/list-filter.ts": 1542,
+    "src/modules/note-editor.ts": 2129,
+    "src/modules/note-nav.ts": 1572,
+    "src/modules/pane-lock.ts": 1238,
+    "src/modules/pane.ts": 16315,
+    "src/modules/people-ipform.ts": 1070,
+    "src/modules/people-lineage.ts": 1970,
+    "src/modules/people-notetwice.ts": 1030,
+    "src/modules/people-pane.ts": 1837,
+    "src/modules/people-sources-page.ts": 1075,
+    "src/modules/people-table.ts": 2383,
+    "src/modules/people-wtable.ts": 1266,
+    "src/modules/people.ts": 8518,
+    "src/modules/prefs-observers.ts": 1189,
+    "src/modules/reader-panels.ts": 29130,
+    "src/modules/reader.ts": 19512,
+    "src/modules/refs.ts": 9814,
+    "src/modules/sdt-build.ts": 1673,
+    "src/modules/search-folders.ts": 1141,
+    "src/modules/sessions.ts": 3104,
+    "src/modules/set-lists.ts": 1143,
+    "src/modules/suggested-view.ts": 1147,
+    "src/modules/tab-groups.ts": 7260,
+    "src/modules/tab-split-follow.ts": 1019,
+    "src/modules/tab-split.ts": 4563,
+    "src/modules/tabs.ts": 16543,
+    "src/modules/upstream-fixes.ts": 1576,
+    "src/modules/url.ts": 2648,
+    "src/modules/window-wiring.ts": 1333,
+    "src/note-editor-inject.ts": 1198,
+    "src/prefs/index.ts": 2586
+  },
+  "raises": [
+    {
+      "date": "2026-12-26",
+      "reason": "350: the repairs of several branches in people.ts; sessions.ts: sesskeep150, the repair of windows that were lost, +44 lines (master, 26 Dec 2026); tabs.ts: the sessions repairs, the page tabs and the twins of Zotero 11 (master, 26 Dec 2026)",
+      "files": [
+        "src/modules/sessions.ts: 3016 -> 3060 (+44)",
+        "src/modules/tabs.ts: 16504 -> 16567 (+63)"
+      ]
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "refslearn147: the rules that read and match references, reviewed as one; ref-list.ts is split right after 1.4.0 (the master's decision, 2026-12-26)",
+      "files": [
+        "src/lib/ref-list.ts: 3381 -> 4343 (+962)",
+        "src/lib/ref-match.ts: 2395 -> 2512 (+117)"
+      ]
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "351: cited-by.ts, OpenAlex's reference lists (join351) with the reading's repairs (refs351); suggested-view.ts, the marks and the funnel of Suggested (suggmarks150, suggfunnel150). For the master to agree.",
+      "files": [
+        "src/modules/cited-by.ts: 3938 -> 3990 (+52)",
+        "src/modules/suggested-view.ts: 1097 -> 1147 (+50)"
+      ]
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "351: the registrations of the joined branches in index.ts (connections, map of people, split view, suggested); agreed by the master up to 6430",
+      "files": [
+        "src/index.ts: 6365 -> 6406 (+41)"
+      ]
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "the lists of linked items kept per library, where the filter that reads them is",
+      "files": [
+        "src/modules/filter.ts: 16081 -> 16146 (+65)"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "352: 43 lines of repairs inside existing reader code (readerfix151 31, three earlier ones 12), 3 over the allowance; accepted by the master, 27 Dec 2026. A piece of reader.ts goes to a module of its own next.",
+      "files": [
+        "src/modules/reader.ts: 19479 -> 19522 (+43)"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "352: a bookmark's name being typed in the reader's list is not cut by a redraw (gaps151-g21c, 7 lines), 5 over the allowance; accepted by the master, 27 Dec 2026. A piece of reader-panels.ts goes to a module of its own in 353.",
+      "files": [
+        "src/modules/reader-panels.ts: 29361 -> 29406 (+45)"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "refslices353: the reading of a list in steps belongs to the functions it cuts; ref-list.ts is split right after 1.4.0",
+      "files": [
+        "src/lib/ref-list.ts: 4343 -> 4434 (+91)"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "features.ts is the register of features: one title line per feature whose name is too long for the generated list (docs/features/all.md)",
+      "files": [
+        "src/features.ts: 2073 -> 2151 (+78)"
+      ]
+    },
+    {
+      "date": "2026-12-27",
+      "reason": "refspane357 (the late References of a PDF just read) and refsall357 (the repairs of the reading of references) each add their calls where the References section is drawn; their logic is in files of its own",
+      "files": [
+        "src/modules/refs.ts: 9766 -> 9814 (+48)"
+      ]
+    },
+    {
+      "date": "2026-12-28",
+      "reason": "tabscroll359: the session list's padding and thin bar, four lines of a style that has to stand beside the others of the Tabs menu, with the reason for its border-box",
+      "files": [
+        "src/modules/sessions.ts: 3060 -> 3104 (+44)"
+      ]
+    }
+  ]
+}

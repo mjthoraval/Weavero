@@ -18,4 +18,5 @@ describe("lib/csl-html", () => {
         expect(wvCslClass("csl-entry wv-refs-url nocase x csl-left-margin")).to.equal("csl-entry nocase csl-left-margin");
         expect(wvCslClass(undefined)).to.equal("");
     });
+    it("the nodecor mark is kept", () => expect(wvCslClass("csl-entry nodecor")).to.equal("csl-entry nodecor"));
 });

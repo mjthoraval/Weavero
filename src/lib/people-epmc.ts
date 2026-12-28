@@ -11,6 +11,7 @@
 
 import { wvPpFold, wvPpNormId } from "./people-record";
 import type { WvPpWork } from "./people-sources";
+import { wvTagRe } from "./tag-re";
 
 /** A work as Europe PMC lists it, as the cache keeps it. */
 export interface WvPpEpmcWork {
@@ -24,11 +25,15 @@ export interface WvPpEpmcWork {
     venue: string;
     /** The authors as it writes them: "Wintle RS, Orme JA". */
     by: string;
+    /** How many authors, when `by` is cut (kept since 2026-12-26; a list kept before has none). */
+    n?: number;
     /** A preprint. */
     pre: boolean;
     /** For a work of its own: its abstract, once the user's click asked for it (Look Up What Is Missing), and the day. */
     abs?: string;
     absDate?: string;
+    /** Kept whole (wvPpEpmcAbsOld). */
+    absWhole?: boolean;
 }
 
 /** The newest first (its own order follows the date nearly, not quite); `upto`: those of the years up to that one, for the rest
@@ -48,14 +53,13 @@ const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "n
 const NAMED: Record<string, string> = { lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", amp: "&" };
 /** `t` with each `tag` replaced. Up to the last ">" only: after it, each "<" would be read to the text's end for nothing. */
 const untag = (t: string, tag: RegExp, by: string): string => { const end = t.lastIndexOf(">") + 1; return t.slice(0, end).replace(tag, by) + t.slice(end); };
+const BLOCK = wvTagRe("h\\d|p|br|div|sec|title|list|list-item"), INLINE = wvTagRe("i|b|u|em|strong|sup|sub|sc|span|a|tt|small|italic|bold|underline|inline-formula");
 /** A title or an abstract as plain text: Europe PMC sends its markup, sometimes escaped ("&lt;i&gt;"). A "<" that opens none
- *  of its tags is text ("Re < 100"). */
+ *  of its tags is text ("Re < 100", "0.01<p<0.05"). */
 export function wvPpEpmcText(v: unknown): string {
     const text = str(v)
         .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi, (m, d: string, h: string, n: string) => { const c = d ? Number(d) : h ? parseInt(h, 16) : 0; return n ? NAMED[n.toLowerCase()] ?? m : c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m; });
-    return untag(untag(text, /<\/?(?:h\d|p|br|div|sec|title|list|list-item)\b[^>]*>/gi, " "),
-        /<\/?(?:i|b|u|em|strong|sup|sub|sc|span|a|tt|small|italic|bold|underline|inline-formula)\b[^>]*>/gi, "")
-        .replace(/\s+/g, " ").trim();
+    return untag(untag(text, BLOCK, " "), INLINE, "").replace(/\s+/g, " ").trim();
 }
 
 type Raw = Record<string, unknown>;
@@ -77,15 +81,16 @@ export function wvPpEpmcWorks(json: unknown): WvPpEpmcWork[] | null {
         if (keys.some((k) => had.has(k))) continue;
         for (const k of keys) had.add(k);
         const y = Number(r.pubYear), venue = r.journalTitle || (r.bookOrReportDetails as { publisher?: unknown } | undefined)?.publisher;
+        const by = wvPpEpmcText(r.authorString).replace(/\.$/, "");
         out.push({ src, id, doi, pmid, title, year: Number.isInteger(y) && y > 1000 && y < 3000 ? y : null, venue: wvPpEpmcText(venue),
-            by: wvPpEpmcText(r.authorString).replace(/\.$/, "").slice(0, BY_MAX), pre: src === "PPR" });
+            by: by.slice(0, BY_MAX), ...(by.length > BY_MAX ? { n: byOf({ by }).length } : {}), pre: src === "PPR" });
     }
     return out;
 }
 
 /** "Wintle RS" as names are written elsewhere: "RS Wintle"; a group's name as it is. */
 const named = (a: string): { last: string; name: string } => { const m = /^(.+?)\s+(\p{Lu}[\p{Lu}-]{0,4})$/u.exec(a); return m ? { last: m[1], name: m[2] + " " + m[1] } : { last: a, name: a }; };
-const byOf = (w: WvPpEpmcWork) => w.by.split(/,\s*/).map((a) => a.trim()).filter(Boolean);
+const byOf = (w: Pick<WvPpEpmcWork, "by">) => w.by.split(/,\s*/).map((a) => a.trim()).filter(Boolean);
 export const wvPpEpmcAuthors = (w: WvPpEpmcWork): string[] => byOf(w).map((a) => named(a).name);
 
 const titleKey = (t: string): string => wvPpFold(t).replace(/ /g, "");
@@ -136,14 +141,18 @@ export function wvPpEpmcJoin(works: ReadonlyArray<Pick<WvPpWork, "id" | "doi" | 
 /** A work of its own as the Publications list it. Its item type is all its answer tells: a preprint or not. */
 export function wvPpEpmcWork(e: WvPpEpmcWork): WvPpWork {
     const by = wvPpEpmcAuthors(e);
-    return { id: "epmc-" + e.src + "-" + e.id, doi: e.doi, title: e.title, year: e.year, venue: e.venue, authors: by.slice(0, 3), nAuthors: by.length, type: e.pre ? "preprint" : "journalArticle",
-        ...(e.abs ? { abstract: e.abs, absSrc: "epmc" as const, absDate: e.absDate } : {}) };
+    return { id: "epmc-" + e.src + "-" + e.id, doi: e.doi, title: e.title, year: e.year, venue: e.venue, authors: by.slice(0, 3), nAuthors: e.n || by.length, type: e.pre ? "preprint" : "journalArticle",
+        ...(e.abs ? { abstract: e.abs, absSrc: "epmc" as const, absDate: e.absDate, ...(e.absWhole ? { absWhole: true } : {}) } : {}) };
 }
+
+/** An abstract from here kept before 2026-12-27: a part of it may be missing (wvPpEpmcText took "<p<0.05 ... >" for a tag). It
+ *  stays shown, and the next Look Up What Is Missing asks for it once more. */
+export const wvPpEpmcAbsOld = (w: Pick<WvPpWork, "abstract" | "absSrc" | "absWhole">): boolean => !!w.abstract && w.absSrc === "epmc" && !w.absWhole;
 
 /** `list` just read, with the abstracts asked for before. */
 export function wvPpEpmcKeep(list: WvPpEpmcWork[], prev: unknown): WvPpEpmcWork[] {
     const had = new Map((Array.isArray(prev) ? (prev as WvPpEpmcWork[]) : []).filter((e) => e && e.abs).map((e) => [e.src + "/" + e.id, e]));
-    return list.map((e) => { const p = had.get(e.src + "/" + e.id); return p ? { ...e, abs: p.abs, absDate: p.absDate } : e; });
+    return list.map((e) => { const p = had.get(e.src + "/" + e.id); return p ? { ...e, abs: p.abs, absDate: p.absDate, ...(p.absWhole ? { absWhole: true } : {}) } : e; });
 }
 
 /** The request for the abstracts of up to 25 works; its long answer alone has them (about 7 KB a work). */

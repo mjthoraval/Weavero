@@ -98,7 +98,7 @@
 
 import { wvWrap, wvWrapLayers } from "../lib/wrap";
 import { WvCzChar, WvCzOverlay, wvCiteZonesNear, wvCiteZonesPlan } from "../lib/cite-zones";
-import { WvCfTargetCache, wvCfDocTargets, wvCfMatchPage, wvCfPickLinks, wvCfPrepare, wvCfResolve, wvCfStyle, wvCfZoteroForms } from "../lib/cite-find";
+import { WvCfTargetCache, wvCfDocFor, wvCfDocTargets, wvCfMatchPage, wvCfPickLinks, wvCfPrepare, wvCfResolve } from "../lib/cite-find";
 import type { WvCfAdd, WvCfChar, WvCfDoc, WvCfEntry, WvCfFound, WvCfOverlay, WvCfPos, WvCfRef, WvCfResult } from "../lib/cite-find";
 import { wvRefEntryPosition } from "../lib/ref-dest";
 import type { WvRefEntry } from "../lib/ref-list";
@@ -287,7 +287,7 @@ function cfDoc(entries: WvRefEntry[] | null): WvCfDoc {
     if (!entries) return emptyDoc || (emptyDoc = wvCfPrepare(NO_ENTRIES));
     let d = cfDocs.get(entries);
     if (!d) {
-        d = wvCfPrepare(entries, wvCfStyle(entries, wvCfZoteroForms(entries)));
+        d = wvCfDocFor(entries);
         cfDocs.set(entries, d);
     }
     return d;
@@ -354,7 +354,9 @@ class _CiteZonesMixin {
             if (!this._wvRefsOn()) return null;
             const m: Map<number, WvRefEntry[]> | null = this._wvRefsEntriesNow || null;
             const e = m && m.get(itemID);
-            return e && e.length ? e : null;
+            // A kept list has not its citing places yet, which tell how the paper cites
+            // (lib/cite-find.ts wvCfZoteroForms): not known yet either (refs.ts _wvRefsWholeSoon).
+            return e && e.length && !this._wvRefsListEarly(e) ? e : null;
         }
         catch (e) { return null; }
     }
@@ -406,6 +408,12 @@ class _CiteZonesMixin {
             if (entries && typeof entries === "object") docTargets.set(entries, wvCfDocTargets(s));
         }
         catch (e) { Zotero.debug("[Weavero] cite find targets err: " + errText(e)); }
+    }
+
+    /** The targets kept for the list `from` kept for `to`, the same list. */
+    _wvCzMoveDocTargets(from: object, to: object) {
+        const t = docTargets.get(from);
+        if (t) docTargets.set(to, t);
     }
 
     /** The fixed page, or null when nothing changes. `page` is the reader's composed page;

@@ -1,7 +1,7 @@
 /* global describe, it, before, after, assert, Zotero, wvT */
 
-// The keyboard in a researcher's Publications across a redraw of the page (2026-12-23). Any item saved anywhere has the
-// page drawn again 2 s later; the list comes back once its cache is read. Its table, or its search field, had the keys
+// The keyboard in a researcher's Publications across a redraw of the page (2026-12-23). A paper of theirs saved has the
+// page drawn again 2 s later; its new list comes once its cache is read. Its table, or its search field, had the keys
 // and lost them. Made-up names; the item goes with the file.
 
 describe("Weavero — Researchers: the Publications keep the keyboard across a redraw", function () {
@@ -31,6 +31,8 @@ describe("Weavero — Researchers: the Publications keep the keyboard across a r
         item = new Zotero.Item("journalArticle");
         item.libraryID = Zotero.Libraries.userLibraryID;
         item.setField("title", "WV-TEST works focus");
+        // Theirs: an item that changes nothing on their page has nothing drawn (people-redraw-blank.spec.js).
+        item.setCreators([{ creatorType: "author", lastName: "Keeper", firstName: "Kim" }]);
         await item.saveTx();
         rec = await wv._wvPeopleCreate("Keeper", "Kim");
         rec.check = false;
@@ -40,7 +42,7 @@ describe("Weavero — Researchers: the Publications keep the keyboard across a r
         await wv._wvPeopleCacheWrite(rec.id, { v: 1, date: "2026-12-20T16:40:00.000Z", raw: {}, works, worksCount: N });
         await wv._wvPeopleLibIndexBuild();
         wv._wvPeopleTabOpen(win, { personID: rec.id });
-        await until(() => quiet() && vt() && probe().ids.length === N, "their page at rest");
+        await until(() => quiet() && vt() && probe().ids.length === N + 1, "their page at rest");
     });
 
     after(async function () {
@@ -51,7 +53,7 @@ describe("Weavero — Researchers: the Publications keep the keyboard across a r
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
-    it("an item saved elsewhere: the table keeps the keys, and the arrow goes on from the row it was on", async function () {
+    it("a paper of theirs saved elsewhere: the table keeps the keys, and the arrow goes on from the row it was on", async function () {
         wv._wvPeopleWtSelect(win, [2]);
         vt().focus();
         assert.isTrue(has(vt()), "the table has the keys");
@@ -80,14 +82,16 @@ describe("Weavero — Researchers: the Publications keep the keyboard across a r
     });
 
     it("the search field: the keys and the caret stay", async function () {
-        field().focus();
+        // Folded to its magnifier in this window: opened by it, as a reader does.
+        const mag = field().closest(".wv-pp-ptool").querySelector("[data-wv-pp-tfind]");
+        if (mag && mag.getClientRects().length) mag.click(); else field().focus();
         assert.isTrue(has(field()), "the field has the keys");
         field().value = "wf work"; field().dispatchEvent(new win.Event("command", { bubbles: true })); field().setSelectionRange(2, 2);
         await redrawn(() => wv._wvPeopleTabRender(win));
         assert.isTrue(has(field()));
         assert.strictEqual(field().selectionStart, 2, "the caret");
         field().value = ""; field().dispatchEvent(new win.Event("command", { bubbles: true }));
-        await until(() => probe().ids.length === N, "every publication");
+        await until(() => probe().ids.length === N + 1, "every publication");
     });
 
     it("the keys put elsewhere meanwhile stay there", async function () {
@@ -110,24 +114,24 @@ describe("Weavero — Researchers: the Publications keep the keyboard across a r
         const on = () => !!(t() && w.document.activeElement && t().contains(w.document.activeElement));
         const pr = () => wv._wvPeopleWtProbe(w);
         try {
-            await until(() => t() && pr() && pr().ids.length === N && pr().tree, "its table");
+            await until(() => t() && pr() && pr().ids.length === N + 1 && pr().tree, "its table");
             t().focus();
             assert.isTrue(on(), "it has the keys");
             const sec = w.document.querySelector("[data-wv-pp-sec='works']");
             wv._wvPpPopDraw(win);
-            await until(() => t() && w.document.querySelector("[data-wv-pp-sec='works']") !== sec, "drawn again");
+            await until(() => t() && w.document.querySelector("[data-wv-pp-sec='works']") !== sec && !w.document.querySelector("[data-wv-pp-held]"), "drawn again");
             await wvT.sleep(150);   // fixed-wait: a later draw could still take the keys away
             assert.isTrue(on());
-            // The page's own keys are on something else, and it is drawn twice before the window's list is back.
+            // The page's own keys are on something else, and it is drawn twice before the window has its new list.
             const el = wv._wvPeopleRootOf(win).querySelector(".wv-pp-side button, .wv-pp-side [tabindex='0'], .wv-pp-side input");
             el.focus(); t().focus();
             assert.isTrue(on(), "the window's table has its keys");
             wv._wvPeopleTabRender(win);
             const el2 = wv._wvPeopleRootOf(win).querySelector(".wv-pp-side button, .wv-pp-side [tabindex='0'], .wv-pp-side input");
             el2.focus();
-            assert.isFalse(on(), "fixture: its list is away");
+            assert.isTrue(on(), "its table still has them");
             wv._wvPeopleTabRender(win);
-            await until(() => t(), "drawn again, twice");
+            await until(() => t() && !w.document.querySelector("[data-wv-pp-held]"), "drawn again, twice");
             await wvT.sleep(150);   // fixed-wait: a later draw could still take the keys away
             assert.isTrue(on(), "after two redraws of the page");
         }

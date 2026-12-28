@@ -1,4 +1,4 @@
-/* global describe, it, before, after, beforeEach, afterEach, assert, Zotero, wvT, PathUtils, IOUtils, Components */
+/* global Services, describe, it, before, after, beforeEach, afterEach, assert, Zotero, wvT, PathUtils, IOUtils, Components */
 // A reference that matches several of the user's items (MJT 2026-12-18 "R"; modules/ref-choices.ts,
 // the card in refs.ts): the card shows a row for each in place of the abstract, the user says which
 // one the reference names, and Weavero remembers it, on this computer, in its own file.
@@ -131,6 +131,9 @@ describe("Weavero — a reference that matches several items: the user's choice"
         if (mod) t.keyup(mod);
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -177,6 +180,7 @@ describe("Weavero — a reference that matches several items: the user's choice"
         await wvT.erase(...made);
         try { await IOUtils.remove(file(), { ignoreAbsent: true }); wv._wvRcForgetLoaded(); } catch (e) {}
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("before the choice: the mark's answer is uncertain, Cited by lists the paper under the first item only, and says it is uncertain", function () {
         assert.deepEqual(works(hit()), [A.id, B.id], "two works fit");
@@ -198,10 +202,11 @@ describe("Weavero — a reference that matches several items: the user's choice"
         assert.notInclude(m.textContent, "The abstract of", "no abstract");
         assert.deepEqual(candIDs(m), [A.id, B.id], "a row each");
         const [ra, rb] = cands(m);
-        assert.equal(ra.querySelector(".wv-refs-cand-text").firstChild.textContent, A.getDisplayTitle(), "the title as Zotero shows it");
         const lib = /** @type {any} */ (Zotero.Libraries.get(A.libraryID)).name;
-        assert.equal(ra.querySelector(".wv-refs-cand-det").textContent, ["Jones", "2020", "WV-TEST Journal of Drops", "57(3)", "450-460", lib].join("\u00a0· "));
-        assert.equal(rb.querySelector(".wv-refs-cand-det").textContent, ["Smith", "2020", "WV-TEST Letters on Films", "31", "77-80", lib].join("\u00a0· "));
+        // The paper as every list draws one (modules/ref-line.ts), then what tells two copies apart: the library.
+        const said = (r) => [".wv-ref-who", ".wv-ref-title", ".wv-ref-where", ".wv-refs-cand-det"].map((c) => r.querySelector(".wv-refs-cand-text " + c).textContent);
+        assert.deepEqual(said(ra), ["Jones 2020", A.getDisplayTitle(), "WV-TEST Journal of Drops 57 (3), 450–460", lib]);
+        assert.deepEqual(said(rb), ["Smith 2020", B.getDisplayTitle(), "WV-TEST Letters on Films 31, 77–80", lib]);
         assert.ok(ra.querySelector(".wv-refs-card-type .icon-item-type"), "Zotero's item-type icon");
         for (const it of [A, B]) {
             const b = act(m, "choose", it.id);
@@ -224,6 +229,29 @@ describe("Weavero — a reference that matches several items: the user's choice"
         const after1 = win.getComputedStyle(lb, "::after");
         assert.equal(after1.width, "10px", "the uncertain mark drawn after its name");
         assert.include(after1.maskImage, "svg", "as a mask in the mark's colour");
+    });
+
+    it("which paper is meant, in the smallest window: the menu is as wide as its rows need, and nothing of a row is out of it", async function () {
+        const size = [win.outerWidth, win.outerHeight], text = wv._wvRefsCandText;
+        // The longest words a row can have.
+        wv._wvRefsCandText = () => ({ ref: { cite: "Hollis et al. 2010", title: "Scaling laws for the contact time of bouncing drops on soft and textured substrates at moderate Reynolds numbers, in many words", pub: "Journal of Invented Flows and Interfacial Phenomena in Small Containers", journal: true, nums: " 655 (2), 1012\u20131038" }, lib: "A library of a very long name that no line of a menu holds whole, by far" });
+        try {
+            win.resizeTo(200, 200);
+            await wvT.sleep(300);   // fixed-wait: the window manager's answer to the size.
+            const m = await openMenu(), box = m.querySelector(".wv-refs-choice"), edge = m.getBoundingClientRect(), seen = [];
+            assert.isAtLeast(box.getBoundingClientRect().width, 400, "the rows' own width, whatever the window's (" + win.innerWidth + " px)");
+            assert.lengthOf(cands(m), 2);
+            for (const r of cands(m)) for (const s of [".wv-ref-what", ".wv-ref-where", ".wv-ref-nums", ".wv-refs-cand-det", '[data-wv-refs-act="choose"]']) {
+                const b = r.querySelector(s).getBoundingClientRect();
+                seen.push(s + " " + Math.round(b.left) + "-" + Math.round(b.right));
+                assert.isAtLeast(b.left, edge.left - 0.5, s + " in the menu");
+                assert.isAtMost(b.right, edge.right + 0.5, s + " in the menu, " + Math.round(edge.width) + " px wide: " + seen.join(", "));
+            }
+            for (const r of cands(m)) assert.isAtMost(r.querySelector(".wv-ref-nums").scrollWidth, r.querySelector(".wv-ref-nums").clientWidth + 1, "the numbers whole");
+            for (const r of cands(m)) assert.isAtMost(r.querySelector(".wv-refs-cand-text").getBoundingClientRect().right, r.querySelector('[data-wv-refs-act="choose"]').getBoundingClientRect().left + 0.5, "the words not under the button");
+            if (Services.env.get("WV_TEST_OUT")) await IOUtils.writeUTF8(PathUtils.join(Services.env.get("WV_TEST_OUT"), "smallest-menu-z" + String(Services.appinfo.version).split(".")[0] + ".txt"), "window " + win.innerWidth + " menu " + edge.width + " rows " + box.getBoundingClientRect().width + " | " + seen.join(", ") + "\n");
+        }
+        finally { wv._wvRefsCandText = text; win.resizeTo(size[0], size[1]); await wvT.sleep(200); }   // fixed-wait: the size back before the next case.
     });
 
     it("Use This Item: the menu stays, the chosen item's own card with its abstract and \"Chosen by you · Change\"; the file holds it; nothing is written to the library", async function () {
@@ -530,6 +558,60 @@ describe("Weavero — a reference that matches several items: the user's choice"
         assert.ok(await until(() => modeOf(m) === "change"), "the rows");
         assert.ok(await until(() => active() === act(m, "choose", A.id)), "the highlight on the first Use This Item");
         assert.isTrue(open(m));
+    });
+
+    // Pressed with the mouse, a button goes with the menu's old content and nothing is highlighted (a key's Enter puts the
+    // highlight on what took its place, above). The next Up or Down goes on from the place of the button pressed: the
+    // entry now there, or the one before it (showmore142).
+    describe("the buttons pressed with the mouse, then a key", function () {
+        const lit = (m) => m.querySelector("[_moz-menuactive]");
+        const name = (el) => !el ? "nothing" : (el.getAttribute("data-wv-refs-act") || el.localName) + (el.hasAttribute("data-wv-refs-item") ? (Number(el.getAttribute("data-wv-refs-item")) === A.id ? " A" : " B") : "");
+        const move = (x, y) => {
+            const u = win.windowUtils;
+            if (typeof u.sendMouseEvent === "function") u.sendMouseEvent("mousemove", x, y, 0, 0, 0);
+            else win.synthesizeMouseEvent("mousemove", x, y, { button: 0, clickCount: 0 });
+        };
+        /** `el` pressed with the pointer, which rests there; the menu then in `mode`, nothing highlighted. */
+        async function press(m, el, mode) {
+            const b = el.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+            move(x - 1, y);
+            await wvT.sleep(250);   // fixed-wait: past Gecko's 200 ms of tolerance (XULButtonElement.cpp kTolerance)
+            move(x, y);
+            assert.ok(await until(() => lit(m) === el), "the pointer highlights " + name(el) + ", not " + name(lit(m)));
+            await wvT.sleep(1100);   // fixed-wait: a key pressed within the last second counts as what ran the entry (refs.ts keyAt)
+            wvT.realClick(win, el);
+            assert.ok(await until(() => modeOf(m) === mode), "the menu filled again: " + mode + ", not " + modeOf(m));
+            assert.ok(await until(() => !lit(m)), "nothing highlighted: " + name(lit(m)));
+        }
+        /** The entry `k` highlights. */
+        async function goes(m, k) {
+            const was = lit(m);
+            key(k);
+            await until(() => lit(m) && lit(m) !== was);
+            await wvT.sleep(100);   // fixed-wait: the highlight may move once more
+            return name(lit(m));
+        }
+        afterEach(function () { move(2, 2); });
+
+        it("Use This Item: Down goes to Change, then to the card's buttons", async function () {
+            const m = await openMenu();
+            await press(m, act(m, "choose", B.id), "chosen");
+            assert.equal(await goes(m, "ArrowDown"), "choice-change");
+            assert.equal(await goes(m, "ArrowDown"), "library");
+        });
+        it("Change: Down goes to the first Use This Item", async function () {
+            await wv._wvRcChoose(pdf.id, 0, hOf(), B.id, [A.id, B.id]);
+            const m = await openMenu();
+            await press(m, act(m, "choice-change"), "change");
+            assert.equal(await goes(m, "ArrowDown"), "choose A");
+        });
+        for (const [k, to] of [["ArrowDown", "choose B"], ["ArrowUp", "choose A"]]) it("Let Weavero Decide: " + k + " goes on from its place, " + to, async function () {
+            await wv._wvRcChoose(pdf.id, 0, hOf(), B.id, [A.id, B.id]);
+            const m = await openMenu();
+            await press(m, act(m, "choice-change"), "change");
+            await press(m, act(m, "choice-decide"), "ask");
+            assert.equal(await goes(m, k), to);
+        });
     });
 
     it("a reference one item fits has no choice to make: its card as before", async function () {

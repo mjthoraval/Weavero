@@ -102,6 +102,7 @@ describe("Weavero — a jump's row at the top of the collections pane, with room
     };
 
     before(async function () {
+        feeds.length = colls.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvJrPlace", "_wvJrRelease", "_wvJrRoomOf", "_bmPlaceRowTop", "_wvLjShowAll", "_wvLjFold"]) wvT.method(m);

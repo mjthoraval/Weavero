@@ -532,8 +532,9 @@ describe("Weavero — Researchers: tags", function () {
         await show(T.id);
         const ownSave = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleSave");
         const realSave = wv._wvPeopleSave;
+        let ended = 0;
         // fixed-wait: the people.json write held 1.5 s on purpose, the late end under test
-        wv._wvPeopleSave = async function (...args) { const r = await realSave.apply(this, args); await wvT.sleep(1500); return r; };
+        wv._wvPeopleSave = async function (...args) { const r = await realSave.apply(this, args); await wvT.sleep(1500); ended++; return r; };
         try {
             plus().doCommand();
             assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
@@ -569,8 +570,11 @@ describe("Weavero — Researchers: tags", function () {
             await add("restag");
             await wvT.sleep(2000); // fixed-wait: the held write (1.5 s) has ended, and its end has run
             went.rests = at();
-            (await add("presstag")).doCommand();
-            await wvT.sleep(3500); // fixed-wait: the two held writes (1.5 s each) have ended, and their ends have run
+            const minus = await add("presstag"), n = ended;
+            minus.doCommand();
+            // Both held writes over (the tag's, the minus'), however long the disk took; then where the focus has come to.
+            assert.isOk(await wvT.waitFor(() => (ended >= n + 2 ? true : null), 15000, 30), "the two writes ended: " + (ended - n));
+            await wvT.waitFor(() => (at() === "wv-pp-tbl" ? true : null), 4000, 30);
             went.pressed = at();
             assert.deepEqual(went, { rests: "latetag's minus", pressed: "wv-pp-tbl" });
             plus().doCommand();
@@ -582,5 +586,37 @@ describe("Weavero — Researchers: tags", function () {
         key("Escape");
         assert.isOk(await wvT.waitFor(() => (sec() && !field() ? true : null), 4000, 30), "put away");
         assert.notInclude(tagsOf(T.id), "next", "nothing added by Escape");
+    });
+
+    // Review of 26 Dec 2026, G17.
+    it("a tag renamed or deleted in one window: the other window's list, filtered by it, follows", async function () {
+        const before = Zotero.getMainWindows();
+        const B = await wvT.openMainWindow();
+        assert.isOk(B, "fixture: a second main window");
+        try {
+            // The record as it is now: a case above has people.json read again.
+            const rec = wv._wvPeopleGetRec(R.Bourouval.id);
+            rec.tags = ["wvtwo", "wvkeep"];
+            await wv._wvPeopleSave([rec]);
+            wv._wvPeopleTabOpen(B, {});
+            const v = await wvT.waitFor(() => wv._wvPeopleViewOf(B), 8000, 40);
+            assert.isOk(v, "fixture: the Researchers in it");
+            v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = "";
+            v.tagSel = ["wvtwo"];
+            wv._wvPeopleTabRender(B);
+            const listed = () => { const t = wv._wvPeopleTableIds(B); return t && t.length === 1 && t[0] === R.Bourouval.id ? true : null; };
+            assert.isOk(await wvT.waitFor(listed, 8000, 40), "fixture: filtered by the tag");
+            await wv._wvPeopleTagRename(win, "wvtwo", "wvthree");
+            assert.deepEqual(wv._wvPeopleViewOf(B).tagSel, ["wvthree"], "renamed in the other window's selection");
+            assert.isOk(await wvT.waitFor(listed, 4000, 40), "its list as it was: " + wv._wvPeopleTableIds(B));
+            await wv._wvPeopleTagDelete(win, "wvthree", false);
+            assert.deepEqual(wv._wvPeopleViewOf(B).tagSel, [], "deleted: no longer selected");
+            assert.isOk(await wvT.waitFor(() => (wv._wvPeopleTableIds(B).length > 1 ? true : null), 4000, 40), "everybody listed again: " + wv._wvPeopleTableIds(B));
+        }
+        finally {
+            try { wv._wvPeopleTabClose(B); } catch (e) {}
+            await wvT.closeMainWindowsBut(before);
+            await wvT.closedMainWindowsGone();
+        }
     });
 });

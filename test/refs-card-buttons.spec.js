@@ -95,15 +95,47 @@ describe("Weavero — references: the card's button line, the library button and
     /** A reader's stand-in in the main window, its paper in My Library; `split`: Split applies (the
      *  library pane's stand-in, cited-by.ts _wvCbSecCtx). */
     const ctxOf = (split) => split ? { wvLib: true, itemID: citing.id, _window: win, tabID: null, type: "pdf" } : { _window: win, itemID: citing.id, tabID: null };
+    /** The open windows, the active one named: a window another spec left open or active takes the keys and closes
+     *  the menu (macOS, Zotero 10: 1.3.11's CI of 2026-12-23, 1.3.12's of 2026-12-27). */
+    function windowsNow() {
+        const href = (w) => { try { return w === win ? "the main window" : String(w.location.href); } catch (e) { return "?"; } };
+        const out = [], active = /** @type {any} */ (Services.focus.activeWindow), en = Services.wm.getEnumerator(null);
+        while (en.hasMoreElements()) {
+            const w = /** @type {any} */ (en.getNext());
+            out.push(href(w) + (w.closed ? " (closed)" : "") + (w.document && w.document.hidden ? " (hidden)" : ""));
+        }
+        return "active window: " + (active ? href(active) : "none") + "; open: " + out.join(", ");
+    }
+    /** The main window active again: focus() until it is; false after 3 s. */
+    const mainActive = async () => !!(await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100));
+    /** The menu, the main window active under it. Opened again, three times at most, only when another window came to
+     *  the front meanwhile: a menu that does not open under the active main window is a failure at once. */
     async function openMenu(items, ctx) {
-        const old = doc.getElementById("wv-refs-menu");
-        if (old) await closeMenu(old);
-        const btn = doc.getElementById("tab-bar-container") || doc.documentElement;
-        wv._wvRefsMenu(ctx || ctxOf(true), items.map(i => i.id), "none", btn);
-        const m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
-        assert.ok(m, "the menu on screen");
-        await wvT.sleep(100);   // fixed-wait: the menu's first layout settles (refs-menu-children.spec.js openMenu)
-        return m;
+        const btn = doc.getElementById("tab-bar-container") || doc.documentElement, lost = [];
+        for (let attempt = 1; ; attempt++) {
+            const old = doc.getElementById("wv-refs-menu");
+            if (old) await closeMenu(old);
+            await mainActive();
+            // The front lost, even for a moment, is the window system's doing, not the menu's.
+            let away = Services.focus.activeWindow !== win;
+            const onAway = (e) => { if (e.target === win || e.target === doc) away = true; };
+            win.addEventListener("deactivate", onAway, true);
+            let m = null;
+            try {
+                wv._wvRefsMenu(ctx || ctxOf(true), items.map(i => i.id), "none", btn);
+                m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+                await wvT.sleep(100);   // fixed-wait: the menu's first layout settles (refs-menu-children.spec.js openMenu)
+                if (Services.focus.activeWindow !== win) {
+                    away = true;
+                    await mainActive();
+                    await wvT.sleep(150);   // fixed-wait: a window that comes to the front can close its menu a few ms later.
+                }
+            }
+            finally { win.removeEventListener("deactivate", onAway, true); }
+            if (m && m.isConnected && m.state === "open") return m;
+            lost.push(windowsNow());
+            assert.ok(away && attempt < 3, "the menu on screen: " + JSON.stringify(lost));
+        }
     }
     async function closeMenu(m) {
         try {
@@ -167,6 +199,10 @@ describe("Weavero — references: the card's button line, the library button and
         wvT.method("_wvRefsMenu");
         wvT.method("_wvRefsLibButtons");
         win = Zotero.getMainWindow(); doc = win.document; zp = win.ZoteroPane;
+        // What an earlier spec left open would come to the front over the menus here.
+        const left = () => ["zotero:reader", "zotero:note"].flatMap((t) => { const out = [], en = Services.wm.getEnumerator(t); while (en.hasMoreElements()) out.push(/** @type {any} */ (en.getNext())); return out.filter((w) => !w.closed); });
+        for (const w of left()) { try { w.close(); } catch (e) {} }
+        await wvT.waitFor(() => !left().length || null, 10000, 50);
         orig = { loadURI: zp.loadURI, launchFile: Zotero.launchFile, split: Zotero.Prefs.get("weavero.enableSplitView") };
         Zotero.Prefs.set("weavero.enableSplitView", true);
         if (!Zotero.Users.getCurrentUserID()) await Zotero.Users.setCurrentUserID(1);
@@ -217,23 +253,18 @@ describe("Weavero — references: the card's button line, the library button and
         sameG2 = await article({ title: "WV-TEST same-named groups", date: "2007", DOI: "10.5555/wv.card.same" }, sameB.libraryID);
     });
 
-    // 1.3.11's macOS CI (2026-12-23): a window another spec left open or active takes the keys and closes the menu.
-    /** The open windows, front one marked. */
-    function windowsNow() {
-        const href = (w) => { try { return w === win ? "the main window" : String(w.location.href); } catch (e) { return "?"; } };
-        const out = [], active = /** @type {any} */ (Services.focus.activeWindow), en = Services.wm.getEnumerator(null);
-        while (en.hasMoreElements()) {
-            const w = /** @type {any} */ (en.getNext());
-            out.push(href(w) + (w.closed ? " (closed)" : "") + (w.document && w.document.hidden ? " (hidden)" : ""));
-        }
-        return "active window: " + (active ? href(active) : "none") + "; open: " + out.join(", ");
-    }
-    // Every failure of a case says it, whichever assertion failed.
-    beforeEach(function () {
+    /** The main, reader and note windows open now (Zotero 11 opens a document's window as a main window). */
+    const docWindows = () => ["zotero:reader", "zotero:note", "navigator:browser"].flatMap((t) => { const out = [], en = Services.wm.getEnumerator(t); while (en.hasMoreElements()) out.push(/** @type {any} */ (en.getNext())); return out.filter((w) => !w.closed); });
+    let atCase = new Set();
+
+    // The main window active before each case; every failure says the windows, whichever assertion failed.
+    beforeEach(async function () {
+        atCase = new Set(docWindows());
+        await mainActive();
         const t = /** @type {any} */ (this.currentTest), fn = t && t.fn;
         if (!fn || fn._wvNamesWindows) return;
-        const atStart = windowsNow();
         t.fn = async function () {
+            const atStart = windowsNow();
             try { return await fn.call(this); }
             catch (/** @type {any} */ e) {
                 if (e && /Error/.test(String(e.name))) { try { e.message += " [" + windowsNow() + "; at the start, " + atStart + "]"; } catch (x) {} }
@@ -243,10 +274,14 @@ describe("Weavero — references: the card's button line, the library button and
         t.fn._wvNamesWindows = true;
     });
 
-    afterEach(function () {
+    afterEach(async function () {
         zp.loadURI = orig.loadURI;
         Zotero.launchFile = orig.launchFile;
         for (const k of ["_wvRefsShowInLibrary", "_wvMayLaunchExternal", "_wvAttachmentIconURL"]) delete wv[k];
+        // A window a failed case opened would cover the main window in the next ones (macOS, 1.3.13's CI of 2026-12-28).
+        const extra = () => docWindows().filter((w) => !atCase.has(w));
+        for (const w of extra()) { try { w.close(); } catch (e) {} }
+        await wvT.waitFor(() => !extra().length || null, 10000, 50);
     });
 
     after(async function () {
@@ -898,8 +933,7 @@ describe("Weavero — references: the card's button line, the library button and
     });
 
     it("the keys: Right and Tab walk the line, Left and Shift+Tab back; Enter opens \"+2 ▾\", Escape closes it; Space and Right open it too", async function () {
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu([threeU, threeG, threeL]);
         try {
             await highlight(m, libBtn(m));
@@ -965,8 +999,7 @@ describe("Weavero — references: the card's button line, the library button and
     });
 
     it("a press elsewhere on the card closes \"+2 ▾\" and does what it does there, the card stays; inside the menu it closes nothing; Escape closes the menu alone; Copy As ▾ the same (MJT 2026-12-18 16:52)", async function () {
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu([threeU, threeG, threeL]);
         const press = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
         const libs = moreBtn(m), copyAs = rowOf(m).querySelector(':scope > menu[data-wv-refs-act="copy-as"]');

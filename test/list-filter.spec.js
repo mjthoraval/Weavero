@@ -170,7 +170,11 @@ describe("Weavero — search and sort for long lists", function () {
         assert.ok(await wvT.waitFor(() => !menu(), 3000, 20), "the menu closes on a pick");
     }
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
+        P.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         L = wvT.lib();
@@ -229,6 +233,7 @@ describe("Weavero — search and sort for long lists", function () {
         try { const m = menu(); if (m) m.hidePopup(); } catch (e) {}
         await wvT.erase(...made.slice().reverse());
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     /** Both kinds back to their own order, every section drawn again (a cleared pref alone
      *  redraws nothing), the prefs cleared. */
@@ -728,8 +733,8 @@ describe("Weavero — search and sort for long lists", function () {
         assert.isTrue(pressed(btn()), "the magnifier pressed while its text narrows the list");
         const marks = Array.from(libRows()[0].querySelectorAll("mark.wv-lf-hl")).map(m => m.textContent.toLowerCase());
         assert.includeMembers(marks, ["viscous", "sanvay"], "the words marked: " + JSON.stringify(marks));
-        // The References rows' form (cited-by.ts _wvCbCiteParts, MJT 2026-12-20 22:26).
-        assert.match(libRows()[0].querySelector(".wv-cb-text").textContent, /^(\S+ )?Sanvay 2023\. Drop impact on viscous liquid films\. Journal of Fluid Mechanics$/, "the text itself unchanged");
+        // The form of every list of papers (modules/ref-line.ts).
+        assert.match(libRows()[0].querySelector(".wv-cb-text").textContent, /^Sanvay 2023 Drop impact on viscous liquid films Journal of Fluid Mechanics$/, "the text itself unchanged");
         await type("sanvay -viscous", true);
         await rowsBecome(ids(2), "-viscous");
         await type("2020-", true);

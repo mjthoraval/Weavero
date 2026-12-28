@@ -1,7 +1,7 @@
 // What of a kept look-up is still theirs (the review of 2026-12-23, r3-lineage.md 2): lib/people-asked.ts. Invented people.
 import { expect } from "chai";
 import * as asked from "../../src/lib/people-asked";
-import { WV_PP_YEAR_NONE, wvPpCutOf, wvPpYearRead } from "../../src/lib/people-rest";
+import { WV_PP_YEAR_NONE, wvPpCutOf, wvPpYearRead, wvPpWalkNext } from "../../src/lib/people-rest";
 import { WvPpLine, WvPpRecord, WvPpStatus, wvPpAct, wvPpNewRecord, wvPpNormalizeRecord, wvPpMatchLines } from "../../src/lib/people-record";
 import { wvPpMergeInto } from "../../src/lib/people-list";
 import { wvPpStoreFormat } from "../../src/lib/people-store";
@@ -225,5 +225,26 @@ describe("lib/people-asked", () => {
         asked.wvPpOldTaken(late, cache);
         expect(see(late), "rejected before this version").to.deep.equal(["Both U.", "NO", "U. Both"]);
         expect(asked.wvPpOldTaken(rec(l("openalex", B), l("country", "NO")), cache), "one profile: nothing to tell apart").to.equal(false);
+    });
+    it("an older cache: the record's other lines are no profile it was asked by", () => {
+        expect(left(rec(line("openalex", A), line("institution", "Silt Institute")), { works, worksCount: 5 })).to.equal("W1 W2 W3 W4 W5");
+    });
+    it("a profile added to a list that was cut: it alone is read from its start, the first keeps its year", () => {
+        const now = wvPpCacheOf(rec(line("openalex", A), line("openalex", B)), { works, worksBy: [A], worksCount: 9, worksFrom: 2004 });
+        expect(wvPpWalkNext(now, [A, B], 3)).to.deep.equal({ who: [B], start: WV_PP_YEAR_NONE });
+    });
+    it("the profile left was read further back than the rejected one: the list goes back as far as it", () => {
+        const cut = (back: number, count: number) => wvPpCutOf(wvPpCacheOf(rec(line("openalex", A), line("openalex", B, "rejected")),
+            { works, worksBy: [A, B], worksCount: 9, worksFrom: 2004, worksBack: { 5000000001: back, 5000000002: 2004 }, raw: { openalex: { [A]: { works_count: count } } } }));
+        expect(cut(0, 6), "to its end").to.equal(null);
+        expect(cut(1990, 9)).to.deep.equal({ read: 4, total: 8, from: 1990, max: false });
+    });
+    it("an old line is left as it is with one profile alone, and when another source gave it", () => {
+        const prof = (id: string) => ({ id: "https://openalex.org/" + id, display_name: "Ute Ondarra", last_known_institutions: [{ display_name: "Both U.", country_code: "NO" }] });
+        const cache = { raw: { openalex: { [A]: prof(A), [B]: prof(B) } } };
+        expect(asked.wvPpOldTaken(rec(line("openalex", A), line("institution", "Both U.")), cache)).to.equal(false);
+        const two = rec(line("openalex", A), line("openalex", B), { ...line("institution", "Both U.", "confirmed"), source: "orcid" });
+        expect(asked.wvPpOldTaken(two, cache)).to.equal(false);
+        expect(two.lines[2]).to.not.have.property("of");
     });
 });

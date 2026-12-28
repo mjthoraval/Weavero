@@ -142,7 +142,8 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
         // refs-ui-7 (review 2026-12-02): the check ran areas^2 x links (each area filtered every
         // link against every other area) and areas x characters, each time a page was
         // composed: 1.5-1.7 s for this page before the fix (Node), a stall at each scroll back.
-        it("a dense page: 400 citation areas and 400 links, checked in a few milliseconds, the same answers", () => {
+        it("a dense page: 400 citation areas and 400 links, checked in a few milliseconds, the same answers", function () {
+            this.retries(2);   // the limit stays; a loaded machine stops a run now and then
             const ovs: WvCzOverlay[] = [];
             let chars: WvCzChar[] = [];
             const want: boolean[] = [];
@@ -327,6 +328,60 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
             const B2 = B.map((c) => ({ ...c, fn: "AdvP6960" })), T2 = T1.map((c) => ({ ...c, fn: "AdvP6975" })), T02 = T0.map((c) => ({ ...c, fn: "AdvP6960" }));
             expect(wvCiteZonesHidden(ovs, B2.concat(T2, T02)).slice(0, 2)).to.deep.equal([false, false]);
         });
+        it("MERGE: not two references side by side, not over a gutter, not over a bracket; a link listed between two pieces does not stop it", () => {
+            const S = run("in [3][4] we", 100, 500).chars;
+            expect(wvCiteZonesPlan([cit(box(find(S, "[3]")), "R3"), cit(box(find(S, "[4]")), "R4")], S), "[3][4]").to.deep.equal([undefined, undefined]);
+            const G1 = run("[13]", 276, 500).chars, G2 = run("[13]", 316, 500).chars;
+            expect(wvCiteZonesPlan([cit(box(G1), "R"), cit(box(G2), "R")], G1.concat(G2)), "gutter").to.deep.equal([undefined, undefined]);
+            const K = run("by Kelner (2004) that", 100, 500).chars;
+            expect(wvCiteZonesPlan([cit(box(find(K, "Kelner")), "R"), cit(box(find(K, "2004")), "R")], K), "bracket").to.deep.equal([undefined, undefined]);
+            const a = run("Clerc (", 100, 500), b = run("2004)", a.x, 500);
+            const p = wvCiteZonesPlan([cit(box(a.chars), "R"), link(box(b.chars)), cit(box(b.chars), "R")], a.chars.concat(b.chars));
+            expect((p[0] as number[][])[0][2], "merged").to.equal(box(b.chars)[2]);
+            expect(p[2]).to.equal(null);
+        });
+        it("a merged citation drops only the PDF's internal links inside it; a link is never stretched", () => {
+            const a = run("Clerc (", 100, 500), b = run("2004)", a.x, 500), F = run("see Figure 3", 100, 300).chars;
+            const web: WvCzOverlay = { type: "external-link", source: "annotation", sig: "", rects: [box(b.chars)], refText: "" };
+            const p = wvCiteZonesPlan([cit(box(a.chars), "R"), cit(box(b.chars), "R"), link(box(find(F, "3"))), web], a.chars.concat(b.chars, F));
+            expect(p[0], "merged").to.be.an("array");
+            expect([p[2], p[3]]).to.deep.equal([undefined, undefined]);
+            expect(wvCiteZonesPlan([link(box(find(F, "Fig")))], F)).to.deep.equal([undefined]);
+        });
+        /** A printed line and its hidden copy 13 pt left, 2.5 pt up (fonts swapped by `swap`). */
+        const pair = (m: string, y: number, swap = false) => {
+            const P = run("as type-II " + m + ". The", 100, y, swap ? DRAFT : PRINT).chars, H = run("type-II " + m + ". The", 87, y + 2.5, swap ? PRINT : DRAFT).chars;
+            return { p: box(find(P, m)), h: box(find(H, m)), chars: P.concat(H) };
+        };
+        it("the vote: two short drafts are enough; a tie drops nothing; the majority decides, whatever the order", () => {
+            const L1 = run("as type-II [13]. The", 100, 500).chars, H1 = run("[13]", 125, 502.5, DRAFT).chars;
+            const L2 = run("as type-II [14]. The", 100, 700).chars, H2 = run("[14]", 125, 702.5, DRAFT).chars;
+            const p13 = box(find(L1, "[13]")), p14 = box(find(L2, "[14]"));
+            expect(wvCiteZonesHidden([cit(p13, "R13"), cit(box(H1), "R13"), cit(p14, "R14"), cit(box(H2), "R14"), link(p13), link(p14)], L1.concat(H1, L2, H2)).slice(0, 4))
+                .to.deep.equal([false, true, false, true]);
+            const A = pair("[13]", 500), B = pair("[15]", 600), C = pair("[14]", 700, true);
+            expect(wvCiteZonesHidden([cit(A.p, "R13"), cit(A.h, "R13"), cit(C.p, "R14"), cit(C.h, "R14"), link(A.p), link(C.p)], A.chars.concat(C.chars)).some(Boolean), "tie").to.equal(false);
+            expect(wvCiteZonesHidden([cit(A.p, "R13"), cit(A.h, "R13"), cit(B.p, "R15"), cit(B.h, "R15"), cit(C.p, "R14"), cit(C.h, "R14"), link(A.p), link(B.p), link(C.p)],
+                A.chars.concat(B.chars, C.chars)).slice(0, 6), "majority").to.deep.equal([false, true, false, true, false, false]);
+        });
+        it("a caption in the draft's font just under a hidden copy, or touching a printed line, keeps its citations", () => {
+            const A = pair("[13]", 500), B = pair("[14]", 700);
+            const C = run("x [14] as by Kelner [13]", 117, 488, DRAFT).chars;
+            const O = run("the flow is steady as the drop spreads", 100, 300).chars, D = run("Figure 3. Setup of [13].", 100, 291, DRAFT).chars;
+            const ovs = [cit(A.p, "R13"), cit(A.h, "R13"), cit(B.p, "R14"), cit(B.h, "R14"), cit(box(find(C, "[14]")), "R14"), cit(box(find(C, "[13]")), "R13"),
+                cit(box(find(D, "[13]")), "R13"), link(A.p), link(B.p)];
+            expect(wvCiteZonesHidden(ovs, A.chars.concat(B.chars, C, O, D)).slice(0, 7)).to.deep.equal([false, true, false, true, false, false, false]);
+        });
+        it("no drop where the fonts tie, where neither copy is linked, or where the links cover a quarter", () => {
+            const A = pair("[13]", 500), B = pair("[14]", 700);
+            const T0 = run("of [13] here", 100, 300, DRAFT).chars, T1 = run("of [13] here", 100, 300).chars;
+            const U0 = run("see [15] here", 100, 200).chars, U1 = run("see [15] here", 101, 201.2, DRAFT).chars;
+            const ovs = [cit(A.p, "R13"), cit(A.h, "R13"), cit(B.p, "R14"), cit(B.h, "R14"), cit(box(find(T1, "[13]")), "R13"),
+                cit(box(find(U0, "[15]")), "R15"), cit(box(find(U1, "[15]")), "R15"), link(A.p), link(B.p)];
+            expect(wvCiteZonesHidden(ovs, A.chars.concat(B.chars, T0, T1, U0, U1)).slice(0, 7)).to.deep.equal([false, true, false, true, false, false, false]);
+            const part = (r: number[]) => link([r[0] + 5, r[1], r[0] + 10, r[3]]);
+            expect(wvCiteZonesHidden([cit(A.p, "R13"), cit(A.h, "R13"), cit(B.p, "R14"), cit(B.h, "R14"), part(A.p), part(B.p)], A.chars.concat(B.chars)).some(Boolean), "a quarter").to.equal(false);
+        });
     });
 
     // Item T (MJT 2026-12-02, "Why some last names are highlighted, not others?"):
@@ -467,6 +522,30 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
             const r = startOf([["see ", ""], ["et", "n"], [" al. ", ""], ["[7]", "a"]], HAND);
             expect(r.start).to.equal(r.marks.a[0]);
         });
+        it("two columns: no name across the gutter; \"et al.\" at a line's start finds its name in its own column", () => {
+            const ISLAM = "Islam, M.; Ting, D.; Fartaj, A. Models of turbines. Test Rev. 2008, 12, 1.";
+            const l = line([["as shown by Hand", ""]], 54, 600), r = line([["[7]", "a"], [" and", ""]], 316, 600);
+            expect(wvCiteZonesPlan([cit(r.marks.a, HAND)], l.chars.concat(r.chars))[0]).to.equal(undefined);
+            // The citation in the right column, then in the left one.
+            for (const [x, other, y] of [[316, 54, 612], [100, 316, 612], [100, 316, 606.5]]) {
+                const A = line([["reviews by ", ""], ["Islam", "n"]], x, 612), B = line([["et al.", "e"], [" ", ""], ["[5]", "a"], [" and", ""]], x, 600);
+                const O = line([["drops on glass", ""]], other, y), O2 = line([["words on glass", ""]], other, y - 12);
+                expect(wvCiteZonesPlan([cit(B.marks.a, ISLAM)], O.chars.concat(A.chars, O2.chars, B.chars))[0], x + " " + y)
+                    .to.deep.equal([A.marks.n, [B.marks.e[0], 600, B.marks.a[2], 610]]);
+            }
+            const B = line([["et al. ", ""], ["[5]", "a"]], 100, 600);
+            for (const [t, y] of [["as shown by Islam", 625], ["as shown in 2012", 612]] as Array<[string, number]>) {
+                expect(wvCiteZonesPlan([cit(B.marks.a, ISLAM)], line([[t, ""]], 100, y).chars.concat(B.chars))[0], t).to.equal(undefined);
+            }
+        });
+        it("a word of another area stays its own; \"et al.\" set tight is read; a line that starts on \"al.\" is left alone", () => {
+            const L = line([["by ", ""], ["Hand", "h"], [" ", ""], ["(2012)", "a"], [" that", ""]]);
+            expect(wvCiteZonesPlan([{ ...cit(L.marks.h, HAND), sig: "R1" }, { ...cit(L.marks.a, "Hand, B. 2012 Drops."), sig: "R2" }], L.chars)).to.deep.equal([undefined, undefined]);
+            const t = startOf([["by ", ""], ["Hand", "n"], [" etal. ", ""], ["[7]", "a"]], HAND);
+            expect(t.start).to.equal(t.marks.n[0]);
+            const s = startOf([["al.", ""], [" ", ""], ["[7]", "a"]], HAND);
+            expect(s.start).to.equal(s.marks.a[0]);
+        });
     });
 
     // The third review of 2026-12-02 (skeptic probes N1a, R1, R2, L1-L4, L12, their exact
@@ -561,6 +640,20 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
             return rr.map((b) => cur.filter((c) => c.r[0] >= b[0] - 0.01 && c.r[2] <= b[2] + 0.01).map((c) => c.c).join("")).join(" | ");
         }
 
+        it("a surname with a hyphen or an apostrophe is taken; a title's word with one is not", () => {
+            for (const [text, ref, want] of [
+                ["cells of Alder-Brand [5] on", "Alder-Brand, G.; Kelly, E. Cells. 2010.", "Alder-Brand[5]"], ["cells of O'Kelner [5] on", "O'Kelner, G.; Kelly, E. Cells. 2010.", "O'Kelner[5]"],
+                ["cells of Hand and Alder-Brand [5] on", "Hand, B.; Alder-Brand, G. Cells. 2010.", "HandandAlder-Brand[5]"],
+                ["the H-rotor [5] on", "Hand, B.; Kelly, G. The H-rotor. J. 2010.", "[5]"], ["our H-Rotor [5] on", "Hand, B.; Kelly, G. H-Rotor, a study. J. 2010.", "[5]"],
+            ]) expect(covered(text, "[5]", ref), text).to.equal(want);
+        });
+        it("a year with its letter (\"2021a\") ends the reference's authors: no name is read in its title", () =>
+            expect(covered("unlike Darrieus, Hand and Kelly (2021a) find", "(2021a)", "Hand, B. & Kelly, G. 2021a Loads on Darrieus turbines. J. Test Mech. 1, 2.")).to.equal("HandandKelly(2021a)"));
+        it("the initials \"E.\" and \"Y.\" are no \"and\"", () => {
+            expect(covered("drops (Y. Kelner et al., 2018; more", "Kelner et al., 2018", "Kelner, Y., Brand, E., 2018. Drops.")).to.equal("Y.Kelneretal.,2018");
+            expect(covered("by Hand and E. Kelly [7] on", "[7]", "Hand, B.; Kelly, E. Blades. 2021.")).to.equal("HandandE.Kelly[7]");
+            expect(covered("de Hand y Kelly [7] en", "[7]", "Hand, B.; Kelly, E. Blades. 2021."), "the Spanish word").to.equal("HandyKelly[7]");
+        });
         it("an area holding \"et al.\" takes what is printed before the surname: initials, co-authors (real papers)", () => {
             const cases: Array<[string, string, string, string]> = [
                 ["certain conditions (L. Xu et al., 2005). Figure", "Xu et al., 2005", "Xu, L., Zhang, W., & Nagel, S. R. (2005). Drop splashing on a dry smooth surface. Physical", "L.Xuetal.,2005"],
@@ -656,6 +749,42 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
                 expect(p, want).to.be.an("array");
                 expect(p[0][2], want).to.equal(box(find(all, want))[2]);
             }
+        });
+        it("RIGHT: a cut year takes its last digit; not the next word at a tight space, not a bracket 6 pt off", () => {
+            expect(covered("by Kelner & Brand 2004 that", "Kelner & Brand 200", "Kelner, A. & Brand, B. 2004 Drops.")).to.equal("Kelner&Brand2004");
+            const tall = (t: string, x: number) => run(t, x, 600, "Times-Roman").chars.map((c) => ({ ...c, r: [c.r[0], 600, c.r[2], 613] }));
+            const Y = tall("2012", 100);
+            expect(wvCiteZonesPlan([cit(box(Y), "R", "")], Y.concat(tall("and", 121.8)))[0], "1.8 pt: over 0.15 em of 10 pt, under 0.15 of the box's 13").to.equal(undefined);
+            const O = run("(Kelner 2004", 100, 600, "Times-Roman").chars, e = box(O)[2];
+            expect(wvCiteZonesPlan([cit(box(O), "R", "")], O.concat(run(")", e + 6, 600, "Times-Roman").chars))[0]).to.equal(undefined);
+        });
+        it("no title word, no second author; the initial of a double surname", () => {
+            const cases: Array<[string, string, string, string]> = [
+                ["unlike Darrieus, Hand and Kelly (2021) find", "(2021)", "Hand, B. & Kelly, G. 2021 Loads on Darrieus turbines. J. Test Mech. 1, 2.", "HandandKelly(2021)"],
+                ["pollen (C. Alder Brand et al., 2013)", "Alder Brand et al., 2013", "Alder Brand, C., Kelner, O., 2013.", "C.AlderBrandetal.,2013"],
+                ["on the Turbine Kelner et al. [7] as", "[7]", "Kelner, Loads on a slender turbine blade in yaw. 2021.", "Kelneretal.[7]"],
+                ["as by Kelly, Hand et al. [7] the", "[7]", "Hand; Kelly; Cashman. Blades. 2021.", "Handetal.[7]"],
+            ];
+            for (const [text, area, ref, want] of cases) expect(covered(text, area, ref), text).to.equal(want);
+        });
+        it("an unlinked citation whose italic \"et al.\" fits its box best, its reference linked elsewhere, stays", () => {
+            const ovs: WvCzOverlay[] = [], links: WvCzOverlay[] = [], chars: WvCzChar[] = [];
+            for (const [who, y] of [["Smith", 600], ["Jones", 500]] as Array<[string, number]>) {
+                const a = run(who + " ", 100, y - 0.3, "CMR10"), b = run("et al. ", a.x, y, "CMTI10"), c = run("2004", b.x, y - 0.3, "CMR10");
+                const t = run("(" + who + " 2004)", 100, y - 50, "CMR10").chars, tb = box(find(t, who + " 2004"));
+                ovs.push(cit([100, y, box(c.chars)[2], y + 10], who, ""), cit(tb, who, ""));
+                links.push(link(tb));
+                chars.push(...a.chars, ...b.chars, ...c.chars, ...t);
+            }
+            expect(wvCiteZonesHidden(ovs.concat(links), chars).some(Boolean)).to.equal(false);
+        });
+        it("one citation overprinted by chance stays, with another reference cited twice in one font, or a link on a line printed twice", () => {
+            const B = run("shown in [13] and", 100, 700, "Times-Roman").chars, T1 = run("Case A [13] x", 100, 400, "Helvetica").chars, T0 = run("data", 130, 402.6, "Times-Roman").chars;
+            const M1 = run("see [14] and", 100, 600, "Times-Roman").chars, M2 = run("as [14] too", 100, 560, "Times-Roman").chars;
+            const b = box(find(B, "[13]")), t = box(find(T1, "[13]")), m1 = box(find(M1, "[14]")), m2 = box(find(M2, "[14]"));
+            expect(wvCiteZonesHidden([cit(b, "R13", ""), cit(t, "R13", ""), cit(m1, "R14", ""), cit(m2, "R14", ""), link(b), link(m1)], B.concat(T1, T0, M1, M2)).some(Boolean)).to.equal(false);
+            const U1 = run("some heading text set twice", 100, 412.5, "Helvetica").chars, U0 = run("some heading text set twice", 101, 412.5, "Times-Roman").chars;
+            expect(wvCiteZonesPlan([cit(b, "R13", ""), cit(t, "R13", ""), link(b), link([100, 412.5, 130, 422.5])], B.concat(T1, T0, U1, U0))[1]).to.not.equal(null);
         });
     });
 

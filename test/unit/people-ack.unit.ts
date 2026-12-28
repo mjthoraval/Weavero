@@ -38,6 +38,30 @@ describe("lib/people-ack", () => {
         expect(says("Funded by WRC-2019-0417 to O.Q., and SILT-77812 to R.F.")).to.equal("other");
     });
 
+    it("a name in full, after somebody's initials", () => {
+        expect(says("R.F. is supported by SILT-77 and Otto Quarrel acknowledges WRC-2019-0417.")).to.equal("other");
+        expect(says("R.F. is supported by SILT-77 and Otto B. Quarrel acknowledges WRC-2019-0417.")).to.equal("other");
+        expect(says("O.Q. is supported by SILT-77 and Rae Fewcombe acknowledges WRC-2019-0417.")).to.equal("me");
+        expect(says("R.F. is supported by SILT-77. This work was funded by the Council (WRC-2019-0417 to Otto Quarrel).")).to.equal("other");
+        expect(says("R.F. is supported by SILT-77; Otto Quarrel and Rae Fewcombe acknowledge WRC-2019-0417.")).to.equal("");
+        expect(says("R.F. thanks Otto Quarrel for the drops, and acknowledges WRC-2019-0417.")).to.equal("me");
+    });
+
+    // review350 F1 (2026-12-26): every author's full name went into one pattern; 3,000 authors held the window for 18 s.
+    it("a paper of 3,000 authors: only those named near the grant are looked for", () => {
+        const abc = (i: number) => String.fromCharCode(97 + (i % 26), 97 + (Math.floor(i / 26) % 26), 97 + Math.floor(i / 676));
+        const many: WvAkName[] = Array.from({ length: 3000 }, (_x, i) => ({ last: "Zor" + abc(i), first: "Al" + abc(i) }));
+        const text = ("We thank the staff of the laboratory for their help. ".repeat(20) + "R.F. is supported by SILT-77 and Alaba Zoraba acknowledges WRC-2019-0417. ").repeat(5);
+        const longest = (others: WvAkName[]) => {
+            const Was = globalThis.RegExp; let n = 0;
+            globalThis.RegExp = new Proxy(Was, { construct: (t, a) => { n = Math.max(n, String(a[0]).length); return new t(a[0], a[1]); } });
+            try { return [says(text, undefined, [RAE], others), n]; } finally { globalThis.RegExp = Was; }
+        };
+        const few = longest(many.slice(26, 27)), all = longest(many);
+        expect([few[0], all[0]], "the same answer").to.deep.equal(["other", "other"]);
+        expect(all[1], "and no longer pattern").to.equal(few[1]);
+    });
+
     it("everybody's, both's, nobody's, initials two authors share: nothing said", () => {
         for (const t of ["The authors acknowledge the Council (WRC-2019-0417).", "This work was supported by the Council (WRC-2019-0417).", "R.F. and O.Q. acknowledge WRC-2019-0417.", "Z.Z. acknowledges WRC-2019-0417.",
             "R.F. thanks the staff for their help. Additional funding came from WRC-2019-0417.", "R.F. acknowledges SILT-77. We also acknowledge WRC-2019-0417."]) expect(says(t), t).to.equal("");
@@ -80,5 +104,15 @@ describe("lib/people-ack", () => {
         expect(wvGhSaid([g("signs", "")], new Map())).to.deep.equal([g("signs", "")]);
         const { theirs: _t, ...bare } = g("");
         expect(wvGhCarry([bare], wvGhSaid([g("")], new Map([["K-10001", "me"]])))[0]).to.include({ theirs: "said", said: "me" });
+    });
+    it("the sentence the number is in, after others; a list of co-authors with a comma before its and", () => {
+        expect(says("The wells were drilled in spring. R.F. thanks the staff for their help. Additional funding came from WRC-2019-0417.")).to.equal("");
+        expect(says("The wells were drilled in spring. The data are public. Here R.F. acknowledges WRC-2019-0417.")).to.equal("me");
+        expect(says("O.Q., Y.Z., and C.T. acknowledge WRC-2019-0417.", undefined, [RAE], [OTTO, { last: "Zell", first: "Yva" }, { last: "Thorn", first: "Cy" }])).to.equal("other");
+    });
+    it("initials: no syllables in a name that has none, or whose syllables are written apart; none without a first name", () => {
+        expect(wvAkInitials({ last: "Fewcombe", first: "Ruth" })).to.deep.equal(["RF", "FR"]);
+        expect(wvAkInitials({ last: "Wu", first: "Li Na" })).to.deep.equal(["LNW", "LW", "WLN"]);
+        expect(wvAkInitials({ last: "Wold Dune Collaboration", first: "" })).to.deep.equal([]);
     });
 });

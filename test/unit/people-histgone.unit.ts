@@ -1,6 +1,6 @@
 // Node-tier unit tests for lib/people-tree.ts wvLtHistGone (pplrev141).
 import { expect } from "chai";
-import { wvLtHistGone } from "../../src/lib/people-tree";
+import { wvLtHistGone, wvLtHistGo } from "../../src/lib/people-tree";
 
 describe("lib/people-tree -- wvLtHistGone()", () => {
     const cases: Array<[string, string[], number, string | null, string[] | null, number]> = [
@@ -16,4 +16,10 @@ describe("lib/people-tree -- wvLtHistGone()", () => {
     for (const [name, list, at, to, want, wantAt] of cases) {
         it(name, () => expect(wvLtHistGone({ list, at }, "r:x", to)).to.deep.equal(want ? { list: want, at: wantAt } : null));
     }
+});
+
+describe("lib/people-tree -- wvLtHistGo()", () => {
+    it("the same focus again changes nothing, what is ahead is kept", () => {
+        expect(wvLtHistGo({ list: ["r:a", "r:b"], at: 0 }, "r:a")).to.deep.equal({ list: ["r:a", "r:b"], at: 0 });
+    });
 });

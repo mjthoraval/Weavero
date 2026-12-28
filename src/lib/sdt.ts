@@ -110,13 +110,14 @@ export async function wvSdtVersionOk(rd: any): Promise<boolean> {
 
 /** The pack reader of attachment `id` through Zotero (it builds a missing
  *  pack, sharing one build per item with the reader): `getPack` + the module,
- *  else `getReader` where this Zotero has no getPack; null when there is none. */
-export async function wvSdtReader(id: number, opts?: any): Promise<any> {
+ *  else `getReader` where this Zotero has no getPack; null when there is none.
+ *  `why` is told Zotero's reason then ("failed", "password-required", "unavailable"). */
+export async function wvSdtReader(id: number, opts?: any, why?: (reason: string) => void): Promise<any> {
     const SDT = Zotero.SDT;
     if (!SDT) return null;
     if (typeof SDT.getPack === "function" && wvSdtModule()) {
         const r = await SDT.getPack(id, opts || {});
-        if (!r || !r.ok || !r.bytes) return null;
+        if (!r || !r.ok || !r.bytes) { if (why) why(String((r && r.reason) || "no answer")); return null; }
         return wvSdtOpen(r.bytes);
     }
     if (typeof SDT.getReader === "function") return SDT.getReader(id, opts || {});

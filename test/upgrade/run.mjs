@@ -233,6 +233,22 @@ export function prefsJs(planPath, dataDir, proxyPort = 0) {
     return Object.entries(prefs).map(([k, v]) => "user_pref(" + JSON.stringify(k) + ", " + JSON.stringify(v) + ");").join("\n") + "\n";
 }
 
+/** The environment of a Zotero that this script or the quit test starts. On Linux a HOME of its own, `dir`/home: what
+ *  Zotero writes outside its profile stays there (25 Dec 2026: a Zotero started by hand with a throwaway profile put its
+ *  add-in into the real LibreOffice). Elsewhere the environment as it is: the folders do not come from HOME there.
+ *  Guard: test/unit/upgrade-prefs.unit.ts.
+ *  @param {string} dir @param {string} [platform] @returns {Record<string, string | undefined>} */
+export function ownHome(dir, platform = process.platform) {
+    const env = { ...process.env };
+    if (platform !== "linux") return env;
+    const home = path.join(dir, "home"), x = path.join(env.HOME || "", ".Xauthority");
+    mkdirSync(home, { recursive: true });
+    if (!env.XAUTHORITY && env.HOME && existsSync(x)) env.XAUTHORITY = x;   // the screen of a run with a window
+    for (const k of ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"]) delete env[k];
+    env.HOME = home;
+    return env;
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function pidAlive(pid) {
@@ -296,7 +312,7 @@ async function session(exe, profile, dataDir, logPath, timeoutMs) {
         } catch (e) { return 0; }
     };
     const child = spawn(exe, ["-profile", profile, "-no-remote", "-purgecaches", "--dataDir", dataDir], {
-        env: { ...process.env, MOZ_CRASHREPORTER_DISABLE: "1" }, stdio: ["ignore", "pipe", "pipe"],
+        env: { ...ownHome(path.dirname(profile)), MOZ_CRASHREPORTER_DISABLE: "1" }, stdio: ["ignore", "pipe", "pipe"],
     });
     const chunks = [];
     child.stdout.on("data", (d) => chunks.push(d));

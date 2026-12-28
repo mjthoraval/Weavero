@@ -14,6 +14,8 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
     const W = (i) => "W8816000" + String(i).padStart(3, "0");
     const root = () => wv._wvPeopleRootOf(win);
     const q = (sel) => { const r = root(); return r ? r.querySelector(sel) : null; };
+    // As a user goes to the search: by its magnifier when the line of the tabs has no room for the field.
+    const toSearch = () => { const m = q(".wv-pp-ptool[data-wv-pp-toolsof='works'] [data-wv-pp-tfind]"); if (m && m.getClientRects().length) m.click(); else q("[data-wv-pp-wsearch]").focus(); };
     const lines = () => (wv._wvPeopleWtProbe(win) || { lines: [] }).lines;
     const table = () => q(".wv-pp-wtable");
     const rowOf = (key) => doc.getElementById("wv-pp-wtbl-row-" + lines().indexOf(key));
@@ -34,6 +36,21 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
     const search = (s) => { const e = q("[data-wv-pp-wsearch]"); e.value = s; e.dispatchEvent(new win.Event("input", { bubbles: true })); };
     const kids = () => [note.id, pdf.id, ann.id, snap.id, plain.id, link.id];
     const closed = async (k) => { if (lines().includes(k)) await drawn(k); if (lines().includes(k) && rowOf(k).getAttribute("aria-expanded") === "true") await press(k); await until(() => rowOf(k).getAttribute("aria-expanded") !== "true", "closed"); };
+    /** Whether the timers of the window of Zotero's preview `e` run: a question opened while that window is made leaves them dead
+     *  for good, and the preview with them (Zotero's own fault, 2026-12-24). Null: it has no window. */
+    const lives = async (e) => { const b = e && e.querySelector("#preview"), w = b && b.contentWindow; if (!w) return null; let ran = false; w.setTimeout(() => { ran = true; }, 0); return !!(await wvT.waitFor(() => ran || null, 2000, 30)); };
+    /** Zotero's preview `pv()` is done with `it`: drawn for it, or given up for one without a file. Its status alone is not
+     *  enough: just after a selection it is still the item's before. A drawing took up to 9.5 s beside other runs (2026-12-25:
+     *  Zotero's opening of the file alone 7.6 s, 0.4 s as a rule), so past 8 s it is waited for as long as its window lives. */
+    const previewed = async (pv, it) => {
+        const status = () => pv() && pv().getAttribute("data-preview-status");
+        const done = () => { const e = pv(), s = status(); return e && s && s !== "loading" && (it.isFileAttachment() ? e._item === it && e._lastRenderID === it.id : !e._item && s === "fail") ? true : null; };
+        if (await wvT.waitFor(done, 8000, 30)) return;
+        const alive = await lives(pv());
+        if (alive && await wvT.waitFor(done, 25000, 30)) return;
+        const e = pv() || {};
+        assert.fail("the preview of " + it.getDisplayTitle() + ": status " + status() + ", item " + (e._item && e._item.id) + " of " + it.id + ", drawn " + e._lastRenderID + ", " + (alive === null ? "no window yet" : "its window's timers " + (alive ? "run" : "are dead (a question was open while it was made)")));
+    };
     const outDir = () => { try { return Services.env.exists("WV_TEST_OUT") ? PathUtils.join(Services.env.get("WV_TEST_OUT"), "attrows") : ""; } catch (e) { return ""; } };
 
     async function png(name, w = win, el = q(".wv-pp-bpane")) {
@@ -80,6 +97,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
     }
 
     before(async function () {
+        made.length = viewed.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPaToggle", "_wvPeopleWtRelines", "_wvPeopleWtProbe"]) wvT.method(m);
         win = Zotero.getMainWindow(); doc = win.document;
@@ -277,11 +295,6 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         await closed(W(1));
     });
 
-    /** The note given the text `html` as Zotero's editor and its undo give one, in a transaction: after a save of the words typed
-     *  before, whose row can be read before that save is over. A text given in the middle of it is one more change of the
-     *  same moment, and Weavero keeps both (people-notetwice.ts writer). */
-    const rewritten = (html) => Zotero.DB.executeTransaction(async () => { note.setNote(html); await note.save(); });
-
     /** Words typed at the end of the note open in `pane`, as the keys put them there. */
     const typeIn = (pane, words) => { const d = pane().querySelector("note-editor iframe").contentDocument; d.execCommand("insertText", false, words); };
     async function typing(pane, w, redraw, leave) {
@@ -312,7 +325,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         await until(() => rowOf(note.id), "open");
         select(note.id);
         await until(() => zot() && zot().querySelector("note-editor"), "its editor");
-        await typing(zot, win, () => wv._wvPeopleRenderAll(), () => q("[data-wv-pp-wsearch]").focus());
+        await typing(zot, win, () => wv._wvPeopleRenderAll(), () => toSearch());
         // A press outside the note: what it asks for comes at once.
         const ed = zot().querySelector("note-editor");
         await ed.focus();
@@ -350,7 +363,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
             wv._wvPeopleRenderAll();
             assert.isTrue(ed.isConnected, ms + ": fixture, the redraw is held");
             await wvT.sleep(at + ms - Date.now());   // fixed-wait: how soon the note is left is what this case varies.
-            q("[data-wv-pp-wsearch]").focus();
+            toSearch();
             await until(() => !ed.isConnected, ms + ": drawn again");
             // In the database: the editor drawn anew reads the note, it does not save it.
             const kept = async () => String((await Zotero.DB.queryAsync("SELECT note FROM itemNotes WHERE itemID=" + note.id))[0].note).includes(word);
@@ -422,7 +435,8 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         await press(W(1));
         await until(() => rowOf(note.id), "open");
         const row = async () => JSON.stringify((await Zotero.DB.queryAsync("SELECT dateModified, clientDateModified, synced, version FROM items WHERE itemID=" + note.id)).map((r) => [r.dateModified, r.clientDateModified, r.synced, r.version]));
-        await rewritten("<p>Reading   note</p>\n<p>the <b><i>periwinkle</i></b> argument</p>");   // Zotero's editor would write it otherwise
+        note.setNote("<p>Reading   note</p>\n<p>the <b><i>periwinkle</i></b> argument</p>");   // Zotero's editor would write it otherwise
+        await note.saveTx();
         const was = await row(), html = note.getNote();
         for (const next of [W(1), plain.id]) {
             select(note.id);
@@ -560,13 +574,13 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
             await wvT.sleep(200);   // fixed-wait: the redraw that took the row also fills the pane.
             assert.isTrue(ed.isConnected, "the editor being typed in stays");
             assert.strictEqual(zot().querySelector("note-editor"), ed);
-            q("[data-wv-pp-wsearch]").focus();
+            toSearch();
             search("");
             await until(() => lines().length === N && !ed.isConnected, "gone once the keyboard has left and the list is drawn");
         }
         finally {
             Zotero.Prefs.clear(MODE); search("");
-            await rewritten(was);
+            note.setNote(was); await note.saveTx();
         }
         await until(() => lines().length === N, "everything back");
     });
@@ -688,7 +702,9 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         const pane = () => w.document.querySelector(".wv-pp-ip-zot");
         try {
             await until(() => pl().length === N && row(W(1)) && row(W(1)).querySelector(".wv-pp-wtw"), "its table");
-            assert.isOk(w.document.querySelector("[data-wv-pp-wsearch]").getBoundingClientRect().width > 50, "its search field");
+            // Folded to its magnifier in a narrow window (taboneline150): opened by it.
+            const find = () => { const m = w.document.querySelector("[data-wv-pp-tfind]"), f = w.document.querySelector("[data-wv-pp-wsearch]"); if (m && m.getClientRects().length) m.click(); else f.focus(); return f; };
+            assert.isOk(find().getBoundingClientRect().width > 50, "its search field");
             hit(W(1), ".wv-pp-wtw");
             await until(() => pl().length === N + 6 && row(plain.id), "open");
             hit(plain.id);
@@ -697,12 +713,13 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
             const label = pane().querySelector("#fileName-label") || pane().querySelector("#pages-label");
             await until(() => label && label.textContent.trim(), "Zotero's own words");
             const pv = () => pane().querySelector("attachment-preview");
-            await until(() => pv() && pv().getAttribute("data-preview-status") === "success", () => "the file's preview: " + (pv() && pv().getAttribute("data-preview-status")));
+            await previewed(pv, plain);
+            assert.strictEqual(pv().getAttribute("data-preview-status"), "success", "the file's preview");
             await wvT.sleep(300);   // fixed-wait: the preview draws for the picture.
             await png("window-file", w, w.document.getElementById("wv-pp-pop-root"));
             hit(note.id);
             await until(() => pane() && pane().querySelector("note-editor"), "a note's editor");
-            await typing(pane, w, () => wv._wvPpPopDraw(win), () => w.document.querySelector("[data-wv-pp-wsearch]").focus());
+            await typing(pane, w, () => wv._wvPpPopDraw(win), find);
             await until(() => row(plain.id), "the list again");
             viewed.length = 0;
             hit(plain.id);
@@ -719,14 +736,14 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
     it("a file whose preview cannot be drawn keeps no room for it, as in Zotero's item pane", async function () {
         await press(W(1));
         await until(() => rowOf(link.id), "open");
-        const at = async (k) => {
-            select(k);
-            const pv = () => zot() && zot().querySelector("attachment-box") && zot().querySelector("attachment-box").item.id === k && zot().querySelector("attachment-preview");
-            await until(() => pv() && !["loading", null].includes(pv().getAttribute("data-preview-status")), "settled");
+        const at = async (it) => {
+            select(it.id);
+            const pv = () => zot() && zot().querySelector("attachment-box") && zot().querySelector("attachment-box").item === it && zot().querySelector("attachment-preview");
+            await previewed(pv, it);
             await wvT.sleep(300);   // fixed-wait: the element's height glides for 0.2 s.
             return { state: pv().getAttribute("data-preview-status"), h: pv().getBoundingClientRect().height };
         };
-        const real = await at(plain.id), none = await at(link.id);
+        const real = await at(plain), none = await at(link);
         assert.strictEqual(real.state, "success");
         assert.isAbove(real.h, 100);
         assert.strictEqual(none.state, "fail");
@@ -740,12 +757,12 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         const tab = win.Zotero_Tabs.selectedID;
         await press(W(1));
         await until(() => rowOf(plain.id), "open");
-        const settled = async (p) => { await until(() => p() && !["loading", null].includes(p().getAttribute("data-preview-status")), "the preview"); await wvT.sleep(400); };   // fixed-wait: it draws.
+        const settled = async (p, it) => { await previewed(p, it); await wvT.sleep(400); };   // fixed-wait: it draws.
         const widths = {};
         for (const [name, it] of [["file", plain], ["web", link]]) {
             select(it.id);
             await until(() => zot().querySelector("attachment-box").item === it, name);
-            await settled(() => zot().querySelector("attachment-preview"));
+            await settled(() => zot().querySelector("attachment-preview"), it);
             widths[name] = ip().getBoundingClientRect().width;
             await png("pane-ours-" + name, win, ip());
         }
@@ -759,7 +776,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
                 const side = zp.querySelector("item-details").getBoundingClientRect().width;
                 zp.style.width = (zp.getBoundingClientRect().width + widths[name] - side) + "px";
                 await wvT.sleep(300);   // fixed-wait: the pane's new width.
-                await settled(() => box().querySelector("attachment-preview"));
+                await settled(() => box().querySelector("attachment-preview"), it);
                 await png("pane-zotero-" + name, win, zp);
             }
         }

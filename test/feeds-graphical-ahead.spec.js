@@ -54,6 +54,7 @@ describe("Weavero — Feeds: the graphical abstracts of the next rows, fetched a
     }
 
     before(async function () {
+        bytes.length = ids.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvGaFetch", "_wvGaForget", "_wvGaSecBuild", "_wvGaSecAsyncRender"]) wvT.method(m);
         win = Zotero.getMainWindow();

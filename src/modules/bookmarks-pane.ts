@@ -158,6 +158,11 @@ const BMP_CSS = `
 .wv-bmp-row .wv-bm-sublabel { opacity: .55; font-style: italic; }
 ${wvLinkClassRules(".wv-bmp-row .wv-bm-label").join("\n")}
 .wv-bmp-row.wv-bmp-dragging { opacity: .4; }
+/* A CLOSED folder holding what the centre shows: the current row's bar (below), weaker; open, the bar is on the bookmark's
+   own row. No dot: an accent dot means "a filter is on" (design skill 2.6; the maintainer, 2026-12-25: "Why this blue
+   dot?"). Before the drop marks, at their weight: they win on a row dragged over. */
+.wv-bmp-row.wv-bmp-holds { box-shadow: inset 2px 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent); }
+.wv-bmp-row.wv-bmp-holds:where(:-moz-locale-dir(rtl)) { box-shadow: inset -2px 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent); }
 .wv-bmp-row.wv-bmp-drop-before { box-shadow: inset 0 2px 0 0 var(--color-accent); }
 .wv-bmp-row.wv-bmp-drop-after { box-shadow: inset 0 -2px 0 0 var(--color-accent); }
 .wv-bmp-row.wv-bmp-drop-on { color: var(--material-background); background: var(--fill-secondary); }
@@ -181,7 +186,6 @@ ${wvLinkClassRules(".wv-bmp-row .wv-bm-label").join("\n")}
    more clearly separated from the bookmarks"). TRIAL (bookmarks layouts, 1.3.0-lefttabs.3). */
 .wv-bmpane .wv-bmp-row.wv-bmp-current { box-shadow: inset 2px 0 0 0 var(--color-accent); }
 .wv-bmpane .wv-bmp-row.wv-bmp-current:-moz-locale-dir(rtl) { box-shadow: inset -2px 0 0 0 var(--color-accent); }
-.wv-bmp-row .wv-bmp-holds { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-inline: 2px 4px; background: var(--color-accent); }
 /* "Current", in the Bookmarks tab: what the centre shows, the tree being hidden. Its own
    block -- a section label as the reader tab's, the line drawn plain (no row look), a
    1-px rule (Zotero's --material-border-quinary, _notesList.scss) -- then the "Bookmarks"
@@ -292,7 +296,7 @@ class _BookmarksPaneMixin {
     /** `win`'s active library view (Zotero 11: ZoteroPane.libraryView), else null (Zotero 10). */
     _wvLtActiveView(win: unknown): unknown {
         try {
-            const zp = win && (win as { ZoteroPane?: { libraryView?: unknown } }).ZoteroPane;
+            const zp = win ? (win as { ZoteroPane?: { libraryView?: unknown } }).ZoteroPane : null;
             return (zp && zp.libraryView) || null;
         } catch (e) { return null; }
     }
@@ -1045,7 +1049,7 @@ class _BookmarksPaneMixin {
     }
 
     /** Every pane of `win`: the rows pointing at what its view shows take the "you are here"
-     *  bar (each of them, a target bookmarked twice too), a CLOSED folder holding one a dot;
+     *  bar (each of them, a target bookmarked twice too), a CLOSED folder holding one a weaker bar and a tooltip naming it;
      *  and, in Bookmarks only, the "Current" block. Classes only, no redraw: it runs on
      *  every selection change of the trees (_wvBmpWatchTrees). */
     _wvBmpMark(win: any) {
@@ -1058,22 +1062,28 @@ class _BookmarksPaneMixin {
                 const shown = this._wvBmpShownRow(win, colPane);
                 for (const r of Array.from(pane.querySelectorAll(":scope > .wv-bmp-list > .wv-bmp-section > .wv-bmp-row")) as any[]) {
                     const bm = this._wvBmpEntryOf(r);
-                    let cur = false, holds = false;
+                    let cur = false, held: { label?: string; collectionKey?: string } | null = null;
                     // A session bookmark points at the ACTIVE session, whatever the tree
                     // shows (session-bookmarks.ts): tested before, and without, a shown row.
                     const at = (c: { type?: string }) => c.type === "session" ? this._wvSessBmState(c) === "current"
                         : (!!shown && this._wvBmpPointsAt(c, shown));
                     if (bm) {
-                        if (bm.type === "folder") holds = r.getAttribute("aria-expanded") !== "true" && this._bmFlatten(bm.children || []).some(at);
+                        if (bm.type === "folder") held = r.getAttribute("aria-expanded") !== "true" && this._bmFlatten(bm.children || []).find(at) || null;
                         else cur = at(bm);
                     }
                     if (r.classList.contains("wv-bmp-current") !== cur) r.classList.toggle("wv-bmp-current", cur);
-                    let dot = r.querySelector(":scope > .wv-bmp-holds");
-                    if (holds && !dot) {
-                        dot = wvHtmlEl(doc, "span", "wv-bmp-holds", undefined, r);
-                        dot.setAttribute("title", wvStr("weavero-bmpane-folder-current"));
+                    if (!bm || bm.type !== "folder") continue;
+                    if (r.classList.contains("wv-bmp-holds") !== !!held) r.classList.toggle("wv-bmp-holds", !!held);
+                    // The row's tooltip says why; the name's own (bookmarks.ts _bmFolderParts) would hide it over the name.
+                    const label = r.querySelector(":scope > .wv-bm-label");
+                    if (held) {
+                        r.setAttribute("title", wvStr("weavero-bmpane-folder-holds", { name: this._bmShownLabel(held) || held.label || held.collectionKey || "" }));
+                        if (label) label.removeAttribute("title");
                     }
-                    else if (!holds && dot) dot.remove();
+                    else if (r.hasAttribute("title")) {
+                        r.removeAttribute("title");
+                        if (label) label.setAttribute("title", label.textContent);
+                    }
                 }
                 this._wvBmpNowLine(win, pane, shown);
             }
@@ -1482,6 +1492,8 @@ class _BookmarksPaneMixin {
                 notify: (event: string, type: string) => {
                     try {
                         const p: any = wvLivePlugin();
+                        // Row 1's pins show a collection's or a saved search's live name and letter (left-pins.ts), Bookmarks tab or not.
+                        if (p && event === "modify" && (type === "collection" || type === "search")) p._wvTbPinRefreshAll();
                         if (!p || !p._wvBmpOn()) return;
                         if (type === "item" && event === "modify") return;
                         p._wvBmpRefreshAll(true);

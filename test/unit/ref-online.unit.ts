@@ -2,7 +2,7 @@
 // answers below have the shapes Crossref gave on 2026-12-23 (Elsevier, Nature, the APS, the Royal Society of Chemistry); every
 // work, name and DOI in them is invented (10.5555 is the test prefix). No network.
 import { expect } from "chai";
-import { WV_RO_NAMES_MAX, wvRoDoc, wvRoFresh, wvRoLeft, wvRoNamed, wvRoNamesUrl, wvRoRead, wvRoRefs, wvRoSame, wvRoText, wvRoUnsure, wvRoUrl, wvRoWants, type WvRoAnswer, type WvRoRef } from "../../src/lib/ref-online";
+import { WV_RO_MANY, WV_RO_NAMES_MAX, wvRoAskable, wvRoDoc, wvRoFresh, wvRoGroup, wvRoLeft, wvRoLists, wvRoListsUrl, wvRoNamed, wvRoNamesUrl, wvRoRead, wvRoRefs, wvRoSame, wvRoText, wvRoUnsure, wvRoUrl, wvRoWants, type WvRoAnswer, type WvRoRef } from "../../src/lib/ref-online";
 import { wvRefIndexNew, wvRefIndexPut, wvRefMatch, wvRefSelfOf } from "../../src/lib/ref-match";
 import { wvRefWebOwnLink } from "../../src/lib/ref-web";
 
@@ -53,6 +53,7 @@ describe("lib/ref-online -- Crossref's record of a paper, read", () => {
             ["Repressors of<i>E-test</i>induce drops", "Repressors of E-test induce drops"],
             ["The " + math("<mml:mi>n</mml:mi>") + "th drop, CO<sub>2</sub>drops, H<sub>2</sub>O, <i>p</i>-value, <i>N</i>th", "The nth drop, CO2drops, H2O, p-value, Nth"],
             ["Trans<b>f</b>er", "Transfer"],
+            ["Films with a<b and c>d", "Films with a<b and c>d"], ["Films with a&lt;b and c&gt;d", "Films with a<b and c>d"],
             // An accent apart from its letter.
             ["Genove\u0301", "Genov\u00e9"],
         ]) expect(refs({ "article-title": given })[0].title).to.equal(read);
@@ -88,9 +89,9 @@ describe("lib/ref-online -- the second request: what is missing, by the DOIs", (
             { DOI: "10.5555/jtm.2016.101", title: ["Drop impact on a heated plate"], author: [{ family: "Adams", given: "John" }, { family: "Brown", given: "Kim" }], issued: { "date-parts": [[1999]] } },
             { DOI: "10.5555/ptf.2019.7", title: ["Another title"] },
         ] } })!;
-        expect(got[0]).to.deep.equal({ ...before[0], title: "Drop impact on a heated plate", author: "Adams, J. & Brown, K." });
+        expect(got[0]).to.deep.equal({ ...before[0], title: "Drop impact on a heated plate", author: "Adams, J. & Brown, K.", names: ["J. Adams", "K. Brown"] });
         expect(got[1], "its own title, and its author when the record has none").to.deep.equal(before[1]);
-        expect(got[2]).to.deep.equal({ doi: "10.5555/physrevtest.9.012345", title: "Splashing of x-ray drops", raw: "", author: "Rossi, M. P., Bianchi, J.-L., Test Collaboration & 王小明", year: "2021", journal: "Phys. Rev. Test", volume: "9", page: "012345", label: "", guess: false });
+        expect(got[2]).to.deep.equal({ doi: "10.5555/physrevtest.9.012345", title: "Splashing of x-ray drops", raw: "", author: "Rossi, M. P., Bianchi, J.-L., Test Collaboration & 王小明", names: ["M. P. Rossi", "J.-L. Bianchi", "Test Collaboration", "王小明"], year: "2021", journal: "Phys. Rev. Test", volume: "9", page: "012345", label: "", guess: false });
         const many = Array.from({ length: 900 }, (_, i) => ({ family: "Name" + i, given: "A." }));
         expect(wvRoNamed(refs(BARE), { message: { items: [{ DOI: "10.5555/physrevtest.9.012345", author: many }] } })![0].author).to.match(/^Name0, A\., .*Name19, A\. et al\.$/);
         expect(got[3]).to.equal(before[3]);
@@ -138,6 +139,14 @@ describe("lib/ref-online -- a DOI of another work", () => {
         ["turned round in the record", { author: "Quinn" }, { author: [A("Robert", "Quinn")] }, "same"],
         ["a short name is not a part of a longer one", { author: "Collins" }, { author: [A("Li", "Na")] }, "other"],
         ["a short name", { author: "Li N" }, { author: [A("Li", "Na")] }, "same"],
+        ["three letters inside a longer name", { author: "Collins" }, { author: [A("Lin", "Na")] }, "other"],
+        ["three letters inside a longer name, the other way round", { author: "Lin" }, { author: [A("Collins", "P.")] }, "other"],
+        ["four letters at a longer name's start", { author: "Hartmann" }, { author: [A("Hart", "P.")] }, "other"],
+        ["the particle glued to the name", { author: "VanderMeld" }, { author: [A("Meld", "T.")] }, "same"],
+        ["the particle glued in the record", { author: "Meld" }, { author: [A("VanderMeld", "T.")] }, "same"],
+        ["an initial glued to a short name", { author: "KimJ" }, { author: [A("Kim", "J.")] }, "same"],
+        ["a short name of two words, the given name before it", { author: "Jan Le Ba" }, { author: [A("Le Ba", "Jan")] }, "same"],
+        ["the given name glued before a short name", { author: "WeiLin" }, { author: [A("Lin", "Wei")] }, "same"],
         ["a Chinese name whole and in two parts", { author: "王小明" }, { author: [A("王", "小明")] }, "same"],
         ["a Chinese name in two scripts", { author: "Wang" }, { author: [A("王", "小明")] }, "?"],
         ["two Chinese names: simplified and traditional characters differ", { author: "张三" }, { author: [A("張", "三丰")] }, "?"],
@@ -175,6 +184,11 @@ describe("lib/ref-online -- a DOI of another work", () => {
         ["another volume and page, the same title and its second line", { volume: "1", "first-page": "2", "article-title": "Waves on a stretched liquid sheet: a study of small drops" }, { volume: "3", page: "4", title: ["Waves on a stretched liquid sheet"] }, "same"],
         ["another author, one word alike in the titles", { author: "Adams", "article-title": "Waves on a stretched liquid sheet" }, { author: [A("Moreau")], title: ["Waves in rotating plasma columns"] }, "other"],
         ["another author, titles without a word to compare", { author: "Adams", "article-title": "On it" }, { author: [A("Moreau")], title: ["On it"] }, "other"],
+        ["another author, the same volume, another page", { author: "Adams", volume: "4", "first-page": "41" }, { author: [A("Moreau")], volume: "4", page: "99-120" }, "other"],
+        ["another author, both names long", { author: "Fergusson" }, { author: [A("Tansley", "P.")] }, "other"],
+        ["another author, titles alike by their short words", { author: "Adams", "article-title": "The art of the drop" }, { author: [A("Moreau")], title: ["The art of the jet"] }, "other"],
+        ["another author, a title of two words and a longer one", { author: "Adams", "article-title": "Hallmarks of drops" }, { author: [A("Moreau")], title: ["Hallmarks of drops: the next generation"] }, "other"],
+        ["the two editions of a journal, the same volume and page", { author: "Adams", "journal-title": "Angew. Chem. Int. Ed.", volume: "47", "first-page": "12" }, { author: [A("Adams")], "container-title": ["Angewandte Chemie"], volume: "47", page: "12-15" }, "same"],
     ];
     for (const [what, entry, record, is] of CASES) it(what + ": " + is, () => {
         expect(wvRoSame(refs({ DOI: "10.5555/w", ...entry })[0], { DOI: "10.5555/w", ...record })).to.equal(is);
@@ -277,6 +291,10 @@ describe("lib/ref-online -- a printed entry whose DOI Crossref found", () => {
         ["an author with a particle, misread out of the text", { author: "DCV Test", unstructured: "Felder, D. J. & Test, D. C. V. " + TEXT.slice(TEXT.indexOf("Capillary")) }, { ...REC, author: [{ family: "Felder", given: "D. J." }, { family: "Van Test", given: "D. C." }] }, true],
         ["no author in the record: its whole title stands in the text", {}, { ...REC, author: undefined }, true],
         ["nothing in the record", {}, { DOI: D }, false],
+        ["no title in the text: another author's paper, the same volume and page of another journal", { unstructured: "R. Quinn and T. Vale, J. Test Mech. 820, 101 (2017)." }, { ...REC, title: ["Splashing of thin films on a moving wall"], author: [{ family: "Moreau", given: "P." }], "container-title": ["Annals of Drops"] }, false],
+        ["a review of the book, its whole title in the text, by another", { ...BARE_TEXT, unstructured: "Moreau, P. Drops and Sprays in Industry. Test Press, 1998." }, { ...REC, title: ["Drops and Sprays in Industry"], author: [{ family: "Adams", given: "J." }], volume: "12", page: "300" }, false],
+        ["the journal's own record", { ...BARE_TEXT, unstructured: "Quinn, R. Annals of Invented Physics, 5, 3 (2017)." }, { DOI: D, title: ["Annals of Invented Physics"], "container-title": ["Annals of Invented Physics"] }, false],
+        ["a book's one short word: too short to tell", { ...BARE_TEXT, unstructured: "Moreau, P. Drops (Test Press, 1998)." }, { DOI: D, title: ["Drops"], author: [{ family: "Moreau", given: "P." }] }, false],
     ];
     for (const [what, over, record, is] of CASES) it(what + ": " + (is ? "used" : "left out"), () => {
         const r = entry(over), got = named(r, { ...record, DOI: D });
@@ -330,6 +348,8 @@ describe("lib/ref-online -- a DOI Crossref found, for an entry that is not print
         ["another author on the same page of the same volume, no title", { author: "Quinn", "article-title": no }, {}, false],
         ["no author in the entry, the same title", { author: no }, {}, true],
         ["a journal and its translation", { author: "Testovskiy", "article-title": no, "journal-title": "Zh. Eksp. Teor. Fiz.", volume: "38", "first-page": "411" }, { title: ["Theory of drops"], author: [{ family: "Testovskii", given: "A." }], "container-title": ["Soviet Physics JETP"], volume: "11", page: "300" }, false],
+        ["titles alike by their short words only", { "article-title": "The art of the drop", "first-page": no }, { title: ["The art of the jet"] }, false],
+        ["the same title but for a small word, printed twice", { "article-title": "Waves on the stretched liquid sheet" }, { volume: "3", page: "9" }, true],
     ];
     for (const [what, entry, record, is] of CASES) it(what + ": " + (is ? "used" : "left out"), () => {
         const x = { ...E, ...entry, DOI: D }, r = refs({ ...x, "doi-asserted-by": "crossref" })[0], w = { ...W, ...record, DOI: D };
@@ -422,5 +442,37 @@ describe("lib/ref-online -- the answer kept", () => {
 
     it("a file that is not one is none", () => {
         for (const x of [null, 3, "x", [], {}, { v: 4 }, { ...wvRoDoc(a()), v: 1 }, { ...wvRoDoc(a()), v: 3 }, { ...wvRoDoc(a()), refs: [3] }, { ...wvRoDoc(a()), date: "today" }, { ...wvRoDoc(a()), at: "x" }]) expect(wvRoRead(x, "10.5555/wv.paper", now), JSON.stringify(x)).to.equal(null);
+    });
+    it("an unchecked DOI, and a paper Crossref does not have, come back as such", () => {
+        const g = a({ refs: refs({ ...FULL, "doi-asserted-by": "crossref" }) });
+        expect(back(g)).to.deep.equal(g);
+        expect(wvRoText(back(g)!.refs[0])).to.not.contain("doi:");
+        expect(back(a({ refs: [], unknown: true }))!.unknown).to.equal(true);
+    });
+    it("a DOI and a year alone: no space before the year", () => {
+        expect(wvRoText(refs({ ...BARE, year: "2021" })[0])).to.equal("(2021). doi:10.5555/physrevtest.9.012345");
+    });
+});
+
+describe("lib/ref-online -- many papers in one request", () => {
+    it("the address: their DOIs, their lists alone, room for all of them", () => {
+        expect(wvRoListsUrl(["10.5555/a", "10.5555/b(1)<2>"])).to.equal("https://api.crossref.org/works?filter=doi:10.5555/a,doi:10.5555/b(1)%3C2%3E&select=DOI,reference&rows=100");
+    });
+    it("a hundred at most, fewer when their DOIs are long, never none", () => {
+        const of = (n: number, long: number): string[] => Array.from({ length: n }, (_x, i) => "10.5555/" + String(i).padStart(long, "x"));
+        expect(wvRoGroup(of(250, 10))).to.equal(WV_RO_MANY);
+        expect(wvRoGroup(of(7, 10))).to.equal(7);
+        expect(wvRoListsUrl(of(100, 200).slice(0, wvRoGroup(of(100, 200)))).length).to.be.below(6200);
+        expect([wvRoGroup(of(3, 9000)), wvRoGroup([])]).to.deep.equal([1, 0]);
+    });
+    it("what would have the whole request refused is not put in it", () => {
+        expect(["10.5555/a", "10.5555/", "not-a-doi", "10.5555/a,b", "10.5555/a b", "10.55/a"].map(wvRoAskable)).to.deep.equal([true, false, false, false, false, false]);
+    });
+    it("each paper's list; null for one Crossref does not have; one announced and not sent is not known", () => {
+        const items = [{ DOI: "10.5555/A", reference: [{ DOI: "10.5555/r" }] }, { DOI: "10.5555/b" }], dois = ["10.5555/a", "10.5555/b", "10.5555/c"];
+        const got = wvRoLists({ message: { "total-results": 2, items } }, dois)!;
+        expect(Array.from(got, ([d, l]) => [d, l && l.length])).to.deep.equal([["10.5555/a", 1], ["10.5555/b", 0], ["10.5555/c", null]]);
+        expect(Array.from(wvRoLists({ message: { "total-results": 3, items } }, dois)!.keys())).to.deep.equal(["10.5555/a", "10.5555/b"]);
+        for (const bad of [null, {}, { message: {} }, "x"]) expect(wvRoLists(bad, dois)).to.equal(null);
     });
 });

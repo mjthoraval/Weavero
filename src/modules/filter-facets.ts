@@ -263,7 +263,7 @@ for (const f of WV_FILTER_DIMS) {
 
 /** The group fields a dimension owns. */
 export function wvDimFields(f: WvDim): string[] {
-    return f.shape === "list" ? [f.id, f.idX] : [f.id];
+    return f.shape === "list" && f.idX ? [f.id, f.idX] : [f.id];
 }
 
 /** Is the dimension set in `group` (any include/exclude value, or a
@@ -273,7 +273,7 @@ export function wvDimSet(group: any, f: WvDim): boolean {
     let set: boolean;
     if (f.shape === "tri") set = group[f.id] != null;
     else {
-        const a = group[f.id], x = group[f.idX];
+        const a = group[f.id], x = f.idX ? group[f.idX] : null;
         set = !!((a && a.length) || (x && x.length));
     }
     return set && !(f.dormant && f.dormant());

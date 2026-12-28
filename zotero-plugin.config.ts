@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import { parseShard, planShards, specTimes } from "./scripts/spec-shard.mjs";
 import { wvUpdateUrl } from "./scripts/update-url.mjs";
+import { shortRxPlugin } from "./scripts/short-rx-build.mjs";
 
 /** A hash of a source file's CODE: whole-line comments (`//` lines and block
  *  comments starting a line) dropped, whitespace runs collapsed. The Cited by
@@ -130,6 +131,8 @@ export default defineConfig({
       {
         entryPoints: ["src/index.ts"],
         bundle: true,
+        // The patterns that read the references, cheaper to prepare (src/lib/short-rx.ts); in the worker below too.
+        plugins: [shortRxPlugin],
         target: "firefox115",
         platform: "browser",
         format: "iife",
@@ -138,14 +141,18 @@ export default defineConfig({
         // the whole load, init's pre-times split it (part D of the reload work, MJT 2026-12-07).
         banner: { js: "try { Zotero._wvBundleTopT0 = Date.now(); } catch (e) {}" },
         define: {
-          __WV_REFMATCH_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-match.ts")),
+          // Each list names what its code imports, the whole chain; what is left out on purpose, and why, is written in
+          // test/unit/src-lists.unit.ts, which compares them.
+          __WV_REFMATCH_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-match.ts", "src/lib/ref-other-work.ts", "src/lib/ref-title.ts", "src/lib/same-work.ts", "src/lib/text.ts", "src/lib/title-differs.ts")),
           // ref-spacing closes the list's letter-spaced texts (lspace, 2026-12-11) and sdt-run-text
           // repairs its runs' accents and hyphens (refaccent, 2026-12-11): both part of the list's code.
-          __WV_REFLIST_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-list.ts", "src/lib/ref-spacing.ts", "src/lib/sdt-run-text.ts", "src/lib/ref-other-article.ts", "src/lib/text-unreadable.ts")),
+          __WV_REFLIST_SRC__: JSON.stringify(wvSrcHash("src/lib/ref-list.ts", "src/lib/steps.ts", "src/lib/ref-holes.ts", "src/lib/blank-runs.ts", "src/lib/ref-after-list.ts", "src/lib/ref-strays.ts", "src/lib/ref-indent.ts", "src/lib/ref-cut-signs.ts", "src/lib/ref-note-marks.ts", "src/lib/ref-pointers.ts", "src/lib/ref-spacing.ts", "src/lib/sdt-run-text.ts", "src/lib/ref-other-article.ts", "src/lib/text-unreadable.ts", "src/lib/ref-cites.ts", "src/lib/ref-endnotes.ts", "src/lib/ref-late-numbers.ts", "src/lib/text.ts")),
           // The document layer's component fingerprints (lib/doc-layer.ts
           // wvDlChainFps): each component's code, its helpers' modules
-          // included (outline-build imports ref-list, which imports ref-match).
-          __WV_DL_OL_SRC__: JSON.stringify(wvSrcHash("src/lib/outline-build.ts", "src/lib/outline-sdt.ts", "src/lib/ref-list.ts", "src/lib/ref-spacing.ts", "src/lib/sdt-run-text.ts", "src/lib/ref-match.ts", "src/lib/doc-layer.ts")),
+          // included (outline-build imports ref-list, which imports ref-match),
+          // and the whole of the reference list: outline-sdt reads it for the
+          // "References" entry a paper prints no heading for (refread145).
+          __WV_DL_OL_SRC__: JSON.stringify(wvSrcHash("src/lib/outline-build.ts", "src/lib/outline-numbers.ts", "src/lib/outline-sdt.ts", "src/lib/ref-list.ts", "src/lib/steps.ts", "src/lib/ref-holes.ts", "src/lib/blank-runs.ts", "src/lib/ref-after-list.ts", "src/lib/ref-strays.ts", "src/lib/ref-indent.ts", "src/lib/ref-cut-signs.ts", "src/lib/ref-note-marks.ts", "src/lib/ref-pointers.ts", "src/lib/ref-spacing.ts", "src/lib/sdt-run-text.ts", "src/lib/ref-match.ts", "src/lib/ref-other-work.ts", "src/lib/ref-title.ts", "src/lib/same-work.ts", "src/lib/ref-other-article.ts", "src/lib/text-unreadable.ts", "src/lib/ref-cites.ts", "src/lib/ref-endnotes.ts", "src/lib/ref-late-numbers.ts", "src/lib/text.ts", "src/lib/title-differs.ts", "src/lib/doc-layer.ts", "src/lib/links.ts")),
           __WV_DL_PL_SRC__: JSON.stringify(wvSrcHash("src/lib/doc-layer-pl.ts")),
         },
       },
@@ -154,6 +161,7 @@ export default defineConfig({
         // builder and the page-label rule, run off the main thread.
         entryPoints: ["src/doc-layer-worker.ts"],
         bundle: true,
+        plugins: [shortRxPlugin],
         target: "firefox115",
         platform: "browser",
         format: "iife",
@@ -246,7 +254,7 @@ export default defineConfig({
       // 3056-3093), a 34.7-px #sync-reminder-banner above the panes that stays.
       // It landed mid-spec at a moment set by the previous spec's last item
       // event and moved the whole left pane down: left-tabs.spec.js "the
-      // magnifier never moves" red 2/3 on devline (wrap probe 2026-12-07, mjt
+      // magnifier never moves" red 2/3 on devline (wrap probe 2026-12-07, linux-a
       // Z11). With both reminders off Zotero registers no item observer for
       // them at all. coll-funnel.spec.js keeps its own local hold.
       "extensions.zotero.sync.reminder.setUp.enabled": false,

@@ -55,7 +55,7 @@ import { wvPopupHost } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
 import { wvStr } from "../lib/l10n";
 import { wvTimeout, wvSleep } from "../lib/timers";
-import { wvScreensFromGecko, wvSpanCombos, wvSpanByRect, WvRect, WvScreen, WvScreenName, WvSpan } from "../lib/screens";
+import { wvScreensFromGecko, wvSpanCombos, wvSpanByRect, wvRectInReach, WvRect, WvScreen, WvScreenName, WvSpan } from "../lib/screens";
 
 declare const Zotero: any;
 declare const Components: any;
@@ -343,6 +343,17 @@ class _MaxSpanMixin {
         return got.every((v: number, i: number) => Math.abs(v - Math.round(asked[i])) <= 32);
     }
 
+    /** Where a window whose place was `dev` (device px) goes back to: there, or on the
+     *  nearest monitor when that one was unplugged since -- the window was put out of
+     *  sight, with nothing to take it by (2026-12-26). */
+    _wvMaxSpanBack(this: { _wvMaxSpanScreens(): WvScreen[] }, win: Window, dev: WvRect): WvRect {
+        let dpd = 1;
+        try { dpd = Number(baseWin(win).devicePixelsPerDesktopPixel) || 1; } catch (e) { /* ignored: one display pixel each, as on Windows */ }
+        const at = dev.map((v) => v / dpd) as WvRect;
+        const to = wvRectInReach(at, this._wvMaxSpanScreens().map((s) => s.avail));
+        return to === at ? dev : to.map((v) => Math.round(v * dpd)) as WvRect;
+    }
+
     /** Put a spanned window back where and as it was. False when it is not
      *  spanned. The span is dropped first: its listeners must not read the
      *  move as a user's. */
@@ -351,13 +362,14 @@ class _MaxSpanMixin {
             const s: WvSpanState = win && win._wvMaxSpan;
             if (!s) return false;
             this._wvMaxSpanForget(win);
-            this._wvMaxSpanSetDev(win, s.pre.dev);
+            const to = this._wvMaxSpanBack(win, s.pre.dev);
+            this._wvMaxSpanSetDev(win, to);
             // Once more after the scale change a move between monitors brings.
             wvTimeout(() => {
                 try {
                     if (win.closed || win._wvMaxSpan) return;
                     const r = this._wvMaxSpanDevRect(win);
-                    if (!r.every((v: number, i: number) => Math.abs(v - s.pre.dev[i]) <= 1)) this._wvMaxSpanSetDev(win, s.pre.dev);
+                    if (!r.every((v: number, i: number) => Math.abs(v - to[i]) <= 1)) this._wvMaxSpanSetDev(win, to);
                     if (s.pre.max) win.maximize();
                     this._wvMaxSpanSyncButtons(win);
                 }

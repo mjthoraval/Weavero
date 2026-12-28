@@ -159,4 +159,32 @@ describe("the family tree's labels", () => {
         expect(wvLtBounds(l, [s], { top: TOP, bottom: BOTTOM })).to.deep.equal({ minX: l.minX - 40, minY: l.minY - 5 - TOP, maxX: l.maxX, maxY: l.maxY });
         expect(wvLtBounds(l, [])).to.deep.equal({ minX: l.minX, minY: l.minY, maxX: l.maxX, maxY: l.maxY });
     });
+    it("over a card with a \"+N\": left of the line; without one, right of it", () => {
+        const at = (more: number) => {
+            const l = lay([E("a", "x", "phd", "1990")], "x", { moreMentors: (k) => (k === "x" ? more : 0) });
+            const s = wvLtPlaceLabels([{ edge: l.edges[0], at: "trainee", text: "PhD 1990", w: 88 }], l, { w: W, gy: GY }, { top: TOP, bottom: BOTTOM })[0];
+            return [s.x, s.y, s.left];
+        };
+        expect(at(0)).to.deep.equal([5, -6, false]);
+        expect(at(3)).to.deep.equal([-93, -6, true]);
+    });
+    it("every place beside the line taken: beyond the crossing line, then away from the card", () => {
+        const l = lay([E("a", "x", "phd", "1990")], "x");
+        const at = (end: "mentor" | "trainee", n: number) => wvLtPlaceLabels(Array.from({ length: n }, () => ({ edge: l.edges[0], at: end, text: "PhD 1990", w: 44 })), l, { w: W, gy: GY }, { top: TOP, bottom: BOTTOM }).map((s) => [s.x, s.y]);
+        expect(at("mentor", 3)).to.deep.equal([[5, -35], [-49, -35], [5, -11]]);
+        expect(at("trainee", 5)).to.deep.equal([[5, -6], [-49, -6], [5, -31], [-49, -31], [5, -118]]);
+    });
+    it("a curve up to a far card: its label stays under its own mentor, on the side the curve does not take", () => {
+        const l = wvLtLayout(graph([...["b", "c", "d", "e", "g"].map((k) => E("m", k, "phd", "2001")), E("a", "m", "phd", "1949"), E("a2", "m", "phd", "1950"), E("b", "a2", "other", "1945")]), "m", { up: 1, down: 1, w: W, h: H, gx: GX, gy: GY });
+        const p = place(l).find((x) => x.id === "b>a2")!;
+        expect(p.edge.y2, "fixture: a card higher up").to.be.below(p.edge.y1);
+        expect([p.at, p.x + p.w - p.edge.x1, p.y - p.edge.y1]).to.deep.equal(["mentor", -5, 13]);
+    });
+    it("the one student of the person in the middle: the label over the student", () => {
+        expect(place(lay([E("x", "y", "phd", "2005")], "x")).map((p) => [p.id, p.at, p.named])).to.deep.equal([["x>y", "trainee", false]]);
+    });
+    it("a label under the last row: the drawing goes down to its measured depth", () => {
+        const l = lay([E("x", "y", "phd", "2005")], "x");
+        expect(wvLtBounds(l, [{ x: l.minX, y: l.maxY + 13, w: 30, left: true, over: false }], { top: TOP, bottom: BOTTOM }).maxY).to.equal(l.maxY + 17);
+    });
 });

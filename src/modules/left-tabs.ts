@@ -127,6 +127,8 @@ interface WvLtHost {
     _wvLtSearch(win: WvLtWin, colPane: Element): boolean;
     _wvLtDropStrip(bar: Element, strip: Element): void;
     _wvPpTbWire(win: WvLtWin): void;
+    _wvSgOn(): boolean;
+    _wvSgTbOn(): boolean;
     _wvFtDecorate?(win: WvLtWin): void;
     _wvFdMenuFill?(doc: Document, pop: Element): void;
     _wvLtMoveTab(win: WvLtWin, tab: string, delta: -1 | 1): void;
@@ -336,8 +338,7 @@ const LT_CSS = `
     margin-inline-start: auto !important; }
 .wv-lt-bar > #${PP_BTN_ID} ~ toolbarbutton.wv-bm-tb-button.wv-bm-tb-row1 { margin-inline-start: 0 !important; }
 .wv-lt-bar > toolbarbutton.wv-bm-tb-button.wv-bm-tb-row1[open="true"] { background-color: var(--fill-quarternary); }
-.wv-bm-tb-button > .toolbarbutton-menu-dropmarker { display: none; }
-.wv-lt-bar > toolbarbutton.wv-bm-tb-button.wv-bm-tb-row1 > .toolbarbutton-menu-dropmarker { display: flex; flex: none; }
+.wv-lt-bar > toolbarbutton.wv-bm-tb-button.wv-bm-tb-row1 > .toolbarbutton-menu-dropmarker { display: flex !important; flex: none; }
 .wv-lt-strip { display: flex; flex: 0 1 auto; min-width: 0; height: 28px; align-items: center; position: relative; }
 .wv-lt-bar .wv-lt-strip > toolbarbutton.wv-lt-btn { flex: 0 1 28px; width: auto; min-width: 24px; max-width: 28px; }
 .wv-lt-strip > toolbarbutton.wv-lt-tab-collections { list-style-image: url("${LT_ICON_COLL}"); }
@@ -414,9 +415,9 @@ ${FEEDS} #zotero-collections-toolbar > toolbarbutton.${FT_NEW_CLS}.${FT_NEW_CLS}
     -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor; stroke: currentColor; -moz-window-dragging: no-drag; }
 ${FEEDS} #zotero-collections-toolbar > :is(${Z_NEW_COLL}, .wv-cf-tb-button):not(#wv-none) { display: none !important; }
 /* The Feeds tab with no feed ("No feeds yet"): feeds-tab.ts's own sheet. */
-/* A locked view's part (left-tabs-lock.ts): its header shows the view's strip icon. */
-#zotero-collections-pane .wv-bmpane > .wv-ltk-head > image.wv-ltk-icon { list-style-image: url("${LT_ICON_BM_16}");
-    -moz-context-properties: fill, fill-opacity, stroke; stroke: ${WV_AMBER_THEMED}; }
+/* A locked view's part (left-tabs-lock.ts): its header shows the view's strip icon. The icon's own rule there passes the
+   stroke (-moz-context-properties; it outranks this one, and without the stroke the ribbon's amber half was black). */
+#zotero-collections-pane .wv-bmpane > .wv-ltk-head > image.wv-ltk-icon { list-style-image: url("${LT_ICON_BM_16}"); stroke: ${WV_AMBER_THEMED}; }
 ${LTK_CSS}
 ${LJ_CSS}
 ${LP_CSS}
@@ -774,19 +775,19 @@ class _LeftTabsMixin {
         };
         b.addEventListener("dragover", (ev: Event) => {
             const e = ev as DragEvent;
-            if (!has(e.dataTransfer)) return;
+            if (!e.dataTransfer || !has(e.dataTransfer)) return;
             e.preventDefault();
             try { e.dataTransfer.dropEffect = "copy"; } catch (err) {}
             b.classList.add("wv-lt-drop");
         });
         b.addEventListener("dragleave", () => { b.classList.remove("wv-lt-drop"); });
         b.addEventListener("drop", (ev: Event) => {
-            const e = ev as DragEvent;
+            const e = ev as DragEvent, dt = e.dataTransfer;
             b.classList.remove("wv-lt-drop");
-            if (!has(e.dataTransfer)) return;
+            if (!dt || !has(dt)) return;
             e.preventDefault();
             // Read now: a drop's data is gone after an await.
-            const get = (t: string) => { try { return e.dataTransfer.getData(t) || ""; } catch (err) { return ""; } };
+            const get = (t: string) => { try { return dt.getData(t) || ""; } catch (err) { return ""; } };
             const p = live();
             if (p) p._bmDropAdd(get("zotero/item"), get("zotero/collection"), get("zotero/search"), get("weavero/library"));
         });
@@ -958,6 +959,8 @@ class _LeftTabsMixin {
                 check("researchers-button", { l10n: { id: "weavero-lt-menu-researchers-button" } }, ppOn,
                     (on) => { try { Zotero.Prefs.set(PP_TB_PREF, on); } catch (e) {} });
             }
+            // The Suggested button, the same (suggested-toolbar.ts, 2026-12-26).
+            if (this._wvSgOn()) check("suggested-button", { l10n: { id: "weavero-lt-menu-suggested-button" } }, this._wvSgTbOn(), (on) => { Zotero.Prefs.set("weavero.suggestedToolbarButton", on); });
         } catch (e) { Zotero.debug("[Weavero] left tabs: menu fill err: " + wvTabSessionErrText(e)); }
     }
 

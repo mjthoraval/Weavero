@@ -158,12 +158,14 @@ describe("Weavero — menus take their words from weavero.ftl", function () {
                 if (!String(el.getAttribute("label") || "").trim()) out.bad.push(where + ": an empty Zotero label");
                 continue;
             }
-            const id = el.getAttribute("data-l10n-id");
+            // An entry greyed with a tooltip that says why keeps its id apart (lib/menu.ts wvMenuTip).
+            const of = (a) => el.getAttribute("data-l10n-" + a) || el.getAttribute("data-wv-l10n-" + a);
+            const id = of("id");
             const what = where + ": " + JSON.stringify(el.getAttribute("label"));
             if (!id) { out.bad.push(what + " has no Fluent id"); continue; }
             if (!id.startsWith("weavero-") && !ZOTERO_IDS.includes(id)) { out.bad.push(what + " uses an unverified Zotero id " + id); continue; }
             let args = null;
-            try { args = JSON.parse(el.getAttribute("data-l10n-args") || "null"); }
+            try { args = JSON.parse(of("args") || "null"); }
             catch (e) { out.bad.push(what + ": data-l10n-args is not JSON"); continue; }
             const t = labelOf(id, args);
             if (!t || !t.trim()) out.bad.push(what + ": " + id + " has no .label");

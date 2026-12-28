@@ -71,7 +71,7 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         lib = wvT.lib();
-        for (const m of ["_wvBmSecState", "_wvBmSecSet", "_wvBmSecToggle", "_wvBmSecMove", "_wvBmSecMigrate", "_wvBmLayout",
+        for (const m of ["_wvBmSecState", "_wvBmSecSet", "_wvBmSecToggle", "_wvBmSecMove", "_wvBmSecMigrate", "_wvBmSecLock", "_wvBmLayout",
             "_openBookmarksPopup", "_bmHidePopup", "_wvBmpCapture", "_wvBmpRestore", "_bmInit", "_bmPersistSilent", "_wvLtkHeadMenu"]) wvT.method(m);
         for (const k of [LAYOUT, FEEDS, LAST, LASTH]) had[k] = userVal(k);
         win = Zotero.getMainWindow();
@@ -140,6 +140,17 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
         }
         else assert.include(win.getComputedStyle(mark).listStyleImage, "chevron-8", "Zotero 10's chevron");
         assert.include(win.getComputedStyle(icon).listStyleImage, "data:image/svg+xml", "the bookmark on the icon");
+    });
+
+    // Seen in the pictures of 2026-12-26: on Zotero 11 a black shape beside the bookmark. Version 1.2.5 had no ▾ there.
+    it("the layout of 1.2.5: the button in Zotero's toolbar, without a ▾", async () => {
+        await wvT.withPref("weavero.bookmarksLayout", "v125", async () => {
+            const b = () => lib.wvViewEl(doc, "zotero-collections-toolbar").querySelector(":scope > .wv-bm-tb-button");
+            await settle(() => b() && shown(b()), "Zotero's toolbar holds the button");
+            assert.isFalse(shown(b().querySelector(":scope > .toolbarbutton-menu-dropmarker")), "no ▾");
+            assert.isTrue(shown(b().querySelector(":scope > .toolbarbutton-icon")), "its bookmark");
+        });
+        await settle(() => bmBtn() && shown(bmBtn().querySelector(":scope > .toolbarbutton-menu-dropmarker")), "row 1 again: its ▾ too");
     });
 
     it("the Feeds view on: [Collections][Feeds] between the divider and the button", async () => {
@@ -340,6 +351,41 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
         await settle(() => !host(), "hidden again");
     });
 
+    // Review 2026-12-27: the other window's section took the dragged height too, at its next fit.
+    it("a height dragged in one window leaves the shown section of another as it was; a hidden one is given none", async function () {
+        this.timeout(120000);
+        const captured = wv._wvBmpCapture(win) || null, h0 = userVal(LASTH), last0 = userVal(LAST);
+        let B = null;
+        try {
+            wv._wvBmpRestore(win, null);
+            Zotero.Prefs.clear(LASTH);
+            Zotero.Prefs.set(LAST, "bottom");
+            B = await wvT.openMainWindow();
+            wv._wvBmpRestore(B, null);
+            assert.deepEqual([win, B].map((w) => wv._wvBmSecState(w).h), [0, 0], "both at the default height");
+            wv._wvBmSecSet(win, { h: 420 });
+            assert.deepEqual([win, B].map((w) => wv._wvBmSecState(w).h), [420, 180], "the other keeps its 180 px");
+            assert.isTrue(wv._wvBmSecState(B).shown);
+            assert.equal(Zotero.Prefs.get(LASTH), 420, "the last height, for a new window");
+            wv._wvBmSecSet(win, { h: 300 });
+            assert.equal(wv._wvBmSecState(B).h, 180, "and at a second drag");
+            wv._wvBmpRestore(B, null);
+            wv._wvBmSecSet(win, { h: 260 });
+            assert.equal(wv._wvBmSecState(B).h, 300, "one that followed the last height keeps that one");
+            wv._wvBmpRestore(B, null);
+            Zotero.Prefs.set(LAST, "");
+            assert.isFalse(wv._wvBmSecState(B).shown);
+            wv._wvBmSecSet(win, { h: 240 });
+            assert.notOk(((wv._wvBmpCapture(B) || {}).by || {}).button, "a hidden section is given nothing of its own");
+        }
+        finally {
+            if (B && !B.closed) B.close();
+            await wvT.waitFor(() => !B || B.closed, 10000);
+            for (const [k, v] of /** @type {Array<[string, any]>} */ ([[LASTH, h0], [LAST, last0]])) { if (v === undefined) Zotero.Prefs.clear(k); else Zotero.Prefs.set(k, v); }
+            wv._wvBmpRestore(win, captured);
+        }
+    });
+
     it("row 1's menu: Lock at Top / Lock at Bottom / Unlock for the section, where \"Bookmarks Section\" was", async () => {
         const openMenu = () => {
             wv._wvLtMenuOpen(win, row1(), { preventDefault() {}, stopPropagation() {}, screenX: 10, screenY: 10 });
@@ -413,6 +459,97 @@ describe("Weavero — bookmarks layout \"Button and Section\"", function () {
                 if (i >= 0) { wv._bmDoc.bookmarks.splice(i, 1); await wv._bmPersistSilent(); }
             } catch (e) {}
             try { await B.eraseTx(); } catch (e) {}
+        }
+    });
+
+    // The maintainer on dev.338 (2026-12-25 23:02), the section locked at the top: "The lock should be on the icon, not the down arrow."
+    it("the padlock sits on the ribbon icon's corner and never touches the ▾: at the top, at the bottom, right to left", async () => {
+        try {
+            for (const at of ["top", "bottom"]) for (const dir of ["ltr", "rtl"]) {
+                wv._wvBmSecLock(win, at);
+                await settle(() => badgeOf() && bmBtn().getAttribute("data-wv-ltk") === at, "locked at the " + at);
+                row1().style.direction = dir;
+                const g = badgeAt(at).getBoundingClientRect(), what = at + ", " + dir;
+                const i = bmBtn().querySelector(":scope > .toolbarbutton-icon").getBoundingClientRect();
+                const v = bmBtn().querySelector(":scope > .toolbarbutton-menu-dropmarker").getBoundingClientRect();
+                const rtl = dir === "rtl";
+                assert.isTrue(rtl ? g.left >= v.right : g.right <= v.left, what + ": clear of the ▾ (padlock " + g.left + "-" + g.right + ", ▾ " + v.left + "-" + v.right + ")");
+                // The strip's place: 3 px past the icon's end corner, so the ribbon's body stays seen.
+                assert.approximately(rtl ? i.left - g.left : g.right - i.right, 3, 0.6, what + ": on the icon's end corner");
+                assert.approximately(at === "top" ? i.top - g.top : g.bottom - i.bottom, 3, 0.6, what + ": on its " + at + " corner");
+            }
+        }
+        finally { row1().style.removeProperty("direction"); wv._wvBmSecLock(win, ""); }
+    });
+
+    // The same picture: "Why bookmarks is repeated twice?"
+    it("the locked section says Bookmarks once, in its head; the head takes the drops the list's label row took", async () => {
+        const id = () => "wvbmb-" + Zotero.Utilities.randomString(6);
+        const one = { id: id(), type: "url", url: "https://example.org/one", label: P + "one", created: new Date().toISOString() };
+        const two = Object.assign({}, one, { id: id(), label: P + "two" });
+        wv._bmDoc.bookmarks.push(one, two);
+        await wv._bmPersistSilent();
+        try {
+            for (const at of ["top", "bottom"]) {
+                wv._wvBmSecLock(win, at);
+                await settle(() => shown(head()) && host().querySelector(".wv-bmp-row"), "the section at the " + at);
+                assert.equal(head().querySelector(".wv-ltk-name").textContent, lib.wvStr("weavero-bm-title"), "the head's name");
+                const label = host().querySelector(".wv-bmp-list .wv-bm-reader-grouphead");
+                assert.isFalse(shown(label), at + ": no second label");
+                const list = host().querySelector(".wv-bmp-list").getBoundingClientRect(), row = host().querySelector(".wv-bmp-row").getBoundingClientRect();
+                assert.isAtMost(row.top - list.top, 6, at + ": the first row right under the head");
+            }
+            const drop = (data) => {
+                const dt = new win.DataTransfer();
+                for (const [k, v] of Object.entries(data)) dt.setData(k, v);
+                const o = head().dispatchEvent(new win.DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+                head().dispatchEvent(new win.DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+                return !o;
+            };
+            const order = () => wv._bmDoc.bookmarks.filter((b) => b.id === one.id || b.id === two.id).map((b) => b.id).join();
+            assert.isTrue(drop({ "weavero/bookmark": one.id, "text/plain": one.id }), "a bookmark over the head: taken");
+            await settle(() => order() === two.id + "," + one.id, "dropped on the head: at the list's end");
+            assert.isTrue(drop({ "zotero/collection": String(A.id) }), "a collection over the head: taken");
+            await settle(() => wv._bmFlatten().some((b) => b.type === "collection" && b.collectionKey === A.key), "bookmarked");
+            assert.isFalse(host().querySelector(".wv-bmp-list").classList.contains("wv-bmp-drop-on"), "no drop mark left");
+            assert.isFalse(drop({ "text/html": "x" }), "anything else is refused");
+        }
+        finally {
+            wv._wvBmSecLock(win, "");
+            wv._bmDoc.bookmarks.splice(0, wv._bmDoc.bookmarks.length);
+            await wv._bmPersistSilent();
+        }
+    });
+
+    it("the head's ribbon: its upper half in the icon ink, its lower half amber, in both themes", async () => {
+        const DARK = "ui.systemUsesDarkTheme";
+        const hadDark = Services.prefs.prefHasUserValue(DARK) ? Services.prefs.getIntPref(DARK) : null;
+        try {
+            wv._wvBmSecLock(win, "top");
+            await settle(() => shown(head()), "the section shown");
+            const icon = head().querySelector(":scope > .wv-ltk-icon");
+            for (const dark of [0, 1]) {
+                Services.prefs.setIntPref(DARK, dark);
+                await settle(() => win.matchMedia("(prefers-color-scheme: dark)").matches === !!dark, "fixture: the theme " + dark);
+                const half = async () => {
+                    const r = icon.getBoundingClientRect();
+                    const bmp = await wvT.picture(win, new win.DOMRect(r.left, r.top, r.width, r.height), 1);
+                    const c = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+                    c.width = bmp.width; c.height = bmp.height;
+                    const g = c.getContext("2d"); g.drawImage(bmp, 0, 0);
+                    const d = g.getImageData(0, 0, c.width, c.height).data, n = { top: 0, bottom: 0 };
+                    for (let i = 0; i < d.length; i += 4) if (d[i] - d[i + 2] > 60) n[Math.floor(i / 4 / c.width) < c.height / 2 ? "top" : "bottom"]++;
+                    return n;
+                };
+                let n = await half();
+                for (const b = wvT.budget(4000); n.bottom <= 3 && !b.over(); n = await half()) await wvT.sleep(200); // fixed-wait: between two pictures
+                assert.isAbove(n.bottom, 3, (dark ? "dark" : "light") + ": amber in the lower half (" + JSON.stringify(n) + ")");
+                assert.equal(n.top, 0, (dark ? "dark" : "light") + ": none in the upper half");
+            }
+        }
+        finally {
+            if (hadDark === null) Services.prefs.clearUserPref(DARK); else Services.prefs.setIntPref(DARK, hadDark);
+            wv._wvBmSecLock(win, "");
         }
     });
 

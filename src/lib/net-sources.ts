@@ -4,7 +4,7 @@
 // that is not here does not leave (test/unit/net-sources.unit.ts reads the code for one). Pure.
 
 /** The services with a tick in Settings, in its order. */
-export const WV_NET_IDS = ["openalex", "orcid", "hal", "zbmath", "thesesfr", "idref", "wikidata", "s2", "epmc", "inspire", "anr", "scholar"] as const;
+export const WV_NET_IDS = ["openalex", "orcid", "hal", "zbmath", "thesesfr", "idref", "wikidata", "s2", "epmc", "inspire", "anr", "scholar", "ads"] as const;
 export type WvNetId = typeof WV_NET_IDS[number];
 
 export interface WvNetSource {
@@ -49,13 +49,15 @@ export const WV_NET_SOURCES: Record<string, WvNetSource> = {
     // Its open data, on the French state's site of open data; the licence asks for its name (read on 2026-12-23, lib/people-anr.ts).
     anr: { name: "ANR", home: "https://anr.fr/", hosts: ["tabular-api.data.gouv.fr"], credit: "Agence Nationale de la Recherche, ODbL", terms: "https://opendatacommons.org/licenses/odbl/1-0/" },
     scholar: { name: "Google Scholar", home: "https://scholar.google.com/", hosts: ["scholar.google.com"] },
-    // Asked for references, never for a researcher (modules/refs.ts, refs-online.ts), on a click. Without an e-mail address,
-    // which is never sent, one list a second (its page "Access and authentication", read on 2026-12-23).
+    // Asked for the papers citing a paper and for references, never for a researcher (modules/ads.ts), with the user's own key alone.
+    ads: { name: "SciX (NASA ADS)", home: "https://ui.adsabs.harvard.edu/", hosts: ["api.adsabs.harvard.edu"], terms: "https://ui.adsabs.harvard.edu/help/terms/" },
+    // Asked for references, never for a researcher (modules/refs.ts, refs-online.ts), on a click. Without an e-mail address
+    // of the user's own (lib/crossref-mail.ts), one list a second (its page "Access and authentication", read on 2026-12-23).
     crossref: { name: "Crossref", home: "https://www.crossref.org/", hosts: ["api.crossref.org"], gap: 1000 },
 };
 
 /** The sources of a researcher's data, in that order. */
-export const WV_NET_PEOPLE: readonly string[] = Object.keys(WV_NET_SOURCES).filter((k) => k !== "crossref");
+export const WV_NET_PEOPLE: readonly string[] = Object.keys(WV_NET_SOURCES).filter((k) => k !== "crossref" && k !== "ads");
 
 export const wvNetName = (id: string): string => (WV_NET_SOURCES[id] ? WV_NET_SOURCES[id].name : id);
 

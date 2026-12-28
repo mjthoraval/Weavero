@@ -41,4 +41,10 @@ describe("lib/store -- the startup gate, per file", () => {
         await settled();
         expect(r.done).to.equal(true);
     });
+    it("the gate taken away (null): a read goes at once", async () => {
+        wvStoreSetGate(null);
+        const r = read("/held.json");
+        await settled();
+        expect(r.done).to.equal(true);
+    });
 });

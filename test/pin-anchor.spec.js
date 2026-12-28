@@ -526,7 +526,7 @@ describe("Weavero — WV-TEMP-134569 / 113626: a change of the item pane's width
         // a task, landing up to ~1 s after render() and so at times after drag()'s reference or between a
         // frame and drag()'s read in the task after it. That read then saw Related 22 px down (worst 22, end 0:
         // 4 of 17 legs on 19-20 Dec, Z10 and Z11), a state no frame paints -- the next tick's observer holds
-        // the row before its paint (the frame after it read 0 in every red; mjt runs f1408g1 / h7, probe v6).
+        // the row before its paint (the frame after it read 0 in every red; linux-a runs f1408g1 / h7, probe v6).
         // The row itself is waited for, no time.
         const box = cd.getEnabledPane("attachments");
         const row = await wvT.waitFor(() => (box && !box._asyncRendering && box.querySelector('attachment-row[attachment-id="' + A.id + '"]')) || null, 15000);
@@ -722,22 +722,7 @@ describe("Weavero — WV-TEMP-134569: with a section pinned, the user scrolls aw
         assert.isAtLeast(topIn(det, el), 100, "the pinned section scrolled down the pane");
     });
 
-    // Known fault, open: a text field of the Researchers page closed with Escape or Enter leaves the window's text caret on, and
-    // Gecko then answers Page Up by moving that caret, not by scrolling, until a text field is entered and left. This case is
-    // about the pinned section, not about that: it starts with the caret off, whatever ran before it.
-    async function caretOff() {
-        const f = doc.createElement("input");
-        f.style.cssText = "position:fixed;top:0;left:0;";
-        doc.documentElement.appendChild(f);
-        try { f.focus(); await still(det); f.blur(); await still(det); }
-        finally { f.remove(); }
-        const I = /** @type {any} */ (Components).interfaces;
-        const ctl = win.docShell.QueryInterface(I.nsIInterfaceRequestor).getInterface(I.nsISelectionDisplay).QueryInterface(I.nsISelectionController);
-        assert.isFalse(ctl.getCaretEnabled(), "fixture: the window's text caret is off");
-    }
-
     it("the keys: Arrow Up, then Page Up", async function () {
-        await caretOff();
         await pinned();
         const pp = det._paneParent, st0 = pp.scrollTop;
         pp.focus();

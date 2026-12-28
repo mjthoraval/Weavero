@@ -214,6 +214,8 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // cite the item -- and the background index behind it. Part of References
     // (the same matcher and library index).
     referencesCitedBy: { def: true, gate: ["enableReferences"] },
+    // The lists of a collection or several selected items (set-lists.ts, threelists142): from Cited by's index.
+    referencesSetLists: { def: true, gate: ["referencesCitedBy"] },
     // The reference card's open buttons, each a tick (DEC-55, MJT 2026-12-17 13:22: "With options
     // in the settings to choose which of the 6 open options to show. All by default"; the sixth,
     // View in Library, is the library button, always there): refs.ts WV_REFS_CARD_ACT_PREFS.
@@ -287,6 +289,20 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // pre-release builds only -- not in a public beta (betaOff, MJT 2026-11-28).
     collectionsSearchFolders: { def: true, devOnly: true, betaOff: true },
     collectionsSearchFoldersNames: { def: true, devOnly: true, betaOff: true, gate: ["collectionsSearchFolders"] },
+    // The Connections window (connections-window.ts, connwin142, 2026-12-25): on trial, in pre-release builds, a public
+    // beta included (MJT 2026-12-27 15:50, "switched on for beta users").
+    connectionsWindow: { def: true, devOnly: true },
+    // The Connections tab of a researcher's page (people-map.ts, peoplemap150, 2026-12-26): on trial, in pre-release
+    // builds, a public beta included (MJT 2026-12-27 23:42, "Yes"); the final 1.4.0 waits for MJT's own word.
+    peopleMap: { def: true, devOnly: true, gate: ["enablePeople"] },
+    // The Suggested tab (suggested.ts, 2026-12-26): the same trial, in a public beta too (the same word of MJT's).
+    suggestedTab: { def: true, devOnly: true },
+    // Its button in the collections pane's toolbar (suggested-toolbar.ts): off from its own right-click, on again from the menu
+    // of the row it is in.
+    suggestedToolbarButton: { def: true, gate: ["suggestedTab"] },
+    // The Abstract section's first four lines, then More (abstract-lines.ts, MJT 2026-12-25): on in pre-release builds,
+    // off by default in a published version, a public beta included.
+    abstractFourLines: { def: true, devOnly: true, betaOff: true },
     // Zotero's feeds as a third tab of the collections column, [Collections][Bookmarks][Feeds]
     // (feeds-tab.ts, work/feeds-tab-2026-12-05.md; a trial since 1.3.0-lefttabs.4). On by default,
     // in releases too: MJT 2026-12-06, "The option I have just ticked should be ticked as a
@@ -463,6 +479,7 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     "sources.inspire": { def: true },
     "sources.anr": { def: true },
     "sources.scholar": { def: true },
+    "sources.ads": { def: true },
 
     // ---- registered here, read elsewhere (no `_get*` getter): the table is
     // also the one list of boolean DEFAULTS (_wvRegisterDefaultPrefs).
@@ -528,6 +545,9 @@ for (const k of wvScopePinPrefKeys()) WV_PREFS["paneScope." + k] = { def: false,
 
 /** String and number defaults, registered beside the booleans. */
 export const WV_PREF_VALUES: Record<string, string | number> = {
+    // The day the Connections window was last opened, in days since 1970: its table is made at rest only for those who use it
+    // (connections-window.ts _wvConnRest). 0: never.
+    connectionsOpened: 0,
     // Ctrl/Cmd+click split orientation when no split is open yet.
     ctrlClickSplit: "horizontal",
     // Annotations-pane default filter (issue #43), JSON; "" = show everything.
@@ -546,6 +566,10 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     "outlineKey.pin": "",
     "outlineKey.anchorTop": "",
     "outlineKey.anchorBottom": "",
+    // What the Connections window's menus were left at: view, size, distance, position (conn-view.ts).
+    connectionsView: "matters cited ways linked",
+    // Its legend, as it was left by hand: "open" | "folded"; "": folded in a narrow window alone (connections-legend.ts).
+    connectionsLegend: "",
     // Saved-session list order: "created" | "name" | "lastUsed".
     sessionSort: "created",
     // Pinned parents in the collections tree: at most this many levels.
@@ -561,6 +585,24 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     // meant (lib/list-filter.ts wvLfSortParse). The defaults stay in that form.
     "listSort.references": "paper",
     "listSort.citedBy": "newest",
+    // The same two lists in the Connections section, a few rows or whole: "mine", the user's papers
+    // first, then the others, each newest first; or an order as above.
+    "listSort.connReferences": "mine",
+    "listSort.connCiting": "mine",
+    // The item pane's links and papers (connections.ts; MJT 2026-12-24, "make this an options design
+    // choice"): "one" section, Connections, the default since 1.4.0-beta.4 (MJT 2026-12-27), or
+    // "four": this line alone makes the default. Under it, its folded lines, the kinds its
+    // buttons show ("references,citing") or hide ("-links"), the side navigation's order(s) as one
+    // section came, "taken" once it took a lock of the four, and once it took their folds (on Zotero 11
+    // each window's own), the lines opened by hand since; the design chosen by hand, which another default does not change.
+    "itemPaneConnections": "one",
+    "itemPaneConnections.folded": "suggested",
+    "itemPaneConnections.shown": "",
+    "itemPaneConnections.order": "",
+    "itemPaneConnections.locked": "",
+    "itemPaneConnections.folds": "",
+    "itemPaneConnections.opened": "",
+    "itemPaneConnections.chosen": "",
     // The item-pane sections locked at the bottom, per view (pane-lock.ts; MJT
     // 2026-11-22, several since 1.2.1-panelock.2): a JSON list of pane ids --
     // Weavero's own sections by their bare id. The feeds start with Why
@@ -604,7 +646,7 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     // people-table.ts wvPpColsParse; "{}" = the automatic rule, Name A to Z), and
     // how each place writes a name: "last" ("Last, First") or "first" ("First Last").
     "people.sort": "last",
-    // The user's own OpenAlex and Semantic Scholar keys are not here: beside this branch (key-check.ts _wvKeyPlaces).
+    // The user's own OpenAlex and Semantic Scholar keys are not here: beside this branch (service-keys.ts _wvKeyPlaces).
     // What each service last said of its key, and when (keycheck140, lib/key-check.ts): the key's tag, never the key;
     // never in a backup.
     keyChecks: "{}",
@@ -651,6 +693,11 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     // The Publications folded to their head ("fold") or given the page ("max"), "" the split (MJT 2026-12-20 22:20):
     // each window's own; this, the last one chosen, for a window that has none yet (people.ts PREF_PSPLIT_STATE).
     "people.psplit.state": "",
+    // The Data Sources page's lower pane, About the Sources (dsfold142, MJT 2026-12-25 18:28): its height in px, and "fold" (its
+    // head only) or "max" (all the page), as the line above (people-sources-page.ts PREF_H, PREF_STATE;
+    // test/people-sources-page.spec.js).
+    "people.dsplit": 236,
+    "people.dsplit.state": "",
     // The page's cards folded to their heads (ipcolor140 cut 2, MJT 2026-12-22 08:06): a comma list of their keys
     // (people.ts PREF_CARDS_FOLDED), "" every card open; one value for every page and window
     // (test/people-page-fold.spec.js).

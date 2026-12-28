@@ -653,42 +653,89 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         await close();
     });
 
-    it("the click is the link's own: Zotero navigates to the link's destination", async function () {
-        // A hover first, so the card is what the link shows when it is clicked.
-        const st = await hover(linkOverlay("3"));
-        assert.equal(st && st.type, "citation", "the card is up");
+    /** Page 1 with the link `key` in view and the viewer at rest; then a mouse click on it: a press
+     *  reaches the view as `mousedown` (pdf-view.js _handlePointerDown returns for a mouse's
+     *  pointerdown), the release as `pointerup`, which picks the overlay under the pointer again and
+     *  navigates. Returns the overlay the click picks (on 11 its text matcher's own link may be the
+     *  smaller one over the same number) and where the view was. */
+    async function clickLink(key) {
         await close();
-        const o = linkOverlay("3");
-        const iw = pv._iframeWindow, idoc = iw.document;
-        const app = iw.PDFViewerApplication;
-        const r = Array.from(o.position.rects[0]).map(Number);
+        const W = Cu.waiveXrays(pv), iw = pv._iframeWindow, idoc = iw.document;
+        const app = iw.PDFViewerApplication, vc = idoc.getElementById("viewerContainer");
+        const r = LINKS.find(x => x.key === key).rect;
+        try { wv._wvRefsEntryMarkClear(idoc); } catch (e) {}
         pv.navigateToPosition(Cu.cloneInto({ pageIndex: 0, rects: [r] }, iw));
-        await wvT.sleep(600);
-        assert.equal(app.pdfViewer.currentPageNumber, 1, "fixture: page 1 in view");
-        // The page's data is Zotero's: R2 adds nothing a click would pick.
-        assert.isFalse(Array.from(pv._pdfPages[0].overlays).some(x => x && x._wvRefsCard), "no card in the page's data");
-        // A mouse click on the link: a press reaches the view as `mousedown` (pdf-view.js
-        // _handlePointerDown returns for a mouse's pointerdown), the release as `pointerup`,
-        // which picks the overlay under the pointer again and navigates.
+        assert.ok(await wvT.waitFor(() => app.pdfViewer.currentPageNumber === 1, 5000, 50), "fixture: page 1 in view");
+        await wvT.sleep(600);   // fixed-wait: pdf.js reports the scroll, the reader saves the place (debounced)
+        W._highlightedPosition = null;
+        try { W._pointerDownTriggered = false; } catch (e) {}
+        const top = vc.scrollTop;
         const cr = Array.from(pv.getClientRect(Cu.cloneInto(r, iw), 0)).map(Number);
         const x = (cr[0] + cr[2]) / 2, y = (cr[1] + cr[3]) / 2;
-        // The overlay the click will pick there: Zotero's link (on 11 its text matcher's
-        // own link may be the smaller one over the same number).
         const picked = pv._getSelectableOverlay(pv.pointerEventToPosition(Cu.cloneInto({ clientX: x, clientY: y }, iw)));
         assert.ok(picked && picked.type === "internal-link", "a link under the pointer: " + (picked && picked.type));
         const el = idoc.elementFromPoint(x, y) || idoc.body;
         el.dispatchEvent(new iw.MouseEvent("mousedown", Cu.cloneInto({ clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: 1 }, iw)));
         await wvT.sleep(50);
         el.dispatchEvent(new iw.PointerEvent("pointerup", Cu.cloneInto({ clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: 0, pointerType: "mouse", isPrimary: true, pointerId: 1 }, iw)));
-        assert.ok(await wvT.waitFor(() => app.pdfViewer.currentPageNumber === 2, 5000, 50), "the click went to page 2 (page " + app.pdfViewer.currentPageNumber + ")");
-        // Where it went: the link's own destination (Zotero marks it), not the entry's box
-        // a citation would navigate to (references[0].position).
-        const hp = pv._highlightedPosition;
-        if (hp) {
-            assert.equal(Number(hp.pageIndex), 1);
-            assert.deepEqual(Array.from(hp.rects[0]).map(v => Math.round(Number(v))), Array.from(picked.destinationPosition.rects[0]).map(v => Math.round(Number(v))),
-                "the link's destination");
+        return { picked, top, W, vc, idoc, app };
+    }
+    /** Weavero's mark is on the entry `e`: a box per box of it, each over it; nothing of Zotero's. */
+    async function assertEntryMarked(c, e) {
+        const layer = await wvT.waitFor(() => c.idoc.querySelector(".pdfViewer > .wv-refs-entryhl"), 5000, 50);
+        assert.ok(layer, "Weavero's entry mark (not taken: " + (wv._wvRefsCiteClickWhy || "-") + ")");
+        assert.notOk(c.W._highlightedPosition, "no mark of Zotero's");
+        const boxes = Array.from(layer.querySelectorAll(".wv-refs-entryhl-box"));
+        assert.equal(boxes.length, e.rects.length, "a box per box of the entry");
+        const page = Cu.waiveXrays(c.app.pdfViewer)._pages[e.rects[0][0]];
+        const pr = page.div.getBoundingClientRect();
+        e.rects.forEach((r, i) => {
+            const q1 = page.viewport.convertToViewportPoint(r[1], r[2]), q2 = page.viewport.convertToViewportPoint(r[3], r[4]);
+            const cx = pr.left + (q1[0] + q2[0]) / 2, cy = pr.top + (q1[1] + q2[1]) / 2;
+            const b = boxes[i].getBoundingClientRect();
+            assert.isTrue(b.left < cx && cx < b.right && b.top < cy && cy < b.bottom, "box " + i + " over the entry's");
+        });
+    }
+
+    // linkentry144, MJT 2026-12-26: "After I click here, it does not highlight the reference in the
+    // target page". Until then the click was the link's own: Zotero went to the bare point.
+    it("a click on a citation's link goes to its entry and marks it, as a click on a citation; Back returns", async function () {
+        const st = await hover(linkOverlay("3"));   // the card is what the link shows when it is clicked
+        assert.equal(st && st.type, "citation", "the card is up");
+        const e = wv._wvRefsEntriesNow.get(reader.itemID)[2];
+        const c = await clickLink("3");
+        // The page's data is Zotero's: R2 adds nothing a click would pick.
+        assert.isFalse(Array.from(pv._pdfPages[0].overlays).some(x => x && x._wvRefsCard), "no card in the page's data");
+        await assertEntryMarked(c, e);
+        assert.ok(await wvT.waitFor(() => c.app.pdfViewer.currentPageNumber === 2, 5000, 50), "on page 2");
+        await wvT.sleep(600);   // fixed-wait: the reader saves the jump's place once the scroll has settled
+        assert.isTrue(!!(c.W._history && c.W._history.canNavigateBack), "a Back point");
+        c.W.navigateBack();
+        assert.ok(await wvT.waitFor(() => Math.abs(c.vc.scrollTop - c.top) <= 20, 3000, 50), "Back: at the citation again (" + c.vc.scrollTop + " / " + c.top + ")");
+        // Beside, in a window: the entry's own boxes.
+        const t = wv._wvLinkClickTarget(pv, linkOverlay("3"), reader);
+        assert.deepEqual(Array.from(t.position.rects, r => Array.from(r, Number)), e.rects.map(r => r.slice(1)), "a modified click's target");
+        wv._wvRefsEntryMarkClear(c.idoc);
+    });
+
+    it("Zotero's own click stays for a figure, an appendix, words that name no entry, and with References off", async function () {
+        const id = reader.itemID, was = wv._wvRefsEntriesNow.get(id);
+        const zotero = async (key, why) => {
+            const c = await clickLink(key);
+            const hp = await wvT.waitFor(() => c.W._highlightedPosition, 5000, 50);
+            assert.ok(hp, why + ": Zotero navigated");
+            assert.deepEqual(Array.from(hp.rects[0]).map(v => Math.round(Number(v))), Array.from(c.picked.destinationPosition.rects[0]).map(v => Math.round(Number(v))), why + ": to the link's destination");
+            assert.notOk(c.idoc.querySelector(".wv-refs-entryhl"), why + ": nothing of Weavero's");
+        };
+        for (const key of ["Figure 1", "appendix", "Jones and King"]) await zotero(key, key);
+        try {
+            // An author-year list with an entry right under the appendix's point: the place alone is not enough.
+            wv._wvRefsEntriesNow.set(id, [{ text: "Alder, B. (2011). Trees by the water. Test Res. 7, 12.", rects: [[1, 72, 270, 300, 298]] }]);
+            await zotero("appendix", "an entry just under it");
         }
+        finally { wv._wvRefsEntriesNow.set(id, was); }
+        await wvT.withPref("weavero.enableReferences", false, async () => { await zotero("3", "References off"); });
+        await wvT.waitFor(() => (wv._wvRefsEntriesNow.get(id) || []).length === 5, 10000, 100);
     });
 
     it("steps aside where Zotero has its own card over the link", async function () {

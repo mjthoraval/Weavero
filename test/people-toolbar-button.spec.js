@@ -452,7 +452,7 @@ describe("Weavero — the Researchers button in the collections toolbar", functi
         // Zotero's own new window on Zotero 11, Weavero's on Zotero 9/10 (000-helpers.spec.js).
         const w2 = await wvT.openMainWindow();
         assert.ok(w2, "a second main window");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         try {
             assert.ok(await wvT.waitFor(() => (w2.ZoteroPane && w2.ZoteroPane.itemsView && w2.ZoteroPane.collectionsView && btnIn(w2)) || null, 30000, 150), "the second window has its button");
             const ev = rightClick(btnIn());

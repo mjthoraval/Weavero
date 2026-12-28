@@ -63,6 +63,8 @@ const opened = new WeakMap<object, Set<string>>();
 const BTN: Record<Act, string> = { keep: "weavero-people-keep", reject: "weavero-people-reject", restore: "weavero-people-restore", edit: "weavero-people-edit" };
 const MENU: Record<Act, string> = { keep: "weavero-people-row-keep", reject: "weavero-people-row-reject", restore: "weavero-people-row-restore", edit: "weavero-people-row-edit" };
 
+/** What they took there: a PhD, or another degree under the name its source prints. */
+const studyOf = (p: WvPpPlace): string => p.degree || wvStr("weavero-people-place-phd", null, null);
 const lang = (): string => String(Zotero.locale || "en-US");
 const day = (): string => { const d = new Date(), two = (n: number) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
 
@@ -183,7 +185,7 @@ class _PeoplePlacesMixin {
         const phd = !!p && p.phd;
         if (r.years || phd) {
             const y = wvHtmlEl(doc, "span", "wv-pp-plyears", undefined, row);
-            if (phd) wvHtmlEl(doc, "span", "wv-pp-plhow", wvStr("weavero-people-place-phd", null, null) + (r.years ? " " : ""), y);
+            if (phd) wvHtmlEl(doc, "span", "wv-pp-plhow", studyOf(p) + (r.years ? " " : ""), y);
             // A list of years may go on on the next line, a range is never cut at its dash.
             for (const s of r.years.split(/(\s+)/)) if (s.trim()) wvHtmlEl(doc, "span", "wv-pp-plrun", s, y); else y.append(s);
             // A place only papers name, kept: paler, the tooltip says what the years are.
@@ -225,8 +227,8 @@ class _PeoplePlacesMixin {
         const p = r.place, out: string[] = [];
         if (r.kind !== "place") out.push(wvPpFromTipOf(r.lines));
         if (p && p.source !== "openalex") {
-            const said = p.jobs.length ? p.jobs.map((j) => [j.role, wvPpSpanText(j.from || j.to ? [[j.from, j.now ? null : j.to ?? j.from]] : [])].filter(Boolean).join(", "))
-                : [[p.phd ? wvStr("weavero-people-place-phd", null, null) : "", p.inPapers ? "" : wvPpSpanText(p.runs)].filter(Boolean).join(", ")];
+            const said = p.jobs.length ? p.jobs.map((j) => [j.role, wvPpSpanText(j.from || j.to ? [[j.from, j.to ?? (j.now || (j.from || 0) > new Date().getFullYear() ? null : j.from)]] : [])].filter(Boolean).join(", "))
+                : [[p.phd ? studyOf(p) : "", p.inPapers ? "" : wvPpSpanText(p.runs)].filter(Boolean).join(", ")];
             for (const s of said) out.push([wvPpSrcMark(p.source, WV_PP_SOURCES[p.source].name), s].filter(Boolean).join(": "));
         }
         else if (p && r.papers) {
@@ -248,5 +250,5 @@ class _PeoplePlacesMixin {
 }
 
 const _peoplePlacesDescriptors = Object.getOwnPropertyDescriptors(_PeoplePlacesMixin.prototype) as Record<string, PropertyDescriptor>;
-delete _peoplePlacesDescriptors.constructor;
+delete (_peoplePlacesDescriptors as { constructor?: unknown }).constructor;
 export const peoplePlacesMethods = _peoplePlacesDescriptors;

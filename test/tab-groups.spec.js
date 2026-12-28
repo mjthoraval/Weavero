@@ -178,6 +178,45 @@ describe("Weavero — tab-group chip resilience", function () {
         expect(chipEl(group.id), "chip not restored after the drag ended").to.exist;
     });
 
+    // windows.json not read at the start (tabs.ts _wvWindowStoreRead): the group's windows are not open. A document of
+    // it opened meanwhile joined it, the group was cut down to that tab, and deleted when it closed.
+    it("a group whose windows could not be opened waits for them: a document of it opened meanwhile does not join it; one made in this run is as any other", async function () {
+        if (!group) this.skip();
+        const keep = ["_wvWindowStoreUnread", "_wvWindowStoreUnreadGroups", "_wvGroupSeenOpen"].map((k) => [k, p[k]]);
+        const tabs = [noteA, noteB].map((n) => tabForItem(n.id));
+        const now = () => p._tabGroupsGet().find((g) => g.id === group.id);
+        let noteC = null, mine = null;
+        expect(!!p._wvTabGroupRestoreGuard, "fixture: the start is over").to.equal(false);
+        try {
+            for (const t of tabs) p._wvTabGroupSetStamp(t, null);
+            Object.assign(p, { _wvWindowStoreUnread: true, _wvWindowStoreUnreadGroups: null, _wvGroupSeenOpen: new Set() });
+            p._applyTabGroups(win);
+            expect(tabs.map((t) => p._wvTabGroupStamp(t)), "neither document joins it").to.deep.equal([null, null]);
+            expect(now() && now().members.length, "and the group keeps its two members").to.equal(2);
+            noteC = new Zotero.Item("note"); noteC.setNote("<p>wv group test C</p>"); await noteC.saveTx();
+            const tC = await openNoteTab(noteC.id);
+            mine = p._tabGroupCreate("WV Test new", "blue");
+            p._tabGroupAddKey(mine.id, keyFor(noteC));
+            p._applyTabGroups(win);
+            expect(p._wvTabGroupStamp(tC), "a group made now takes its document").to.equal(mine.id);
+            // The next start has read the file.
+            p._wvWindowStoreUnread = false;
+            p._applyTabGroups(win);
+            expect(tabs.map((t) => p._wvTabGroupStamp(t)), "as ever").to.deep.equal([group.id, group.id]);
+        }
+        finally {
+            for (const [k, v] of keep) p[k] = v;
+            if (mine) p._tabGroupsSet(p._tabGroupsGet().filter((g) => g.id !== mine.id));
+            const t = noteC && tabForItem(noteC.id);
+            if (t) { p._wvTabGroupSetStamp(t, null); win.Zotero_Tabs.close(t.id); }
+            for (const x of tabs) p._wvTabGroupSetStamp(x, group.id);
+            if (!now()) p._tabGroupsSet(p._tabGroupsGet().concat([group]));
+            for (const n of [noteA, noteB]) p._tabGroupAddKey(group.id, keyFor(n));
+            await wvT.sleep(200);   // fixed-wait: the closed note's editor goes
+            if (noteC) await noteC.eraseTx();
+        }
+    });
+
     // Root-cause fix: an older Zotero's library tab is not groupable, and a
     // cancelled gesture on it can skip dragend -- so dragstart must never arm the
     // drag flag for it. On a Zotero with its own windows a library tab Zotero

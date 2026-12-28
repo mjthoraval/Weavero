@@ -326,7 +326,7 @@ describe("Weavero — Feeds: the Keyword Alerts and Watched Papers window (DEC-4
         await close();
     });
 
-    // ---- rev-feeds 3, 2026-12-23: 10 alerts on 2,331 abstracts took 8.9 s of the main thread at each redraw (Node, mjt).
+    // ---- rev-feeds 3, 2026-12-23: 10 alerts on 2,331 abstracts took 8.9 s of the main thread at each redraw (Node, linux-a).
     it("counts from texts split once, and not again when another list changes", async function () {
         await wv._wvFdSettingsSet({ alerts: ["wvfdaword splash", "wvfdaword -review"], watched: ["10.1234/wvfda.1 A watched paper", "10.1234/wvfda.2"] });
         /** @type {any[]} */ const calls = [];

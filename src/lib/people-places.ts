@@ -14,11 +14,13 @@
 // papers is never shown, however many papers name it. It still helps to tell that a grant is theirs (`wvPpPlaceNames`), where
 // one or two papers, or one year, are not enough (`few`, placesure141).
 
-import { wvPpCountryOf, wvPpOrcidAffs, wvPpOrcidIsPhd } from "./people-sources";
+import { wvPpCountryOf, wvPpOrcidAffs } from "./people-sources";
+import { wvDegreeOf } from "./people-degree";
+import { WvPostState, wvPostState } from "./people-when";
 import { wvPpCacheOf } from "./people-asked";
-import { wvPpInspireSame, wvPpOrgKey, wvPpRorId } from "./people-org";
+import { wvPpInspireNearest, wvPpOrgKey, wvPpRorId } from "./people-org";
 import { WvPpInspirePost, wvPpInspireCareer } from "./people-inspire";
-import { WvPpLine, WvPpRecord, wvPpFact, wvPpGroups, wvPpIds, wvPpMatchLines, wvPpOnlyPapers, wvPpSame, wvPpShown, wvPpTheirLines } from "./people-record";
+import { WvPpLine, WvPpRecord, wvPpFact, wvPpGroups, wvPpIds, wvPpMatchLines, wvPpOnlyPapers, wvPpSame, wvPpShown, wvPpTheirLines, wvPpToday } from "./people-record";
 
 /** A gap of more than this many years between two papers starts another period. */
 const GAP = 2;
@@ -33,7 +35,7 @@ const PAPERS = 3;
 
 /** A period: its first and last year; null where the source gives none, and as the end of what still runs. */
 export type WvPpSpan = [number | null, number | null];
-/** A post held there, as ORCID words it. `now`: it has no end. */
+/** A post held there, as ORCID words it. `now`: it runs today; its end may be written, and still to come. */
 export interface WvPpPlaceJob { role: string; from: number | null; to: number | null; now: boolean }
 
 export interface WvPpPlace {
@@ -53,13 +55,15 @@ export interface WvPpPlace {
     /** The years of their papers from there, whoever dates the place: for the tooltip. */
     seen: Array<[number, number]>;
     jobs: WvPpPlaceJob[];
-    /** ORCID: a post there with no end. */
+    /** ORCID: a post there runs today. */
     now: boolean;
-    /** ORCID: every post there has an end. Never said from papers, nor from a PhD: they may have stayed. */
+    /** ORCID: every post there has ended. Never said from papers, nor from a PhD: they may have stayed. */
     over: boolean;
     /** Where they took their PhD, ORCID giving no post there. A post INSPIRE gives there, and papers from there past the PhD, are a
      *  place of their own, of the same name. */
     phd: boolean;
+    /** With `phd`: the degree is another doctor's one ("Doctor of Medicine"), as ORCID prints it: this, never "PhD". */
+    degree?: string;
     /** Not enough to be an affiliation: OpenAlex alone names it, in one paper or one year (see `wvPpPlaces`). */
     few: boolean;
     /** As little as `few`, but nothing better is known: who has few papers, or left all the others on ORCID. */
@@ -73,9 +77,9 @@ export interface WvPpPlace {
 
 /** What is read: ORCID's record and OpenAlex's profiles as they answered, and the works kept (`at`: the OpenAlex ids of the
  *  places the researcher's own line on it names, `atAll` those every author has). `thisYear`: a paper dated after it, not out
- *  yet, counts as this year's. `vouched`: the places another source names. */
+ *  yet, counts as this year's. `today`: "YYYY-MM-DD", the posts' day. `vouched`: the places another source names. */
 export interface WvPpPlacesInput {
-    orcid?: unknown; inspire?: readonly WvPpInspirePost[]; openalex?: readonly unknown[]; thisYear?: number;
+    orcid?: unknown; inspire?: readonly WvPpInspirePost[]; openalex?: readonly unknown[]; thisYear?: number; today?: string;
     works?: ReadonlyArray<{ year: number | null; at?: readonly string[]; atAll?: readonly string[] }> | null;
     vouched?: ReadonlyArray<{ name: string; ror: string }>;
 }
@@ -99,18 +103,24 @@ export function wvPpYearRuns(years: readonly number[]): { runs: Array<[number, n
     return { runs: long ? all.filter((r) => r[1] > r[0]) : all, lone: long ? all.filter((r) => r[1] === r[0]).map((r) => r[0]) : [] };
 }
 
-/** Periods that touch, or overlap, joined; the oldest first. An unknown start stays one of its own unless another covers its end. */
+/** Periods that touch, or overlap, joined; the oldest first. `now`: without an end. An unknown start stays one of its own unless another covers its end. */
 function joined(spans: ReadonlyArray<{ from: number | null; to: number | null; now: boolean }>): WvPpSpan[] {
     const end = (s: WvPpSpan) => (s[1] === null ? Infinity : s[1]);
     const out: WvPpSpan[] = [];
     // A post with neither year says nothing of when.
     const known = spans.filter((s) => s.from !== null || s.to !== null).sort((a, b) => (a.from ?? a.to ?? 0) - (b.from ?? b.to ?? 0));
     for (const s of known) {
+        if (s.from === null) continue;
         const last = out[out.length - 1], span: WvPpSpan = [s.from, s.now ? null : s.to ?? s.from];
-        if (last && (span[0] ?? end(span)) <= end(last) + 1) { if (end(span) > end(last)) last[1] = span[1]; }
+        if (last && s.from <= end(last) + 1) { if (end(span) > end(last)) last[1] = span[1]; }
         else out.push(span);
     }
-    return out;
+    for (const s of known) {
+        const to = s.to;
+        if (s.from !== null || to === null || out.some((x) => (x[0] ?? to) <= to && to <= end(x) && (x[0] !== null || x[1] === to))) continue;
+        out.push([null, to]);
+    }
+    return out.sort((a, b) => (a[0] ?? a[1] ?? 0) - (b[0] ?? b[1] ?? 0));
 }
 
 const blank = (name: string, source: WvPpPlace["source"]): WvPpPlace => ({ name, ror: "", oa: [], country: "", source, runs: [], lone: [], inPapers: false, seen: [],
@@ -176,7 +186,7 @@ function weigh(out: readonly WvPpPlace[], years: ReadonlyMap<WvPpPlace, readonly
 
 /** The history: what still runs first, then what ended last; the places without enough behind them after all the others. */
 export function wvPpPlaces(from: WvPpPlacesInput | null | undefined): WvPpPlace[] {
-    const { orcid, inspire, openalex, works, thisYear, vouched } = from || {};
+    const { orcid, inspire, openalex, works, thisYear, vouched, today = wvPpToday() } = from || {};
     const upToNow = (y: number): number => Math.min(y, thisYear || y);
     const out: WvPpPlace[] = [];
     const put = (name: string, ror: string, source: WvPpPlace["source"]): WvPpPlace => {
@@ -194,25 +204,26 @@ export function wvPpPlaces(from: WvPpPlacesInput | null | undefined): WvPpPlace[
         if (!p.country) p.country = wvPpCountryOf(obj(org.address).country);
         return p;
     };
-    const spans = new Map<WvPpPlace, Array<{ from: number | null; to: number | null; now: boolean }>>();
+    const spans = new Map<WvPpPlace, Array<{ from: number | null; to: number | null; now: boolean; state: WvPostState }>>();
     for (const e of list(wvPpOrcidAffs(orcid, "employments", "employment-summary"))) {
         const p = fromOrcid(e);
         if (!p) continue;
-        const s = { from: orcidYear(e["start-date"]), to: orcidYear(e["end-date"]), now: !e["end-date"] };
-        spans.set(p, [...(spans.get(p) || []), s]);
-        if (text(e["role-title"])) p.jobs.push({ role: text(e["role-title"]), ...s });
+        const from = orcidYear(e["start-date"]), to = orcidYear(e["end-date"]), state = wvPostState(e, today);
+        spans.set(p, [...(spans.get(p) || []), { from, to, now: !e["end-date"], state }]);
+        if (text(e["role-title"])) p.jobs.push({ role: text(e["role-title"]), from, to, now: state === "now" });
     }
     for (const e of [...list(wvPpOrcidAffs(orcid, "educations", "education-summary")), ...list(wvPpOrcidAffs(orcid, "qualifications", "qualification-summary"))]) {
-        if (!wvPpOrcidIsPhd(e["role-title"])) continue;
-        const p = fromOrcid(e);
-        if (!p || spans.has(p)) continue;
+        const kind = wvDegreeOf(e["role-title"]), p = kind ? fromOrcid(e) : null;
+        // At one institution, the PhD before another degree.
+        if (!p || spans.has(p) || (kind === "own" && p.phd && !p.degree)) continue;
         p.phd = true;
+        if (kind === "own") p.degree = text(e["role-title"]); else delete p.degree;
         p.runs = joined([{ from: orcidYear(e["start-date"]), to: orcidYear(e["end-date"]), now: false }]);
     }
     for (const [p, ss] of spans) {
         p.runs = joined(ss);
-        p.now = ss.some((s) => s.now);
-        p.over = !p.now;
+        p.now = ss.some((s) => s.state === "now");
+        p.over = ss.every((s) => s.state === "past");
         p.jobs.sort((a, b) => Number(b.now) - Number(a.now) || (b.to ?? b.from ?? 0) - (a.to ?? a.from ?? 0));
     }
     // OpenAlex: every place of every profile of theirs, its years put together.
@@ -234,7 +245,7 @@ export function wvPpPlaces(from: WvPpPlacesInput | null | undefined): WvPpPlace[
     if (!spans.size) {
         const dated = new Map<WvPpPlace, WvPpInspirePost[]>();
         for (const j of inspire || []) {
-            let p = out.find((x) => wvPpInspireSame(j.name, x.name)) || put(j.name, "", "inspire");
+            let p = wvPpInspireNearest(j.name, out)[0] || put(j.name, "", "inspire");
             // ORCID has only the PhD there: a post there is said all the same (facts141).
             if (p.source === "orcid") {
                 if (j.phd || duringPhd(j, p)) continue;
@@ -266,6 +277,8 @@ export function wvPpPlaces(from: WvPpPlacesInput | null | undefined): WvPpPlace[
                 ys = after;
                 p = post || beside(p0, "openalex");
                 if (!post) { out.push(p); again.add(p); }
+                const wide = up.get(p0);
+                if (wide) up.set(p, wide);
                 years.set(p0, all.filter((y) => y <= end)); years.set(p, after);
                 ofYear.set(p0, (y) => y <= end);
                 ofYear.set(p, (y) => y > end);
@@ -293,7 +306,7 @@ export function wvPpPlaces(from: WvPpPlacesInput | null | undefined): WvPpPlace[
         .map((o) => ({ name: text(o.name), ror: wvPpRorId(obj(o["disambiguated-organization"])["disambiguated-organization-identifier"]) }));
     const others = [...orcidNames, ...(vouched || [])].filter((o) => o.name);
     // A paper long after the PhD, from where it was taken: the PhD does not say they are there again.
-    const sure = (p: WvPpPlace) => !again.has(p) && (others.some((o) => find([p], o.name, o.ror)) || [...(inspire || []), ...others].some((j) => wvPpInspireSame(j.name, p.name)));
+    const sure = (p: WvPpPlace) => !again.has(p) && (others.some((o) => find([p], o.name, o.ror)) || [...(inspire || []), ...others].some((j) => wvPpInspireNearest(j.name, out).includes(p)));
     weigh(out, years, carried, up, sure, works);
     return out.sort((a, b) => Number(a.few) - Number(b.few) || newest(a, b));
 }
@@ -353,7 +366,7 @@ export function wvPpPlaceRows(rec: WvPpRecord, places: readonly WvPpPlace[], all
     const jobs = places.filter((p) => !p.phd), phds = places.filter((p) => p.phd);
     const order = wvPpFact("institution")!.prefer;
     for (const g of wvPpGroups(rec, "institution")) {
-        const among = (ps: readonly WvPpPlace[]) => find(ps, g[0].value, ror(g)) || (g.every((l) => l.source === "inspire") && ps.find((x) => wvPpInspireSame(g[0].value, x.name))) || null;
+        const among = (ps: readonly WvPpPlace[]) => find(ps, g[0].value, ror(g)) || (g.every((l) => l.source === "inspire") && wvPpInspireNearest(g[0].value, ps)[0]) || null;
         const p = among(jobs);
         if (g.every((l) => l.status === "rejected")) { if (p) gone.add(p); continue; }
         const mine = g.some((l) => l.status === "chosen" || l.source === "me");

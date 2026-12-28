@@ -74,6 +74,12 @@ describe("lib/open-guard — wvIsProgramHeader()", () => {
         expect(wvIsProgramHeader(b())).to.equal(false);
         expect(wvIsProgramHeader(null)).to.equal(false);
     });
+    it("a text with ! as its second character is not a program", () => {
+        expect(wvIsProgramHeader(b(0x41, 0x21, 0x20, 0x0a))).to.equal(false);
+    });
+    it("a text that starts with # alone is not a program", () => {
+        expect(wvIsProgramHeader(b(0x23, 0x20, 0x4e, 0x6f))).to.equal(false);   // "# No"
+    });
 });
 
 describe("lib/open-guard — wvIsImageFileName()", () => {
@@ -84,5 +90,17 @@ describe("lib/open-guard — wvIsImageFileName()", () => {
     it("a picture named as a program is not one", () => {
         expect(wvIsImageFileName("Graphical abstract.hta")).to.equal(false);
         expect(wvIsImageFileName("toc.png.exe")).to.equal(false);
+    });
+});
+
+describe("lib/open-guard -- a name with a last slash", () => {
+    it("is read as without it", () => {
+        for (const p of ["/share/Tool.app/", "C:\\x\\Tool.app\\"]) expect(wvIsRunnableFile(p), p).to.equal(true);
+        for (const p of ["/share/papers/", "/"]) expect(wvIsRunnableFile(p), p).to.equal(false);
+    });
+    it("is a folder: only the kinds macOS runs or installs count", () => {
+        for (const p of ["/share/Tool.app/", "/share/Tool.APP//", "/share/x.pkg/", "/share/x.prefPane/", "/share/x.workflow/"]) expect(wvIsRunnableFile(p), p).to.equal(true);
+        for (const p of ["//server/share/three.js/", "/share/my.com/", "C:\\x\\chart.js\\"]) expect(wvIsRunnableFile(p), p).to.equal(false);
+        for (const p of ["/share/three.js", "/share/my.com"]) expect(wvIsRunnableFile(p), p).to.equal(true);
     });
 });

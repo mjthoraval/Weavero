@@ -4,7 +4,7 @@
 import { expect } from "chai";
 import { WvPpRecord, wvPpAct, wvPpEdit, wvPpMerge, wvPpNewRecord, wvPpNormalizeRecord, wvPpRecordIsV3, wvPpRecordIsV4, wvPpShown } from "../../src/lib/people-record";
 import { WV_PP_STORE_V_MAX, wvPpStoreDoc, wvPpStoreReadOnly } from "../../src/lib/people-store";
-import { wvPpScholarCheck, wvPpScholarLines, wvPpScholarNot, wvPpScholarPage, wvPpScholarTell } from "../../src/lib/people-gscheck";
+import { wvPpScholarCheck, wvPpScholarLines, wvPpScholarNot, wvPpScholarPage, wvPpScholarTell, wvPpScholarBack, wvPpScholarGave } from "../../src/lib/people-gscheck";
 import { wvPpConflicts, wvPpSearchHay } from "../../src/lib/people-list";
 
 const A = "AbCdEfGhIjKl", B = "ZyXwVuTsRqPo", D = "2026-12-22";
@@ -113,6 +113,32 @@ describe("lib/people-gscheck -- whose values they are", () => {
         wvPpScholarTell(r2, about, A, D);
         wvPpScholarTell(r2, wvPpScholarPage(page("Fellow", { topics: ["Clay"] }))!.about, B, D);
         expect(r2.lines.filter((l) => l.source === "scholar").map((l) => l.value)).to.deep.equal(["Fellow", "Clay"]);
+    });
+    it("the choice undone, another profile refused, a value removed, a page read twice", () => {
+        const has = (r: WvPpRecord) => r.lines.filter((l) => l.source === "scholar" && l.status !== "rejected").map((l) => l.value).sort();
+        const other = (...topics: string[]) => wvPpScholarPage(page("Fellow", { topics }))!.about;
+        const all = ["Reader", "Sand", "Silt", "Wold University"];
+        const r = rec("Fen University"); wvPpScholarTell(r, about, A, D);
+        const was = wvPpScholarGave(r);
+        expect(was.map((l) => l.value).sort()).to.deep.equal(all);
+        wvPpScholarTell(r, other("Clay"), B, D); wvPpScholarBack(r, was);
+        expect(has(r)).to.deep.equal(all);
+        wvPpScholarNot(r, B, D);
+        expect(has(r), "No to another profile").to.deep.equal(all);
+        wvPpAct(r, "topics", "Silt", "reject"); wvPpScholarBack(r, was);
+        expect(has(r), "removed since").to.not.include("Silt");
+        const topics = () => wvPpShown(r, "topics").map((s) => s.value);
+        wvPpScholarTell(r, other("Silt", "Clay"), B, D);
+        expect(topics(), "a refused profile's values are not shown").to.deep.equal([]);
+        const C = "MnOpQrStUvWx"; r.lines.push({ fact: "scholar", value: C, source: "wikidata", status: "suggested" });
+        wvPpScholarTell(r, other("Silt", "Clay"), C, D);
+        expect(topics(), "a third profile: Clay, never the removed Silt").to.deep.equal(["Clay"]);
+        const known = "Wold University of Science and Technology", k = rec(known);
+        wvPpAct(k, "institution", known, "reject");
+        expect(said(k, "Reader, WUST")).to.deep.equal(["position: Reader, WUST"]);
+        const t = rec(); wvPpScholarTell(t, wvPpScholarPage(page("Reader, Fen Laboratory"))!.about, A, D);
+        expect(said(t, "Reader, Fen Laboratory")).to.deep.equal(["position: Reader, Fen Laboratory"]);
+        expect(other("Sand", "SAND", "", "x".repeat(121))!.topics).to.deep.equal(["Sand"]);
     });
 });
 

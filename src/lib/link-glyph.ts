@@ -371,6 +371,26 @@ export function wvLinkHeadBody(paint: string, arrow: "out" | "in"): string {
     return partsMarkup(link16Parts(paint, arrow === "out" ? "out" : true) || []);
 }
 
+/** The Connections glyph (drawing B1), of the menu entry Show Connections and of the item pane's section (MJT 2026-12-27
+ *  17:28): this paper, a filled dot, joined to four others, open circles in the corners -- on the 16-px grid of menus and
+ *  headers, and on the side navigation's 20-px one, a pixel from its edges. The circles are the same 4 pixels in both, their
+ *  edges on whole ones: larger at 20 px, one showed through a locked section's padlock. */
+function connBody(paint: string, box: number, dot: number, ring: number, at: number): string {
+    const m = box / 2, far = box - at, d = +((ring + 0.5) * Math.SQRT1_2).toFixed(2);
+    const g = ' stroke="' + paint + '" stroke-width="1" fill="none"';
+    const corners: Array<[number, number]> = [[at, at], [far, at], [at, far], [far, far]];
+    return '<path d="' + corners.map(([x, y]) => "M" + m + "," + m + "L" + (x < m ? x + d : x - d) + "," + (y < m ? y + d : y - d)).join("") + '"' + g + "/>"
+        + corners.map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r="' + ring + '"' + g + "/>").join("")
+        + '<circle cx="' + m + '" cy="' + m + '" r="' + dot + '" fill="' + paint + '"/>';
+}
+export function wvConnHeadBody(paint: string): string { return connBody(paint, 16, 2.5, 1.5, 2); }
+export function wvConnSideBody(paint: string): string { return connBody(paint, 20, 3, 1.5, 3); }
+
+/** Zotero's eye (chrome/skin/default/zotero/16/universal/view.svg), its path verbatim: Watch for Citations in the item menu. */
+export function wvEyeBody(paint: string): string {
+    return '<path fill-rule="evenodd" clip-rule="evenodd" d="M8.00003 12C5.20911 12 2.79758 10.3664 1.67338 8C2.79758 5.6336 5.20911 4 8.00003 4C10.7909 4 13.2025 5.6336 14.3267 8C13.2025 10.3664 10.7909 12 8.00003 12ZM8.00003 3C11.3574 3 14.2317 5.06817 15.4185 8C14.2317 10.9318 11.3574 13 8.00003 13C4.64265 13 1.76832 10.9318 0.581543 8C1.76832 5.06817 4.64265 3 8.00003 3ZM10 8C10 9.10457 9.10457 10 8 10C6.89543 10 6 9.10457 6 8C6 6.89543 6.89543 6 8 6C9.10457 6 10 6.89543 10 8ZM11 8C11 9.65685 9.65685 11 8 11C6.34315 11 5 9.65685 5 8C5 6.34315 6.34315 5 8 5C9.65685 5 11 6.34315 11 8Z" fill="' + paint + '"/>';
+}
+
 /** The PLAIN chain on the 16-px grid (micon140): the copy-link menu entries, the reader's link
  *  bookmarks, the annotation context menu's link entry. Its two links scaled by 0.75 about the
  *  box's centre (translate 8 - 12 x 0.75 = -1), lines 1.25 px: the chain reaches the box's edges,

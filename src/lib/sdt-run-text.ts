@@ -31,6 +31,12 @@
 //    (document-worker block-cleanup.js, hyphenatedContinuation): before a
 //    capital (a double-barrelled name, "Brochard-Wyart") or a digit it is the
 //    text's own, and is put back.
+//    At the END of a run the next character is another run's (a DOI or an address
+//    printed over two lines is a run a line, each with its link). There, and before
+//    a small letter, the hyphen comes back (refslearn147, 2026-12-26) when the run
+//    ends inside a DOI ("10.1186/s12889-" | "019-7500-z": no DOI is hyphenated as a
+//    word is), or when the run's own link has it after the same characters. A link
+//    Zotero made from the text has lost it too, and says nothing.
 //
 // Composed letters are NFC (one character for two): an entry cut inside a run
 // after one finds its box a character early (ref-list.ts boxesFrom, already
@@ -48,6 +54,7 @@
 export interface WvSdtRun {
     text?: unknown;
     anchor?: { textMap?: unknown } | null;
+    target?: { url?: unknown } | null;
 }
 
 /** One glyph of a run's text map: its box [x1, x2], the gap before it on its
@@ -108,7 +115,8 @@ export function wvSdtRunAligned(run: WvSdtRun | null | undefined): WvSdtAligned 
     if (got !== undefined) return got;
     const t = typeof run.text === "string" ? run.text : "";
     const tm = mapOfRun(run);
-    const out = fix(t, tm != null ? mapOf(t, tm) : null);
+    const url = run.target && typeof run.target === "object" ? run.target.url : null;
+    const out = fix(t, tm != null ? mapOf(t, tm) : null, typeof url === "string" ? url : "");
     memo.set(run, out);
     return out;
 }
@@ -156,11 +164,34 @@ function overlap(a: WvSdtGlyph, b: WvSdtGlyph): number {
     return Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1));
 }
 
-function fix(t: string, map: MapRead | null): WvSdtAligned {
+/** A DOI that goes on to the end of the text. */
+const IN_DOI = /\b10\.\d{4,9}\/\S*$/;
+/** As many characters before a hyphen, and after it, as find its place in a link. */
+const LINK_TAIL = 8, LINK_TAIL_MIN = 4, LINK_NEXT = 4;
+
+/** Does the run's link `url` have a hyphen where the line ended: after the run's characters up to `i`, before the next ones? */
+function linkHasHyphen(t: string, i: number, url: string): boolean {
+    if (url.indexOf("-") < 0) return false;
+    let u = url;
+    try { u = decodeURIComponent(url); }
+    catch (e) { /* ignored: a stray "%", the link stays as it is */ }
+    const word = /\S*$/.exec(t.slice(0, i + 1))![0].slice(-LINK_TAIL);
+    if (word.length < LINK_TAIL_MIN) return false;
+    const next = /^\S*/.exec(t.slice(i + 1).trimStart())![0].slice(0, LINK_NEXT);
+    return u.toLowerCase().indexOf((word + "-" + next).toLowerCase()) >= 0;
+}
+
+/** Is this code unit a space, as \s has it? Asked of every character of a paper's list (174,302 times for 224 Russian
+ *  references): the letters of most scripts are answered without the pattern. */
+export function wvIsSpace(c: number): boolean {
+    return c === 32 || ((c < 32 || c === 160 || c >= 0x1680) && !(c >= 0x3001 && c < 0xfeff) && /\s/.test(String.fromCharCode(c)));
+}
+
+function fix(t: string, map: MapRead | null, url: string): WvSdtAligned {
     // Non-space index of each code unit (-1 for a space): the map counts them.
     const at: number[] = [];
     let k = 0;
-    for (let i = 0; i < t.length; i++) at.push(/\s/u.test(t[i]) ? -1 : k++);
+    for (let i = 0; i < t.length; i++) at.push(wvIsSpace(t.charCodeAt(i)) ? -1 : k++);
     const out = t.split("");
     const letter = (i: number) => i >= 0 && i < t.length && LETTER.test(t[i]);
     for (let i = 0; i < t.length; i++) {
@@ -186,6 +217,8 @@ function fix(t: string, map: MapRead | null): WvSdtAligned {
         for (let i = 0; i < t.length; i++) {
             if (at[i] < 0 || !map.hyAfter.has(at[i])) continue;
             if (i + 1 < t.length && /[\p{Lu}\p{N}]/u.test(t[i + 1])) hyph[i] = true;
+            else if (!t.slice(i + 1).trim() && IN_DOI.test(t.slice(0, i + 1))) hyph[i] = true;
+            else if (url && linkHasHyphen(t, i, url)) hyph[i] = true;
         }
     }
     let glyphs: WvSdtGlyph[] | null = null;

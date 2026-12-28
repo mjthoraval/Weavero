@@ -72,6 +72,8 @@
 //     it holds ("[4–6]" holds 4, 5 and 6), else to the first numbered one, and to all of
 //     them in a list without numbers.
 
+import { type WvSteps, wvStepsNow } from "./steps";
+
 /** A node of Zotero's structure data, as far as this reads it. */
 interface SdtNode {
     text?: string;
@@ -251,6 +253,12 @@ export function namesOnly(s: string): boolean {
     const ws = s.split(/[\s,;&*†‡§✉\d]+/u).filter(Boolean);
     return ws.length >= 2 && ws.every((w) => NAME_JOINS.has(w) || /^\p{Lu}[\p{L}.’'-]*$/u.test(w));
 }
+/** ... two words of three at least: a surname may be printed small ("Orvil tamsen" + "1" + ", Ada Quill"), a sentence
+ *  that names two people is none ("... was first filmed by Ada Quill," + "3" + " Bo Vane"). */
+function mostlyNames(s: string): boolean {
+    const ws = s.split(/[\s,;&*†‡§✉\d]+/u).filter(Boolean);
+    return 3 * ws.filter((w) => NAME_JOINS.has(w) || /^\p{Lu}/u.test(w)).length >= 2 * ws.length;
+}
 /** "Ref. 3", "Refs. 2 and 7": a citation whatever the paper's way. */
 const REF_LIST = /(?:(?:^|[^\p{L}])[Rr]efs?\.?|[Rr]eferences?)\s*(?:[\d\s,;‐-―−-]|and|to|&)*$/u;
 /** An opening square bracket before numbers only ("e" a dash, "[57e59]"; an accent's mark), or
@@ -403,9 +411,16 @@ export function numbersIn(text: string): Set<number> {
     const out = new Set<number>();
     // NFKC: superscript and full-width digits are digits. Any dash is a range's.
     for (const m of String(text).normalize("NFKC").matchAll(/(\d{1,4})(?:\s*[-‐-—−]\s*(\d{1,4}))?/g)) {
-        const a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
+        const a = Number(m[1]);
+        let b = m[2] ? Number(m[2]) : a;
+        // "[298–9]" is 298 to 299.
+        if (b < a && m[2].length < m[1].length) b = Number(m[1].slice(0, -m[2].length) + m[2]);
         if (b >= a && b - a <= 50) for (let k = a; k <= b; k++) out.add(k);
-        else out.add(a);
+        else {
+            out.add(a);
+            // A long one in its bracket names its last, as printed: "[10–75]".
+            if (b > a && /^\s*\[/.test(text)) out.add(b);
+        }
     }
     return out;
 }
@@ -423,7 +438,7 @@ function fold(s: string): string {
 function namesAuthor(text: string, entry: string): boolean {
     let head = "";
     for (const m of text.matchAll(/(?<!\p{L})\p{Lu}[\p{L}�'’-]{2,}/gu)) {
-        const w = fold(m[0]).trim();
+        const w = fold(m[0].replace(/['’]s$/, "")).trim();
         if (w.length < 3 || NO_NAME.has(w)) continue;
         if (!head) head = " " + fold(entry.slice(0, NAME_HEAD)) + " ";
         if (head.includes(" " + w + " ")) return true;
@@ -455,7 +470,8 @@ function groupOf(text: string, marks: string, a: number, b: number): { a: number
         if (!m && !gap) break;
         let k = j + gap;
         while (k < text.length && k - j - gap < 4 && /\d/.test(text[k]) && same(k)) k++;
-        if (k === j + gap) break;
+        // "Ref. 3, 0.5 mm", "Ref. 3, 10000 drops": the next number is a value.
+        if (k === j + gap || (!raised && /^\.?\d/.test(text.slice(k, k + 2)))) break;
         j = k;
     }
     return { a: i, b: j };
@@ -514,7 +530,7 @@ function joinBoxes(a: number[][], b: number[][]): number[][] {
     for (const r of b) {
         const l = out[out.length - 1];
         const over = l && l[0] === r[0] ? Math.min(l[4], r[4]) - Math.max(l[2], r[2]) : -1;
-        if (over > 0.5 * Math.min(l[4] - l[2], r[4] - r[2]) && r[1] - l[3] < 30 && l[1] - r[3] < 30) {
+        if (l && over > 0.5 * Math.min(l[4] - l[2], r[4] - r[2]) && r[1] - l[3] < 30 && l[1] - r[3] < 30) {
             out[out.length - 1] = [l[0], Math.min(l[1], r[1]), Math.min(l[2], r[2]), Math.max(l[3], r[3]), Math.max(l[4], r[4])];
         }
         else out.push(r);
@@ -539,7 +555,8 @@ function endsAt(text: string, i: number): boolean {
     while (k > 0 && !/[\s([]/.test(text[k - 1])) k--;
     const tok = text.slice(k, i);
     if (ABBR.has(tok.toLowerCase())) return false;
-    if (/^\p{Lu}$/u.test(tok)) return false;
+    // One initial, "J.-P." or "Ch.-H."; not "the plane X-Y.".
+    if (/^\p{Lu}$/u.test(tok) || /^\p{Lu}\p{Ll}*\.-\p{L}$/u.test(tok)) return false;
     if (/^(?:\p{L}\.)+\p{L}$/u.test(tok)) return false;
     return true;
 }
@@ -553,7 +570,8 @@ function endAfter(text: string, i: number): number {
     let j = i + 1;
     while (j < text.length && CLOSERS.test(text[j])) j++;
     if (HAN_STOP.test(ch)) return j;
-    if (endsAt(text, i)) return i + 1;
+    // "... a “crown.” Then": the closing quote is the ended sentence's.
+    if (endsAt(text, i)) return i + 1 + /^["”’)\]]*/.exec(text.slice(i + 1, i + 9))![0].length;
     const next = /^\s?(.)/su.exec(text.slice(j, j + 3)), before = text.slice(Math.max(0, i - 24), i);
     if (!before || /[.．…]$/u.test(before) || /[.．…]/u.test(text[i + 1] || "")) return -1;
     if (!next) return ch === "．" ? j : -1;
@@ -595,8 +613,10 @@ export function wvRefCiteSentence(text: string, a: number, b: number): { pre: st
     }
     const w1 = Math.min(text.length, b + SCAN_MAX);
     let end = w1;
+    // "films.[12] The crown": the brackets, when only the number is the citation.
+    const held = text[a - 1] === "[" && text[b] === "]", open = held ? a - 1 : a, close = held ? b + 1 : b;
     if (own >= 0) end = b + (/^[\]］]/.test(text.slice(b, b + 1)) ? 1 : 0);
-    else if (a > 0 && /[.!?]/.test(text[a - 1]) && /^\s+\p{Lu}/u.test(text.slice(b, b + 4))) end = b;
+    else if (open > 0 && /[.!?]/.test(text[open - 1]) && /^\s+\p{Lu}/u.test(text.slice(close, close + 4))) end = close;
     else for (const m of text.slice(b, w1).matchAll(STOPS)) {
         const e = endAfter(text, b + m.index!);
         if (e >= 0) { end = e; break; }
@@ -618,6 +638,15 @@ export function wvRefCiteSentence(text: string, a: number, b: number): { pre: st
         post = cut + "…";
     }
     return { pre, post };
+}
+
+/** Where the citation [a, b) of names and a year ends with the bracket it opened: Zotero's link stops at the year,
+ *  "Smith (2001" + ")" (2026-12-26, MJT's note on the citations of two papers). `b` when no closing bracket follows. */
+function closedAt(full: string, a: number, b: number): number {
+    const t = full.slice(a, b), open = Math.max(t.lastIndexOf("("), t.lastIndexOf("["), t.lastIndexOf("（"));
+    if (open < 0 || /[)\]）]/.test(t.slice(open))) return b;
+    const m = (t[open] === "[" ? /^\s?\]/ : /^\s?[)）]/).exec(full.slice(b, b + 2));
+    return m ? b + m[0].length : b;
 }
 
 /** A place being read: its run(s), block, offsets in the block's text, boxes. */
@@ -666,7 +695,9 @@ function cmpPath(a: number[], b: number[]): number {
  *  gathers them), `labels[i]` its number as printed ("[12]") when its list is numbered,
  *  `entryTexts[i]` its text (the years an author-year entry's places must name). In document
  *  order; [] for an entry with none. */
-export function wvRefCites(s: unknown, refs: Array<number[][] | undefined>, labels?: Array<string | undefined>, entryTexts?: Array<string | undefined>): WvRefCite[][] {
+export const wvRefCites = (...a: Parameters<typeof wvRefCitesSteps>): WvRefCite[][] => wvStepsNow(wvRefCitesSteps(...a));
+/** wvRefCites, ten entries at a step. */
+export function* wvRefCitesSteps(s: unknown, refs: Array<number[][] | undefined>, labels?: Array<string | undefined>, entryTexts?: Array<string | undefined>): WvSteps<WvRefCite[][]> {
     const doc = (s && typeof s === "object" ? s : {}) as SdtDoc;
     const out: Place[][] = refs.map(() => []);
     if (!Array.isArray(doc.content)) return out;
@@ -732,18 +763,26 @@ export function wvRefCites(s: unknown, refs: Array<number[][] | undefined>, labe
         return m ? Number(m[0]) : NaN;
     };
     const mine: number[][][] = refs.map(() => []);
+    const left: { path: number[]; i: number }[] = [];
+    const yearsOf = (t: string) => new Set(Array.from(String(t || "").matchAll(YEARS), (m) => m[1]));
+    const ofYear = (who: number[], cite: string) => {
+        const ys = yearsOf(cite), hit = ys.size ? who.filter((i) => Array.from(yearsOf((entryTexts && entryTexts[i]) || "")).some((y) => ys.has(y))) : [];
+        return hit.length ? hit : [who[0]];
+    };
     for (const { path, who } of owners.values()) {
         let to = who;
         // Named by several: "[3,4]" linked to [3] and to [4] is both's; "[2]" in a block cut
         // into [2] and [3] is [2]'s; numbered entries none of whose numbers it holds, the
-        // first's; entries without numbers (author-year), each's.
+        // first's or, by name, those of its year; entries without numbers (author-year), each's.
         if (who.length > 1) {
             const r = read(path);
-            const ns = r ? numbersIn(flatOf(r.block).text.slice(r.start, r.end)) : new Set<number>();
+            const cite = r ? flatOf(r.block).text.slice(r.start, r.end) : "";
+            const ns = numbersIn(cite);
             const hit = who.filter((i) => ns.has(labelNum(i)));
-            to = hit.length ? hit : who.some((i) => Number.isFinite(labelNum(i))) ? [who[0]] : who;
+            to = hit.length ? hit : who.some((i) => Number.isFinite(labelNum(i))) ? ofYear(who, cite) : who;
         }
         for (const i of to) mine[i].push(path);
+        if (to !== who) for (const i of who) if (!to.includes(i)) left.push({ path, i });
     }
     /** A block's text with its other parts' around it (a paragraph cut by a page or a
      *  column: previousPart / nextPart), once per block: the sentence may begin or end
@@ -759,6 +798,13 @@ export function wvRefCites(s: unknown, refs: Array<number[][] | undefined>, labe
         }
         return w;
     };
+    // "9" + "−" + "15", the "9" linked to 9, 10 and 11: the group is a place of 10 and 11 too, when no other run of it is.
+    for (const { path, i } of left) {
+        const n = labelNum(i), p = Number.isFinite(n) && !mine[i].some((q) => q.slice(0, -1).join() === path.slice(0, -1).join()) ? read(path) : null;
+        if (!p) continue;
+        const { full, marks, shift } = wholeOf(p.block), g = groupOf(full, marks, p.start + shift, p.end + shift);
+        if (numbersIn(full.slice(g.a, g.b)).has(n)) mine[i].push(path);
+    }
     const pages = (doc.catalog && Array.isArray(doc.catalog.pages)) ? doc.catalog.pages : [];
     // Zotero labels a page without a printed number "-" (Liu 2021's first page, Barenblatt's
     // 29 such pages): "p. -" says nothing, the page's number does.
@@ -768,11 +814,10 @@ export function wvRefCites(s: unknown, refs: Array<number[][] | undefined>, labe
     };
     const blockNos = new Map<SdtNode, number>();
     const blockNo = (n: SdtNode) => { let k = blockNos.get(n); if (k === undefined) { k = blockNos.size; blockNos.set(n, k); } return k; };
-    const yearsOf = (t: string) => new Set(Array.from(String(t || "").matchAll(YEARS), (m) => m[1]));
-    mine.forEach((paths, i) => {
+    const placesOf = (paths: number[][], i: number): void => {
         // Zotero names each source once per block (apply-refs.js addRef): too many paths is
-        // too many places, and none of them is read.
-        if (paths.length > WV_REF_CITES_MAX) return;
+        // too many places, and none of them is read. (A citation in two or three runs has a path for each.)
+        if (paths.length > 3 * WV_REF_CITES_MAX) return;
         const rs = paths.map(read).filter((r): r is Raw => !!r).sort((a, b) => cmpPath(a.path, b.path));
         // Two nodes of one citation on one line: one place.
         const merged: Raw[] = [];
@@ -809,8 +854,11 @@ export function wvRefCites(s: unknown, refs: Array<number[][] | undefined>, labe
             const w0 = Math.max(0, g.a - 80);
             const pre = full.slice(w0, g.a);
             const cite = full.slice(g.a, g.b);
-            return { ...g, pre, stands: IN_SQUARE.test(pre) || canStand(pre, marks.slice(w0, g.a), /\d/.test(full[g.b - 1]) ? full.slice(g.b, g.b + 16) : "",
-                /\d\D+\d/.test(cite), cite, /u/i.test(marks[g.a] || "")) };
+            const raised = /u/i.test(marks[g.a] || ""), sq = IN_SQUARE.exec(pre);
+            // "in the range [10" + "3" + ", 10" + "5" + "]": a raised number's bracket is raised, or right before it.
+            const inside = !!sq && (!raised || /^.[\s.]*$/.test(sq[0]) || /u/i.test(marks[g.a - sq[0].length]));
+            return { ...g, pre, stands: inside || canStand(pre, marks.slice(w0, g.a), /\d/.test(full[g.b - 1]) ? full.slice(g.b, g.b + 16) : "",
+                /\d\D+\d/.test(cite), cite, raised) };
         };
         let strict = false;
         if (merged.length > CITES_SOFT) {
@@ -862,7 +910,7 @@ export function wvRefCites(s: unknown, refs: Array<number[][] | undefined>, labe
             const a = inGroup ? Math.min(g.a, r.start + shift) : r.start + shift, b = inGroup ? Math.max(g.b, r.end + shift) : r.end + shift;
             const how: How = { tag, form: "", low: false, sure: false, stands: g.stands, several: false, listed: LISTED.test(t), authored, refd: authored || REF_LIST.test(g.pre), tuple: false, space: null };
             const nums = numbersIn(full.slice(g.a, g.b));
-            if (!cy.size && (NUMBERS.test(t) || (ROUNDS.test(t) && !named)) && !Array.from(nums).some((n) => n >= 1500)) {
+            if (!cy.size && (NUMBERS.test(t) || (ROUNDS.test(t) && !named)) && !Array.from(numbersIn(t)).some((n) => n >= 1500)) {
                 const raised = /u/i.test(marks[r.start + shift]);
                 /** Is it in a bracket: its own, raised as it is or right before it (not "[m" + "3")? */
                 const opened = (re: RegExp) => {
@@ -886,14 +934,15 @@ export function wvRefCites(s: unknown, refs: Array<number[][] | undefined>, labe
                 // ("... and Viola Bauernfeind" + "1,2"; "Mette-Jane Thoranel" + "1" + " 1 LadHyX").
                 if (how.low && !page && NAMES_BEFORE.test(g.pre)) {
                     const next = full.slice(g.b, g.b + 40);
-                    if (NAMES_AFTER.test(next)) return;
-                    const ownEnd = shift + flatOf(r.block).text.length;
-                    if (raised && !/^[[(]/.test(t) && (!full.slice(g.b, ownEnd).trim() || /^\s*\d/.test(next)) && namesOnly(full.slice(shift, g.a))) return;
+                    const ownEnd = shift + flatOf(r.block).text.length, line = full.slice(shift, g.a);
+                    if (NAMES_AFTER.test(next) && mostlyNames(line)) return;
+                    if (raised && !/^[[(]/.test(t) && (!full.slice(g.b, ownEnd).trim() || /^\s*\d/.test(next)) && namesOnly(line)) return;
                 }
             }
-            out[i].push(new Place(page, labelOf(page), r.rects, full, a, b, blockNo(r.block), how, figureOf(full, shift)));
+            out[i].push(new Place(page, labelOf(page), r.rects, full, a, how.form ? b : closedAt(full, a, b), blockNo(r.block), how, figureOf(full, shift)));
         });
-    });
+    };
+    for (let i = 0; i < mine.length; i++) { if (i % 10 === 9) yield; placesOf(mine[i], i); }
     // The paper's own way of citing, told from its certain citations.
     const count = { square: 0, round: 0, raised: 0, plain: 0 };
     let tags = 0, bracketed = 0;
@@ -981,6 +1030,30 @@ export function wvRefCiteAround(c: { pre: string; post: string }, preMax: number
     return { pre, post };
 }
 
+/** What a superscript number may be glued to: a word, a closing bracket or quote, a percentage, and the stops after it ("al.,"). */
+const GLUED_TO = /[\p{L}\p{M})\]"”’»%][.,;:]{0,2}$/u;
+/** The numbers of its group before it, glued to a word: "experimental" + "22," + "24". The word of three letters or
+ *  "al": a unit's exponent is no group ("cm3,"), nor is a value ("Re = 1000,"). */
+const GLUED_GROUP = /(?<=(?:\p{L}\p{Ll}{2}|\bal)[.,;:]{0,2})(?:\d{1,3}\s?[,;‐-―−-]\s?)+$/u;
+
+/** A place's sentence in one line, for a menu's text only (refs.ts _wvRefsCitesPlaces; MJT 2026-12-25 16:30): cut
+ *  around the citation (wvRefCiteAround), a thin space before a number the PDF raises and its text glues to the word
+ *  ("Williamson24", "experimental22,24"), what the PDF does not name (U+FFFD) left out. The place keeps its text as
+ *  read: it is matched and shown by that. Other citations of the sentence stay glued: only this one's
+ *  place in it is known here. */
+export function wvRefCitePlaceText(c: { pre: string; cite: string; post: string }, preMax: number, postMax = preMax): string {
+    const clean = (s: string) => s.replace(/\uFFFD/g, "").replace(/\s+/g, " ");
+    const near = wvRefCiteAround(c, preMax, postMax);
+    let pre = clean(near.pre);
+    const cite = clean(c.cite);
+    if (/^\d/.test(cite)) {
+        const g = GLUED_GROUP.exec(pre);
+        if (g) pre = pre.slice(0, g.index) + "\u2009" + g[0];
+        else if (GLUED_TO.test(pre)) pre += "\u2009";
+    }
+    return (pre + cite + clean(near.post)).replace(/ {2,}/g, " ").trim();
+}
+
 /** The figure or table a paragraph is the caption of ("fig10" for "FIG. 10. Comparison ..."). */
 function figureOf(full: string, at: number): string {
     const m = CAPTION.exec(full.slice(at, at + 40));
@@ -996,24 +1069,16 @@ export interface WvRefCitesLine {
     nth: number;
 }
 
-/** The column's lines (plan row AC, MJT 2026-12-02: "one line per place, about 6 lines, then
- *  N more…"): one per place in the paper's order, `max` at most, `more` the places left out
- *  (the column's "N more…", which goes to the References section). Never "1 more…": a single
- *  place past `max` takes that line itself. A place's `nth` counts it and the places before it on
- *  its page (by page index: two pages may print the same label). */
-export function wvRefCitesColumn(cites: ReadonlyArray<{ page: number; label: string }>, max: number): { lines: WvRefCitesLine[]; more: number } {
-    const all = Array.isArray(cites) ? cites : [];
-    const cap = Math.max(1, Math.floor(max) || 1);
-    const shown = all.length <= cap + 1 ? all.length : cap;
+/** Every place, one line each, in the paper's order: the card's column, the plain menu's line and the
+ *  right-click menu's list (modules/cites-list.ts). A place's `nth` counts it and the places
+ *  before it on its page (by page index: two pages may print the same label). */
+export function wvRefCitesLines(cites: ReadonlyArray<{ page: number; label: string }>): WvRefCitesLine[] {
     const seen = new Map<number, number>();
-    const lines: WvRefCitesLine[] = [];
-    for (let i = 0; i < shown; i++) {
-        const c = all[i];
+    return (Array.isArray(cites) ? cites : []).map((c: { page: number; label: string }, index) => {
         const nth = (seen.get(c.page) || 0) + 1;
         seen.set(c.page, nth);
-        lines.push({ index: i, label: String(c.label), nth });
-    }
-    return { lines, more: all.length - shown };
+        return { index, label: String(c.label), nth };
+    });
 }
 
 /** Are two places of one entry one, Zotero having copied their paragraph: in two blocks, the

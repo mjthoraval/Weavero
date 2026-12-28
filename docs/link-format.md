@@ -127,7 +127,7 @@ above, write Better Notes' link form, the second with the same `wvheading`:
 
 ```
 zotero://note/u/9KX2QF7B/                        (My Library)
-zotero://note/5499703/9KX2QF7B/                  (a group, by its id)
+zotero://note/1234567/9KX2QF7B/                  (a group, by its id)
 zotero://note/u/9KX2QF7B/?wvheading=wv-k3n8x1qa  (a heading)
 ```
 

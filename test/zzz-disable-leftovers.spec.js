@@ -17,6 +17,7 @@
 describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
     this.timeout(240000);
     const Cu = Components.utils;
+    let slowTree = null;
     let hard = null, soft = null, addon = null, main = null;
     const sleep = (ms) => new Promise(r => main.setTimeout(r, ms));
     const OURS = /\bWeavero\b|_wv[A-Za-z_]|__wv|wvLivePlugin/;
@@ -74,8 +75,8 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
             scan(w.document.getElementById("zotero-context-pane-inner"), L + "#zotero-context-pane-inner");
             // The window's own custom-element classes the Feeds layer (each window has its own
             // registry): the item pane's feed head (feeds-badge.ts) and the Abstract section's
-            // feed render (feeds-graphical.ts); the Advanced Search pane's `search` setter
-            // (WV-TEMP-advsrchcollapse, an ACCESSOR, which scan() passes over); the side
+            // feed render (feeds-graphical.ts); the Advanced Search pane (an accessor too, which
+            // scan() passes over: Weavero had one on `search` until 1.4.0-dev.351); the side
             // navigation's no-item list and the item pane's message (WV-TEMP-114534,
             // upstream-fixes.ts); the Advanced Search condition row's selection and Zotero
             // 10's find-as-you-type (the feed conditions, advsearch-feed.ts); the merge pane's setItems (merge-order.ts).
@@ -330,6 +331,14 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
             // gone instead. The table never going is still a failure.
             const marker = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "disable-closed.json");
             try { await IOUtils.remove(marker, { ignoreAbsent: true }); } catch (e) {}   // a leftover of another spec's disable
+            // The first window's collections tree redrawn slowly, as when Zotero's database is held: the other windows are
+            // released all the same (the second one kept the hidden collections' layers and listeners, 2026-12-25).
+            slowTree = main.ZoteroPane.collectionsView;
+            const redraw = slowTree.refresh;
+            slowTree.refresh = async function (...args) {
+                await sleep(8000);   // fixed-wait: longer than the sweep below waits for the disable
+                return redraw.apply(this, args);
+            };
             await addon.disable();
             for (let i = 0; i < 100 && /** @type {any} */ (Zotero).Weavero; i++) await sleep(100);
             await sleep(2500);
@@ -353,6 +362,7 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
         }
         finally {
             if (restoreSpies) restoreSpies();
+            if (slowTree) delete slowTree.refresh;
             step((hard === null ? "(failed) " : "") + "re-enable");
             try {
                 if (addon && !addon.isActive) {

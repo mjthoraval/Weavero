@@ -3,7 +3,7 @@
 // papers and the ids are made up; the shapes are those Semantic Scholar's batch request answered on 2026-12-22 (papers in
 // the order asked, null for a DOI it does not know, `abstract` null or absent when it has none).
 import { expect } from "chai";
-import { WV_PP_RETRY, WV_PP_RETRY_KEY, WV_PP_RETRY_SHORT, wvPpFranceSign, wvPpKeepAbstracts, wvPpRetryWait, wvPpS2Abstracts, wvPpS2Pick, wvPpScholarLinks } from "../../src/lib/people-sources";
+import { WV_PP_RETRY, WV_PP_RETRY_KEY, WV_PP_RETRY_SHORT, wvPpFranceSign, wvPpKeepAbstracts, wvPpRetryWait, wvPpS2Abstracts, wvPpS2Pick, wvPpScholarLinks, wvPpS2Figures } from "../../src/lib/people-sources";
 import type { WvPpS2Paper, WvPpWork } from "../../src/lib/people-sources";
 import { wvPpAct, wvPpMerge, wvPpNewRecord } from "../../src/lib/people-record";
 import type { WvPpLine, WvPpRecord } from "../../src/lib/people-record";
@@ -51,6 +51,10 @@ describe("lib/people-sources -- Semantic Scholar's record, by the works in commo
     it("an author without an id (Semantic Scholar's null) is nobody", () => {
         expect(wvPpS2Pick([{ authors: [{ authorId: null, name: "Ines Marlow" }] }], "Marlow", "Ines").id).to.equal("");
     });
+    it("an author listed twice on one paper counts once; a stranger on three works of five is nobody", () => {
+        expect(wvPpS2Pick([paper("1:Ines Marlow", "1:Ines Marlow"), paper("2:I. Marlow")], "Marlow", "Ines").id, "a tie").to.equal("");
+        expect(wvPpS2Pick([paper("1:Cy Plum", "2:A B"), paper("1:Cy Plum", "3:C D"), paper("1:Cy Plum"), paper("4:E F"), paper("5:G H")], "Marlow", "Ines").id).to.equal("");
+    });
 });
 
 describe("lib/people-sources -- Semantic Scholar's abstracts", () => {
@@ -66,6 +70,11 @@ describe("lib/people-sources -- Semantic Scholar's abstracts", () => {
         const now = wvPpKeepAbstracts([w("a", {}), w("b", { abstract: "OpenAlex now." }), w("c", {}), w("d", {})], prev);
         expect(now.map((x) => [x.abstract, x.absSrc])).to.deep.equal([["From S2.", "s2"], ["OpenAlex now.", undefined], [undefined, undefined], [undefined, undefined]]);
         expect(now[0].absDate).to.equal("2026-12-22");
+    });
+    it("kept by the DOI, when OpenAlex has given the paper another id", () => {
+        const w = (id: string, doi: string, more: Partial<WvPpWork> = {}): WvPpWork => ({ id, doi, title: "Drops", year: 2020, venue: "", authors: [], nAuthors: 0, ...more });
+        const [now] = wvPpKeepAbstracts([w("W9", "10.5555/drop")], [w("W1", "10.5555/DROP", { abstract: "From S2.", absSrc: "s2", absDate: "2026-12-22" })]);
+        expect([now.abstract, now.absSrc, now.absDate]).to.deep.equal(["From S2.", "s2", "2026-12-22"]);
     });
 });
 
@@ -134,6 +143,17 @@ describe("lib/people-sources -- a sign of France", () => {
         wvPpAct(r, "orcid", iD, "restore");
         expect(wvPpFranceSign(r, { orcid: theirs }, 0), "restored").to.equal(true);
     });
+    it("each sign by itself, and what only looks like one", () => {
+        const with1 = (fact: string, value: string, source: WvPpLine["source"]) => { const r = blank(); r.lines.push({ fact, value, source, status: "suggested" }); return r; };
+        const job = (country: string) => ({ "activities-summary": { employments: { "affiliation-group": [{ summaries: [{ "employment-summary": { organization: { name: "A Lab", address: { country } } } }] }] } } });
+        const A = "A5000000001", theirs = with1("openalex", A, "openalex"), home = { institution: { id: "https://openalex.org/I1", country_code: "NO" }, years: [2001, 2002] };
+        expect(wvPpFranceSign(with1("birth.year", "1963", "idref"), null, 0), "a value of IdRef's").to.equal(true);
+        expect(wvPpFranceSign(with1("name.other", "FR", "orcid"), null, 0), "initials are no country").to.equal(false);
+        expect(wvPpFranceSign(blank(), { orcid: job("NL") }, 0), "a job elsewhere").to.equal(false);
+        expect(wvPpFranceSign(theirs, { openalex: { [A]: { last_known_institutions: [{ country_code: "FR" }] } } }, 0), "their own profile").to.equal(true);
+        expect(wvPpFranceSign(theirs, { openalex: { [A]: { last_known_institutions: [{ id: "https://openalex.org/I2", country_code: "FR" }], affiliations: [home] } } }, 0), "a last place without years").to.equal(true);
+        expect(wvPpFranceSign(theirs, { openalex: { [A]: { affiliations: [{ institution: null, years: [2001, 2002] }] } } }, 0)).to.equal(false);
+    });
 });
 
 describe("lib/people-sources -- a Google Scholar profile nobody confirmed (ids140's fact \"scholar\")", () => {
@@ -153,5 +173,11 @@ describe("lib/people-sources -- a Google Scholar profile nobody confirmed (ids14
         const o = blank();
         wvPpMerge(o, [{ fact: "scholar", value: A, source: "orcid", status: "confirmed" }, { fact: "scholar", value: B, source: "wikidata", status: "suggested" }], "2026-12-20");
         expect(wvPpScholarLinks(o)).to.deep.equal([]);
+    });
+    it("the figures of the record: zero is a figure, a missing one is none; only an address of theirs is kept", () => {
+        const a = { authorId: "77", name: "Ines Marlow", url: "https://www.semanticscholar.org/author/Ines-Marlow/77", hIndex: 0, citationCount: 80, paperCount: 12 };
+        expect(wvPpS2Figures(a, "2026-12-22")).to.deep.equal({ id: "77", name: "Ines Marlow", url: a.url, h: 0, cites: 80, papers: 12, date: "2026-12-22" });
+        expect(wvPpS2Figures({ ...a, url: "http://elsewhere.example/", paperCount: null }, "2026-12-22")).to.include({ url: "https://www.semanticscholar.org/author/77", papers: 0 });
+        for (const no of [null, {}, { ...a, authorId: null }, { ...a, hIndex: null }, { ...a, citationCount: undefined }]) expect(wvPpS2Figures(no, "2026-12-22")).to.equal(null);
     });
 });

@@ -22,6 +22,20 @@ const giNamed = (title: string, no: string): string => title + " (" + no + ")";
 /** A title without the number that tells it from another of the same title. */
 const giTitle = (value: string, no: string | undefined): string => (no && value.endsWith(giNamed("", no)) ? value.slice(0, -giNamed("", no).length) : value);
 
+/** A number written this short ("101", "2020") can be two funders' own: with two titles and two funders, two grants (review 2026-12-27).
+ *  A funder's name is written in several ways and languages, so that a longer number is one grant whatever the names. */
+const GI_SHORT = 5;
+/** `l` is another grant than the one of this title, number (`n`, compared) and funder. */
+function giOther(l: WvPpLine, n: string, value: string, no: string | undefined, fold: Fold, by?: string): boolean {
+    const given = l.grant || {}, size = (v?: string) => String(v || "").trim().length;
+    if (giNoOf(l) !== n) return true;
+    if (Math.max(size(no), size(given.no)) >= GI_SHORT) return false;
+    const differ = (a: string, b: string) => !!a && !!b && a !== b;
+    // Without a title, the number stands in its place.
+    const title = (v: string, k: string | undefined) => { const t = giTitle(v, k); return t === k ? "" : fold(t); };
+    return differ(fold(by || ""), fold(given.by || "")) && differ(title(value, no), title(l.value, given.no));
+}
+
 /** The line of `lines` that is the grant of this title and number. The lines of one value are one grant: a line without a
  *  number has the number of the others. */
 function giByTitle(lines: readonly WvPpLine[], value: string, no: string | undefined, fold: Fold, by?: string): WvPpLine | undefined {
@@ -37,21 +51,28 @@ function giAmong(same: readonly WvPpLine[], n: string, fold: Fold): WvPpLine | u
 /** The same, a grant of that number under any title first. */
 export function wvGiFind(lines: readonly WvPpLine[], value: string, no: string | undefined, fold: Fold, by?: string): WvPpLine | undefined {
     const n = wvPpGrantNo(no, by);
-    return (n ? lines.find((l) => l.fact === "grant" && giNoOf(l) === n) : undefined) || giByTitle(lines, value, no, fold, by);
+    return (n ? lines.find((l) => l.fact === "grant" && !giOther(l, n, value, no, fold, by)) : undefined) || giByTitle(lines, value, no, fold, by);
 }
 
 /** wvGiFind among the same `lines` many times: they are read once, not again for each grant looked for (a researcher can have
  *  hundreds, and their papers name hundreds). */
 export function wvGiFinder(lines: readonly WvPpLine[], fold: Fold): (value: string, no?: string, by?: string) => WvPpLine | undefined {
-    const numbers = new Map<string, WvPpLine>(), titles = new Map<string, WvPpLine[]>();
+    const numbers = new Map<string, WvPpLine[]>(), titles = new Map<string, WvPpLine[]>();
     for (const l of lines) {
         if (l.fact !== "grant") continue;
         const n = giNoOf(l), t = fold(giTitle(l.value, l.grant && l.grant.no)), had = titles.get(t);
-        if (n && !numbers.has(n)) numbers.set(n, l);
+        if (n) { const same = numbers.get(n); if (same) same.push(l); else numbers.set(n, [l]); }
         if (had) had.push(l); else titles.set(t, [l]);
     }
-    return (value, no, by) => { const n = wvPpGrantNo(no, by); return (n ? numbers.get(n) : undefined) || giAmong(titles.get(fold(giTitle(value, no))) || [], n, fold); };
+    return (value, no, by) => { const n = wvPpGrantNo(no, by); return (n ? (numbers.get(n) || []).find((l) => !giOther(l, n, value, no, fold, by)) : undefined) || giAmong(titles.get(fold(giTitle(value, no))) || [], n, fold); };
 }
+
+/** `held` has a grant of this number already, the same one. */
+export const wvGiHeld = (held: readonly WvPpLine[], fold: Fold): (value: string, no: string, by?: string) => boolean => {
+    const nos = new Map<string, WvPpLine[]>();
+    for (const l of held) { const n = giNoOf(l); if (n) nos.set(n, [...(nos.get(n) || []), l]); }
+    return (value, no, by) => { const n = wvPpGrantNo(no, by); return !!n && (nos.get(n) || []).some((l) => !giOther(l, n, value, no, fold, by)); };
+};
 
 /** The value a grant of one source gets among `lines`, and the line that already is it: the title, with the number when another
  *  grant has that title. */
@@ -62,18 +83,32 @@ export function wvGiValue(lines: readonly WvPpLine[], value: string, no: string 
 }
 
 /** A grant a source gives, ready for the record: under the value its lines have there. Another source's line of the same number
- *  is the same grant, whatever its title; two entries of ONE source with the same number stay two, as it lists them. */
-export function wvGiIncoming(lines: readonly WvPpLine[], inc: WvPpLine, fold: Fold): WvPpLine {
+ *  is the same grant, whatever its title; two entries of ONE source with the same number stay two, as it lists them. `again`: a
+ *  line this source gave before (wvGiAgain). Alone under a title its source has since corrected, that line takes the new title and
+ *  keeps the user's word; a title another source gives too, or the user typed, stays. */
+export function wvGiIncoming(lines: readonly WvPpLine[], inc: WvPpLine, fold: Fold, again?: (l: WvPpLine) => boolean): WvPpLine {
     const no = inc.grant && inc.grant.no, by = inc.grant && inc.grant.by, at = wvGiValue(lines, inc.value, no, fold, by), n = wvPpGrantNo(no, by);
-    if (at.had || !n) return { ...inc, value: at.value };
-    const alike = lines.filter((l) => l.fact === "grant" && giNoOf(l) === n);
-    return { ...inc, value: alike.length && !alike.some((l) => l.source === inc.source) ? alike[0].value : at.value };
+    if (!n || (at.had && at.had.source === inc.source)) return { ...inc, value: at.value };
+    const alike = lines.filter((l) => l.fact === "grant" && !giOther(l, n, inc.value, no, fold, by));
+    const mine = alike.filter((l) => l.source === inc.source), was = again && mine.find(again);
+    if (was && !lines.some((l) => l !== was && l.fact === "grant" && fold(l.value) === fold(was.value))) was.value = at.value;
+    else if (!at.had && (was || (!mine.length && alike.length))) return { ...inc, value: (was || alike[0]).value };
+    return { ...inc, value: at.value };
+}
+
+/** Which lines of the record are a source's grants of a look-up before that it now gives under a title no line of its has: read
+ *  again, such a grant is that line and not one more (found 2026-12-27). `seen`: the line one of these grants is now. A line whose
+ *  title the source still says, for that number or for none, is that grant's alone. */
+export function wvGiAgain(incoming: readonly WvPpLine[], fold: Fold): { seen: (l: WvPpLine) => void; again: (l: WvPpLine) => boolean } {
+    const key = (l: WvPpLine, n: string) => l.source + " " + n + " " + fold(giTitle(l.value, l.grant && l.grant.no));
+    const said = new Set(incoming.filter((l) => l.fact === "grant").map((l) => key(l, giNoOf(l)))), done = new Set<WvPpLine>();
+    return { seen: (l) => { done.add(l); }, again: (l) => !done.has(l) && !said.has(key(l, giNoOf(l))) && !said.has(key(l, "")) };
 }
 
 /** The user rejected this very grant, by its number, under any title. */
-export const wvGiRefused = (lines: readonly WvPpLine[], inc: WvPpLine): boolean => {
+export const wvGiRefused = (lines: readonly WvPpLine[], inc: WvPpLine, fold: Fold): boolean => {
     const n = inc.fact === "grant" ? giNoOf(inc) : "";
-    return !!n && lines.some((l) => l.fact === "grant" && l.status === "rejected" && giNoOf(l) === n);
+    return !!n && lines.some((l) => l.fact === "grant" && l.status === "rejected" && !giOther(l, n, inc.value, inc.grant!.no, fold, inc.grant!.by));
 };
 
 /** Two grants an earlier Weavero saved under one title get a value each. Their statuses stay: which of the two the user meant is

@@ -22,7 +22,7 @@ export interface WvFilterTile {
  *    icon"), and at 16 px a Journal Article's but for two short lines;
  *  - `manuscript`: a sheet and a pencil, as Preprint, which a publication list has far more often.
  *  Every other pair a publication list can hold differs by its colour or its shape (measured on Zotero's own drawings,
- *  2026-12-22: ~/handover funicon140, REPORT.md). */
+ *  2026-12-22). */
 const NAMED: ReadonlySet<string> = new Set(["document", "manuscript"]);
 export function wvTypeIconNamed(type: string): boolean { return NAMED.has(type); }
 

@@ -1,7 +1,7 @@
 // Node-tier unit test for src/lib/pdf-export-place.ts: where the PDF with its
 // outline may not be written (issue #71).
 import { expect } from "chai";
-import { WV_PDF_LINKED_MS, wvPdfLinkedTwin, wvPdfPlaceRefusal, wvPdfWithExtension, wvPdfWriteRefusal } from "../../src/lib/pdf-export-place";
+import { WV_PDF_LINKED_MS, wvPdfLinkedTwin, wvPdfPlaceRefusal, wvPdfWithExtension, wvPdfWriteRefusal, wvPdfSamePath } from "../../src/lib/pdf-export-place";
 
 const P = { source: "/z/storage/AAAA1111/a.pdf", linked: ["/papers/b.pdf"], linkedBase: "/linked", dataDir: "/z", caseSensitive: true };
 
@@ -70,6 +70,10 @@ describe("pdf-export-place", () => {
         });
         it("too many files for the time there is: refused", async () => {
             expect((await twin("/r/y.pdf", D, ["/a.pdf", "/b.pdf", "/c.pdf"], {}, { tick: WV_PDF_LINKED_MS / 2 }))[0]).to.equal("unsure");
+        });
+        it("the same size but another date: another file, also without a creation time", async () => {
+            expect((await twin("/r/y.pdf", { size: 10, lastModified: 5 }, ["/l/x.pdf"], { "/l/x.pdf": { size: 10, lastModified: 6 } }))[0]).to.equal(null);
+            expect(wvPdfSamePath("", "", true)).to.equal(false);
         });
     });
 

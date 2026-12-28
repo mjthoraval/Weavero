@@ -47,16 +47,32 @@ describe("Weavero — Researchers: the right pane", function () {
         // On macOS Gecko's box of a text has one pixel more at each side than what is drawn, for the smoothing of its
         // edges (gfxMacFont::Measure, gfx/thebes/gfxMacFont.cpp).
         const side = Zotero.isMac ? 2 : 1;
+        // The bars start at 0; the gridlines' figures stand before them, in the viewBox's own left.
+        const x0 = Number(svg.getAttribute("viewBox").split(" ")[0]);
         for (const t of svg.querySelectorAll("text")) {
             const b = t.getBBox(), what = label + ": \"" + t.textContent + "\" " + JSON.stringify([b.x, b.y, b.width, b.height]) + " in " + W + "x" + H;
             assert.isAbove(b.width, 0, what + ": drawn");
-            assert.isAtLeast(b.x, -side, what + ": left");
-            assert.isAtMost(b.x + b.width, W + side, what + ": right");
+            // GitHub's Mac, 2026-12-28: "10" begins 2.7 px before the edge, its two pixels of smoothing with it.
+            assert.isAtLeast(b.x, x0 - side - (Zotero.isMac ? 1 : 0), what + ": left");
+            assert.isAtMost(b.x + b.width, x0 + W + side, what + ": right");
             assert.isAtLeast(b.y, -1, what + ": top");
             assert.isAtMost(b.y + b.height, H + 1, what + ": bottom");
         }
         const host = svg.closest("[data-wv-pp-chart]");
         assert.isAtMost(Math.round(svg.getBoundingClientRect().right), Math.round(host.getBoundingClientRect().right) + 1, label + ": the chart within its box");
+    };
+    /** The first and the last year of a chart, each centred under its own bar, or at the chart's end where it would pass it. */
+    const yearsUnder = (box, label) => {
+        const ax = box.querySelector(".wv-pp-wkaxis").getBoundingClientRect(), hits = Array.from(box.querySelectorAll(".wv-pp-wkslot"));
+        const ends = Array.from(box.querySelectorAll(".wv-pp-wkaxis0, .wv-pp-wkaxis1"));
+        assert.lengthOf(ends, hits.length === 1 ? 1 : 2, label + ": the first and the last year");
+        for (const e of ends) {
+            const bar = (e.classList.contains("wv-pp-wkaxis0") ? hits[0] : hits[hits.length - 1]).querySelector(".wv-pp-wbar").getBoundingClientRect(), r = e.getBoundingClientRect();
+            const off = (r.left + r.right) / 2 - (bar.left + bar.right) / 2, what = label + ": " + e.textContent + " " + off.toFixed(1) + " px off its bar's middle";
+            if (Math.abs(off) <= 1.5) assert.isTrue(r.left >= ax.left - 1 && r.right <= ax.right + 1, what + ", inside the chart");
+            else if (off > 0) assert.approximately(r.left, ax.left, 0.5, what + ": held at the left end");
+            else assert.approximately(r.right, ax.right, 0.5, what + ": held at the right end");
+        }
     };
     // THE PARITY RULE (DEC-46, MJT 2026-12-11 11:05: "The tab should always show more than the researcher pane"; the
     // master's note (a): the tab shows every field the pane shows). Everything the side pane shows of `id` -- each
@@ -77,7 +93,7 @@ describe("Weavero — Researchers: the right pane", function () {
         const lib = (host) => {
             const l = host.querySelector("[data-wv-pp-libitems]");
             return l ? { title: txt(l.querySelector(".wv-pp-sectitle")), head: texts(l, "[data-wv-pp-wkhead] > span"), co: texts(l, ".wv-pp-coname"),
-                venues: texts(l, "[data-wv-pp-wk='venues'] .wv-pp-wkname"), colls: texts(l, "[data-wv-pp-wk='collections'] .wv-pp-wkname"), latest: texts(l, ".wv-pp-wklatest .wv-pp-wktitle"), chart: !!l.querySelector("[data-wv-pp-chart]") } : null;
+                venues: texts(l, "[data-wv-pp-wk='venues'] .wv-pp-wkname"), colls: texts(l, "[data-wv-pp-wk='collections'] .wv-pp-wkname"), latest: texts(l, ".wv-pp-wklatest .wv-ref-title"), chart: !!l.querySelector("[data-wv-pp-chart]") } : null;
         };
         const want = {
             facts: vals(p, "data-wv-pp-fact"),
@@ -859,6 +875,7 @@ describe("Weavero — Researchers: the right pane", function () {
                         assert.isAtMost(r.right, svgR.right + 0.5, lbl + ": inside the chart, " + labels[k]);
                         if (k) assert.isAtLeast(r.left - rs[k - 1].right, 7.5, lbl + ": " + labels[k - 1] + " and " + labels[k] + " apart");
                     }
+                    yearsUnder(box, lbl);
                     // Each round year centred under its bar, a tick there from the baseline.
                     const ticks = Array.from(ax.querySelectorAll(".wv-pp-wktick")).map((e) => e.getBoundingClientRect());
                     assert.lengthOf(ticks, mids.length, lbl + ": a tick per round year");
@@ -937,6 +954,16 @@ describe("Weavero — Researchers: the right pane", function () {
                         assert.isOk(apart, lbl + ": " + A.t + " and " + B.t + " overlap " + JSON.stringify([A, B]));
                     }
                 }
+                // The gridlines' figures on no bar, at any height: before the first one, each beside its line.
+                for (const t of s.querySelectorAll(".wv-pp-wkgridlbl")) {
+                    const r = t.getBoundingClientRect(), v = t.getAttribute("data-wv-pp-grid");
+                    const line = s.querySelector(".wv-pp-wkgridline[data-wv-pp-grid='" + v + "']").getBoundingClientRect();
+                    assert.isAtMost(r.right - pad, line.left - 1, lbl + ": " + v + " before its line");
+                    assert.isAtMost(r.right - pad, s.querySelector(".wv-pp-wkslot").getBoundingClientRect().left - 1, lbl + ": " + v + " before the first bar");
+                    assert.approximately(Number(t.getAttribute("y")) - 3.5, Number(s.querySelector(".wv-pp-wkgridline[data-wv-pp-grid='" + v + "']").getAttribute("y")) + 0.5, 0.5, lbl + ": " + v + " at its line's height");
+                }
+                assert.strictEqual(box.querySelector(".wv-pp-wkaxis").getBoundingClientRect().left, s.querySelector(".wv-pp-wkbase").getBoundingClientRect().left, lbl + ": the years under the bars");
+                yearsUnder(box, lbl);
                 assert.strictEqual(s.getAttribute("height"), "41", lbl + ": the chart's height unchanged");
                 chartInside(s, lbl);
                 // The lines and figures never take the pointer: under each, the slot's hit area. In view first: a point
@@ -946,10 +973,12 @@ describe("Weavero — Researchers: the right pane", function () {
                 // since ipcolor140 cut 2) runs past the pane's edge, where a point hits the pane's parent.
                 const clip = sec().getBoundingClientRect();
                 let probed = 0;
-                for (const el of s.querySelectorAll(".wv-pp-wkgridline, .wv-pp-wkpeak, .wv-pp-wklast, .wv-pp-wkgridlbl")) {
+                for (const el of s.querySelectorAll(".wv-pp-wkgridline, .wv-pp-wkpeak, .wv-pp-wklast")) {
                     const r = el.getBoundingClientRect();
                     const px = r.left + Math.min(r.width / 2, 4);
                     if (px >= clip.right - 1 || px <= clip.left + 1) continue;
+                    // A chart wider than the pane is scrolled sideways here: under the pane's very edge is the pill of its splitter.
+                    if (px <= pane().getBoundingClientRect().left + 5) continue;
                     probed++;
                     const hit = doc.elementFromPoint(px, r.top + r.height / 2);
                     assert.isOk(hit && hit.closest && hit.closest(".wv-pp-wkslot"), lbl + ": a slot under " + el.getAttribute("class") + ", not " + (hit && hit.getAttribute && hit.getAttribute("class")));
@@ -1010,77 +1039,38 @@ describe("Weavero — Researchers: the right pane", function () {
                 // 2026-12-20 23:31), on the year's line, never over the year's digits (MJT 2026-12-14 "the dot covering
                 // the year: 026").
                 assert.strictEqual(r.lastElementChild, mk, "the mark last in its row, as the table places it");
-                const mr = mk.getBoundingClientRect(), yr = r.querySelector(".wv-pp-wkyear").getBoundingClientRect(), tr = r.querySelector(".wv-pp-wktitle").getBoundingClientRect();
-                assert.isAtLeast(mr.left, tr.right - 0.5, "after the title");
-                assert.isAtLeast(mr.left, yr.right, "clear of the year's digits");
-                assert.isAtMost(Math.abs((mr.top + mr.bottom) / 2 - (yr.top + yr.bottom) / 2), 2, "on the year's line, centred on it");
+                const mr = mk.getBoundingClientRect(), yr = r.querySelector(".wv-ref-who").getClientRects()[0], tr = r.querySelector(".wv-ref-what").getBoundingClientRect();
+                assert.isAtLeast(mr.left, tr.right - 0.5, "after the words");
+                assert.isAtMost(Math.abs((mr.top + mr.bottom) / 2 - (yr.top + yr.bottom) / 2), 2, "on the first line, centred on it");
                 assert.approximately(mr.right, r.getBoundingClientRect().right - parseFloat(win.getComputedStyle(r).paddingRight), 0.5, "at the row's end");
                 assert.notStrictEqual(r.getAttribute("data-wv-pp-kind"), "none", "in your libraries");
                 assert.strictEqual(r.getAttribute("data-in"), "true");
             }
-            assert.deepEqual(latest.map((r) => txt(r.querySelector(".wv-pp-wkyear")) + " " + txt(r.querySelector(".wv-pp-wktitle"))),
-                ["2008 WV-TEST work G", "2008 WV-TEST work F", "2006 WV-TEST work E", "2005 WV-TEST work D", "2004 WV-TEST work C"]);
+            // The paper as every list draws it (modules/ref-line.ts; test/ref-line.spec.js): who, when and what, then where.
+            const part = (/** @type {any} */ r, /** @type {string} */ c) => { const e = r.querySelector(".wv-ref-" + c); return e ? txt(e) : null; };
+            assert.deepEqual(latest.map((r) => [part(r, "who"), part(r, "title"), part(r, "where")]), [["Testworks 2008", "WV-TEST work G", null], ["Testworks and Coauthor 2008", "WV-TEST work F", null],
+                ["Testworks 2006", "WV-TEST work E", "Testing Letters"], ["Testworks and Birrel 2005", "WV-TEST work D", "Journal of Testing"], ["Testworks and Coauthor 2004", "WV-TEST work C", "Testing Letters"]]);
             assert.strictEqual(txt(latest[0].querySelector(".wv-pp-wkdup")), "×2");
             assert.isNull(latest[1].querySelector(".wv-pp-wkdup"), "one copy: no badge");
-            const cs = win.getComputedStyle(latest[0].querySelector(".wv-pp-wktitle"));
-            assert.deepEqual([cs.whiteSpace, cs.textOverflow], ["nowrap", "ellipsis"]);
-            // The authors and the journal after the title, muted, on the same line (ppcols140 part 13, MJT 2026-12-20
-            // 15:43: "Also give the authors and publication, while still keeping it on a one line format").
-            const part = (r, c) => r.querySelector(".wv-pp-wk" + c);
-            assert.deepEqual(latest.map((r) => [part(r, "auth") ? txt(part(r, "auth")) : null, part(r, "venue") ? txt(part(r, "venue")) : null]),
-                [["Testworks", null], ["Testworks, Coauthor", null], ["Testworks", "Testing Letters"], ["Testworks, Birrel", "Journal of Testing"], ["Testworks, Coauthor", "Testing Letters"]]);
-            const D = latest[3];
-            assert.strictEqual(win.getComputedStyle(part(D, "auth")).color, win.getComputedStyle(part(D, "venue")).color, "both muted alike");
-            assert.notStrictEqual(win.getComputedStyle(part(D, "auth")).color, win.getComputedStyle(part(D, "title")).color, "muted, not the link's colour");
-            // Two lines (ppage140, MJT 2026-12-20 21:44: "In the researcher pane, probably better use a 2 lines
-            // format"): the title and its ×N, then the authors and the journal under the title's start. On line 2 the
-            // journal gives way first, then the authors; on line 1 the title takes the "…", the ×N stays right after
-            // it. Strictly in turn: a part not yet cut keeps its whole width to the app unit (1/60 px), since Gecko
-            // draws the "…" for any overflow (ppcols140, 2026-12-20 16:04).
-            part(D, "title").textContent = "Folds in Ribbons: Double-Threshold Tearing of Draining Paper Films";
-            part(D, "auth").textContent = "Shots, Wang, Thoranel";
-            part(D, "venue").textContent = "Journal of Fluid Mechanics 1012, A14";
-            const wOf = (c) => part(D, c).getBoundingClientRect().width;
-            const whole = (c) => part(D, c).scrollWidth <= part(D, c).clientWidth;
-            D.style.width = "4000px";
-            const nat = { year: wOf("year"), title: wOf("title"), auth: wOf("auth"), venue: wOf("venue") };
-            const GAP = 6;
-            const at = (w) => { D.style.width = w + "px"; return { year: wOf("year"), title: wOf("title"), auth: wOf("auth"), venue: wOf("venue") }; };
-            // The mark at the row's end: its 10 px and a gap.
-            const MK = D.querySelector(".wv-pp-wmark").getBoundingClientRect().width + GAP;
-            let m = at(MK + nat.year + GAP + nat.auth + GAP + nat.venue / 2);
-            assert.isBelow(m.venue, nat.venue - 2, "line 2: the journal gives way first");
-            assert.isAtLeast(m.auth, nat.auth - 0.01, "the authors whole: " + JSON.stringify([m, nat]));
-            assert.isTrue(whole("auth"), "no ellipsis on the authors");
-            m = at(MK + nat.year + GAP + nat.auth / 2);
-            assert.isAtMost(m.venue, 1, "the journal gone");
-            assert.isBelow(m.auth, nat.auth - 2, "then the authors");
-            assert.isBelow(m.title, nat.title - 2, "line 1: the title cut");
-            assert.isAtLeast(m.year, nat.year - 0.5, "the year whole");
-            D.style.width = "";
-            // Each row: exactly two line boxes (a line box: the title's own, nowrap), the ×N on line 1 right after the
-            // title and inside the row, line 2 starting under the title's start (not the year's). `label`: the width.
-            const twoLines = (label) => {
+            // Who and what on two lines at most, where on one line of its own under it, the ×N beside them on the first
+            // line and inside the row. `label`: the width.
+            const drawnRows = (label) => {
                 for (const r of lat().querySelectorAll(".wv-pp-wklatest")) {
-                    const t = r.querySelector(".wv-pp-wktitle").getBoundingClientRect();
-                    const l1 = r.querySelector(".wv-pp-wkthead").getBoundingClientRect();
-                    const rest = r.querySelector(".wv-pp-wkrest");
-                    const cs = win.getComputedStyle(r);
-                    const inner = r.getBoundingClientRect().height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-                    const name = label + ", " + txt(r.querySelector(".wv-pp-wktitle")).slice(0, 24);
-                    assert.isAtMost(Math.abs(l1.height - t.height), 0.5, name + ": line 1 is one line box " + JSON.stringify([l1.height, t.height]));
-                    if (rest) {
-                        const l2 = rest.getBoundingClientRect();
-                        assert.isAtMost(Math.abs(inner - 2 * t.height), 1, name + ": two line boxes " + JSON.stringify([inner, t.height]));
-                        assert.isAtLeast(l2.top, l1.bottom - 0.5, name + ": line 2 under line 1");
-                        assert.isAtMost(Math.abs(l2.left - t.left), 0.5, name + ": line 2 under the title's start " + JSON.stringify([l2.left, t.left]));
+                    const box = r.querySelector(".wv-ref-what"), w = box.getBoundingClientRect(), lh = parseFloat(win.getComputedStyle(box).lineHeight) || 20;
+                    const name = label + ", " + txt(r.querySelector(".wv-ref-title")).slice(0, 24);
+                    assert.isAtMost(w.height, 2 * lh + 1, name + ": two lines at most");
+                    const where = r.querySelector(".wv-ref-where");
+                    if (where) {
+                        const l = where.getBoundingClientRect();
+                        assert.isAtLeast(l.top, w.bottom - 0.5, name + ": where, under it");
+                        assert.isAtMost(l.height, lh + 1, name + ": on one line");
+                        assert.isAtMost(Math.abs(l.left - w.left), 0.5, name + ": from the same start");
                     }
                     const dup = r.querySelector(".wv-pp-wkdup");
                     if (dup) {
                         const d = dup.getBoundingClientRect(), rr = r.getBoundingClientRect();
-                        assert.isTrue(d.top >= l1.top - 0.5 && d.bottom <= l1.bottom + 0.5, name + ": ×N on line 1 " + JSON.stringify([d.top, d.bottom, l1.top, l1.bottom]));
-                        assert.isAtLeast(d.left, t.right - 0.5, name + ": ×N after the title");
-                        assert.isAtMost(d.left - t.right, 7, name + ": ×N right after the title (the 6-px gap)");
+                        assert.isTrue(d.top >= w.top - 1.5 && d.bottom <= w.top + lh + 1.5, name + ": ×N on the first line " + JSON.stringify([d.top, d.bottom, w.top, lh]));
+                        assert.isAtLeast(d.left, w.right - 0.5, name + ": ×N after the words");
                         assert.isAtMost(d.right, rr.right + 0.5, name + ": ×N inside the row");
                         assert.notInclude(win.getComputedStyle(dup, "::before").content, "·", name + ": no dot before the ×N");
                     }
@@ -1099,9 +1089,9 @@ describe("Weavero — Researchers: the right pane", function () {
                 }
                 return tops.length;
             };
-            // A long title on G (×2): cut, the ×2 kept right after it on line 1.
-            part(latest[0], "title").textContent = "Double crown during drop impact on an immiscible liquid film of finite thickness";
-            twoLines("the pane's default width");
+            // A long title on G (×2): on two lines, the ×2 beside the first.
+            latest[0].querySelector(".wv-ref-title").textContent = "Double crown during drop impact on an immiscible liquid film of finite thickness";
+            drawnRows("the pane's default width");
             noOrphanDot("the pane's default width");
             // MJT 2026-12-02, on an item link's tooltip "zotero://select/library/items/…": "Use the Weavero tooltip".
             // The item's card after the pointer's rest (every copy of the work), no address tooltip.
@@ -1160,20 +1150,20 @@ describe("Weavero — Researchers: the right pane", function () {
             for (const el of lat().querySelectorAll(".wv-pp-wklatest")) {
                 assert.isAtMost(Math.round(el.getBoundingClientRect().right), Math.round(lat().getBoundingClientRect().right) + 0.5, "within the section: " + el.className);
             }
-            // Two lines per latest work and no orphan dot in the header, at the floor and at 350 px (MJT's shot of
+            // Each latest work whole and no orphan dot in the header, at the floor and at 350 px (MJT's shot of
             // 2026-12-20 21:44 was a ~350-px pane), G's title long enough to be cut.
             const svg200 = sec().querySelector("[data-wv-pp-chart] svg");
             assert.lengthOf(svg200.querySelectorAll(".wv-pp-wkpeak"), 1, "the peak's count at 200 px");
             chartInside(svg200, "200 px");
-            const longG = () => { const g = lat().querySelector(".wv-pp-wklatest .wv-pp-wktitle"); g.textContent = "Double crown during drop impact on an immiscible liquid film of finite thickness"; };
+            const longG = () => { const g = lat().querySelector(".wv-pp-wklatest .wv-ref-title"); g.textContent = "Double crown during drop impact on an immiscible liquid film of finite thickness"; };
             longG();
-            twoLines("200 px");
+            drawnRows("200 px");
             assert.isAtLeast(noOrphanDot("200 px"), 2, "at 200 px the header wraps");
             Zotero.Prefs.set("weavero.people.pane", JSON.stringify({ w: 350 }));
             wv._wvPeopleTabRender(win);
             assert.isOk(await wvT.waitFor(() => (pane() && Math.round(pane().getBoundingClientRect().width) === 350 && pane().getAttribute("data-wv-pp-person") === R.Works.id && sec() && lat() && lat().querySelector(".wv-pp-wklatest") ? true : null), 4000, 30), "a 350-px pane");
             longG();
-            twoLines("350 px");
+            drawnRows("350 px");
             noOrphanDot("350 px");
             Zotero.Prefs.set("weavero.people.pane", JSON.stringify({ w: 200 }));
             wv._wvPeopleTabRender(win);
@@ -1363,7 +1353,7 @@ describe("Weavero — Researchers: the right pane", function () {
             assert.deepEqual(Array.from(sec().querySelectorAll("[data-wv-pp-wkhead] > span")).map(txt), ["6 items", "6 publications", "2010–2014", "6 in My Library", "0 in group libraries"]);
             const rows = Array.from(sec().querySelectorAll("[data-wv-pp-wk='venues'] .wv-pp-wkrow")).map((r) => [txt(r.querySelector(".wv-pp-wkname")), txt(r.querySelector(".wv-pp-wkcount"))]);
             assert.deepEqual(rows, [["Proceedings of Testing", "2"], ["Test University", "1"], ["TestArxiv", "1"]], "proceedings, university, repository; never the publisher");
-            const latest = Array.from(lat().querySelectorAll(".wv-pp-wklatest")).map((r) => txt(r.querySelector(".wv-pp-wkyear")) + " " + txt(r.querySelector(".wv-pp-wktitle")));
+            const latest = Array.from(lat().querySelectorAll(".wv-pp-wklatest")).map((r) => txt(r.querySelector(".wv-ref-who")).slice(-4) + " " + txt(r.querySelector(".wv-ref-title")));
             assert.deepEqual(latest, ["2014 WV-TEST same title", "2014 WV-TEST same title", "2013 WV-TEST thesis", "2012 WV-TEST preprint", "2011 WV-TEST conf two"]);
             assert.lengthOf(lat().querySelectorAll(".wv-pp-wkdup"), 0, "the article and the conference paper: two works, no ×2");
         }

@@ -93,4 +93,17 @@ describe("lib/rel-infer — the guards", () => {
         const r = wvTrInferPart(sec(), [rel(BOOK, { rejected: true }), rel({ ...BOOK })]);
         expect(r).to.deep.include({ result: "partOf", whole: 1 });
     });
+    it("G5, G6: a volume or an edition on one side only refuses nothing", () => {
+        expect(wvTrInferMatch(sec(), { ...BOOK, volume: "2" })).to.equal("title");
+        expect(wvTrInferMatch(sec({ volume: "2" }), BOOK)).to.equal("title");
+        expect(wvTrInferMatch(sec(), { ...BOOK, edition: "2nd ed." })).to.equal("title");
+        expect(wvTrInferMatch(sec({ edition: "2" }), BOOK)).to.equal("title");
+    });
+    it("a wrong ISBN-10, a bar code that is no ISBN, a Roman edition, a short title of its own", () => {
+        expect(wvTrIsbns("0-306-40615-3")).to.deep.equal([]);
+        expect(wvTrIsbns("1234567890128")).to.deep.equal([]); // its check digit is right, but no 978 or 979
+        expect(wvTrEditionKey("II")).to.equal("n2");
+        expect(wvTrTitleMatch("Drops", { type: "book", title: "Drop" })).to.equal(false);
+        expect(wvTrTitleMatch("Drops and Sprays", { type: "book", title: "The Physics of Drops and Sprays", shortTitle: "Drops and Sprays" })).to.equal(true);
+    });
 });

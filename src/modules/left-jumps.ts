@@ -13,14 +13,16 @@
 //   selected library"; it supersedes "never selects"): My Library its own row; Feeds its own row,
 //   all feeds' items (MJT ~14:40, "Yes, Feeds row"); Group Libraries, whose head Zotero does not
 //   select (a 'header' row), the row last viewed in that section in this tree, else the section's
-//   first row (_wvLjSelect). "Last viewed" is per tree -- each library view of each window its own -- and
+//   first row (_wvLjTarget). "Last viewed" is per tree -- each library view of each window its own -- and
 //   never a pref: Zotero's lastViewedFolder is one for every window. No select when the target is
-//   already the selected row.
+//   already the selected row. The select and the scroll are one step, before the items load (jump-room.ts
+//   _wvJrGo, MJT 2026-12-25), and of two quick clicks the last one wins.
 // - Alt+click, or the bar's menu, Show Only <X>: a one-shot fold of the other sections. X opened,
 //   X's row selected by the plain click's rule (it replaces Q1 (a)'s first group / Feeds row), the
 //   others folded -- My Library and Feeds with Zotero's own toggleOpenState (its folds are
 //   remembered in Zotero's one setting, Q4 (a)), Group Libraries through group-fold
-//   (_wvGfSetFolded, its pref) -- then the jump. Show All Sections opens the three.
+//   (_wvGfSetFolded, its pref) -- then the jump. Show All Sections opens the three. Of two asked
+//   quickly the last one wins (test/jump-one-step.spec.js).
 // - No selected state (design 2.9): row 1 never changes with the selection.
 // - The icons are the tree's own 16-px drawings (collection-tree/16/{light,dark}), at 16 px in the
 //   28-px box (a stated departure from 3.1's 20 px: Zotero has no 20-px drawing of them).
@@ -33,10 +35,13 @@ import { wvStr } from "../lib/l10n";
 import { wvSetBoolAttr } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
 import { wvTabSessionErrText } from "../lib/tab-session";
-import { wvTimeout } from "../lib/timers";
+import { wvSleep, wvTimeout } from "../lib/timers";
+import type { WvJrCalls } from "./jump-room";
 
 declare const Zotero: {
     debug(s: string): void; getString(k: string): string;
+    Collections: { get(id: number): { libraryID: number } | false | null | undefined };
+    Searches: { get(id: number): { libraryID: number } | false | null | undefined };
     Libraries: { userLibraryID: number; get(id: number): { libraryType?: string } | false | null | undefined };
 };
 
@@ -50,6 +55,21 @@ interface WvLjRow { id?: string; ref?: { libraryID?: number } | null; isGroup?()
  *  its own; MJT 2026-12-07 ~12:15). Keyed by the tree: it goes with it. */
 const LJ_LAST: WeakMap<object, Partial<Record<WvLjSection, string>>> = new WeakMap();
 
+/** The section's fold or unfold under way in each tree. */
+const LJ_STEP: WeakMap<object, Promise<boolean>> = new WeakMap();
+const LJ_STEP_MS = 2000;
+
+/** One fold or unfold on `cv` at a time, in the order asked: Zotero marks a section open only when its rows are
+ *  in (collectionTree.jsx toggleOpenState), so one asked meanwhile would read the state before. At once when
+ *  none is under way; a step Zotero never ends is not waited for longer than LJ_STEP_MS. `run` never throws. */
+async function wvLjStep(cv: object, run: () => Promise<boolean>): Promise<boolean> {
+    const before = LJ_STEP.get(cv);
+    const mine = before !== undefined ? Promise.race([before, wvSleep(LJ_STEP_MS)]).then(run) : run();
+    LJ_STEP.set(cv, mine);
+    try { return await mine; }
+    finally { if (LJ_STEP.get(cv) === mine) LJ_STEP.delete(cv); }
+}
+
 /** The section a collection tree row belongs to; null for a head row or a row of none. */
 export function wvLjSectionOfRow(row: WvLjRow | null | undefined): WvLjSection | null {
     try {
@@ -62,6 +82,14 @@ export function wvLjSectionOfRow(row: WvLjRow | null | undefined): WvLjSection |
         return t === "group" ? "groups" : t === "feed" ? "feeds" : null;
     }
     catch (e) { return null; }
+}
+
+/** The library of a collection tree row id ("L3", "C12", "S4", "U3", ...); null when it names none here. */
+function wvLjLibraryOfRowID(id: string): number | null {
+    const n = parseInt(id.slice(1), 10);
+    if (!Number.isFinite(n)) return null;
+    const o = id[0] === "C" ? Zotero.Collections.get(n) : id[0] === "S" ? Zotero.Searches.get(n) : { libraryID: n };
+    return o && typeof o.libraryID === "number" ? o.libraryID : null;
 }
 
 /** A view's collection tree, as the jumps use it (collectionTree.jsx). */
@@ -94,7 +122,11 @@ interface WvLjHost {
     _wvLjOpen(cv: WvLjCv, section: WvLjSection): Promise<boolean>;
     _wvLjFold(cv: WvLjCv, section: WvLjSection): Promise<boolean>;
     _wvLjJump(win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void>;
-    _wvLjSelect(cv: WvLjCv, section: WvLjSection, own?: boolean): Promise<boolean>;
+    _wvLjTarget(cv: WvLjCv, section: WvLjSection, own?: boolean): Promise<string | null>;
+    _wvLjNote(cv: WvLjCv | null | undefined): void;
+    _wvJrSay: WvJrCalls["_wvJrSay"];
+    _wvJrReach: WvJrCalls["_wvJrReach"];
+    _wvJrGo: WvJrCalls["_wvJrGo"];
     _wvLjShowOnly(win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void>;
     _wvLjShowAll(win: WvLjWin, colPane: Element): Promise<void>;
 }
@@ -289,26 +321,30 @@ class _LeftJumpsMixin {
 
     /** `section` open in `cv` (explicit, never a toggle). True when it ends open. */
     async _wvLjOpen(this: WvLjHost, cv: WvLjCv, section: WvLjSection): Promise<boolean> {
-        try {
-            if (section === "groups") return typeof this._wvGfSetFolded === "function" ? await this._wvGfSetFolded(cv, false, true) : true;
-            const i = cv._rowMap ? cv._rowMap[this._wvLjRowID(section)] : undefined;
-            if (typeof i !== "number" || typeof cv.toggleOpenState !== "function") return false;
-            if (cv.isContainer && cv.isContainer(i) && cv.isContainerOpen && !cv.isContainerOpen(i)
-                && !(cv.isContainerEmpty && cv.isContainerEmpty(i))) await cv.toggleOpenState(i);
-            return true;
-        } catch (e) { Zotero.debug("[Weavero] left jumps: open err: " + wvTabSessionErrText(e)); return false; }
+        return wvLjStep(cv, async () => {
+            try {
+                if (section === "groups") return typeof this._wvGfSetFolded === "function" ? await this._wvGfSetFolded(cv, false, true) : true;
+                const i = cv._rowMap ? cv._rowMap[this._wvLjRowID(section)] : undefined;
+                if (typeof i !== "number" || typeof cv.toggleOpenState !== "function") return false;
+                if (cv.isContainer && cv.isContainer(i) && cv.isContainerOpen && !cv.isContainerOpen(i)
+                    && !(cv.isContainerEmpty && cv.isContainerEmpty(i))) await cv.toggleOpenState(i);
+                return true;
+            } catch (e) { Zotero.debug("[Weavero] left jumps: open err: " + wvTabSessionErrText(e)); return false; }
+        });
     }
 
     /** `section` folded in `cv` (explicit). A My Library with no collection cannot fold (Zotero's
      *  toggle does nothing on an empty container): tolerated. */
     async _wvLjFold(this: WvLjHost, cv: WvLjCv, section: WvLjSection): Promise<boolean> {
-        try {
-            if (section === "groups") return typeof this._wvGfSetFolded === "function" ? await this._wvGfSetFolded(cv, true, true) : false;
-            const i = cv._rowMap ? cv._rowMap[this._wvLjRowID(section)] : undefined;
-            if (typeof i !== "number" || typeof cv.toggleOpenState !== "function") return false;
-            if (cv.isContainerOpen && cv.isContainerOpen(i) && !(cv.isContainerEmpty && cv.isContainerEmpty(i))) await cv.toggleOpenState(i);
-            return true;
-        } catch (e) { Zotero.debug("[Weavero] left jumps: fold err: " + wvTabSessionErrText(e)); return false; }
+        return wvLjStep(cv, async () => {
+            try {
+                if (section === "groups") return typeof this._wvGfSetFolded === "function" ? await this._wvGfSetFolded(cv, true, true) : false;
+                const i = cv._rowMap ? cv._rowMap[this._wvLjRowID(section)] : undefined;
+                if (typeof i !== "number" || typeof cv.toggleOpenState !== "function") return false;
+                if (cv.isContainerOpen && cv.isContainerOpen(i) && !(cv.isContainerEmpty && cv.isContainerEmpty(i))) await cv.toggleOpenState(i);
+                return true;
+            } catch (e) { Zotero.debug("[Weavero] left jumps: fold err: " + wvTabSessionErrText(e)); return false; }
+        });
     }
 
     /** `cv`'s selection changed: the row it shows becomes its section's last viewed in that tree.
@@ -328,71 +364,77 @@ class _LeftJumpsMixin {
         } catch (e) {}
     }
 
-    /** `section`'s row selected in `cv` (opened already): My Library its own row; with `own` (a plain
-     *  click), Feeds its own row too (MJT ~14:40, "Yes, Feeds row"); otherwise Group Libraries and
-     *  Feeds the row last viewed there in this tree, else the section's first row (a remembered row
-     *  gone, hidden or out of the tree: Zotero's selectByID says false). Group Libraries has no row of
-     *  its own to select (its head is a 'header'). Nothing when the target is already the selected
-     *  row. True when a row of the section ends selected. */
-    async _wvLjSelect(this: WvLjHost & { _wvLjNote(cv: WvLjCv): void }, cv: WvLjCv, section: WvLjSection, own?: boolean): Promise<boolean> {
+    /** The row a jump to `section` selects in `cv` (opened already), what is folded above it opened: My
+     *  Library its own row; with `own` (a plain click), Feeds its own row too (MJT ~14:40, "Yes, Feeds
+     *  row"); otherwise Group Libraries and Feeds the row last viewed there in this tree, else the
+     *  section's first row (a remembered row gone, hidden or out of the tree). Group Libraries has no row
+     *  of its own to select (its head is a 'header'). Null: none. Selects nothing. */
+    async _wvLjTarget(this: WvLjHost, cv: WvLjCv, section: WvLjSection, own?: boolean): Promise<string | null> {
         try {
-            if (!cv._rowMap || !cv.selection) return false;
+            if (!cv._rowMap || !cv.selection) return null;
             this._wvLjNote(cv);
-            const curRow = typeof cv.selection.focused === "number" && typeof cv.getRow === "function" ? cv.getRow(cv.selection.focused) : null;
-            const cur = curRow && curRow.id ? String(curRow.id) : null;
+            const head = this._wvLjRowID(section);
+            if (section === "lib" || (own && section === "feeds")) return typeof cv._rowMap[head] === "number" ? head : null;
             const rec = LJ_LAST.get(cv);
-            const want = section === "lib" || (own && section === "feeds") ? this._wvLjRowID(section) : (rec && rec[section]) || null;
-            if (want) {
-                if (cur === want) return true;
-                // No scroll of Zotero's: the jump puts the head row at the top after this.
-                if (typeof cv.selectByID === "function" && (await cv.selectByID(want, false))) return true;
-            }
-            if (section === "lib" || (own && section === "feeds")) return false;
-            const head = cv._rowMap[this._wvLjRowID(section)];
-            if (typeof head !== "number" || typeof cv.getRow !== "function" || typeof cv.selection.select !== "function") return false;
-            const first = cv.getRow(head + 1);
-            if (wvLjSectionOfRow(first) !== section) return false;
-            if (cv.selection.focused !== head + 1) await cv.selection.select(head + 1);
-            return true;
-        } catch (e) { Zotero.debug("[Weavero] left jumps: select err: " + wvTabSessionErrText(e)); return false; }
+            const last = (rec && rec[section]) || null;
+            if (last && (await this._wvJrReach(cv, last, wvLjLibraryOfRowID(last)))) return last;
+            const at = cv._rowMap[head];
+            const first = typeof at === "number" && typeof cv.getRow === "function" ? cv.getRow(at + 1) : null;
+            return first && first.id && wvLjSectionOfRow(first) === section ? String(first.id) : null;
+        } catch (e) { Zotero.debug("[Weavero] left jumps: target err: " + wvTabSessionErrText(e)); return null; }
     }
 
-    /** A jump's plain click: the section opened if folded, a row of it selected (_wvLjSelect), its
-     *  head row at the top of this view's tree (jump-room.ts: also when the list ends early). Never folds. */
+    /** A jump's plain click: the section opened if folded, a row of it selected (_wvLjTarget) and its head row
+     *  at the top of this view's tree (jump-room.ts: also when the list ends early), in one step. Never folds. */
     async _wvLjJump(this: WvLjHost, win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void> {
         try {
             const cv = this._wvBmpTreeOf(win, colPane);
             if (!cv) return;
+            const newest = this._wvJrSay(cv);
             await this._wvLjOpen(cv, section);
-            await this._wvLjSelect(cv, section, true);
-            this._bmPlaceRowTop(cv, this._wvLjRowID(section), win);
+            const row = newest() ? await this._wvLjTarget(cv, section, true) : null;
+            if (!newest()) return;
+            const head = this._wvLjRowID(section);
+            if (!row || !(await this._wvJrGo(cv, row, head, win, newest))) this._bmPlaceRowTop(cv, head, win);
         } catch (e) { Zotero.debug("[Weavero] left jumps: jump err: " + wvTabSessionErrText(e)); }
     }
 
     /** Show Only `section` (Alt+click, the bar's menu): it opened, its row selected by the plain
-     *  click's rule (_wvLjSelect), the other sections folded, then the jump. One shot: no mode is
-     *  kept. */
+     *  click's rule (_wvLjTarget), the other sections folded, then the jump. One shot: no mode is
+     *  kept. The select comes before the folds (a fold moves the selection out of its rows), and
+     *  nothing waits for the items before the last fold: the tree is drawn once. A Show Only or Show All
+     *  asked since has the word on the folds. */
     async _wvLjShowOnly(this: WvLjHost, win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void> {
         try {
             const cv = this._wvBmpTreeOf(win, colPane);
             if (!cv || !cv._rowMap) return;
+            const newest = this._wvJrSay(cv), folds = this._wvJrSay(cv, "folds");
             await this._wvLjOpen(cv, section);
-            await this._wvLjSelect(cv, section);
+            const row = newest() ? await this._wvLjTarget(cv, section) : null;
+            if (!newest()) return;
+            const head = this._wvLjRowID(section);
+            const loaded = row ? this._wvJrGo(cv, row, head, win, newest) : null;
             for (const s of LJ_SECTIONS) {
+                if (!folds()) break;
                 if (s === section || !cv._rowMap || typeof cv._rowMap[this._wvLjRowID(s)] !== "number") continue;
                 if (!(await this._wvLjFold(cv, s))) Zotero.debug("[Weavero] left jumps: show only " + section + ": " + s + " left open");
+                if (!newest()) return;
             }
-            this._bmPlaceRowTop(cv, this._wvLjRowID(section), win);
+            this._bmPlaceRowTop(cv, head, win);
+            if (loaded !== null) await loaded;
         } catch (e) { Zotero.debug("[Weavero] left jumps: show only err: " + wvTabSessionErrText(e)); }
     }
 
-    /** Show All Sections: the three opened, each only when closed; no scroll, no selection. */
+    /** Show All Sections: the three opened, each only when closed; no scroll, no selection. Of it and Show
+     *  Only, the last asked wins. */
     async _wvLjShowAll(this: WvLjHost, win: WvLjWin, colPane: Element): Promise<void> {
         try {
             const cv = this._wvBmpTreeOf(win, colPane);
             if (!cv || !cv._rowMap) return;
+            const folds = this._wvJrSay(cv, "folds");
             for (const s of LJ_SECTIONS) {
-                if (typeof cv._rowMap[this._wvLjRowID(s)] === "number") await this._wvLjOpen(cv, s);
+                if (!folds()) return;
+                if (cv._rowMap && typeof cv._rowMap[this._wvLjRowID(s)] === "number") await this._wvLjOpen(cv, s);
             }
         } catch (e) { Zotero.debug("[Weavero] left jumps: show all err: " + wvTabSessionErrText(e)); }
     }

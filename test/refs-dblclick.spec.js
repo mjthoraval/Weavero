@@ -117,15 +117,16 @@ describe("Weavero — references: a double-click on a row opens its item, as the
     // moves to the row's ⋯ menu. One tab, no delay. The reader pane keeps the scroll on single
     // click."). Until then the first click's _wvRefsShowEntry opened the citing PDF itself
     // (Zotero.Reader.open), so a double-click opened two tabs (master's review 2026-12-20 16:45).
-    /** The window's reference menu once it is up, and closed again by `close`. */
-    async function menuUp() {
-        const m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+    /** The dot's card, or the right-click's plain menu ("right-click": row-menu.ts, 2026-12-26), once it is up, and closed again by `close`. */
+    async function menuUp(how) {
+        const id = how === "right-click" ? "wv-row-menu" : "wv-refs-menu";
+        const m = await wvT.waitFor(() => { const p = doc.getElementById(id); return p && p.state === "open" ? p : null; }, 5000, 20);
         assert.ok(m, "the menu on screen");
         return m;
     }
     async function close(m) {
         try { m.hidePopup(); } catch (e) {}
-        await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return !p || p.state === "closed" || null; }, 3000, 20);
+        await wvT.waitFor(() => (!m.isConnected || m.state === "closed" || null), 3000, 20);
     }
     const rightClick = (el) => el.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: Math.round(win.mozInnerScreenX + 200), screenY: Math.round(win.mozInnerScreenY + 200), view: win }));
     const libRefs = () => Object.assign(libCtx(), { itemID: other.id });
@@ -219,7 +220,7 @@ describe("Weavero — references: a double-click on a row opens its item, as the
             singles.length = 0;
             if (how === "dot") dot.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1, view: win }));
             else rightClick(row);
-            const m = await menuUp();
+            const m = await menuUp(how);
             try {
                 const go = m.querySelector(':scope > menuitem[data-wv-refs-act="goto"]');
                 assert.ok(go, how + ": the entry is there");
@@ -235,7 +236,7 @@ describe("Weavero — references: a double-click on a row opens its item, as the
         const list2 = host();
         wv._wvRefsSecRow(list2, doc, readerCtx(), { entry, hit: { ids: [paper.id], how: "doi", pdf: true, away: null, others: 0 } }, [], new Set(), []);
         rightClick(list2.querySelector(".wv-refs-sec-row"));
-        const m = await menuUp();
+        const m = await menuUp("right-click");
         try { assert.isNull(m.querySelector('[data-wv-refs-act="goto"]'), "no Go to in a reader's pane"); }
         finally { await close(m); }
     });
@@ -249,7 +250,7 @@ describe("Weavero — references: a double-click on a row opens its item, as the
         assert.deepEqual(singles, [], "this paper's PDF not opened");
         assert.deepEqual(webs, ["[2] Nobody 1999"], "the double-click: its web page, once");
         rightClick(row);
-        const m = await menuUp();
+        const m = await menuUp("right-click");
         try {
             const go = m.querySelector(':scope > menuitem[data-wv-refs-act="goto"]');
             assert.ok(go, "the web menu has the entry");
@@ -303,7 +304,7 @@ describe("Weavero — references: a double-click on a row opens its item, as the
             singles.length = 0;
             if (how === "dot") more.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1, view: win }));
             else rightClick(row);
-            const m = await menuUp();
+            const m = await menuUp(how);
             try {
                 const go = m.querySelector(':scope > menuitem[data-wv-refs-act="goto"]');
                 assert.ok(go, how + ": the entry is there");

@@ -37,6 +37,9 @@ describe("Weavero — Researchers: zbMATH Open", function () {
         if (url.startsWith("https://theses.fr/")) return { personnes: [] };
         if (url.startsWith("https://query.wikidata.org/")) return { results: { bindings: [] } };
         if (url.startsWith("https://api.openalex.org/")) return { id: "https://openalex.org/A5000000001", display_name: "Ute Ondarra", orcid: "https://orcid.org/" + ORCID, meta: { count: 0 }, results: [] };
+        // Nothing there, as each of the two says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (url.startsWith("https://pub.orcid.org/")) return { person: {}, "activities-summary": {} };
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const show = async () => { wv._wvPeopleTabOpen(win, { personID: rec.id }); await until(main, "their page"); };

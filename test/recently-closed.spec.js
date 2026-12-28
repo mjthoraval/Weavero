@@ -67,6 +67,7 @@ describe("Weavero — Recently Closed (list, View menu, List All Tabs section)",
 		const keep = { p: wv._wvRcInitP, doc: wv._wvRcDoc, loaded: wv._wvRcLoaded, ro: wv._wvRcReadOnly };
 		await wv._wvRcPersist();
 		const mine = await IOUtils.readUTF8(path);
+		const toast = () => wvT.win().document.getElementById("wv-closed-unsaved-toast");
 		const newer = JSON.stringify({ version: 2, run: 7, entries: [], windows: [{ id: "made-up" }] });
 		try {
 			await IOUtils.writeUTF8(path, newer);
@@ -76,8 +77,14 @@ describe("Weavero — Recently Closed (list, View menu, List All Tabs section)",
 			await wv._wvRcPersist();
 			assert.isOk(entries().find((x) => x.id === e.id), "in the list all the same");
 			assert.equal(await IOUtils.readUTF8(path), newer, "the file as the newer Weavero wrote it");
+			const t = toast();
+			assert.ok(t, "said: " + JSON.stringify([...(wv._wvUnsavedTold || [])]));
+			assert.include(t.textContent, "newer version of Weavero");
 		}
 		finally {
+			const t = toast();
+			if (t) t.click();
+			if (wv._wvUnsavedTold) wv._wvUnsavedTold.delete("closed");
 			Object.assign(wv, { _wvRcInitP: keep.p, _wvRcDoc: keep.doc, _wvRcLoaded: keep.loaded, _wvRcReadOnly: keep.ro });
 			await IOUtils.writeUTF8(path, mine);
 		}
@@ -176,10 +183,12 @@ describe("Weavero — Recently Closed (list, View menu, List All Tabs section)",
 		const state = { type: "pane", tabs: [{ type: "library", title: "My Library", data: {} }] };
 		S.addClosedWindow(state);
 		const taken = S.getLastClosed && S.getLastClosed();
-		assert.strictEqual(taken && taken.window, state, "Zotero kept it");
-		assert.ok(entries().find((e) => e.zState === state), "Weavero recorded the same state");
+		const kept = taken && taken.window;
+		assert.deepEqual(JSON.parse(JSON.stringify(kept)), state, "Zotero kept it");
+		assert.notStrictEqual(kept, state, "as a copy: the closing window's own object keeps the window in memory");
+		assert.ok(entries().find((e) => e.zState === kept), "Weavero recorded the very object Zotero keeps");
 		S.takeLastClosed();
-		assert.notOk(entries().find((e) => e.zState === state), "Zotero's take removed ours too");
+		assert.lengthOf(entries(), 0, "Zotero's take removed ours too");
 	});
 
 	it("nothing is recorded while quitting", function () {
@@ -191,11 +200,11 @@ describe("Weavero — Recently Closed (list, View menu, List All Tabs section)",
 		const state = { type: "pane", tabs: [{ type: "library", title: "L", data: {} }] };
 		try {
 			S.addClosedWindow(state);
-			assert.notOk(entries().find((e) => e.zState === state));
+			assert.lengthOf(entries(), 0);
 		}
 		finally {
 			wv._wvQuitting = was;
-			if (S.getLastClosed() && S.getLastClosed().window === state) S.takeLastClosed();
+			S.takeLastClosed();
 		}
 	});
 
@@ -358,13 +367,17 @@ describe("Weavero — Recently Closed (list, View menu, List All Tabs section)",
 			wv._wvRcDoc.entries = [];
 			const state = { type: "pane", tabs: [{ type: "library", title: "L", data: {} }] };
 			S.addClosedWindow(state);
-			assert.notOk(entries().find((e) => e.zState === state), "no record once torn down");
+			assert.lengthOf(entries(), 0, "no record once torn down");
+			assert.strictEqual(S.getLastClosed().window, state, "and Zotero keeps what it is given, as without Weavero");
+			const tabs = [{ index: 1, data: {}, title: "T", type: "reader" }];
+			S.addClosedTabs("wv-rc", tabs);
+			assert.strictEqual(S.takeLastClosed().tabs, tabs, "closed tabs too");
 			S.takeLastClosed();
 		}
 		finally { wv._wvRcInit(); }
 		const state2 = { type: "pane", tabs: [{ type: "library", title: "L", data: {} }] };
 		S.addClosedWindow(state2);
-		assert.ok(entries().find((e) => e.zState === state2), "recorded again after init");
+		assert.ok(entries().find((e) => e.zState === S.getLastClosed().window), "recorded again after init");
 		S.takeLastClosed();
 	});
 });

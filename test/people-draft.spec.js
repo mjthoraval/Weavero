@@ -17,7 +17,7 @@ describe("Weavero — Researchers: what is being typed, and what the user said, 
     const stub = (name, fn) => { const own = Object.prototype.hasOwnProperty.call(wv, name), was = wv[name]; wv[name] = fn; undo.push(() => { if (own) wv[name] = was; else delete wv[name]; }); };
     const answer = async (url) => {
         if (gate) await gate;
-        if (url.startsWith("https://pub.orcid.org/")) return answers.orcid || {};
+        if (url.startsWith("https://pub.orcid.org/")) return answers.orcid || { person: {}, "activities-summary": {} };
         if (url.startsWith("https://api.openalex.org/works?") && answers.works) return { meta: { count: answers.works.length }, results: JSON.parse(JSON.stringify(answers.works)) };
         if (url.startsWith("https://api.openalex.org/works?") || url.startsWith("https://api.openalex.org/awards?")) return { meta: { count: 0 }, results: [] };
         if (url.startsWith("https://api.openalex.org/")) return answers.openalex || { id: "https://openalex.org/" + OA, display_name: "Ute Ondarra", orcid: "https://orcid.org/" + ORCID };
@@ -25,6 +25,8 @@ describe("Weavero — Researchers: what is being typed, and what the user said, 
         if (url.startsWith("https://www.ebi.ac.uk/europepmc/")) return { hitCount: 0, resultList: { result: [] } };
         if (url.startsWith("https://theses.fr/")) return { personnes: [] };
         if (url.startsWith("https://query.wikidata.org/")) return answers.wikidata || { results: { bindings: [] } };
+        // Nothing there, as the ANR says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const job = (role, org, country, from) => ({ summaries: [{ "employment-summary": { "role-title": role, "start-date": { year: { value: String(from) } }, organization: { name: org, address: { country } } } }] });
@@ -50,8 +52,9 @@ describe("Weavero — Researchers: what is being typed, and what the user said, 
         const done = wv._wvPeopleRefresh(rec.id);
         try {
             await wvT.sleep(60);   // fixed-wait: the start's redraw and its timers.
-            const f = inner(find());
-            f.focus();
+            const f = inner(find()), tools = f.closest(".wv-pp-ptool"), mag = tools && tools.querySelector("[data-wv-pp-tfind]");
+            // The Publications' search is folded to its magnifier in this window: opened by it, as a reader does.
+            if (mag && mag.getClientRects().length) mag.click(); else f.focus();
             f.value = text;
             f.setSelectionRange(2, 4);
             f.dispatchEvent(new win.Event("input", { bubbles: true }));
@@ -139,6 +142,30 @@ describe("Weavero — Researchers: what is being typed, and what the user said, 
         assert.isTrue(await wv._wvPeoplePageEdit(win, false, "done"));
         assert.deepEqual(mine(), ["Drop catcher"]);
         view().pageEdit = true; view().pageEditFor = rec.id;
+    });
+
+    // review349 G8 (2026-12-26): the field closed on an identifier with a digit missing, and nothing said why.
+    it("an identifier with a digit missing keeps its field, what was typed and the reason; the right one closes it", async function () {
+        reset([]);
+        rec.lines = rec.lines.filter((l) => l.fact !== "idref");
+        view().editing = { fact: "idref", value: null };
+        page(true);
+        const put = async (text) => {
+            const f = await wvT.waitFor(() => editor(), 3000, 20);
+            f.value = text;
+            f.dispatchEvent(new win.Event("input", { bubbles: true }));
+            q("[data-wv-pp-editing] [data-wv-pp-do='save']").click();
+        };
+        await put("0269");
+        const why = await wvT.waitFor(() => q("[data-wv-pp-editing] .wv-pp-everr"), 3000, 20);
+        assert.isOk(why, "the reason");
+        assert.isAbove(why.getBoundingClientRect().height, 5, "drawn");
+        assert.notInclude(why.textContent, "weavero-");
+        assert.strictEqual(editor().value, "0269");
+        assert.isFalse(await wv._wvPeoplePageEdit(win, false, "done"), "Done stays");
+        await put("026927608");
+        assert.isOk(await wvT.waitFor(() => !q("[data-wv-pp-editing]"), 3000, 20), "closed");
+        assert.deepEqual(rec.lines.filter((l) => l.fact === "idref").map((l) => l.value), ["026927608"]);
     });
 
     it("a new value", async function () {

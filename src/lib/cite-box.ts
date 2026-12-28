@@ -7,7 +7,7 @@
 // decode.js) can be off along its line. Josserand 2016 p. 775, "Josserand & Thoroddsen 2016":
 // stored x 202.0-333.2, the PDF's word starts at 210.7 -- 8.7 pt to the left, as if each space
 // dropped before a blue year (4.4 pt each) shifted the rest of the line (measured with
-// D:/tmp/wv-scripts/citebox-truth.py, 2026-12-02). Zotero's own citation overlays come from
+// <tmp>/wv-scripts/citebox-truth.py, 2026-12-02). Zotero's own citation overlays come from
 // the same text map (reader pdf-position-mapper.ts _getRunData), so they are off the same way:
 // the page's characters (Zotero's page data, pdf.js's text) are what is drawn. The stored box
 // stays the line to look on and the fallback.
@@ -52,6 +52,7 @@ interface Unit { s: string; box: Box; line: number; end: boolean }
 function lineUnits(s: Box, chars: ArrayLike<WvCbChar>, line: number): Unit[] {
     const got: Array<{ s: string; box: Box }> = [];
     const n = Number(chars.length) || 0;
+    let was = -2;
     for (let i = 0; i < n; i++) {
         const ch = chars[i];
         const r = ch && (ch.inlineRect || ch.rect);
@@ -60,7 +61,11 @@ function lineUnits(s: Box, chars: ArrayLike<WvCbChar>, line: number): Unit[] {
         if (!box.every(Number.isFinite)) continue;
         if (ovY(box, s) < 0.5 * Math.min(hY(box), hY(s))) continue;
         const u = wvCbNorm(ch.c);
-        if (u) got.push({ s: u, box });
+        // An accent that is a character of its own is its letter's.
+        if (u && was === i - 1 && /^\p{M}+$/u.test(u)) got[got.length - 1].s = (got[got.length - 1].s + u).normalize("NFKC");
+        else if (u) got.push({ s: u, box });
+        else continue;
+        was = i;
     }
     got.sort((a, b) => a.box[0] - b.box[0]);
     const runs: Array<typeof got> = [];

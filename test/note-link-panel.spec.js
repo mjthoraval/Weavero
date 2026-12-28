@@ -19,6 +19,7 @@ describe("Weavero — the note editor's link panel keeps the note", function () 
     this.timeout(120000);
     let wv, win, doc, P1, note, ed, imgKey;
     const NEEDLE = "WV-LINKPANEL-SPEC";
+    const LAST = "Wide plain words";   // of the whole note, not of the first text it is saved with
     const SAVE_MS = 45000;   // why so long: note-link-citation.spec.js
     const clone = (o, w) => Components.utils.cloneInto(o, w);
     const url = (n) => "https://example.org/wvlp-" + n;
@@ -32,7 +33,7 @@ describe("Weavero — the note editor's link panel keeps the note", function () 
                 const d = f && f.contentDocument;
                 const wj = f && f.contentWindow && f.contentWindow.wrappedJSObject;
                 if (d && ne.item && ne.item.id === note.id && d.querySelector(".ProseMirror")
-                    && (d.body.textContent || "").includes(NEEDLE) && wj && wj._currentEditorInstance
+                    && (d.body.textContent || "").includes(LAST) && wj && wj._currentEditorInstance
                     && wv._noteEditorObservers && wv._noteEditorObservers.has(ne)) {
                     return { ne, f, d, wj };
                 }

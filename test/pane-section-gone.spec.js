@@ -18,6 +18,9 @@ describe("Weavero — the item pane when a section it shows goes", function () {
         }, 0);
     };
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         for (const m of ["_wvBlUnregisterSection", "_wvLkDestroy", "_wvBlApplySectionPref", "_wvLkApplySectionPref"]) wvT.method(m);
@@ -33,6 +36,7 @@ describe("Weavero — the item pane when a section it shows goes", function () {
         try { wv._wvBlApplySectionPref(); wv._wvLkApplySectionPref(); } catch (e) {}
         if (item) await wvT.erase(item);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("Item Links at the pane's top, then both link sections gone: the pane shows its last sections, not a blank", async function () {
         assert.isOk(await wvT.waitFor(() => ours().length === 2, 15000, 50), "fixture: Item Links and Backlinks shown");

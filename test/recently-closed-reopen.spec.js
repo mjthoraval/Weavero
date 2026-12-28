@@ -204,6 +204,31 @@ describe("Weavero -- Recently Closed: an entry goes only once its window is ther
             assert.lengthOf(readerWins(), 2, "the older one came, the other was there");
         });
 
+        // Seeded with its first document, it never opened again, without a word (2026-12-26).
+        it("Zotero 10: a saved window whose first document was erased opens with the others", async () => {
+            await wv._wvSavedWindowsInit();
+            const id = "swin-wv-rcreopen-erased";
+            wv._wvSavedWinDoc.windows.push({ id, name: NAME, kind: "reader", count: 3, glyph: null, geom: null,
+                tabs: [{ itemID: 99999999, isNote: false, title: "gone" }, { itemID: a.id, isNote: false, title: a.getDisplayTitle() }, { itemID: b.id, isNote: false, title: b.getDisplayTitle() }] });
+            try {
+                await wv._wvSavedWindowReopen(id);
+                assert.lengthOf(readerWins(), 1, "its window is back");
+                const tabs = readerWins()[0]._wvWT.tabs.map((t) => t.itemID).sort();
+                assert.deepEqual(tabs, both(), "with the documents that exist");
+                assert.deepEqual(wv._wvSavedWindowsList().find((e) => e.id === id).tabs.map((t) => t.title), ["gone"], "only what is not found is still saved");
+                wv._wvSavedWinDoc.windows = wv._wvSavedWindowsList().filter((e) => e.id !== id);
+                // None left: said, and it stays parked.
+                const saw = [];
+                stub(Zotero, "alert", (_w, _t, m) => { saw.push(String(m)); });
+                wv._wvSavedWinDoc.windows.push({ id, name: NAME, kind: "reader", count: 1, glyph: null, geom: null, tabs: [{ itemID: 99999999, isNote: false, title: "gone" }] });
+                await wv._wvSavedWindowReopen(id);
+                assert.deepEqual(saw, [wvT.lib().wvStr("weavero-savedwin-reopen-gone")], "said");
+                assert.lengthOf(readerWins(), 1, "no other window");
+                assert.ok(wv._wvSavedWindowsList().some((e) => e.id === id), "still parked");
+            }
+            finally { wv._wvSavedWinDoc.windows = wv._wvSavedWindowsList().filter((e) => e.id !== id); }
+        });
+
         it("Zotero 10: a session switch lists none of the windows it puts away", async () => {
             const spawn = wv._wvSpawnMainWindowStart({ tabs: [{ type: "library", title: "My Library", data: {}, selected: true }, { type: "reader", title: "A", data: { itemID: a.id } }] });
             const mw = await wv._wvSpawnMainWindowWait(spawn, { wait: "init", timeoutMs: 20000 });
@@ -211,7 +236,7 @@ describe("Weavero -- Recently Closed: an entry goes only once its window is ther
             await Zotero.Reader.open(b.id, null, /** @type {any} */ ({ openInWindow: true }));
             assert.isOk(await wvT.waitFor(() => { const w = /** @type {any} */ (readerWins()[0]); return w && w._wvWT && w._wvWT.tabs.length; }, 15000), "a reader window");
             const series = wv._wvClosedInSeries;
-            wv._wvClosedInSeries = [];
+            wv._wvClosedInSeries = [{ t: Date.now(), entry: { kind: "main-dev", tabs: [] }, parkedGroupIds: [] }];   // closed just before the switch
             try {
                 wv._wvTabSessionTearDown();
                 assert.isOk(await wvT.waitFor(() => mw.closed && !readerWins().length, 10000), "both are gone");
@@ -221,6 +246,35 @@ describe("Weavero -- Recently Closed: an entry goes only once its window is ther
                 assert.lengthOf(wv._wvClosedInSeries, 0, "a quit right after does not bring them into this session");
             }
             finally { wv._wvClosedInSeries = series; }
+        });
+
+        it("Zotero 10: a main window closed is listed with its documents, and they come back", async () => {
+            const w = await wvT.openMainWindow();
+            assert.isOk(w, "fixture: a second main window");
+            for (const it of [a, b]) w.Zotero_Tabs.add({ type: "reader-unloaded", title: it.getField("title"), data: { itemID: it.id }, select: false });
+            const its = Cu.getGlobalForObject(w.Zotero_Tabs._tabs), notes = wv._wvClosedInSeries && wv._wvClosedInSeries.length || 0;
+            // A page in it unloads, as a reader's first one: the window has not closed (28 Dec 2026).
+            const f = w.document.createXULElement("browser");
+            f.setAttribute("type", "content"); f.setAttribute("src", "about:blank");
+            w.document.documentElement.appendChild(f);
+            f.contentWindow.dispatchEvent(new f.contentWindow.Event("unload"));
+            w.document.documentElement.dispatchEvent(new w.Event("unload"));   // it does not bubble: Zotero's own listener would close the tabs
+            f.remove();
+            assert.lengthOf(entries(), 0, "not listed while it is open");
+            assert.lengthOf(wv._wvClosedInSeries || [], notes, "nor noted");
+            w.close();
+            await wvT.closedMainWindowsGone();
+            const e = await wvT.waitFor(() => entries().find((x) => x.kind === "main"), 5000);
+            assert.isOk(e, "listed");
+            assert.deepEqual(e.tabs.map((t) => t.itemID).sort(), both(), "with its documents: Zotero closes the tabs as the window goes");
+            // A list the window made would keep the whole window alive.
+            const series = wv._wvClosedInSeries.at(-1);
+            assert.lengthOf(series.entry.tabs, 3, "and noted, for a quit under way: the library and both");
+            for (const list of [e.saved.tabs, series.entry.tabs]) assert.isFalse(Cu.getGlobalForObject(list) === its, "a copy of its own");
+            assert.isTrue(await wv._wvRcReopen(e.id, win), "reopened");
+            const back = await wvT.waitFor(() => Zotero.getMainWindows().find((x) => x !== win && x.Zotero_Tabs && itemsOf(x).length === 2), 20000);
+            assert.isOk(back, "both documents are back");
+            assert.notInclude(wv._wvClosedInSeries, series, "its note is gone: closed again before a quit, it came back twice");
         });
 
         it("Zotero 10: at a quit, a window just closed stays listed unless the next start brings it back", () => {
@@ -241,7 +295,7 @@ describe("Weavero -- Recently Closed: an entry goes only once its window is ther
                 const shares = list([a.id, b.id]);   // b is open in another window too
                 const alone = list([a.id]);
                 const now = Date.now();
-                wv._wvClosedInSeries = [[a.id, b.id], [a.id]].map((ids) => ({ t: now, entry: closed(ids), parkedGroupIds: [] }));
+                wv._wvClosedInSeries = [[a.id, b.id], [a.id]].map((ids) => ({ t: now, entry: { kind: "reader", nativeItemID: ids[0], extras: ids.slice(1).map((itemID) => ({ itemID })) }, parkedGroupIds: [] }));
                 wv._wvWindowStoreQuitFlush();
                 if (wv._wvRcQuitObs) wv._wvRcQuitObs.observe(null, "quit-application-granted");
                 const stored = written.windows.map((w) => (w.tabs || []).filter((t) => t.data && t.data.itemID).length);
@@ -275,25 +329,164 @@ describe("Weavero -- Recently Closed: an entry goes only once its window is ther
         it("Zotero 11: reopened, removed or cleared, a window leaves Zotero's own list too, whatever its place", async () => {
             const S = /** @type {any} */ (Zotero).Session;
             const state = () => ({ type: "pane", tabs: [{ type: "library", title: "My Library", data: {}, selected: true }] });
-            const [w1, w2, w3, w4, w5] = [1, 2, 3, 4, 5].map(state);
+            // Closed as Zotero closes one; the object both lists hold for it.
+            const close = () => { S.addClosedWindow(state()); return S.getLastClosed().window; };
             const before = S.getLastClosed();
             const tabsClosed = [{ index: 1, data: {}, title: "T", type: "reader" }];
             stub(Zotero, "openMainWindow", () => null);
             const id = (w) => entries().find((x) => x.zState === w).id;
-            for (const w of [w1, w2]) S.addClosedWindow(w);
+            const w1 = close(), w2 = close();
             S.addClosedTabs("wv-rcreopen", tabsClosed);
-            for (const w of [w3, w4]) S.addClosedWindow(w);
+            const w3 = close(), w4 = close();
             await wv._wvRcReopen(id(w1), win);
             await wv._wvRcRemoveEntry(id(w4));
             assert.strictEqual(S.getLastClosed().window, w3, "the removed one is not what comes next");
             assert.strictEqual(S.takeLastClosed().window, w3);
             assert.notOk(entries().some((x) => x.zState === w3), "taken by Zotero, off the list");
-            assert.strictEqual(S.takeLastClosed().tabs, tabsClosed, "closed tabs keep their place");
+            assert.deepEqual(JSON.parse(JSON.stringify(S.takeLastClosed().tabs)), tabsClosed, "closed tabs keep their place");
             assert.strictEqual(S.takeLastClosed().window, w2);
             assert.strictEqual(S.getLastClosed(), before, "the reopened one is not there");
-            S.addClosedWindow(w5);
+            close();
             await wv._wvRcClear();
             assert.strictEqual(S.getLastClosed(), before, "nor the cleared one");
+        });
+
+        // ZoteroPane.getState() makes the state in the closing window, and Zotero keeps that object: every
+        // closed window stayed in memory (10 of 10, 11.0, 2026-12-27; register entry 54). Weavero gives it a copy.
+        it("Zotero 11: a closed window leaves memory while both lists keep it", async () => {
+            const S = /** @type {any} */ (Zotero).Session;
+            const refs = [];
+            // In a function of its own: nothing of the window stays in this test's scope.
+            const openAndClose = async (tabFirst) => {
+                const w = await wvT.openMainWindow();
+                assert.isOk(w, "fixture: a second main window");
+                w.Zotero_Tabs.add({ type: "reader-unloaded", title: "A", data: { itemID: a.id }, select: false });
+                if (tabFirst) w.Zotero_Tabs.close(w.Zotero_Tabs.add({ type: "reader-unloaded", title: "B", data: { itemID: b.id }, select: false }).id);
+                refs.push(Cu.getWeakReference(w));
+                w.close();
+                assert.isTrue(await wvT.closedMainWindowsGone(), "fixture: closed");
+            };
+            await openAndClose(false);
+            await openAndClose(true);
+            assert.lengthOf(entries().filter((e) => e.zState), 2, "both listed");
+            assert.strictEqual(S.getLastClosed().window, entries()[1].zState, "and Zotero's list has the last one");
+            const inMemory = () => refs.filter((r) => r.get()).length;
+            // A zotero-plugin-toolkit plugin keeps closed main windows itself (reader-leak.spec.js).
+            if (!(/** @type {any} */ (Zotero)._toolkitGlobal)) {
+                // Asked for after a whole round only: a weak reference's get() keeps the window until the next collection.
+                let left = refs.length;
+                for (const end = Date.now() + 20000; left && Date.now() < end;) {
+                    for (let i = 0; i < 6; i++) {
+                        await new Promise((res) => Cu.schedulePreciseGC(() => res(true)));
+                        Cu.forceCC();
+                    }
+                    left = inMemory();
+                }
+                assert.strictEqual(left, 0, "closed windows still in memory");
+            }
+            assert.isOk(S.takeLastClosed().window);
+            assert.strictEqual(S.takeLastClosed().tabs[0].data.itemID, b.id, "and the tab closed first");
+            assert.isOk(S.takeLastClosed().window);
+        });
+
+        // Zotero 11.0 records no pin for a closed tab: a pinned one comes back after the pins (tabs.js close, undoClose, add).
+        it("Zotero 11: a closed tab comes back at its place; one closed before its window, once the window is back", async () => {
+            const S = /** @type {any} */ (Zotero).Session;
+            const before = S.getLastClosed();
+            const w = await wvT.openMainWindow();
+            const T = w.Zotero_Tabs;
+            const add = (it, more) => T.add(Object.assign({ type: "reader-unloaded", title: "T", data: { itemID: it.id }, select: false }, more)).id;
+            const items = (x) => x.Zotero_Tabs._tabs.map((t) => (t.data && t.data.itemID) || 0);
+            add(a); const mid = add(b); add(a);
+            assert.deepEqual(items(w), [0, a.id, b.id, a.id], "fixture");
+            T.close(mid);
+            assert.deepEqual(items(w), [0, a.id, a.id]);
+            assert.notStrictEqual(S.getLastClosed().tabs, before && before.tabs, "Zotero kept it");
+            await T.undoClose();
+            assert.deepEqual(items(w), [0, a.id, b.id, a.id], "back at its place");
+            assert.strictEqual(S.getLastClosed(), before, "off Zotero's list");
+
+            const pin = add(b, { pinned: true });
+            T.close(pin);
+            await T.undoClose();
+            assert.deepEqual(items(w), [b.id, 0, a.id, b.id, a.id], "a pinned one, first again");
+            T.close(T._tabs[0].id);
+
+            // The tab above, then its window: the window comes back first, the tab next, in the window asked from.
+            w.close();
+            assert.isTrue(await wvT.closedMainWindowsGone());
+            await win.Zotero_Tabs.undoClose();
+            const w2 = await wvT.waitFor(() => {
+                const x = wvT.lib().wvMainWins().find((y) => y !== win);
+                return wvT.paneViewsReady(x) && items(x).length === 4 ? x : null;
+            }, 25000);
+            assert.isOk(w2, "the window is back");
+            assert.deepEqual(items(w2), [0, a.id, b.id, a.id], "with the tabs it had");
+            await w2.Zotero_Tabs.undoClose();
+            assert.deepEqual(items(w2), [0, a.id, b.id, a.id, b.id], "the tab closed before it: at the end, as from any other window");
+            assert.strictEqual(S.getLastClosed(), before);
+        });
+
+        it("Zotero 11: a window comes back with its tabs, pinned ones, place and panes, from Zotero's list and from ours", async () => {
+            const S = /** @type {any} */ (Zotero).Session;
+            const before = S.getLastClosed();
+            const second = () => wvT.waitFor(() => {
+                const w = wvT.lib().wvMainWins().find((x) => x !== win);
+                return wvT.paneViewsReady(w) && itemsOf(w).length === 2 ? w : null;
+            }, 25000);
+            const said = (w) => {
+                const s = w.ZoteroPane.getState();
+                // Weavero's own note on the window, written while it is open (window-state.ts), not the state's.
+                // No pinned section is "" (Weavero's) or null (Zotero's, once the item pane is drawn): one value here.
+                const prefs = Object.assign({}, s.settings.prefs, { "weavero.windowState": "", pinnedPane: s.settings.prefs.pinnedPane || "" });
+                return JSON.parse(JSON.stringify({ geometry: s.geometry, prefs, columns: s.settings.itemTreeColumns,
+                    tabs: s.tabs.map((t) => ({ type: t.type, title: t.title, item: t.data && t.data.itemID, pinned: !!t.pinned, selected: !!t.selected })) }));
+            };
+            // Zotero's own fault (11.0, on Linux with a window manager): it saves the outer size and sets it before the
+            // new window has its frame, so the window comes back larger by exactly that frame, again at each reopening.
+            // Only that is let through; without a frame the size must be the same. To remove once Zotero repairs it.
+            const back = (w, was) => {
+                const now = said(w), g = now.geometry, z = was.geometry;
+                if (g.width === z.width + w.outerWidth - w.innerWidth && g.height === z.height + w.outerHeight - w.innerHeight) {
+                    g.width = z.width; g.height = z.height;
+                }
+                return now;
+            };
+            const w0 = await wvT.openMainWindow();
+            w0.Zotero_Tabs.add({ type: "reader-unloaded", title: "A", data: { itemID: a.id }, select: false, pinned: true });
+            w0.Zotero_Tabs.add({ type: "reader-unloaded", title: "B", data: { itemID: b.id }, select: false });
+            w0.ZoteroPane.setWindowSetting("wvtest.rcreopen", "kept");
+            w0.resizeTo(1010, 640);
+            await wvT.waitFor(() => (w0.outerWidth === 1010 && w0.document.documentElement.getAttribute("sizemode")) || null, 10000);
+            // In the middle of the screen: at an edge, a window that comes back larger (below) is moved by the window manager to fit.
+            const mid = ["Width", "Height"].map((k) => Math.max(0, Math.round((w0.screen["avail" + k] - w0["outer" + k]) / 2)));
+            w0.moveTo(w0.screen.availLeft + mid[0], w0.screen.availTop + mid[1]);
+            await wvT.waitFor(() => Math.abs(w0.screenX - w0.screen.availLeft - mid[0]) + Math.abs(w0.screenY - w0.screen.availTop - mid[1]) < 60 || null, 5000);
+            const want = said(w0);
+            assert.strictEqual(want.prefs["wvtest.rcreopen"], "kept", "fixture: a setting of this window alone");
+            assert.isTrue(want.tabs.some((t) => t.item === a.id && t.pinned), "fixture: a pinned tab");
+            w0.close();
+            assert.isTrue(await wvT.closedMainWindowsGone());
+            assert.lengthOf(entries(), 1);
+
+            // Zotero's Reopen Closed Window: ours goes with it.
+            await win.Zotero_Tabs.undoClose();
+            const w1 = await second();
+            assert.isOk(w1, "back from Zotero's list");
+            assert.deepEqual(back(w1, want), want, "as it was closed (Zotero's list)");
+            const want2 = Object.assign({}, want, { geometry: said(w1).geometry });
+            assert.lengthOf(entries(), 0, "off our list");
+            w1.close();
+            assert.isTrue(await wvT.closedMainWindowsGone());
+
+            // Ours: Zotero's list does not bring it a second time.
+            assert.isTrue(await wv._wvRcReopen(entries()[0].id, win));
+            const w2 = await second();
+            assert.isOk(w2, "back from Recently Closed");
+            assert.deepEqual(back(w2, want2), want2, "as it was closed (Recently Closed)");
+            assert.lengthOf(entries(), 0);
+            assert.strictEqual(S.getLastClosed(), before, "and out of Zotero's list");
+            Zotero.Prefs.clear("wvtest.rcreopen");
         });
 
         it("Zotero 11: a main window closed on Zotero 10 is listed and opens", async () => {

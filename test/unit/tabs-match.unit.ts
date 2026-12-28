@@ -57,6 +57,15 @@ describe("lib/tabs-match -- wvTmParse() (Zotero's parseSearchString + F9)", () =
         ["\"unpaired", [["unpaired", false]]],
         ["word\"", [["word", false]]],
         ["Smith & Jones", [["smith", false], ["jones", false]]],
+        // A part of symbols alone is looked for (rolling review of 2026-12-27, I1: a tag "⭐" was never found); one of punctuation,
+        // ASCII signs or characters without a shape is not.
+        ["⭐", [["⭐", false]]],
+        ["★★★ \"✅ done\"", [["★★★", false], ["✅ done", true]]],
+        ["❤️ 👩‍🔬 🇫🇷", [["❤️", false], ["👩‍🔬", false], ["🇫🇷", false]]],
+        ["C++ c ++", [["c++", false], ["c", false]]],
+        ["- / – … · & | + = < > ~ ^ $ `", []],
+        ["\u200B \uFE0F", []],
+        ["液滴 撞击", [["液滴", false], ["撞击", false]]],
         ["   ", []],
         ["", []],
     ];
@@ -69,6 +78,27 @@ describe("lib/tabs-match -- wvTmParse() (Zotero's parseSearchString + F9)", () =
         expect(q.rawLower).to.equal(" drop ");
         expect(wvTmQueryEmpty(wvTmParse(""))).to.equal(true);
         expect(wvTmQueryEmpty(wvTmParse(" "))).to.equal(false);
+    });
+});
+
+describe("lib/tabs-match -- a tag made of symbols (rolling review of 2026-12-27, I1)", () => {
+    const F = wvTmMakeFields({ itemTitles: ["Drops in C++ on a wall"], tags: [{ name: "⭐", from: "own" }, { name: "★★★", from: "parent" }, { name: "to read", from: "own" }] });
+    const row = "Drops in C++ on a wall", why = (q: string) => { const r = match(row, F, q); return [r.ok, r.why.map((w) => w.text)]; };
+    it("found, and its label says which tag", () => {
+        expect(why("⭐")).to.deep.equal([true, ["⭐"]]);
+        expect(why("★★★")).to.deep.equal([true, ["★★★"]]);
+        expect(why("\"⭐\"")).to.deep.equal([true, ["⭐"]]);
+        expect(why("⭐ drops")).to.deep.equal([true, ["⭐"]]);
+    });
+    it("one that the tab does not have hides it, with a word beside it too", () => {
+        expect(why("❌")).to.deep.equal([false, []]);
+        expect(why("❌ drops")).to.deep.equal([false, []]);
+    });
+    it("a lone dash or slash asks for nothing, C++ for itself", () => {
+        expect(why("drops - wall")).to.deep.equal([true, []]);
+        expect(why("drops / wall")).to.deep.equal([true, []]);
+        expect(why("wall c++")).to.deep.equal([true, []]);
+        expect(why("wall c+++")).to.deep.equal([false, []]);
     });
 });
 
@@ -193,6 +223,20 @@ describe("lib/tabs-match -- wvTmMatch(): the rule", () => {
         const text = "Drop impact on a liquid film - ⁨Thoranel⁩ and ⁨Smith⁩ - 2019";
         expect(match(text, g, "thoranel and smith").ok).to.equal(true);
         expect(match(text, g, "\"thoranel and smith\"").ok).to.equal(true);
+    });
+    it("a Greek final sigma: found and bolded without its accent", () => {
+        expect(match("Ο θόρυβος", undefined, "θορυβος")).to.deep.include({ ok: true, whole: false });
+        expect(wvTmBoldRanges("Ο θόρυβος", [wvTmFold("θορυβος")])).to.deep.equal([[2, 9]]);
+    });
+    it("only a row that shows the file name loses its extension", () => {
+        expect(match("Notes on Node.js", undefined, "node.js notes").ok).to.equal(true);
+    });
+    it("a phrase that goes past a shown title is not that title: the title holding it is labelled", () => {
+        const g = wvTmMakeFields({ itemTitles: ["Drop impact on a film", "Drop"], fileName: "Drop impact, draft 2.pdf" });
+        expect(match("Drop impact, draft 2.pdf", g, "\"drop impact\"").why).to.deep.equal([{ kind: "title", text: "Drop impact on a film" }]);
+    });
+    it("a double quote at the end of a word makes no phrase", () => {
+        expect(wvTmParse("'drop 12\"'").parts).to.deep.equal([{ text: "drop", quoted: false }, { text: "12\"", quoted: false }]);
     });
 });
 
@@ -356,6 +400,28 @@ describe("lib/tabs-match -- labels (Q3, F12-F15, F24)", () => {
         expect(match("Untitled Note", f, "note").whole).to.equal(true);
         expect(match("Untitled Note", f, "thoranel").why).to.deep.equal([{ kind: "creator", text: "Thoranel" }]);
     });
+    it("a saved row with its creators in another language: a surname it shows has no label", () => {
+        const f = wvTmMakeFields({ itemTitles: ["Waves"], creators: [{ lastName: "Smith" }, { lastName: "Jones" }], firstCreator: "Smith and Jones", year: "2001", fileName: "w.pdf" });
+        expect(match("Waves - Smith und Jones - 2001", f, "smith").why).to.deep.equal([]);
+    });
+    it("the surname typed before the first name: \"First Last\" once", () => {
+        const f = pdf(3);
+        expect(match(rowText("titleCreatorYear", f), f, "birrel alice").why).to.deep.equal([{ kind: "creator", text: "Alice Birrel" }]);
+    });
+    it("an excerpt from the start has no \"…\" before it; a word that is not there gives the start", () => {
+        const long = "Drop impact on a thin liquid film over a heated plate";
+        for (const p of ["drop", "absent"]) expect(wvTmExcerpt(long, p), p).to.equal("Drop impact on a thin liquid film over a…");
+    });
+    it("fields: an empty or repeated title counts once, the formats have no empty part", () => {
+        const f = wvTmMakeFields({ itemTitles: ["", "Waves", "Waves"], firstCreator: "Smith", year: "2001" });
+        expect(f.itemTitles).to.deep.equal(["Waves"]);
+        expect(f.formatTexts).to.deep.equal(["Waves - Smith - 2001", "Smith - 2001 - Waves"]);
+        expect(wvTmMakeFields({ firstCreator: "Smith", year: "2001" }).formatTexts).to.deep.equal(["Smith - 2001"]);
+    });
+    it("two tags of the PDF that differ in case only: still the PDF's own", () => {
+        const f = wvTmMakeFields({ itemTitles: ["X"], tags: [{ name: "Splash", from: "own" }, { name: "splash", from: "own" }] });
+        expect(match("X", f, "splash").why).to.deep.equal([{ kind: "tag", text: "Splash", from: "own" }]);
+    });
 });
 
 describe("lib/tabs-match -- the bold (wvTmBoldRanges)", () => {
@@ -370,8 +436,10 @@ describe("lib/tabs-match -- the bold (wvTmBoldRanges)", () => {
         expect(bold("drop drops", ["drop", "drops"])).to.deep.equal(["drop", "drops"]);
         expect(bold("dropdrops", ["drop"])).to.deep.equal(["dropdrop"]);
     });
-    it("words without a letter or digit are never bolded", () => {
+    it("punctuation alone is never bolded; a symbol is", () => {
         expect(bold("A - B", ["-"])).to.deep.equal([]);
+        expect(bold("A + B", ["+"])).to.deep.equal([]);
+        expect(bold("⭐ Drops ★★", ["⭐", "★"])).to.deep.equal(["⭐", "★★"]);
     });
     it("a phrase across a formatting tag", () => {
         expect(bold("<i>Drosophila</i> melanogaster", ["drosophila melanogaster"])).to.deep.equal(["Drosophila</i> melanogaster"]);
@@ -457,6 +525,18 @@ describe("lib/tabs-match -- WvTmIndex and the speed measures (§15)", () => {
         fc.byChar("<i>Drosophila</i> wings", norm);
         expect(n).to.be.above(calls, "the cache goes with clear()");
         expect(fc.calls).to.equal(0, "the speed tests' fold count is not touched");
+    });
+    it("drop takes one item out, clear the others and the folded texts", () => {
+        const ix = new WvTmIndex(mk);
+        ix.get(1);
+        ix.get(4);
+        ix.folds.fold("Waves");
+        ix.drop(1);
+        expect([ix.has(1), ix.has(4)]).to.deep.equal([false, true]);
+        ix.clear();
+        expect(ix.has(4)).to.equal(false);
+        ix.folds.fold("Waves");
+        expect(ix.folds.calls).to.equal(2);
     });
 });
 

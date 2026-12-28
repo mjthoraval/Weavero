@@ -1,7 +1,7 @@
 // The papers a researcher's page is about (scope140, src/lib/people-scope.ts): the choice read from the funnel's marks,
 // one count per paper, and the authors of a paper told apart from OpenAlex's list and your copies' creators.
 import { expect } from "chai";
-import { WvScPaper, wvScAll, wvScAuthors, wvScChip, wvScCoKey, wvScCounts, wvScModel, wvScNames, wvScPass, wvScPercent, wvScPress, wvScShare, wvScSummary, wvScTypeButtons, wvScTypes } from "../../src/lib/people-scope";
+import { WvScPaper, wvScAll, wvScAuthors, wvScChip, wvScCoKey, wvScCounts, wvScFrom, wvScModel, wvScNames, wvScPass, wvScPercent, wvScPress, wvScShare, wvScSummary, wvScTypesShown, wvScTypes, wvScLastShared } from "../../src/lib/people-scope";
 import { wvPpWorkItemType, wvPpWorkListType } from "../../src/lib/people-sources";
 
 const none = { inc: [] as string[], exc: [] as string[] };
@@ -21,7 +21,7 @@ describe("the choice of papers of a researcher's page", () => {
 
     it("a chip: nothing chosen, its part alone, hidden, some of its marks; a mark no paper has does not count", () => {
         const counts = { pdf: 3, nopdf: 5, web: 4 };
-        expect(wvScChip("lib", none, counts)).to.deep.equal({ n: 8, shown: 8, state: "", marks: [{ kind: "pdf", on: true }, { kind: "nopdf", on: true }] });
+        expect(wvScChip("lib", none, counts)).to.deep.equal({ n: 8, shown: 8, state: "" });
         expect(wvScChip("lib", { inc: ["pdf", "nopdf"], exc: [] }, counts).state).to.equal("in");
         expect(wvScChip("oa", { inc: ["pdf", "nopdf"], exc: [] }, counts)).to.include({ n: 4, shown: 0, state: "" });
         expect(wvScChip("oa", { inc: [], exc: ["web"] }, counts).state).to.equal("out");
@@ -64,6 +64,15 @@ describe("the choice of papers of a researcher's page", () => {
         expect(all.coauthors.map((c) => [wvScCoKey(c), c.n])).to.deep.equal([["Bellamy, Iris", 3], ["Okafor, Ngozi", 1]]);
         expect(lib.coauthors.map((c) => [wvScCoKey(c), c.n])).to.deep.equal([["Bellamy, Iris", 2]]);
         expect(m.co.map((s) => [...s].sort())).to.deep.equal([["Bellamy, Iris"], ["Bellamy, Iris"], ["Bellamy, Iris", "Okafor, Ngozi"], []]);
+    });
+
+    it("where they come from: each paper in one part, so that they add up; the overview says those shown", () => {
+        const papers = [paper("pdf", 2019, "", []), paper("lib", 2019, "", [], { src: "oa" }), paper("web", 2018, "", [], { src: "oa" }), paper("nopdf", 2017, "", [], { src: "lib" }),
+            paper("web", 2016, "", [], { src: "epmc" }), paper("pdf", 2015, "", [], { src: "epmc" }), paper("web", 2014, "", [])];
+        const from = wvScFrom(papers);
+        expect(from).to.deep.equal({ oalib: 2, oa: 2, lib: 1, epmclib: 1, epmc: 1 });
+        expect(Object.values(from).reduce((a, b) => a + b, 0)).to.equal(papers.length);
+        expect(wvScSummary(wvScModel(papers, SELF), { inc: ["web"], exc: [] }).from).to.deep.equal({ oalib: 0, oa: 2, lib: 0, epmclib: 0, epmc: 1 });
     });
 
     it("how much of it you have: of the works listed; of a list read in part, only of the years read whole", () => {
@@ -132,14 +141,26 @@ describe("the choice of papers of a researcher's page", () => {
             expect(say(none)).to.deep.equal(["conferencePaper 3", "journalArticle 3", "dataset 1", " 2"]);
             expect(say({ inc: ["pdf", "nopdf"], exc: [] })).to.deep.equal(["conferencePaper 1", "journalArticle 2", "dataset 0", " 0"]);
             expect(say({ ...none, types: types(["journalArticle"], ["dataset"]) })).to.deep.equal(["conferencePaper 3", "journalArticle 3in", "dataset 1out", " 2"], "the types chosen do not change their own numbers");
+            expect(wvScTypes(P, { ...none, inc: ["pdf", "nopdf"] }).map((t) => t.all), "all of each, whatever is chosen: what its button says").to.deep.equal(wvScTypes(P, none).map((t) => t.n));
             expect(say({ ...none, types: types(["thesis"]) }).slice(-2)).to.deep.equal(["thesis 0in", " 2"]);
-            expect([1, 4, 5, 9].map(wvScTypeButtons)).to.deep.equal([1, 4, 3, 3]);
         });
 
-        it("a part's number among the types chosen; its marks those of every paper; All is neither", () => {
+        it("as many types on buttons as the row holds, the \"+N\" taking its own place: few, exactly fitting, many, none", () => {
+            // Buttons of 40 px, "+N" of 30: what a row of `room` px holds.
+            const shown = (n: number, room: number) => wvScTypesShown(n, (k) => 40 * k + (k < n ? 30 : 0) <= room);
+            expect([shown(0, 500), shown(1, 500), shown(2, 500), shown(6, 500), shown(12, 500)]).to.deep.equal([0, 1, 2, 6, 12], "all of them: no fixed number");
+            expect([shown(5, 200), shown(5, 199), shown(5, 190), shown(5, 189)]).to.deep.equal([5, 4, 4, 3], "the last one fits: no \"+N\"; 1 px less: the \"+N\" needs its room");
+            expect([shown(13, 500), shown(40, 500), shown(13, 69), shown(13, 30)]).to.deep.equal([11, 11, 0, 0]);
+            expect([shown(13, 29), shown(1, 29), wvScTypesShown(0, () => false)]).to.deep.equal([null, null, null], "not even \"+N\": the row takes a shorter form");
+            const asked: number[] = [];
+            wvScTypesShown(40, (k) => { asked.push(k); return k <= 23; });
+            expect(asked.length).to.be.at.most(8, "each try is a layout: " + asked);
+        });
+
+        it("a part's number among the types chosen; All is neither", () => {
             const cur = { ...none, types: types(["conferencePaper"]) }, m = { papers: P }, has = wvScCounts(m), counts = wvScCounts(m, cur);
             expect(counts).to.deep.equal({ web: 2, pdf: 1 });
-            expect(wvScChip("lib", cur, counts, has)).to.deep.equal({ n: 1, shown: 1, state: "", marks: [{ kind: "pdf", on: true }, { kind: "nopdf", on: true }] });
+            expect(wvScChip("lib", cur, counts, has)).to.deep.equal({ n: 1, shown: 1, state: "" });
             expect([wvScAll(cur), wvScAll({ ...none, types: types([]) }), wvScAll({ ...none, types: types([], ["x"]) })]).to.deep.equal([false, true, false]);
         });
 
@@ -158,5 +179,68 @@ describe("the choice of papers of a researcher's page", () => {
             expect([as("Bulletin of Imaginary Mathematics"), as("Abstracts and Applied Analysis"), as("Physical Review Fluids", ""), as("")]).to.deep.equal(["journalArticle", "journalArticle", "journalArticle", "journalArticle"]);
             expect([as("", ""), as("", "", "epmc-MED-1"), as("", "", "W2", "thesis"), wvPpWorkListType({ id: "W3" })]).to.deep.equal(["document", "journalArticle", "thesis", ""]);
         });
+    });
+    describe("the authors, one by one", () => {
+        type P = Parameters<typeof wvScAuthors>[0][number];
+        const oa = (...a: Array<[string, string]>) => a.map(([name, id]) => ({ name, id }));
+        const c = (last: string, first: string) => ({ last, first });
+        const of = (...ps: P[]) => wvScAuthors(ps, new Set(["1"])).map((l) => l.map(wvScCoKey));
+
+        it("the same place, a last name split differently: one person; a shorter list says nothing of the place", () => {
+            expect(of({ oa: oa(["Devrin Meld", "5"], ["Ada Quill", "6"]), copies: [[c("van der Meld", "D."), c("Quill", "Ada")]] })).to.deep.equal([["Meld, Devrin", "Quill, Ada"]]);
+            expect(of({ oa: oa(["Jing Wang", "2"], ["Ada Quill", "6"]), copies: [[c("Wang", "Hui")]] })).to.deep.equal([["Wang, Jing", "Quill, Ada", "Wang, Hui"]]);
+        });
+        it("the fullest name: your copy's; a later paper's of the same id", () => {
+            expect(of({ oa: oa(["J. Wang", "2"]), copies: [[c("Wang", "Jing")]] })).to.deep.equal([["Wang, Jing"]]);
+            expect(of({ oa: oa(["L. Okafor", "4"]), copies: [] }, { oa: oa(["Lena Okafor", "4"]), copies: [] })).to.deep.equal([["Okafor, Lena"], ["Okafor, Lena"]]);
+        });
+        it("a name that fits two of them changes neither; one without a last name is nobody", () => {
+            expect(of({ oa: oa(["J. Wang", "2"], ["J. Wang", "3"]), copies: [[c("Wang", "Jing")]] })).to.deep.equal([["Wang, J.", "Wang, J."]]);
+            expect(of({ oa: [], copies: [[c(" ", "Ngozi"), c("Okafor", "Ngozi")]] })).to.deep.equal([["Okafor, Ngozi"]]);
+        });
+        it("a paper without the researcher's own id: nobody on it is said to be a namesake", () => {
+            expect(wvScAuthors([{ oa: oa(["Ada Winterfold", "9"]), copies: [] }], new Set(["1"]))).to.deep.equal([[{ last: "Winterfold", first: "Ada", id: "9" }]]);
+        });
+    });
+    it("the overview: the most papers first, whatever came first; a journal as it is most often written; the caps given", () => {
+        const m = wvScModel([paper("pdf", 2019, "Bubble Physics", [], { coll: [8] }), paper("pdf", 2019, "splash", [], { coll: [7] }),
+            paper("web", 2020, "Splash", [], { coll: [7] }), paper("web", 2021, "Splash", [])], SELF);
+        const all = wvScSummary(m, none);
+        expect(all.venues).to.deep.equal([{ name: "Splash", n: 3 }, { name: "Bubble Physics", n: 1 }]);
+        expect(all.collections).to.deep.equal([{ id: 7, n: 2 }, { id: 8, n: 1 }]);
+        expect(wvScSummary(m, none, { venues: 1 }).venues).to.deep.equal([{ name: "Splash", n: 3 }]);
+    });
+    it("one mark hidden, then the part hidden: the whole part; one letter in common is no common name; as many papers: by type", () => {
+        expect(wvScPress("lib", { inc: [], exc: ["nopdf"] }, "some", true)).to.deep.equal(["pdf", "nopdf"]);
+        expect([wvScLastShared("van der Meld", "Meld"), wvScLastShared("d Arvel", "d Quorne")]).to.deep.equal([true, false]);
+        expect(wvScTypes([{ kind: "web", type: "conferencePaper" }, { kind: "web", type: "journalArticle" }], none).map((t) => t.type)).to.deep.equal(["conferencePaper", "journalArticle"]);
+    });
+});
+
+describe("lib/people-scope -- two of one name who sign one paper (peoplefix357, P9)", () => {
+    const co = (...a: Array<[string, string]>) => ({ oa: [["Ada Winterfold", "1"] as [string, string], ...a].map(([name, id]) => ({ name, id })), copies: [] });
+    const model = (...ps: Array<ReturnType<typeof co>>) => { const as = wvScAuthors(ps, new Set(["1"])); return wvScModel(ps.map((_p, i) => paper("web", 2020, "", [], { authors: as[i] })), SELF); };
+    it("the source gives them two profiles on it: two people, two chips, each with the papers its click shows", () => {
+        const m = model(co(["Wei Zhang", "A2"], ["Wei Zhang", "A3"]), co(["Wei Zhang", "A2"]));
+        expect(m.people.map((p) => [p.id, [...p.works], [...p.also]])).to.deep.equal([["A2", [0, 1], []], ["A3", [0], []]]);
+        const chips = wvScSummary(m, none).coauthors;
+        expect(chips.map((c) => [c.label, c.n, m.co.filter((k) => k.has(wvScCoKey(c))).length])).to.deep.equal([["Zhang Wei", 2, 2], ["Zhang Wei (A3)", 1, 1]]);
+    });
+    it("on two papers nothing tells: one, and the other's papers said beside", () => {
+        const m = model(co(["Wei Zhang", "A2"]), co(["Wei Zhang", "A2"]), co(["Wei Zhang", "A3"]));
+        expect(m.people.map((p) => [p.id, p.works.size, p.also.size, p.twin])).to.deep.equal([["A2", 2, 1, undefined]]);
+    });
+    it("a third profile that signs with neither is said beside the first", () => {
+        const m = model(co(["Wei Zhang", "A2"], ["Wei Zhang", "A3"]), co(["Wei Zhang", "A2"]), co(["Wei Zhang", "A4"]));
+        expect(m.people.map((p) => [p.id, p.works.size, p.also.size])).to.deep.equal([["A2", 2, 1], ["A3", 1, 0]]);
+    });
+});
+
+describe("lib/people-scope -- wvScAuthors(): one person whose last name two sources split differently", () => {
+    const of = (oa: string, last: string, first: string) => wvScAuthors([{ oa: [{ id: "A1", name: oa }], copies: [[{ last, first }]] }], new Set<string>());
+    it("under the fuller first name, whichever has it; never another first name", () => {
+        expect(of("D. Meld", "van der Meld", "Devrin")).to.deep.equal([[{ last: "van der Meld", first: "Devrin", id: "A1" }]]);
+        expect(of("Devrin Meld", "van der Meld", "D.")).to.deep.equal([[{ last: "Meld", first: "Devrin", id: "A1" }]]);
+        expect(of("Otto Meld", "van der Meld", "Devrin")).to.deep.equal([[{ last: "Meld", first: "Otto", id: "A1" }]]);
     });
 });

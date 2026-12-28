@@ -34,6 +34,13 @@ describe("whyrel140 -- the reasons as rows (wvFdWhy)", () => {
         expect(wvFdWhy([]).rows).to.deep.equal([]);
         expect(wvFdWhy([R("journal", 0)]).rows[0].share).to.equal(0);
     });
+    it("close to several papers: close, however little it weighs", () => {
+        expect(wvFdWhyLevel(R("lib", 4, { n: 4 }))).to.equal("moderate");
+    });
+    it("no initials without a first name; a name half in Chinese characters is not cut", () => {
+        expect(wvFdWhyForms("Marie Quist", [{ lastName: "Quist", firstName: "" }])).to.deep.equal(["Marie Quist", "Quist"]);
+        expect(wvFdWhyPerson("奎", "Ada")).to.equal("Ada 奎");
+    });
 });
 
 describe("whyrel140 -- how close (wvFdWhyLevel)", () => {
@@ -108,4 +115,10 @@ describe("whyrel140 -- what fits on a line (wvFdWhyFit)", () => {
     ] as Array<[string, number[], number, number]>) {
         it(what, () => { expect(wvFdWhyFit(widths, avail, 20, 5)).to.equal(n); });
     }
+});
+
+describe("whyrel140 -- the shorter forms of a name", () => {
+    it("each one shorter than the last kept, none twice", () => {
+        expect(wvFdWhyForms("Quist", [{ lastName: "Quist", firstName: "Marie" }] as Parameters<typeof wvFdWhyForms>[1])).to.deep.equal(["Quist"]);
+    });
 });

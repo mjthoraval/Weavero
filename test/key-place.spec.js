@@ -23,7 +23,7 @@ describe("Weavero — the user's keys are kept apart from the settings", functio
     });
     const clean = () => {
         for (const k of ["oa", "s2"]) {
-            Zotero.Prefs.set(NOW[k], "");
+            wvT.key(k === "oa" ? "openalex" : "s2", "");
             if (b().prefHasUserValue(FIRST[k])) b().clearUserPref(FIRST[k]);
         }
     };
@@ -38,9 +38,15 @@ describe("Weavero — the user's keys are kept apart from the settings", functio
     });
     afterEach(clean);
 
-    it("a key set is under no name of Weavero's settings", function () {
+    it("a key set is under no name of Weavero's settings, encrypted or not", async function () {
         for (const k of ["oa", "s2"]) Zotero.Prefs.set(NOW[k], FAKE);
         assert.deepEqual(named(FAKE), []);
+        for (const s of ["openalex", "s2"]) {
+            await wv._wvKeyUnlock(s);
+            const sealed = Zotero.Prefs.get(wvT.lib().WV_KEY_SERVICES[s].sealed);
+            assert.strictEqual(sealed, wvT.keyStore.seal(FAKE), "fixture: " + s + " encrypted");
+            assert.deepEqual(named(sealed), []);
+        }
     });
 
     it("a key typed in a test build of 1.4.0 is moved at a start, once", function () {
@@ -66,6 +72,7 @@ describe("Weavero — the user's keys are kept apart from the settings", functio
         for (const k of ["oa", "s2"]) {
             assert.strictEqual(Zotero.Prefs.get(NOW[k]), "", k);
             assert.isFalse(Services.prefs.prefHasUserValue("extensions.zotero." + NOW[k]), k);
+            assert.strictEqual(Services.prefs.getDefaultBranch("").getStringPref("extensions.zotero." + NOW[k] + ".sealed"), "", k + ", encrypted");
         }
     });
 });

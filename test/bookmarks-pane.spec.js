@@ -1327,7 +1327,7 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
     const current = () => rows().filter(r => r.classList.contains("wv-bmp-current")).map(r => r.getAttribute("data-wv-bm-id"));
     const nowLine = () => pane().querySelector(":scope > .wv-bmp-now");
 
-    it("the rows of what the items list shows take the \"you are here\" bar and follow the selection; a closed folder holding one gets a dot", async () => {
+    it("the rows of what the items list shows take the \"you are here\" bar and follow the selection; a closed folder holding one takes a weaker bar and says what it holds", async () => {
         bookmarksTab();
         await cv.selectCollection(A.id);
         await settle(() => current().join() === "wvbmp-a", "Alpha's row: " + JSON.stringify(current()));
@@ -1341,9 +1341,21 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
         await cv.selectLibrary(L);
         await settle(() => !current().length, "My Library (no bookmark): none");
         await cv.selectCollection(B.id);
-        await settle(() => rowOf("wvbmp-f").querySelector(".wv-bmp-holds"), "Beta is in the closed folder: its dot");
+        const holds = () => rowOf("wvbmp-f").classList.contains("wv-bmp-holds");
+        await settle(holds, "Beta is in the closed folder: its row marked");
+        // The maintainer, 2026-12-25 23:02, "Why this blue dot?": an accent dot means "a filter is on", nothing else (design 2.6).
+        assert.isNull(rowOf("wvbmp-f").querySelector("span.wv-bmp-holds"), "no dot");
+        const fs = win.getComputedStyle(rowOf("wvbmp-f"));
+        assert.include(fs.boxShadow, "inset", "the current row's bar");
+        assert.notEqual(fs.boxShadow, cs.boxShadow, "weaker than the current row's own");
+        assert.equal(fs.backgroundColor, other.backgroundColor, "no background: neither hovered nor selected");
+        const tip = lib.wvStr("weavero-bmpane-folder-holds", { name: wv._bmLocate("wvbmp-b").entry.label });
+        assert.include(tip, wv._bmLocate("wvbmp-b").entry.label, "the message names it");
+        assert.equal(rowOf("wvbmp-f").getAttribute("title"), tip, "the row's tooltip");
+        assert.isFalse(rowOf("wvbmp-f").querySelector(".wv-bm-label").hasAttribute("title"), "the name's own tooltip does not hide it");
         click(rowOf("wvbmp-f"));
-        await settle(() => current().join() === "wvbmp-b" && !rowOf("wvbmp-f").querySelector(".wv-bmp-holds"), "open: Beta's own row");
+        await settle(() => current().join() === "wvbmp-b" && !holds(), "open: the mark moves to Beta's own row");
+        assert.isFalse(rowOf("wvbmp-f").hasAttribute("title"), "and the folder's tooltip is its name again");
         // The same target bookmarked twice: both rows.
         wv._bmDoc.bookmarks.push({ id: "wvbmp-b2", type: "collection", libraryID: L, collectionKey: B.key, label: P + "Beta again", created: new Date().toISOString() });
         await wv._bmPersistSilent();
@@ -1430,7 +1442,7 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
         // Zotero's own window where it has them (Zotero 11), Weavero's spawn on 10.
         w2 = await step("the second window opened", wvT.openMainWindow(30000), 45000);
         assert.ok(w2, "a second window");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         try {
             const pane2 = () => { const c = lib.wvViewEl(w2.document, "zotero-collections-pane"); return c ? c.querySelector(":scope > .wv-bmpane") : null; };
             const ok = await wvT.waitFor(() => w2.document.readyState === "complete" && w2.ZoteroPane && w2.ZoteroPane.itemsView && w2.ZoteroPane.collectionsView && pane2() && pane2().querySelector(".wv-bmp-row"), 30000, 150);

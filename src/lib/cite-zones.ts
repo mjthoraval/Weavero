@@ -151,7 +151,7 @@ const WORD = /[\p{L}\p{N}]/u;
 /** The author part of a reference's text: up to its first year, else its start. */
 function authorPart(refText: string): string {
     const t = norm(refText);
-    const m = /\b(1[5-9]\d\d|20\d\d)\b/.exec(t);
+    const m = /\b(1[5-9]\d\d|20\d\d)[a-z]?\b/.exec(t);
     return m && m.index > 0 ? t.slice(0, m.index) : t.slice(0, 160);
 }
 
@@ -215,6 +215,8 @@ function hasName(hay: string, w: string, nw: string, first: string): boolean {
     if (hasWord(hay, nw)) return true;
     const ap = (s: string) => s.replace(/’/g, "'");
     const pw = ap(norm(w)).replace(/\.$/, "");
+    // "Alder-Brand", "O'Kelner": only where the reference has it as a surname, its initials after it.
+    if (/^\p{Lu}[\p{L}\p{M}]*[-'’]\p{Lu}/u.test(w) && new RegExp("(?:^|[;,&]\\s*|\\sand\\s+)" + pw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ",\\s*\\p{L}\\.", "u").test(ap(hay))) return true;
     return particleJoined(w) && hasWord(ap(hay), pw) && new RegExp("^" + pw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^\\p{L}])", "u").test(ap(first).trim());
 }
 
@@ -685,7 +687,8 @@ export function wvCiteZonesPlan(ovs: WvCzOverlay[], chars: WvCzChar[]): WvCzPlan
                         const x = wordAt(j);
                         if (!x) break;
                         const { k, start, stop, w, nw } = x;
-                        if (CONNECTORS.has(nw) || w === "&") {
+                        // "E." and "Y." are initials, "e" and "y" the Italian and the Spanish "and".
+                        if ((CONNECTORS.has(nw) && !/^\p{Lu}\.?$/u.test(w)) || w === "&") {
                             if (pendingConn >= 0 || etAl) break;
                             pendingConn = start;
                             j = k - 1;

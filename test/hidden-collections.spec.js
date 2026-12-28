@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, IOUtils */
+/* global describe, it, before, after, assert, Zotero, IOUtils, PathUtils */
 
 // Hidden collections / saved searches / group libraries (MJT 2026-10-05):
 // per main window, display-only. "Hide ..." on the row's right-click menu,
@@ -84,6 +84,122 @@ describe("Weavero — hidden collections (per window)", () => {
 
     after(function () {
         try { if (feedsHad === undefined) Zotero.Prefs.clear("weavero.leftTabFeeds"); else Zotero.Prefs.set("weavero.leftTabFeeds", feedsHad); } catch (e) {}
+    });
+
+    // Refused, the old file came back at each start and hid again what the user had shown since (saysave142).
+    it("the file of 0.21.7-dev, which cannot be renamed: applied once, renamed when it can be", async function () {
+        this.timeout(20000);
+        const path = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "hidden-collections.json"), aside = path + ".migrated";
+        const none = { groups: [], hidden: {} }, was = win._wvHid, migrated = wv._wvHidMigrated, Z = /** @type {any} */ (Zotero), log = Z.logError;
+        const load = async () => { wv._wvHidMigrated = false; await wv._wvHidLoad(); return wv._wvHidHasAny(win._wvHid); };
+        const logged = [];
+        const step = wvT.steps(this);
+        try {
+            step("clear the new name");
+            await IOUtils.remove(aside, { recursive: true, ignoreAbsent: true });
+            // Something else has its new name: Gecko moves a file into a folder of that name, and here a folder has the file's name there too.
+            step("make the folders");
+            await IOUtils.makeDirectory(PathUtils.join(aside, "hidden-collections.json", "x"));
+            await IOUtils.makeDirectory(PathUtils.parent(path), { ignoreExisting: true });
+            step("write the old file");
+            await IOUtils.writeJSON(path, { windows: { anchor: { groups: [], hidden: { [LIB()]: ["C" + B.key] } } } });
+            Z.logError = (e) => { logged.push(String(e)); };
+            win._wvHid = { ...none };
+            step("first load");
+            assert.isTrue(await load(), "applied");
+            step("is it still there");
+            assert.isTrue(await IOUtils.exists(path), "fixture: it could not be renamed");
+            win._wvHid = { ...none };
+            step("second load");
+            assert.isFalse(await load(), "the user has shown it since: not hidden again");
+            assert.isNotEmpty(logged, "and the refusal is in Zotero's error log");
+            step("free the new name");
+            await IOUtils.remove(aside, { recursive: true });
+            step("third load, which renames it");
+            assert.isFalse(await load(), "not applied by the start that renames it");
+            step("is it renamed");
+            assert.deepEqual([await IOUtils.exists(path), await IOUtils.exists(aside)], [false, true], "renamed");
+            // Put back by a restore: another file, applied.
+            step("put it back");
+            await IOUtils.writeJSON(path, { windows: { anchor: { groups: [], hidden: { [LIB()]: ["C" + A.key] } } } });
+            await IOUtils.setModificationTime(path, Date.now() + 5000);
+            step("fourth load");
+            assert.isTrue(await load(), "a file put back later is applied");
+        }
+        finally {
+            Z.logError = log;
+            wv._wvHidMigrated = migrated;
+            win._wvHid = was;
+            // The tree before the files: past its limit here on a slow disk, the case left the tree with A hidden, and the
+            // six cases after it failed too.
+            step("cleanup: refresh the tree");
+            await wv._wvHidRefreshWin(win);
+            step("cleanup: remove the files");
+            await IOUtils.remove(path, { ignoreAbsent: true });
+            await IOUtils.remove(aside, { recursive: true, ignoreAbsent: true });
+            step("cleanup: read the state");
+            const st = await wv._wvBkStateRead();
+            step("cleanup: write the state");
+            if ("hiddenDone" in st) { delete st.hiddenDone; await wv._wvBkStateWrite(st); }
+        }
+    });
+
+    // The copy read the backups' state.json at its start and wrote the whole of it back at its end: that the file was
+    // applied, written meanwhile, was lost, and the next start hid again what the user had shown (2026-12-26).
+    it("the same, applied while the startup's copy goes on past its limit: still applied once", async function () {
+        this.timeout(30000);
+        const lib = wvT.lib(), path = PathUtils.join(lib.wvStoreDir(), "hidden-collections.json"), aside = path + ".migrated";
+        const none = { groups: [], hidden: {} }, was = win._wvHid, migrated = wv._wvHidMigrated, Z = /** @type {any} */ (Zotero), log = Z.logError;
+        const load = async () => { wv._wvHidMigrated = false; await wv._wvHidLoad(); return wv._wvHidHasAny(win._wvHid); };
+        const step = wvT.steps(this), state = await wv._wvBkStateRead();
+        let copying = false, end = () => {};
+        const held = new Promise((r) => { end = () => r(undefined); });
+        try {
+            step("make the files");
+            await IOUtils.remove(aside, { recursive: true, ignoreAbsent: true });
+            await IOUtils.makeDirectory(PathUtils.join(aside, "hidden-collections.json", "x"));
+            await IOUtils.writeJSON(path, { windows: { anchor: { groups: [], hidden: { [LIB()]: ["C" + B.key] } } } });
+            const before = { ...state, lastVersion: "0.0.1" };
+            delete before.updateClaim; delete before.hiddenDone;
+            await wv._wvBkStateWrite(before);
+            Z.logError = () => {};
+            win._wvHid = { ...none };
+            step("the startup's copy, held");
+            wv._wvBkList = async () => [];
+            wv._wvBkCreateNow = async () => { copying = true; await held; return { ok: true, name: "WV-TEST copy" }; };
+            await wvT.withPref("weavero.backup.auto", true, async () => {
+                wv._wvBkBoot(wv._version, 1);
+                assert.isTrue(await wvT.waitFor(() => copying, 10000, 20), "fixture: the copy goes on");
+            });
+            lib.wvStoreSetGate(null);   // its limit, 20 s
+            step("first load");
+            assert.isTrue(await load(), "applied");
+            const mark = (await wv._wvBkStateRead()).hiddenDone;
+            assert.isNumber(mark, "fixture: recorded, the file could not be renamed");
+            step("the copy ends");
+            end();
+            await wv._wvBkBootPromise;
+            const { hiddenDone, lastVersion, updateClaim, lastBackup } = await wv._wvBkStateRead();
+            win._wvHid = { ...none };
+            step("second load");
+            assert.deepEqual({ hiddenDone, hiddenAgain: await load() }, { hiddenDone: mark, hiddenAgain: false }, "the user has shown it since");
+            assert.deepEqual([lastVersion, updateClaim, lastBackup && lastBackup.name], [wv._version, undefined, "WV-TEST copy"], "and the copy's own record is there");
+        }
+        finally {
+            end();
+            await wv._wvBkBootPromise;
+            delete wv._wvBkList; delete wv._wvBkCreateNow;
+            wv._wvBkDestroy();
+            Z.logError = log;
+            wv._wvHidMigrated = migrated;
+            win._wvHid = was;
+            step("cleanup: refresh the tree");
+            await wv._wvHidRefreshWin(win);
+            step("cleanup: the files and the state");
+            await IOUtils.remove(path, { ignoreAbsent: true });
+            await IOUtils.remove(aside, { recursive: true, ignoreAbsent: true });
+            await wv._wvBkStateWrite(state);
+        }
     });
 
     it("hiding a collection removes it and its sub-collections from this window's tree", async function () {

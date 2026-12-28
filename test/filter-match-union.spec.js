@@ -105,6 +105,27 @@ describe("Weavero — a search over several collections keeps every match", func
         assert.equal(at(other), -1, "an item that does not match is not in the list");
     });
 
+    /** What Select All takes (Ctrl+A calls this), by name: a tag, a move, an export or a delete then acts on it. */
+    const selectAll = () => {
+        iv().selection.selectAll();
+        const ids = zp.getSelectedItems().map((x) => x.id), map = { a1, a2, b1, b2, other, missA: miss[0], missB: miss[1] };
+        return Object.keys(map).filter((k) => ids.includes(map[k].id));
+    };
+
+    it("Select All takes the matches of both collections, after a search and after a tag", async function () {
+        await selectBoth();
+        await search(WORD);
+        assert.deepEqual(selectAll(), ["a1", "a2", "b1", "b2"], "a search");
+        await search("");
+        for (const it of [a1, b1]) { it.addTag("wvuniontag"); await it.saveTx(); }
+        try {
+            await iv().setFilter("tags", new Set(["wvuniontag"]));
+            await resting();
+            assert.deepEqual(selectAll(), ["a1", "b1"], "a tag");
+        }
+        finally { await iv().setFilter("tags", new Set()); await resting(); }
+    });
+
     it("the count of the hidden children is right in both collections", async function () {
         await selectBoth();
         await search(WORD);

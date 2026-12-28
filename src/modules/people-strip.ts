@@ -29,7 +29,7 @@ import { wvMainWins, wvViewEl } from "../lib/windows";
 import { WvPpRecord, wvPpFold, wvPpNameAs, wvPpNameForms, wvPpShown, wvPpSplitName } from "../lib/people-record";
 import { WvPpLibIndex, wvPpEm, wvPpLibCreatorsOf, wvPpLibStatOf } from "../lib/people-list";
 import { wvHanInitials } from "../lib/people-han";
-import { WvPsPerson, wvPsMatch, wvPsQueryWords, WV_PS_MIN } from "../lib/people-strip";
+import { WvPsPerson, wvPsCanName, wvPsMatch, wvPsQueryWords } from "../lib/people-strip";
 import { WvAftSource } from "../lib/people-aft";
 
 declare const Zotero: any;
@@ -188,7 +188,7 @@ class _PeopleStripMixin {
         const q = this._wvPsQuery(win);
         const words = wvPsQueryWords(q);
         const fq = words.join(" ");
-        const off = !this._wvPeopleOn() || !words.some((w) => w.length >= WV_PS_MIN) || !this._wvPsViewAllowed(win);
+        const off = !this._wvPeopleOn() || !wvPsCanName(words) || !this._wvPsViewAllowed(win);
         if (st.dismissed != null && st.dismissed !== fq) st.dismissed = null;
         if (off || st.dismissed === fq) { this._wvPsRemove(win); st.q = fq; st.hits = []; return; }
         await this._wvPeopleLoad();

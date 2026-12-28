@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, Services, wvT, PathUtils, IOUtils */
+/* global describe, it, before, after, afterEach, assert, Zotero, Services, wvT, PathUtils, IOUtils */
 
 // What Zotero does with an item's files, in a researcher's Publications (attrows140 cut 2, MJT 2026-12-22 16:34: "I should
 // get the full functionalities to show the attachments for the items in my library"): the Attachments column as the items
@@ -134,6 +134,11 @@ describe("Weavero — Researchers: a publication's Attachments column and the me
         await until(() => probe().lines.includes(pdf.id), "work 1 open");
     });
 
+    // A case that fails may have opened a real menu: left open, the next file's cases read it (pin-name-item-tab.spec.js, dev.350).
+    afterEach(function () {
+        for (const p of doc.querySelectorAll("popupset > menupopup")) { if (p.state === "open" || p.state === "showing") p.hidePopup(); }
+    });
+
     after(async function () {
         for (const fn of undo.reverse()) fn();
         for (const p of [DARK, COLS]) { try { Services.prefs.clearUserPref(p); } catch (e) {} }
@@ -234,10 +239,10 @@ describe("Weavero — Researchers: a publication's Attachments column and the me
 
     it("on the work's own menu, a right-click away", async function () {
         const pops = [];
-        const had = wv._wvRefsMenu;
-        wv._wvRefsMenu = (_c, ids, _v, _b, o) => { const p = doc.createXULElement("menupopup"); if (o.tail) o.tail(p); pops.push([ids, acts(p)]); };
+        const had = wv._wvRowMenu;
+        wv._wvRowMenu = (_c, ids, _el, o) => { const p = doc.createXULElement("menupopup"); if (o.tail) o.tail(p); pops.push([ids, acts(p)]); };
         try { select(W(3)); wv._wvPeopleWtContext(win, 40, 40); }
-        finally { wv._wvRefsMenu = had; }
+        finally { wv._wvRowMenu = had; }
         assert.deepEqual(pops, [[[made[2].id], ["-", "find"]]]);
     });
 

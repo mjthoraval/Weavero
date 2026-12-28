@@ -5,6 +5,7 @@
 // their order, the search's match and the SQL that counts and reads (test/unit/people-annots.unit.ts). Read only:
 // nothing here writes.
 
+import { wvTagRe } from "./tag-re";
 import { wvPpFold } from "./people-record";
 
 /** An annotation as its row shows it, straight from the database (Zotero's itemAnnotations). */
@@ -90,7 +91,7 @@ export const wvPaWords = (q: string): string[] => wvPpFold(q).split(" ").filter(
 /** The annotations of `rows` holding every word of `words` in their text or comment (none without a word). */
 export function wvPaMatch(rows: readonly WvPaRow[], words: readonly string[]): WvPaRow[] {
     if (!words.length) return [];
-    return rows.filter((a) => { const hay = wvPpFold(a.text + " " + a.comment); return words.every((w) => hay.includes(w)); });
+    return rows.filter((a) => { const hay = wvPpFold(wvPaPlain(a.text + " " + a.comment)); return words.every((w) => hay.includes(w)); });
 }
 
 /** What a search finds under a work: the children found themselves (`kids`: title, a note's words) and the annotations. */
@@ -137,6 +138,15 @@ export function wvPaLines<R>(works: readonly R[], shown: (r: R) => readonly WvPa
     return out;
 }
 
+/** Where the lines under a work start, in px from the row's start: a file's twisty one step (16) in from its work's, as in
+ *  Zotero's items list; from there the gap to its icon, which stands one step in from its work's: past the mark's column
+ *  (18, and the title's padding, 8) while that one is first, and past the Count as My Paper box (19); an annotation's icon
+ *  under its file's title. */
+export function wvPaStart(markFirst: boolean, own: boolean): { arrow: number; gap: number; ann: number } {
+    const gap = (markFirst ? 18 + 8 : 0) + (own ? 19 : 0);
+    return { arrow: 16, gap, ann: 16 + 16 + gap + 16 + 4 };
+}
+
 /** A line's level in the tree: 0 a work, 1 its child, 2 an annotation. */
 export const wvPaLevel = (l: { c?: unknown; a?: unknown }): number => (l.a ? 2 : l.c ? 1 : 0);
 /** A line's key: the work's own, "#" and the item's id for what is under it. */
@@ -155,7 +165,8 @@ export function wvPaParent<R>(lines: ReadonlyArray<WvPaLine<R>>, i: number): num
 }
 
 /** The rich text's own tags out of an annotation's words (Zotero's reader writes b, i, sub, sup); a "<" of the text stays. */
-export const wvPaPlain = (s: string): string => s.replace(/<\/?(?:b|i|u|sub|sup|span|br)\b[^<>]*>/gi, "");
+const PA_TAG = wvTagRe("b|i|u|sub|sup|span|br");
+export const wvPaPlain = (s: string): string => s.replace(PA_TAG, "");
 
 /** An annotation's words on its row: the text in quotes and the comment after it for a highlight or an underline;
  *  else the comment; else its type's name (as Zotero's items list: itemTreeRow.js AnnotationItemTreeRow). */

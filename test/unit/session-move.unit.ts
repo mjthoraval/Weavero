@@ -141,6 +141,10 @@ describe("lib/session-move -- wvSessionAppendRecords()", () => {
         expect(res.added.length).to.equal(1);
         expect(sess.windows![0].tabs!.length).to.equal(2);
     });
+    it("without dedupe the same document twice in one move is added twice", () => {
+        const res = wvSessionAppendRecords({ windows: [] }, [rec("A"), rec("A")], { dedupe: false });
+        expect([res.added.length, res.skipped.length]).to.deep.equal([2, 0]);
+    });
 });
 
 describe("lib/session-move -- wvSessionUndoAppend()", () => {
@@ -164,5 +168,12 @@ describe("lib/session-move -- wvSessionUndoAppend()", () => {
         sess.windows![0].tabs!.push(rec("A"));
         wvSessionUndoAppend(sess, res);
         expect(sess.windows![0].tabs!.map((t) => t.itemKey)).to.deep.equal(["A"]);
+    });
+    it("the window it made is not there any more: no other window goes in its place", () => {
+        const sess: WvSessionRecord = { windows: [] };
+        const res = wvSessionAppendRecords(sess, [rec("A")], { dedupe: true });
+        sess.windows = [{ kind: "main", tabs: [rec("OTHER")] }];
+        wvSessionUndoAppend(sess, res);
+        expect(sess.windows.map((w) => w.tabs!.map((t) => t.itemKey))).to.deep.equal([["OTHER"]]);
     });
 });

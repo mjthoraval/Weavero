@@ -80,7 +80,7 @@ describe("a name in characters whose two parts are known is never read backwards
     });
 
     it("a text from outside is read as it was", () => {
-        for (const [s, last, first] of [["满 奎", "满", "奎"], ["奎 满", "奎", "满"], ["艾达 奎", "奎", "艾达"], ["欧阳 艾达", "欧阳", "艾达"]]) expect(wvPpSplitName(s), s).to.deep.equal({ last, first });
+        for (const [s, last, first] of [["满 奎", "满", "奎"], ["奎 满", "奎", "满"], ["艾达 薛", "薛", "艾达"], ["艾达 奎", "艾达", "奎"], ["欧阳 艾达", "欧阳", "艾达"]]) expect(wvPpSplitName(s), s).to.deep.equal({ last, first });
     });
 });
 
@@ -112,6 +112,36 @@ describe("a form saved given name first, by the version that joined the parts", 
         wvPpMerge(r, wvPpFromThesesPerson({ theses: { auteur: [{ status: "soutenue", titre: "Invented drops", date_soutenance: "2012-01-01",
             directeurs: [{ nom: "奎", prenom: "满", id: "000000027", has_idref: true }, { nom: "欧阳", prenom: "艾达" }] }] } }, "000000019"), DAY);
         expect(r.lines.filter((l) => l.fact === "link.advisor").map((l) => l.value)).to.deep.equal(["奎满", "欧阳艾达"]);
+    });
+    it("only the same source's line of the same person is put right, and only when the right one is not there", () => {
+        const r = latin();
+        r.lines.push(line("满 奎", "orcid", "rejected"), line("奎满", "orcid", "confirmed"));
+        wvPpMerge(r, wvPpFromOrcid(orcidOf("奎", "满"), ID), DAY);
+        expect(formLines(r)).to.deep.equal(["满 奎|orcid|rejected", "奎满|orcid|confirmed"]);
+        const u = latin();
+        u.lines.push(line("满 奎", "me", "chosen"));
+        wvPpMerge(u, [line("奎满", "orcid", "confirmed")], DAY);
+        expect(formLines(u)).to.deep.equal(["满 奎|me|chosen", "奎满|orcid|confirmed"]);
+        const w = latin();
+        wvPpMerge(w, [line("满 奎", "wikidata", "suggested"), line("奎满", "wikidata", "suggested")], DAY);
+        expect(formLines(w)).to.deep.equal(["满 奎|wikidata|suggested", "奎满|wikidata|suggested"]);
+        const a = latin(), adv = (value: string, idref: string): WvPpLine => ({ fact: "link.advisor", value, source: "thesesfr", status: "confirmed", ref: { idref } });
+        a.lines.push(adv("满 奎", "000000027"));
+        wvPpMerge(a, [adv("奎满", "000000035")], DAY);
+        expect(a.lines.map((l) => l.value)).to.deep.equal(["满 奎", "奎满"]);
+    });
+    it("read again: a link to somebody else stays, and a refused name tells nothing", () => {
+        const own = wvPpNewRecord("p1", "奎", "满", NOW);
+        own.lines.push({ fact: "link.linked", value: "满 奎", source: "me", status: "chosen" });
+        expect(reload(own).lines.map((l) => l.value)).to.deep.equal(["满 奎"]);
+        const r = latin();
+        r.lines.push(line("满 奎", "orcid", "confirmed"), line("奎满", "openalex", "rejected"));
+        expect(formLines(reload(r))).to.deep.equal(["满 奎|orcid|confirmed", "奎满|openalex|rejected"]);
+    });
+    it("a name of one character twice is not turned round: it stays", () => {
+        const r = latin();
+        r.lines.push(line("奎 奎", "orcid", "confirmed"));
+        expect(formLines(reload(r))).to.deep.equal(["奎 奎|orcid|confirmed"]);
     });
 });
 
@@ -147,5 +177,19 @@ describe("a co-author's chip writes a name in characters whole", () => {
     });
     it("Latin names as before", () => {
         expect(labels([["Quill", "Ada"], ["Quill", "Bo"], ["Zell", "Cy"]])).to.deep.equal(["Quill A.", "Quill B.", "Zell"]);
+    });
+    it("theses.fr: the theses defended, with their advisors and students; one in progress is not their PhD", () => {
+        const ls = wvPpFromThesesPerson({ theses: {
+            auteur: [null, { status: "enCours", titre: "Unfinished drops", date_soutenance: "2027-01-01", etablissement_soutenance: { nom: "Reed School" } },
+                { status: "soutenue", titre: "Invented drops", date_soutenance: "2012-01-01", etablissement_soutenance: { nom: "Peat University" },
+                    directeurs: [{ nom: "Veld", prenom: "Una", id: "000000027", has_idref: true }, { nom: "Lime", prenom: "Bo", id: "000000035", has_idref: false }] },
+                { status: "soutenue", titre: "More drops", date_soutenance: "n.d.", etablissement_soutenance: { nom: "Dune College" } }],
+            directeur: [{ date_soutenance: null, auteurs: [{ nom: "Plum", prenom: "Cy" }] }, { date_soutenance: "2020-01-01", auteurs: [{ nom: "Quill", prenom: "Ada", id: "000000043", has_idref: true }] }],
+        } }, "000000019");
+        expect(ls.map((l) => [l.fact, l.value, l.years || "", (l.ref && l.ref.idref) || ""].join("|"))).to.deep.equal(["idref|000000019||", "phd.institution|Peat University||", "phd.country|FR||", "phd.year|2012||",
+            "phd.thesis|Invented drops||", "link.advisor|Una Veld|2012|000000027", "link.advisor|Bo Lime|2012|", "phd.institution|Dune College||", "phd.thesis|More drops||", "link.student|Cy Plum||", "link.student|Ada Quill|2020|000000043"]);
+        const cy = ls.find((l) => l.value === "Cy Plum")!;
+        expect(cy).to.not.have.property("ref");
+        expect(cy).to.not.have.property("years");
     });
 });

@@ -65,6 +65,9 @@ describe("Weavero — Researchers: the publications read to the end", function (
         if (url.includes(B)) return { id: "https://openalex.org/" + B, display_name: "M.-J. Thoranel", works_count: MORE, summary_stats: { h_index: 4, i10_index: 3 }, cited_by_count: 90 };
         if (url.startsWith("https://api.openalex.org/")) return { id: "https://openalex.org/" + A, display_name: "Mette-Jane Thoranel", works_count: TOTAL, summary_stats: { h_index: 40, i10_index: 300 }, cited_by_count: 9000, meta: { count: 0 }, results: [] };
         if (url.startsWith("https://query.wikidata.org/")) return { results: { bindings: [] } };
+        // Nothing there, as each of the two says it: an answer of another form is a failure (lib/people-answers.ts).
+        if (url.startsWith("https://pub.orcid.org/")) return { person: {}, "activities-summary": {} };
+        if (/data\.gouv\.fr\//.test(url)) return { data: [], meta: { total: 0 } };
         return {};
     };
     const rest = (url) => /publication_year:</.test(decodeURIComponent(url));
@@ -186,6 +189,28 @@ describe("Weavero — Researchers: the publications read to the end", function (
         await shot("whole");
     });
 
+    // MJT 2026-12-25: "Nothing new found" while the page went from 1,411 to 1,434 publications.
+    it("a look-up says how many more publications OpenAlex lists: the newer at once, the older when they are read", async function () {
+        const words = () => plain((wv._wvPpStatus.get(rec.id) || {}).text), day = /\(\d{4}-\d\d-\d\d\)\.$/;
+        await lookUp();
+        assert.notInclude(words(), "publication", "the first look-up has no list to compare with");
+        await lookUp();
+        assert.match(words(), /^Nothing new found \(/, "the same list");
+        // The list of before without one of the newest and two of the older.
+        const c = await cache(), gone = [5, 650, 950].map((i) => "W66" + (10000 + i)), fewer = c.works.filter((w) => !gone.includes(w.id));
+        assert.strictEqual(fewer.length, TOTAL - 3, "fixture");
+        await wv._wvPeopleCacheWrite(rec.id, Object.assign({}, c, { works: fewer, worksCount: fewer.length }));
+        const h = hold(), run = lookUp();
+        await until(() => h.waiting() && act("stop"), "the older under way");
+        assert.match(words(), /^1 more publication from OpenAlex \(/, words());
+        h.all();
+        await run;
+        assert.match(words(), /^3 more publications from OpenAlex \(/, words());
+        assert.match(words(), day);
+        assert.include(plain(wv._wvPeopleRootOf(win).textContent), "3 more publications from OpenAlex", "on the page");
+        assert.strictEqual((await cache()).works.length, TOTAL);
+    });
+
     it("the list grows where it stands: the row in view, the search field and the page stay", async function () {
         // The papers saved for this file have the index of the libraries read again 2 s later, which draws the page again.
         await until(() => !wv._wvPpLibT && !wv._wvPpLibBuilding && !wv._wvPpLibStale && !wv._wvPpRenderPending, "the library index settled");
@@ -234,8 +259,8 @@ describe("Weavero — Researchers: the publications read to the end", function (
         assert.strictEqual(said(), "600 of 1,000 publications read from OpenAlex, back to 2004");
         assert.include(plain(line().title), "Of 2004, some may be missing too");
         assert.strictEqual(txt(act("rest")), "Read the Rest");
-        const l = line().getBoundingClientRect(), bar = main().querySelector(".wv-pp-tbrow").getBoundingClientRect();
-        assert.isTrue(l.left >= bar.left - 1 && l.right <= bar.right + 1 && l.width > 100, "whole in the toolbar's row");
+        const l = line().getBoundingClientRect(), bar = main().querySelector(".wv-pp-wtable").getBoundingClientRect();
+        assert.isTrue(l.left >= bar.left - 1 && l.right <= bar.right + 1 && l.width > 100, "whole, inside the list's width");
         // The three older papers of the library are listed too: 603.
         assert.deepEqual([words("all"), words("lib"), words("oa")], ["Listed 603", "In Your Libraries 5", "Only Online 598+"]);
         for (const p of ["all", "oa"]) assert.include(plain(chip(p).title), "600 of OpenAlex’s 1,000 publications were read, back to 2004");
@@ -347,7 +372,7 @@ describe("Weavero — Researchers: the publications read to the end", function (
         wv._wvPeopleTabRender(win);
         await until(() => said() === "600 of 1,000 publications read from OpenAlex, back to 2004", () => said());
         // Its own window.
-        (await until(() => q("[data-wv-pp-sec='works'] > .wv-pp-sectitle > [data-wv-pp-pop='open']"), "Move to New Window")).click();
+        (await until(() => q("[data-wv-pp-sec='works'] > .wv-pp-sectitle .wv-pp-popbtn[data-wv-pp-popof='works']"), "Move to New Window")).click();
         const w = await until(() => wv._wvPpPopProbe(win).ready && wv._wvPpPopOf(win), "the window");
         try {
             const inWin = () => w.document.querySelector("[data-wv-pp-read]");
@@ -456,6 +481,34 @@ describe("Weavero — Researchers: the publications read to the end", function (
             assert.deepEqual([ask[0].split("|").length, ask[0].includes(B), ask[ask.length - 1]], [3, false, B]);
         }
         finally { rec.lines = rec.lines.filter((l) => !more.some((m) => m.value === l.value)); await wv._wvPeopleSave([rec]); }
+    });
+
+    // refline148, 2026-12-26: the page stayed at "600 publications read ..., but not yet for every profile", all of them read.
+    it("the reading ends while the page still makes its list of the newest: the whole list all the same", async function () {
+        const more = ["A5000000007", "A5000000008"].map((value) => ({ fact: "openalex", value, source: "me", status: "chosen", date: "2026-12-02" })), all = TOTAL + MORE;
+        rec.lines.push(...more);
+        const was = wv._wvPaCount, h = hold(), go = [];
+        const making = () => Array.from(win.document.querySelectorAll("[data-wv-pp-record='" + rec.id + "'] .wv-pp-works")).filter((b) => !b._wvWorksMore).length;
+        let holding = false;
+        try {
+            await profileB("chosen");
+            // Every making of the list waits for its annotations' numbers, once it has read the cache (people.ts `read`). The co-authors'
+            // (_wvPeopleScopeSet), held here before, are waited for only while one of them is chosen (coauthors150).
+            stub("_wvPaCount", async (rows, ...o) => { if (holding && rows && rows.length < 700) await new Promise((res) => { go.push(res); }); return was.call(wv, rows, ...o); });
+            holding = true;
+            const run = lookUp();
+            // The older pages wait until the page on screen is making its list of the 600, and every draw asked for was begun.
+            await until(() => h.waiting() && go.length, "a list of the newest being made");
+            await wvT.sleep(500);   // fixed-wait: a draw asked for meanwhile begins, and is held too.
+            h.all();
+            await run;
+            assert.strictEqual((await cache()).works.length, all, "all read");
+            // The list before may stay on screen, whole, until the one being made from the 600 takes its place.
+            holding = false;
+            for (const g of go) g(undefined);
+            await until(() => !making() && listed().length === all && !said(), () => "the page: " + listed().length + " " + said() + ", being made: " + making());
+        }
+        finally { holding = false; h.all(); for (const g of go) g(undefined); rec.lines = rec.lines.filter((l) => !more.some((m) => m.value === l.value)); await wv._wvPeopleSave([rec]); }
     });
 
     // The review of 2026-12-23 (j6-people-data.md 4): the look-up asks for three profiles, and dropped the others' works.

@@ -21,10 +21,11 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
     const tabOf = (t) => q(".wv-pp-bpane .wv-pp-ptab[data-wv-pp-ptabof='" + t + "']");
     const pane = () => q(".wv-pp-bpane > .wv-pp-grantpane");
     const table = () => q(".wv-pp-grantpane .virtualized-table");
+    const tools = () => q(".wv-pp-bpane .wv-pp-ptool[data-wv-pp-toolsof='grants']");
     const seen = (el) => !!el && el.getClientRects().length > 0;
     const lines = () => { const p = wv._wvPpGtProbe(win); return p ? p.lines : []; };
     const rows = (g) => qa(".wv-pp-gtable .row[data-wv-pp-grant" + (g ? "='" + g + "'" : "") + "]");
-    const head = (g) => q(".wv-pp-gtable .row[data-wv-pp-gtgroup='" + g + "']");
+    const head = (g) => q(".wv-pp-gtable .windowed-list .row[data-wv-pp-gtgroup='" + g + "']");
     // A row by its title, or by its number when it has none.
     const row = (name) => rows().find((e) => { const c = cells(e); return (c.title === "No title" ? c.no : c.title) === name; });
     const cells = (e) => Object.fromEntries(Array.from(e.querySelectorAll("[data-wv-pp-col]")).map((c) => [c.getAttribute("data-wv-pp-col"), plain(c.textContent)]));
@@ -61,10 +62,16 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
     const FUNDERS = ["Foundation for Gravel", "Wold Research Council", "Ministry of Weather", ""];
     const MANY_PAPERS = Array.from({ length: 400 }, (_x, i) => ({ id: "G9" + i, name: i % 3 ? "Invented grant on drops number " + (i + 1) : "", no: "N-" + String(1000 + i), by: FUNDERS[i % 4], n: 1 + ((400 - i) >> 5) }));
 
+    // Set again when a redraw put a new page in its place meanwhile, as wide as before.
     const widthTo = async (w) => {
-        const m = q(".wv-pp-main"), px = w ? w + "px" : "";
-        m.style.flex = w ? "0 0 " + px : ""; m.style.minWidth = px; m.style.maxWidth = px;
-        await wvT.sleep(300);   // fixed-wait: the container queries' relayout, then the table's own.
+        const px = w ? w + "px" : "";
+        for (let i = 0; i < 6; i++) {
+            const m = q(".wv-pp-main");
+            m.style.flex = w ? "0 0 " + px : ""; m.style.minWidth = px; m.style.maxWidth = px;
+            await wvT.sleep(300);   // fixed-wait: the container queries' relayout, then the table's own.
+            if (q(".wv-pp-main") === m) return;
+        }
+        assert.fail("the page never held " + (px || "its own width"));
     };
     const shot = async (state) => {
         const out = Services.env.get("WV_TEST_OUT");
@@ -170,17 +177,17 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
 
     it("a third tab with its number, the ones that are theirs alone; the groups, the surest first, the papers' closed; nothing of it in the top part", async function () {
         await fresh(FEW);
-        assert.deepEqual(qa(".wv-pp-bpane [role='tab']").map((b) => b.getAttribute("data-wv-pp-ptabof")), ["works", "tree", "grants"]);
+        assert.deepEqual(qa(".wv-pp-bpane [role='tab']").map((b) => b.getAttribute("data-wv-pp-ptabof")), ["works", "tree", "map", "grants"]);
         assert.strictEqual(tabOf("grants").getAttribute("aria-selected"), "true");
         assert.isOk(tabOf("grants").querySelector(".wv-pp-ptabicon"), "its icon");
         await same(count, "3", "theirs only");
         assert.include(plain(tabOf("grants").getAttribute("title")), "3 more to check");
         await same(lines, FEW_SHOWN);
         assert.isNull(qa("[data-wv-pp-sec='grants'], [data-wv-pp-sec='papergrants'], [data-wv-pp-grant]").find((e) => !e.closest(".wv-pp-bpane")) || null, "nothing left in the top part");
-        assert.deepEqual(["sure", "probable", "papers"].map((g) => plain(head(g).querySelector(".cell-text").textContent)), ["Theirs", "Probably theirs, to check", "Named in their papers, perhaps a co-author’s"]);
+        assert.deepEqual(["sure", "probable", "papers"].map((g) => plain(head(g).querySelector(".cell-text").textContent)), ["Theirs", "To Check", "In Their Papers"]);
         const p = pane().getBoundingClientRect(), b = q(".wv-pp-bpane").getBoundingClientRect();
         assert.isAtLeast(p.width, b.width - 40, "the pane's whole width");
-        assert.isTrue(q(".wv-pp-grantpane > .wv-pp-wtools").hidden, "a short list: no search");
+        assert.isTrue(tools().hidden, "a short list: no search");
         await shot("few");
     });
 
@@ -205,7 +212,7 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         mouse(of("Drops that never land"), "dblclick", { detail: 2 });
         assert.deepEqual(launched, [], "this one has no page");
         assert.notInclude(tipOf("Drops that never land"), "Double-click");
-        head("papers").querySelector(".wv-pp-gttw").click();
+        head("papers").querySelector(".wv-sechead-tw").click();
         await until(() => row("GRAVEL-1204"), "the papers' ones");
         assert.include(tipOf("GRAVEL-1204"), "Double-click to open on OpenAlex");
         press(of("GRAVEL-1204"));
@@ -219,7 +226,7 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
 
     it("a group's twisty, and the keys Right and Left on it, open and close it; the state stays when the page is drawn again and on another tab", async function () {
         await fresh(FEW);
-        head("papers").querySelector(".wv-pp-gttw").click();
+        head("papers").querySelector(".wv-sechead-tw").click();
         await same(() => lines().slice(8), ["[papers 3]", "Dunes on small moons", "GRAVEL-1204", "National laboratory of invented liquids"], "the most named first");
         await shot("few-open");
         wv._wvPeoplePtabSet(win, "works");
@@ -228,10 +235,11 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         wv._wvPeoplePtabSet(win, "grants");
         await until(() => lines().length === 12 && head("papers"), () => "still open: " + lines().join(" / "));
         press(head("papers").querySelector(".cell-text"));
-        key(table(), "ArrowLeft");
-        await until(() => lines().length === 9, () => "closed: " + lines().join(" / "));
+        await until(() => lines().length === 9, () => "a click anywhere on it closes: " + lines().join(" / "));
         key(table(), "ArrowRight");
         await until(() => lines().length === 12, () => "open: " + lines().join(" / "));
+        key(table(), "ArrowLeft");
+        await until(() => lines().length === 9, () => "closed: " + lines().join(" / "));
     });
 
     it("a click on a column's title sorts inside each group, again the other way; kept for the next page", async function () {
@@ -245,6 +253,22 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         wv._wvPeopleTabRender(win);
         await open(FEW);
         await same(() => lines()[1], "Thin films of nothing at all", "kept");
+    });
+
+    it("Space takes the selected grant out, the list is sorted another way: Space puts the same grant back (pubfocus145)", async function () {
+        await fresh(FEW);
+        wv._wvPpGtSortSet(win, "title", 1);
+        await same(() => lines().slice(1, 4), ["Drops that never land", "Rain on imaginary roofs", "Thin films of nothing at all"]);
+        const sel = () => { const p = wv._wvPpGtProbe(win); return p.sel < 0 ? "" : p.lines[p.sel]; };
+        press(row("Drops that never land").querySelector(".cell.title .cell-text"));
+        await same(sel, "Drops that never land");
+        key(table(), " ");
+        await same(sel, "", "taken out");
+        wv._wvPpGtSortSet(win, "title", -1);
+        await same(() => lines().slice(1, 4), ["Thin films of nothing at all", "Rain on imaginary roofs", "Drops that never land"]);
+        key(table(), " ");
+        await until(() => sel(), "one selected");
+        assert.strictEqual(sel(), "Drops that never land");
     });
 
     it("Keep and Reject: a click on Keep makes it theirs, Reject takes it to none of the two; the number follows; the row's page is not opened", async function () {
@@ -300,7 +324,7 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         await fresh(MANY);
         await until(() => head("papers") && lines()[2] === "[papers 400 closed]", () => lines().slice(0, 4).join(" / "));
         await same(count, "1", "the papers' ones are counted nowhere else");
-        assert.isFalse(q(".wv-pp-grantpane > .wv-pp-wtools").hidden, "a long list: the search");
+        assert.isFalse(tools().hidden, "a long list: the search");
         await shot("many-closed");
         const t0 = win.performance.now();
         wv._wvPpGtToggle(win, 2);
@@ -389,7 +413,8 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
 
     it("the lower part folded: its head alone; no window of its own", async function () {
         await fresh(FEW);
-        assert.strictEqual(win.getComputedStyle(q(".wv-pp-bpane > .wv-pp-sectitle > .wv-pp-popbtn")).visibility, "hidden", "no Move to New Window");
+        for (const b of root().querySelectorAll(".wv-pp-bpane .wv-pp-popbtn")) assert.strictEqual(win.getComputedStyle(b).visibility, "hidden", "no Move to New Window");
+        assert.isNull(q(".wv-pp-bpane .wv-pp-popbtn[data-wv-pp-popof='grants']"));
         q(".wv-pp-pctl [data-wv-pp-pview='fold']").click();
         await until(() => seen(tabOf("grants")) && !seen(table()), "the head alone");
         tabOf("grants").click();

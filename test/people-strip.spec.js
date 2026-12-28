@@ -117,7 +117,7 @@ describe("Weavero — People: the researchers strip above a search's results", f
             const db = wv._wvPeopleDB;
             db.people.length = 0;
             db.people.push(rec("p-ps-1", "Ostrander", "Wilhelmina", { followed: true }), rec("p-ps-2", "Ostrander", "Bartholomew", { check: true }),
-                rec("p-ps-3", "Quillsby", "Ada"));
+                rec("p-ps-3", "Quillsby", "Ada"), rec("p-ps-4", "奎", "满", { followed: true }));
             I1 = await item("wvps flows one", [author("Wilhelmina", "Ostrander")]);
             I2 = await item("wvps flows two", [author("Wilhelmina", "Ostrander"), author("Petronella", "Ashgrove")]);
             I3 = await item("wvps unrelated", [author("Ada", "Quillsby")]);
@@ -171,6 +171,21 @@ describe("Weavero — People: the researchers strip above a search's results", f
             await search(A, "os");
             await settled(A);
             assert.isNull(strip(A), "two letters: nothing");
+        });
+
+        // Review 12271328-2, I1: the strip asked for a word of three letters, so a whole Chinese name of two never reached the matcher.
+        it("a whole Chinese name of two characters, with a space or without: the strip shows them; one character: nothing", async function () {
+            for (const q of ["奎满", "奎 满"]) {
+                await search(A, "wvps nobody");
+                await settled(A);
+                assert.isNull(strip(A), "nobody first");
+                await search(A, q);
+                assert.ok(await stripFor(A, q), "the strip for " + q);
+                assert.deepEqual(rowsOf(A).map((x) => x.getAttribute("data-wv-ps-key")), ["r:p-ps-4"], q);
+            }
+            await search(A, "奎");
+            await settled(A);
+            assert.isNull(strip(A), "one character: nothing");
         });
 
         it("the close button holds for that search in that window only; Esc closes; Down from the search box reaches it", async function () {

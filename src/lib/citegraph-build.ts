@@ -14,7 +14,8 @@
 //   no self-loops, one edge per pair whatever the number of PDFs or copies.
 // - A MISSING work is a group of UNMATCHED entries (an entry index of a citing PDF
 //   that no match names), grouped by DOI, else first author + year + title head, else
-//   first author + year + first volume|page key -- the keys of one entry joined. Kept
+//   first author + year + first volume|page key -- the keys of one entry joined
+//   (work-keys.ts wvSwKeys: never two works with two DOIs). Kept
 //   with its distinct citing works; cited by `minMissing` or more works -> shown, the
 //   rest counted. A DOI cut short by the PDF's text ("10.1016/j") is no key.
 // - CLUSTERS: Louvain's modularity local moving over the undirected graph, in a fixed
@@ -22,6 +23,7 @@
 // - The TIME layout: x = year, one horizontal lane per large cluster, deterministic.
 
 import { wvCbRun } from "./ref-citedby";
+import { wvSwKeys } from "./work-keys";
 import type { WvCbRec, WvCbEntryKey, WvCbSteps } from "./ref-citedby";
 
 /** What the graph needs of a library item (the References index's record plus what
@@ -137,6 +139,27 @@ const COPY_TITLE = 10;
  *  (MJT's library, 2026-12-17: 991 citers). */
 const DOI_WHOLE = /^10\.\d{4,9}\/(?=.*\d).{2,}$/;
 const TITLE_CROWD = 8;
+
+/** An entry's volume|page: the first of its pairs (wvRefVolPages, in the entry's order), but for
+ *  "J. Name 2001, 12, 345" (ACS, RSC), read as 2001|12 then 12|345: the year is no volume, the
+ *  next pair is the place. "2006, 973" of a journal numbered by the year has no such next pair. */
+function wvCgPlace(vps: string, year: string): string {
+    if (!vps.includes(" ")) return vps;
+    const [a, b] = vps.split(" "), [v, x] = a.split("|");
+    return b && v === year && b.startsWith(x + "|") ? b : a;
+}
+
+/** What an entry no item matched is grouped by (see the header): none when nothing names it, null when its DOI is a library item's. */
+export function wvCgEntryKeys(k: WvCbEntryKey, libDois: Set<string>): string[] | null {
+    const first = k[0] || "", year = k[1] || "", head = k[2] || "", vp = wvCgPlace(k[4] || "", year);
+    const ds = k[3] || "", doi = ds.includes(" ") ? ds.split(" ").find((d) => DOI_WHOLE.test(d)) || "" : ds && DOI_WHOLE.test(ds) ? ds : "";
+    if (doi && libDois.has(doi)) return null;
+    const gk: string[] = [];
+    if (doi) gk.push("d:" + doi);
+    if (first && year && head) gk.push("t:" + first + "|" + year + "|" + head);
+    if (first && year && vp) gk.push("v:" + first + "|" + year + "|" + vp);
+    return gk;
+}
 
 /** A union-find over numbers, with each root's DOIs: two roots whose DOIs are both
  *  known and share none are not joined. */
@@ -277,21 +300,10 @@ export function* wvCgBuildSteps(input: WvCgInput, every = 512): WvCbSteps<WvCgGr
 
     // ---- edges and missing entries ----
     const edgeAt = new Map<string, WvCgEdge>();
-    const mu = new Map<string, string>();
-    const mfind = (k: string): string => {
-        if (!mu.has(k)) { mu.set(k, k); return k; }
-        let r = k;
-        while (mu.get(r) !== r) r = mu.get(r) as string;
-        for (let y = k; mu.get(y) !== r;) { const n = mu.get(y) as string; mu.set(y, r); y = n; }
-        return r;
-    };
-    const mjoin = (a: string, b: string) => {
-        const ra = mfind(a), rb = mfind(b);
-        if (ra !== rb) { if (ra < rb) mu.set(rb, ra); else mu.set(ra, rb); }
-    };
+    const keyed = wvSwKeys();
     const libDois = new Set(byDoi.keys());
     // Each unmatched entry: its group keys, its citing work, where it is.
-    const loose: Array<{ ks: string[]; k: WvCbEntryKey; from: number; att: number; entry: number }> = [];
+    const loose: Array<{ ks: number[]; k: WvCbEntryKey; from: number; att: number; entry: number }> = [];
     for (const att of atts) {
         if (++tick % every === 0) yield;
         const rec = recs.get(att) as WvCbRec;
@@ -300,7 +312,10 @@ export function* wvCgBuildSteps(input: WvCgInput, every = 512): WvCbSteps<WvCgGr
         if (rec.src !== "none") citing.refs = true;
         if (!scoped.has(citing)) continue;
         const matched = new Set<number>();
+        // A chapter of a book you have is not the book: its entry goes with the works in no library.
+        const chapter = new Set(rec.b || []);
         for (const m of rec.c || []) {
+            if (chapter.has(m[0])) continue;
             matched.add(m[0]);
             const id = m.slice(1).find((x) => items.has(x));
             if (id === undefined) { skipped.citedUnknown++; continue; }
@@ -316,7 +331,7 @@ export function* wvCgBuildSteps(input: WvCgInput, every = 512): WvCbSteps<WvCgGr
             if (matched.has(i)) continue;
             const k = ks[i];
             const first = k[0] || "", year = k[1] || "", head = k[2] || "";
-            const doi = (k[3] || "").split(" ").find((d) => DOI_WHOLE.test(d)) || "";
+            const doi = (k[3] || "").split(" ").find((d) => DOI_WHOLE.test(d) && !(chapter.has(i) && libDois.has(d))) || "";
             const vp = (k[4] || "").split(" ")[0];
             if (doi && libDois.has(doi)) { skipped.missingInLibrary++; continue; }
             const gk: string[] = [];
@@ -324,9 +339,9 @@ export function* wvCgBuildSteps(input: WvCgInput, every = 512): WvCbSteps<WvCgGr
             if (first && year && head) gk.push("t:" + first + "|" + year + "|" + head);
             if (first && year && vp) gk.push("v:" + first + "|" + year + "|" + vp);
             if (!gk.length) { skipped.missingUnkeyed++; continue; }
-            for (let j = 1; j < gk.length; j++) mjoin(gk[0], gk[j]);
-            mfind(gk[0]);
-            loose.push({ ks: gk, k, from: citing.id, att, entry: i });
+            const nk = gk.map(keyed.num);
+            keyed.add(nk);
+            loose.push({ ks: nk, k, from: citing.id, att, entry: i });
         }
     }
     const edges = Array.from(edgeAt.values()).sort((a, b) => a.from - b.from || a.to - b.to);
@@ -336,9 +351,10 @@ export function* wvCgBuildSteps(input: WvCgInput, every = 512): WvCbSteps<WvCgGr
 
     // ---- missing works ----
     const groups = new Map<string, { citers: Set<number>; n: number; att: number; entry: number; k: WvCbEntryKey[] }>();
+    for (const l of loose) { if (++tick % every === 0) yield; keyed.join(l.ks); }
     for (const l of loose) {
         if (++tick % every === 0) yield;
-        const r = mfind(l.ks[0]);
+        const r = keyed.text(keyed.of(l.ks));
         let g = groups.get(r);
         if (!g) { g = { citers: new Set(), n: 0, att: l.att, entry: l.entry, k: [] }; groups.set(r, g); }
         g.citers.add(l.from);

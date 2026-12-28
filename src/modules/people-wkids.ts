@@ -122,7 +122,9 @@ class _PeopleWkidsMixin {
     _wvPpAttCell(doc: Document, cell: HTMLElement, ids: readonly number[] | null) {
         if (!ids || !ids.length) return;
         const draw = (s: WkState) => {
-            cell.textContent = "";
+            // Its icon alone: the row's twisty is in this cell while this column is the first (people-wtable.ts).
+            const old = cell.querySelector(".attachment-type");
+            if (old) old.remove();
             cell.setAttribute("data-wv-pp-att", (s.type || "") + (s.type && s.type !== "none" && !s.exists ? " missing" : ""));
             const l = s.type ? LOOK[s.type] : null;
             if (!l) { cell.removeAttribute("title"); return; }

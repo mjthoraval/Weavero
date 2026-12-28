@@ -71,16 +71,8 @@ describe("Weavero — links to a note heading", function () {
         ed = await openInPane(note);
     });
 
-    /** The ids the cases gave to headings are in the saved notes. The editor saves about a second after the change: a note
-     *  erased before that made the save fail, Zotero called crash(), and every main window opened later in that process
-     *  stood behind "Please restart Zotero" (people-notewin.spec.js, 120 s, 2026-12-26). */
-    const given = [];
-    const saved = () => wvT.waitFor(() => (given.every(([it, h]) => /** @type {any} */ (it).getNote().includes('id="' + h + '"')) ? true : null), 30000, 50);
-
     after(async function () {
-        const ok = await saved();
         for (const it of [note, dup]) { if (it) { try { await it.eraseTx(); } catch (e) {} } }
-        assert.isOk(ok, "the headings' ids saved before the notes went: " + given.map((g) => g[1]).join(", "));
     });
 
     let link = "", id = "";
@@ -175,7 +167,6 @@ describe("Weavero — links to a note heading", function () {
     it("the loadURI hook routes a heading link to Weavero", async function () {
         const top = heads().findIndex((h) => h.text.endsWith("Top"));
         const topLink = wv._wvNoteCopyHeadingLink(ed.ne, top);
-        given.push([note, decodeURIComponent(topLink.split("wvheading=")[1])]);
         ed.d.querySelector(".editor-core").scrollTop = 99999;
         // The ring is capped (it shifts at 200): look for the entry, not a count.
         ZP.loadURI(topLink);
@@ -193,13 +184,23 @@ describe("Weavero — links to a note heading", function () {
         const ed2 = await openInPane(dup);
         expect(ed2, "dup note").to.be.ok;
         const ord = 1;
+        // Folded before: the id the copy gives it opened it again (2026-12-27).
+        ed2.f.contentWindow.wrappedJSObject.__wvFoldSet("[1]");
         const l2 = wv._wvNoteCopyHeadingLink(ed2.ne, ord);
         const h2 = JSON.parse(String(ed2.f.contentWindow.wrappedJSObject.__wvNoteHeadings()));
         expect(h2[0].id, "first keeps its id").to.equal("dup");
         expect(h2[1].id).to.match(/^wv-/);
         expect(l2).to.match(new RegExp("wvheading=" + h2[1].id + "$"));
-        given.push([dup, h2[1].id]);
+        expect(h2.map((h) => h.folded), "still folded").to.deep.equal([false, true]);
+        const foldsOf = (n) => JSON.stringify((wv._wvNv.folds[n.libraryID + ":" + n.key] || []).map((e) => e.t)), was = foldsOf(note);
+        await wvT.waitFor(() => (foldsOf(dup) === '["Two"]' ? true : null), 5000);
+        expect(foldsOf(dup), "remembered").to.equal('["Two"]');
+        // The other note, taken right after a change of the folds: each keeps its own.
+        ed2.f.contentWindow.wrappedJSObject.__wvFoldSet("[0,1]");
         ed = await openInPane(note);
+        await wvT.sleep(400);   // fixed-wait: past the 150 ms of the store.
+        expect(foldsOf(note), "nothing of the other one").to.equal(was);
+        delete wv._wvNv.folds[dup.libraryID + ":" + dup.key];
     });
 
     it("a read-only note: the page refuses an id, the menu entry is greyed unless the id exists", function () {

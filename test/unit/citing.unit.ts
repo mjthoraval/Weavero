@@ -8,7 +8,7 @@ import { expect } from "chai";
 import { wvCbIndexNew, wvCbPut, WvCbWorkItem, WV_STEP_MS, wvStepClock } from "../../src/lib/ref-citedby";
 import {
     WV_CT_NEW_DAYS, wvCtTypeDefault, wvCtCounted, wvCtToggle, wvCtNeedsRefresh, wvCtCountedOf, wvCtAggregate, wvCtAggregateSteps, wvCtDiff, wvCtStoreNorm,
-    wvCtGroupKey, wvCtGroups, wvCtPublished, wvCtIsSelf, wvCtFilter, wvCtSort, WvCtRow, WvCtView, wvCtViewNew, wvCtMarkSeen, wvCtNewCount, wvCtSlice,
+    wvCtGroupKey, wvCtGroups, wvCtPublished, wvCtIsSelf, wvCtFilter, wvCtSort, WvCtRow, WvCtView, wvCtViewNew, wvCtMarkSeen, wvCtNewCount, wvCtSlice, wvCtFiltersOn, wvCtOwnItems, wvCtOwnNorm,
 } from "../../src/lib/citing";
 
 // H1 / M1 of the 1.3.1 list: the 2,000-citer diff's slices reached 15-17 ms against
@@ -94,6 +94,13 @@ describe("lib/citing -- which works count as my papers", () => {
         expect(works.length).to.equal(87);
         expect(wvCtCountedOf(works, null).length).to.equal(44);
     });
+    it("a toggle keeps the other works' choices; the choices as read back; the library items among them", () => {
+        expect(wvCtToggle({ add: ["W2"], drop: ["W3"] }, { id: "W1", oaType: "article" }, false)).to.deep.equal({ add: ["W2"], drop: ["W3", "W1"] });
+        expect(wvCtOwnNorm({ add: ["W1", "W1", "", 5], drop: "x" })).to.deep.equal({ add: ["W1"], drop: [] });
+        for (const o of [null, "x", {}, { add: [], drop: [] }]) expect(wvCtOwnNorm(o)).to.equal(undefined);
+        expect(wvCtOwnItems({ add: ["item:1/ABCD2345", "W2", "item:7/ABCD2346", "item:1/short"], drop: ["item:7/ABCD2346"] })).to.deep.equal([{ lib: 1, key: "ABCD2345" }]);
+        expect(wvCtOwnItems(null)).to.deep.equal([]);
+    });
 });
 
 describe("lib/citing -- the works citing my papers (the local aggregate)", () => {
@@ -157,6 +164,52 @@ describe("lib/citing -- the works citing my papers (the local aggregate)", () =>
         expect(Math.max(...durs), "the longest step, fake ms (" + durs.length + " steps)").to.be.at.most(most);
         expect(durs.filter((d) => d >= WV_STEP_MS).length, "steps ended by the clock").to.be.above(0);
         expect(JSON.stringify(r.value)).to.equal(JSON.stringify(wvCtAggregate(ix, [5], (id) => big.get(id), 1, (id) => "L1/K" + id)), "the same rows, in the same order");
+    });
+    it("2,000 citers: a pause every 1,000 in each loop, not one for each citer", () => {
+        const big = new Map<number, WvCbWorkItem>();
+        const ix = wvCbIndexNew();
+        for (let i = 0; i < 2000; i++) {
+            const id = 5000000 + i;
+            big.set(id, { id, lib: 1, title: "synthetic citer " + i, ct: "syntheticciter" + i, dois: ["10.9999/s-" + i], first: "citer", year: "2020" });
+            wvCbPut(ix, 6000000 + i, { s: "ft:1:1", src: "ft", p: id, l: 1, g: 1, c: [[0, 5]] });
+        }
+        let asked = 0, steps = 1;
+        const g = wvCtAggregateSteps(ix, [5], (id) => { asked++; return big.get(id); }, 1, (id) => "L1/K" + id, undefined, wvStepClock(WV_STEP_MS, () => 0));
+        expect([g.next().done, g.next().done, asked]).to.deep.equal([false, false, 0], "the citers walked in two steps, no item asked for yet");
+        while (!g.next().done) steps++;
+        expect(steps).to.be.at.most(20);
+    });
+});
+
+describe("lib/citing -- a citing work whose best copy changes", () => {
+    const work = (key: string, doi = "10.1/a") => ({ key, date: daysAgo(3), cites: [5], dois: [doi] });
+    const seen = () => { const s = wvCtDiff(wvCtStoreNorm(null), [work("L7/ABCD2346")], NOW, 1, [5]).store; s.citers["L7/ABCD2346"].seen = true; return s; };
+    it("copied from a group to My Library, it is the same work: still seen, not new, nothing gone", () => {
+        const r = wvCtDiff(seen(), [work("L1/ABCD2345")], NOW, 2, [5]);
+        expect([r.added, r.gone, r.back, r.moved]).to.deep.equal([[], [], [], ["L1/ABCD2345"]]);   // moved: the store is to be written
+        expect(Object.keys(r.store.citers)).to.deep.equal(["L1/ABCD2345"]);
+        expect(r.store.citers["L1/ABCD2345"].seen).to.equal(true);
+    });
+    it("gone, then back under another key: back, as it was", () => {
+        const left = wvCtDiff(seen(), [], NOW, 2, [5]).store, r = wvCtDiff(left, [work("L1/ABCD2345")], NOW, 3, [5]);
+        expect([r.added, r.back, r.store.citers["L1/ABCD2345"].seen, r.store.citers["L1/ABCD2345"].gone]).to.deep.equal([[], ["L1/ABCD2345"], true, undefined]);
+    });
+    it("another DOI, or the old one still there: a new work", () => {
+        expect(wvCtDiff(seen(), [work("L1/ABCD2345", "10.1/b")], NOW, 2, [5]).added).to.deep.equal(["L1/ABCD2345"]);
+        expect(wvCtDiff(seen(), [work("L7/ABCD2346"), work("L1/ABCD2345")], NOW, 2, [5]).added).to.deep.equal(["L1/ABCD2345"]);
+    });
+});
+
+describe("lib/citing -- a paper of mine in two libraries", () => {
+    it("its own PDF, matched to itself by a slip, does not make it cite its copy; one that cites another of mine stays", () => {
+        const it_ = (id: number) => ({ id, lib: id < 10 ? 1 : 7, type: "journalArticle", title: id % 10 === 5 ? "The sound of rain on roads" : "Snow on old bridges", first: "quill", year: 2012, dois: ["10.1/" + (id % 10)] });
+        const rows = (c: number[][]) => {
+            const ix = wvCbIndexNew();
+            wvCbPut(ix, 101, { p: 5, c } as never);
+            return wvCtAggregate(ix, [5, 15, 6, 16], it_ as never, 1, (id: number) => "K" + id).map((r) => r.key + ":" + r.cites.join());
+        };
+        expect(rows([[2, 5, 15]])).to.deep.equal([]);
+        expect(rows([[2, 5, 15], [3, 6, 16]])).to.deep.equal(["K5:6,16"]);
     });
 });
 
@@ -227,6 +280,15 @@ describe("lib/citing -- new since Weavero last looked", () => {
         expect(s.cited).to.deep.equal([5, 6]);
         expect(s.diffs.length).to.equal(1);
     });
+    it("the store as read back: another version is empty, `gone` is kept as it was; marking an unknown citer adds none", () => {
+        const T = "2026-12-01T00:00:00.000Z";
+        const citers = { a: { first: T, seen: false, gone: true }, b: { first: T, seen: false } };
+        expect(wvCtStoreNorm({ v: 2, base: T, cited: [5], citers, diffs: [] })).to.deep.equal({ v: 1, base: null, cited: [], citers: {}, diffs: [] });
+        const s = wvCtStoreNorm({ v: 1, base: T, cited: [5], citers, diffs: [] });
+        expect(s.citers).to.deep.equal(citers);
+        expect(wvCtNewCount(s)).to.equal(1, "a gone one is not new");
+        expect(Object.keys(wvCtMarkSeen(s, ["zz"], true).citers)).to.deep.equal(["a", "b"]);
+    });
 });
 
 describe("lib/citing -- dates, groups, self-citations", () => {
@@ -251,6 +313,11 @@ describe("lib/citing -- dates, groups, self-citations", () => {
         expect(wvCtIsSelf([{ last: "Lee", first: "J." }, { last: "Thoranel", first: "M.-J." }], forms)).to.equal(true);
         expect(wvCtIsSelf([{ last: "Thoranel", first: "Pierre" }], forms)).to.equal(false);
         expect(wvCtIsSelf([], forms)).to.equal(false);
+    });
+    it("two rows of one month are one group; a day and a month with no year is undated", () => {
+        const rows = ["2026-12-03", "2026-12-01", "2026-11-05"].map((d, i) => ({ key: "k" + i, date: d } as WvCtRow));
+        expect(wvCtGroups(rows).map((g) => [g.key, g.rows.map((r) => r.key)])).to.deep.equal([["2026-12", ["k0", "k1"]], ["2026-11", ["k2"]]]);
+        expect(wvCtGroupKey("0000-05-12")).to.equal("");
     });
 });
 
@@ -282,5 +349,27 @@ describe("lib/citing -- the section's search, funnel and sorts", () => {
         expect(wvCtSort(rows, "old").map((r) => r.key)).to.deep.equal(["c", "b", "a"]);
         expect(wvCtSort(rows, "seen").map((r) => r.key)).to.deep.equal(["b", "a", "c"]);
         expect(wvCtSort(rows, "title").map((r) => r.key)).to.deep.equal(["c", "b", "a"]);
+    });
+    it("New and Type excluded hide their rows; the dot counts every value that is on", () => {
+        expect(wvCtFilter(rows, v({ exc: { new: ["1"] } }), NOW).map((r) => r.key)).to.deep.equal(["b", "c"]);
+        expect(wvCtFilter(rows, v({ exc: { type: ["thesis"] } }), NOW).map((r) => r.key)).to.deep.equal(["a", "b"]);
+        expect(wvCtFiltersOn(v({ inc: { new: ["1"], type: ["thesis", "book"] }, exc: { self: ["1"] } }))).to.equal(4);
+        expect(wvCtFiltersOn(wvCtViewNew())).to.equal(0);
+    });
+    it("the sorts: ties by title, oldest and first seen by their own dates, whatever the order given", () => {
+        const r = (key: string, title: string, date: string, first = "2026-01-01"): WvCtRow => ({ key, title, authors: "", venue: "", date, first, type: "journalArticle", self: false, isNew: false, ct: "" });
+        const both = (a: WvCtRow, b: WvCtRow, sort: string) => [wvCtSort([a, b], sort), wvCtSort([b, a], sort)].map((x) => x.map((y) => y.key).join(""));
+        const a = r("a", "Alpha drops", "2026-05-01"), b = r("b", "Beta drops", "2026-05-01");
+        expect(both(a, b, "new")).to.deep.equal(["ab", "ab"]);
+        expect(both(a, b, "title")).to.deep.equal(["ab", "ab"]);
+        expect(wvCtSort([r("u", "Birch bark", ""), r("n", "Alpha", "2020-03-01"), r("o", "Zinnia", "2001-03-01")], "old").map((x) => x.key)).to.deep.equal(["o", "n", "u"]);
+        expect(both(r("x", "X", "2026-12-01", "2026-01-01"), r("y", "Y", "2001-01-01", "2026-06-01"), "seen")).to.deep.equal(["yx", "yx"]);
+    });
+});
+
+describe("lib/citing -- a date without a year", () => {
+    it("is no day, not one of 1900", () => {
+        expect(wvCtPublished("0000-05-12")).to.equal(null);
+        expect(wvCtPublished("1999-05-00")!.toISOString().slice(0, 10)).to.equal("1999-05-01");
     });
 });

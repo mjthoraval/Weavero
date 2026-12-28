@@ -1,0 +1,1352 @@
+[
+    {
+        "file": "src/lib/cite-box.ts",
+        "in": "wvCbNorm",
+        "code": "if (!want.startsWith(units[i].s) && !units[i].s.startsWith(want)) continue;",
+        "fault": "!want.startsWith(units[i].s) && !units[i].s.startsWith(want) can always be false",
+        "verdict": "no difference",
+        "why": "spell gives null for the same starts",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-box.ts",
+        "in": "wvCbNorm",
+        "code": "if (!units.length) return null;",
+        "fault": "!units.length can always be false",
+        "verdict": "no difference",
+        "why": "without units the loop does not run: best stays null",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "agrees",
+        "code": "if (k !== 1 || !(p.authors.length >= 3 || (p.etAl && p.authors.length >= 1))) return -1;",
+        "fault": "k !== 1 can always be false",
+        "verdict": "no difference",
+        "why": "with \"et al.\" matchGroup, the only caller, starts and ends at k = 1",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "agrees",
+        "code": "else if (p.authors.length !== k && !(p.etAl && p.authors.length < k && p.authors.length > 0)) return -1;",
+        "fault": "p.authors.length > 0 can always be true",
+        "verdict": "no difference",
+        "why": "an entry without authors has no first author to equal: -1 at the end",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "authorYear",
+        "code": "while (k > 0 && text[k - 1] === \" \") k--;",
+        "fault": "k > 0 can always be true",
+        "verdict": "no difference",
+        "why": "before the first character there is undefined, which is no space",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "authorYear",
+        "code": "while (nameEnd > 0 && text[nameEnd - 1] === \" \") nameEnd--;",
+        "fault": "nameEnd > 0 can always be true",
+        "verdict": "no difference",
+        "why": "before the first character there is undefined, which is no space",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "authorYear",
+        "code": "if (!got && !member && !seen.agreed && nameEnd >= 0) {",
+        "fault": "!got && !member can always be true",
+        "verdict": "no difference",
+        "why": "a match has set seen.agreed, and a later year of a run has nameEnd = -1: both on the same line",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "bracketNumbers",
+        "code": "if (!s || /[/⁄]/u.test(s)) return null;",
+        "fault": "!s || /[/⁄]/u.test(s) can always be false",
+        "verdict": "no difference",
+        "why": "an empty text, or one with a slash, is neither a number, a range nor a LOCATOR: null further down",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "bracketNumbers",
+        "code": "if (!parts[0]) return null;",
+        "fault": "!parts[0] can always be false",
+        "verdict": "no difference",
+        "why": "an empty first part is no number, and a locator needs k > 0: null further down",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "charIndexOf",
+        "code": "for (let t = a; t < b; t++) if (st.pos[t] >= 0) return st.chs[st.pos[t]].i;",
+        "fault": "st.pos[t] >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "every caller gives a trimmed area that starts on a character",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "closeCites",
+        "code": "if (!/[\\dIl|]/.test(c)) continue;",
+        "fault": "!/[\\dIl|]/.test(c) can always be false",
+        "verdict": "no difference",
+        "why": "CLOSE_RUN must start on one of the same characters",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "entriesInBlock",
+        "code": "const lab = e && e.label ? String(e.label) : \"\";",
+        "fault": "e && e.label can always be true",
+        "verdict": "no difference",
+        "why": "an entry without a label gives the text \"undefined\", which starts no entry",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "entriesInBlock",
+        "code": "else if (ek.length >= BLOCK_HEAD && ek.includes(head)) out.push(i);",
+        "fault": "ek.length >= BLOCK_HEAD can always be true",
+        "verdict": "no difference",
+        "why": "`head` has BLOCK_HEAD characters: a shorter text cannot hold it",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "fullerReadings",
+        "code": "if (!o || o.added || o.type !== \"citation\" || done.has(i)) return;",
+        "fault": "o.type !== \"citation\" can always be false",
+        "verdict": "no difference",
+        "why": "only citations carry refTexts: a link names no entry and is left at `!z.size`",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "hideFalse",
+        "code": "const prev = o > 0 ? text[o - 1] : \"\";",
+        "fault": "o > 0 can always be true",
+        "verdict": "no difference",
+        "why": "before the first character there is undefined, as false as \"\"",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "hideFalse",
+        "code": "while (p >= 0 && LIST_MARK_OR_SPACE.test(text[p])) p--;",
+        "fault": "p >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "before the first character there is undefined, which is no mark of a list",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "hideFalse",
+        "code": "while (q < text.length && LIST_MARK_OR_SPACE.test(text[q])) q++;",
+        "fault": "q < text.length can always be true",
+        "verdict": "no difference",
+        "why": "after the last character there is undefined, which is no mark of a list",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "looseText",
+        "code": "if (q > 0 && /\\p{Lu}/u.test(s[q - 1]) && NAME_PREFIX.test(s.slice(q - 1, p))) continue;",
+        "fault": "q > 0 && /\\p{Lu}/u.test(s[q - 1]) can always be true; also: q > 0 can always be true",
+        "verdict": "no difference",
+        "why": "NAME_PREFIX itself must start on a capital; at q = 0 the slice is empty",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "numbered",
+        "code": "if (kEnd >= 0 && (b >= text.length || st.pos[b] < 0) && st.chs[kEnd].line !== lineAfter(st, b)",
+        "fault": "kEnd >= 0 && (b >= text.length || st.pos[b] < 0) can always be true; also: kEnd >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "the last character is the bracket itself; a character right after it is on its line, so lineAfter says the same",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "numbered",
+        "code": "while (b > t && /[\\s,;–—−‐±-]/u.test(text[b - 1])) b--;",
+        "fault": "b > t can always be true",
+        "verdict": "no difference",
+        "why": "the character at t is a digit, where the loop stops",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "numbersAfterName",
+        "code": "if (marks[p] === \"u\" && /\\d/.test(text[p])) {",
+        "fault": "marks[p] === \"u\" can always be true",
+        "verdict": "no difference",
+        "why": "a digit that is not raised gives an empty list, and hideFalse, the only caller, treats it as null",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "objectRefs",
+        "code": "if (/\\p{Script=Han}/u.test(text)) for (const m of text.matchAll(HAN_WORD)) words.push({ m, han: true });",
+        "fault": "/\\p{Script=Han}/u.test(text) can always be true",
+        "verdict": "no difference",
+        "why": "HAN_WORD needs a Chinese character; the test only saves time",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "objectRefs",
+        "code": "for (let u = it.a; u < it.b; u++) if (st.pos[u] >= 0 && /[\\d.]/.test(text[u])) digits.push(centre(st.chs[st.pos[u]].r));",
+        "fault": "st.pos[u] >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "a place without a character is a space, which is neither a digit nor a stop (same line)",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "openBefore",
+        "code": "for (let k = a - 1; k >= 0 && k >= a - CLOSE_OPEN_BACK; k--) {",
+        "fault": "k >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "before the first character there is undefined, which is no bracket and no stop; the other bound ends the loop",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "openBefore",
+        "code": "else if (c === \".\" && /^\\.\\s+\\p{Lu}/u.test(text.slice(k, k + 3))) return false;",
+        "fault": "c === \".\" can always be true",
+        "verdict": "no difference",
+        "why": "the pattern beside it starts with the stop",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "parseEntry",
+        "code": "const lab = e && e.label ? String(e.label) : \"\";",
+        "fault": "e && e.label can always be true",
+        "verdict": "no difference",
+        "why": "an entry without a label gives the text \"undefined\", which holds no number and starts no entry",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "piecesLeft",
+        "code": "const i = res && res.how === \"dest\" && res.entry ? doc.entries.indexOf(res.entry) : -1;",
+        "fault": "res.how === \"dest\" can always be true",
+        "verdict": "no difference",
+        "why": "wvRefsCardResolve answers \"label\" only when given opts.cites, never given here",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "readNames",
+        "code": "if (t.kind === \"word\" && nameish(t.w)) {",
+        "fault": "t.kind === \"word\" can always be true",
+        "verdict": "no difference",
+        "why": "nameish accepts no other kind of token",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "refusedNumbered",
+        "code": "const prev = a > 0 ? text[a - 1] : \"\";",
+        "fault": "a > 0 can always be true",
+        "verdict": "no difference",
+        "why": "before the first character there is undefined, as false as \"\"",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "stream",
+        "code": "if (accent && letter) accent.line = letter.line;",
+        "fault": "accent && letter can always be true",
+        "verdict": "no difference",
+        "why": "YEAR_ACCENT matches only after a letter, so both characters exist",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "under",
+        "code": "if (p[1] < lo || p[1] > hi) continue;",
+        "fault": "p[1] < lo || p[1] > hi can always be false; also: p[1] < lo can always be false",
+        "verdict": "no difference",
+        "why": "inBox on the next line tests the same boxes with the same margin (0.5); lo and hi only save time",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "wrapped",
+        "code": "if (ra.length !== 1 || !rb.length) return false;",
+        "fault": "ra.length !== 1 can always be false",
+        "verdict": "no difference",
+        "why": "the line above has a character (tested before) and is one line: one box",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "wvCfPickLinks",
+        "code": "if (!r.matched || (r.kind !== \"figure\" && r.kind !== \"table\")) continue;",
+        "fault": "!r.matched || (r.kind !== \"figure\" && r.kind !== \"table\") can always be false",
+        "verdict": "no difference",
+        "why": "objectRefs fills `relink` only with figures and tables that carry `matched`",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "wvCfStyle",
+        "code": "const ay = es.length > 0 && dated * 2 > es.length;",
+        "fault": "es.length > 0 can always be true",
+        "verdict": "no difference",
+        "why": "an empty list has 0 dated entries, and 0 > 0 is false",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "WvCfTargetCache",
+        "code": "if (!rec || rec.sig !== sig) dirty = true;",
+        "fault": "!rec || rec.sig !== sig can always be true",
+        "verdict": "no difference",
+        "why": "the joined content is compared below: only time is lost",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "WvCfTargetCache",
+        "code": "for (const [pi, rec] of this.pages) if (!now.has(pi)) rec.chars = null;",
+        "fault": "!now.has(pi) can always be false",
+        "verdict": "no difference",
+        "why": "only the memory of a released page is kept longer",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "WvCfTargetCache",
+        "code": "if (sectionsKey !== this.secKey) { this.secKey = sectionsKey; this.secs = sections() || []; dirty = true; }",
+        "fault": "sectionsKey !== this.secKey can always be true",
+        "verdict": "no difference",
+        "why": "the same outline is read again and the content compared below: only time is lost",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-find.ts",
+        "in": "WvCfTargetCache",
+        "code": "if (doc !== this.doc) { this.doc = doc; dirty = true; }",
+        "fault": "doc !== this.doc can always be true",
+        "verdict": "no difference",
+        "why": "the content is compared below: only time is lost",
+        "date": "2026-12-26 14:51"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "boxOf",
+        "code": "for (const r of rects) {",
+        "fault": "can be removed: x1 = Math.min(x1, r[0], r[2]); x2 = Math.max(x2, r[0], r[2]); y1 = Math.min(y1, r[1], r[3…",
+        "verdict": "no difference",
+        "why": "an endless box is given every character, link or area; each is still tested",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "family",
+        "code": "function family(fn: string | undefined): string {",
+        "fault": "can be removed: if (!fn) return \"\"; const s = String(fn).replace(/^[A-Z]{6}\\+/, \"\").split(/[-,]/)[0].toLo…",
+        "verdict": "no difference",
+        "why": "its one caller hands over \"\" for no name, which gives \"\" further down too",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "gridIndex",
+        "code": "if (!g.ok) continue;",
+        "fault": "!g.ok can always be false",
+        "verdict": "no difference",
+        "why": "a box of no number is filed apart as too big, and no test made on it passes",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "gridIndex",
+        "code": "if (!g.ok) return [];",
+        "fault": "!g.ok can always be false",
+        "verdict": "no difference",
+        "why": "a box of no number counts as too big: every item is given, and no test made on it passes",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "linkCover",
+        "code": "if (!(all > 0)) return 0;",
+        "fault": "!(all > 0) can always be false",
+        "verdict": "no difference",
+        "why": "an area of no size holds no character: it has no family, so no twin",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "sameLine",
+        "code": "return h > 0 && o / h >= 0.5;",
+        "fault": "h > 0 can always be true",
+        "verdict": "no difference",
+        "why": "a height of 0 overlaps by 0 or less: no number, or minus infinity, never 0.5",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "samePlace",
+        "code": "return s > 0 && o >= 0.5 * s;",
+        "fault": "s > 0 can always be true",
+        "verdict": "no difference",
+        "why": "an area of no size holds no character: it has no family, so no twin",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesHidden",
+        "code": "if (out[i]) continue;",
+        "fault": "out[i] can always be false",
+        "verdict": "no difference",
+        "why": "an area that is out is its own copy at its own place: out again",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesHidden",
+        "code": "if (!on.has(k)) on.set(k, layeredOn(ovs[i].rects, famOf.get(i) as string, other, near));",
+        "fault": "!on.has(k) can always be true",
+        "verdict": "no difference",
+        "why": "the answer is only kept: the next line reads the same",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesHidden",
+        "code": "for (let a = 0; a < chars.length && n < 10; a++) {",
+        "fault": "n < 10 can always be true",
+        "verdict": "no difference",
+        "why": "only whether the count is under 10 is asked: time only",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesHidden",
+        "code": "const cand = cits.filter((i) => famOf.get(i) !== printed && hidden.has(famOf.get(i) as string) && twinOk(i));",
+        "fault": "famOf.get(i) !== printed can always be true",
+        "verdict": "no difference",
+        "why": "a voter's family is never the one it votes for, so hidden never holds printed",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesHidden",
+        "code": "if (!links.length) return out;",
+        "fault": "!links.length can always be false",
+        "verdict": "no difference",
+        "why": "no link, no cover: no area votes",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "if (idx.length && names) {",
+        "fault": "idx.length && names can always be true",
+        "verdict": "no difference",
+        "why": "without characters wordIn gives null, without names no word is a name",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "firstOnly = had.length > 0 && !!inName(fw.name + \" \" + fw.given, had[0]);",
+        "fault": "had.length > 0 can always be true",
+        "verdict": "no difference",
+        "why": "an empty word is no name (hasWord)",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "if ((CONNECTORS.has(nw) && !/^\\p{Lu}\\.?$/u.test(w)) || w === \"&\") {",
+        "fault": "w === \"&\" can always be false",
+        "verdict": "no difference",
+        "why": "\"&\" is in CONNECTORS and no capital letter",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "if (etFirst && lo === lo0) {",
+        "fault": "lo === lo0 can always be true",
+        "verdict": "no difference",
+        "why": "when et al. starts its line wordIn stops at once, so lo has not moved",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "if (s >= 0) {",
+        "fault": "s >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "without a first character prev is empty: no run, no name",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "const others = (i: number) => citations.filter((j) => j !== i).flatMap((j) => cur[j]);",
+        "fault": "j !== i can always be true",
+        "verdict": "no difference",
+        "why": "the characters tried lie outside the area's own box by the same test",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "if (touched.length) {",
+        "fault": "touched.length can always be true",
+        "verdict": "no difference",
+        "why": "with nothing touched no rect lies inside one: no link is dropped",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "if (idx.length) {",
+        "fault": "idx.length can always be true",
+        "verdict": "no difference",
+        "why": "without characters no comparison with their last place is true: nothing is stretched",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cite-zones.ts",
+        "in": "wvCiteZonesPlan",
+        "code": "if (!rects.length) continue;",
+        "fault": "!rects.length can always be false",
+        "verdict": "no difference",
+        "why": "no rect, no character: the next check leaves it",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/cited-keep.ts",
+        "in": "wvCkFresh",
+        "code": "if (!(a.at > 0) || a.at > now + DAY) return false;",
+        "fault": "a.at > 0 can always be true",
+        "verdict": "no difference",
+        "why": "a date of 0, below 0 or NaN fails the comparison of ages on the next line too",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/citing.ts",
+        "in": "wvCtAggregateSteps",
+        "code": "if (!inAtts.has(att)) { inAtts.add(att); atts.push(att); }",
+        "fault": "!inAtts.has(att) can always be true",
+        "verdict": "no difference",
+        "why": "a PDF named twice: wvCbWorksSteps keeps one entry for its paper",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/citing.ts",
+        "in": "wvCtAggregateSteps",
+        "code": "if ((i && i % 1000 === 0) || clk.due()) { yield; clk.resumed(); }",
+        "fault": "i && i % 1000 === 0 can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/dead-rows.ts",
+        "in": "wvDeadLibraryRows",
+        "code": "if (f > 0 && rows[f - 1] && rows[f - 1].type === \"separator\") out.push(f - 1);",
+        "fault": "f > 0 can always be true",
+        "verdict": "no difference",
+        "why": "at f = 0 the row before is undefined: the next condition refuses it",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/feed-score.ts",
+        "in": "wvFdCorpusSteps",
+        "code": "if (i % 64 === 63) yield;",
+        "fault": "i % 64 === 63 can always be true; also: i % 64 === 63 can always be false",
+        "verdict": "no difference",
+        "why": "where the work pauses, not what it finds",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feed-score.ts",
+        "in": "wvFdCosine",
+        "code": "if (a.size > b.size) [a, b] = [b, a];",
+        "fault": "a.size > b.size can always be false; also: a.size > b.size can always be true",
+        "verdict": "no difference",
+        "why": "the same products are added, in another order: time only",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feed-score.ts",
+        "in": "wvFdDocPrint",
+        "code": "h = Math.imul(h ^ c, 16777619) >>> 0;",
+        "fault": "Math.imul(h ^ c, 16777619) >>> 0 → Math.imul(h ^ c, 16777619) >> 0",
+        "verdict": "no difference",
+        "why": "only the sign of the number printed changes: equal stays equal, different stays different",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feed-score.ts",
+        "in": "wvFdDocPrint",
+        "code": "h2 = (Math.imul(h2, 33) + c) >>> 0;",
+        "fault": "(Math.imul(h2, 33) + c) >>> 0 → Math.imul(h2, 33) + c >> 0",
+        "verdict": "no difference",
+        "why": "only the sign of the number printed changes: equal stays equal, different stays different",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feeds-follow.ts",
+        "in": "fit",
+        "code": "if (m === \"exact\") return m;",
+        "fault": "m === \"exact\" can always be false",
+        "verdict": "no difference",
+        "why": "the loop never replaces an exact fit, and the last line gives it",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feeds-follow.ts",
+        "in": "wvFdMoveApply",
+        "code": "if (!m.ask.includes(a.name)) m.ask.push(a.name);",
+        "fault": "!m.ask.includes(a.name) can always be true",
+        "verdict": "no difference",
+        "why": "an asked name is also in seen: it is never planned a second time",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feeds-follow.ts",
+        "in": "wvFdMovePlan",
+        "code": "if (!p.forms.some((v) => wvPpFormKey(v) === k)) p.forms.push(n);",
+        "fault": "!p.forms.some((v) => wvPpFormKey(v) === k) can always be true",
+        "verdict": "no difference",
+        "why": "typed has left out a second name of the same key already",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feeds-follow.ts",
+        "in": "wvFdMoveUndo",
+        "code": "for (const id of u.remove) { const i = recs.findIndex((x) => x.id === id); if (i >= 0) recs.splice(i, 1); }",
+        "fault": "i >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "the plan names only records that are there",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feeds-follow.ts",
+        "in": "wvFdMoveUndo",
+        "code": "if (!r || !r.lines) continue;",
+        "fault": "!r || !r.lines can always be false",
+        "verdict": "no difference",
+        "why": "the plan names only records that have the line",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/feeds-follow.ts",
+        "in": "wvFdMoveUndo",
+        "code": "for (const id of u.unstar) { const r = recs.find((x) => x.id === id); if (r) { r.followed = false; if (!changed.includes(r)) changed.push(r); } }",
+        "fault": "r can always be true",
+        "verdict": "no difference",
+        "why": "the plan names only records that are there",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/graphical-abstract.ts",
+        "in": "wvGaPlaceHeight",
+        "code": "return Math.round(Math.max(40, Math.min(320, width * (ratio && ratio > 0 ? ratio : 0.5))));",
+        "fault": "ratio > 0 can always be true",
+        "verdict": "no difference",
+        "why": "a height over a width is never negative; 0 and none are stopped by the first half",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/links.ts",
+        "in": "MD_REGEX",
+        "code": "return wvIsLocalHost([n >> 8, n & 255, m >> 8, m & 255].join(\".\"));",
+        "fault": "m & 255 → m | 255",
+        "verdict": "no difference",
+        "why": "the last number only has to be digits: the rules below read the first two",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/list-filter.ts",
+        "in": "wvLfFold",
+        "code": "if (/[^\\x00-\\x7f]/.test(t)) t = t.replace(FOLD_EXTRA_RX, (c) => FOLD_EXTRA[c] || c);",
+        "fault": "/[^\\x00-\\x7f]/.test(t) can always be true",
+        "verdict": "no difference",
+        "why": "plain ASCII text holds none of the letters of FOLD_EXTRA_RX: the replacement changes nothing",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/list-filter.ts",
+        "in": "wvLfMarks",
+        "code": "if (!words.some((w) => !!w && whole.indexOf(w) >= 0)) return [];",
+        "fault": "!words.some((w) => !!w && whole.indexOf(w) >= 0) can always be false",
+        "verdict": "no difference",
+        "why": "without the early return the search below finds no word and gives [] too: it saves time",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/list-filter.ts",
+        "in": "wvLfMarks",
+        "code": "if (c < 128) {",
+        "fault": "can be removed: f += c >= 65 && c <= 90 ? String.fromCharCode(c + 32) : s[i]; at.push(i); i++; continue;; also: c < 128 can always be false",
+        "verdict": "no difference",
+        "why": "an ASCII character folded by wvLfFold gives the same character: the branch only saves time",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/list-filter.ts",
+        "in": "wvLfOrderSteps",
+        "code": "const all = wvLfQueryEmpty(q) && !wvLfChipsActive(c);",
+        "fault": "wvLfQueryEmpty(q) && !wvLfChipsActive(c) can always be false",
+        "verdict": "no difference",
+        "why": "wvLfPass lets every row pass an empty query without chips: the shortcut only saves time",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/list-filter.ts",
+        "in": "wvLfOrderSteps",
+        "code": "if (spec && !wvLfSortSame(spec, natural) && out.length > 1) {",
+        "fault": "out.length > 1 can always be true",
+        "verdict": "no difference",
+        "why": "one row or none: sorting it gives the same list, after one more pause",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/merge-order.ts",
+        "in": "wvMergeNativeOldestFirst",
+        "code": "if (!items || items.length < 2) return false;",
+        "fault": "items.length < 2 can always be false",
+        "verdict": "no difference",
+        "why": "an item is not earlier than itself, nor nothing than nothing",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/nondup.ts",
+        "in": "wvNdComponents",
+        "code": "if (rx !== ry) parent.set(rx < ry ? ry : rx, rx < ry ? rx : ry);",
+        "fault": "rx !== ry can always be true",
+        "verdict": "no difference",
+        "why": "with equal roots the line sets a root to itself",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/nondup.ts",
+        "in": "wvNdComponents",
+        "code": "while (c !== r) { const n = parent.get(c)!; parent.set(c, r); c = n; }",
+        "fault": "c !== r can always be false",
+        "verdict": "no difference",
+        "why": "the paths are not shortened: time only",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/nondup.ts",
+        "in": "wvNdRegroup",
+        "code": "if (s === undefined || !touched.has(s) || setOf.get(l[1]) !== s) continue;",
+        "fault": "s === undefined || !touched.has(s) || setOf.get(l[1]) !== s can always be false; also: s === undefined || !touched.has(s) can always be false",
+        "verdict": "no difference",
+        "why": "wvNdRegroupSet drops the links that leave the set, and only touched sets are read",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/nondup.ts",
+        "in": "wvNdRegroup",
+        "code": "if (sx !== undefined && sx === setOf.get(y)) touched.add(sx);",
+        "fault": "sx !== undefined can always be true",
+        "verdict": "no difference",
+        "why": "an undefined set is skipped by the loop below, and no set has that number",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/nondup.ts",
+        "in": "wvNdRegroup",
+        "code": "if (touched.size) {",
+        "fault": "touched.size can always be true",
+        "verdict": "no difference",
+        "why": "with no touched set every link is skipped: time only",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/nondup.ts",
+        "in": "wvNdStoreFromRead",
+        "code": "const fresh = r.status === \"missing\" || (r.status === \"parse-error\" && !!r.movedTo);",
+        "fault": "r.status === \"parse-error\" can always be true",
+        "verdict": "no difference",
+        "why": "lib/store.ts gives movedTo with parse-error only",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/nondup.ts",
+        "in": "wvNdToZoplicate",
+        "code": ".sort((a, b) => (a === \"u\" ? -1 : b === \"u\" ? 1 : Number(a.slice(1)) - Number(b.slice(1))));",
+        "fault": "a === \"u\" can always be false",
+        "verdict": "no difference",
+        "why": "for u the end of the line gives 0 minus the group's number, negative too",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/note-link-edit.ts",
+        "in": "wvLinkSpot",
+        "code": "if (to > from && $from.depth && $to.depth && !$to.parentOffset && !$from.sameParent($to)",
+        "fault": "to > from can always be true",
+        "verdict": "no difference",
+        "why": "with to before from, the start of the one paragraph is never the end of the other",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/note-link-edit.ts",
+        "in": "wvLinkSpot",
+        "code": "for (let i = 0, at = $from.start(); i < $from.parent.childCount && at < to; i++) {",
+        "fault": "i < $from.parent.childCount can always be true",
+        "verdict": "no difference",
+        "why": "to is in the same paragraph, so the last child ends at to or after it",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/note-link-edit.ts",
+        "in": "wvLinkSpot",
+        "code": "if (plain) {",
+        "fault": "plain can always be true",
+        "verdict": "no difference",
+        "why": "the loop only sets plain to false, which it is already",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/open-guard.ts",
+        "in": "wvFileExt",
+        "code": "if (slash >= 0) s = s.slice(slash + 1);",
+        "fault": "slash >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "without a slash, slice(-1 + 1) is the whole name",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/open-guard.ts",
+        "in": "wvFileExt",
+        "code": "while (to > 0 && (s[to - 1] === \"/\" || s[to - 1] === \"\\\\\")) to--;",
+        "fault": "to > 0 can always be true",
+        "verdict": "no difference",
+        "why": "before the first character there is undefined, which is no slash",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/open-guard.ts",
+        "in": "wvFileExt",
+        "code": "while (end > 0 && (s[end - 1] === \".\" || s[end - 1] === \" \")) end--;",
+        "fault": "end > 0 can always be true",
+        "verdict": "no difference",
+        "why": "before the first character there is undefined, which is neither a full stop nor a space",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/open-guard.ts",
+        "in": "wvHasNoExtension",
+        "code": "if (slash >= 0) s = s.slice(slash + 1);",
+        "fault": "slash >= 0 can always be true",
+        "verdict": "no difference",
+        "why": "without a slash, slice(-1 + 1) is the whole name",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/open-guard.ts",
+        "in": "wvIsProgramHeader",
+        "code": "if (!bytes || bytes.length < 2) return false;",
+        "fault": "bytes.length < 2 can always be false",
+        "verdict": "no difference",
+        "why": "a missing byte is -1: no #!, and the length under 4 is refused after it",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/open-guard.ts",
+        "in": "wvIsProgramHeader",
+        "code": "if (bytes.length < 4) return false;",
+        "fault": "bytes.length < 4 can always be false",
+        "verdict": "no difference",
+        "why": "a missing byte is written -1, which no entry of the list holds",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/open-guard.ts",
+        "in": "wvIsProgramHeader",
+        "code": "const b = (i: number) => (i < bytes.length ? bytes[i] : -1);",
+        "fault": "i < bytes.length can always be true",
+        "verdict": "no difference",
+        "why": "b is asked for bytes below the length only: 2 and 4 are checked before",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/ref-choices.ts",
+        "in": "wvRcFromRead",
+        "code": "return { store: wvRcEmpty(), readOnly: !(r.status === \"missing\" || (r.status === \"parse-error\" && !!r.movedTo)) };",
+        "fault": "r.status === \"parse-error\" can always be true",
+        "verdict": "no difference",
+        "why": "lib/store.ts gives movedTo with parse-error only",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/ref-citedby.ts",
+        "in": "cbSectionsFound",
+        "code": "if (own !== last) return { regions: own, how: \"heading\" };",
+        "fault": "own !== last can always be true",
+        "verdict": "no difference",
+        "why": "when own is last the return below gives the same regions and the same how",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/ref-citedby.ts",
+        "in": "wvCbChunksSteps",
+        "code": "if (++n % 200 === 0) yield;",
+        "fault": "++n % 200 === 0 can always be true; also: ++n % 200 === 0 can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the result is the same",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/ref-citedby.ts",
+        "in": "wvCbFilterOfSteps",
+        "code": "if (i) yield;",
+        "fault": "i can always be true",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the result is the same",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/ref-citedby.ts",
+        "in": "wvCbWorksSteps",
+        "code": "if (n >= WORKS_STEP || clk.over()) { n = 0; yield; clk.resumed(); }",
+        "fault": "n >= WORKS_STEP || clk.over() can always be true",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the result is the same",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/ref-citedby.ts",
+        "in": "wvCbWorksSteps",
+        "code": "if (ids.length > 1) {",
+        "fault": "ids.length > 1 can always be true",
+        "verdict": "no difference",
+        "why": "one copy: sorting it gives the same list",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "foundSteps",
+        "code": "if (i % ENTRIES_PER_STEP === ENTRIES_PER_STEP - 1) yield;",
+        "fault": "i % ENTRIES_PER_STEP === ENTRIES_PER_STEP - 1 can always be false; also: i % ENTRIES_PER_STEP === ENTRIES_PER_STEP - 1 can always be true",
+        "verdict": "no difference",
+        "why": "where the work pauses, not what it finds",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "foundSteps",
+        "code": "if (!found[i].length && !dropped) continue;",
+        "fault": "!found[i].length && !dropped can always be false",
+        "verdict": "no difference",
+        "why": "the same is asked again before anything is written",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "sdtPagesSteps",
+        "code": "if (deficit > 0) {",
+        "fault": "deficit > 0 can always be true",
+        "verdict": "no difference",
+        "why": "the loop has the same test",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "sdtPagesSteps",
+        "code": "if (pend && pend.i < pend.n) {",
+        "fault": "pend.i < pend.n can always be true",
+        "verdict": "no difference",
+        "why": "a pend that is used up is null, and one is set only for two letters or more",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "sdtPagesSteps",
+        "code": "if (pend.i >= pend.n) pend = null;",
+        "fault": "pend.i >= pend.n can always be false",
+        "verdict": "no difference",
+        "why": "the two readers of pend test pend.i < pend.n again",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "sdtPagesSteps",
+        "code": "if (shareNext.has(k)) {",
+        "fault": "shareNext.has(k) can always be true",
+        "verdict": "no difference",
+        "why": "for another letter n stays 1: the same width, and the pend is used up from the start",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "sdtPagesSteps",
+        "code": "while (shareNext.has(k + n - 1) && n < 3) n++;",
+        "fault": "n < 3 can always be true",
+        "verdict": "no difference",
+        "why": "the pairs skip the letters they used: never three marked letters in a row",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "sdtPagesSteps",
+        "code": "if (li < ls.length && L === ls[li] && 6 + ci >= L.length && num(L[0]) === 1 && !(pend && pend.i < pend.n) && /\\p{Ll}/u.test(chars[k + 1] || \"\")) {",
+        "fault": "li < ls.length && L === ls[li] can always be true",
+        "verdict": "no difference",
+        "why": "with the lines used up ci is 0 and a line has 7 values or more; before that L is that line",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-cites-found.ts",
+        "in": "sdtPagesSteps",
+        "code": "if (++runs % RUNS_PER_STEP === 0) yield;",
+        "fault": "++runs % RUNS_PER_STEP === 0 can always be true",
+        "verdict": "no difference",
+        "why": "where the work pauses, not what it finds",
+        "date": "2026-12-26 17:46"
+    },
+    {
+        "file": "src/lib/ref-dest.ts",
+        "in": "wvRect4",
+        "code": "if (!r || r.length < 4) return null;",
+        "fault": "!r || r.length < 4 can always be false",
+        "verdict": "no difference",
+        "why": "too few numbers fail the check of the numbers, and none at all is caught: null",
+        "date": "2026-12-26 17:45"
+    },
+    {
+        "file": "src/lib/ref-online.ts",
+        "in": "wvRoNamed",
+        "code": "for (const x of items as unknown[]) { const w = rec(x), d = w && wvRefCleanDOI(plain(w.DOI)); if (w && d) by.set(d, w); }",
+        "fault": "w && d can always be true",
+        "verdict": "no difference",
+        "why": "an answer without a DOI is filed under none, which no entry asks for",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/ref-web.ts",
+        "in": "pdfLinkOk",
+        "code": "if (!g || g.index < 4) continue;",
+        "fault": "g.index < 4 can always be false",
+        "verdict": "no difference",
+        "why": "under four characters printedAs answers absent, and no DOI is so short",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/rel-graph.ts",
+        "in": "downs",
+        "code": "for (const e of edges) if (e.type === type && e.to === end && e.from !== end && !out.includes(e.from)) out.push(e.from);",
+        "fault": "e.from !== end can always be true",
+        "verdict": "no difference",
+        "why": "an end that points to itself is already in the seen set of the walk",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/rel-graph.ts",
+        "in": "ups",
+        "code": "for (const e of edges) if (e.type === type && e.from === end && e.to !== end && !out.includes(e.to)) out.push(e.to);",
+        "fault": "e.to !== end can always be true",
+        "verdict": "no difference",
+        "why": "an end that points to itself is already in the seen set of every walk",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/rel-people.ts",
+        "in": "wvTrPeopleViews",
+        "code": "if (other && other.kind === \"person\" && other.id === rec.id) continue; // a line about oneself",
+        "fault": "other.kind === \"person\" can always be true",
+        "verdict": "no difference",
+        "why": "other is null or a person here; a ref is made on the next line",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/rel-store.ts",
+        "in": "wvTrAdd",
+        "code": "const edges = wvTrEdges(store, t.key).filter((e) => !(e.from === fromId && e.to === toId));",
+        "fault": "e.from === fromId && e.to === toId can always be false",
+        "verdict": "no difference",
+        "why": "the edge left in starts at from, and the walk ends as soon as it reaches from",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/rel-store.ts",
+        "in": "wvTrParseStore",
+        "code": "for (const k of Object.keys(d)) if (k !== \"v\" && k !== \"entities\" && k !== \"relations\") store.extra[k] = d[k];",
+        "fault": "k !== \"v\" && k !== \"entities\" && k !== \"relations\" can always be true; also: k !== \"v\" && k !== \"entities\" can always be true; also: k !== \"v\" can always be true",
+        "verdict": "no difference",
+        "why": "wvTrToDoc, which alone reads extra, leaves out the three names itself",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/rel-store.ts",
+        "in": "wvTrParseStore",
+        "code": "if (REC_ID.test(id)) taken.add(id);",
+        "fault": "REC_ID.test(id) can always be true",
+        "verdict": "no difference",
+        "why": "a new id always has REC_ID's form: an id of another form is never met by one",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/rel-store.ts",
+        "in": "wvTrStoreFromRead",
+        "code": "const fresh = r.status === \"missing\" || (r.status === \"parse-error\" && !!r.movedTo);",
+        "fault": "r.status === \"parse-error\" can always be true",
+        "verdict": "no difference",
+        "why": "lib/store.ts gives movedTo with parse-error only",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/rel-store.ts",
+        "in": "wvTrToDoc",
+        "code": "for (const k of Object.keys(store.extra)) if (!(k in out)) out[k] = store.extra[k];",
+        "fault": "!(k in out) can always be true",
+        "verdict": "no difference",
+        "why": "wvTrParseStore, which alone fills extra, never puts the three names there",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/retraction.ts",
+        "in": "wvRtBook",
+        "code": "if (k === undefined && !deps.prefix(kind, value)) known.set(id, k = null);",
+        "fault": "k === undefined can always be true",
+        "verdict": "no difference",
+        "why": "an answer under a prefix Zotero does not have can only be null, set by this same line",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/same-work.ts",
+        "in": "alike",
+        "code": "if (s === l || (s.length >= MIN_TITLE && l.indexOf(s) >= 0)) return 1;",
+        "fault": "s === l can always be false",
+        "verdict": "no difference",
+        "why": "alike's one caller, otherTitle, has answered equal titles already",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/same-work.ts",
+        "in": "otherTitle",
+        "code": "if (!a.ct || !b.ct || a.ct === b.ct) return false;",
+        "fault": "a.ct === b.ct can always be false",
+        "verdict": "no difference",
+        "why": "two equal titles are alike 1, never under the limit",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/same-work.ts",
+        "in": "versionsOf",
+        "code": "const pre = (x: WvSwItem) => (x.type === \"preprint\" || x.dois.length > 0) && x.dois.every((d) => PREPRINT_DOI.test(d));",
+        "fault": "x.type === \"preprint\" || x.dois.length > 0 can always be true",
+        "verdict": "no difference",
+        "why": "its one caller asks only when both items have a DOI",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/same-work.ts",
+        "in": "wvSwKeys",
+        "code": "for (let y = k; y !== r;) { const x = up.get(y) as string; up.set(y, r); y = x; }",
+        "fault": "y !== r can always be false",
+        "verdict": "no difference",
+        "why": "the paths are not shortened: time only",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/same-work.ts",
+        "in": "wvSwUnion",
+        "code": "for (let y = x; up.get(y) !== r;) { const n = up.get(y) as number; up.set(y, r); y = n; }",
+        "fault": "up.get(y) !== r can always be false",
+        "verdict": "no difference",
+        "why": "the paths are not shortened: time only",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "best",
+        "code": "if (ids.length < 2) return ids;",
+        "fault": "ids.length < 2 can always be false",
+        "verdict": "no difference",
+        "why": "one copy or none: sorting it gives the same list",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "foldSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "foldSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "foldSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "foldSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlCitersMergeSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlCitersSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlCitersSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlRefsSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlRefsSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlRefsSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlRefsSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlRefsSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlRefsSteps",
+        "code": "if (ids.length > 1) named.push(ids);",
+        "fault": "ids.length > 1 can always be true",
+        "verdict": "no difference",
+        "why": "a group of one id: foldSteps joins pairs, there is none in it",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlSetSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.due() can always be false; also: clk.due() can always be true",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlSetSteps",
+        "code": "if (++n % STEP === 0 && clk.over()) { yield; clk.resumed(); }",
+        "fault": "never run: yield; clk.resumed();; also: ++n % STEP === 0 && clk.over() can always be true; also: ++n % STEP === 0 && clk.over() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlSortSteps",
+        "code": "for (let i = 0; i < l.length; i += RUN) { if (clk.over()) { yield; clk.resumed(); } runs.push(l.slice(i, i + RUN).sort(cmp)); }",
+        "fault": "never run: yield; clk.resumed();; also: clk.over() can always be true; also: clk.over() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/set-lists.ts",
+        "in": "wvSlSortSteps",
+        "code": "if (clk.due()) { yield; clk.resumed(); }",
+        "fault": "can be removed: yield; clk.resumed();; also: clk.due() can always be true; also: clk.due() can always be false",
+        "verdict": "no difference",
+        "why": "only a pause between two steps: the rows are the same, the work gives way sooner or later",
+        "date": "2026-12-26 17:47"
+    },
+    {
+        "file": "src/lib/text-unreadable.ts",
+        "in": "unreadable",
+        "code": "if (!tok) continue;",
+        "fault": "!tok can always be false",
+        "verdict": "no difference",
+        "why": "an empty piece adds nothing to any of the counts",
+        "date": "2026-12-26 17:42"
+    },
+    {
+        "file": "src/lib/text-unreadable.ts",
+        "in": "wvTextUnreadable",
+        "code": "if (t.length < MIN_CHARS) return false;",
+        "fault": "t.length < MIN_CHARS can always be false",
+        "verdict": "no difference",
+        "why": "unreadable counts the characters again, never more than the length: time only",
+        "date": "2026-12-26 17:42"
+    }
+]

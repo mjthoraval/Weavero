@@ -69,8 +69,8 @@ describe("Weavero — open links to a note", function () {
 
     it("a group's note carries the group's id, as Better Notes writes it", function () {
         const orig = Zotero.Groups.getGroupIDFromLibraryID;
-        Zotero.Groups.getGroupIDFromLibraryID = () => 5499703;
-        try { assert.strictEqual(wv._buildNoteLink({ libraryID: 987, key: "ABCD2345" }), "zotero://note/5499703/ABCD2345/"); }
+        Zotero.Groups.getGroupIDFromLibraryID = () => 1234567;
+        try { assert.strictEqual(wv._buildNoteLink({ libraryID: 987, key: "ABCD2345" }), "zotero://note/1234567/ABCD2345/"); }
         finally { Zotero.Groups.getGroupIDFromLibraryID = orig; }
     });
 

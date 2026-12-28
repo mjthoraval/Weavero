@@ -55,9 +55,11 @@ import { wvSvgEl } from "../lib/svg";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, wvPopupHost, winOf } from "../lib/dom";
 import { wvRowStopWire } from "../lib/row-stop";
+import { wvRowsReach } from "../lib/rows-rest";
 import { wvMenuItem } from "../lib/menu";
 import { wvMainWins } from "../lib/windows";
-import { WV_SH_CSS, WvShUsual, wvShArm, wvShDispose, wvShDrop, wvShFit, wvShForget } from "../lib/section-head";
+import { WV_SH_CSS, WvShUsual, wvShArm, wvShDispose, wvShDrop, wvShFit, wvShForget, wvShSortFit } from "../lib/section-head";
+import { wvFocusRow, wvHoldPaneScroll, wvSecLeave, wvSecTake } from "../lib/pane-hold";
 import { WV_LS_BUTTON, WV_LS_CSS, WvLsFilter, wvLsDrop, wvLsRemove, wvLsSync } from "./list-source";
 import {
     WvLfRow, WvLfQuery, WvLfChipsOn, WvLfChipSet, WvLfField, WvLfDir, WvLfOrderSpec, WvLfSortLike, WV_LF_FIELDS, WV_LF_FIELD_DIR,
@@ -119,6 +121,8 @@ export const WV_LF_SORTBOX = "wv-lf-sortbox";
 const SORT_DROP = "wv-lf-sortdrop";
 const SORT_LAB = "wv-lf-sortlab";
 const SORT_DIR = "wv-lf-sortdir";
+/** In the word's place where it has no room (lib/section-head.ts wvShSortFit). */
+const SORT_IC = "wv-lf-sortic";
 /** The reader's chip chevron (reader-panels.ts RP_OUTLINE_CHEVRON), 8 px. */
 const CHEVRON_PATH = "M0 2.70711L4 6.70711L8 2.70711L7.29289 2L4 5.29289L0.707107 2L0 2.70711Z";
 /** A click right after a key press on a chip is that press (the button's own
@@ -129,6 +133,8 @@ const KEY_CLICK_MS = 400;
 export interface WvLfList {
     /** The section's kind: its sort pref (`weavero.listSort.<kind>`), its words. */
     kind: string;
+    /** Whose words the search line takes ("references", "citedBy") when `kind` has none of its own. */
+    words?: string;
     /** The item the section shows (its state resets for another). */
     item: number;
     /** The rows the filter works on, in the list's own order. */
@@ -145,8 +151,12 @@ export interface WvLfList {
     /** The order `rows` is in (a spec, or a stored form: "paper", "year:desc");
      *  the sort menu marks its field "(default)". */
     natural: WvLfSortLike;
+    /** The order until one is chosen, when it is not `natural`. */
+    first?: WvLfSortLike;
     /** The fields the section offers, in the menu's order. */
     sorts: WvLfField[];
+    /** A short list (connections-sort.ts): its order alone is made here, nothing drawn but by _wvLfBarePut. */
+    bare?: boolean;
     /** In library / Not in library chips (none of today's lists: References'
      *  header chips filter those, MJT 2026-11-21). */
     libChips: boolean;
@@ -240,15 +250,36 @@ interface LfState {
     rel: LfRel | null;
     /** The order the list was last drawn in: it stays while the relevance is computed. */
     by: WvLfOrderSpec | null;
+    /** Its order stopped, or came, while the section showed an item without a list: to be drawn when it is back (_wvLfBack). */
+    owed: boolean;
     /** What each line shows: the search line's, the chips' line's and its
      *  chips' signatures (written when they change). */
     qSig: string;
     fSig: string;
     chipSig: string;
+    /** The keyboard goes back to the field, its caret there, once it is drawn (LfLeft). */
+    at: [number, number] | null;
 }
 
 /** The dropdown chip's tooltip: "Sort order", the field, then what there is to say of the relevance (_wvLfRelNotes). */
 const sortTip = (field: string, notes: string[] = []): string => [wvStr("weavero-lf-sort-button", null, "title"), wvStr("weavero-lf-sort", { field }, "label"), ...notes].join("\n");
+
+/** The tooltip of `els`, at a few rows of the list `kind`, yours first (connections.ts): their order, and with `all` (there is a
+ *  "Show All") the whole list's, read when it is pointed at: it can be sorted anew meanwhile. `numbered`: its entries have numbers. */
+export function wvLfShortTip(els: Array<Element | null>, kind: "references" | "citedBy", all: boolean, numbered: boolean): void {
+    for (const el of els) {
+        if (!el) continue;
+        const say = (): void => { const lp = wvLivePlugin() as unknown as { _wvLfShortTip(k: string, a: boolean, n: boolean): string } | null; if (lp) el.setAttribute("title", lp._wvLfShortTip(kind, all, numbered)); };
+        say();
+        el.addEventListener("mouseenter", say);
+    }
+}
+
+/** What of it goes on in a section Zotero builds anew (lib/pane-hold.ts wvSecLeave); `at`: the field had the keyboard, its
+ *  caret there. */
+interface LfLeft { openQ: boolean; openF: boolean; text: string; chips: WvLfChipsOn; at: [number, number] | null }
+/** The search fields that have the keyboard: one taken out of the window never lost it to something else. */
+const lfTyping: WeakSet<Element> = new WeakSet();
 
 /** The filter's state, per section body. */
 const lfStates: WeakMap<any, LfState> = new WeakMap();
@@ -342,18 +373,6 @@ export function wvLfMarkEl(el: any, words: string[]) {
     } catch (e) {}
 }
 
-/** The item pane keeps its scroll while a section's list shrinks under it
- *  (refs.ts refsHoldPaneScroll, the same rule). */
-function holdPaneScroll(el: any) {
-    try {
-        const det: any = el && el.closest ? el.closest("item-details") : null;
-        const pp: any = det && det._paneParent;
-        if (!pp || !pp.clientHeight || typeof det._minScrollHeight !== "number") return;
-        const need = pp.scrollTop + pp.clientHeight;
-        if (det._minScrollHeight < need) det._minScrollHeight = need;
-    } catch (e) {}
-}
-
 /** The lines' look: Zotero's row geometry (the body 4 px in, as the rows), the
  *  field and chips in Zotero's fills; never wider than the pane. The header
  *  buttons as Zotero draws a toolbarbutton (_toolbarbutton.scss): open, the
@@ -392,6 +411,7 @@ collapsible-section > .head > .${WV_LF_SORTBOX}[hidden] { display: none; }
 .${SORT_DROP} > .${SORT_LAB} { flex: 0 1 auto; min-width: 0; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
 .${SORT_DROP} > .wv-lf-sortcaret { flex: none; display: inline-flex; opacity: 0.6; }
 .${SORT_DROP} > .wv-lf-sortcaret > svg { width: 8px; height: 8px; fill: currentColor; stroke: none; }
+.${SORT_DROP} > .${SORT_IC} { display: none; }
 /* As high as the chip it follows: the arrow is drawn by whatever font has one, higher than the words' in some (1 px on
    GitHub's Ubuntu and Windows, cifix141), and stretched the chip beside it. */
 .${WV_LF_SORTBOX} > .${SORT_DIR} { flex: none; line-height: 0; padding: 1px 5px 1px 3px; border-inline-start: none; border-start-start-radius: 0; border-end-start-radius: 0; font-size: 11px; font-weight: 600; }
@@ -411,6 +431,9 @@ collapsible-section > .head > .${WV_LF_SORTBOX}[hidden] { display: none; }
 .wv-lf-chip > .wv-lf-chip-n { margin-inline-start: 4px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 mark.wv-lf-hl { background: color-mix(in srgb, var(--color-accent, Highlight) 28%, transparent); color: inherit; border-radius: 2px; }
 .wv-lf-none { padding: 2px 4px; color: var(--fill-secondary, GrayText); }
+.wv-lf-none > .wv-lf-clear { border-radius: 3px; text-decoration: underline; cursor: default; }
+.wv-lf-none > .wv-lf-clear:hover { color: var(--fill-primary, CanvasText); }
+.wv-lf-none > .wv-lf-clear:focus-visible { outline: 2px solid var(--color-focus-outer, Highlight); }
 collapsible-section > .head > toolbarbutton:is(.${WV_LF_BUTTON}, .${WV_LF_FBUTTON})[data-wv-lf-open] { background-color: var(--fill-quinary, rgba(128,128,128,0.15)); }
 collapsible-section > .head > toolbarbutton:is(.${WV_LF_BUTTON}, .${WV_LF_FBUTTON})[data-wv-lf-on] { background-color: var(--fill-quarternary, rgba(128,128,128,0.3)); }
 @media (forced-colors) { collapsible-section > .head > toolbarbutton:is(.${WV_LF_BUTTON}, .${WV_LF_FBUTTON})[data-wv-lf-on] { outline: 1px solid SelectedItem; } }
@@ -426,6 +449,20 @@ function lfUsualHeads(): WvShUsual[] {
     const lp = wvLivePlugin() as unknown as { _wvFdOn(): boolean } | null;
     const both: WvLfField[] = ["year", "cited", ...(lp && lp._wvFdOn() ? ["relevance" as const] : []), "title", "author", "added"];
     return [of("weavero-refs-header", { total: 888 }, ["paper", ...both]), of("weavero-citedby-header", { count: 888 }, both)];
+}
+
+/** The sheet of these lines, for a list drawn outside a section of its own (connections.ts). */
+export function wvLfStyle(doc: Document): void { wvInjectStyle(doc, STYLE_ID, LF_CSS); }
+
+/** Nothing of `kind` passes the filter: one line in `list` says so, with "Clear filter", which does `clear`. */
+export function wvLfNoneLine(doc: Document, kind: "references" | "citedBy", list: Element, clear: () => void): void {
+    const box = wvHtmlEl(doc, "div", "wv-lf-none", wvStr("weavero-lf-none", { kind }, null) + " ", list);
+    const el = wvHtmlEl(doc, "span", "wv-lf-clear wv-cb-unfilter", wvStr("weavero-tabs-filter-clear", null, null), box) as HTMLElement;
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    const act = (e: Event): void => { e.preventDefault(); e.stopPropagation(); try { clear(); } catch (x) { Zotero.logError(x as Error); } };
+    el.addEventListener("click", (e) => { if (e.button === 0) act(e); });
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") act(e); });
 }
 
 class _ListFilterMixin {
@@ -449,6 +486,12 @@ class _ListFilterMixin {
     _wvLfSectionDestroy(body: any) {
         try {
             const st = lfStates.get(body);
+            if (st && (st.openQ || st.openF)) {
+                const f = body.querySelector(":scope > .wv-lf-bar > .wv-lf-qline .wv-lf-input") as HTMLInputElement | null;
+                const at = f && lfTyping.has(f) ? [f.selectionStart || 0, f.selectionEnd || 0] : null;
+                wvSecLeave(body, "lf:" + st.kind, st.item, { openQ: st.openQ, openF: st.openF, text: st.text, chips: st.chips, at } as LfLeft);
+            }
+            (this as unknown as { _wvRmLeave?(b: Element): void })._wvRmLeave?.(body);
             if (st) { if (st.run) st.run.stop = true; this._wvLfRelStop(st); wvClearTimeout(st.debT); st.debT = null; st.list = null; }
             lfStates.delete(body);
             lfBodies.delete(body);
@@ -482,7 +525,10 @@ class _ListFilterMixin {
         let st = lfStates.get(body);
         if (!st || st.item !== list.item || st.kind !== list.kind) {
             if (st) { if (st.run) st.run.stop = true; this._wvLfRelStop(st); wvClearTimeout(st.debT); }
-            st = { item: list.item, kind: list.kind, openQ: false, openF: false, text: "", q: wvLfParse(""), chips: wvLfChipsNone(), debT: null, run: null, res: null, chipSet: null, list: null, rel: null, by: null, qSig: "", fSig: "", chipSig: "" };
+            st = { item: list.item, kind: list.kind, openQ: false, openF: false, text: "", q: wvLfParse(""), chips: wvLfChipsNone(), debT: null, run: null, res: null, chipSet: null, list: null, rel: null, by: null, owed: false, qSig: "", fSig: "", chipSig: "", at: null };
+            const was = wvSecTake<LfLeft>(body, "lf:" + list.kind, list.item);
+            // Words typed a moment before are applied: the field shows them.
+            if (was) Object.assign(st, was, { q: wvLfParse(was.text) });
             lfStates.set(body, st);
             for (const b of Array.from(lfBodies)) if (!b.isConnected) lfBodies.delete(b);
         }
@@ -498,6 +544,9 @@ class _ListFilterMixin {
         return { field: f, dir: WV_LF_FIELD_DIR[f] };
     }
 
+    /** The order `list` has until one is chosen. */
+    _wvLfFirstOf(list: WvLfList): WvLfOrderSpec { return wvLfSortParse(list.first) || this._wvLfNaturalOf(list); }
+
     /** The sort chosen last for `list`'s kind (`weavero.listSort.<kind>`, either
      *  form: wvLfSortParse), when the list offers its field; else the list's own
      *  order. */
@@ -505,7 +554,16 @@ class _ListFilterMixin {
         let v = "";
         try { v = String(Zotero.Prefs.get("weavero.listSort." + list.kind) || ""); } catch (e) {}
         const s = wvLfSortParse(v);
-        return s && list.sorts.indexOf(s.field) >= 0 ? s : this._wvLfNaturalOf(list);
+        return s && list.sorts.indexOf(s.field) >= 0 ? s : this._wvLfFirstOf(list);
+    }
+
+    /** wvLfShortTip's words. The fields and the own order are those of refs.ts _wvRefsLfList and cited-by.ts _wvCbLfList. */
+    _wvLfShortTip(kind: "references" | "citedBy", all: boolean, numbered: boolean): string {
+        const P = this as unknown as { _wvFdOn(): boolean }, refs = kind === "references";
+        const sorts = WV_LF_FIELDS.filter((f) => (f === "paper" ? refs : f === "cited" ? this._wvLfCitesOn() : f === "relevance" ? P._wvFdOn() : f !== "set"));
+        const s = this._wvLfSortOf({ kind, sorts, natural: refs ? "paper" : { field: "year", dir: "desc" } } as unknown as WvLfList);
+        const how = !all ? "none" : s.field === "paper" ? (numbered ? "numbered" : "paper") : s.field === "year" && s.dir === "desc" ? "newest" : "sorted";
+        return wvStr("weavero-conn-order", { all: how, field: wvStr("weavero-lf-sort", { field: s.field }, "label"), order: wvStr("weavero-lf-sort-dir", { order: this._wvLfDirWord(s) }, "title") }, null);
     }
 
     /** The chips a computation may apply: none while their interface is off
@@ -525,6 +583,7 @@ class _ListFilterMixin {
         try {
             const st = this._wvLfStateOf(body, list);
             st.list = list;
+            st.owed = false;
             const able = list.total > 0;
             if (!able && (st.openQ || st.openF || st.text || wvLfChipsActive(st.chips))) this._wvLfReset(st);
             const chips = this._wvLfChipsOf(st);
@@ -538,8 +597,11 @@ class _ListFilterMixin {
             const by = !rel || rel.ready ? sort : st.by && st.by.field !== "relevance" ? st.by : nat;
             if (rel && rel.ready && st.by && !wvLfSortSame(st.by, by)) rel.turn = true;
             st.by = by;
-            this._wvLfSortSync(body, doc, list, able ? sort : null, rel);
+            // The short list's own pick (lib/conn-section.ts wvConnPick) reads no facet.
+            if (list.bare && sort.field === "mine") return plain;
+            if (!list.bare) this._wvLfSortSync(body, doc, list, able ? sort : null, rel);
             const bar = (view: WvLfView | null, on: boolean) => {
+                if (list.bare) return;
                 this._wvLfBarSync(body, doc, st, list, view, on);
                 wvLsSync(body, able && list.src ? list.src : null, on && st.openQ);
             };
@@ -668,7 +730,7 @@ class _ListFilterMixin {
                 if (me.stop || P._wvDestroyed || st.run !== me || lfStates.get(body) !== st || !shows(body, list.item)) {
                     stat.stopped = true;
                     try { g.return(undefined as any); } catch (e) {}
-                    if (st.run === me) st.run = null;
+                    if (st.run === me) { st.run = null; st.owed = true; }
                     return;
                 }
                 const t0 = nowMs();
@@ -716,29 +778,43 @@ class _ListFilterMixin {
     }
 
     /** The scores of `rel`'s rows, once the section is open and has a size: an item only passed by, or a folded
-     *  section, costs nothing. */
+     *  section, costs nothing. It ends too when the section shows another item: hidden there, its state is still this
+     *  item's, and Zotero does not draw it when the item is back (_wvLfBack does). */
     _wvLfRelRun(body: Element, st: LfState, r: LfRel, rel: WvLfRel) {
         const P = this as unknown as LfRank & { _wvDestroyed?: boolean };
         const me: NonNullable<LfRel["run"]> = { stop: false, seen: null };
         r.run = me;
         r.asked = true;
-        const alive = () => !me.stop && !P._wvDestroyed && lfStates.get(body) === st && shows(body, st.item);
+        const ours = () => !me.stop && !P._wvDestroyed && lfStates.get(body) === st, alive = () => ours() && shows(body, st.item);
         const end = (done: boolean | null) => {
             if (r.run !== me) return;
             r.run = null;
-            if (!alive()) return;
-            if (done === null) r.failed = true;
+            if (!ours()) return;
+            const here = alive();
+            // Stopped by the item that came is no failure.
+            if (done === null) r.failed = here;
             else if (done || r.busy) { r.gen++; r.turn = true; }
-            if (done || r.busy) this._wvLfRedraw(body);
+            // Nothing missing and nothing new: the order stands; away, its check is for the next drawing.
+            if (!done && !r.busy) { if (!here) r.asked = false; }
+            else if (here) this._wvLfRedraw(body);
+            else st.owed = true;
         };
-        const go = () => { if (alive()) P._wvFdRank(rel.rows.map((x) => rel.row(x)), alive).then(end, (e: unknown) => { Zotero.debug("[Weavero] list relevance err: " + (e instanceof Error ? e.message : "")); end(null); }); };
+        const go = () => { if (!alive()) end(null); else P._wvFdRank(rel.rows.map((x) => rel.row(x)), alive).then(end, (e: unknown) => { Zotero.debug("[Weavero] list relevance err: " + (e instanceof Error ? e.message : "")); end(null); }); };
         const open = () => { const b = body.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
         wvTimeout(() => {
-            if (!alive()) return;
+            if (!alive()) { end(null); return; }
             if (open()) { go(); return; }
             me.seen = new (winOf(body)).ResizeObserver(() => { if (!me.seen || !open()) return; me.seen.disconnect(); me.seen = null; go(); });
             me.seen!.observe(body);
         }, REL_WAIT_MS);
+    }
+
+    /** `body`'s section may show the item it is still drawn for again, after one without a list: drawn once more when its
+     *  order is owed (LfState). A little later: when Zotero draws it after all, nothing is owed any more. */
+    _wvLfBack(body: Element) {
+        const st = lfStates.get(body);
+        if (!st || !st.owed || !shows(body, st.item)) return;
+        wvTimeout(() => { if (st.owed && lfStates.get(body) === st && shows(body, st.item)) this._wvLfRedraw(body); }, 0);
     }
 
     _wvLfRelStop(st: LfState) {
@@ -785,7 +861,7 @@ class _ListFilterMixin {
             const st = lfStates.get(body);
             const lp: any = wvLivePlugin();
             if (!st || !st.list || !lp || typeof lp[st.list.redraw] !== "function") return;
-            holdPaneScroll(body);
+            wvHoldPaneScroll(body);
             lp[st.list.redraw](body);
         } catch (e) { Zotero.debug("[Weavero] list filter redraw err: " + e); }
     }
@@ -850,10 +926,16 @@ class _ListFilterMixin {
             if (q) {
                 const input: any = q.querySelector(".wv-lf-input");
                 if (input && input.value !== st.text && doc.activeElement !== input) input.value = st.text;
+                if (input && st.at) {
+                    const at = st.at, ae = doc.activeElement;
+                    st.at = null;
+                    // Not from what the user went to since.
+                    if (!ae || ae === doc.documentElement || ae === doc.body) { input.focus({ preventScroll: true }); input.setSelectionRange(at[0], at[1]); }
+                }
                 const sig = list.kind + "|" + n + "|" + count;
                 if (sig !== st.qSig) {
                     st.qSig = sig;
-                    if (input) input.setAttribute("placeholder", wvStr("weavero-lf-placeholder", { kind: list.kind, count: n }, "placeholder"));
+                    if (input) input.setAttribute("placeholder", wvStr("weavero-lf-placeholder", { kind: list.words || list.kind, count: n }, "placeholder"));
                     const c = q.querySelector(".wv-lf-count");
                     if (c) c.textContent = count;
                 }
@@ -873,13 +955,27 @@ class _ListFilterMixin {
 
     // ---- the sort, in the header ------------------------------------------------------
 
+    /** What the control of the short list kept at `anchor` (WvLfList.bare) says; "" without a list. */
+    _wvLfBareSig(anchor: Element): string {
+        const st = lfStates.get(anchor), list = st && st.list;
+        if (!st || !list) return "";
+        const sort = this._wvLfSortOf(list);
+        return [wvLfSortStr(sort), ...(st.rel ? this._wvLfRelNotes(list, st.rel) : [])].join("\n");
+    }
+
+    /** That control, drawn in the head over `at`, before its tiles. */
+    _wvLfBarePut(anchor: Element, at: Element) {
+        const st = lfStates.get(anchor), list = st && st.list;
+        if (st && list) this._wvLfSortSync(anchor, at.ownerDocument, list, this._wvLfSortOf(list), st.rel, at);
+    }
+
     /** The sort's chips in `body`'s section header as `sort` says (null: hidden,
      *  a list too short): built once, before Weavero's header buttons; the
      *  field's label and the arrow written when they change. Mutation-quiet: the
      *  view runs at every draw. A box of another instance is made again. */
-    _wvLfSortSync(body: any, doc: any, list: WvLfList, sort: WvLfOrderSpec | null, rel: LfRel | null = null) {
+    _wvLfSortSync(body: any, doc: any, list: WvLfList, sort: WvLfOrderSpec | null, rel: LfRel | null = null, over: Element = body) {
         try {
-            const sec = body && body.closest ? body.closest("collapsible-section") : null;
+            const sec = over && over.closest ? over.closest("collapsible-section") : null;
             const head = sec ? sec.querySelector(":scope > .head") : null;
             if (!head) return;
             const P: any = this;
@@ -891,11 +987,14 @@ class _ListFilterMixin {
             if (!box) box = this._wvLfSortBuild(body, doc, tag);
             // Before Weavero's header buttons (the source filter's lit funnel, the funnel
             // while the chips are on, the magnifier), else before the twisty.
-            const at = head.querySelector(":scope > ." + WV_LS_BUTTON) || head.querySelector(":scope > ." + WV_LF_SECTION_BUTTONS[0].type) || head.querySelector(":scope > .twisty");
+            // In a line of the Connections section, before the tiles too.
+            const at = (list.first && head.querySelector(":scope > :is(.wv-refs-chips, .wv-sh-less)")) || head.querySelector(":scope > ." + WV_LS_BUTTON) || head.querySelector(":scope > ." + WV_LF_SECTION_BUTTONS[0].type) || head.querySelector(":scope > .twisty");
             if (at) { if (box.nextElementSibling !== at) head.insertBefore(box, at); }
             else if (box.parentNode !== head) head.appendChild(box);
             wvSetBoolAttr(box, "hidden", false);
             const notes = rel ? this._wvLfRelNotes(list, rel) : [];
+            // In a line of the Connections section the arrow can be left out (wvShSortFit): its words are here too.
+            if (list.first && wvLfFieldHasDir(sort.field)) notes.unshift(wvStr("weavero-lf-sort-dir", { order: this._wvLfDirWord(sort) }, "title"));
             const sig = [list.kind + "|" + wvLfSortStr(sort), ...notes].join("\n");
             if (box.getAttribute("data-wv-lf-sig") === sig) return;
             box.setAttribute("data-wv-lf-sig", sig);
@@ -924,6 +1023,7 @@ class _ListFilterMixin {
                 }
                 else dir.removeAttribute("data-wv-lf-dir");
             }
+            if (list.first) wvShSortFit(head);
         } catch (e) { Zotero.debug("[Weavero] list sort chips err: " + e); }
     }
 
@@ -931,6 +1031,7 @@ class _ListFilterMixin {
     _wvLfDirWord(sort: WvLfOrderSpec): string {
         const up = sort.dir === "asc";
         if (sort.field === "cited") return up ? "least" : "most";
+        if (sort.field === "set") return up ? "fewset" : "mostset";
         if (sort.field === "relevance") return up ? "lessrel" : "morerel";
         if (sort.field === "title" || sort.field === "author") return up ? "az" : "za";
         return up ? "oldest" : "newest";
@@ -948,6 +1049,7 @@ class _ListFilterMixin {
         drop.setAttribute("type", "button");
         drop.setAttribute("aria-haspopup", "menu");
         drop.setAttribute("aria-expanded", "false");
+        wvSvgEl(doc, "path", { d: "M1 2H9M1 5H6.5M1 8H4" }, wvSvgEl(doc, "svg", { viewBox: "0 0 10 10", width: 10, height: 10, "aria-hidden": "true" }, wvHtmlEl(doc, "span", SORT_IC, undefined, drop)));
         wvHtmlEl(doc, "span", SORT_LAB, undefined, drop);
         const caret = wvHtmlEl(doc, "span", "wv-lf-sortcaret", undefined, drop);
         caret.setAttribute("aria-hidden", "true");
@@ -1001,7 +1103,10 @@ class _ListFilterMixin {
         input.setAttribute("type", "text");
         input.setAttribute("spellcheck", "false");
         wvHtmlEl(doc, "span", "wv-lf-count", undefined, q);
+        input.addEventListener("focus", () => { lfTyping.add(input); });
+        input.addEventListener("blur", () => { if (input.isConnected) lfTyping.delete(input); });
         input.addEventListener("input", () => {
+            lfTyping.add(input);
             try { const lp: any = wvLivePlugin(); if (lp) lp._wvLfTyped(body, String(input.value || ""), false); } catch (e) {}
         });
         input.addEventListener("keydown", (e: any) => {
@@ -1181,7 +1286,7 @@ class _ListFilterMixin {
         }
         if (e.key === "ArrowDown") {
             const row = this._wvLfRowAt(body, 0);
-            if (row) { e.preventDefault(); e.stopPropagation(); row.setAttribute("tabindex", "-1"); row.focus(); }
+            if (row) { e.preventDefault(); e.stopPropagation(); row.setAttribute("tabindex", "-1"); wvFocusRow(row); }
         }
     }
 
@@ -1217,6 +1322,7 @@ class _ListFilterMixin {
                 try {
                     const row = e.target && e.target.closest ? e.target.closest("[data-wv-lf-row]") : null;
                     if (!row || e.target !== row) return;
+                    wvRowsReach(list, e);
                     // A multi-selectable list (the LIBRARY's References / Cited by, refs-multi.ts): its
                     // keys first -- the items list's Up / Down / Shift / Ctrl / Space / Ctrl+A / Enter.
                     if (list.getAttribute("aria-multiselectable") === "true") {
@@ -1235,7 +1341,7 @@ class _ListFilterMixin {
                             return;
                         }
                         const next = rows[k];
-                        if (next) { next.setAttribute("tabindex", "-1"); next.focus(); }
+                        if (next) { next.setAttribute("tabindex", "-1"); wvFocusRow(next); }
                         return;
                     }
                     // A paper's row (References, Citing Papers): Enter opens the paper, as its
@@ -1288,7 +1394,7 @@ class _ListFilterMixin {
             const old = doc.getElementById(MENU_ID);
             if (old) { try { old.hidePopup(); } catch (e) {} old.remove(); }
             const cur = this._wvLfSortOf(list);
-            const nat = this._wvLfNaturalOf(list);
+            const nat = this._wvLfFirstOf(list);
             const pop = doc.createXULElement("menupopup");
             pop.id = MENU_ID;
             pop.setAttribute("data-wv-tag", P._wvWireTag());

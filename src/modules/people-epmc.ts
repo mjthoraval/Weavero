@@ -8,18 +8,18 @@
 import { wvCoWhy } from "../lib/cited-online";
 import { wvLivePlugin } from "../lib/live";
 import { wvPpCacheOf } from "../lib/people-asked";
-import { WV_PP_EPMC_ABS, WvPpEpmcOn, WvPpEpmcWork, wvPpEpmcAbstracts, wvPpEpmcAbsUrl, wvPpEpmcJoin, wvPpEpmcPage, wvPpEpmcWork, wvPpEpmcWorks } from "../lib/people-epmc";
+import { WV_PP_EPMC_ABS, WvPpEpmcOn, WvPpEpmcWork, wvPpEpmcAbsOld, wvPpEpmcAbstracts, wvPpEpmcAbsUrl, wvPpEpmcJoin, wvPpEpmcPage, wvPpEpmcWork, wvPpEpmcWorks } from "../lib/people-epmc";
 import { WvPpRecord, wvPpHiddenWorkMatch, wvPpToday } from "../lib/people-record";
 import { WvPpCut, wvPpYearRead } from "../lib/people-rest";
 import type { WvPpWork } from "../lib/people-sources";
-import { wvPsEpmcNone } from "../lib/people-srcstat";
+import { WvPsNone, wvPsNoneKeep } from "../lib/people-srcstat";
 import type { WvPpWorkRowLike } from "./people-ipane";
 
 declare const Zotero: { debug(s: string): void };
 const errText = (e: unknown): string => wvCoWhy(e).text;
 
 /** What the page's cache keeps of it: its list, and the works it had no abstract of. */
-export interface WvPpEpmcCache { works?: WvPpWork[]; epmc?: { date?: string; by?: string; works?: WvPpEpmcWork[] }; epmcabs?: { date?: string; none?: unknown } }
+export interface WvPpEpmcCache { works?: WvPpWork[]; epmc?: { date?: string; by?: string; works?: WvPpEpmcWork[] }; epmcabs?: WvPsNone }
 /** What a publication's row has from it. `own`: the whole row (`url`: its page there, when it has no DOI). */
 export interface WvPpEpmcRow { date: string; own?: boolean; pmid?: string; pre?: WvPpEpmcWork[]; at: string }
 /** The view's memo of the matches (people.ts _wvPeopleWorksMatched); these works' own are under "<researcher> epmc". */
@@ -66,8 +66,8 @@ class _PeopleEpmcMixin {
     }
 
     /** Ask Europe PMC for the abstracts of `ats` ("MED/100"), 25 a request: each to the works of OpenAlex it is joined to
-     *  (`on`, _wvPeopleEpmcRows) or to its own work in the cache, while they have none. Those it has none of are not asked
-     *  for again before WV_PS_OLD_DAYS. */
+     *  (`on`, _wvPeopleEpmcRows) or to its own work in the cache, while they have none, or one kept before it was kept
+     *  whole (wvPpEpmcAbsOld; it stays until the new one is here). Those it has none of are not asked for again before WV_PS_OLD_DAYS. */
     async _wvPeopleEpmcAbsRead(id: string, ats: readonly string[], on: ReadonlyMap<string, WvPpEpmcRow>, stopped: () => boolean): Promise<WvPpEpmcAbsResult> {
         const res: WvPpEpmcAbsResult = { asked: 0, got: 0, left: ats.length, why: "" }, today = wvPpToday(), joined = new Set([...on.values()].map((x) => x.at));
         for (let k = 0; k < ats.length && k < ASKS * WV_PP_EPMC_ABS; k += WV_PP_EPMC_ABS) {
@@ -88,11 +88,10 @@ class _PeopleEpmcMixin {
             // The researcher deleted meanwhile: nothing to keep.
             if (!cur || !P._wvPeopleGetRec(id)) { res.why = "stopped"; break; }
             const text = (at: string | undefined) => (at && part.includes(at) ? texts.get(at) : undefined);
-            const works = (cur.works || []).map((w) => { const t = w && !w.abstract ? text(on.get(w.id)?.at) : undefined; return t ? { ...w, abstract: t, absSrc: "epmc" as const, absDate: today } : w; });
+            const works = (cur.works || []).map((w) => { const t = w && (!w.abstract || wvPpEpmcAbsOld(w)) ? text(on.get(w.id)?.at) : undefined; return t ? { ...w, abstract: t, absSrc: "epmc" as const, absDate: today, absWhole: true } : w; });
             // A joined work's abstract is kept once, with OpenAlex's work.
-            const list = ((cur.epmc && cur.epmc.works) || []).map((e) => { const at = e.src + "/" + e.id, t = !e.abs && !joined.has(at) ? text(at) : undefined; return t ? { ...e, abs: t, absDate: today } : e; });
-            const none = [...wvPsEpmcNone(cur, today).filter((a) => !texts.has(a)), ...part.filter((a) => !texts.has(a))];
-            await P._wvPeopleCacheWrite(id, { ...cur, works, epmc: { ...cur.epmc, works: list }, epmcabs: { date: today, none: [...new Set(none)] } });
+            const list = ((cur.epmc && cur.epmc.works) || []).map((e) => { const at = e.src + "/" + e.id, t = !(e.abs && e.absWhole) && !joined.has(at) ? text(at) : undefined; return t ? { ...e, abs: t, absDate: today, absWhole: true } : e; });
+            await P._wvPeopleCacheWrite(id, { ...cur, works, epmc: { ...cur.epmc, works: list }, epmcabs: wvPsNoneKeep(cur.epmcabs, part.filter((a) => !texts.has(a)), texts, today) });
             res.asked += part.length; res.left -= part.length; res.got += part.filter((a) => texts.has(a)).length;
         }
         if (res.asked) (live() || (this as unknown as PeopleLike<unknown>))._wvPeopleWorksForget(id);
@@ -101,5 +100,5 @@ class _PeopleEpmcMixin {
 }
 
 const _epmcDescriptors: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(_PeopleEpmcMixin.prototype);
-delete _epmcDescriptors.constructor;
+delete (_epmcDescriptors as { constructor?: unknown }).constructor;
 export const peopleEpmcMethods = _epmcDescriptors;

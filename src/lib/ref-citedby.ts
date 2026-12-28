@@ -20,9 +20,15 @@
 // A match names every copy of the cited work (ref-match's copiesOf), so the
 // reverse map answers for each copy.
 
+import { wvTightBlanks } from "./blank-runs";
+export { wvTightBlanks };
+import { wvRefAppendixAt, wvRefCutAtAppendix, wvRefIsProse } from "./ref-after-list";
+import type { WvRefKept } from "./ref-kept";
 import { wvRefListIsTitle } from "./ref-list";
 import { wvOaFind, wvOaIsHan, wvOaNotes, wvOaRepeats } from "./ref-other-article";
 import type { WvOaLabel } from "./ref-other-article";
+import { wvSwApart, wvSwUnion } from "./same-work";
+import { type WvSteps, wvStepsNow } from "./steps";
 import { wvRefCompact, wvRefDOIs, wvRefVolPages, wvRefYears, wvRefArxivIds } from "./ref-match";
 
 // ---- long work in steps -----------------------------------------------------------
@@ -37,15 +43,10 @@ import { wvRefCompact, wvRefDOIs, wvRefVolPages, wvRefYears, wvRefArxivIds } fro
 // inside a generator twice as slow (1,887 against 955 ms on those PDFs).
 
 /** The steps of one computation; its result, the generator's return value. */
-export type WvCbSteps<T> = Generator<void, T, void>;
+export type WvCbSteps<T> = WvSteps<T>;
 
 /** Run `g` to its end at once. */
-export function wvCbRun<T>(g: WvCbSteps<T>): T {
-    for (;;) {
-        const r = g.next();
-        if (r.done) return r.value;
-    }
-}
+export const wvCbRun = wvStepsNow;
 
 /** What the index keeps of one citing PDF, by its attachment id. Short keys:
  *  the store holds one per PDF of the user's libraries. */
@@ -65,6 +66,9 @@ export interface WvCbRec {
     /** The entries (their indexes) that several works of the libraries fit, none chosen by the
      *  user: the Cited by row says the match is uncertain. Absent: none. */
     u?: number[];
+    /** The entries (their indexes) that cite a chapter of the item they are matched to, a book
+     *  (WvRefMatch.book). Absent: none. */
+    b?: number[];
     /** The user's choices it was matched with (lib/ref-choices.ts wvRcSig); absent: none. A
      *  record whose paper has others now is matched again. */
     k?: string;
@@ -131,19 +135,35 @@ export interface WvCbWork { ids: number[]; att: number; src: string; year: numbe
 
 /** What the works need of a library item: the References index's record
  *  (lib/ref-match.ts, regular items out of the trash only). */
-export interface WvCbWorkItem { id: number; lib: number; title: string; ct: string; dois: string[]; first: string; year: string }
+export interface WvCbWorkItem { id: number; lib: number; title: string; ct: string; dois: string[]; first: string; year: string; type?: string }
 
 /** A title this short (compact) names no copy (ref-match.ts MIN_TITLE). */
 const CB_COPY_TITLE = 10;
 
 /** Could `a` and `b` be copies of one work by their title (ref-match.ts copiesOf's
  *  rule: the same compact title; first author, year and DOIs not disagreeing)? */
-function cbTitleCopies(a: WvCbWorkItem, b: WvCbWorkItem): boolean {
+export function cbTitleCopies(a: WvCbWorkItem, b: WvCbWorkItem): boolean {
     if (a.first && b.first && a.first !== b.first) return false;
     if (a.year && b.year && a.year !== b.year) return false;
-    if (a.dois.length && b.dois.length && !a.dois.some((d) => b.dois.indexOf(d) >= 0)) return false;
-    return true;
+    return !wvSwApart(a, b);
 }
+
+/** May two groups of items be joined for a title alone? Not when their authors or years disagree -- a third item that names
+ *  neither would chain two papers called "Introduction" -- unless an item of each has the same author and year. */
+export function cbTitleGroups(itemOf: (id: number) => WvCbWorkItem): (ga: number[], gb: number[]) => boolean {
+    return (ga, gb) => {
+        let apart = false;
+        for (const x of ga) for (const y of gb) {
+            const a = itemOf(x), b = itemOf(y);
+            if (a.first && a.first === b.first && a.year && a.year === b.year) return true;
+            if ((a.first && b.first && a.first !== b.first) || (a.year && b.year && a.year !== b.year)) apart = true;
+        }
+        return !apart;
+    };
+}
+
+/** Works kept under one DOI, to be compared with the next item that has it. */
+const DOI_CROWD = 64;
 
 /** Citing PDFs walked, papers joined, works made or sorted between two steps of
  *  wvCbWorksSteps. */
@@ -208,46 +228,29 @@ export function* wvCbWorksSteps(ix: WvCbIndex, cited: number, itemOf: (id: numbe
         if (!it) continue;
         byPid.set(pid, { att, src: rec.src, it });
     }
-    // Copies joined: a union over the shared DOIs and the compatible titles.
-    const up = new Map<number, number>();
-    const find = (x: number): number => {
-        let r = x;
-        while (up.get(r) !== r) r = up.get(r) as number;
-        for (let y = x; up.get(y) !== r;) { const n = up.get(y) as number; up.set(y, r); y = n; }
-        return r;
-    };
-    // Each group's DOIs, kept at its root: two groups whose DOIs are known on
-    // both sides and share none are two works, whatever a title-only copy
-    // between them says -- cbTitleCopies is checked pair by pair, and a copy
-    // without a DOI joined a Smith's (DOI X) and a Jones's (DOI Y) into one row
-    // through the union (review of M1, 2026-11-21).
-    const doisAt = new Map<number, Set<string>>();
-    const join = (a: number, b: number) => {
-        const ra = find(a), rb = find(b);
-        if (ra === rb) return;
-        const da = doisAt.get(ra), db = doisAt.get(rb);
-        if (da && db) {
-            let shared = false;
-            for (const d of da) if (db.has(d)) { shared = true; break; }
-            if (!shared) return;
-        }
-        up.set(ra, rb);
-        if (da) { if (db) { for (const d of da) db.add(d); } else doisAt.set(rb, da); doisAt.delete(ra); }
-    };
-    const byDoi = new Map<string, number>();
+    // Copies joined: a union over the shared DOIs and the compatible titles, never two items
+    // that are surely two works (same-work.ts: a book and its chapter given the book's DOI, a DOI
+    // pasted on another paper), nor through a third (citedworks142; two DOIs since the review of
+    // M1, 2026-11-21).
+    const itemAt = (id: number) => (byPid.get(id) as { it: WvCbWorkItem }).it;
+    const works = wvSwUnion(itemAt), titled = cbTitleGroups(itemAt);
+    const byDoi = new Map<string, number[]>();
     const byTitle = new Map<string, number[]>();
     let n = 0;
     for (const [pid, v] of byPid) {
         if (++n % WORKS_STEP === 0 || clk.due()) { yield; clk.resumed(); }
-        up.set(pid, pid);
-        if (v.it.dois && v.it.dois.length) doisAt.set(pid, new Set(v.it.dois));
-        for (const d of v.it.dois || []) { const o = byDoi.get(d); if (o === undefined) byDoi.set(d, pid); else join(pid, o); }
+        for (const d of v.it.dois) {
+            const list = byDoi.get(d);
+            if (!list) { byDoi.set(d, [pid]); continue; }
+            // Kept: one item of each work under the DOI.
+            if (!list.some((o) => works.join(pid, o)) && list.length < DOI_CROWD) list.push(pid);
+        }
         const ct = v.it.ct || "";
         if (ct.length >= CB_COPY_TITLE) {
             const list = byTitle.get(ct);
             if (!list) byTitle.set(ct, [pid]);
             else {
-                for (const o of list) { const w = byPid.get(o); if (w && cbTitleCopies(v.it, w.it)) join(pid, o); }
+                for (const o of list) { const w = byPid.get(o); if (w && cbTitleCopies(v.it, w.it)) works.join(pid, o, titled); }
                 // A title that many papers share (an editorial's "Preface") is no copy's: kept short.
                 if (list.length < 8) list.push(pid);
             }
@@ -257,7 +260,7 @@ export function* wvCbWorksSteps(ix: WvCbIndex, cited: number, itemOf: (id: numbe
     n = 0;
     for (const pid of byPid.keys()) {
         if (++n % WORKS_STEP === 0 || clk.due()) { yield; clk.resumed(); }
-        const r = find(pid);
+        const r = works.find(pid);
         const g = groups.get(r);
         if (g) g.push(pid); else groups.set(r, [pid]);
     }
@@ -319,10 +322,20 @@ export function wvCbEntryOf(ix: WvCbIndex, att: number, id: number): number {
 /** Does `att`'s list cite `id` only through entries that several works fit (WvCbRec.u)? */
 export function wvCbUnsure(ix: WvCbIndex, att: number, id: number): boolean {
     const r = ix.recs.get(att);
-    if (!r || !r.u || !r.u.length) return false;
-    const u = r.u;
+    return !!r && onlyThrough(r, r.u, id);
+}
+
+/** Does `att`'s list cite `id`, a book, only through entries on its chapters (WvCbRec.b)? */
+export function wvCbBookOnly(ix: WvCbIndex, att: number, id: number): boolean {
+    const r = ix.recs.get(att);
+    return !!r && onlyThrough(r, r.b, id);
+}
+
+/** Is every entry of `r` that cites `id` one of `among`? */
+function onlyThrough(r: WvCbRec, among: number[] | undefined, id: number): boolean {
+    if (!among || !among.length) return false;
     const by = (r.c || []).filter((m) => m.indexOf(id, 1) > 0);
-    return by.length > 0 && by.every((m) => u.indexOf(m[0]) >= 0);
+    return by.length > 0 && by.every((m) => among.indexOf(m[0]) >= 0);
 }
 
 /** The store's shard of attachment `att` (the store is cut in `n` files so a
@@ -350,6 +363,7 @@ export function wvCbShardLoad(ix: WvCbIndex, doc: any, v: number): number {
         if (!Number.isFinite(att) || !r || typeof r.s !== "string" || !Array.isArray(r.c)) continue;
         const rec: WvCbRec = { s: r.s, src: r.src, p: Number(r.p) || 0, l: Number(r.l) || 0, g: Number(r.g) || 0, c: r.c };
         if (Array.isArray(r.u)) rec.u = r.u;
+        if (Array.isArray(r.b)) rec.b = r.b;
         if (typeof r.k === "string" && r.k) rec.k = r.k;
         wvCbPut(ix, att, rec);
         n++;
@@ -465,6 +479,11 @@ export function wvCbEntryTokens(text: string, out: { add(t: string): unknown }) 
             s += pieces[j].w;
             if (s.length >= 3) out.add(s);
         }
+    }
+    // Chinese writes no space between words: one inside a run is a line's end. The run is kept whole too.
+    if (/\p{Script=Han}\s+\p{Script=Han}/u.test(raw)) for (let i = 0; i < pieces.length; i++) {
+        let s = pieces[i].w;
+        for (let j = i + 1; j < pieces.length && j < i + 4 && /^\p{Script=Han}\s+\p{Script=Han}$/u.test(raw.slice(pieces[j - 1].end - 1, pieces[j].start + 1)); j++) out.add(s += pieces[j].w);
     }
     // The first author (ref-match.ts firstAuthorIs / leadAuthor): the first
     // word of two letters or more after the entry's number, with the next two
@@ -738,7 +757,16 @@ export function wvCbEntryKeys(text: string): WvCbEntryKey {
     const years = wvRefYears(raw);
     const dois = wvRefDOIs(raw);
     const vps = wvRefVolPages(raw).slice(0, MAX_VPS);
-    return [first, years.length ? years[0] : "", cbTitleHead(body), dois.join(" "), vps.join(" ")];
+    return [first, years.length ? years[0] : "", cbMarkedTitle(body) || cbTitleHead(body), dois.join(" "), vps.join(" ")];
+}
+
+/** The title of a Chinese entry by GB/T 7714: what stands before its type mark ("... 等. 液膜破裂[J]. 试验学报"). "" without
+ *  one, or in a Latin entry (cbTitleHead reads those). Called from wvCbEntryKeys itself: its text is the keys' fingerprint. */
+function cbMarkedTitle(s: string): string {
+    const m = /\[[A-Z]{1,2}(?:\/[A-Z]{2})?\]/.exec(s);
+    if (!m) return "";
+    const t = s.slice(0, m.index).split(/[。．]|\.\s+|\.(?=\p{Script=Han})/u).pop() || "";
+    return (t.match(/\p{Script=Han}/gu) || []).length < 4 ? "" : wvRefCompact(t).slice(0, TITLE_HEAD);
 }
 
 /** Entries keyed between two steps: 0.048 ms an entry in Node on the 53,433
@@ -759,8 +787,9 @@ export function* wvCbEntryKeysSteps(entries: string[]): WvCbSteps<WvCbEntryKey[]
 /** The entries store's document of one PDF (cited-by.ts _wvCbEntWrite): the
  *  stamp of the file its entries were read from and the fingerprint of the code
  *  that read them (`lf`), the keys' (`kf`), the entries as read (`x`, in the
- *  order a record's matches number them), their keys (`k`). */
-export interface WvCbEntriesDoc { v: number; s: string; src: string; lf: string; kf: string; x: string[]; k: WvCbEntryKey[] }
+ *  order a record's matches number them), their keys (`k`); `d`, of a structure cache's list: the
+ *  rest of it, for the reader (lib/ref-kept.ts; in no fingerprint). */
+export interface WvCbEntriesDoc { v: number; s: string; src: string; lf: string; kf: string; x: string[]; k: WvCbEntryKey[]; d?: WvRefKept }
 
 /** The entries of `doc` when they are those of a PDF whose file has stamp `s`,
  *  read by the code of LIST fingerprint `lf` (store format `v`); else null: the
@@ -872,7 +901,7 @@ const CB_YEAR = "(?:1[6-9]|20)\\d\\d[a-z]?\\b";
 export function* wvCbSectionsSteps(text: string): WvCbSteps<{ regions: Array<[number, number]>; how: WvCbSectionHow }> {
     const r = yield* cbSectionsFound(text);
     const t = String(text || "");
-    return { regions: cbCutAtContents(t, cbOwnRegions(t, r.regions)), how: r.how };
+    return { regions: yield* wvRefCutAtAppendix(t, cbCutAtContents(t, cbOwnRegions(t, r.regions))), how: r.how };
 }
 
 /** A bracketed label at a line's start, with the spaces some lists print inside it and with none after it:
@@ -943,7 +972,7 @@ function cbOwnRegions(t: string, regions: Array<[number, number]>, before?: numb
  *  Forterre and Olivier Pouliquen 1 / ..."), and the full-text path read its titles as
  *  references -- every Annual Reviews article "cited" the other articles of its
  *  volume (the survey's precision audit, 2026-11-20 night: 16 wrong marks in 5 papers). */
-const CB_CONTENTS = /Annual Review of [\p{L} ]{3,60}?\s+(?:Volume \d{1,3},\s*(?:19|20)\d\d\s+CONTENTS|Volume \d{1,3},\s*(?:19|20)\d\d\s+Contents|(?:Contents|CONTENTS)\s+Volume \d{1,3},\s*(?:19|20)\d\d)/gu;
+const CB_CONTENTS = /Annual Review of [\p{L} ,:&-]{3,80}?\s+(?:Volume \d{1,3},\s*(?:19|20)\d\d\s+CONTENTS|Volume \d{1,3},\s*(?:19|20)\d\d\s+Contents|(?:Contents|CONTENTS)\s+Volume \d{1,3},\s*(?:19|20)\d\d)/gu;
 
 /** `regions` each ended where a volume's contents start inside it (CB_CONTENTS). */
 function cbCutAtContents(t: string, regions: Array<[number, number]>): Array<[number, number]> {
@@ -986,6 +1015,9 @@ function* cbSectionsFound(text: string): WvCbSteps<{ regions: Array<[number, num
             if (heads.length > 1) {
                 const own = cbOwnRegions(t, last, heads[heads.length - 2]);
                 if (own !== last) return { regions: own, how: "heading" };
+                // The last heading an appendix's: the paper's list ends where that appendix starts, and both are its lists.
+                const h = heads[heads.length - 2], to = yield* wvRefAppendixAt(t, h, last[0][0]);
+                if (to >= 0) return { regions: [[h, to], last[0]], how: "heading" };
             }
             return { regions: last, how: "heading" };
         }
@@ -1125,7 +1157,7 @@ export function wvCbSection(text: string): { start: number; how: WvCbSectionHow 
  *  In steps: the section is scanned CHUNK_WINDOW characters a step (`win`: the
  *  suite's smaller windows). */
 export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps<string[]> {
-    const s = String(section || "").replace(/\f/g, "\n");
+    const s = wvTightBlanks(String(section || "")).replace(/\f/g, "\n");
     // Every match of `rx` in the section, in order, exactly as one scan of the
     // whole finds them: a window of `win` characters at a time, each scan
     // started where the last match ended (or the window starts), seeing
@@ -1199,6 +1231,7 @@ export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps
             turn.push(l);
         });
     }
+    let byNumber = true;
     const spaced = yield* numbered(/\[(\d{1,4})\]\s/g);
     const loose = !spaced && turn.length > 0 && (yield* numbered(line()));
     if (spaced || loose) for (const l of turn) cuts.add(l.at);
@@ -1239,6 +1272,7 @@ export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps
     // entry's first letter in any script ("1)日本老年医学会 フレイルに関する ...", "8) 山中英生：").
     else if (yield* numbered(/(?:^|\n)\s*(\d{1,4})\)\s?(?=[\p{L}「『(])/gu)) yield* add(/((?:^|\n)\s*)\d{1,4}\)\s?(?=[\p{L}「『(])/gu);
     else {
+        byNumber = false;
         // After a sentence's end -- not an initial's period, nor an entry's own
         // number -- while a page ends a sentence too ("Exp. Fluids 59, 77. Garcia, S.").
         // A surname is CB_NAME: a particle before it, an accent the text put apart.
@@ -1264,13 +1298,14 @@ export function* wvCbChunksSteps(section: string, win = CHUNK_WINDOW): WvCbSteps
         // initial written in capitals after another ("REDNIKOV, A. YE., RYAZANTSEV").
         yield* add(rx("(?<=^|\\n|[.)]\\s|\\d[a-z]?\\s)(?<!(?:^|[\\s.(-])\\p{Lu}\\.\\s)(?!" + CB_CAPS_JOURNAL + ")(?=\\p{Lu}{2}[\\p{Lu}\\p{M}\\u00b4\\u02c7\\u00a8\\u02dc’' -]*[,.](?:(?!\\p{Ll}{4})[^\\n]){0,160}?\\b" + CB_YEAR + ")"));
     }
+    const by = !spaced && !loose && !byNumber && cuts.size > 3;
     // A cut right after a label, or after a label and an initial, would part it from its entry ("[54]X. | Chen, ...").
     if (loose && !whole) for (const l of turn) for (let k = l.at + 1; k <= l.end + 12; k++) if (cuts.has(k) && /^(?:[\s.,-]|\p{Lu}(?!\p{L}))*$/u.test(s.slice(l.end, k))) cuts.delete(k);
     const at = [...cuts].sort((a, b) => a - b);
     const out: string[] = [];
     for (let i = 0; i < at.length && out.length < MAX_TEXT_ENTRIES; i += 200) {
         if (i) yield;
-        cbEntries(s, at, i, Math.min(at.length, i + 200), out);
+        cbEntries(s, at, i, Math.min(at.length, i + 200), out, by);
     }
     return out;
 }
@@ -1294,17 +1329,20 @@ function cbScanWindow(s: string, rx: RegExp, a: number, b: number, p: number, ea
     return p;
 }
 
-/** The entries between cuts `from` and `to` (excluded) of `s`, put in `out`. */
-function cbEntries(s: string, at: number[], from: number, to: number, out: string[]) {
+/** The entries between cuts `from` and `to` (excluded) of `s`, put in `out`. In a list by author and year (`by`), what is left
+ *  of a long piece is no entry when it is running text: a list's last entry holds all that is printed after it. */
+function cbEntries(s: string, at: number[], from: number, to: number, out: string[], by = false) {
     for (let i = from; i < to && out.length < MAX_TEXT_ENTRIES; i++) {
         let e = s.slice(at[i], i + 1 < at.length ? at[i + 1] : s.length).replace(/\s+/g, " ").trim();
+        const first = out.length;
         while (e.length > MAX_ENTRY && out.length < MAX_TEXT_ENTRIES) {
             const k = e.lastIndexOf(". ", MAX_ENTRY);
             const cut = k > 100 ? k + 1 : MAX_ENTRY;
-            out.push(e.slice(0, cut).trim());
+            const piece = e.slice(0, cut).trim();
+            if (!by || out.length === first || !wvRefIsProse(piece)) out.push(piece);
             e = e.slice(cut).trim();
         }
-        if (e.length >= 10) out.push(e);
+        if (e.length >= 10 && !(by && out.length > first && wvRefIsProse(e))) out.push(e);
     }
 }
 
@@ -1316,8 +1354,7 @@ export function wvCbChunks(section: string): string[] {
 /** The entries of a full text's reference sections (wvCbSections, each cut
  *  by wvCbChunks); none when no section is found. */
 export function wvCbTextEntries(text: string): { entries: string[]; how: WvCbSectionHow } {
-    const sec = wvCbSections(text);
-    const t = String(text);
+    const t = wvTightBlanks(String(text)), sec = wvCbSections(t);
     let entries: string[] = [];
     for (const [a, b] of sec.regions) {
         entries = entries.concat(wvCbChunks(t.slice(a, b)));

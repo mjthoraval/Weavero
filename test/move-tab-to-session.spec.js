@@ -67,6 +67,7 @@ describe("Weavero — Move to Session", function () {
     const entries = (menu) => [...menu.querySelectorAll("menupopup > menuitem")].map(mi => mi.getAttribute("data-wv-session-id"));
 
     before(async function () {
+        items.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvMoveTabsToSession", "_wvBuildMoveToSessionMenu", "_wvTabSessionMenuTargets", "_wvInjectMoveTargetsIntoNativeMoveMenu"]) {
             if (!wv || typeof wv[m] !== "function") wvT.absent("plugin." + m);

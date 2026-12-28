@@ -605,10 +605,17 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
 
     // 7953492ac: the titles stop shrinking at 30 px (_virtualized-table.scss .cell), the cells did not.
     it("in a table too narrow for its columns each cell stays under its title", async function () {
-        const box = host(), frame = () => new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => r(undefined))));
+        let box = null;
+        const frame = () => new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => r(undefined))));
         try {
-            box.style.width = "180px";
-            await frame();
+            // The page drawn again meanwhile (the library index built) is another table, of its own width: that one then.
+            for (let i = 0; i < 5; i++) {
+                assert.isOk(await wvT.waitFor(() => (host() && rowOf(Wid(1)) ? true : null), 8000, 20), "the table and its first row");
+                box = host();
+                box.style.width = "180px";
+                await frame();
+                if (host() === box && rowOf(Wid(1))) break;
+            }
             const row = rowOf(Wid(1)), off = [];
             let n = 0;
             for (const c of row.querySelectorAll(".cell[data-wv-pp-col]")) {
@@ -621,7 +628,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
             assert.isAbove(n, 3, "fixture: the cells and their titles");
             assert.deepEqual(off, [], "cells away from their titles, in " + box.getBoundingClientRect().width + " px");
         }
-        finally { box.style.width = ""; await frame(); }
+        finally { if (box) box.style.width = ""; await frame(); }
     });
 
     it("the search and the funnel still filter the rows; the full page has no Latest works, the table lists them", async function () {
@@ -681,7 +688,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
             const front = await wvT.front(win);
             const rows = Array.from(lat().querySelectorAll(".wv-pp-wklatest"));
             assert.deepEqual(rows.map((r) => r.getAttribute("data-wv-pp-work")), [1, 2, 3, 4, 5].map(Wid), "the five newest, newest first");
-            assert.deepEqual(rows.map((r) => txt(r.querySelector(".wv-pp-wkyear"))), ["2026", "2025", "2024", "2023", "2022"]);
+            assert.deepEqual(rows.map((r) => txt(r.querySelector(".wv-ref-who")).slice(-4)), ["2026", "2025", "2024", "2023", "2022"]);
             assert.strictEqual(txt(lat().querySelector(".wv-pp-sectitle")), "Latest publications", "not \"in your libraries\"");
             const head = lat().querySelector(".wv-pp-sectitle");
             assert.strictEqual(plainTip(head), "From: OpenAlex, read on 2026-12-20", "its tooltip: whose list it is and of which day");
@@ -721,7 +728,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
             opens = [];
             mouse(lack, "dblclick", { detail: 2 });
             assert.deepEqual(opens, [[Wid(1), "dblclick", 0]], "work 1: the same double-click, its page");
-            assert.include(txt(lack.querySelector(".wv-pp-wkauth")), "Tabula", "OpenAlex's authors on line 2");
+            assert.include(txt(lack.querySelector(".wv-ref-who")), "Tabula", "OpenAlex's authors");
             // The References rows' Add button (add-missing.ts _wvAmRowButton): its icon, its words, hidden at rest and
             // shown under the pointer, never moving the row; its press adds the work, not the row's link.
             const add = lack.querySelector(".wv-pp-wkadd[data-wv-am='add']");
@@ -731,13 +738,13 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
             assert.include(add.getAttribute("title"), "Add to", "its words: the References' entry");
             assert.strictEqual(add.getAttribute("aria-label"), add.getAttribute("title"), "named for a screen reader");
             assert.strictEqual(win.getComputedStyle(add).visibility, "hidden", "hidden at rest");
-            const h0 = lack.getBoundingClientRect().height, t0 = lack.querySelector(".wv-pp-wktitle").getBoundingClientRect().width;
+            const h0 = lack.getBoundingClientRect().height, t0 = lack.querySelector(".wv-ref-what").getBoundingClientRect().width;
             const IU = globalThis.InspectorUtils || win.InspectorUtils;
             IU.addPseudoClassLock(lack, ":hover");
             try {
                 assert.strictEqual(win.getComputedStyle(add).visibility, "visible", "shown under the pointer");
                 assert.strictEqual(lack.getBoundingClientRect().height, h0, "the row keeps its height");
-                assert.strictEqual(lack.querySelector(".wv-pp-wktitle").getBoundingClientRect().width, t0, "the title keeps its width");
+                assert.strictEqual(lack.querySelector(".wv-ref-what").getBoundingClientRect().width, t0, "the words keep their width");
             }
             finally { IU.removePseudoClassLock(lack, ":hover"); }
             const adds = [];
@@ -757,7 +764,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
             assert.strictEqual(src(), "library", "kept: no OpenAlex works");
             assert.strictEqual(txt(lat().querySelector(".wv-pp-sectitle")), "Latest publications in your libraries", "another list, another title");
             const lib = Array.from(lat().querySelectorAll(".wv-pp-wklatest"));
-            assert.deepEqual(lib.map((r) => txt(r.querySelector(".wv-pp-wktitle"))), [titleOf(3), titleOf(23)], "the two items by this name, newest first");
+            assert.deepEqual(lib.map((r) => txt(r.querySelector(".wv-ref-title"))), [titleOf(3), titleOf(23)], "the two items by this name, newest first");
             for (const r of lib) {
                 assert.strictEqual(r.getAttribute("data-in"), "true");
                 assert.isOk(r.querySelector(".wv-pp-wmark"), "a mark");

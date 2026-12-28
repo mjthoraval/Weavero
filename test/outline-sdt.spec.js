@@ -350,7 +350,7 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
         try {
             const a = await wv._wvReaderFetchOutline(genReader);
             // The reader's own panel, drawing at this moment (the test before opened it), reads the pack too: two reads
-            // side by side, both over before either is kept (mjt, 2026-12-23). From here on it is kept.
+            // side by side, both over before either is kept (linux-a, 2026-12-23). From here on it is kept.
             const first = reads;
             assert.isAtLeast(first, 1, "read");
             const b = await wv._wvReaderFetchOutline(genReader);

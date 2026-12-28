@@ -56,7 +56,7 @@ export type WvPpPopWin = Window & { _wvPpPopFor?: Window | null; _wvPpPopReady?:
 
 /** What this file calls on the plugin. */
 interface PopRec { id: string; last: string; first: string }
-interface PopView { sel: string | null }
+interface PopView { sel: string | null; wheld?: object | null }
 interface PopHost {
     _wvWireTag(): string;
     _wvPeopleViewOf(win: Window): PopView | null;
@@ -68,6 +68,8 @@ interface PopHost {
     _wvPeopleRenderWorks(win: Window, main: HTMLElement, rec: PopRec, v: PopView): void;
     _wvPeopleWorksFunnelClose(win: Window, focus?: boolean): void;
     _wvPeopleWorksFocusKeep(win: Window, root: Element, v: PopView): void;
+    _wvPeopleWorksHold(win: Window, el: HTMLElement, v: PopView): HTMLElement | null;
+    _wvPeopleWorksUnhold(win: Window, v: PopView): void;
     _wvPeopleNameOrder(place: string): unknown;
     ensureStylesIn(doc: Document): void;
     _wvPeoplePtabMove(win: Window): void;
@@ -125,11 +127,11 @@ ${wvLinkVarsByScheme()}
  *  tree): Zotero's new-window drawing, the one Weavero's menus show for it (pane.ts), in the box of the page's other
  *  icons; turned half round for the way back -- its arrow points in -- since Zotero has no drawing for that. The action
  *  is its tooltip and its accessible name. */
-export function wvPpWinButton(doc: Document, head: HTMLElement, what: "open" | "back"): HTMLButtonElement {
+export function wvPpWinButton(doc: Document, head: HTMLElement, what: "open" | "back", words?: string): HTMLButtonElement {
     const b: HTMLButtonElement = wvHtmlEl(doc, "button", "wv-pp-ract wv-pp-hact wv-pp-lookup wv-pp-popbtn", undefined, head);
     b.type = "button";
     b.setAttribute("data-wv-pp-pop", what);
-    const name = wvStr(what === "open" ? "weavero-people-pubs-window-open" : "weavero-people-pubs-back", null, null);
+    const name = wvStr(words || (what === "open" ? "weavero-people-pubs-window-open" : "weavero-people-pubs-back"), null, null);
     b.setAttribute("title", name);
     b.setAttribute("aria-label", name);
     const img = wvHtmlEl(doc, "img", "wv-pp-lookup-img", undefined, b);
@@ -141,7 +143,7 @@ export function wvPpWinButton(doc: Document, head: HTMLElement, what: "open" | "
 /** The main window of a Publications window `win`; null for any other window (a main window included). */
 export function wvPpPopMainOf(win: unknown): Window | null {
     try {
-        const m = win && (win as WvPpPopWin)._wvPpPopFor;
+        const m = win ? (win as WvPpPopWin)._wvPpPopFor : null;
         return m && !m.closed ? m : null;
     }
     catch (e) { return null; }
@@ -214,7 +216,7 @@ export interface WvPpWinGeom { pref: string; w: number; h: number; minW?: number
 /** `w` sized and placed: the place `g.pref` remembers when a screen holds it, else its first size over `win`. `taken`:
  *  places of others of its kind, not covered. */
 export function wvPpWinFit(w: Window, win: Window, g: WvPpWinGeom, taken: Array<{ x: number; y: number }> = []) {
-    let saved = null;
+    let saved: ReturnType<typeof wvGeomParse> = null;
     try { saved = wvGeomParse(Zotero.Prefs.get(g.pref), g.minW, g.minH); } catch (e) {}
     const pts: Array<[number, number]> = [];
     if (saved) pts.push([saved.x + saved.w / 2, saved.y + saved.h / 2]);
@@ -258,7 +260,7 @@ export function wvPpWinGeomSave(w: Window, g: WvPpWinGeom) {
  *  search field needs since Zotero 11, and those of the item pane, attachment-box, note-editor...: people-wannots.ts
  *  _wvPaKidPane); the basic viewer does not. Their words come from zotero.ftl, their buttons ask ZoteroPane_Local for a
  *  file's open and Show File: the main window's `win`. Not `ZoteroPane` itself, by which a window is taken for a main one. */
-function zoteroElementsIn(w: Window, win: Window) {
+export function wvPpWinElements(w: Window, win: Window) {
     try {
         Services.scriptloader.loadSubScript("chrome://zotero/content/customElements.js", w);
         (w as unknown as { MozXULElement: { insertFTLIfNeeded(p: string): void } }).MozXULElement.insertFTLIfNeeded("zotero.ftl");
@@ -383,7 +385,7 @@ class _PeoplePopwinMixin {
         wvPpWinFitOpening(w, win, { pref: WV_PP_POP_PREF, w: WIN_W, h: WIN_H });
         // The active filters' chips and the funnel's header are drawn by Weavero's main sheet: before the tab's, as there.
         try { (this as unknown as PopLive).ensureStylesIn(doc); } catch (e) {}
-        zoteroElementsIn(w, win);
+        wvPpWinElements(w, win);
         try {
             const tabSheet = win.document.getElementById(TAB_STYLE_ID);
             for (const [id, css] of [[WIN_STYLE_ID, tabSheet ? String(tabSheet.textContent || "") : ""], [WIN_OWN_STYLE_ID, popwinCss()]]) {
@@ -456,14 +458,17 @@ class _PeoplePopwinMixin {
             const pop = doc.getElementById("wv-pp-wfilter-popup") as (HTMLElement & { _wvRec?: string }) | null;
             const stays = pop && rec && pop._wvRec === rec.id ? pop : null;
             if (!stays) P._wvPeopleWorksFunnelClose(w);
-            for (const c of Array.from(root.childNodes)) if (c !== stays) c.remove();
+            // The list before stays over the new one until that one is read (people.ts _wvPeopleWorksHold).
+            const last = root.querySelector<HTMLElement>(":scope > .wv-pp-main:not([data-wv-pp-held])");
+            const held = !vw ? null : last ? P._wvPeopleWorksHold(w, last, vw) : (P._wvPeopleWorksUnhold(w, vw), null);
+            for (const c of Array.from(root.childNodes)) if (c !== stays && c !== held) c.remove();
             if (!v || !rec) {
                 wvHtmlEl(doc, "div", "wv-pp-popnone", wvStr("weavero-people-pubs-window-none", null, null), root).setAttribute("data-wv-pp-popnone", "true");
                 this._wvPpPopTitle(win);
                 return;
             }
             const main = wvHtmlEl(doc, "div", "wv-pp-main", undefined, root) as HTMLElement;
-            if (stays) root.insertBefore(main, stays);
+            root.insertBefore(main, held || stays);
             main.setAttribute("data-wv-pp-record", rec.id);
             main.setAttribute("data-wv-pp-mode", "view");
             P._wvPeopleRenderWorks(w, main, rec, v);
@@ -487,18 +492,6 @@ class _PeoplePopwinMixin {
         wvPpHoldLine(doc, sec, { away: "weavero-people-pubs-away", showTip: "weavero-people-pubs-show-tip", backTip: "weavero-people-pubs-back-tip" },
             () => { const w = wvPpPopOf(win); if (w) w.focus(); }, () => { const lp = live(); if (lp) lp._wvPpPopClose(win); });
         this._wvPpPopDraw(win);
-    }
-
-    /** The page's "Move to New Window" at the end of the Publications' head `title` (main window `win`'s page). */
-    _wvPpPopButton(win: Window, title: HTMLElement) {
-        const doc = win.document;
-        const b = wvPpWinButton(doc, title, "open");
-        // On the page's bottom pane, the tab shown (people-ptabs.ts).
-        b.addEventListener("click", () => {
-            const lp = live();
-            if (!lp) return;
-            if (b.closest(".wv-pp-bpane")) lp._wvPeoplePtabMove(win); else lp._wvPpPopOpen(win);
-        });
     }
 
     /** destroy(): every Publications window closed (people.ts _wvPeopleDestroy). */

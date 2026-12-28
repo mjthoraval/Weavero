@@ -13,6 +13,12 @@ rows are part of this checklist on Windows).
 Run the full checklist before a release; run the relevant section after
 touching drag/drop, window moves, or focus code.
 
+**The item pane's sections.** *References*, *Citing Papers*, *Item Links* and
+*Backlinks* are by default lines of one *Connections* section. Where a check
+names one of these sections, click *Show All* on its line first, then do the
+check there; do it again after *Show as Four Sections*, in the right-click
+menu of the section's header.
+
 ## Tab drags (main window)
 
 - [ ] Reorder a tab within the strip — drop indicator tracks the cursor,
@@ -977,8 +983,8 @@ and the item pane's own render are checked by hand (2026-10-27).
       under the note or annotation it is written in -- a source whose links
       are all broken is named nowhere else (2026-10-28) (click or Enter /
       Right to expand, Left to fold).
-- [ ] The *Links* section sits right above *Backlinks*, in the item pane and
-      in the side navigation (2026-10-27) -- on a fresh profile, and again
+- [ ] With four sections: *Item Links* sits right above *Backlinks*, in the
+      item pane and in the side navigation (2026-10-27) -- on a fresh profile, and again
       after Settings turns Links off and back on. A drag of a button in the
       side navigation (or the header's right-click *Move Section Up / Down*)
       is the user's own order and stays.

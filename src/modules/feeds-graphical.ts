@@ -537,7 +537,7 @@ class _FeedsGraphicalMixin {
         const doc = host.ownerDocument;
         const r = item && item.isFeedItem && this._wvFdOn() ? this._wvGaParse(item, doc.defaultView) : null;
         host.removeAttribute("data-wv-ga-sig");
-        if (!r) {
+        if (!r || !item) {
             host.textContent = "";
             host.removeAttribute("data-wv-ga-item");
             return null;

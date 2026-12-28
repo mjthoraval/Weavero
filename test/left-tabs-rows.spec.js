@@ -222,7 +222,7 @@ describe("Weavero — the left pane's header: row 1 the bar (toggle, Home, tabs)
                 Zotero.Prefs.set(FEEDS_PREF, n === 3);
                 await settle(() => strip() && tabs().length === n, "fixture: a strip of " + n + " tabs (" + (strip() ? tabs().length : "none") + ")");
                 for (const home of [false, true]) {
-                    await wvT.withPref("weavero.leftBar.home", home, () => wvT.withPref("weavero.enablePeople", true, () => wvT.withPref("weavero.peopleToolbarButton", true,
+                    await wvT.withPref("weavero.leftBar.home", home, () => wvT.withPref("weavero.enablePeople", true, () => wvT.withPref("weavero.suggestedToolbarButton", false, () => wvT.withPref("weavero.peopleToolbarButton", true,
                         async () => {
                             const h = () => lbar().querySelector(":scope > .wv-lt-home");
                             await settle(() => h() && (win.getComputedStyle(h()).display !== "none") === home, "fixture: Home " + (home ? "shown" : "hidden"));
@@ -251,7 +251,7 @@ describe("Weavero — the left pane's header: row 1 the bar (toggle, Home, tabs)
                                 }
                                 for (const p of places) assert.equal(p, places[0], where + ": row 1 the same in every tab: " + places.join(" | "));
                             }
-                        })));
+                        }))));
                 }
             }
         }

@@ -378,7 +378,7 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
 
         it("Move to New Window on the Family Tree's tab: the whole tree in a window of its own, with Zotero's window buttons; one per main window", async function () {
             wv._wvPeoplePtabSet(win, "tree");
-            doc.querySelector(".wv-pp-bpane > .wv-pp-sectitle > .wv-pp-popbtn").click();
+            doc.querySelector(".wv-pp-bpane .wv-pp-popbtn[data-wv-pp-popof='tree']").click();
             assert.ok(await wvT.waitFor(() => tw(), 10000, 50), "the window");
             const w = tw();
             assert.strictEqual(w.document.documentElement.getAttribute("windowtype"), "zotero:basicViewer", "Zotero's basic viewer");
@@ -731,6 +731,26 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
             assert.strictEqual(pid("Fennimore", "Odile", X), "904", "the tree knows no iD: the name");
         });
 
+        it("Follow pressed twice, on a card and on the map: one record for both", async function () {
+            // Review 12271334-1, I2.
+            const r = wv._wvPeopleGetRec("p-lt-1"), before = r.lines.slice(), n0 = wv._wvPeopleDB.people.length;
+            try {
+                r.lines.push({ fact: "link.advisor", value: "Rosalind Inkpen", source: "wikidata", status: "suggested", ref: { wikidata: "Q4242" } });
+                const [a, b] = await Promise.all([wv._wvLtFollow(win, "n:rosalind inkpen"), wv._wvLtFollow(win, "n:rosalind inkpen")]);
+                assert.strictEqual(a.id, b.id);
+                assert.lengthOf(wv._wvPeopleDB.people.filter((x) => x.last === "Inkpen"), 1);
+                // The tree as it was drawn does not know the record yet.
+                const c = await wv._wvLtFollow(win, "n:rosalind inkpen");
+                assert.strictEqual(c && c.id, a.id, "once more, later");
+                assert.strictEqual(wv._wvPeopleDB.people.length, n0 + 1);
+            }
+            finally {
+                r.lines = before;
+                wv._wvPeopleDB.people.splice(n0);
+                await wv._wvPeopleSave();
+            }
+        });
+
         it("a link's ids stay suggested on the record Follow or a click makes, from the source that gave them; the user's own stay theirs (grantrev141)", async function () {
             const ORCID = "0000-0001-2345-6789", r = wv._wvPeopleGetRec("p-lt-1"), before = r.lines.slice(), n0 = wv._wvPeopleDB.people.length;
             const ids = (x) => x.lines.map((l) => [l.fact, l.value, l.source, l.status]);
@@ -787,6 +807,20 @@ describe("Weavero — People: the lineage tree and the Academic Family Tree sour
                 assert.deepEqual(Array.from(png.slice(0, 4)), [0x89, 0x50, 0x4e, 0x47], "a PNG");
             }
             finally { try { await IOUtils.remove(dir, { recursive: true }); } catch (e) {} }
+        });
+
+        it("an export the folder refuses is said, with the file and the reason", async function () {
+            // Its folder is a file: refused everywhere (a missing folder is made by the write itself).
+            const file = PathUtils.join(PathUtils.tempDir, "wv-lt-file-" + Date.now()), path = PathUtils.join(file, "t.csv");
+            await IOUtils.writeUTF8(file, "x");
+            const orig = Zotero.alert, saw = [];
+            Zotero.alert = (_w, _t, m) => { saw.push(String(m)); };
+            try {
+                for (const kind of ["csv", "svg", "png"]) assert.isFalse(await wv._wvLtExportOrSay(tw(), kind, path), kind);
+            }
+            finally { Zotero.alert = orig; await IOUtils.remove(file, { ignoreAbsent: true }); }
+            assert.lengthOf(saw, 3, "said each time (until 2026-12-26 it was in the log only)");
+            for (const m of saw) assert.include(m, path, "which file");
         });
 
         // rev-people-pane, finding 5 (pplrev141, 2026-12-23): a card with the record's internal id for a name.

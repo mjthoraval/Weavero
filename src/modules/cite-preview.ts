@@ -39,7 +39,7 @@
 // only in that menu, so no dwell is owed to the normal work flow; 100 ms still keeps a pointer
 // crossing the rows from flashing pictures). One picture
 // at a time, kept while its place is pointed at (a rich card, as the bookmarks' hover card),
-// gone on leaving, on a press, a wheel or scroll, Escape (which then closes nothing else), and
+// gone on leaving, on a press, a scroll or a wheel (of its list of places: a scroll), Escape (which then closes nothing else), and
 // when its anchor goes. The anchor's own tooltip is set aside meanwhile, else both would show.
 //
 // PRE-RENDER (DEC-51): once a reference's menu is up (its `popupshown`, so never in the way of its
@@ -80,6 +80,7 @@ import { wvCpBand, wvCpCrop, wvCpInkCrop, wvCpPlace, wvCpRot, wvCpScale, wvCpSeg
 import { wvCiteRects } from "../lib/cite-box";
 import type { WvCpBox, WvCpChar, WvCpPlaceAt } from "../lib/cite-preview";
 import type { WvRefCite } from "../lib/ref-cites";
+import { WV_CITES_CSS } from "./cites-list";
 import { WV_JUMP_MARK_COLOR, WV_JUMP_MARK_DARK, WV_JUMP_MARK_LIGHT, wvJumpMarkLook } from "./constants";
 
 declare const Components: { utils: unknown };
@@ -95,9 +96,8 @@ const WATCH_MS = 250;
 /** Pictures kept per reader. */
 const CACHE_MAX = 6;
 /** Pictures pre-rendered when a reference's menu opens (DEC-51). No more than the cache holds: a
- *  seventh would push out the first, the one pointed at first. The card's column shows at most 6
- *  places (refs.ts CITES_COL_LINES), so the whole column; the card-less line's first 6 of its 12
- *  pages. Time: min(6, places) x one band's render (measured in test/cite-preview.spec.js, "a long
+ *  seventh would push out the first, the one pointed at first. The first 6 of the places in sight,
+ *  again after each scroll of the list (cites-list.ts), however many there are. Time: min(6, places) x one band's render (measured in test/cite-preview.spec.js, "a long
  *  'Cited on' list"), each after the last, between frames. */
 const PRE_MAX = CACHE_MAX;
 /** The picture's largest size (CSS px), as far as the window has room. */
@@ -132,7 +132,10 @@ const CSS = `
   #${HOST_ID} { outline: 1px solid CanvasText; }
   #${HOST_ID} > .wv-cp-text > .wv-cp-cite { background: Mark; color: MarkText; }
 }
-`;
+${WV_CITES_CSS}`;
+
+/** The picture's rules and the lists' of places, one sheet, taken away with the plugin (_wvCpDestroy). */
+export const wvCpStyle = (doc: Document): void => { wvInjectStyle(doc, STYLE_ID, CSS); };
 
 interface CpViewport { width: number; height: number; transform: ArrayLike<number> }
 interface CpTask { promise: Promise<unknown>; cancel(): void }
@@ -234,6 +237,15 @@ interface CpLib {
 let lib: CpLib | null = null;
 /** The library picture's size before it is fitted (CSS px per point). */
 const LIB_ZOOM = 1.5;
+
+/** The boxes of every open popup of the menu `menu` is part of: the outermost one first. */
+function openPopups(menu: CpMenu): WvCpBox[] {
+    let root = menu;
+    for (let up: Element | null = menu; up && up.closest; up = up.parentElement) { const p: CpMenu | null = up.closest("menupopup"); if (!p) break; root = up = p; }
+    const all = root.querySelectorAll ? [root, ...Array.from(root.querySelectorAll("menupopup")) as CpMenu[]] : [root];
+    return all.filter((p) => p === menu || p.state === "open" || p.state === "showing")
+        .map((p) => { const r = p.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+}
 
 function docOf(el: Element): Document { return el.ownerDocument; }
 
@@ -470,6 +482,9 @@ class _CitePreviewMixin {
         if (!L.worker) L.worker = new ((Zotero as unknown as { PDFWorker: { constructor: new () => CpWorker } }).PDFWorker.constructor)();
         const worker = L.worker;
         const area = async (rect: number[], scale: number): Promise<ImageBitmap | null> => {
+            // The menu closed since the last drawing: its worker is ended, and Zotero's queue would start
+            // another for whatever is put in it, one that nothing ends (2026-12-26).
+            if (!live()) return null;
             const buf = await Promise.race([L.gone, worker._enqueue(async () => {
                 if (!live()) return null;   // left while it waited its turn
                 const data = new Uint8Array(await IOUtils.read(path)).buffer;
@@ -597,13 +612,17 @@ class _CitePreviewMixin {
         return true;
     }
 
-    /** Where something of `size` goes: beside its menu, or beside the pane of its row. */
+    /** Where something of `size` goes: beside its menu and clear of each of its open popups, or beside the pane of its row. */
     _wvCpPlaceFor(st: CpState, size: { w: number; h: number }): WvCpPlaceAt | null {
         const doc = docOf(st.anchor), win = winOf(st.anchor) as Window;
         const boxOf = (el: Element): WvCpBox => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
         const a = boxOf(st.anchor);
-        const avoid: WvCpBox[] = [];
-        if (st.menu) avoid.push(boxOf(st.menu));
+        const avoid: WvCpBox[] = [], pops = st.menu ? openPopups(st.menu) : [];
+        if (pops.length) {
+            // Beside them all, else beside one of them where it is clear of the others.
+            const all = (k: number, of: (...v: number[]) => number) => of(...pops.map((b) => b[k]));
+            avoid.push([all(0, Math.min), all(1, Math.min), all(2, Math.max), all(3, Math.max)], ...pops);
+        }
         else {
             const pane = st.anchor.closest("item-details") || st.anchor.closest(".wv-refs-sec");
             if (pane) avoid.push(boxOf(pane));
@@ -611,7 +630,7 @@ class _CitePreviewMixin {
         }
         const rtl = win.getComputedStyle(doc.documentElement).direction === "rtl";
         const view = [EDGE, EDGE, win.innerWidth - EDGE, win.innerHeight - EDGE];
-        return wvCpPlace(size, avoid, [(a[0] + a[2]) / 2, (a[1] + a[3]) / 2], view, rtl);
+        return wvCpPlace(size, avoid, [(a[0] + a[2]) / 2, (a[1] + a[3]) / 2], view, rtl, pops);
     }
 
     /** The picture in its place. */
@@ -664,7 +683,8 @@ class _CitePreviewMixin {
             gone();
         });
         on(KEYS.down, "mousedown", gone);
-        on(KEYS.wheel, "wheel", gone);
+        // Over a list of places the list decides, as it scrolls (cites-list.ts): at its end nothing moves, and the picture stays.
+        on(KEYS.wheel, "wheel", (e) => { const t = e.target as Element | null; if (!(t && t.closest && t.closest(".wv-cites-list"))) gone(); });
         on(KEYS.scroll, "scroll", gone);
         on(KEYS.size, "resize", (e) => { if (e.target === win) gone(); });
         // The window's own document only: in the capture phase the window also hears the unload of

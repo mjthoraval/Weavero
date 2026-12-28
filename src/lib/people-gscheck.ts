@@ -89,16 +89,18 @@ export function wvPpScholarNameFits(name: string, rec: Pick<WvPpRecord, "last" |
     for (const p of parts.slice()) if (p.includes(",")) parts.push(p.slice(0, p.indexOf(",")));
     const compact = (s: string) => wvPpFold(s).replace(/ /g, "");
     for (const part of parts) for (const written of [part, spaced(part)]) {
-        const words = wvPpFold(written).split(" ").filter(Boolean);
-        while (words.length && TITLE_WORDS.has(words[0])) words.shift();
-        while (words.length && TITLE_WORDS.has(words[words.length - 1])) words.pop();
-        if (!words.length) continue;
-        const whole = words.join("");
+        const all = wvPpFold(written).split(" ").filter(Boolean);
         for (const f of forms) {
+            // "Md" is a first name too: a title that is a word of their own name stays.
+            const own = wvPpFold(f.first + " " + f.last).split(" "), title = (w: string) => TITLE_WORDS.has(w) && !own.includes(w), words = all.slice();
+            while (words.length && title(words[0])) words.shift();
+            while (words.length && title(words[words.length - 1])) words.pop();
+            if (!words.length) continue;
+            const whole = words.join("");
             if (CJK.test(whole) && whole.length > 1 && (whole === compact(f.last + f.first) || whole === compact(f.first + f.last))) return true;
             const last = wvPpFold(f.last).split(" ").filter(Boolean), n = last.length;
             if (!n || !wvPpFold(f.first) || words.length <= n) continue;
-            const rests = [];
+            const rests: string[][] = [];
             if (words.slice(-n).join(" ") === last.join(" ")) rests.push(words.slice(0, -n));
             if (words.slice(0, n).join(" ") === last.join(" ")) rests.push(words.slice(n));
             for (const r of rests) if (r.join("") === compact(f.first) || [f.first, spaced(f.first)].some((x) => wvPpNameMatch("x", r.join(" "), "x", x))) return true;

@@ -1,0 +1,49 @@
+// Researchers of one name (peoplefix357, the review of 2026-12-27, P4): a link that says a name alone is nobody's as long as two
+// researchers can be the one it names. The user is asked; nothing is read, nor saved, from the first of the list. Pure.
+
+import { wvPpNameWhole } from "./people-cut";
+import { WV_PP_ID_KEYS, WvPpLine, WvPpRecord, WvPpRef, wvPpEdit, wvPpNameForms, wvPpNameMatch, wvPpRecordIs, wvPpRefOf, wvPpSame, wvPpShown, wvPpSplitName } from "./people-record";
+
+const idsOf = (r: WvPpRecord): WvPpRef => { const all = wvPpRefOf(r), out: WvPpRef = {}; for (const k of WV_PP_ID_KEYS) if (all[k]) out[k] = all[k]; return out; };
+
+/** The researchers a link can name: the one with an id in common, alone; else every one whose own name is exactly that, or, with none,
+ *  who has it as another form; never one whose ids contradict the link's. */
+export function wvPpFindNamed(all: readonly WvPpRecord[], name: string, ref?: WvPpRef): WvPpRecord[] {
+    const byId = all.find((r) => wvPpRecordIs(r, ref));
+    if (byId) return [byId];
+    const s0 = wvPpSplitName(name), n = wvPpNameWhole(s0.last, s0.first);
+    // Both cut in one way, whichever their source did ("Quenoe, Ana Lostrel e").
+    const is = (last: string, first: string) => { const r = wvPpNameWhole(last, first); return wvPpNameMatch(r.last, r.first, n.last, n.first) === "exact"; };
+    const clashes = (r: WvPpRecord) => { const ids = ref ? wvPpRefOf(r) : {} as WvPpRef; return !!ref && WV_PP_ID_KEYS.some((k) => ref[k] && ids[k] && String(ids[k]).toUpperCase() !== String(ref[k]).toUpperCase()); };
+    const own = all.filter((r) => is(r.last, r.first) && !clashes(r));
+    return own.length ? own : all.filter((r) => wvPpNameForms(r).some((f) => { const s = wvPpSplitName(f); return is(s.last, s.first); }) && !clashes(r));
+}
+
+/** What tells each of `rs`, of one name, from the others: where they work (or took their PhD), with an id when that is not enough;
+ *  "" for one nothing is known of. */
+export function wvPpTellApart(rs: readonly WvPpRecord[]): string[] {
+    const one = (r: WvPpRecord, facts: readonly string[]) => facts.map((f) => (wvPpShown(r, f)[0] || { value: "" }).value).find(Boolean) || "";
+    const at = rs.map((r) => one(r, ["institution", "phd.institution", "position"])), id = rs.map((r) => one(r, ["orcid", "openalex", "wikidata", "idref"]));
+    return at.map((a, i) => (a && at.filter((x) => x === a).length < 2 ? a : [a, id[i]].filter(Boolean).join(" · ")));
+}
+
+/** The user said that the link `fact` of `rec` to `value` is `who`: their ids go on it, as the user's word. False when `who` has none:
+ *  nothing can be written that would tell them from the other. */
+export function wvPpLinkIs(rec: WvPpRecord, fact: string, value: string, ref: WvPpRef | undefined, who: WvPpRecord, date: string): boolean {
+    const ids = Object.assign(idsOf(who), ref);
+    if (!wvPpRecordIs(who, ids)) return false;
+    const its = (l: WvPpLine) => l.fact === fact && wvPpSame(fact, l.value, value, l.ref, ref);
+    const years = (rec.lines.find((l) => its(l) && l.years) || { years: undefined }).years;
+    if (!wvPpEdit(rec, fact, value, date, { ref, years })) return false;
+    for (const l of rec.lines) if (l.source === "me" && its(l)) l.ref = Object.assign({}, l.ref, ids);
+    return true;
+}
+
+/** What a record says of itself or of its making, not of the person. */
+const BARE = new Set(["id", "last", "first", "check", "created", "modified"]);
+/** Of `rs`, of one name, the one nothing is written of: whom "Add Another Researcher" already made for a link without an id. Nothing would tell
+ *  one more from them, and nothing can go on the link (wvPpLinkIs), which asks again: that one is meant. A link with an id (`ref`) makes its own. */
+export function wvPpAnother(rs: readonly WvPpRecord[], ref?: WvPpRef): WvPpRecord | null {
+    if (ref && WV_PP_ID_KEYS.some((k) => ref[k])) return null;
+    return rs.find((r) => Object.entries(r).every(([k, v]) => BARE.has(k) || !v || (Array.isArray(v) && !v.length))) || null;
+}

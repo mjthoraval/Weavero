@@ -100,6 +100,7 @@ describe("Weavero — Researchers: the page's cards fold as Zotero's sections; t
     }
 
     before(async function () {
+        cols.length = more.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleRootOf", "_wvPeopleTabRender"]) wvT.method(m);
         win = Zotero.getMainWindow();
@@ -356,7 +357,7 @@ describe("Weavero — Researchers: the page's cards fold as Zotero's sections; t
                     reach[k] = kids.length ? Math.round(edge - Math.max(...kids.map((e) => e.getBoundingClientRect().right))) : null;
                 }
                 const colsOf = (k) => new Set(Array.from(mt.querySelectorAll(".wv-pp-wkblock[data-wv-pp-wk='" + k + "'] > .wv-pp-wkrow")).map((e) => Math.round(e.getBoundingClientRect().left))).size;
-                const btn = q(".wv-pp-bpane .wv-pp-popbtn"), head = btn ? btn.parentElement : null;
+                const btn = q(".wv-pp-bpane .wv-pp-popbtn"), head = btn ? btn.closest(".wv-pp-sectitle") : null;
                 const top = q(".wv-pp-main[data-wv-pp-record] > .wv-pp-ptop") || page();
                 const tr = top.getBoundingClientRect();
                 const vis = tr.left + top.clientLeft + top.clientWidth;

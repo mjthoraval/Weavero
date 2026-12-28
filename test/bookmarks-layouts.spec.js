@@ -126,7 +126,7 @@ describe("Weavero — bookmarks layouts: the contract every layout keeps", funct
         // The section's last choice put back above is a pref nothing watches: with no window slice left
         // (teardown, test (5)) the state reads it alone, and the section showList drew stayed in the
         // column while the state read hidden -- a 180-px list that held the next spec's collections
-        // tree at a 60-px body (collection-open-in-window, 6 tests red, 1.3.8 CI macOS shard 2/2; mjt
+        // tree at a 60-px body (collection-open-in-window, 6 tests red, 1.3.8 CI macOS shard 2/2; linux-a
         // ci138l traced it, 2026-12-19). The layout wired again draws what the state says; checked at
         // the end, so a leftover fails here and not in another file.
         try { wv._wvBmLayoutWireAll(); } catch (e) {}

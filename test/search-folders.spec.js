@@ -42,6 +42,7 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
     const libShape = () => /** @type {any} */ (Zotero.Searches).getByLibrary(L).filter(s => String(s.name).startsWith(P)).map(s => [s.key, s.name]).sort();
 
     before(async function () {
+        made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvSfOn", "_wvSfRegroup", "_wvSfNewFolder", "_wvSfAssign", "_wvSfToggle", "_wvSfCapture", "_wvSfRestore", "_wvSfTeardown", "_wvSfWire"]) wvT.method(m);

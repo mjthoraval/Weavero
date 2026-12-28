@@ -45,7 +45,7 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
         });
         return n;
     }
-    /** On a failure: Gecko's GC and CC logs, for D:/tmp/wv-scripts/ccroots.py
+    /** On a failure: Gecko's GC and CC logs, for <tmp>/wv-scripts/ccroots.py
      *  (which root keeps the window). The paths go into the message; the
      *  failure seen once in three full runs on 10.0.8 (2026-11-13, one of four
      *  closed readers kept) passes alone, so only the failing run can tell. */
@@ -378,10 +378,20 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
                 catch (e) {}
                 holders.push(...closedWindowHolders());
             }
+            // A window that closes while another transaction is open stays for Zotero's own 30 s: the wait timer of
+            // executeTransaction (xpcom/db.js) is never cleared, and it holds what was called. Two such in a row were
+            // gone after 57.9 s at the longest (2026-12-24, dev.327 the same). So up to 90 s, ended as soon as they are gone:
+            // a window that is really kept is still there then.
+            const from = performance.now(), b = wvT.budget(90000);
             await settle();
-            const d1 = await detached();
-            const grow = count(d1, /zoteroPane\.xhtml/) - count(d0, /zoteroPane\.xhtml/);
-            const msg = "detached before " + JSON.stringify(d0) + ", after " + JSON.stringify(d1) + "; plugin fields holding a closed window: " + JSON.stringify([...new Set(holders)]);
+            let d1 = await detached();
+            const kept = () => count(d1, /zoteroPane\.xhtml/) - count(d0, /zoteroPane\.xhtml/);
+            while (kept() > 0 && !b.over()) {
+                await sleep(1000);   // fixed-wait: between two garbage collections, each a memory report
+                await collect(); d1 = await detached();
+            }
+            const grow = kept();
+            const msg = "detached before " + JSON.stringify(d0) + ", after " + Math.round((performance.now() - from) / 1000) + " s " + JSON.stringify(d1) + "; plugin fields holding a closed window: " + JSON.stringify([...new Set(holders)]);
             Zotero.debug("[Weavero] reader-leak note windows: " + msg);
             assert.deepEqual([...new Set(holders)], [], "a plugin field keeps a closed note window: " + msg);
             if (/** @type {any} */ (Zotero)._toolkitGlobal) return;   // the toolkit's own hold (see above)

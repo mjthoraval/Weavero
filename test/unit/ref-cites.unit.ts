@@ -8,7 +8,7 @@
 // its "Equations (7), (15) and (16)" linked to reference 7, Barenblatt 1996's prose block
 // with 241 backRefs, 240 of them the exponent "2".
 import { expect } from "chai";
-import { wvRefCites, wvRefCiteSentence, wvRefCiteAround, wvRefCitesColumn, WV_REF_CITES_MAX } from "../../src/lib/ref-cites";
+import { wvRefCites, wvRefCiteSentence, wvRefCiteAround, wvRefCitePlaceText, wvRefCitesLines, WV_REF_CITES_MAX, numbersIn } from "../../src/lib/ref-cites";
 import type { WvRefCite } from "../../src/lib/ref-cites";
 import { wvRefList } from "../../src/lib/ref-list";
 
@@ -69,6 +69,15 @@ describe("lib/ref-cites -- wvRefCites()", () => {
     it("one place per text node: the same path twice (two parts of one entry) counts once", () => {
         const d = doc([para(plain("As shown by Smith "), run("[4]"), plain(".")), ref("[4] Smith.", [[0, 1]])]);
         expect(wvRefCites(d, [[[0, 1], [0, 1]]])[0]).to.have.length(1);
+    });
+
+    it("the citation's text goes up to the bracket that closes it, never to another's (refread145)", () => {
+        const texts = ["Smith, A. 2001 Drops.", "Jones, B. 2003 Films.", "Brown, C. 2005 Jets.", "Green, D. 2007 Rims."];
+        const d = doc([para(plain("as shown by "), run("Smith (2001"), plain(") and by "), run("Jones [2003", 0, 100, 120), plain("], then (see "),
+            run("Brown 2005", 0, 100, 240), plain("), and "), run("Green (2007", 0, 100, 340), plain(", p. 3)."))]);
+        const cs = wvRefCites(d, [[[0, 1]], [[0, 3]], [[0, 5]], [[0, 7]]], undefined, texts);
+        expect(cs.map((c) => c.map((x) => x.cite))).to.deep.equal([["Smith (2001)"], ["Jones [2003]"], ["Brown 2005"], ["Green (2007"]]);
+        expect(cs[0][0].post.startsWith(" and by")).to.equal(true);
     });
 
     it("two nodes of one citation on one line count once (Klaseboer et al. + 2014), their boxes joined", () => {
@@ -319,7 +328,7 @@ describe("lib/ref-cites -- wvRefCites()", () => {
         it("a year's letter in italics does not end the citation: " + name, () => {
             const to = [[1], [2]];
             const d = doc([para(plain("we here follow "), link(first, to), ...rest.map((x) => link(x, to)), plain(") and set it to 1."))]);
-            expect(wvRefCites(d, [[[0, 1]]], undefined, [entry])[0].map((c) => c.cite)).to.deep.equal([first + rest.join("")]);
+            expect(wvRefCites(d, [[[0, 1]]], undefined, [entry])[0].map((c) => c.cite)).to.deep.equal([first + rest.join("") + ")"]);
         });
     }
 
@@ -579,7 +588,7 @@ describe("lib/ref-cites -- wvRefCites()", () => {
         expect(of([...sq, ...up, one])).to.equal(4);
         expect(of([...sq, one])).to.equal(0);
     });
-    // Fourth skeptic's review of 2026-12-02 (probes D:/tmp/zz-skeptic-backrefs): exponents still kept,
+    // Fourth skeptic's review of 2026-12-02 (probes <tmp>/zz-skeptic-backrefs): exponents still kept,
     // and real citations dropped since 1ff7efc9. A paper of raised citations, or one of "[N]".
     const raisedCtx = (): Blk[] => [11, 12, 13, 14, 15, 16].map((n, k) => para(plain("Films were drawn out in this study"), sup(n + "," + (n + 10), 1 + (k % 2), 100 + 20 * k), plain(" here.")));
     const squareCtx = (): Blk[] => [0, 1, 2, 3, 4, 5].map((k) => para(plain("Freezing in case " + k + " "), run("[13]", 1, 100 + 20 * k), plain(".")));
@@ -592,6 +601,34 @@ describe("lib/ref-cites -- wvRefCites()", () => {
         const cs = wvRefCites(doc([...c, para(...runs)]), [...refs, [[c.length, at]]], [...labels, label], [...labels.map(() => ""), ""]);
         return cs[cs.length - 1].length;
     };
+    it("\"9−15\" linked at its first number only: a place of each entry it holds", () => {
+        const d = doc([para(plain("of practical importance."), { ...sup("9"), refs: [[1], [2], [3]] } as never, sup("−", 0, 100, 5), sup("15", 0, 100, 10), plain(" Recent"))]);
+        expect(wvRefCites(d, [[[0, 1]], [[0, 1]], [[0, 1]]], ["9.", "10.", "11."]).map((c) => c.length)).to.deep.equal([1, 1, 1]);
+    });
+    it("a long range holds its last number", () => expect(inPaper("square", [plain("many works "), run("[10–75]", 1), plain(" exist")], 1, "[75]")).to.equal(1));
+    it("\"[298–9]\" holds 299", () => expect(inPaper("square", [plain("many works "), run("[298–9]", 1), plain(" exist")], 1, "[299]")).to.equal(1));
+    it("51 citations of two runs each are 51 places", () => {
+        const ps = Array.from({ length: 51 }, (_x, k) => para(plain("In case " + k + " of "), run("Quill et al.", k, 100, 0), plain(" "), run("2014", k, 100, 60), plain(".")));
+        expect(wvRefCites(doc(ps), [ps.flatMap((_b, k) => [[k, 1], [k, 3]])])[0]).to.have.length(51);
+    });
+    it("an exponent inside an interval's bracket is no citation", () => expect(inPaper("raised", [plain("for Re in the range [10"), sup("3", 1), plain(", 10"), sup("5", 1), plain("] here")], 1, "3.")).to.equal(0));
+    it("a name linked to several numbered entries goes to the one of its year", () => {
+        const d = doc([para(plain("as shown by "), run("Quill (2014"), plain(") in air."))]);
+        expect(wvRefCites(d, [[[0, 1]], [[0, 1]]], ["5.", "6."], ["5. Quill, A. (2012) Drops.", "6. Quill, A. (2014) Films."]).map((c) => c.length)).to.deep.equal([0, 1]);
+    });
+    it("\"Re = 5, 2000 and 3000\" is no citation", () => expect(inPaper("square", [plain("for Re = "), run("5", 1), plain(", 2000 and 3000")], 1, "[5]")).to.equal(0));
+    it("\"In 1998, 3 drops\" neither", () => expect(inPaper("square", [plain("In 1998, "), run("3", 1), plain(" drops were filmed")], 1, "[3]")).to.equal(0));
+    it("\"Ref. 3, 0.5 mm\": the value after it is not of its group", () => expect(inPaper("none", [plain("As in Ref. "), run("3", 1), plain(", 0.5 mm drops were used")], 1, "3.")).to.equal(1));
+    it("\"Ref. 3, 10000 drops\": nor is a number of five digits, cut to four", () => expect(inPaper("none", [plain("As in Ref. "), run("3", 1), plain(", 10000 drops were filmed")], 1, "3.")).to.equal(1));
+    it("\"Quill’s (2014\" names its author", () => {
+        const p = doc([para(plain("following "), run("Quill’s (2014"), plain(") law."))]);
+        expect(wvRefCites(p, [[[0, 1]]], ["4."], ["4. Quill, A. (2014) Drops on walls."])[0]).to.have.length(1);
+    });
+    it("the first run of a citation has no box: the second's is taken, nothing is thrown", () => {
+        // No text map and no box anywhere for the first run of the citation, as the second linked to the same entry has.
+        const d = doc([para(plain("as seen "), { text: "(4,", refs: [[9]] } as Run, link("5)", [[9]], 0, 100, 20), plain(" here"))]);
+        expect(wvRefCites(d, [[[0, 1]]], ["4."])[0].map((c) => c.rects.length)).to.deep.equal([1]);
+    });
     for (const [name, ctx, runs, at, label] of [
         ["a function in a bracket: \"(1 − cos θ)\" + \"2\"", "raised", [plain("the energy scales as (1 − cos θ)"), sup("2", 1), plain(" for a drop")], 1, "2."],
         ["\"(sin α)\" + \"2\"", "raised", [plain("we find (sin α)"), sup("2", 1), plain(" here")], 1, "2."],
@@ -764,6 +801,145 @@ describe("lib/ref-cites -- wvRefCites()", () => {
         expect(c.page).to.equal(2);
         expect(c.rects).to.deep.equal([[2, 10, 20, 30, 40]]);
     });
+    it("a paragraph cut by a page: the sentence is read over both parts", () => {
+        const d = doc([
+            { ...para(plain("Drops fall. It was first seen by Quill "), run("[4]", 0), plain(" that the film")), nextPart: [1] },
+            { ...para(plain("drains, as Vane "), run("[5]", 1), plain(" found. Then it breaks.")), previousPart: [0] },
+        ]);
+        expect(wvRefCites(d, [[[0, 1]], [[1, 1]]], ["[4]", "[5]"]).map((c) => show(c[0]))).to.deep.equal([
+            "It was first seen by Quill **[4]** that the film drains, as Vane [5] found.",
+            "It was first seen by Quill [4] that the film drains, as Vane **[5]** found."]);
+    });
+    it("a path to a block: its first run stands for it, its inner blocks a space apart", () => {
+        const d = doc([{ type: "listitem", content: [para(run("[1]"), plain(" shows drops.")), para(plain("Then it falls."))] }]);
+        expect(wvRefCites(d, [[[0]]], ["[1]"])[0].map(show)).to.deep.equal(["**[1]** shows drops."]);
+    });
+    it("a real citation is kept: after a year, a percentage, a duration, a title, a name; in a group", () => {
+        const linked = (t: string, x0 = 0): Run => ({ ...sup(t, 1, 100, x0), refs: [[0]] });
+        const two = [plain("in thin films"), linked("2"), plain(" "), linked("3", 10), plain(" here")];
+        for (const [line, ctx, runs, at, label] of [
+            ["491", "raised", [plain("as observed in 1876"), sup("3", 1), plain(" by hand")], 1, "3."],
+            ["491", "raised", [plain("it grew by 40 %"), sup("3", 1), plain(" in air")], 1, "3."],
+            ["500", "raised", [plain("in the last 10 years"), sup("4", 1), plain(" and")], 1, "4."],
+            ["504", "raised", [plain("as written in "), { ...plain("Nature"), style: { italic: true } }, sup("3", 1), plain(" and")], 2, "3."],
+            ["896", "raised", [plain("It was first filmed by Ada Quill,"), sup("3", 1), plain(" Bo Vane"), sup("4", 1, 100, 60), plain(" and others")], 1, "3."],
+            ["252", "raised", [plain("This was first seen by Lord Quill"), sup("3", 0, 50)], 1, "3."],
+            ["498", "raised", [plain("in the 70’s."), linked("1"), sup(",3", 1, 100, 5), plain(" it was")], 1, "1."],
+            ["444", "raised", two, 3, "3."],
+            ["454", "raised", two, 1, "3."],
+            ["437", "raised", [plain("of practical importance."), linked("9"), sup("−15", 1, 100, 5), plain(" Recent")], 1, "11."],
+            ["458", "raised", [plain("in earlier work"), sup("2", 1), plain(", 5 years ago")], 1, "2."],
+            ["457", "none", [plain("As in Ref. "), run("3", 1), plain(", 10000 drops were filmed")], 1, "3."],
+            ["858", "square", [plain("at Re = 10 "), run("[12]", 1), plain(" the drop")], 1, "[12]"],
+            ["883", "square", [plain("[see the long review of the motion of thin films on the walls of a channel by Quill and Vane, "), run("3", 1), plain("] for more")], 1, "[3]"],
+        ] as Array<[string, "raised" | "square" | "none", Run[], number, string]>) expect(inPaper(ctx, runs, at, label), line).to.equal(1);
+    });
+    it("no place: a charge, a lowered index, a value's exponent, an interval, a mode", () => {
+        for (const [line, ctx, runs, at, label] of [
+            ["470", "raised", [plain("the ions of La"), sup("3+", 1), plain(" in water")], 1, "3."],
+            ["470", "raised", [plain("the ions of La"), sup("3", 1), sup("+", 1, 100, 5), plain(" in water")], 1, "3."],
+            ["477, 353", "raised", [plain("with the speed U"), low("crit"), sup("2", 1), plain(" here")], 2, "2."],
+            ["493", "raised", [plain("a load of 15"), sup("2", 1), plain(" Pa")], 1, "2."],
+            ["444", "none", [plain("with a value of 650 "), run("7", 1), plain(" here")], 1, "7."],
+            ["444", "none", [plain("in recent works"), { ...sup("3", 1), refs: [[0]] }, plain(" "), link("5", [[0]], 1, 100, 20), plain(" drops fell")], 3, "5."],
+            ["446", "square", [plain("with Re = 250000, "), run("3", 1), plain(" drops were filmed")], 1, "[3]"],
+            ["879", "square", [plain("for Re in the range [10"), sup("3", 1), plain(", 10"), sup("5", 1), plain("] here")], 1, "[3]"],
+            ["947", "raised", [plain("the mode "), run("(1, 2)", 1), plain(" is")], 1, "2."],
+        ] as Array<[string, "raised" | "square" | "none", Run[], number, string]>) expect(inPaper(ctx, runs, at, label), line).to.equal(0);
+    });
+    it("a paper's way of citing: more \"(N)\" than \"[N]\"; exponents do not count; raised numbers outweigh any number of tags", () => {
+        const rounds = (n: number) => Array.from({ length: n }, (_x, k) => para(plain("Drops were seen to bounce "), run("(" + (k + 1) + ")", 1, 100 + 20 * k), plain(".")));
+        const sq = [0, 1, 2].map((k) => para(plain("In case " + k + " of "), run("[6]", 2, 100 + 20 * k), plain(" it is so.")));
+        expect(wvRefCites(doc([...rounds(5), ...sq]), [[[0, 1]], [[1, 1]], [[2, 1]], [[3, 1]], [[4, 1]], [[5, 1], [6, 1], [7, 1]]],
+            ["1.", "2.", "3.", "4.", "5.", "6."]).map((c) => c.length)).to.deep.equal([1, 1, 1, 1, 1, 3]);
+        const ex = Array.from({ length: 8 }, (_x, k) => para(plain("a speed of " + k + " m/s"), run("2", 2, 100 + 20 * k), plain(" and")));
+        expect(wvRefCites(doc([...rounds(4), ...ex]), [[[0, 1]], [[1, 1], ...ex.map((_b, k) => [4 + k, 1])], [[2, 1]], [[3, 1]]],
+            ["1.", "2.", "3.", "4."]).map((c) => c.length)).to.deep.equal([1, 1, 1, 1]);
+        const tags = Array.from({ length: 8 }, (_x, k) => para(plain("from the balance in case " + k + " "), run("(4)", 1, 300 + 20 * k), plain(" we get it.")));
+        const cs = wvRefCites(doc([...raisedCtx(), ...tags]), [...raisedCtx().map((_b, k) => [[k, 1]]), tags.map((_b, k) => [6 + k, 1])], ["11.", "12.", "13.", "14.", "15.", "16.", "4."]);
+        expect(cs[6]).to.have.length(0);
+    });
+    it("a bare \"(N)\" is dropped when \"[N]\" are three or more and more than the bare ones; names do not count", () => {
+        const tagsKept = (squares: number, tags: number, lists: number, names: number): number => {
+            const bs: Blk[] = [], at: number[][][] = [[], [], [], []];
+            ([[squares, "[13]"], [tags, "(2)"], [lists, "(4, 5)"], [names, "Quill (2001)"]] as Array<[number, string]>).forEach(([n, t], j) => {
+                for (let i = 0; i < n; i++) { at[j].push([bs.length, 1]); bs.push(para(plain("In case " + bs.length + " of "), run(t, 1, 100 + 20 * bs.length), plain(" it is so."))); }
+            });
+            return wvRefCites(doc(bs), at, ["[13]", "[2]", "[4]", undefined], ["", "", "", "Quill, A. 2001 Drops."])[1].length;
+        };
+        expect(tagsKept(4, 3, 2, 0)).to.equal(0);
+        expect(tagsKept(4, 5, 0, 0)).to.equal(5);
+        expect(tagsKept(2, 2, 0, 3)).to.equal(2);
+    });
+    it("the boxes: no widths, a linked blank after the citation, a citation over two lines", () => {
+        const to = [[1]];
+        const bare = doc([para(plain("as in "), { text: "[1]", anchor: { textMap: JSON.stringify([[0, 0, 50, 100, 500, 110]]) } }, plain(" here."))]);
+        expect(wvRefCites(bare, [[[0, 1]]])[0][0].rects).to.deep.equal([[0, 50, 100, 500, 110]]);
+        const blank = wvRefCites(doc([para(plain("as in "), link("[4]", to, 0, 100, 20), link(" ", to), plain("shows it."))]), [[[0, 1]]], ["[4]"])[0][0];
+        expect([blank.rects, blank.post]).to.deep.equal([[[0, 70, 100, 85, 110]], " shows it."]);
+        const lines = doc([para(plain("See "), link("(4,", to, 0, 100, 0), link("5,", to, 0, 100, 15), link("6)", to, 0, 88, 0), plain("."))]);
+        const cs = wvRefCites(lines, [[[0, 1], [0, 2]]], ["5."])[0];
+        expect(cs.map((c) => [c.cite, c.rects])).to.deep.equal([["(4,5,6)", [[0, 50, 100, 75, 110], [0, 50, 88, 60, 98]]]]);
+    });
+    it("two places, not a copy: far pages, another end, a short sentence on the next page", () => {
+        const long = (p: number, post: string) => para(plain("The drops were filmed from the side with a fast camera and a lamp behind a thin screen, as described by Quill "), run("[7]", p), plain(post));
+        const of = (a: Blk, b: Blk) => wvRefCites(doc([a, b]), [[[0, 1], [1, 1]]], ["[7]"])[0].length;
+        const END = " and the films were read by hand, one frame at a time.";
+        expect(of(long(0, END), long(3, END)), "963").to.equal(2);
+        expect(of(long(0, END), long(1, " but no film was kept, so the speed is not known.")), "1078").to.equal(2);
+        const short = (p: number) => para(plain("The energy radiated by a surface dipole "), run("[7]", p), plain(" is given by: the integral."));
+        expect(of(short(0), short(1)), "1081").to.equal(2);
+    });
+    it("in document order inside a paragraph too", () => {
+        const d = doc([para(plain("First "), run("[3]", 0, 100, 20), plain(" is compared with the later results of the same group "), run("[3]", 0, 100, 300), plain("."))]);
+        expect(wvRefCites(d, [[[0, 3], [0, 1]]])[0].map((c) => c.pre)).to.deep.equal(["First ", "First [3] is compared with the later results of the same group "]);
+    });
+    it("a raised number that starts the next page's part has no space before it", () => {
+        const d = doc([...certain(""), { ...para(plain("It was seen that the drops")), nextPart: [7] }, { ...para(sup("2"), plain(" fall")), previousPart: [6] }]);
+        const cs = wvRefCites(d, [...certain("").map((_b, k) => [[k, 1]]), [[7, 0]]], ["11.", "12.", "13.", "14.", "15.", "16.", "2."]);
+        expect(cs[6]).to.have.length(1);
+    });
+    it("a few raised numbers from 10 on stay in a paper of \"[N]\" that has not five times as many", () => {
+        const d = doc([...squareCtx(), para(plain("as in the old works"), sup("12", 1, 300), plain(" here")), para(plain("as in the new works"), sup("14", 2, 300), plain(" here"))]);
+        expect(wvRefCites(d, [squareCtx().map((_b, k) => [k, 1]), [[6, 1]], [[7, 1]]], ["[13]", "[12]", "[14]"]).map((c) => c.length)).to.deep.equal([6, 1, 1]);
+    });
+    it("a list where no citation could stand, and a high number after a space, are kept", () => {
+        expect(inPaper("raised", [plain("for angles above 150 ."), sup("7,8", 1), plain(" as well")], 1, "7.")).to.equal(1);
+        const ten = Array.from({ length: 10 }, (_x, k) => para(plain("Films were drawn out in case " + k + " of this study"), sup((31 + k) + "," + (51 + k), 1, 100 + 20 * k), plain(" here.")));
+        const cs = wvRefCites(doc([...ten, para(plain("the curves "), sup("12", 1, 600), plain(" fall"))]), [...ten.map((_b, k) => [[k, 1]]), [[10, 1]]], [...ten.map((_b, k) => (31 + k) + "."), "12."]);
+        expect(cs[10]).to.have.length(1);
+    });
+    it("\"Ref. [5]\" does not make the round brackets citations; in a paper of raised numbers a round list stays", () => {
+        expect(amongSquares(60, [["as in Ref. ", "[5]", " here."], MODES[1]], ["5", "22"])).to.deep.equal([["[5]"], []]);
+        expect(inPaper("raised", [plain("Drops bounce "), run("(22,24)", 1), plain(" too.")], 1, "22.")).to.equal(1);
+    });
+    it("names before \"[N]\" more often than before \"(N)\": a bare \"(15)\" is an equation", () => {
+        const bs = [0, 1, 2, 3, 4].map((k) => para(plain("In case " + k + ", as Quill "), run("[13]", 1, 100 + 20 * k), plain(" showed.")))
+            .concat([0, 1].map((k) => para(plain("In test " + k + ", as Vane "), run("(14)", 1, 300 + 20 * k), plain(" showed."))), [para(plain("from the balance "), run("(15)", 1, 400), plain(" at once."))]);
+        expect(wvRefCites(doc(bs), [[0, 1, 2, 3, 4].map((k) => [k, 1]), [[5, 1], [6, 1]], [[7, 1]]], ["[13]", "[14]", "[15]"],
+            ["[13] Quill, A. Drops.", "[14] Vane, B. Films.", "[15] Alder, C. Rims."]).map((c) => c.length)).to.deep.equal([5, 2, 0]);
+    });
+    it("many places: the most frequent short text decides; an entry most of whose places stand keeps them all", () => {
+        const ps = Array.from({ length: 29 }, (_x, i) => para(plain("as in recent works"), run(i < 28 ? "2" : "4", i % 4, 100 + i), plain(" here.")));
+        expect(wvRefCites(doc(ps), [ps.map((_b, i) => [i, 1])])[0]).to.have.length(0);
+        const d = many("23", ["500 atoms cm"], 3, "organic species", 27);
+        expect(wvRefCites(d, [d.content.map((_b, i) => [i, 1])], ["23."], [""])[0]).to.have.length(30);
+    });
+    it("a capitalised \"The\" linked to a numbered entry names no author", () => {
+        const d = doc([para(plain("It rained. "), run("The"), plain(" drops were small."))]);
+        expect(wvRefCites(d, [[[0, 1]]], ["4."], ["4. Quill, A. The sound of rain."])[0]).to.have.length(0);
+    });
+    it("a citation without any box, nor its block, is no place", () => {
+        expect(wvRefCites(doc([para(plain("Seen in "), plain("[1]"))]), [[[0, 1]]])[0]).to.have.length(0);
+    });
+    it("in a math block, two runs of a name without its year are no place either", () => {
+        const d = doc([{ type: "math", content: [plain("u = v as in "), run("Quill", 0, 100, 50), plain(" "), run("et al.", 0, 100, 80), plain(".")] }]);
+        expect(wvRefCites(d, [[[0, 1], [0, 3]]], undefined, ["Quill, A. 2001 Drops."])[0]).to.have.length(0);
+    });
+    it("numbersIn: a range going down keeps its first number, a very long one is not written out", () => {
+        expect(numbersIn("12–3").has(12)).to.equal(true);
+        expect(numbersIn("1–1200").has(600)).to.equal(false);
+    });
 });
 
 describe("lib/ref-cites -- wvRefCiteAround()", () => {
@@ -785,6 +961,11 @@ describe("lib/ref-cites -- wvRefCiteAround()", () => {
     it("leaves a short side as it is, its own ellipsis included", () => {
         expect(wvRefCiteAround({ pre: "…as shown by ", post: " here." }, 40)).to.deep.equal({ pre: "…as shown by ", post: " here." });
     });
+    it("cut at a word, but a long address is cut inside", () => {
+        const url = "https://example.org/" + "a".repeat(40);
+        expect(wvRefCiteAround({ pre: "see " + url + " by ", post: " see " + url }, 40)).to.deep.equal({ pre: "…" + url.slice(-36) + " by ", post: " see " + url.slice(0, 35) + "…" });
+        expect(wvRefCiteAround({ pre: "", post: " drops".repeat(20) }, 40).post).to.equal(" drops".repeat(6) + "…");
+    });
 });
 
 describe("lib/ref-cites -- wvRefCiteSentence()", () => {
@@ -793,6 +974,15 @@ describe("lib/ref-cites -- wvRefCiteSentence()", () => {
         const s = wvRefCiteSentence(text, a, a + cite.length);
         return s.pre + "**" + text.slice(a, a + cite.length) + "**" + s.post;
     };
+    it("\"films.[12] The crown\": only the number is linked, the sentence ends at its bracket", () => expect(sent("Drops splash on films.[12] The crown forms later.", "12")).to.equal("Drops splash on films.[**12**]"));
+    it("a closing quote stays with the sentence it ends, before a citation", () => expect(sent("They call it a “crown.” Quill [3] measured it. Next one.", "[3]")).to.equal("Quill **[3]** measured it."));
+    it("and after one", () => expect(sent("Quill [3] called it a “crown.” Then it fell.", "[3]")).to.equal("Quill **[3]** called it a “crown.”"));
+    it("\"M.-J.\" ends no sentence", () => expect(sent("It was seen by M.-J. Quill [3] in air. Next one.", "[3]")).to.equal("It was seen by M.-J. Quill **[3]** in air."));
+    it("a pair of capitals ends one: \"the plane X-Y.\"", () => {
+        expect(sent("The drop moves in the plane X-Y. The second drop was slow [7] in the tank.", "[7]")).to.equal("The second drop was slow **[7]** in the tank.");
+        expect(sent("Look at the diagram T-S. Its use is old [7] by now.", "[7]")).to.equal("Its use is old **[7]** by now.");
+        expect(sent("It was seen by Ch.-H. Quill [7] in air. Next one.", "[7]")).to.equal("It was seen by Ch.-H. Quill **[7]** in air.");
+    });
     it("not cut at \"et al.\", \"Fig.\", \"e.g.\" or an initial", () => {
         expect(sent("It is old. As Ferreira et al. (2010) showed with Fig. 3 and e.g. J. Smith [4], it holds. Next one.", "[4]"))
             .to.equal("As Ferreira et al. (2010) showed with Fig. 3 and e.g. J. Smith **[4]**, it holds.");
@@ -816,6 +1006,21 @@ describe("lib/ref-cites -- wvRefCiteSentence()", () => {
     });
     it("spaces collapsed, the sentence trimmed", () => {
         expect(sent("One.   Two  \n cites  [1]  here .  Three.", "[1]")).to.equal("Two cites **[1]** here .");
+    });
+    it("ends at no stop inside a word, before a small letter or after \"Dr.\"; at a question's end, whatever is before it", () => {
+        expect(sent("The Ph.D. thesis of Quill [3] shows it. Next one.", "[3]")).to.equal("The Ph.D. thesis of Quill **[3]** shows it.");
+        expect(sent("The drop dia. was given by Quill [3] in full. Next one.", "[3]")).to.equal("The drop dia. was given by Quill **[3]** in full.");
+        expect(sent("Which is larger, A or B? Quill [3] gave the answer. Next one.", "[3]")).to.equal("Quill **[3]** gave the answer.");
+        expect(sent("Drops fall. Following Dr. Quill [3], they spread. Next one.", "[3]")).to.equal("Following Dr. Quill **[3]**, they spread.");
+        expect(sent("Below the value of [3] Weber saw no splash. Next one.", "[3]")).to.equal("Below the value of **[3]** Weber saw no splash.");
+    });
+    it("an ellipsis only where it is cut; cut at a word, but not for a word too long", () => {
+        const fill = "Drops fall. ".repeat(30);
+        expect(sent(fill + "As Quill [3] showed, they spread. " + fill, "[3]")).to.equal("As Quill **[3]** showed, they spread.");
+        const D = "drops ", E = " drops", url = "https://example.org/" + "a".repeat(40);
+        expect(sent(D.repeat(60) + "[9]" + E.repeat(60), "[9]")).to.equal("…" + D.repeat(23) + "**[9]**" + E.repeat(23) + "…");
+        expect(sent(D.repeat(60) + url + " " + D.repeat(15) + "[9]" + E.repeat(15) + " " + url + E.repeat(60), "[9]"))
+            .to.equal("…" + url.slice(-49) + " " + D.repeat(15) + "**[9]**" + E.repeat(15) + " " + url.slice(0, 49) + "…");
     });
 });
 
@@ -847,44 +1052,74 @@ describe("lib/ref-cites -- through wvRefList(s, { cites: true })", () => {
     });
 });
 
-describe("lib/ref-cites -- wvRefCitesColumn() (the card's column of places, plan row AC)", () => {
+describe("lib/ref-cites -- wvRefCitesLines() (every place, a line each: the card's column, the plain menu's line, the right-click list)", () => {
     const at = (...pages: Array<[number, string]>) => pages.map(([page, label]) => ({ page, label }));
-    const lines = (r: ReturnType<typeof wvRefCitesColumn>) => r.lines.map((l) => l.label + (l.nth > 1 ? " (" + l.nth + ")" : ""));
+    const named = (ls: ReturnType<typeof wvRefCitesLines>) => ls.map((l) => l.label + (l.nth > 1 ? " (" + l.nth + ")" : ""));
 
-    it("one line per place, in the paper's order; a second place on a page is its \"(2)\"", () => {
-        const r = wvRefCitesColumn(at([5, "777"], [18, "790"], [18, "790"], [20, "792"]), 6);
-        expect(lines(r)).to.deep.equal(["777", "790", "790 (2)", "792"]);
-        expect(r.lines.map((l) => l.index)).to.deep.equal([0, 1, 2, 3], "each line's place in the entry's list");
-        expect(r.more).to.equal(0);
+    it("one line per place, in the paper's order; a second place on a page is its \"(2)\", a third its \"(3)\"", () => {
+        const r = wvRefCitesLines(at([5, "777"], [18, "790"], [18, "790"], [20, "792"], [18, "790"]));
+        expect(named(r)).to.deep.equal(["777", "790", "790 (2)", "792", "790 (3)"]);
+        expect(r.map((l) => l.index)).to.deep.equal([0, 1, 2, 3, 4], "each line's place in the entry's list");
+        expect(wvRefCitesLines([])).to.deep.equal([]);
     });
-
-    it("six lines, then the rest counted for \"N more…\"", () => {
-        const many = at(...Array.from({ length: 10 }, (_, i): [number, string] => [i, String(775 + i)]));
-        const r = wvRefCitesColumn(many, 6);
-        expect(r.lines).to.have.length(6);
-        expect(r.lines[5].label).to.equal("780");
-        expect(r.more).to.equal(4);
+    it("none left out, up to the most a reference has", () => {
+        expect(wvRefCitesLines(at(...Array.from({ length: WV_REF_CITES_MAX }, (_, i): [number, string] => [i, String(i)])))).to.have.length(WV_REF_CITES_MAX);
     });
-
-    it("never \"1 more…\": seven places take seven lines", () => {
-        const seven = at(...Array.from({ length: 7 }, (_, i): [number, string] => [i, String(i + 1)]));
-        const r = wvRefCitesColumn(seven, 6);
-        expect(r.lines).to.have.length(7);
-        expect(r.more).to.equal(0);
-        const eight = wvRefCitesColumn(at(...Array.from({ length: 8 }, (_, i): [number, string] => [i, String(i + 1)])), 6);
-        expect([eight.lines.length, eight.more]).to.deep.equal([6, 2]);
-    });
-
     it("counts by page index, not by label: two pages printing the same label are two first places", () => {
         // A book's front matter and its body can both print "1" (catalog labels).
-        const r = wvRefCitesColumn(at([2, "1"], [14, "1"], [14, "1"]), 6);
-        expect(lines(r)).to.deep.equal(["1", "1", "1 (2)"]);
+        expect(named(wvRefCitesLines(at([2, "1"], [14, "1"], [14, "1"])))).to.deep.equal(["1", "1", "1 (2)"]);
     });
+});
 
-    it("a third place on the page is \"(3)\"; no place, no line", () => {
-        const r = wvRefCitesColumn(at([1, "a"], [1, "a"], [1, "a"]), 6);
-        expect(r.lines.map((l) => l.nth)).to.deep.equal([1, 2, 3]);
-        expect(wvRefCitesColumn([], 6)).to.deep.equal({ lines: [], more: 0 });
+describe("lib/ref-cites -- wvRefCitePlaceText() (a place's sentence in \"N more…\"'s submenu, for reading)", () => {
+    const T = "\u2009";
+    const text = (pre: string, cite: string, post = " here.") => wvRefCitePlaceText({ pre, cite, post }, 40, 60);
+
+    it("a superscript number glued to the word before it is set apart by a thin space", () => {
+        // MJT's menu, 2026-12-25: "Williamson24", "experimental22,24,31,32".
+        expect(text("as shown by Williamson", "24")).to.equal("as shown by Williamson" + T + "24 here.");
+        expect(text("on thin films.", "12", "")).to.equal("on thin films." + T + "12");
+        expect(text("the impact speed (Fig. 2)", "7")).to.equal("the impact speed (Fig. 2)" + T + "7 here.");
+        expect(text("by Lee et al.,", "3")).to.equal("by Lee et al.," + T + "3 here.");
+    });
+    it("the same from the paper's structure: raised runs, one number and a group", () => {
+        const sup = (t: string, page: number): Run => ({ ...run(t, page), style: { sup: true } });
+        const d = doc([para(plain("The wake was drawn by Thoranel"), sup("24", 0), plain(" in air.")),
+            para(plain("It agrees with some experimental"), sup("22,24,31,32", 1), plain(" studies.")),
+            ref("24. Thoranel, M.-J. 1989 Contact of two imaginary liquid films.", [[0, 1], [1, 1]])]);
+        const cs = wvRefCites(d, [[[0, 1], [1, 1]]], ["24."]);
+        expect(cs[0].map((c) => /\S+$/.exec(c.pre)![0])).to.deep.equal(["Thoranel", "experimental"], "as read: glued");
+        expect(cs[0].map((c) => wvRefCitePlaceText(c, 40, 60))).to.deep.equal(["The wake was drawn by Thoranel" + T + "24 in air.",
+            "It agrees with some experimental" + T + "22,24,31,32 studies."]);
+    });
+    it("in a group the space goes before the group, not into it", () => {
+        expect(text("numerical and experimental", "22,24,31,32", " studies.")).to.equal("numerical and experimental" + T + "22,24,31,32 studies.");
+        expect(text("numerical and experimental22,", "24", ",31,32 studies.")).to.equal("numerical and experimental" + T + "22,24,31,32 studies.");
+        expect(text("by Lee et al.15–", "18")).to.equal("by Lee et al." + T + "15–18 here.");
+        expect(text("a volume of 3 cm3,", "24")).to.equal("a volume of 3 cm3,24 here.", "a unit's exponent, or a group? left as it is");
+        expect(text("at Re = 1000,", "3")).to.equal("at Re = 1000,3 here.", "a value, or a group? left as it is");
+    });
+    it("nothing is added where a space, a bracket or a dash stands, nor before a name", () => {
+        expect(text("as shown by Lee ", "[24]")).to.equal("as shown by Lee [24] here.");
+        expect(text("as shown by Lee", "[24]")).to.equal("as shown by Lee[24] here.");
+        expect(text("as shown in Ref. ", "24")).to.equal("as shown in Ref. 24 here.");
+        expect(text("as shown before [22,", "24", "].")).to.equal("as shown before [22,24].");
+        expect(text("the case of 15–", "18")).to.equal("the case of 15–18 here.");
+        expect(text("", "Lee (2001)", " showed it.")).to.equal("Lee (2001) showed it.");
+        expect(text("…", "24")).to.equal("…24 here.");
+    });
+    it("a character the PDF does not name (U+FFFD) is left out, in every part", () => {
+        expect(text("for ReC 1/4 C=\uFFFD and \uFFFD We ", "[4]", " \uFFFD holds.")).to.equal("for ReC 1/4 C= and We [4] holds.");
+        expect(text("by ", "Lagr\uFFFDe [4]", ".")).to.equal("by Lagre [4].");
+    });
+    it("cut around the citation as before, the place itself untouched", () => {
+        const c = { pre: "word ".repeat(20) + "Lee", cite: "24", post: " more".repeat(30) };
+        const before = JSON.stringify(c), s = wvRefCitePlaceText(c, 40, 60);
+        expect(s.startsWith("…word")).to.equal(true);
+        expect(s.endsWith("…")).to.equal(true);
+        expect(s).to.contain("word Lee" + T + "24 more");
+        expect(s.length).to.be.below(40 + 60 + 8);
+        expect(JSON.stringify(c)).to.equal(before);
     });
 });
 
@@ -900,5 +1135,24 @@ describe("lib/ref-cites -- an author named with a TeX accent the PDF reads U+FFF
         ]);
         const cs = wvRefCites(d, [[[0, 1]]], ["3"], [entry]);
         expect(cs[0].map(show)).to.deep.equal(["The spreading follows **Lagr�ee et al. (2011)** closely."]);
+    });
+});
+
+describe("lib/ref-cites -- a full-width bracket", () => {
+    it("closes the citation it opened", () => {
+        const at = (a: string, b: string) => wvRefCites({ content: [{ type: "paragraph", content: [{ text: "如" }, { text: a, refs: [[1]], anchor: { textMap: JSON.stringify([[0, 0, 50, 100, 90, 110, 5]]) } }, { text: b }] }] }, [[[0, 1]]], [""], ["奎艾达. 雨声. 2001."])[0].map((c) => c.cite + "|" + c.post);
+        expect(at("奎艾达（2001", "）所述。")).to.deep.equal(["奎艾达（2001）|所述。"]);
+        expect(at("Quill (2001", ") says so.")).to.deep.equal(["Quill (2001)| says so."]);
+    });
+});
+
+describe("lib/ref-cites -- names in a sentence of the first page", () => {
+    it("their numbers are citations; those of a line of authors are not", () => {
+        const S = (n: string, k: number) => ({ text: n, style: { sup: true }, refs: [[k]], anchor: { textMap: JSON.stringify([[0, 0, 50 + 40 * k, 100, 55 + 40 * k, 110, 5]]) } });
+        const n = (...bs: Array<Array<{ text: string }>>) => wvRefCites({ content: bs.map((content) => ({ type: "paragraph", content })) }, bs.map((_b, k) => [k, 1]).map((p) => [p]), bs.map((_b, k) => (k + 3) + "."))
+            .map((c) => c.length);
+        expect(n([{ text: "Rain on roads was first filmed by Ada Quill," }, S("3", 7), { text: " Bo Vane,4 and others." }])).to.deep.equal([1]);
+        expect(n([{ text: "Ada Quill," }, S("3", 7), { text: " Bo Vane,4 and Cy Dell" }])).to.deep.equal([0]);
+        expect(n([{ text: "Orvil tamsen4, Ada Rose Quill" }, S("3", 7), { text: " and Bo Vane4" }])).to.deep.equal([0]);
     });
 });

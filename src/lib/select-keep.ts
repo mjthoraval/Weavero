@@ -57,6 +57,11 @@ function drawnLists(win: Window): KeepList[] {
     return out;
 }
 
+/** Is Zotero refreshing a drawn items list now? (Not sure when false: it says so for the most of a refresh, not all.) */
+export function wvListsRefreshing(): boolean {
+    return (wvMainWins() as Window[]).some((win) => drawnLists(win).some((iv) => !!(iv.selection && iv.selection.selectEventsSuppressed)));
+}
+
 const idsOf = (iv: KeepList): Id[] => (iv.getSelectedObjects ? iv.getSelectedObjects() : [])
     .map((o) => o && o.treeViewID).filter((id): id is Id => id !== undefined && id !== null);
 const same = (a: Id[], b: Id[]) => a.length === b.length && a.every((x) => b.includes(x));

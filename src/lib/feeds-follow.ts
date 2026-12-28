@@ -288,7 +288,7 @@ export function wvFdMovePlan(recs: WvFdFollowRec[], s: WvFdListsMv): WvFdMovePla
     }
     const typedAll = typed(s.followed);
     for (const r of recs) {
-        if (r.followed && !typedAll.some((n) => fit(r, n) === "exact")) p.joins.push(r.id);
+        if (r.followed && !typedAll.some((n) => fit(r, n) === "exact") && !p.already.some((x) => x.id === r.id)) p.joins.push(r.id);
     }
     const me = recs.find((r) => r.self === true) || null;
     p.selfId = me ? me.id : null;

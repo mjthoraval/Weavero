@@ -6,7 +6,7 @@ import {
     wvFdFold, wvFdStem, wvFdPlainText, wvFdIsNotice, wvFdTokenize, wvFdVector, wvFdCosine, wvFdCorpusSteps, wvFdNeighbours,
     wvFdNameParse, wvFdCreatorName, wvFdNameMatches, wvFdGivenKey, wvFdNameKey, wvFdAlertParse, wvFdAlertMatches, wvFdParseRadar,
     wvFdRelevance, wvFdNearLevel, wvFdScore, wvFdIsAlertsDoc, wvFdImportAlerts, wvFdMergeList, wvFdExportDoc, wvFdJournalKey, wvFdNameVariants, wvFdDocPrint, wvFdDueAt, wvFdOwnCopies,
-    WV_FD_WEIGHTS, WV_FD_NEAR_LEVELS, WV_FD_MIN_REASON, wvFdWatchedAt } from "../../src/lib/feed-score";
+    WV_FD_WEIGHTS, WV_FD_NEAR_LEVELS, WV_FD_MIN_REASON, wvFdWatchedAt, wvFdWatchedKeys, wvFdWatchedUnique } from "../../src/lib/feed-score";
 import type { WvFdCorpus, WvFdName } from "../../src/lib/feed-score";
 
 /** Run the corpus generator to its end. */
@@ -16,6 +16,42 @@ function corpusOf(docs: Array<[number, string]>): WvFdCorpus {
     while (!r.done) r = g.next();
     return r.value;
 }
+
+describe("lib/feed-score -- a Chinese name written with and without a comma", () => {
+    it("is one person in the lists, and keeps the ids of the alerts file", () => {
+        expect(wvFdMergeList(["奎艾达"], ["奎, 艾达", "奎 艾达", "奎艾"], true)).to.deep.equal(["奎艾达", "奎艾"]);
+        expect(wvFdMergeList(["Thoranel"], ["Thoranel, M."], true), "a bare surname is still nobody in particular").to.deep.equal(["Thoranel", "Thoranel, M."]);
+        const lists = { myNames: [], followed: ["奎, 艾达"], alerts: [], watched: [], citedPersons: [] }, now = new Date("2026-12-06T12:00:00Z");
+        const prev = wvFdExportDoc(Object.assign({}, lists, { followed: ["奎艾达"] }), now);
+        prev.followed_authors[0].openalex = "A1";
+        const out = wvFdExportDoc(lists, now, prev).followed_authors;
+        expect(out.map((e: { name: string; openalex?: string }) => [e.name, e.openalex])).to.deep.equal([["奎艾达", "A1"]]);
+    });
+});
+
+describe("lib/feed-score -- initials written together", () => {
+    it("\"Thoranel, MJ\" is Mette-Jane Thoranel; \"Bo\" stays a given name, and capitals throughout say nothing", () => {
+        const m = (a: string, b: string) => wvFdNameMatches(wvFdNameParse(a), wvFdNameParse(b));
+        for (const n of ["Thoranel, MJ", "MJ Thoranel"]) expect(m(n, "Mette-Jane Thoranel"), n).to.equal(true);
+        expect(m("Thoranel, MJ", "Mette Karin Thoranel")).to.equal(false);
+        for (const [a, b, want] of [["Quill, ADA", "Quill, A. M.", true], ["Quill, ADA", "Quill, Ada M.", true], ["Quill, IAN", "Quill, I. R.", true], ["Quill, ADA", "Quill, Ada", true], ["Quill, ADA", "Quill, ADA", true],
+            ["Quill, ADA", "Quill, Anna Dora Alma", true], ["Quill, AB", "Quill, Anna Berta", true], ["Quill, AB", "Quill, A.", true], ["Quill, MJ", "Quill, Mette", true],
+            ["Quill, ADA", "Quill, ADAM", false], ["Quill, AB", "Quill, Abel", false], ["Quill, ADA", "Quill, B.", false]] as Array<[string, string, boolean]>)
+            for (const [x, y] of [[a, b], [b, a]]) expect(m(x, y), x + " / " + y).to.equal(want);
+        expect(m("Thoranel, Bo", "Bernard Otto Thoranel")).to.equal(false);
+        expect(m("THORANEL, BO", "Bernard Otto Thoranel")).to.equal(false);
+        expect(m("THORANEL, BO", "Bo Thoranel")).to.equal(true);
+    });
+});
+
+describe("lib/feed-score -- a watched paper given as an address", () => {
+    it("the address is no title, and the title behind it is found", () => {
+        for (const l of ["https://doi.org/10.1234/abc", "http://dx.doi.org/10.1234/abc", "doi.org/10.1234/abc", "doi:10.1234/abc", "DOI: 10.1234/abc"]) expect(wvFdWatchedKeys(l), l).to.deep.equal({ doi: "10.1234/abc", title: "" });
+        expect(wvFdWatchedUnique(["https://doi.org/10.1234/abc", "10.1234/abc Drop splashing on a dry smooth surface"])).to.deep.equal(["10.1234/abc Drop splashing on a dry smooth surface"]);
+        expect(wvFdWatchedKeys("https://doi.org/10.1234/abc Drops on a wall").title).to.equal(wvFdWatchedKeys("10.1234/abc Drops on a wall").title);
+        expect(wvFdWatchedAt(["https://doi.org/10.5555/p.1 Drops on a wall"], "", "Drops on a wall")).to.equal(0);
+    });
+});
 
 describe("lib/feed-score -- words", () => {
     it("wvFdFold: lower case, accents and the dotless i off", () => {
@@ -27,6 +63,7 @@ describe("lib/feed-score -- words", () => {
         ["bubbles", "bubbl"], ["bubble", "bubbl"], ["studies", "study"], ["classes", "class"], ["focus", "focus"], ["analysis", "analysis"],
         ["drops", "drop"], ["impacting", "impact"], ["stopped", "stop"], ["spreading", "spread"], ["surface", "surfac"],
         ["made", "made"], ["jet", "jet"], ["red", "red"],
+        ["gas", "gas"], ["dies", "die"], ["speed", "speed"],
     ];
     for (const [w, s] of stems) it("wvFdStem(" + w + ") = " + s, () => expect(wvFdStem(w)).to.equal(s));
 
@@ -39,6 +76,14 @@ describe("lib/feed-score -- words", () => {
         ["Drop impact on a bath – CORRIGENDUM", true], ["Erratum: Drop impact on a bath", true], ["Corrigendum to “Drop impact”", true],
         ["Retraction Note: A paper", true], ["Correction to: A paper", true], ["Notice of retraction: X", true],
         ["Retraction of a liquid film on a wall", false], ["Correction of the wall shear stress", false], ["", false],
+        ["Large language models and self-correction", false], ["Drop impact with film self-retraction", false], ["Wind-tunnel wall-interference correction", false],
+        ["Bubble dynamics - Correction", true], ["Bubble dynamics -Erratum", true], ["Bubble dynamics- Erratum", true], ["Bubble dynamics—Erratum", true],
+        ["Flow by prediction–correction", false], ["Drop spreading–retraction", false], ["Bubble dynamics–Erratum", true], ["Bubble dynamics – erratum", true],
+        ["Author Correction: Drop impact on a bath", true], ["Publisher Correction: Drop impact on a bath", true], ["Publisher’s Correction: Drop impact", true],
+        ["RETRACTED: Drop impact on a bath", true], ["RETRACTED ARTICLE: Drop impact on a bath", true], ["Retracted: Drop impact", true],
+        ["Drop impact on a bath (Erratum)", true], ["Drop impact on a bath (corrigendum)", true], ["Drop impact on a bath [Erratum]", true],
+        ["Retracted drops on a wall: a film's edge", false], ["Author correction rates: a survey", false], ["Author corrections: a survey", false],
+        ["Flow in a pipe (wall correction)", false], ["Flow in a pipe (Correction)", false], ["Errata and their readers (a survey)", true],
     ];
     for (const [t, want] of notices) it("wvFdIsNotice(" + JSON.stringify(t) + ") = " + want, () => expect(wvFdIsNotice(t)).to.equal(want));
 
@@ -52,7 +97,7 @@ describe("lib/feed-score -- words", () => {
 });
 
 // feeds-6 (review 2026-12-02; the verifier's run of the real module,
-// D:/tmp/rev130v/feeds/fs-check.log): the words were [a-z][a-z0-9]* -- Chinese,
+// <tmp>/rev130v/feeds/fs-check.log): the words were [a-z][a-z0-9]* -- Chinese,
 // Russian, Japanese and Greek gave none, 孙鹏宁 and "Иванов, Пётр" parsed to null,
 // "5G networks" became [g, network] and matched "6G networks".
 describe("lib/feed-score -- every script (feeds-6)", () => {
@@ -88,6 +133,9 @@ describe("lib/feed-score -- every script (feeds-6)", () => {
         ["5G networks", "5G networks of the future", true],
         ["2D materials", "3D materials printing", false],
         ["écoulement", "Ecoulement diphasique", true],
+        ["PIV", "基于PIV测量的气泡", true],
+        ['"泡"', "气泡动力学", true],
+        ["ion", "Motion of a drop", false],
     ];
     for (const [q, t, want] of alerts) it("alert " + JSON.stringify(q) + " on " + JSON.stringify(t) + " = " + want, () => expect(wvFdAlertMatches(wvFdAlertParse(q), t)).to.equal(want));
 
@@ -116,6 +164,10 @@ describe("lib/feed-score -- every script (feeds-6)", () => {
         expect(wvFdJournalKey("物理学报")).to.equal("物理学报");
         expect(wvFdJournalKey("J. Fluid Mech.")).to.equal("j fluid mech");
         expect(wvFdJournalKey("Журнал экспериментальной и теоретической физики")).to.equal("журнал экспериментальнои и теоретическои физики");
+    });
+    it("a Latin word inside a CJK run is a word; a CJK character alone is no term", () => {
+        expect(wvFdTokenize("PIV测量")).to.deep.equal(["piv", "测量"]);
+        expect(wvFdTokenize("水 drop")).to.deep.equal(["drop"]);
     });
 });
 
@@ -234,6 +286,22 @@ describe("lib/feed-score -- TF-IDF closeness", () => {
         expect(wvFdNeighbours(c, q, 1).length).to.equal(1);
         expect(near.map((x) => x.id)).to.not.include(3);
     });
+    it("a word said twice weighs 1 + ln 2; the neighbours' closeness is the cosine", () => {
+        const v = wvFdVector(c, ["drop", "drop", "splash"]);
+        expect(v.get("drop")! / v.get("splash")!).to.be.closeTo(1 + Math.log(2), 1e-9);
+        const q = wvFdVector(c, wvFdTokenize("splash of an impacting drop"));
+        const four = wvFdNeighbours(c, q, 3).find((x) => x.id === 4)!;
+        expect(four.s).to.be.closeTo(wvFdCosine(q, wvFdVector(c, wvFdTokenize(docs[3][1]))), 1e-6);
+    });
+    it("a corpus of two papers gives the one that shares the word", () => {
+        const two = corpusOf([[7, "drop splash"], [8, "vortex ring"]]);
+        expect(wvFdNeighbours(two, wvFdVector(two, ["vortex"]), 3).map((x) => x.id)).to.deep.equal([8]);
+    });
+    it("in a library of 200, a word of one paper only is left out", () => {
+        const big = corpusOf(Array.from({ length: 200 }, (_, i) => [i + 1, i ? "drop jet" : "vortex drop"] as [number, string]));
+        expect(big.minDf).to.equal(2);
+        expect([...wvFdVector(big, ["vortex", "drop"]).keys()]).to.deep.equal(["drop"]);
+    });
 });
 
 describe("lib/feed-score -- names", () => {
@@ -269,6 +337,8 @@ describe("lib/feed-score -- names", () => {
         // The same initial, two different given names written out.
         ["Smith, John", "Smith, Jane", false],
         ["Gao, Tong", "Gao, Tian", false],
+        ["Lostrel, Dorvin J.", "Lostrel, Dorvin James", true],
+        ["Thoranel, M.", "Thoranel, Mette-Jane", true],
     ];
     for (const [a, b, want] of same) {
         it(a + " ~ " + b + " = " + want, () => {
@@ -319,7 +389,7 @@ describe("lib/feed-score -- the library's own copies of a feed paper (feeds-11)"
 });
 
 describe("lib/feed-score -- an excluded phrase or hyphenated word is excluded whole (feeds-10)", () => {
-    // The review's cases (D:/tmp/rev130v/feeds/fs-check.log, 2026-12-02): each
+    // The review's cases (<tmp>/rev130v/feeds/fs-check.log, 2026-12-02): each
     // word of the phrase was excluded on its own.
     const rows: Array<[string, string, boolean]> = [
         ['turbulence -"large eddy"', "Turbulence in a large pipe", true],
@@ -355,7 +425,8 @@ describe("lib/feed-score -- a scored feed's two lines (wvFdParseRadar)", () => {
         const r = wvFdParseRadar("Relevance 10\nradar: v1 good=a,b bad=a<b\n");
         expect(r && r.fields).to.deep.equal({ good: ["a", "b"] });
     });
-    const nulls = ["", "An ordinary abstract.", "Relevance 100\nradar: v1", "Relevance 50 · x", "Relevance 7\nreasons\nradar: v1"];
+    const nulls = ["", "An ordinary abstract.", "Relevance 100\nradar: v1", "Relevance 50 · x", "Relevance 7\nreasons\nradar: v1",
+        "Relevance 7 · a reason\nanother line\nradar: v1 k=x", "Relevance 7 reasons radar: v1 k=x"];
     for (const t of nulls) it("null for " + JSON.stringify(t), () => expect(wvFdParseRadar(t)).to.equal(null));
 });
 
@@ -418,6 +489,20 @@ describe("lib/feed-score -- the score", () => {
         expect(r.score).to.equal(33);
         expect(r.reasons.map((x) => x.k)).to.deep.equal(["radar", "alert"]);
     });
+    it("the closeness to the library counts; a name that fits two people counts half; a journal of no share says nothing", () => {
+        const r = wvFdScore({ lib: { s: 0.1, n: 4, id: 5, best: 0.25 } });
+        expect(r.raw).to.be.closeTo(WV_FD_WEIGHTS.textLib * 0.1, 1e-9);
+        expect(r.score).to.equal(17);
+        expect(r.reasons[0]).to.include({ k: "lib", n: 4, id: 5, s: 0.25 });
+        expect(wvFdScore({ authors: [{ name: "Zed, Q.", n: 7, k: 2 }] }).raw).to.be.closeTo(WV_FD_WEIGHTS.author / 2, 1e-9);
+        expect(wvFdScore({ journal: { name: "JFM", n: 0, share: 0 } }).reasons).to.deep.equal([]);
+    });
+    it("a scored feed that does not name the followed author: said; one that names the alert: not said again", () => {
+        const quiet = wvFdParseRadar("Relevance 33 · Cites your paper\nradar: v1 k=x\n");
+        expect(wvFdScore({ followed: ["A"], radar: quiet }).reasons.map((x) => x.k)).to.deep.equal(["radar", "followed"]);
+        const says = wvFdParseRadar("Relevance 33 · Alert: drop\nradar: v1 alert=drop\n");
+        expect(wvFdScore({ alerts: ["drop"], radar: says }).reasons.map((x) => x.k)).to.deep.equal(["radar"]);
+    });
 });
 
 describe("lib/feed-score -- alert lists in and out", () => {
@@ -469,6 +554,27 @@ describe("lib/feed-score -- alert lists in and out", () => {
         expect(over.other).to.equal(1);
         expect(over.followed_authors).to.deep.equal([{ name: "Q. Zed", openalex: "A1", enabled: true }, { name: "Off", enabled: false }]);
     });
+    it("over an existing file, each entry finds its own old one: by name, Scholar name, DOI, title, query", () => {
+        const prev = { format: "radar/alerts/1",
+            followed_authors: [{ name: "Gone, G.", openalex: "A9" }, { name: "奎艾达", openalex: "A1" }, { name: "Q. Zed", scholar_name: "Zed the Elder", openalex: "A2" }],
+            watched_works: [{ doi: "10.1234/other", label: "Another paper", openalex: "W9" }, { doi: "10.1234/ABC", label: "Old label", openalex: "W1" }, { label: "Bubbles in a bath", openalex: "W2" }],
+            keyword_alerts: [{ query: "jets", note: "n9" }, { query: "Drop Impact", note: "n1" }] };
+        const lists = { myNames: [], followed: ["奎艾达", "Zed the Elder"], alerts: ["drop impact"], watched: ["10.1234/abc Drop impact on films", "Bubbles in a bath"], citedPersons: [] };
+        const d = wvFdExportDoc(lists, new Date("2026-11-29T10:00:00Z"), prev);
+        expect(d.followed_authors).to.deep.equal([{ name: "奎艾达", openalex: "A1", enabled: true }, { name: "Q. Zed", scholar_name: "Zed the Elder", openalex: "A2", enabled: true }]);
+        expect(d.watched_works).to.deep.equal([{ doi: "10.1234/abc", label: "Drop impact on films", openalex: "W1", enabled: true }, { label: "Bubbles in a bath", openalex: "W2", enabled: true }]);
+        expect(d.keyword_alerts).to.deep.equal([{ query: "drop impact", note: "n1", enabled: true }]);
+    });
+    it("a bare surname stays apart from a fuller name; one name twice is one entry; one surname once", () => {
+        expect(wvFdMergeList(["Thoranel"], ["Thoranel, M."], true)).to.deep.equal(["Thoranel", "Thoranel, M."]);
+        const d = wvFdExportDoc({ myNames: ["Thoranel, Mette-Jane", "M.-J. Thoranel"], followed: ["奎艾达", "奎艾达", "Thoranel", "Thoranel, M."], alerts: [], watched: [], citedPersons: [] }, new Date("2026-11-29T10:00:00Z"));
+        expect(d.followed_authors.map((e: { name: string }) => e.name)).to.deep.equal(["奎艾达", "Thoranel", "Thoranel, M."]);
+        expect(d.identity.surnames).to.deep.equal(["Thoranel"]);
+    });
+    it("an alerts file's entries without a name or a query are left out", () => {
+        expect(wvFdImportAlerts({ format: "alerts/1", followed_authors: [{ name: " " }, { openalex: "A1" }], cited_people: [{ name: "" }], keyword_alerts: [{ query: " " }] }))
+            .to.deep.equal({ followed: [], citedPersons: [], watched: [], alerts: [] });
+    });
 });
 
 // safe140 (review140 area 3, minor, 2026-12-22): a preprint's line was taken for the article's, and a click removed it.
@@ -490,9 +596,24 @@ describe("lib/feed-score -- a long text without an end", () => {
         expect(ms(() => wvFdNameParse("Doe, " + "(".repeat(120000)))).to.be.below(500);
     });
     it("what is read stays the same", () => {
-        expect(wvFdPlainText("<p>Drops <i>on</i> a wall, p < 0.05 <b>x</b> and 3 < 4").replace(/\s+/g, " ")).to.equal(" Drops on a wall, p x and 3 < 4");
+        expect(wvFdPlainText("<p>Drops <i>on</i> a wall, p < 0.05 <b>x</b> and 3 < 4").replace(/\s+/g, " ")).to.equal(" Drops on a wall, p < 0.05 x and 3 < 4");
         expect(wvFdPlainText("see svn+ssh://example.org/a now").replace(/\s+/g, " ")).to.equal("see now");
         expect(wvFdNameParse("Sun, Peng-Ning (abc)")!.given).to.deep.equal(["peng", "ning"]);
         expect(wvFdNameParse("Sun, Peng (abc")!.given).to.deep.equal(["peng", "abc"]);
+    });
+});
+
+describe("feed-score -- a correction notice", () => {
+    it("with its paper's title in quotation marks is one; a title that begins alike is none", () => {
+        for (const t of ["Correction to \u201cDrops on a bath\u201d", "Correction to \"Drops on a bath\"", "Correction to \u201cDrops on a \u2018deep\u2019 bath\u201d [J. Tests 3, 4 (2014)]", "Correction to \u2018The drop\u2019s last bounce\u2019.", "Correction to \u201cDrops on a bath\u201d by A. Quill", "Retraction: \u201cDrops on a bath\u201d", "Correction to: Drops on a bath"]) expect(wvFdIsNotice(t), t).to.equal(true);
+        for (const t of ["Correction to the drag of a sphere", "Retraction of a \u201cthin\u201d film", "Correction to \u201cStokes\u201d drag for small drops", "Correction to \"Stokes\" drag", "Correction of \u201cnoise\u201d in images"]) expect(wvFdIsNotice(t), t).to.equal(false);
+    });
+});
+
+describe("feed-score -- the surnames an alerts file is given", () => {
+    it("a particle is the surname's, however the name is written", () => {
+        const s = (myNames: string[]) => ({ myNames, followed: [], citedPersons: [], watched: [], alerts: [] }) as unknown as Parameters<typeof wvFdExportDoc>[0];
+        const of = (n: string) => (wvFdExportDoc(s([n]), new Date(Date.UTC(2026, 0, 2)), null) as { identity: { surnames: string[] } }).identity.surnames;
+        for (const [n, want] of [["Devrin van der Meld", "van der Meld"], ["van der Meld, Devrin", "van der Meld"], ["Orvil Tamsen", "Tamsen"], ["Tamsen", "Tamsen"]]) expect(of(n), n).to.deep.equal([want]);
     });
 });

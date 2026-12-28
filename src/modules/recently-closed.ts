@@ -6,8 +6,8 @@
 //      Zotero's own words and place (PR zotero/zotero#5188), windows only.
 // MJT 2026-12-13 11:49, "C + B" in one slice; his why: follow what Zotero is
 // building now (PR #5188, issue #4597). Plan: work/browsing-history-plan-2026-12-12.md
-// §3; the choices made for this build (Q2: Zotero's restore rule stays; Q3, the order
-// of Ctrl+Shift+T, a later slice) are in the slice's report.
+// §3; the choices made for this build (Q2: Zotero's restore rule stays) are in the slice's
+// report. Q3, the order of Ctrl+Shift+T: lib/closed-order.ts.
 //
 // WHAT IS RECORDED, and from where:
 //   - Zotero 11 main windows: exactly what Zotero keeps for its own reopen, at the
@@ -25,17 +25,25 @@
 // same entry leaves this list: `takeLastClosed` is wrapped for that. The other way round,
 // a window reopened from this list, removed from it or cleared is passed over in Zotero's
 // (`_wvRcSpent`), whatever its place there; Guard: test/recently-closed-reopen.spec.js.
+// Zotero's list gets a COPY of the state, and this list that same copy (lastingState): the state's
+// objects are made by the closing window's own script (ZoteroPane.getState), and one of them kept is
+// the whole window kept in memory, on Zotero 11.0 every window closed (register entry 54). Its list of
+// closed tabs gets a copy too (addClosedTabs): one tab closed kept its window, once closed itself.
 //
 // STORE: <data dir>/weavero/recently-closed.json (lib/store.ts), not synced. Each
 // start is a new run: the windows of the run before are "closed before quitting".
 
 import { wvStoreRead, wvStoreWrite } from "../lib/store";
+import { wvUnsavedAfter, wvUnsavedNotice } from "../lib/unsaved";
 import { wvStr, wvL10n, wvDataLabel } from "../lib/l10n";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvLivePlugin } from "../lib/live";
+import { wvClosedMarkAdded } from "../lib/closed-order";
+import { wvClosedForget, type WvClosedNote } from "../lib/closed-windows";
 import { wvNativeWindows, wvStoredFromSaved } from "../lib/windows";
 import { wvMMRegister, wvMMUnregister, wvMenuItem } from "../lib/menu";
 import { wvHtmlEl } from "../lib/dom";
+import { wvCloneFor } from "../lib/xray";
 import { wvTabsMenuItemOf, wvTabsMenuUnloadedRow } from "../lib/tabs-rows";
 import {
     WvRcDoc, WvRcEntry, WvRcKind, WvRcTab, wvRcNormalize, wvRcNewer, wvRcStartRun, wvRcAdd, wvRcRemove,
@@ -44,14 +52,19 @@ import {
 } from "../lib/recently-closed";
 
 const STORE_FILE = "recently-closed.json";
+/** Its name and its title in lib/unsaved.ts. */
+const RC_UNSAVED = "closed", RC_TITLE = "weavero-recently-closed-header";
 const WRAP_LAYER = "recentlyClosed";
 /** A Zotero 10 window closed this close to a quit is part of the quit: Weavero
  *  restores it at the next start (tabs.ts _wvWindowStoreQuitFlush, the same 20 s). */
 const QUIT_SERIES_MS = 20000;
+/** A window's entry and its splits come from one close, in the same turn. */
+const SAME_CLOSE_MS = 500;
 
 /** Zotero's session object, the members this module reads (xpcom/session.js). */
 interface WvRcSession {
     addClosedWindow?: (state: unknown) => void;
+    addClosedTabs?: (windowID: string, tabs: unknown) => void;
     takeLastClosed?: () => { window?: unknown } | null;
     getLastClosed?: () => { window?: unknown } | null;
 }
@@ -109,12 +122,18 @@ interface WvRcHost {
     _wvRcDoc?: WvRcDoc | null;
     _wvRcInitP?: Promise<WvRcDoc> | null;
     _wvRcLoaded?: boolean;
-    _wvRcReadOnly?: boolean;
+    /** Set when the file is never written this session: the message that says why. */
+    _wvRcReadOnly?: "" | "weavero-unsaved-read" | "weavero-unsaved-newer";
     _wvRcMenuIDs?: string[];
     _wvRcMenus?: { view: unknown[] } | null;
     _wvClosedStack?: unknown[];
+    _wvClosedInSeries?: WvClosedNote[];
     /** Zotero 11: closed windows still in Zotero's own list that it must not bring back. */
     _wvRcSpent?: WeakSet<object>;
+    /** The splits of a window that closes, until its entry is made (_wvRcTakeSplits). */
+    _wvRcSplits?: { docs: string; splits: unknown[]; at: number } | null;
+    _wvTabSplitReopened?(recs: unknown[]): void;
+    _wvTabSplitRecords?(win: Window): unknown[];
     _wvWireTag(): string;
     _wvClosedEntryLive(e: unknown): boolean;
     _wvClosedReopenEntry(e: unknown, win: Window | null): Promise<boolean>;
@@ -167,6 +186,17 @@ function itemTitle(id: unknown): string {
     catch (e) { return ""; }
 }
 
+/** Which documents a window held, to know its entry by. */
+function docsKey(tabs: WvRcTab[]): string {
+    return tabs.map((t) => t.itemID).join();
+}
+
+/** What a closed window leaves is kept as its own copy: a list the window made keeps the whole window alive.
+ *  Guards: test/recently-closed-reopen.spec.js, test/split-dock.spec.js. */
+export function wvRcPlain<T>(v: T): T {
+    return JSON.parse(JSON.stringify(v)) as T;
+}
+
 function errText(e: unknown): string {
     if (e instanceof Error) return e.message;
     if (typeof e === "string") return e;
@@ -174,10 +204,25 @@ function errText(e: unknown): string {
     catch { return ""; }
 }
 
+/** A window with these documents is open again: closed once more before a quit, it came back twice. */
+function unnote(p: WvRcHost, tabs: Array<{ itemID?: unknown }>): void {
+    const ids = tabs.map((t) => Number(t.itemID)).filter(Boolean);
+    if (ids.length && p._wvClosedInSeries) p._wvClosedInSeries = wvClosedForget(p._wvClosedInSeries, ids);
+}
+
 /** Whether the closed window still had other main windows beside it. */
 function othersOpen(win: Window): boolean {
     try { return (Zotero.getMainWindows() || []).some((w: Window) => w !== win && !w.closed); }
     catch (e) { return false; }
+}
+
+/** What a window leaves in Zotero's list as it closes, or as its tabs do, copied into Zotero's own global, which
+ *  outlives the window. What does not copy (Zotero's is plain data) goes on as it is, with a line in the log. */
+function lastingState(state: unknown): unknown {
+    if (!state || typeof state !== "object") return state;
+    const copy: unknown = wvCloneFor(state, (Components as unknown as { utils: { getGlobalForObject(o: object): object } }).utils.getGlobalForObject(Zotero.Prefs));
+    if (copy === state) Zotero.debug("[Weavero] recently-closed: what a window leaves for its reopen does not copy, the window stays in memory");
+    return copy;
 }
 
 class _RecentlyClosedMixin {
@@ -192,7 +237,8 @@ class _RecentlyClosedMixin {
         if (p._wvRcInitP !== undefined && p._wvRcInitP !== null) return p._wvRcInitP;
         p._wvRcInitP = (async () => {
             const r = await wvStoreRead(p._wvRcPath());
-            if (r.status === "io-error" || (r.status === "ok" && wvRcNewer(r.doc))) p._wvRcReadOnly = true;
+            if (r.status === "io-error") p._wvRcReadOnly = "weavero-unsaved-read";
+            else if (r.status === "ok" && wvRcNewer(r.doc)) p._wvRcReadOnly = "weavero-unsaved-newer";
             const doc = wvRcNormalize(r.status === "ok" ? r.doc : null);
             // Entries recorded while the file was loading (a window closed at once).
             const early = p._wvRcDoc ? p._wvRcDoc.entries : [];
@@ -203,19 +249,25 @@ class _RecentlyClosedMixin {
             for (const e of early) { e.run = doc.run; wvRcAdd(doc, e); }
             p._wvRcDoc = doc;
             p._wvRcLoaded = true;
-            if (doc.entries.length) void p._wvRcPersist();
+            if (doc.entries.length) void p._wvRcPersist(true);
             return doc;
         })();
         return p._wvRcInitP;
     }
 
     /** Written only once the store was read: an early write would replace the
-     *  file's entries with the first close's. */
-    _wvRcPersist(): Promise<void> {
+     *  file's entries with the first close's. A window closed, reopened, removed or the list cleared
+     *  that does not reach the file is said once (lib/unsaved.ts): the list came back as it was at the
+     *  next start, without a word. `silent`: not the user's doing. */
+    _wvRcPersist(silent?: boolean): Promise<void> {
         const p = host(this);
         if (!p._wvRcDoc || !p._wvRcLoaded) return Promise.resolve();
-        if (p._wvRcReadOnly) { Zotero.debug("[Weavero] recently-closed persist skipped: store is read-only"); return Promise.resolve(); }
-        return wvStoreWrite(p._wvRcPath(), p._wvRcDoc);
+        if (p._wvRcReadOnly) {
+            Zotero.debug("[Weavero] recently-closed persist skipped: store is read-only");
+            if (!silent) wvUnsavedNotice(p, RC_UNSAVED, p._wvRcReadOnly, RC_TITLE);
+            return Promise.resolve();
+        }
+        return wvUnsavedAfter(p, RC_UNSAVED, RC_TITLE, !!silent, wvStoreWrite(p._wvRcPath(), p._wvRcDoc, { report: true }));
     }
 
     /** The document, made at once when the store is still loading: a window closed
@@ -226,15 +278,42 @@ class _RecentlyClosedMixin {
         return p._wvRcDoc;
     }
 
-    _wvRcAdd(kind: WvRcKind, name: string, tabs: WvRcTab[], payload: { zState?: unknown; saved?: unknown; stack?: unknown }): WvRcEntry | null {
+    _wvRcAdd(kind: WvRcKind, name: string, tabs: WvRcTab[], payload: { zState?: unknown; saved?: unknown; stack?: unknown; splits?: unknown[] }): WvRcEntry | null {
         const p = host(this);
         const doc = p._wvRcDocNow();
         const now = Date.now();
         const e: WvRcEntry = Object.assign({ id: wvRcNewId(now, Math.random()), kind, closedAt: now, run: doc.run, name, tabs }, payload);
+        const s = p._wvRcSplits;
+        if (kind === "main" && s && now - s.at < SAME_CLOSE_MS && s.docs === docsKey(tabs)) {
+            e.splits = s.splits;
+            p._wvRcSplits = null;
+        }
         wvRcAdd(doc, e);
         void p._wvRcPersist();
         p._wvTabsMenuRefreshOpenPanel();
         return e;
+    }
+
+    /** Main window `win` closes with these split views and locked tab: they go with its
+     *  entry, for its reopen (its own copy: the record of the next start loses them 20 s
+     *  later, tab-split.ts _wvTabSplitWindowClosed). Zotero 11 tells plugins of the close
+     *  just before it hands over the state, but a window without a library view only after:
+     *  the entry already made gets them, or the next one takes them.
+     *  Guard: test/split-window-reopened.spec.js. */
+    _wvRcTakeSplits(win: Window, splits: unknown[]): void {
+        try {
+            const p = host(this);
+            if (!splits.length || quitting(p)) return;
+            const Z = (win as Window & { Zotero_Tabs?: { _tabs?: unknown } }).Zotero_Tabs;
+            const docs = docsKey(wvRcTabsOfPaneTabs(Z && Z._tabs)), at = Date.now();
+            const e = p._wvRcDocNow().entries.at(-1);
+            if (e && e.kind === "main" && !e.splits && at - e.closedAt < SAME_CLOSE_MS && docsKey(e.tabs) === docs) {
+                e.splits = wvRcPlain(splits);
+                void p._wvRcPersist();   // ignored: it tells of its own failure
+            }
+            else p._wvRcSplits = { docs, splits: wvRcPlain(splits), at };
+        }
+        catch (e) { Zotero.logError(e as Error); }
     }
 
     /** Zotero 11 kept a main window for its reopen (the addClosedWindow wrap). */
@@ -256,8 +335,9 @@ class _RecentlyClosedMixin {
             if (p._wvDestroyed || wvNativeWindows() || quitting(p)) return;
             if (w._wvSavedParkClose || w._wvNoClosedPush || !othersOpen(win)) return;
             const Z = w.Zotero_Tabs;
-            const tabs = Z && typeof Z.getState === "function" ? Z.getState() : null;
-            if (!Array.isArray(tabs) || !tabs.length) return;
+            const now = Z && typeof Z.getState === "function" ? Z.getState() : null;
+            if (!Array.isArray(now) || !now.length) return;
+            const tabs = wvRcPlain(now);
             const docs = wvRcTabsOfPaneTabs(tabs);
             let geom: unknown = null;
             try { geom = p._wvWindowGeom(win); }
@@ -271,7 +351,9 @@ class _RecentlyClosedMixin {
                 glyph: typeof w._wvTitleGlyphIdx === "number" ? w._wvTitleGlyphIdx : null,
                 wvMainState, name: custom, named: !!custom,
             };
-            p._wvRcAdd("main", custom, docs, { saved });
+            // Its splits with it: Zotero 10 ends them as it closes the tabs, before _wvRcTakeSplits is asked.
+            const splits = p._wvTabSplitRecords ? p._wvTabSplitRecords(win) : [];
+            p._wvRcAdd("main", custom, docs, splits.length ? { saved, splits: wvRcPlain(splits) } : { saved });
         }
         catch (e) { Zotero.debug("[Weavero] recently-closed record (managed) err: " + errText(e)); }
     }
@@ -313,6 +395,7 @@ class _RecentlyClosedMixin {
             if (!doc || payload == null) return;
             const hit = doc.entries.find((e) => e.zState === payload || e.stack === payload);
             if (!hit) return;
+            if (hit.splits && p._wvTabSplitReopened) p._wvTabSplitReopened(hit.splits);
             wvRcRemove(doc, hit.id);
             void p._wvRcPersist();
         }
@@ -356,6 +439,8 @@ class _RecentlyClosedMixin {
             if (busy.has(what)) return false;
             busy.add(payload = what);
             let ok = false;
+            // Before the window is there: it looks for them as its tabs come back.
+            if (e.splits && p._wvTabSplitReopened) p._wvTabSplitReopened(e.splits);
             if (e.stack !== undefined) {
                 // Out of Weavero's stack first: Ctrl+Shift+T must not bring it twice.
                 const st = p._wvClosedStack;
@@ -387,6 +472,7 @@ class _RecentlyClosedMixin {
                 }
             }
             if (ok) {
+                if (wvRcIsWindow(e)) unnote(p, e.tabs);
                 wvRcRemove(doc, e.id);
                 void p._wvRcPersist();
             }
@@ -471,7 +557,7 @@ class _RecentlyClosedMixin {
             const now = Date.now(), before = doc.entries.length;
             doc.entries = doc.entries.filter((e) => !(wvRcIsWindow(e) && e.run === doc.run
                 && now - e.closedAt <= QUIT_SERIES_MS && keys.has(key(e.tabs.map((t) => t.itemID)))));
-            if (doc.entries.length !== before) void p._wvRcPersist();
+            if (doc.entries.length !== before) void p._wvRcPersist(true);
         }
         catch (e) { Zotero.debug("[Weavero] recently-closed quit err: " + errText(e)); }
     }
@@ -486,13 +572,22 @@ class _RecentlyClosedMixin {
         const S = session();
         if (S && wvNativeWindows()) {
             wvWrap(S, "addClosedWindow", WRAP_LAYER, tag, (orig: (...a: unknown[]) => unknown) => function (this: unknown, ...args: unknown[]) {
+                try { if (live()) args[0] = lastingState(args[0]); }
+                catch (e) { Zotero.logError(e as Error); }
                 const r = orig.apply(this, args);
                 try {
                     const lp = live();
                     if (lp && lp._wvRcSpent && args[0] && typeof args[0] === "object") lp._wvRcSpent.delete(args[0]);
-                    if (lp) lp._wvRcRecordZState(args[0]);
+                    if (lp) { wvClosedMarkAdded(lp); lp._wvRcRecordZState(args[0]); }
                 }
                 catch (e) {}
+                return r;
+            });
+            wvWrap(S, "addClosedTabs", WRAP_LAYER, tag, (orig: (...a: unknown[]) => unknown) => function (this: unknown, ...args: unknown[]) {
+                try { if (live()) args[1] = lastingState(args[1]); }
+                catch (e) { Zotero.logError(e as Error); }
+                const r = orig.apply(this, args), lp = live();
+                if (lp) wvClosedMarkAdded(lp);
                 return r;
             });
             // Spent windows (_wvRcOutOfUndo) are passed over: dropped as they come to the top.
@@ -524,8 +619,10 @@ class _RecentlyClosedMixin {
         const p = host(this);
         const S = session();
         if (S) {
-            try { wvUnwrap(S, "addClosedWindow", WRAP_LAYER); }
-            catch (e) {}
+            for (const k of ["addClosedWindow", "addClosedTabs"]) {
+                try { wvUnwrap(S, k, WRAP_LAYER); }
+                catch (e) { Zotero.logError(e as Error); }
+            }
             try { wvUnwrap(S, "getLastClosed", WRAP_LAYER); }
             catch (e) {}
             try { wvUnwrap(S, "takeLastClosed", WRAP_LAYER); }
@@ -900,7 +997,11 @@ export function wvRcOnStackPush(plugin: unknown, entry: unknown): void {
 
 /** tabs.ts _wvClosedReopenLast: Ctrl+Shift+T took an entry off Weavero's stack. */
 export function wvRcOnStackTaken(plugin: unknown, entry: unknown): void {
-    try { const p = host(plugin); if (typeof p._wvRcForgetPayload === "function") p._wvRcForgetPayload(entry); }
+    try {
+        const p = host(plugin), s = entry as WvRcStackEntry | null;
+        if (s && s.kind === "readerWindow") unnote(p, s.tabs || []);
+        if (typeof p._wvRcForgetPayload === "function") p._wvRcForgetPayload(entry);
+    }
     catch (e) {}
 }
 

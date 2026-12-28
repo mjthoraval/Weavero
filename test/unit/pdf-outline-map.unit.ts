@@ -113,6 +113,15 @@ describe("pdf-outline-map: places", () => {
     it("writes no destination for a document with no page", () => {
         expect(wvPdfOutline([e("a", 0)], []).items[0].dest).to.equal(null);
     });
+    it("says so when a box is off the page to the side or a little above it; the bottom of a page turned by 270", () => {
+        const fixes = (rect: number[]) => destOn(0, { pageIndex: 0, rects: [rect] }).fixes;
+        expect(fixes([-30, 700, 90, 714])).to.deep.equal([{ kind: "position", index: 0, from: "-30,714", to: "0,714" }]);
+        expect(fixes([72, 791, 200, 805])).to.deep.equal([{ kind: "position", index: 0, from: "72,805", to: "72,800" }]);
+        expect(destOn(270, { pageIndex: 0, anchor: "bottom" }).items[0].dest).to.deep.equal({ pageIndex: 0, left: 150, top: 800 });   // 600 - 0.75 x 600
+        expect(destOn(0, { pageIndex: 0, rects: [null as unknown as number[]] }).items[0].dest).to.deep.equal({ pageIndex: 0, left: 0, top: 800 });
+        expect(wvPdfOutline([{ title: "part" }, { title: "bad", url: "javascript:alert(1)" }], [A4]).fixes).to.deep.equal([
+            { kind: "no-place", index: 0, from: null, to: null }, { kind: "url", index: 1, from: "javascript:alert(1)", to: null }]);
+    });
 });
 
 describe("pdf-outline-map: titles and links", () => {

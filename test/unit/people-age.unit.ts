@@ -75,4 +75,26 @@ describe("lib/citing -- wvCtMerged()", () => {
         expect([m.citers["L1/ABCD2345"].seen, m.citers["L1/ABCD2346"].seen]).to.deep.equal([true, false]);
         expect(from.citers["L1/ABCD2345"].seen).to.equal(false);
     });
+    it("each source is read alone: its silence, its order, the profiles that gave a value", () => {
+        const from = (r: WvPpRecord) => r.lines.filter((l) => l.fact === "institution").map((l) => l.value + " " + l.source);
+        const a = make();
+        look(a, [["institution", "Old Hall", "orcid"], ["institution", "Old Hall", "openalex"]], ["orcid", "openalex"]);
+        look(a, [["institution", "Old Hall", "openalex"], ["institution", "New Hall", "orcid"]], ["orcid", "openalex"]);
+        expect(from(a)).to.deep.equal(["Old Hall openalex", "New Hall orcid"]);
+        const b = make();
+        look(b, [["institution", "Old Hall", "orcid"]], ["orcid"]);
+        wvPpEdit(b, "institution", "Old Hall", "2026-12-23");
+        look(b, [["institution", "New Hall", "orcid"]], ["orcid"]);
+        expect(from(b)).to.deep.equal(["Old Hall me", "New Hall orcid"]);
+        const c = make();
+        look(c, [["institution", "New Hall", "openalex"], ["institution", "Old Hall", "openalex"], ["institution", "Old Hall", "orcid"], ["institution", "New Hall", "orcid"]], ["orcid"]);
+        expect(from(c).slice(2)).to.deep.equal(["Old Hall orcid", "New Hall orcid"]);
+        const OA = "https://openalex.org/", l = (fact: string, value: string, source: WvPpLine["source"], url: string): WvPpLine => ({ fact, value, source, url, status: "suggested" });
+        const ids = ["A9000001", "A9000002"].map((x) => l("openalex", x, "openalex", OA + x)), d = make();
+        wvPpMerge(d, [...ids, ...ids.map((x) => l("institution", "Old Hall", "openalex", x.url!))], "2026-12-23");
+        const now = [...ids, l("institution", "Old Hall", "orcid", "https://orcid.org/0000-0000-0000-9001")];
+        wvPpMerge(d, now, "2026-12-24");
+        wvPpAge(d, now, ["openalex"]);
+        expect(d.lines.find((x) => x.fact === "institution" && x.source === "openalex")!.of).to.deep.equal([OA + "A9000001", OA + "A9000002"]);
+    });
 });

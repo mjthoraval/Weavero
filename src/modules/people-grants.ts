@@ -120,5 +120,5 @@ class _PeopleGrantsMixin {
 }
 
 const _peopleGrantsDescriptors = Object.getOwnPropertyDescriptors(_PeopleGrantsMixin.prototype) as Record<string, PropertyDescriptor>;
-delete _peopleGrantsDescriptors.constructor;
+delete (_peopleGrantsDescriptors as { constructor?: unknown }).constructor;
 export const peopleGrantsMethods = _peopleGrantsDescriptors;

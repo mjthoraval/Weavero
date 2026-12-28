@@ -48,7 +48,7 @@ describe("Weavero — open state: where a document is open, and a click that goe
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
-        for (const m of ["_wvOpenPlaces", "_wvOpenReachFor", "_wvOpenMark", "_wvOpenMarkEl", "_wvOpenStateRefresh", "_wvOpenStateInit", "_wvOpenStateDestroy", "_wvOpenTargetOf"]) wvT.method(m);
+        for (const m of ["_wvOpenPlaces", "_wvOpenReachFor", "_wvOpenOtherWindow", "_wvOpenReaderWindow", "_wvOpenMark", "_wvOpenMarkEl", "_wvOpenStateRefresh", "_wvOpenStateInit", "_wvOpenStateDestroy", "_wvOpenTargetOf"]) wvT.method(m);
         win = Zotero.getMainWindow(); ZT = win.Zotero_Tabs;
         pdf1 = await wvT.createTestPDFItem("wv-openstate-1");
         pdf2 = await wvT.createTestPDFItem("wv-openstate-2");
@@ -207,9 +207,12 @@ describe("Weavero — open state: where a document is open, and a click that goe
         const marked = tab.getAttribute("title");
         assert.notEqual(marked, "own words", "its tooltip names where the click goes");
         assert.equal(tab.getAttribute("aria-label"), tab.getAttribute("title"), "the same words for assistive technology");
-        // Open only in this window: Window reaches it here (question 1), so Window is not
-        // marked as "in another window".
+        // Open only in this window: New Window opens a window (MJT 2026-12-26), so it has no mark,
+        // keeps its own words, and nothing is reached.
         assert.isFalse(winBtn.hasAttribute("data-wv-open"), "Window: no other window holds it");
+        assert.equal(winBtn.getAttribute("title"), "own words", "Window: its own words, never \"Go to the open tab\"");
+        assert.isFalse(winBtn.hasAttribute("aria-label"), "Window: nor in its accessible name");
+        assert.isNull(await wv._wvOpenReachFor(win, pdf2.id, "window"), "Window: nothing to reach in this window");
         ZT.select(libTab(win).id);
         // fixed-wait: the select's pass (50 ms on the sandbox clock) must have run, and nothing changes to wait for.
         await wvT.sleep(150);
@@ -262,8 +265,7 @@ describe("Weavero — open state: where a document is open, and a click that goe
         extra.push(w2);
         await closeAll(pdf2);
         // pdf2 open in the second window only.
-        w2.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === w2 || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === w2 || (w2.focus(), null), 3000, 100);
         await Zotero.Reader.open(pdf2.id, null, { openInWindow: false });
         const t2 = await wvT.waitFor(() => Zotero.getMainWindows().map(x => tabOf(x, pdf2) && x).find(Boolean) || null, 20000, 100);
         assert.ok(t2, "fixture: pdf2 open");
@@ -291,8 +293,7 @@ describe("Weavero — open state: where a document is open, and a click that goe
         assert.ok(tp && tp.tabID === place.tabID, "Tab reaches the same tab");
         assert.equal(Zotero.getMainWindows().length, nWins);
         // Open in both: the host's own first for Tab, the other window for Window.
-        other.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === other || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === other || (other.focus(), null), 3000, 100);
         await Zotero.Reader.open(pdf2.id, null, { openInWindow: false, allowDuplicate: true });
         const both = await wvT.waitFor(() => (tabOf(other, pdf2) && tabOf(holder, pdf2)) || null, 10000, 100);
         if (both) {

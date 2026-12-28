@@ -6,7 +6,7 @@
 import { expect } from "chai";
 // @ts-ignore -- Node's own module (tsconfig types the Zotero runner's world).
 import { deflateSync, inflateSync } from "node:zlib";
-import { WvPdfRefusal, wvPdfOutlineUpdate, wvPdfSignatureMarks, wvReadPdf, wvSameBytes } from "../../src/lib/pdf-append";
+import { WvPdfRefusal, wvPdfOutlineUpdate, wvPdfSignatureMarks, wvReadPdf, wvSameBytes, wvPakoInflate } from "../../src/lib/pdf-append";
 import { wvPdfOutline } from "../../src/lib/pdf-outline-map";
 import type { WvOutlineEntry } from "../../src/lib/pdf-outline-map";
 
@@ -125,6 +125,23 @@ describe("pdf-append: what is written", () => {
         const deep = Array.from({ length: 3000 }, (_, i) => ({ ...ENTRIES[0], indentLevel: i }));
         expect(wvReadPdf(add(tablePdf(), deep), inflate).hadOutline).to.equal(true);
     });
+    it("reads a catalog with true, false, a comment and brackets in a string, and copies them", () => {
+        for (const cat of ["/MarkInfo<</Marked true/Suspects false>>", "/Lang(a (b) c)", " % a note\n/Lang(en)", "/X 3%a note\n/Lang(en)"]) {
+            const pdf = tablePdf({ cat });
+            expect(refusal(pdf), cat).to.equal("accepted");
+            expect(text(add(pdf).subarray(pdf.length)), cat).to.contain(cat.includes("%") ? "/Lang(en)" : cat);
+        }
+    });
+    it("leaves out a page box with nothing in it; starts on a new line; gives each version its identifier", () => {
+        const page = (i: number) => ["/MediaBox[0 0 0 0]", "/CropBox[700 0 900 100]", ""][i], whole = { view: [0, 0, 600, 800], rotate: 0 };
+        expect(wvReadPdf(tablePdf({ page }), inflate).pages).to.deep.equal([whole, whole, whole]);
+        const s = streamPdf();
+        expect(text(add(s).subarray(s.length))).to.match(/^\n1 0 obj\n/);
+        const tail = (trailer: string, title: string) => { const pdf = tablePdf({ trailer }); return text(add(pdf, [{ ...ENTRIES[0], title }]).subarray(pdf.length)); };
+        expect(tail("/ID[<AB>]", "A")).to.not.contain("/ID");
+        const id = (title: string) => (/\/ID\[<AB><([0-9A-F]{32})>\]/.exec(tail("/ID[<AB><CD>]", title)) || [])[1];
+        expect(id("A")).to.be.a("string").and.to.not.equal(id("B"));
+    });
 });
 
 describe("pdf-append: what is refused", () => {
@@ -241,5 +258,109 @@ describe("pdf-append: what is refused", () => {
             for (let i = 0; i < 13; i++) expect(same("0123456789abc".slice(0, i) + "?" + "0123456789abc".slice(i + 1), step), i + " " + step).to.equal(false);
             for (const w of ["0123456789ab", "0123456789abcd", ""]) expect(same(w, step)).to.equal(false);
         }
+    });
+    interface XrefAfter { six?: number[]; w?: string; dict?: string; eol?: string; data?: (rows: number[][]) => Uint8Array }
+    /** The 3-page PDF with a cross-reference stream after it, which places objects 1 to 5 again; its first row is object 6's. */
+    const xrefAfter = (o: XrefAfter = {}) => {
+        const pdf = text(tablePdf()), prev = pdf.lastIndexOf("\nxref\n") + 1;
+        const at = [...pdf.matchAll(/^\d+ 0 obj/gm)].map((m) => m.index);
+        const rows = [o.six || [0, 0, 0, 1], [0, 0, 0, 255], ...at.map((a) => [1, a >> 8, a & 255, 0])];
+        const d = text(o.data ? o.data(rows) : Uint8Array.from(rows.flat()));
+        return bytes(pdf + "7 0 obj\n<</Type/XRef/Size 8/W[" + (o.w || "1 2 1") + "]/Index[6 1 0 6]/Root 1 0 R/Prev " + prev + (o.dict || "") + "/Length " + d.length
+            + ">>\nstream" + (o.eol || "\n") + d + "\nendstream\nendobj\nstartxref\n" + pdf.length + "\n%%EOF\n");
+    };
+    it("reads a stream whatever ends the line of its first word, and rows that place no object", () => {
+        for (const eol of ["\n", "\r\n", "\r"]) expect(refusal(xrefAfter({ eol })), JSON.stringify(eol)).to.equal("accepted");
+        // An unknown kind of row is no object (ISO 32000-1, 7.5.8.3); its byte 10 is data, not a line's end.
+        expect(refusal(xrefAfter({ six: [10, 0, 0, 0] }))).to.equal("accepted");
+        // A table's free entry names the next free number: not a place.
+        const s = text(tablePdf({ more: ["<</Unused true>>"] })), entry = String(s.indexOf("6 0 obj")).padStart(10, "0") + " 00000 n";
+        expect(s).to.contain(entry);
+        expect(refusal(bytes(s.replace(entry, "0000000003 00001 f")))).to.equal("accepted");
+    });
+    it("undoes every PNG row filter, reads a filter in a list, and refuses what it does not know", () => {
+        /** `rows` as PNG rows of filter `type` (PNG specification, 9.2). */
+        const png = (rows: number[][], type: number) => rows.flatMap((r, i) => [type, ...r.map((v, k) => {
+            const left = k ? r[k - 1] : 0, up = i ? rows[i - 1][k] : 0, corner = i && k ? rows[i - 1][k - 1] : 0, p = left + up - corner;
+            const [a, b, c] = [left, up, corner].map((x) => Math.abs(p - x));
+            const paeth = a <= b && a <= c ? left : b <= c ? up : corner;
+            return (v - ([0, left, up, (left + up) >> 1, paeth][type] ?? 0)) & 255;
+        })]);
+        const flate = (type: number, more: number[] = []) => (rows: number[][]) => new Uint8Array(deflateSync(Uint8Array.from([...png(rows, type), ...more])));
+        const parms = (p: string) => "/Filter/FlateDecode/DecodeParms<<" + p + "/Columns 4>>", P = parms("/Predictor 15");
+        for (const type of [0, 1, 2, 3, 4]) expect(refusal(xrefAfter({ dict: P, data: flate(type) })), "filter " + type).to.equal("accepted");
+        expect(refusal(xrefAfter({ dict: P, data: flate(5) })), "no such filter").to.equal("damaged");
+        expect(refusal(xrefAfter({ dict: P, data: flate(2, [0]) })), "a cut row").to.equal("damaged");
+        expect(refusal(xrefAfter({ dict: "/Filter[/FlateDecode]/DecodeParms[<</Predictor 12/Columns 4>>]", data: flate(2) }))).to.equal("accepted");
+        expect(refusal(xrefAfter({ dict: "/Filter[/ASCIIHexDecode/FlateDecode]" }))).to.equal("unsupported");
+        expect(refusal(xrefAfter({ dict: "/Filter/LZWDecode" }))).to.equal("unsupported");
+        expect(refusal(xrefAfter({ dict: parms("/Predictor 2"), data: flate(2) }))).to.equal("unsupported");
+        expect(refusal(xrefAfter({ dict: parms("/Predictor 12/BitsPerComponent 4"), data: flate(2) }))).to.equal("unsupported");
+    });
+    it("numbers its objects after the highest there is, whatever /Size says, and checks the objects nothing uses", () => {
+        const once = text(add(tablePdf(), [ENTRIES[0]]));
+        expect(once).to.contain("/Size 8/Root");
+        const low = bytes(once.replace("/Size 8/Root", "/Size 2/Root"));
+        expect(text(add(low, [ENTRIES[0]]).subarray(low.length))).to.contain("/Outlines 8 0 R");
+        expect(refusal(tablePdf({ size: -1 }))).to.equal("damaged");
+        expect(refusal(bytes(text(tablePdf()).replace("/Size 6", "/Sise 6")))).to.equal("damaged");
+        expect(refusal(bytes(text(tablePdf({ more: ["<</Unused true>>"] })).replace("6 0 obj", "9 0 obj")))).to.equal("damaged");
+    });
+    it("refuses a chain that turns in a circle, a stream that is not what it says, a page listed twice", () => {
+        const x = text(tablePdf()).lastIndexOf("\nxref\n") + 1;
+        const change = (pdf: Uint8Array, from: string, to: string) => { expect(text(pdf)).to.contain(from); return refusal(bytes(text(pdf).replace(from, to))); };
+        expect(refusal(tablePdf({ trailer: "/Prev " + x })), "a circle").to.equal("damaged");
+        expect(refusal(tablePdf({ cat: "/AcroForm 6 0 R", more: ["7 0 R", "6 0 R"] })), "references in a circle").to.equal("damaged");
+        expect(refusal(xrefAfter({ dict: "/XRefStm " + x })), "/XRefStm in a stream").to.equal("damaged");
+        expect(change(xrefAfter(), "/Type/XRef", "/Type/XReg")).to.equal("damaged");
+        expect(change(xrefAfter(), "endstream", "endstrXam")).to.equal("damaged");
+        const wide = (rows: number[][]) => Uint8Array.from(rows.flatMap(([t, a, b, g]) => [t, 0, 0, 0, 0, 0, 0, 0, a, b, g]));
+        expect(refusal(xrefAfter({ w: "1 9 1", data: wide })), "a field of 9 bytes").to.equal("damaged");
+        expect(change(streamPdf(), "/Type/ObjStm", "/Type/ObjStx")).to.equal("damaged");
+        expect(change(tablePdf(), "/Kids[3 0 R 4 0 R", "/Kids[3 0 R 3 0 R"), "a page twice").to.equal("damaged");
+        expect(change(tablePdf(), "/Kids[3 0 R", "/Kids[3 1 R"), "another generation").to.equal("damaged");
+        expect(refusal(xrefOnly("/Size 9/W[1 0 0]/Index[" + "0 1000000 ".repeat(11) + "]", new Uint8Array(11_000_000))), "11 million rows").to.equal("too-large");
+    }).timeout(20000);
+    it("finds the object that holds a /ByteRange, and where its stream ends", () => {
+        const stream = (s: string, nl = "\n") => "<</Length " + s.length + ">>" + nl + "stream" + nl + s + nl + "endstream";
+        expect(refusal(tablePdf({ more: [stream("a page that ends with /ByteRange", "\r\n")] }))).to.equal("accepted");
+        expect(refusal(tablePdf({ more: [stream("/ByteRange in a page's text"), "<</Unused true>>"] }))).to.equal("accepted");
+        const pdf = text(tablePdf({ more: [stream("ab")] })), x = pdf.indexOf("xref\n0 7");
+        expect(refusal(bytes(pdf.replace("xref\n0 7", "%/ByteRange\nxref\n0 7").replace("startxref\n" + x, "startxref\n" + (x + 12))))).to.equal("signed");
+        expect([...wvPdfSignatureMarks(bytes("%" + "ByteRange".padEnd(26) + "#"))].flat(), "the word without its slash").to.deep.equal([]);
+    });
+    it("a hybrid file's stream replaces neither a later version of an object nor one its own table places", () => {
+        const pdf = hybrid("/Outlines 6 0 R", ["<</Type/Outlines/First 3 0 R>>"]), s = text(pdf);
+        const prev = s.slice(s.lastIndexOf("startxref") + 10).split("\n")[0], body = "6 0 obj\n<</Type/Outlines>>\nendobj\n";
+        const later = s + body + "xref\n6 1\n" + String(s.length).padStart(10, "0") + " 00000 n \ntrailer\n<</Size 8/Root 1 0 R/Prev " + prev + ">>\nstartxref\n" + (s.length + body.length) + "\n%%EOF\n";
+        expect(wvReadPdf(pdf, inflate).hadOutline).to.equal(true);
+        expect(wvReadPdf(bytes(later), inflate).hadOutline).to.equal(false);
+        // The table places object 6; the stream says one byte off.
+        const row = s.lastIndexOf("0000000000 65535 f \n"), lo = s.indexOf("stream\n\x01") + 9;
+        const t = s.slice(0, row) + String(s.indexOf("6 0 obj")).padStart(10, "0") + " 00000 n \n" + s.slice(row + 20);
+        expect(refusal(bytes(t.slice(0, lo) + String.fromCharCode(t.charCodeAt(lo) ^ 1) + t.slice(lo + 1)))).to.equal("accepted");
+    });
+    it("refuses what does not read, and reads a file with a comment after its end", () => {
+        for (const cat of [" 7 7", "/X foo", "/PageMode/UseNone/PageMode/UseThumbs", "/X" + "[".repeat(150) + "]".repeat(150)]) expect(refusal(tablePdf({ cat })), cat).to.equal("damaged");
+        expect(refusal(tablePdf({ cat: "/X" + "[".repeat(90) + "]".repeat(90) }))).to.equal("accepted");
+        const s = text(tablePdf({ more: ["<</Unused true>>"] })), entry = String(s.indexOf("6 0 obj")).padStart(10, "0") + " 00000 ";
+        expect(s).to.contain(entry + "n");
+        expect(refusal(bytes(s.replace(entry + "n", entry + "m")))).to.equal("damaged");
+        expect(refusal(bytes(s.replace("0000000000 65535 f", "0000000000 6553x f")))).to.equal("damaged");
+        expect(refusal(bytes(s + "% kept in an invented desk\n"))).to.equal("accepted");
+    });
+});
+
+describe("pdf-append: pako as the inflater", () => {
+    const pako = (ended: boolean, err = 0) => ({ Inflate: class {
+        onData: (c: Uint8Array) => void = () => {}; err = err; msg = err ? "bad data" : ""; ended = ended;
+        push(d: Uint8Array) { this.onData(d.subarray(0, 2)); this.onData(d.subarray(2)); return true; }
+    } });
+    it("joins the pieces, stops over the limit, and throws on bad or cut data", () => {
+        const d = bytes("abcde");
+        expect(text(wvPakoInflate(pako(true))(d, 5) as Uint8Array)).to.equal("abcde");
+        expect(wvPakoInflate(pako(true))(d, 4)).to.equal(null);
+        expect(() => wvPakoInflate(pako(false))(d, 5)).to.throw("incomplete compressed data");
+        expect(() => wvPakoInflate(pako(true, -3))(d, 5)).to.throw("bad data");
     });
 });

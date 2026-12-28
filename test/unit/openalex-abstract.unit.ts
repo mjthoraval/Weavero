@@ -4,7 +4,7 @@
 // via `npm run test:unit`. The pane itself (both sources, none): test/people-ipane-abstract.spec.js.
 import { expect } from "chai";
 import { wvOaAbstract } from "../../src/lib/openalex";
-import { WV_PP_API, wvPpWorks } from "../../src/lib/people-sources";
+import { WV_PP_API, wvPpWorks, wvPpWorkAuthorsAll, wvPpWorksCount, wvPpWorksHidden } from "../../src/lib/people-sources";
 
 describe("lib/openalex -- an abstract rebuilt from OpenAlex's inverted index", () => {
     const cases: Array<[string, unknown, string]> = [
@@ -58,5 +58,41 @@ describe("lib/people-sources -- a work keeps its abstract", () => {
         expect(wvPpWorks(page({ abstract_inverted_index: null }))[0]).to.not.have.property("abstract");
         expect(wvPpWorks(page({}))[0]).to.not.have.property("abstract");
         expect(wvPpWorks(page({ abstract_inverted_index: {} }))[0]).to.not.have.property("abstract");
+    });
+    it("the citation of a work, every field", () => {
+        const names = ["Ada Quill", "Bo Lime", "Cy Plum", "Dorvin Lostrel", "Una Veld"];
+        const [w] = wvPpWorks(page({ display_name: "Drops  on a\nplate", doi: "https://doi.org/10.5555/DROP", ids: { pmid: "https://pubmed.ncbi.nlm.nih.gov/10000001" },
+            publication_year: 2024, publication_date: "2024-03-05", type: "article", primary_location: { source: { display_name: "Journal of Made-Up Drops", type: "journal" } },
+            biblio: { volume: "44", issue: "5", first_page: "125", last_page: "140" }, cited_by_count: 7,
+            authorships: names.map((n, i) => ({ author: { id: "https://openalex.org/A500000000" + (i + 1), display_name: n } })),
+            awards: [{ id: "https://openalex.org/G7" }, { id: "https://openalex.org/G7" }, { id: "https://openalex.org/G8" }, null] }));
+        expect(w).to.deep.equal({ id: "W1", doi: "10.5555/drop", title: "Drops on a plate", year: 2024, venue: "Journal of Made-Up Drops",
+            authors: names.slice(0, 3), nAuthors: 5, more: names.slice(3), aids: "5000000001 5000000002 5000000003 5000000004 5000000005",
+            type: "journalArticle", oaType: "article", volume: "44", issue: "5", pages: "125–140", cited: 7, pmid: "10000001", date: "2024-03-05", gr: "G7 G8" });
+    });
+    it("what a work lacks is not made up; an article in a repository is a preprint, a meeting's a conference paper", () => {
+        const one = (x: Record<string, unknown>) => wvPpWorks(page(x))[0];
+        const bare = one({});
+        expect([bare.year, bare.venue, bare.volume, bare.issue, bare.pages, bare.gr]).to.deep.equal([null, "", undefined, undefined, undefined, ""]);
+        expect(bare).to.not.have.property("date");
+        expect(one({ publication_date: "2024" })).to.not.have.property("date");
+        expect([["A13", "A13"], ["A13", null], ["125", "140"]].map(([first_page, last_page]) => one({ biblio: { first_page, last_page } }).pages)).to.deep.equal(["A13", "A13", "125–140"]);
+        expect(["repository", "conference", "journal"].map((type) => one({ type: "article", primary_location: { source: { display_name: "X", type } } }).type))
+            .to.deep.equal(["preprint", "conferencePaper", "journalArticle"]);
+    });
+    it("a work titled by its DOI alone is not listed, and is counted as hidden", () => {
+        const w = (n: number, title: string, doi: string) => ({ id: "https://openalex.org/W" + n, display_name: title, doi: "https://doi.org/" + doi });
+        const json = { results: [w(1, "10.5555/drop.s1", "10.5555/drop.s1"), w(2, "10.1000.10/ABC", "10.1000.10/abc"), w(3, "Drops on 10.5555/x", "10.5555/x")] };
+        expect(wvPpWorks(json).map((x) => x.id)).to.deep.equal(["W3"]);
+        expect(wvPpWorksHidden(json)).to.equal(2);
+        expect(wvPpWorksHidden(null)).to.equal(0);
+    });
+    it("the first page has no page number, the second has; the count; whether every author is kept", () => {
+        expect(WV_PP_API.openalexWorks(["A1"])).to.not.include("&page=");
+        expect(WV_PP_API.openalexWorks(["A1"], 1)).to.not.include("&page=");
+        expect(WV_PP_API.openalexWorks(["A1"], 2)).to.include("&page=2&");
+        expect([wvPpWorksCount({ meta: { count: 321 } }), wvPpWorksCount({}), wvPpWorksCount(null)]).to.deep.equal([321, 0, 0]);
+        const kept = (n: number, nAuthors: number) => wvPpWorkAuthorsAll({ authors: ["a", "b", "c"].slice(0, n), more: n > 3 ? Array.from({ length: n - 3 }, () => "x") : undefined, nAuthors });
+        expect([kept(2, 2), kept(3, 12), kept(12, 12), kept(50, 80)]).to.deep.equal([true, false, true, true]);
     });
 });

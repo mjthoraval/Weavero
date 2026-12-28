@@ -41,7 +41,7 @@ export function wvPgGroup(key: string): WvPgGroup | null {
 /** A file's prefs in two: what it brings, and what it does not. */
 export function wvPgSplit<T>(prefs: Record<string, T> | null | undefined): { take: Record<string, T>; held: Record<string, T> } {
     const take: Record<string, T> = {}, held: Record<string, T> = {};
-    for (const k of Object.keys(prefs || {})) (wvPgGroup(k) ? held : take)[k] = prefs[k];
+    for (const [k, v] of Object.entries(prefs || {})) (wvPgGroup(k) ? held : take)[k] = v;
     return { take, held };
 }
 
@@ -51,9 +51,9 @@ const same = (a: unknown, b: unknown) => (a || false) === (b || false);
 /** The groups to name: those with a value in `held` that is not the one here (`current`, by key). */
 export function wvPgRefused(held: Record<string, unknown> | null | undefined, current: (key: string) => unknown): WvPgGroup[] {
     const hit = new Set<WvPgGroup>();
-    for (const k of Object.keys(held || {})) {
+    for (const [k, v] of Object.entries(held || {})) {
         const g = wvPgGroup(k);
-        if (g && !RECORDS.has(k) && !same(held[k], current(k))) hit.add(g);
+        if (g && !RECORDS.has(k) && !same(v, current(k))) hit.add(g);
     }
     return WV_PG_GROUPS.filter((g) => hit.has(g));
 }

@@ -298,7 +298,7 @@ class _PeopleNotewinMixin {
     /** What people.ts _wvPeopleTabsPersist records of the windows: whose, and in which run of Zotero. */
     _wvPpNotewinRecord(): { notes: string[]; run: number } | null {
         const notes = this._wvPpNotewinIds();
-        return notes.length ? { notes, run: runOf() } : null;
+        return notes.length ? { notes, run: wvPpRunOf() } : null;
     }
 
     /** The windows of that record open again: in the same run of Zotero (Weavero updated, or reloaded), else where Zotero
@@ -306,7 +306,7 @@ class _PeopleNotewinMixin {
     async _wvPpNotewinRestore(r: { notes?: unknown; run?: unknown } | null) {
         const P = this as unknown as NotewinLive;
         const ids = r && Array.isArray(r.notes) ? r.notes.filter((x): x is string => typeof x === "string") : [];
-        if (!ids.length || !P._wvPeopleOn() || !(r && r.run === runOf() || wvNativeWindows())) return;
+        if (!ids.length || !P._wvPeopleOn() || !(r && r.run === wvPpRunOf() || wvNativeWindows())) return;
         await P._wvPeopleLoad();
         const m = Zotero.getMainWindow();
         if (live() !== P || !m) return;
@@ -315,7 +315,7 @@ class _PeopleNotewinMixin {
 }
 
 /** This run of Zotero: when its process started. */
-function runOf(): number {
+export function wvPpRunOf(): number {
     try { const p = Services.startup.getStartupInfo().process; return p ? p.getTime() : 0; } catch (e) { return 0; }
 }
 

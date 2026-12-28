@@ -37,13 +37,76 @@ export function wvPpRorId(v: unknown): string {
     return m ? m[1] : "";
 }
 
-const SHORT: Record<string, string> = { u: "university", inst: "institute", natl: "national", lab: "laboratory", coll: "college", tech: "technology", dept: "", dep: "", phys: "physics", sci: "science", acad: "academy" };
+/** INSPIRE's short words, and the forms of one word, as one. "Tech." is "Technology" and "Technical". */
+const SHORT: Record<string, string> = {
+    u: "university", univ: "university", inst: "institute", natl: "national", lab: "laboratory", labs: "laboratory", laboratories: "laboratory", coll: "college", tech: "technology", technical: "technology",
+    sci: "science", sciences: "science", acad: "academy", phys: "physics", theor: "theoretical", appl: "applied", math: "mathematics", mathematical: "mathematics", astron: "astronomy", astrophys: "astrophysics",
+    chem: "chemistry", eng: "engineering", res: "research", ctr: "center", centre: "center", cent: "center", observ: "observatory", polytech: "polytechnic", dept: "", dep: "", main: "",
+};
 const SMALL = /^(?:the|of|for|in|at|and|de|du|des|la|le|les|der|di)$/;
 const wordsOf = (s: string): string[] => [...new Set(words(s).split(" ").map((w) => SHORT[w] ?? w).filter((w) => w && !SMALL.test(w)))];
+/** A part of a name after a comma, or before one, that is a department of the university: "DAMTP", "Phys. Dept.", "Math. Inst.".
+ *  Not its campus: "Dallas", "UFMT", "Southwestern Medical Center", "School of Medicine at Dune". */
+const DEPT = /\b(?:dept?|department|inst|institute?|lab|laboratory|school|faculty|cent(?:er|re)|div|division|group|observ(?:atory)?|phys(?:ics)?|math(?:s|ematics)?|astron(?:omy)?|astrophys(?:ics)?|cosmology|mech(?:anics)?|aerosp(?:ace)?|chem(?:istry)?|eng(?:ineering)?)\b/;
+const isKind = (part: string): boolean => /\b(?:u|univ|university|coll|college|inst|institute|lab|laboratory|tech|technology|acad|academy)\b/.test(words(part));
+const PLACE = /\b(?:u|university|coll|college|tech|technology|technical|polytechnic|academy|medical|health|hospital|at|in)\b/;
+const LETTERS = /^\s*(?!U|[IVX]+\s*$)[A-Z][A-Za-z-]*[A-Z]\s*$/;
+const isDept = (part: string): boolean => !PLACE.test(words(part)) && ((LETTERS.test(part) && part.trim().length > 2) || DEPT.test(words(part)));
+/** The words that say an institution is a university: what is left over beside them names another one. */
+const STRICT = ["university", "college", "technology", "academy", "polytechnic"];
+/** A name as it is compared: its own acronym in brackets left out, a department named without a comma cut off. */
+const read = (long: string): string => { const name = long.replace(/\s+/g, " "); return name.replace(/\s*\(([^()]*)\)/g, (all, inside: string, at: number) => (wvPpOrgAcronymOf(inside, name.slice(0, at)) ? " " : all)).replace(/([^,\s])\s+(?=(?:Department|Dept|Faculty|School) of )/g, "$1, "); };
+/** The words of a university's name without its departments; the whole name where nothing else says what it is. */
+const coreOf = (name: string): string[] => {
+    const core = wordsOf(read(name).split(",").filter((x) => !isDept(x)).join(" "));
+    return STRICT.some((w) => core.includes(w)) ? core : wordsOf(read(name));
+};
+/** Words that name no place by themselves. */
+const PLAIN = new Set(("university institute national laboratory college academy center research science technology engineering "
+    + "physics mathematics chemistry mechanics theoretical applied astronomy astrophysics observatory polytechnic").split(" "));
+const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((w) => b.includes(w));
+const names = (ws: readonly string[]): boolean => ws.some((w) => !PLAIN.has(w));
+/** The second half of a campus's double name whose first half is said: "Fjord U., Mosstown" is "University of Fjord Mosstown-Valley". */
+const halves = (name: string, few: readonly string[]): string[] => [...name.matchAll(/(\p{L}+)[-\u2010-\u2013](\p{L}+)/gu)].map((m) => [words(m[1]), words(m[2])])
+    .filter(([x]) => few.includes(x) && !PLAIN.has(x) && names(few.filter((w) => w !== x))).map((m) => m[1]);
+/** Whether `over`, the words the longer name has more, name no other place. */
+const harmless = (few: readonly string[], over: readonly string[]): boolean => {
+    if (few.includes("university") || few.includes("academy") || few.includes("college")) return !over.length;
+    // "Fjord Tech" is an institute or a university of technology; "Fjord Polytechnic" and "Fjord A-M" are universities.
+    if (few.includes("technology") || few.includes("polytechnic") || (few.includes("a") && few.includes("m"))) return !over.length || (!few.includes("institute") && over.length === 1 && (over[0] === "university" || over[0] === "institute"));
+    if (over.length && few.some((w) => PLAIN.has(w) && w !== "institute" && w !== "national" && w !== "laboratory")) return false;
+    return over.every((w) => w === "science" || w === "research" || w === "national" || (w === "laboratory" && !few.includes("institute")));
+};
 /** INSPIRE's short name of an institution and another source's long one are the same place's: all the words of one are in the
- *  other, one at least that names it. */
+ *  other, one at least that names it, and no word left over names another place ("Michigan State U.", "University of Texas at
+ *  Dallas", "École Polytechnique Fédérale de ..."), a department's aside. INSPIRE writes the town too, before an institute or
+ *  after ("Princeton, Inst. Advanced Study", "Dune Inst., Fjord"): it may be left over when all the rest is the same, word
+ *  for word; not of a university or a school, where it is as often another one. Review 12271328-1, I1; measured on INSPIRE's list of institutions with a ROR id, 27 December 2026. */
 export function wvPpInspireSame(short: string, long: string): boolean {
-    const a = wordsOf(short), b = wordsOf(long);
-    const [few, many] = a.length <= b.length ? [a, b] : [b, a];
-    return few.length > 1 && few.some((w) => !["university", "institute", "national", "laboratory", "college"].includes(w)) && few.every((w) => many.includes(w));
+    if (joined(short, long)) return true;
+    const parts = read(short).split(",").filter((x) => x.trim()), last = parts[parts.length - 1], to = coreOf(long);
+    if (parts.length < 2 || to.some((w) => STRICT.includes(w) || w === "ecole")) return false;
+    const same = (rest: string[]): boolean => { const w = wordsOf(rest.join(" ")); return w.length > 1 && names(w) && sameWords(w, to); };
+    return (!isKind(parts[0]) && same(parts.slice(1))) || (!isKind(last) && !isDept(last) && same(parts.slice(0, -1)));
+}
+/** The same by their words alone, whichever is the longer. */
+function joined(short: string, long: string): boolean {
+    const a = coreOf(short), b = coreOf(long);
+    const [few, many, whole] = a.length <= b.length ? [a, b, long] : [b, a, short];
+    if (few.length < 2 || !names(few) || !few.every((w) => many.includes(w))) return false;
+    const half = halves(whole, few);
+    return harmless(few, many.filter((w) => !few.includes(w) && !half.includes(w)));
+}
+/** Which of `places` INSPIRE's `name` stands for: the one of its very words, else the nearest of those that pass, by the words
+ *  left over, with every other of the same words (one place may be there twice). None when another place has all the words of
+ *  the name too and neither is it word for word ("Fjord Inst." beside a Fjord Institute of Science and one of Art): no guess. */
+export function wvPpInspireNearest<T extends { name: string }>(name: string, places: readonly T[]): T[] {
+    const n = coreOf(name), near = places.filter((p) => wvPpInspireSame(name, p.name)).map((p) => { const w = coreOf(p.name); return { p, w, over: Math.abs(w.length - n.length) }; });
+    if (!near.length) return [];
+    const least = Math.min(...near.map((x) => x.over)), best = near.filter((x) => x.over === least), w = best[0].w;
+    if (!best.every((x) => sameWords(x.w, w))) return [];
+    if (least && places.some((p) => { const o = coreOf(p.name); return !sameWords(o, w) && n.every((x) => o.includes(x)); })) return [];
+    // "University of Fjord" before its "School of Medicine".
+    const exact = best.filter((x) => sameWords(wordsOf(read(x.p.name)), wordsOf(read(name))));
+    return (exact.length ? exact : best).map((x) => x.p);
 }

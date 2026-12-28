@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT, Services, PathUtils, IOUtils, atob */
+/* global describe, it, before, after, beforeEach, afterEach, assert, Zotero, wvT, Services, PathUtils, IOUtils, atob */
 
 // "Add to My Library" for a paper in none of your libraries (add-missing.ts; brief addmiss140, MJT 2026-12-20
 // 17:07 "Add it now for the beta", 17:10 "Make it clear where the paper is added to, with a popup similar to the
@@ -19,6 +19,8 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
     const made = [];
     /** @type {any} */
     let answer = "save";
+    /** The type of the record of an arXiv ID, when it is no journal article. */
+    const kinds = { "2399.00042": "preprint" };
     let slowGate = Promise.resolve();
     const groups = [];
     const RECENTS = "weavero.addMissing.recentTargets";
@@ -37,6 +39,9 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
             if (answer === "throw") throw new Error("WV-TEST lookup failed");
             if (answer === "slow") await slowGate;
             if (typeof answer === "function" && !(await answer(this.id))) return [];
+            // Asked for the record alone, which Weavero then saves (add-record.ts).
+            if (!opts.libraryID) return [{ itemType: kinds[this.id.arXiv] || "journalArticle", title: "WV-TEST added " + (this.id.DOI || this.id.arXiv || ""), DOI: this.id.DOI, creators: [{ creatorType: "author", lastName: "Adder", firstName: "Ada" }],
+                tags: ["WV-TEST automatic"], notes: [], attachments: /files$/.test(this.id.DOI || "") ? [{ title: "WV-TEST page", url: "http://127.0.0.1:9/wv", mimeType: "text/html", snapshot: false }] : [] }];
             const it = /** @type {any} */ (new Zotero.Item("journalArticle"));
             it.libraryID = opts.libraryID;
             it.setField("title", "WV-TEST added " + (this.id.DOI || this.id.arXiv || ""));
@@ -44,8 +49,7 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
             it.setCreators([{ creatorType: "author", lastName: "Adder", firstName: "Ada" }]);
             it.setTags([{ tag: "WV-TEST automatic", type: 1 }]);
             if (opts.collections) it.setCollections(opts.collections);
-            await it.saveTx({ skipSelect: true });   // as Zotero's own lookup saves (translate.js, its saveOptions)
-            made.push(it);
+            await it.saveTx();   // as Zotero's own lookup saves: its list selects it (translate.js, Web's _prepareTranslation)
             return [it];
         }
     }
@@ -60,6 +64,7 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         Zotero.Translate.Search = FakeSearch;
         // Since addpdf140 an Add without a PDF runs Zotero's Find Full Text on the item (the DOI's page): never the
         // network here -- a stand-in that finds nothing (test/add-pdf.spec.js covers the PDF step).
+        wv._wvAmLookup = async function (...a) { const r = await Object.getPrototypeOf(wv)._wvAmLookup.apply(this, a); made.push(...r); return r; };
         origFind = Zotero.Attachments.addAvailableFile;
         Zotero.Attachments.addAvailableFile = async () => false;
         coll = new Zotero.Collection();
@@ -72,6 +77,7 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
     after(async function () {
         try { const p = panel(); if (p) { p.hidePopup(); p.remove(); } } catch (e) {}
         Zotero.Translate.Search = origSearch;
+        delete wv._wvAmLookup;
         Zotero.Attachments.addAvailableFile = origFind;
         try { wv._wvAmFoldReset(); } catch (e) {}
         if (recentsBefore === undefined) Zotero.Prefs.clear(RECENTS);
@@ -165,17 +171,24 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         const REF = "Rivera NK, Zhang Y, Okafor A. 2011. Effect of chamber pressure on the breakup of a liquid sheet. Exp. Fluids 51:483–91";
         const DOI = "10.5555/wv-am-cr1";
         const work = (o) => ({ message: { items: [Object.assign({
-            DOI, score: 80, author: [{ family: "Rivera", given: "N. K.", sequence: "first" }],
+            DOI, score: 80, author: [{ family: "Rivera", given: "N. K.", sequence: "first" }, { family: "Zhang", given: "Y." }, { family: "Okafor", given: "A." }],
             issued: { "date-parts": [[2011]] }, title: ["Effect of chamber pressure on the breakup of a liquid sheet"],
+            type: "journal-article", "container-title": ["Experiments in Fluids"], volume: "51", page: "483-491",
         }, o || {})] } });
-        let asked, reply, had;
+        let asked, reply, had, hadOa;
         before(function () {
             had = Object.prototype.hasOwnProperty.call(wv, "_wvRefsWebFetch") ? wv._wvRefsWebFetch : undefined;
+            // No paper at Crossref: OpenAlex is then asked for an arXiv version (add-arxiv.ts). It was the real one until
+            // 2026-12-28, and a slow answer held the case, and every later one of the same reference, for minutes.
+            hadOa = Object.prototype.hasOwnProperty.call(wv, "_wvOaGet") ? wv._wvOaGet : undefined;
+            wv._wvOaGet = async () => ({ results: [] });
             wv._wvRefsWebFetch = async (url) => { asked.push(url); return reply(url); };
         });
         after(function () {
             if (had === undefined) delete wv._wvRefsWebFetch;
             else wv._wvRefsWebFetch = had;
+            if (hadOa === undefined) delete wv._wvOaGet;
+            else wv._wvOaGet = hadOa;
         });
         const run = async (r, ids) => {
             asked = [];
@@ -230,6 +243,29 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
             }
         });
 
+        // wrongmatch357 (2026-12-27): Add saved the first author's other paper of the year without a word.
+        it("perhaps another paper: nothing added, it says which; Show It opens it; Add Anyway adds it", async function () {
+            const other = "10.5555/wv-am-cr-doubt", n = made.length, launch = Zotero.launchURL, opened = [];
+            const button = (what) => panel() && panel().querySelector('.wv-am-item [data-wv-am="' + what + '"]');
+            const job = await run(() => work({ DOI: other, author: [{ family: "Rivera", given: "N. K.", sequence: "first" }, { family: "Pellwick", given: "J." }], "container-title": ["Journal of Sheets"], volume: "7" }));
+            assert.equal(job.state, "asked", job.error);
+            assert.deepEqual([calls.length, made.length], [0, n], "no lookup in Zotero, nothing added");
+            assert.equal(txt(panel().querySelector(".wv-am-item .wv-am-note")), "Perhaps another paper: “N. Rivera 2011, Effect of chamber pressure on the breakup of a liquid sheet, Journal of Sheets 7”. Nothing was added");
+            try {
+                /** @type {any} */ (Zotero).launchURL = (u) => { opened.push(u); };
+                button("show").doCommand();
+            }
+            finally { /** @type {any} */ (Zotero).launchURL = launch; }
+            assert.lengthOf(opened, 1);
+            assert.include(decodeURIComponent(opened[0]), other);
+            button("anyway").doCommand();
+            assert.ok(await wvT.waitFor(() => job.state === "saved", 10000, 20), job.state + " " + job.error);
+            assert.deepEqual(calls.map((c) => c.id), [{ DOI: other }]);
+            assert.equal(asked.length, 1, "Crossref is not asked again");
+            assert.notOk(button("anyway"), "asked once");
+            wv._wvAmDone(job);
+        });
+
         it("Crossref does not answer: nothing added, and it says so", async function () {
             const job = await run(() => { throw new Error("WV-TEST offline"); });
             assert.equal(job.state, "nomatch");
@@ -259,10 +295,9 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         assert.equal(job.state, "saved", job.error);
         assert.equal(calls.length, 1, "one lookup");
         assert.deepEqual(calls[0].id, { DOI: "10.5555/wv-am-1" }, "the DOI, normalised, handed to Translate.Search");
-        assert.equal(calls[0].libraryID, MY);
-        assert.strictEqual(calls[0].collections, false, "My Library: no collection");
-        assert.isTrue(calls[0].saveAttachments, "Zotero's PDF retrieval as Add by Identifier");
+        assert.strictEqual(calls[0].libraryID, false, "the record alone, saved then with Zotero's item saver");
         assert.equal(job.item.libraryID, MY);
+        assert.lengthOf(job.item.getCollections(), 0, "My Library: no collection");
         const p = panel();
         assert.ok(p, "the popup");
         assert.equal(p.getAttribute("data-wv-am-state"), "saved");
@@ -350,8 +385,7 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         answer = "save";
         const job = await wv._wvAmAdd(win, { doi: "10.5555/wv-am-3" }, "");
         assert.equal(job.state, "saved", job.error);
-        assert.deepEqual(calls[0].collections, [coll.id], "saved into the collection");
-        assert.include(job.item.getCollections(), coll.id);
+        assert.deepEqual(job.item.getCollections(), [coll.id], "saved into the collection");
         wv._wvAmDone(job);
         await win.ZoteroPane.collectionsView.selectLibrary(MY);
     });
@@ -423,6 +457,19 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         wv._wvAmDone(job);
         job = await slowly(() => wv._wvAmAddMany(win, [{ ids: { doi: "10.5555/wv-am-view-2" }, hint: "" }, { ids: { doi: "10.5555/wv-am-view-3" }, hint: "" }]), stay);
         assert.sameMembers(sel(), job.parts.map((p) => p.item.id), "several, in their own tab");
+        wv._wvAmDone(job);
+        // Only what the batch made: Delete pressed right after it took an older paper, found there, out of its collection.
+        const old = await have(MY, "10.5555/wv-am-view-old", "WV-TEST added long ago");
+        assert.isOk(await wvT.waitFor(() => (ZP.itemsView.getRowIndexByID(old.id) !== false ? true : null), 8000, 50), "listed");
+        await ZP.itemsView.selectItem(other.id);
+        const olds = { ids: { doi: "10.5555/wv-am-view-old" }, hint: "" };
+        job = await wv._wvAmAddMany(win, [olds, { ids: { doi: "10.5555/wv-am-view-new" }, hint: "" }]);
+        assert.deepEqual(job.parts.map((p) => p.state), ["duplicate", "saved"], "fixture: one found, one added");
+        assert.deepEqual(sel(), [job.parts[1].item.id], "the paper added, not the one found");
+        wv._wvAmDone(job);
+        await ZP.itemsView.selectItem(other.id);
+        job = await wv._wvAmAddMany(win, [olds]);
+        assert.deepEqual(sel(), [other.id], "nothing added: the selection stays");
         wv._wvAmDone(job);
         if (!wvT.nativeWindows()) return;   // Zotero 11 on: several library tabs
         const first = ZT.selectedID, had = new Set(ZT._tabs.map((t) => t.id));
@@ -760,7 +807,8 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         });
 
         it("two saves of one paper, each sent to the other's library before it ends: both end, one in each at most", async function () {
-            const g = await makeGroup(), doi = "10.5555/wv-am-meet-swap";
+            // A DOI of DataCite's: two lookups of Crossref's are never under way at once (lib/crossref-gate.ts).
+            const g = await makeGroup(), doi = "10.5281/wv-am-meet-swap";
             let open;
             slowGate = new Promise((r) => { open = r; });
             answer = "slow";
@@ -815,6 +863,194 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
             assert.equal(c.state, "saved", "added again");
             wv._wvAmDone(c);
         });
+    });
+
+    describe("a paper in the library without its DOI (addcmp147's fault 5: it got a second copy)", function () {
+        const T = "Current perspectives on the darker glaze often seen on slowly fired tiles", D = "10.5555/wv-am-like";
+        const text = (title) => "8. Dunning P, Monaghan F, Molony A. " + title + ". Invented Sci. 2011; 142(1): 1-22. https://doi.org/" + D;
+        const old = [];
+        const items = async () => { const q = /** @type {any} */ (new Zotero.Search()); q.libraryID = MY; q.addCondition("DOI", "is", D); return q.search(); };
+        const notes = () => Array.from(panel().querySelectorAll(".wv-am-item")).map((l) => txt(l.querySelector(".wv-am-note")));
+        const button = (what) => panel() && panel().querySelector('.wv-am-item [data-wv-am="' + what + '"]');
+        /** An item as an older import left it: no DOI. */
+        async function older(libraryID, title, journal = "Invented Science") {
+            const it = /** @type {any} */ (new Zotero.Item("journalArticle"));
+            it.libraryID = libraryID;
+            it.setField("title", title);
+            it.setField("date", "2011");
+            for (const [f, v] of Object.entries({ publicationTitle: journal, volume: "142", issue: "1", pages: "1-22" })) it.setField(f, v);
+            it.setCreators([["Dunning", "P."], ["Monaghan", "F."], ["Molony", "A."]].map(([lastName, firstName]) => ({ creatorType: "author", lastName, firstName })));
+            await it.saveTx({ skipSelect: true });
+            old.push(it);
+            const ix = await wv._wvRefsIndexEnsure();
+            assert.ok(await wvT.waitFor(() => ix.items.has(it.id), 10000, 50), "in the index");
+            return it;
+        }
+        beforeEach(function () { answer = "save"; calls.length = 0; });
+        afterEach(async function () {
+            const p = panel(); if (p) p.hidePopup();
+            for (const it of old.splice(0)) await it.eraseTx();
+            for (const id of await items()) await /** @type {any} */ (Zotero.Items.get(id)).eraseTx();
+        });
+
+        it("among several: the others are added, it is listed last and asked about; Show It selects it; Add Anyway adds the paper and leaves the older item as it was", async function () {
+            const it = await older(MY, T), was = JSON.stringify(it.toJSON());
+            const job = await wv._wvAmAddMany(win, [{ ids: wv._wvAmRefIds(null, { text: text(T) }), hint: "old" }, { ids: { doi: "10.5555/wv-am-like-other" }, hint: "other" }]);
+            assert.deepEqual(job.parts.map((x) => x.state), ["asked", "saved"], job.parts.map((x) => x.error).join(" | "));
+            assert.deepEqual(calls.map((c) => c.id.DOI), ["10.5555/wv-am-like-other"], "it was not looked up");
+            assert.lengthOf(await items(), 0, "nothing added");
+            assert.equal(notes()[1], "Already in this library without a DOI, “" + T + "”: nothing was added", "last");
+            assert.equal(txt(panel().querySelector(".wv-am-report")), "1 added · 1 to decide");
+            button("show").doCommand();
+            assert.ok(await wvT.waitFor(() => win.ZoteroPane.getSelectedItems().map((x) => x.id).join() === String(it.id), 5000, 20), "shown");
+            button("anyway").doCommand();
+            assert.ok(await wvT.waitFor(() => job.parts[0].state === "saved", 10000, 20), job.parts[0].state + " " + job.parts[0].error);
+            assert.lengthOf(await items(), 1);
+            assert.notOk(button("anyway"), "asked once");
+            assert.equal(JSON.stringify(it.toJSON()), was, "the older item: nothing written, nothing merged");
+        });
+
+        it("a doubtful answer says “may be”", async function () {
+            await older(MY, T.replace("darker glaze", "darker glase").replace("slowly fired", "slowly fiered"));
+            const job = await wv._wvAmAdd(win, wv._wvAmRefIds(null, { text: text(T) }), "old");
+            assert.equal(job.state, "asked", JSON.stringify(job.like));
+            assert.match(notes()[0], /^This may be “Current perspectives on the darker glase .*”, in this library without a DOI: nothing was added$/);
+            assert.ok(button("show") && button("anyway"));
+        });
+
+        it("the same title and first author in another journal: “may be”", async function () {
+            await older(MY, T, "Annals of Other Tiles");
+            const job = await wv._wvAmAdd(win, wv._wvAmRefIds(null, { text: text(T) }), "old");
+            assert.equal(job.state, "asked", JSON.stringify(job.like));
+            assert.equal(notes()[0], "This may be “" + T + "”, in this library without a DOI: nothing was added");
+            assert.lengthOf(await items(), 0, "nothing added");
+        });
+
+        // join357 (the master, 2026-12-27 16:12): the three questions of an Add meet in one line's words (add-arxiv.ts wvAmAskedLine).
+        describe("one paper of each question among several", function () {
+            const OTHER = "10.5555/wv-am-like-perhaps", AX = "2399.00042", AXT = "WV-TEST added sheets that break under learned pressure";
+            const BUSY = "Marlowe K. 2009. Films that Crossref was too busy for. Invented Fluids 4:1–9";
+            const MAYBE = "Pellwick J, Rivera N. 2012. Rims that hold on heated walls. Invented Fluids 7:11–19", ALONE = "Quennell, N., Okafor, A. (2016). " + AXT + ". In International Conference on Sheets, pages 26–35.";
+            const line = (words) => Array.from(panel().querySelectorAll(".wv-am-item")).find((l) => txt(l.querySelector(".wv-am-note")).includes(words));
+            const buttons = (words) => Array.from(line(words).querySelectorAll("[data-wv-am]")).filter((b) => b.localName === "button").map((b) => b.getAttribute("data-wv-am"));
+            const press = (words, what) => line(words).querySelector('[data-wv-am="' + what + '"]').doCommand();
+            const states = (job) => job.parts.map((x) => x.state);
+            const add = (/** @type {any[]} */ ...more) => wv._wvAmAddMany(win, [{ ids: wv._wvAmRefIds(null, { text: text(T) }), hint: "old" }, { ids: { doi: "", arxiv: "", ref: MAYBE }, hint: "perhaps" }, { ids: { doi: "", arxiv: "", ref: ALONE }, hint: "alone" }, ...more]);
+            /** The buttons of the whole Add, not a paper's. */
+            const whole = () => Array.from(panel().querySelectorAll('[data-wv-am="cancel"], [data-wv-am="again"]')).map((b) => [b.getAttribute("data-wv-am"), !!b.closest(".wv-am-item")]);
+            const own = {};
+            before(function () {
+                for (const k of ["_wvRefsCrossrefDoi", "_wvOaGet"]) if (Object.prototype.hasOwnProperty.call(wv, k)) own[k] = wv[k];
+                wv._wvRefsCrossrefDoi = async (ref) => (ref === MAYBE ? { doi: OTHER, error: false, said: "J. Pellwick 2012, Rims that hold on cold walls", doubt: true } : ref === BUSY ? { doi: "", error: true, failed: { ok: false, why: "refused", until: 0, e: null } } : { doi: "", error: false });
+                wv._wvOaGet = async () => ({ results: [{ doi: "https://doi.org/10.48550/arxiv." + AX, display_name: AXT, publication_year: 2016, authorships: [{ raw_author_name: "Nadia Quennell" }, { raw_author_name: "Ada Okafor" }] }] });
+            });
+            after(function () { for (const k of ["_wvRefsCrossrefDoi", "_wvOaGet"]) if (k in own) wv[k] = own[k]; else delete wv[k]; });
+
+            it("three lines, each with its own words and buttons; each press acts on its own paper alone", async function () {
+                const it = await older(MY, T), launch = Zotero.launchURL, opened = [];
+                const job = await add();
+                assert.deepEqual(states(job), ["asked", "asked", "asked"], job.parts.map((x) => x.error).join(" | "));
+                assert.lengthOf(calls, 0, "nothing looked up");
+                assert.equal(txt(panel().querySelector(".wv-am-report")), "3 to decide");
+                assert.deepEqual(whole(), [], "nothing runs: no Cancel");
+                assert.deepEqual([buttons("Already in this library"), buttons("Perhaps another paper"), buttons("arXiv version")], [["show", "anyway"], ["show", "anyway"], ["arxiv"]]);
+                try {
+                    /** @type {any} */ (Zotero).launchURL = (u) => { opened.push(decodeURIComponent(u)); };
+                    press("Already in this library", "show");
+                    assert.ok(await wvT.waitFor(() => win.ZoteroPane.getSelectedItems().map((x) => x.id).join() === String(it.id), 5000, 20), "the older item is shown");
+                    assert.lengthOf(opened, 0);
+                    press("Perhaps another paper", "show");
+                    assert.lengthOf(opened, 1);
+                    assert.include(opened[0], OTHER);
+                }
+                finally { /** @type {any} */ (Zotero).launchURL = launch; }
+                assert.deepEqual(states(job), ["asked", "asked", "asked"], "looking decides nothing");
+                const done = async (/** @type {string[]} */ want, /** @type {any} */ id) => {
+                    assert.ok(await wvT.waitFor(() => job.state !== "saving" && states(job).join() === want.join(), 10000, 20), states(job).join() + " " + job.parts.map((x) => x.error).join(" | "));
+                    assert.deepEqual(calls.map((c) => c.id), [id], "that paper alone");
+                    calls.length = 0;
+                };
+                press("arXiv version", "arxiv");
+                await done(["asked", "asked", "saved"], { arXiv: AX });
+                assert.equal(Zotero.ItemTypes.getName(job.parts[2].item.itemTypeID), "preprint");
+                press("Perhaps another paper", "anyway");
+                await done(["asked", "saved", "saved"], { DOI: OTHER });
+                assert.lengthOf(await items(), 0, "the first is still to decide");
+                press("Already in this library", "anyway");
+                await done(["saved", "saved", "saved"], { DOI: D });
+                assert.lengthOf(await items(), 1);
+                wv._wvAmDone(job);
+                for (const p of job.parts.slice(1)) await p.item.eraseTx();
+            });
+
+            it("one that failed among them: Try Again is under the papers, not beside another one's buttons", async function () {
+                await older(MY, T);
+                const job = await add({ ids: { doi: "", arxiv: "", ref: BUSY }, hint: "busy" });
+                assert.deepEqual(states(job), ["asked", "asked", "asked", "nomatch"]);
+                assert.deepEqual(whole(), [["again", false]]);
+                assert.deepEqual(buttons("Already in this library"), ["show", "anyway"]);
+                wv._wvAmDone(job);
+            });
+
+            it("their picture, light and dark (only with WV_TEST_OUT)", async function () {
+                if (!shotDir()) return;
+                const DARK = "ui.systemUsesDarkTheme";
+                await older(MY, T);
+                try {
+                    for (const dark of [0, 1]) {
+                        Services.prefs.setIntPref(DARK, dark);
+                        assert.ok(await wvT.waitFor(() => win.matchMedia("(prefers-color-scheme: dark)").matches === !!dark, 3000, 50));
+                        for (const end of ["", "end-", "again-"]) {
+                            const busy = end === "again-" ? [{ ids: { doi: "", arxiv: "", ref: BUSY }, hint: "busy" }] : [];
+                            assert.deepEqual(states(await add(...busy)).slice(0, 3), ["asked", "asked", "asked"]);
+                            await shotPanel("questions-" + end + (dark ? "dark" : "light"), end === "end-");
+                        }
+                    }
+                }
+                finally { try { Services.prefs.clearUserPref(DARK); } catch (e) {} }
+            });
+        });
+
+        it("in another library, or with a DOI of its own: added without a question", async function () {
+            const g = await makeGroup();
+            await older(g.libraryID, T);
+            const it = await older(MY, T + " and bricks");
+            it.setField("DOI", "10.5555/wv-am-like-second");
+            await it.saveTx({ skipSelect: true });
+            const job = await wv._wvAmAdd(win, wv._wvAmRefIds(null, { text: text(T) }), "old");
+            assert.equal(job.state, "saved", job.error);
+            assert.lengthOf(await items(), 1);
+        });
+    });
+
+    it("saved as Zotero saves it: the record's tags automatic, the links it names with it", async function () {
+        const job = await wv._wvAmAdd(win, { doi: "10.5555/wv-am-files" }, "");
+        assert.equal(job.state, "saved", job.error);
+        assert.deepEqual(job.item.getTags(), [{ tag: "WV-TEST automatic", type: 1 }]);
+        assert.deepEqual(job.item.getAttachments().map((id) => { const a = /** @type {any} */ (Zotero.Items.get(id)); return [a.getField("title"), a.getField("url"), a.attachmentLinkMode]; }),
+            [["WV-TEST page", "http://127.0.0.1:9/wv", Zotero.Attachments.LINK_MODE_LINKED_URL]]);
+        wv._wvAmDone(job);
+    });
+
+    // addcmp147: the window stood still up to 0.4 s for each paper, Zotero's list selecting it and drawing its pane.
+    it("several: none is selected before the last is there, and what the user chose meanwhile stays chosen until then", async function () {
+        const ZP = win.ZoteroPane, sel = () => ZP.getSelectedItems(true);
+        const chosen = await have(MY, "10.5555/wv-am-sel-other", "WV-TEST added sel other");
+        assert.isOk(await wvT.waitFor(() => (ZP.itemsView.getRowIndexByID(chosen.id) !== false ? true : null), 8000, 50), "listed");
+        await ZP.itemsView.selectItem(chosen.id);
+        let open; const gate = new Promise((r) => { open = r; }), n = made.length;
+        answer = async (id) => { if (/sel-3$/.test(id.DOI)) await gate; return true; };
+        try {
+            const run = wv._wvAmAddMany(win, [1, 2, 3].map((i) => ({ ids: { doi: "10.5555/wv-am-sel-" + i }, hint: "" })));
+            assert.ok(await wvT.waitFor(() => made.length === n + 2 && made.slice(n).every((x) => ZP.itemsView.getRowIndexByID(x.id) !== false), 15000, 20), "two are in the list");
+            await wvT.sleep(300);   // fixed-wait: a selection made late would show
+            assert.deepEqual(sel(), [chosen.id], "the user's own choice");
+            open();
+            const job = await run;
+            assert.sameMembers(sel(), job.parts.map((p) => p.item.id), "at the end, the papers added");
+            wv._wvAmDone(job);
+        }
+        finally { open(); answer = "save"; }
     });
 
     it("a failed lookup names the identifier and saves nothing", async function () {
@@ -1576,7 +1812,7 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         try { return Services.env.exists("WV_TEST_OUT") ? PathUtils.join(Services.env.get("WV_TEST_OUT"), "addmiss-shots") : ""; }
         catch (e) { return ""; }
     };
-    async function shotPanel(name) {
+    async function shotPanel(name, end = false) {
         const doc = win.document;
         const src = panel().querySelector(".wv-am-box");
         const box = src.cloneNode(true);
@@ -1589,9 +1825,10 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         const host = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
         host.id = "wv-am-panel";
         host.setAttribute("data-wv-am-state", state);
-        host.setAttribute("style", "position: fixed; top: 60px; right: 24px; z-index: 2147483647; background: var(--arrowpanel-background, Field); color: var(--arrowpanel-color, FieldText); border: 1px solid var(--arrowpanel-border-color, ThreeDShadow); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.25);");
+        host.setAttribute("style", "position: fixed; top: 60px; right: 24px; z-index: 2147483647; scrollbar-color: var(--color-scrollbar) var(--color-scrollbar-background); background: var(--arrowpanel-background, Field); color: var(--arrowpanel-color, FieldText); border: 1px solid var(--arrowpanel-border-color, ThreeDShadow); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.25);");
         host.appendChild(box);
         doc.documentElement.appendChild(host);
+        if (end) host.querySelector(".wv-am-items").scrollTop = 100000;
         try {
             await wvT.sleep(200); // fixed-wait: the copy's layout and the theme's repaint
             const r = host.getBoundingClientRect();

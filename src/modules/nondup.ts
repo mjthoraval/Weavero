@@ -346,7 +346,7 @@ class _NonDupMixin {
         if (STORE) return STORE;
         if (LOADING === null) {
             LOADING = (async () => {
-                const r = await wvStoreRead(wvStorePath(FILE), { onParseError: "move-aside" });
+                const r = await wvStoreRead(wvStorePath(FILE), { onParseError: "move-aside", guard: true });
                 const got = wvNdStoreFromRead(r);
                 if (got.readOnly) {
                     READ_ONLY = true;

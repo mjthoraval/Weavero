@@ -12,7 +12,7 @@ const WORD = "\\p{Lu}[\\p{L}\\p{M}'’-]+";
 const SUR = "(?:(?:van|von|de|der|den|del|della|di|du|da|le|la|ter|ten|dos|das|el|al)\\s+){0,3}" + WORD;
 const INI = "(?:\\p{Lu}\\p{M}*\\.[\\s-]*){1,4}";
 /** What may follow a name: a separator, the year, the title's quote, "and", a sentence's end. */
-const END = "(?=\\s*(?:$|[,;.:&(“\"\\d]|(?:and|und|et|y|e)\\s))";
+const END = "(?=\\s*(?:$|[,;.:&(“\"\\d])|\\s+(?:and|und|et|y|e)\\s)";
 const INI_FIRST = new RegExp("^(" + INI + ")\\s*(" + SUR + "(?:[ -]" + WORD + ")?)" + END, "u");
 const SUR_FIRST = new RegExp("^(" + SUR + "(?:[ -]" + WORD + ")?),\\s*(" + INI + ")", "u");
 const VANCOUVER = new RegExp("^(" + SUR + ")\\s(\\p{Lu}{1,3})(?=\\s*(?:$|[,.;:(]))", "u");
@@ -25,6 +25,40 @@ export function wvRefPeople(text: string): string[] {
     return read(text).out;
 }
 
+/** "Smith J A", "Smith JA" and the year: the Institute of Physics' style. */
+const SPACED = new RegExp("^(" + SUR + ")\\s\\p{Lu}(?:\\s?\\p{Lu}){0,3}(?=\\s*(?:$|[,;:(]|(?:and|et)\\s|(?:1[6-9]|20)\\d\\d(?!\\d)))", "u");
+/** "Smith J.A.", "Smith J. A.": a sign, "and", the year or the first word of the title after it. */
+const DOTTED = new RegExp("^(" + SUR + ")\\s(?:\\p{Lu}\\p{M}*\\.[\\s-]?){1,4}(?=\\s*(?:$|[,;:(&]|(?:and|et)\\s|(?:1[6-9]|20)\\d\\d(?!\\d)|\\p{Lu}\\p{Ll}+\\s))", "u");
+/** What follows makes a name with initials first a journal's: "J. Fluid Mech. 12", "J. Drops 12, 3"; a year may follow an author. */
+const JOURNAL = /^(?:\.|[\s,]*(?:vol\.?\s*)?(?!(?:1[6-9]|20)\d\d(?!\d))\d)/iu;
+
+/** "Jr.", "III" after a name, with or without a comma; not in "O. Quill, IV Iron ...", a title. */
+const SUFFIX = /^(?:[\s,]+(?:(?:Jr|Sr)\b\.?|(?:II|III|IV)(?=\s*[,:;(]|\s+(?:(?:and|et)\s|(?:1[6-9]|20)\d\d)))|\s+(?:II|III|IV)(?=\s+\p{Lu}))/u;
+/** A word of a title with its number, not a name with its initials: "Phase II: ...". */
+const NUMBERED = /^(?:Phase|Part|Type|Stage|Class|Group|Vitamin|Hepatitis|Factor|Protein|Interleukin|Chapter|Volume)\s(?:\p{Lu}|[IVX]+)(?![\p{L}.])/u;
+/** The surnames of the authors `text` names, as printed, and what follows them, a journal that looks like a name left in it. `last`: "and"
+ *  is before the last of them, so none is missing. None named: `rest` is "". */
+export function wvRefPeopleNames(text: string): { names: string[]; rest: string; last: boolean } {
+    const names: string[] = [];
+    let s = wvRefWebBare(text).slice(0, 2000), last = false, bare: boolean | null = null, iniFirst = false;
+    while (names.length < MAX) {
+        const sep = SEP.exec(s)![0], at = s.slice(sep.length), first = INI_FIRST.exec(at);
+        const after = first ? at.slice(first[0].length) : "";
+        // "S. K. Lele. Compact schemes ...": the only one, or the last, and then its title; not "J. Fluid. Mech. 12".
+        const last1 = (!names.length || /[\p{L}&]/u.test(sep)) && /^\.\s+(?:\p{Lu}\p{Ll}+|An?)\s+\p{Ll}/u.test(after);
+        // One style in an entry: after "O. Quill, " the words "Vitamin D: ..." are the title.
+        const ini = first && bare !== true && (last1 || !JOURNAL.test(after)) ? first : null, full = HAN.exec(at) || ini || (bare === true || iniFirst ? null : SUR_FIRST.exec(at));
+        const m = full || (bare === false ? null : SPACED.exec(at) || VANCOUVER.exec(at) || DOTTED.exec(at));
+        if (!m || (!full && NUMBERED.test(at))) break;
+        bare = !full;
+        // "N. P. Quill, Thin Films, Z. Phys. 84": after initials first, no surname comes first.
+        if (m === ini && !names.length) iniFirst = true;
+        names.push(m === ini ? m[2] : m[1]);
+        last = names.length > 1 && /[\p{L}&]/u.test(sep);
+        s = at.slice(m[0].length).replace(SUFFIX, "");
+    }
+    return { names, rest: names.length ? s : "", last };
+}
 /** The names, and what is printed after them. */
 function read(text: string): { out: string[]; rest: string } {
     const out: string[] = [];

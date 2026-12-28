@@ -908,6 +908,48 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         finally { free(); }
     });
 
+    it("a save refused for as long as it takes: the next note shown there follows its other editors all the same", async function () {
+        await newNote();
+        const first = note, second = new Zotero.Item("note");
+        second.libraryID = paper.libraryID; second.parentID = paper.id; second.setNote("<p>Second note</p>");
+        await second.saveTx();
+        await onPage();
+        await until(() => row(second.id), "the second's row");
+        await writable(ours, /Reading/);
+        const it_ = /** @type {any} */ (first), save = it_.save, N = /** @type {any} */ (Zotero.Notes);
+        const fake = { instanceID: "wv-test-editor-2", _item: null, _readOnly: true };
+        let tries = 0, refuse = true;
+        it_.save = async function (o, ...a) {
+            if (!refuse || !o || "skipDateModifiedUpdate" in o) return save.call(this, o, ...a);
+            tries++;
+            await this.reload(null, true);
+            this._clearChanged();
+            throw new Error("WV-TEST refused");
+        };
+        try {
+            await keys(ours(), " ours");
+            N.registerEditorInstance(fake);
+            await until(() => tries > 0, "fixture: refused", 5000);
+            inst(ours())._disableSaving = true;
+            hit(row(second.id));
+            await writable(ours, /^Second note$/);
+            hit(row(first.id));
+            await until(() => win.getComputedStyle(ours()).visibility === "hidden", "fixture: the first waits for its words");
+            hit(row(second.id));
+            await writable(ours, /^Second note$/);
+            await inLibrary(second);
+            await until(() => inst(ours())._readOnly, () => "ours is read-only while the library has it: " + why(ours)());
+            // In the database: each try puts the words in the note in memory for a moment, before it is refused.
+            assert.notInclude(await Zotero.DB.valueQueryAsync("SELECT note FROM itemNotes WHERE itemID=?", [first.id]), "ours", "fixture: the first is still refused");
+            await inLibrary(other);
+            wv._wvPeopleTabOpen(win, {});
+            await writable(ours, /^Second note$/);
+            refuse = false;
+            await until(() => saved() === START + " ours", () => saved(), 30000);
+        }
+        finally { delete it_.save; await N.unregisterEditorInstance(fake); }
+    });
+
     it("news of a save of ours that reaches the library's editor late, opened on the note right after: the word just typed there stays", async function () {
         await newNote();
         await onPage();

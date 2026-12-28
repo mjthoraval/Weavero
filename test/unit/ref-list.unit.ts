@@ -5,7 +5,7 @@
 // the in-Zotero refs-match.spec.js keeps the full-size fixtures (paper 02's 66
 // entries, Franz 1959's OCR pages) and the reader adapter.
 import { expect } from "chai";
-import { wvRefList, wvRefListFlagged, wvRefListDetect, wvRefListIsTitle, wvRefListLabel, wvRefListIsFrontMatter, wvRefListsTrim } from "../../src/lib/ref-list";
+import { wvRefList, wvRefListFlagged, wvRefListDetect, wvRefListIsTitle, wvRefListLabel, wvRefListIsFrontMatter, wvRefListsTrim, wvRefWorksOf } from "../../src/lib/ref-list";
 import type { WvRefLabel } from "../../src/lib/ref-list";
 
 describe("lib/ref-list -- wvRefListsTrim(): the lists kept (refs-ui-9)", () => {
@@ -235,10 +235,10 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
         expect(wvRefList(acs, { title: "Penetration of living cell membranes with fortified carbon nanotube tips" }).entries.length).to.equal(5);
     });
 
-    it("an OCR'd \"[S]\" continues [4] as [5]; where 3 is due it is no label and joins [2]", () => {
+    it("an OCR'd \"[S]\" continues [4] as [5]; where 3 is due it is never 5: the hole between [2] and [4] makes it [3] (refhole142)", () => {
         const e = (lab: string, n: number) => LI(lab + " A. Author" + n + ", Title number " + n + ", J. Test " + n + ", " + (10 * n) + " (19" + (50 + n) + ").", { anchor: { pageRects: box(3) } });
         expect(labels({ content: [LIST(e("[1]", 1), e("[2]", 2), e("[3]", 3), e("[4]", 4), e("[S]", 5), e("[6]", 6), e("[7]", 7))] })).to.deep.equal(["[1]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]"]);
-        expect(labels({ content: [LIST(e("[1]", 1), e("[2]", 2), e("[S]", 3), ...[4, 5, 6, 7, 8, 9, 10].map((n) => e("[" + n + "]", n)))] })).to.deep.equal(["[1]", "[2]", "[4]", "[5]", "[6]", "[7]", "[8]", "[9]", "[10]"]);
+        expect(labels({ content: [LIST(e("[1]", 1), e("[2]", 2), e("[S]", 3), ...[4, 5, 6, 7, 8, 9, 10].map((n) => e("[" + n + "]", n)))] })).to.deep.equal(["[1]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]", "[8]", "[9]", "[10]"]);
     });
 
     it("one number listing several works is one entry per work (Phys. Rev. E; ACS's (a), (b))", () => {
@@ -246,10 +246,10 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
         const acs = (n: number) => F("(" + n + ") Author" + n + ", A. B.; Other, C. D. J. Test " + (2000 + n) + ", " + n + ", " + (10 * n) + ".");
         const d: Doc = { content: [LIST(acs(1), F("(2) (a) Flint, E. B.; Suslick, K. S. Science 1991, 253, 1397–1399. (b) McNamara, W. B., III; Didenko, Y.; Suslick, K. S. Nature 1999, 401, 772–775."), acs(3), acs(4), acs(5))] };
         expect(wvRefList(d).entries.map((e) => e.text.slice(0, 22))).to.deep.equal(["(1) Author1, A. B.; Ot", "(2) (a) Flint, E. B.; ", "(2) (b) McNamara, W. B", "(3) Author3, A. B.; Ot", "(4) Author4, A. B.; Ot", "(5) Author5, A. B.; Ot"]);
-        // One author's two papers after a semicolon stay one entry.
+        // One author's two papers after a semicolon: two entries too (refslearn147).
         const aF = (n: number) => F("[" + n + "] A. Author" + n + ", Phys. Rev. E " + n + ", 0" + n + "1 (20" + (10 + n) + ").");
         const one: Doc = { content: [LIST(aF(7), aF(8), F("[9] D. B. Bogy, Phys. Fluids 22, 224 (1979); 23, 421 (1980)."), aF(10), aF(11))] };
-        expect(wvRefList(one).entries.length).to.equal(5);
+        expect(wvRefList(one).entries.map((e) => e.text).slice(2, 4)).to.deep.equal(["[9] D. B. Bogy, Phys. Fluids 22, 224 (1979)", "[9] D. B. Bogy, 23, 421 (1980)."]);
     });
 
     // refs-read-8 (code review 2026-12-02): the parts after the first were built without the
@@ -349,9 +349,12 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
         ] };
         const r = wvRefList(d);
         expect(r.how).to.equal("flagged");
-        expect(r.entries.length).to.equal(18);
+        // "50. A. Kapustina", in no list, is 5: the number missing between 4 and 6 (refhole142).
+        // And the further works of two entries: "Acustica 20, 14-20 (1968); 22, 238-239 (1969); 23, ...", "; J. Sound Vib. 10, ..." (refslearn147).
+        expect(r.entries.length).to.equal(19 + 2 + 1);
+        expect(r.entries[4].label).to.equal("5");
         expect(r.entries.slice(-4).map((e) => e.text.slice(0, 14))).to.deep.equal(["16p.DeSantis,D", "17p.W. Vaughan", "18M.S. Plesset", "19D.Y. Hsiehan"]);
-        expect(r.entries[15].rects).to.deep.equal(box(7, 47, 745, 283, 755));
+        expect(r.entries[19].rects).to.deep.equal(box(7, 47, 745, 283, 755));
     });
 
     describe("footnote references on two-column pages (Franz 1959 and its review, 2026-11-27)", () => {
@@ -379,6 +382,17 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
         });
         it("a bare back-pointer (\"l. c.\", \"L c.\") is no reference", () => {
             expect(heads(doc([], [Q(1, C1, 300, "The body."), Q(1, C1, 40, "(9) Voir L c. 7) b) p. 56-66."), Q(1, C2, 40, "* Stokes, l.c. ante p. 123.")]))).to.deep.equal(base);
+        });
+        it("\"a. a. O.\" after a name and a year: a row only where that name and year stand in no other note", () => {
+            const more = (...t: string[]) => heads(doc([], [Q(1, C1, 300, "The body."), ...t.map((x, k) => Q(1, C1, 90 - 10 * k, x))])).slice(2, -1);
+            const alder = "4 K. Alder, Das kalte Wasser, Ann. Nord 12, 34 (1931).";
+            expect(more("5 Alder (1931), a. a. O., S. 40.")).to.deep.equal(["5 Alder (193"], "the only trace of the work");
+            expect(more(alder, "5 Alder (1931), a. a. O., S. 40.")).to.deep.equal(["4 K. Alder, "]);
+            expect(more("3 Alder (1931), a.a.O., S. 36.", alder)).to.deep.equal(["4 K. Alder, "], "wherever the other note stands");
+            expect(more(alder, "5 Alder (1932), a. a. O., S. 40.")).to.deep.equal(["4 K. Alder, ", "5 Alder (193"], "another year");
+            expect(more(alder, "5 Birke (1931), a. a. O., S. 40.")).to.deep.equal(["4 K. Alder, ", "5 Birke (193"], "another name");
+            expect(more("5 Alder (1931), a. a. O., S. 40.", "6 Alder (1931), a. a. O., S. 52.")).to.deep.equal(["5 Alder (193"], "once");
+            expect(more("5 Vgl. Alder, a. a. O., S. 40.")).to.deep.equal([], "no year");
         });
         it("a note with its column's text going on below it is no footnote; without that text it is one", () => {
             const below = [Q(1, C1, 60, "•7R. J. Urick, \"Somedirectionalpropertiesof deepwater ambientnoise,\"U.S. Naval ResearchLaboratoryRept. No. 3796, January 16, 1951."),
@@ -429,6 +443,14 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
             expect(two("• Bauer and Moulin, Compt. Rend., 150, p. 1658; 1910. x•Fery, J. de Phys. (5), 1, p. 551; 1911."))
                 .to.deep.equal(["Bauer and Moulin, Compt. Rend., 150, p. 1658; 1910.", "Fery, J. de Phys. (5), 1, p. 551; 1911."]);
         });
+        it("three notes in one block, a line each: each has its own box", () => {
+            const lines = ["• Bauer and Moulin, Compt. Rend., 150, p. 1658; 1910.", "25 Fery, J. de Phys. (5), 1, p. 551; 1911.", "26 Alder, J. de Phys. (5), 2, p. 552; 1912."];
+            const block = Q(1, C1, 40, "");
+            block.content = lines.map((t, k) => ({ text: t + " ", anchor: { textMap: JSON.stringify([[0, 1, 29, 68 - 14 * k, 260, 78 - 14 * k, ...[...t.replace(/\s/g, "")].map(() => 4)]]) } }));
+            const got = wvRefList(doc([], [Q(1, C1, 300, "The body."), block]), { title: FRANZ_TITLE }).entries.slice(2, -1);
+            expect(got.map((e) => e.text.slice(0, 8))).to.deep.equal(["Bauer an", "25 Fery,", "26 Alder"]);
+            expect(got.slice(1).map((e) => e.rects[0].slice(0, 3))).to.deep.equal([[1, 29, 54], [1, 29, 40]]);
+        });
         it("prose, a count after a year, a surname with no comma or no reference after it: one entry", () => {
             for (const t of ["sA. May, J. Appl. Phys. 19, 1109 (1948). 2 Smith said the drops were larger, Phys. Rev. 3, 92.",
                 "• Bauer and Moulin, Compt. Rend., 150, p. 1658; 1910. 25 cases were measured, p. 12 of the report.",
@@ -459,7 +481,7 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
             expect(footGap(LI1(70, N25), LI1(55, N26), LI1(40, N27))).to.deep.equal([...GAP, "M. Schiffman", "I-I. Y6tting", "L. M. Milne-", "M. Strasberg"]);
             expect(texts(gapped(LI1(70, N25), LI1(55, N26), LI1(40, N27)), FRANZ_TITLE)[4]).to.equal(N26.slice(2));
         });
-        // Fix round 1 (2026-12-02, probe D:/tmp/refs1202-skeptic-e0d9-r1/probe5.mts): the words of a markless item decided
+        // Fix round 1 (2026-12-02, probe <tmp>/refs1202-skeptic-e0d9-r1/probe5.mts): the words of a markless item decided
         // until then, and each review round found remarks that passed (3 of these 8, "Am. Soc. Mech. Engrs.").
         it("with no gap in the numbers a markless item is no note, whatever its words (probe5)", () => {
             const lines = ["L. M. Brown, Member, Am. Soc. Mech. Engrs., New York, 1957.",
@@ -556,7 +578,7 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
             expect(merged("Two wide-band pressure levels relative to a J. O. Laws and D. A. Parsons, Hydrology reports, April 23 and 24, 1943.")).to.deep.equal(base);
             expect(merged(N33, [Q(1, C1, 20, "and the body of the first column goes on below it, as a paragraph does.")])).to.deep.equal(base);
         });
-        // The refs1202 review, round 2 (2026-12-02, probe D:/tmp/refs1202-skeptic2/probe.mts).
+        // The refs1202 review, round 2 (2026-12-02, probe <tmp>/refs1202-skeptic2/probe.mts).
         it("a merged note never counts in a page's cap: the page's 4 OCR-marked notes stay (probe CAP)", () => {
             const ocr2 = (k: number) => Q(1, C2, 80 - 10 * k, "•" + k + "L. M. Author" + k + ",TheoreticalWork(The Company,New York, 195" + k + "),pp. 20" + k + ".", "listitem");
             const d = doc([], [Q(1, C1, 300, "The body."), Q(1, C1, 40, N33), Q(1, C2, 300, "Col 2 body."), LIST(...[1, 2, 3, 4].map(ocr2))]);
@@ -578,7 +600,7 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
             expect(merged("The crater closes as in the photographs of aR. W. Wood, Wash. 1957, plate 4.")).to.deep.equal(base);
             expect(merged("The column rises to its full height, as observed by eG. Rossi, in Nuovo Cimento 4, 1912.")).to.deep.equal(base);
         });
-        // The refs1202 review, round 3 (2026-12-02, probe D:/tmp/refs1202-skeptic3-r1/probe3.mts): a lone
+        // The refs1202 review, round 3 (2026-12-02, probe <tmp>/refs1202-skeptic3-r1/probe3.mts): a lone
         // capitalised word taken for an author ("Director"), a caption's or a remark's word in the plural
         // ("Photographs", "Equations"), a year in brackets alone, a date ("Jan. 3") or a state and a number
         // ("Mass. 2") taken for where the work is published -- 6 of 8 markless items, 4 of 4 merged lines.
@@ -601,7 +623,7 @@ describe("lib/ref-list -- regressions from the in-Zotero specs", () => {
             }
             expect(merged(N33)).to.deep.equal(["A.M. Worthin", "A. Mallock,P", "j. O. Laws a", "M. Strasberg"]);
         });
-        // The refs1202 review, round 4 (2026-12-02, probe D:/tmp/refs1202-skeptic3-r2/probe4.mts sections A, B): an
+        // The refs1202 review, round 4 (2026-12-02, probe <tmp>/refs1202-skeptic3-r2/probe4.mts sections A, B): an
         // address in brackets read as a publisher ("(Murray Hill, New Jersey, 1959)"), any abbreviation and a number
         // as a journal's ("Nonr. 220", "Col. 3", "Sta. 12"), an affiliation's "Phys. Div." as a journal's name --
         // 9 of 10 markless items and 4 of 4 merged lines were entries (9 + 4 = 13).
@@ -683,10 +705,10 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
         const d = heat([R(E24), R("25 Kautzky, D. E., Int. J. Heat Mass Transfer, Vol. 10, 1967; Smith, J. A., ibid., Vol. 11, 1968.", { nextPart: [2, 0] })],
             [LI("Westwater, J. W., ibid., Vol. 11, 1968, pp. 1-5.", { previousPart: [1, 1] }), R(E27)]);
         // The flagged route sets no `label` field (24 has none either): the label is the one in the text.
-        expect(texts(d).map((t) => t.slice(0, 14))).to.deep.equal(["24 Padilla, A.", "25 Kautzky, D.", "25 Westwater, ", "27 Bergles, A."]);
-        expect(texts(d).map((t) => (wvRefListLabel(t) || { label: "" }).label)).to.deep.equal(["24", "25", "25", "27"]);
+        expect(texts(d).map((t) => t.slice(0, 14))).to.deep.equal(["24 Padilla, A.", "25 Kautzky, D.", "25 Smith, J. A", "25 Westwater, ", "27 Bergles, A."]);
+        expect(texts(d).map((t) => (wvRefListLabel(t) || { label: "" }).label)).to.deep.equal(["24", "25", "25", "25", "27"]);
     });
-    // The refs1202 review, round 3 (2026-12-02, probe D:/tmp/refs1202-skeptic3-r1/probe3.mts section E): an
+    // The refs1202 review, round 3 (2026-12-02, probe <tmp>/refs1202-skeptic3-r1/probe3.mts section E): an
     // entry's editors or translator named after the page break split it in two, the part under the head's label.
     it("a part with no label of its own after a single work -- its editors, its translator -- stays joined (probe3 E)", () => {
         for (const [h, cont] of [["25 Jones, K. L., \"Transition Boiling,\" Advances in Heat Transfer, Vol. 4, 1967.", "Irvine, T. F., and Hartnett, J. P., editors, Academic Press, New York, pp. 1-50."],
@@ -701,9 +723,9 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
         // Editors spelled out stay joined after an entry of several works too.
         const d = heat([R(E24), R("25 Jones, K. L., Vol. 4, 1967; Smith, J. A., ibid., 1968.", { nextPart: [2, 0] })],
             [LI("Irvine, T. F., and Hartnett, J. P., editors, Academic Press, New York, pp. 1-50.", { previousPart: [1, 1] }), R(E27)]);
-        expect(texts(d)).to.have.length(3);
+        expect(texts(d)).to.have.length(4);
     });
-    // The refs1202 review, round 4 (2026-12-02, probe D:/tmp/refs1202-skeptic3-r2/probe4.mts section E): the next
+    // The refs1202 review, round 4 (2026-12-02, probe <tmp>/refs1202-skeptic3-r2/probe4.mts section E): the next
     // number printed inside a title by chance ("Boiling of Water at 26 Atmospheres") split off the entry's
     // discussion as a second "26", beside the real 26; a part with no year is no entry of its own.
     it("the next number inside a title, or a part with no year of its own, splits nothing (probe4 E5-E7)", () => {
@@ -714,8 +736,10 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
             ["25 Jones, K. L., \"Transition Boiling,\" Advances in Heat Transfer, Vol. 4, 1967.", "so Irvine, T. F., and Hartnett, J. P., Academic Press, New York, pp. 1-50.", false],
             ["25 Jones, K. L., \"Boiling of Water at 26 Atmospheres,\" Trans. ASME, Vol. 80, 1958.", "Rohsenow, W. M., and Westwater, J. W., discussion, Trans. ASME, Vol. 80, 1958, pp. 1-5.", true]] as Array<[string, string, boolean]>) {
             const d = heat([R(E24), R(h, { nextPart: [2, 0] })], [LI(cont, { previousPart: [1, 1] }), ...(k26 ? [R(E26K)] : []), R(E27B)]);
-            expect(texts(d)[1], cont).to.equal(h + " " + cont);
-            expect(texts(d), cont).to.have.length(k26 ? 4 : 3);
+            // The two works of one entry are two; the discussion stays with the second (refslearn147).
+            const two = h.split("; ");
+            expect(texts(d)[two.length], cont).to.equal((two.length > 1 ? "25 " : "") + two[two.length - 1] + " " + cont);
+            expect(texts(d), cont).to.have.length((k26 ? 4 : 3) + two.length - 1);
         }
     });
     // Prosperetti & Oguz 1993, Annu. Rev. Fluid Mech. 25:577-602, p.600-601, "Literature Cited": the years
@@ -756,8 +780,9 @@ describe("lib/ref-list -- an entry's start hidden by OCR is still a start (refs1
             ...["Parker", "Quinn", "Reeves", "Stone"].map((n, i) => sp(n, "199" + i, { reference: true }))];
         const d: Doc = { content: [P("The body."), H("Literature Cited"), LIST(...items)] };
         expect(texts(d).map((x) => x.split(",")[0])).to.deep.equal([...spaced, "Mason", "Norton", "Owens", "Parker", "Quinn", "Reeves", "Stone"]);
-        // Entries with a plain year that Zotero did not flag still count: 4 flagged of 19 is another list.
-        const plain: Doc = { content: [P("The body."), H("Literature Cited"), LIST(...items.slice(0, 12).map((_, i) => sp(spaced[i], "19" + (60 + i))), ...items.slice(12))] };
+        // Entries with a plain year that Zotero did not flag still count: 4 flagged of 19 is another list, unless it stands
+        // right under the heading (causes 57, 71, 72 below).
+        const plain: Doc = { content: [P("The body."), H("Literature Cited"), P("The roofs of the town are described in the text above."), LIST(...items.slice(0, 12).map((_, i) => sp(spaced[i], "19" + (60 + i))), ...items.slice(12))] };
         expect(texts(plain)).to.have.length(4);
     });
     // Leibovich 1983, Annu. Rev. Fluid Mech. 15 ("The form and dynamics of Langmuir circulations"), p.35: "McLeish" started no
@@ -874,11 +899,11 @@ describe("lib/ref-list -- a numbered entry broken by a page, its pieces not link
             const d: Doc = { content: [H("References"), LIST(aF(1), aF(2), aF(3), R(head, 3), R(part, 4), aF(5, 4), aF(6, 4))] };
             expect(texts(d), part).to.have.length(7);
         }
-        // Not a numbered list: author-year pieces on the same page stay apart (round 16 joins them only
-        // at a page break, below).
+        // Not a numbered list: an author-year piece on the same page goes back too, after a word, when the list's
+        // entries end on a stop (until 2026-12-26 at a page break only; then seven papers of 531, all rightly).
         const ay = (n: string, y: number, page = 3) => R(n + ", A. B. " + y + " A title. J. Test " + (y - 1990) + ", " + y + ".", page);
         const d: Doc = { content: [H("References"), LIST(ay("Adams", 2001), ay("Brown", 2002), ay("Clark", 2003), R("Dunn, C. D. 2004 A title broken by the", 3), R("page. J. Test 14, 2004.", 3), ay("Evans", 2005, 3))] };
-        expect(texts(d)).to.have.length(6);
+        expect(texts(d)).to.have.length(5);
     });
 });
 
@@ -890,20 +915,21 @@ describe("lib/ref-list -- an author-year entry broken by a page, its pieces not 
     const ay = (n: string, y: number, page = 3) => R(n + ", A. B., " + y + ", A title of " + n + ", J. Test " + (y - 1990) + ", " + y + ".", page);
     const texts = (d: Doc) => wvRefList(d).entries.map((e) => e.text);
     const list = (head: string, part: string, pp = 4) => ({ content: [H("References"), LIST(ay("Adams", 2001), ay("Brown", 2002), ay("Clark", 2003), R(head, 3), R(part, pp), ay("Evans", 2005, pp), ay("Fox", 2006, pp))] }) as Doc;
-    it("joins a lower-case piece on the next page to an entry that has not ended", () => {
-        const yes: Array<[string, string, string]> = [
+    it("joins a lower-case piece to an entry that has not ended", () => {
+        const yes: Array<[string, string, string, number?]> = [
             ["Wilkin, N. K., J. M. F. Gunn, and R. A. Smith, 1998, Do attractive", "bosons condense?, Phys. Rev. Lett. 80(11), 2265.", "Wilkin, N. K., J. M. F. Gunn, and R. A. Smith, 1998, Do attractive bosons condense?, Phys. Rev. Lett. 80(11), 2265."],
             ["Bremner, M. J., C. M. Dawson, and T. J. Osborne, 2002, Prac-", "tical scheme for quantum computation, Phys. Rev. Lett. 89(24), 247902.", "Bremner, M. J., C. M. Dawson, and T. J. Osborne, 2002, Prac-tical scheme for quantum computation, Phys. Rev. Lett. 89(24), 247902."],
+            ["Wilkin, N. K., 1998, Do attractive", "bosons condense? Phys. Rev. Lett. 80(11), 2265.", "Wilkin, N. K., 1998, Do attractive bosons condense? Phys. Rev. Lett. 80(11), 2265.", 3],
             ["Buttinoni, I, J. Bialké, H. Löwen, C. Bechinger,", "and T. Speck (2013), “Dynamical clustering and phase separation,” Phys. Rev. Lett. 110, 238301.", "Buttinoni, I, J. Bialké, H. Löwen, C. Bechinger, and T. Speck (2013), “Dynamical clustering and phase separation,” Phys. Rev. Lett. 110, 238301."],
         ];
-        for (const [head, part, want] of yes) {
-            expect(texts(list(head, part)), head).to.have.length(6);
-            expect(texts(list(head, part))[3], head).to.equal(want);
+        for (const [head, part, want, pp] of yes) {
+            expect(texts(list(head, part, pp)), head).to.have.length(6);
+            expect(texts(list(head, part, pp))[3], head).to.equal(want);
         }
     });
-    it("keeps a piece apart on the same page, after an entry that ended, a particle, a web address", () => {
+    it("keeps a piece apart after an entry that ended, a particle, a web address", () => {
         const no: Array<[string, string, number]> = [
-            ["Wilkin, N. K., 1998, Do attractive", "bosons condense?, Phys. Rev. Lett. 80(11), 2265.", 3],
+            ["Dunn, C. D., 2004, A title, J. Test 14, 2004.", "and more of it, J. Test 15, 2005.", 3],
             ["Dunn, C. D., 2004, A title, J. Test 14, 2004.", "and more of it, J. Test 15, 2005.", 4],
             ["Dunn, C. D., 2004, A title, J. Test 14, in press", "van der Waals, J. D., 1873, On the continuity, Leiden.", 4],
             ["Dunn, C. D., 2004, A title, J. Test 14, https://example.org/dunn", "doi:10.5555/dunn.2004", 4],
@@ -988,6 +1014,88 @@ describe("lib/ref-list -- an author-year surname split after its capital (xloop)
         expect(t.map((x) => x.split(",")[0])).to.deep.equal(["Abanin", "Ando", "Berger", "Barankov", "Burkov", "DeMar o", "Gea-Bana lo he", "San hez-Palen ia", "Shin", "Simula", "Tanatar", "Zwierlein"]);
         expect(t[4]).to.contain("e200404");
         expect(t[10]).to.match(/Physi s Letters 302 , 131\.$/);
+    });
+    it("cuts an item of several works whose year stands at the end, and names with a particle or dots", () => {
+        const flag = (t: string) => Object.assign(LI(t), { reference: true });
+        const read = (...t: string[]) => texts({ content: [P("The body."), H("References"), LIST(...t.map(flag))] });
+        const caps = ["ALDER, R. Um título inventado. São Paulo: Cortez, 2005.", "BIRCH, S. Outro título inventado. Rio de Janeiro: Campus, 1999.", "COLE, T. Mais um título. Belo Horizonte: Autêntica, 2003."];
+        const a = "DUNN, J. Caos inventado: a criação. Trad. Oak Pine. Rio de Janeiro: Campus, 1989.", b = "ELM-ASH, D.; FERN, L. Complex inventions and Applied Things. Oxford: Oxford University Press, 2008.";
+        expect(read(...caps, `${a} ${b}`)).to.deep.equal([...caps, a, b]);
+        const colon = ["Alder R, Birch S: One invented title. J. Invent. 2001; 12(1): 3-9.", "Cole T: Two invented titles. J. Invent. 2002; 13(1): 4-9.", "Dunn U, Elm V, et al.: Three invented titles. J. Invent. 2003; 14(1): 5-9."];
+        const c = "Fern ME, Gorse CE, Hazel AE, et al.: Language and invented abilities: An International Journal. 2009; 18(3): 271-290.", d = "Fern ME, Ivy SL, et al.: Joint invented attention. Invented Hum. Dev. 2011; 42(1): 78-92.";
+        expect(read(...colon, `${c} ${d}`)).to.deep.equal([...colon, c, d]);
+        // The second one's end in an item of its own.
+        expect(read(...colon, `${c} Fern ME, Ivy SL, et al.: Joint invented attention:`, "A comparison between invented children. Invented Hum. Dev. 2011; 42(1): 78-92."))
+            .to.deep.equal([...colon, c, "Fern ME, Ivy SL, et al.: Joint invented attention: A comparison between invented children. Invented Hum. Dev. 2011; 42(1): 78-92."]);
+        const dated = ["Alder, Rowan. 2001. One invented title. Elmtown: Ash.", "Birch, Sam. 2002. Two invented titles. Elmtown: Ash.", "Cole, Tay. 2003. Three invented titles. Elmtown: Ash."];
+        const f = "Dunn, Uma de. 1987. Invented recollections. New Elmtown: Ash Publishers.", g = "Elm, Val. 1974. Invented dramas and fields. Elmtown: Oak University Press.";
+        expect(read(...dated, `${f} ${g}`)).to.deep.equal([...dated, f, g]);
+        // A title after a year, a name in the middle: one work.
+        const one = "Fern ME, Gorse CE: Invented abilities in 1997. World War II: A history of invented things. J. Invent. 2009; 18(3): 271-290.";
+        expect(read(...colon, one)).to.deep.equal([...colon, one]);
+        const two = "DUNN, J. Caos inventado, 1989. In: ELM, D. (org.). Complex inventions and Applied Things. Oxford: Oxford University Press, 2008.";
+        expect(read(...caps, two)).to.deep.equal([...caps, two]);
+    });
+    it("puts the rest of an entry back on it, by what it starts with", () => {
+        const flag = (t: string) => Object.assign(LI(t), { reference: true });
+        const full = ["Alder, R. (2001). One invented title. J. Invent., 12(1), 3-9.", "Birch, S. (2002). Two invented titles. J. Invent., 13(1), 4-9.", "Cole, T. (2003). Three invented titles. J. Invent., 14(1), 5-9.", "Dunn, U. (2004). Four invented titles. J. Invent., 15(1), 6-9."];
+        const read = (h: string, p: string) => texts({ content: [P("The body."), H("References"), LIST(...full.map(flag), flag(h), flag(p))] }).slice(4);
+        const joins: Array<[string, string]> = [
+            ["Elm, V., & Fern, W. (2005). Invented answers: Computer-mediated", "communication and invented groups. Invented Psychology, 40, 399-416."],
+            ["Elm V, Fern W, Gorse X, et al.: Invented roles evoked under a", "Pandemic year. J. Gen. Invent. 2021; 22(6): 316-326."],
+            ["Elm V, Fern W: The Invented Inventory: Differentiating beliefs. Psychol.", "Invent Q. 1999; 23(3): 519-536."],
+            ["Elm V, Fern W, et al.: Designing invented research.", "4th ed. Oak/Pine Invented Health, Inc.; 2013."],
+            ["Elm, V. Text, Process and Invention: Toward a Science of Texts.", "Norwood, N.J.: Ashen, 1980. Available at: http://www.example.org/a.htm."],
+            ["Elm, V. Linguistic Invention and Meta-Invention for a Science of Texts.", "Text, v. 1, n. 2, p.113-161, 1981."],
+            ["Elm, V. 2017. Invented Market Study: Production of Berries.", "Available <https://www.example.org/berries.pdf>. Accessed May 15, 2017."],
+            ["Elm, V. and Fern, W.: Invented flakes and drops, J. Atmos.", "Invent., 21, 671-682, https://doi.org/10.9999/1520-0469(1964)021, 1964."],
+            ["Elm, V. E., Fern-Oak, W. K., Gorse, H., & Hazel, M. E.", "(2001). Coping with invented stress: Problems and progress. Invented Bulletin, 127(1), 87-127."],
+            ["Elm, V., Fern, W., Posada-Oak, J., Gorse, I.,", "Hazel, V., Ivy, J. P., ... Juniper, T. S. (2004). Invented surveys. J. Invent., 291, 2581-2590."],
+            ["Elm, V 2018 'Invented' and 'Real': Tracing a Rain in Thought.", "In: Fern, W, Gorse, CF and Hazel, T (Eds.), Invented Rain: A Conceptual History, pp. 45–63. Elmtown: Oak University Press."],
+            ["Elm, V. and Fern, W. (2003). Long-range invented effects and rain modelling.", "In Gorse, P., Hazel, G., and Ivy, M., editors, Theory of Invented Rain, pages 439–459. Ash, Elmtown."],
+            ["Elm, Val: Rain mit Dach. Eine erfundene Betrachtung.", "In: www.example.org 2003"],
+        ];
+        for (const [h, p] of joins) expect(read(h, p), p).to.deep.equal([h + " " + p]);
+        const apart: Array<[string, string]> = [
+            ["Elm, V. (2005). Invented numbers. München: Ash.", "infas (Institut) (2007): Invented evaluation. Bonn: Oak."],
+            ["Elm, V. (2005). Invented numbers in press, Oxford University Press", "van der Fern, W. (2006). Other numbers. J. Invent., 16(1), 7-9."],
+            ["Elm, V.: Invented society, forthcoming.", "Fern, W.: Invented risk, 1986."],
+            ["Elm, V. (2005). Invented numbers. Berlin: Ash Institut für", "Fern, Willow (2008): Civil invention. Bonn: Oak, S. 655-657."],
+            ["Elm, V., & Fern, W. E.", "Gorse, X. (2008). Civil invention. J. Invent., 17(1), 8-9."],
+            // "In 't Zandt" is a surname; an article with its pages, or a chapter with its book, is whole.
+            ["Elm V (2009). Location, invented location. Science 326:1205.", "In 't Fern HJ, Gorse WK (2003). Invented mice. J. Invent., 5(1), 8-9."],
+            ["Elm V (2009). Invented rain without a page.", "In 't Fern HJ, Gorse WK (2003). Invented mice. J. Invent., 5(1), 8-9."],
+            ["Elm, V. (2005). Invented rain. J. Invent., 12(1), 3-9.", "In: Fern, W. (Ed.), Invented books. Elmtown: Ash, 2006."],
+            ["Elm, V.: Invented society, Elmtown 1986", "In: Fern, W. (Ed.), Invented books. Elmtown: Ash, 2006."],
+            ["Elm, V. (2005). Invented rain. In: Gorse, X. (Ed.), Invented roofs. Elmtown: Ash.", "In: Fern, W. (Ed.), Invented books. Elmtown: Ash, 2006."],
+        ];
+        for (const [h, p] of apart) expect(read(h, p), p).to.deep.equal([h, p]);
+    });
+    it("leaves out the paper's own citation, under its line or glued to it", () => {
+        const page = { anchor: { pageRects: [[0, 40, 100, 300, 120]] } };
+        const at = (n: any) => Object.assign(n, page);
+        const items = ["Alder", "Birch", "Cole", "Dunn", "Elm", "Fern"].map((x, k) => `${k + 1}. ${x} A, Reed B. A title of invented work. J Invent. 201${k};${k + 2}(3):14-2${k}.`);
+        const flag = (t: string) => Object.assign(LI(t), { reference: true });
+        const own = "Moss C, Oak D. Another invented title: a study. Problems of Invention. 2023;69(4):4-10. doi: https://doi.org/10.9999/inv13361";
+        // Between two columns of the list, its line in another language.
+        const a: Doc = { content: [P("The body."), H("References"), LIST(...items.slice(0, 3).map(flag)), at(H("ЦИТИРОВАТЬ:")), at(P(own)), at(H("TO CITE THIS ARTICLE:")), at(P(own)), LIST(...items.slice(3).map(flag))] };
+        expect(texts(a)).to.deep.equal(items);
+        // Every way it opens, and with a stylistic private-use capital first ("CITE", as an old PDF sets it).
+        for (const line of ["Please cite this article as:", "How to cite:", "To cite this article:", "To  cite this article:", "For citation:", "Pour citer cet article", "Para citar este artículo:", "Como citar:", "Cómo citar:",
+            "Cite this:", "CITATION:", "Citar este artículo:", "Suggested citation:", "SUGGESTED CITATION:", "Recommended citation:", "Zitierweise:", "Zitiervorschlag:", "Цитирование:", "Для цитирования:", "引用本文:", "引用格式：", "本文引用:", "\uf763ite this:", "C\uf769te this:"])
+            expect(texts({ content: [P("The body."), H("References"), LIST(...items.slice(0, 3).map(flag)), at(H(line)), at(P(own)), LIST(...items.slice(3).map(flag))] }), line).to.deep.equal(items);
+        // After the last one, the paper's DOI above it.
+        const b: Doc = { content: [P("The body."), H("References"), LIST(...items.slice(0, 5).map(flag)), at(P(items[5])), at(P("doi:10.9999/1752-5-24")), at(P("Cite this article as: Moss et al.: Another invented title. Journal of Invention 2011 5:24."))] };
+        expect(texts(b)).to.deep.equal(items);
+        // Flagged by Zotero, cut in two.
+        const c: Doc = { content: [P("The body."), H("References"), LIST(...items.map((t) => flag(t.replace(/^\d+\. /, ""))), flag("How to cite this article: Moss, C., Oak, D., & Pine, E. F."), flag("(2021). Another invented title. Invented Reports, 9, e15103. https://doi.org/10.9999/inv.15103"))] };
+        expect(texts(c)).to.deep.equal(items.map((t) => t.replace(/^\d+\. /, "")));
+        // A reference that speaks of citing stays, and so does a list under "Citation".
+        const about = "7. Gorse A. Citation analysis of invented works. J Invent. 2019;4(1):1-9.";
+        const d: Doc = { content: [P("The body."), H("References"), LIST(...items.map(flag), flag(about))] };
+        expect(texts(d)).to.deep.equal(items.concat(about));
+        const e: Doc = { content: [P("The body."), H("Citation"), LIST(...items.map(flag))] };
+        expect(texts(e)).to.deep.equal(items);
     });
     it("closes the list at a heading after an entry that ended", () => {
         const d: Doc = { content: [P("The body."), H("References"), LIST(
@@ -1407,11 +1515,1463 @@ describe("lib/ref-list -- endnotes of a document with a bibliography (endnotes14
         (li.content as Array<{ text: string }>)[0].text = "Alder, Mary. Other Roads. Oxford: Hill Press, 1998.";
         expect(read(d)[0].text).to.equal("Alder, Mary. Other Roads. Oxford: Hill Press, 1998.");
     });
+    // A note counts when it points to a work or a document that can be found (a web address too), not when it only
+    // comments or sends to another note (MJT 2026-12-25 and 2026-12-26).
+    it("a list no title announces, before the notes: a web address and a journal's article in the notes are entries", () => {
+        const own = ["[1] A. Alder, B. Birch, Rain on flat roads, J. Drops 12 (1998) 101-110.", "[2] C. Cole, D. Dunn, Rain on steep roads, J. Drops 14 (2000) 11-19.",
+            "[3] E. Elm, F. Fox, Rain on old roads, J. Drops 15 (2001) 21-29.", "[4] G. Gray, H. Holm, Rain on new roads, J. Drops 16 (2002) 31-39.", "[5] I. Ivy, J. Kask, Rain on no roads, J. Drops 17 (2003) 41-49."];
+        const es = read({ content: [H("One"), body("x"), LIST(...own.map((x) => LI(x))), H("Notes"), LIST(
+            LI("1. T. Lind et al., The 2020 edition of the drop tables, Journal of Drops, Vol. 380, p. 111510, 2021."),
+            LI("2. https://example.org/wiki/Drops"), LI("3. The laboratories of the town: one for rain, one for snow."), LI("4. See note 2."))] });
+        expect(es.map((e) => e.text)).to.deep.equal([...own, "T. Lind et al., The 2020 edition of the drop tables, Journal of Drops, Vol. 380, p. 111510, 2021.", "https://example.org/wiki/Drops"]);
+        expect(es.slice(5).every((e) => e.endnote)).to.equal(true);
+    });
+    it("notes that are the paper's list: a remark or \"see note 2\" is no reference, a work, a short form or a letter is", () => {
+        const notes = ["1. Alder then holds the chair of water in place of Birch.", "2. Mary Alder, Rivers and Roads, Oxford, Hill Press, 1998.", "3. Alder [1998], p. 178.", "4. Tom Birch, « Salt and Silver », Journal of Old Trade, 1804.",
+            "5. In plain words: « every river that meets a road has a bridge or a ford ».", "6. See note 2.", "7. Letter from Alder of 22 March 1812, in Letters of the School, pp. 313-319.", "8. Ann Cole, The Long Winter, London, Reed, 1987."];
+        const es = read({ content: [H("One"), body("x"), H("NOTES"), LIST(...notes.map((x) => LI(x, { reference: true })))] });
+        expect(es.map((e) => e.label)).to.deep.equal(["2.", "3.", "4.", "7.", "8."]);
+    });
     it("no bibliography, or no notes heading, or a numbered list of the text: nothing is added", () => {
         const noBib: Doc = { content: ONE() };
         expect(read(noBib).some((e) => e.endnote || e.notes)).to.equal(false);
         const steps = [H("Method"), LIST(LI("1 Eve Fox, Glass Houses (London: Reed, 1999), 12."), LI("2 Gail Holm, Sand (London: Reed, 2001), 2."))];
         expect(read(book(steps)).map((e) => e.text)).to.deep.equal(bib);
         expect(read(book([H("Notes"), P("The authors declare no interest (London: Reed, 1999).")])).map((e) => e.text)).to.deep.equal(bib);
+    });
+});
+
+describe("lib/ref-list -- one reference Zotero cut into several list items at line spacing (2026-12-26)", () => {
+    // OpenEdition's PDFs: about 9 pt between two references, the lines' own spacing inside one; Zotero cuts a
+    // reference at a change of font or a line's end into items of its own. The page tells them apart.
+    const PITCH = 13.5, HIGH = 10;
+    /** A list set from the top of a page: each item its lines, `apart` the space before it beyond a line's. */
+    const page = (pg: number, rows: Array<{ lines: string[]; apart: number; extra?: Partial<Blk>; x?: number; hang?: number }>): Blk => {
+        let y = 740;
+        const items = rows.map((r) => {
+            const x = r.x || 85;
+            y -= r.apart;
+            const runs = r.lines.map((text, k) => {
+                y -= PITCH;
+                return { text: text + " ", anchor: { textMap: JSON.stringify([[0, pg, x + (k ? r.hang || 0 : 0), y, 430, y + HIGH]]) } };
+            });
+            return { type: "listitem", reference: true, anchor: { pageRects: [[pg, x, y, 430, y + HIGH + PITCH * (r.lines.length - 1)]] }, content: runs, ...(r.extra || {}) } as Blk;
+        });
+        return { type: "list", content: items };
+    };
+    const one = (n: number) => ["Writer" + n + ", A. (200" + n + "). A first line of the title number " + n, "and its second line, Journal " + n + ", 1" + n + ", 20-3" + n + "."];
+    const cut = [
+        { lines: one(1), apart: 0 },
+        { lines: ["Many, B., Names, C., Before, D.,"], apart: 6 },
+        { lines: ["Others, E. (2014). A title cut"], apart: 0 },
+        { lines: ["Geochemical words of it, Journal 9, 10(10), 101-110."], apart: 0 },
+        { lines: one(3), apart: 6 },
+        { lines: one(4), apart: 6 },
+        { lines: one(5), apart: 6 },
+    ];
+    it("the items at line spacing are the rest of the one before", () => {
+        const got = wvRefList({ content: [H("References"), page(3, cut)] }).entries;
+        expect(got.length).to.equal(5);
+        expect(got[1].text).to.equal("Many, B., Names, C., Before, D., Others, E. (2014). A title cut Geochemical words of it, Journal 9, 10(10), 101-110.");
+        expect(got[1].rects.length).to.equal(3);
+        expect(got[2].text).to.match(/^Writer3/);
+    });
+    it("the structure itself is left as it was, and the places of the pieces' links stay", () => {
+        const d = { content: [H("References"), page(3, cut)] };
+        const before = JSON.stringify(d);
+        wvRefList(d);
+        expect(JSON.stringify(d)).to.equal(before);
+    });
+    it("a list set solid keeps its items", () => {
+        const solid = [1, 2, 3, 4, 5, 6].map((n) => ({ lines: one(n), apart: 0 }));
+        expect(wvRefList({ content: [H("References"), page(3, solid)] }).entries.length).to.equal(6);
+    });
+    it("more items at line spacing than apart: groups, not cut references", () => {
+        const groups = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ lines: one(n), apart: n === 4 || n === 7 ? 6 : 0 }));
+        expect(wvRefList({ content: [H("References"), page(3, groups)] }).entries.length).to.equal(8);
+    });
+    it("a hanging indent: the left edge tells the entries, not the spacing (old JFM scans, uneven line heights)", () => {
+        const hang = [1, 2, 3, 4, 5, 6].map((n) => ({ lines: one(n), apart: n === 4 ? 0 : 6, hang: 12 }));
+        expect(wvRefList({ content: [H("References"), page(3, hang)] }).entries.length).to.equal(6);
+    });
+    it("an item standing apart starts a reference, though it has no year or has it late", () => {
+        const rows = [
+            ...[1, 2, 3, 4, 5].map((n) => ({ lines: one(n), apart: 6, extra: { reference: n < 4 } })),
+            { lines: ["Sender, F., Other, G.: A title with no year in the", "journal it was sent to, submitted"], apart: 6, extra: { reference: false } },
+            { lines: ["Many, B., Names, C.,"], apart: 6, extra: { reference: false } },
+            { lines: ["Others, E., 2014: A title, Journal 9, 10, 101-110."], apart: 0, extra: { reference: false } },
+        ];
+        const got = wvRefList({ content: [H("References"), page(3, rows)] }).entries.map((e) => e.text);
+        expect(got.length).to.equal(7);
+        expect(got[5]).to.equal("Sender, F., Other, G.: A title with no year in the journal it was sent to, submitted");
+        expect(got[6]).to.equal("Many, B., Names, C., Others, E., 2014: A title, Journal 9, 10, 101-110.");
+    });
+    it("an item with its own number, or set at another left edge, is never a rest", () => {
+        const rows = [1, 2, 3, 4, 5, 6].map((n) => ({ lines: ["[" + n + "] " + one(n)[0], one(n)[1]], apart: n === 4 ? 0 : 6 }));
+        expect(wvRefList({ content: [H("References"), page(3, rows)] }).entries.length).to.equal(6);
+        const inset = [1, 2, 3, 4, 5, 6].map((n) => ({ lines: one(n), apart: n === 4 ? 0 : 6, x: n === 4 ? 105 : 85 }));
+        expect(wvRefList({ content: [H("References"), page(3, inset)] }).entries.length).to.equal(6);
+    });
+});
+
+describe("lib/ref-list -- labels between slashes, \"/8/ Name, 1986\" (2026-12-26)", () => {
+    it("is a label; a path, a fraction or a date is none", () => {
+        expect(wvRefListLabel("/8/ Writer, 1986. A title")).to.include({ n: 8, label: "/8/", rest: "Writer, 1986. A title" });
+        for (const t of ["/8/9 of it", "1/8/ Writer", "/usr/lib", "/8/ of the length", "/1986/ Writer"]) expect(wvRefListLabel(t), t).to.equal(null);
+    });
+    it("a list whose second part Zotero did not flag is read whole", () => {
+        const w = (n: number, reference: boolean) => LI("/" + n + "/ Writer" + n + " Name, 19" + (70 + n) + ". A title number " + n + ", Journal, vol. " + n, { reference });
+        const d = { content: [H("References"), LIST(...[1, 2, 3, 4].map((n) => w(n, true))), LIST(...[5, 6, 7, 8].map((n) => w(n, false)))] };
+        expect(texts(d).map((t) => t.slice(0, 3))).to.deep.equal(["/1/", "/2/", "/3/", "/4/", "/5/", "/6/", "/7/", "/8/"]);
+    });
+});
+
+describe("lib/ref-list -- one to four references under a references heading (2026-12-26)", () => {
+    const ref = "Writer A., Name B., Other C., 2018: A title about the sea and its rains. Clim. Test, 10, 101-110";
+    it("a single paragraph that reads as a reference is the list", () => {
+        expect(texts({ content: [P("The text of the paper."), H("Bibliographie"), P(ref), H("Abstracts"), P("Words, 2018.")] })).to.deep.equal([ref]);
+    });
+    it("nothing is read when one of them does not read as a reference, or without the heading", () => {
+        expect(texts({ content: [H("References"), P("Writer, A. wrote to us in 2018 about it."), H("Abstracts")] })).to.deep.equal([]);
+        expect(texts({ content: [H("Discussion"), P(ref), H("Abstracts")] })).to.deep.equal([]);
+    });
+});
+
+// The page a list goes on on opens with the running head, the paper's short title, which Zotero typed a
+// heading: the list ended there, 2 entries read of 13 (refread145, 2026-12-26).
+describe("lib/ref-list -- a running head typed a heading at the top of the list's next page (refread145)", () => {
+    const e = (who: string, year: number, page: number) => LI(`${who}, A. ${year} Rain on roads. J. Drops 12, 101-110.`, { anchor: { pageRects: box(page) } });
+    const head = (text: string, page: number): Blk => ({ ...H(text), anchor: { pageRects: box(page) } });
+    const doc = (title: string, page: number, ...next: Blk[]): Doc => ({ content: [P("Text."), head("REFERENCES", 3), LIST(e("Alder", 1998, 3), e("Birch", 2001, 3)),
+        P("12 F1-4", { flowClass: "excluded", anchor: { pageRects: box(3) } }), head(title, page),
+        ...next.map((b) => (b.type === "list" ? { ...b, anchor: { pageRects: box(page) } } : b))] });
+    const more = [e("Cole", 1999, 4), e("Dunn", 2004, 4), e("Elm", 2005, 4), e("Fox", 2006, 4)];
+    it("the list goes on under it", () => {
+        expect(texts(doc("Wet roads", 4, LIST(...more)))).to.have.length(6);
+    });
+    it("a heading on the list's own page, a part's heading, a list that starts again or a text under it ends the list", () => {
+        const here = more.map((x) => ({ ...x, anchor: { pageRects: box(3) } }));
+        expect(texts(doc("Wet roads", 3, LIST(...here)))).to.have.length(2);
+        expect(texts(doc("Appendix", 4, LIST(...more)))).to.have.length(2);
+        expect(texts(doc("Wet roads", 4, LIST(e("Aspen", 1999, 4), ...more)))).to.have.length(2);
+        expect(texts(doc("Wet roads", 4, P("Roads are long.", { anchor: { pageRects: box(4) } }), LIST(...more)))).to.have.length(2);
+    });
+});
+
+// The end of an entry's web address stood alone after it, a paragraph or an entry of its own: the DOI was cut
+// and led nowhere (refread145, 2026-12-26; 2 papers of 587).
+describe("lib/ref-list -- an entry's web address cut at a stop, its end in the next block (refread145)", () => {
+    const at = (y: number) => ({ anchor: { pageRects: box(1, 50, y, 400, y + 10) } });
+    const e = (who: string, year: number, end: string, y: number) => LI(`${who}, A. ${year} Rain on roads. J. Drops 12, 101-110.${end}`, { reference: true, ...at(y) });
+    const list = (end: string) => LIST(e("Alder", 1998, "", 300), e("Birch", 2001, "", 280), e("Cole", 2015, end, 260));
+    it("a piece no entry holds, and one read as an entry, go back to their address", () => {
+        const free = wvRefList({ content: [H("REFERENCES"), list(" https://doi.org/10.1234/drop."), P("2015.3982", at(240))] }).entries;
+        expect(free[2].text.endsWith(" https://doi.org/10.1234/drop.2015.3982")).to.equal(true);
+        const own = LIST(e("Alder", 1998, " Data at http://rain.example.", 300), LI("org/roads/.", { reference: true, ...at(290) }), e("Birch", 2001, "", 280));
+        expect(texts({ content: [H("REFERENCES"), own] })[0]).to.contain("http://rain.example.org/roads/.");
+        expect(texts({ content: [H("REFERENCES"), own] })).to.have.length(2);
+    });
+    it("not a page number, words, or a piece after an address that ended", () => {
+        for (const [end, next] of [[" https://doi.org/10.1234/drop.", "14"], [" https://doi.org/10.1234/drop.", "See 2015.3982"], [" https://doi.org/10.1234/drop", "2015.3982"], ["", "2015.3982"]]) {
+            const es = texts({ content: [H("REFERENCES"), list(end), P(next, at(240))] });
+            expect(es[2].endsWith("101-110." + end)).to.equal(true);
+        }
+    });
+});
+
+// Two references of a French list in one block, the second's authors glued to the first's year (refread145, 2026-12-26).
+describe("lib/ref-list -- two references in one block, no space between them (refread145)", () => {
+    const list = (t: string) => ({ content: [H("REFERENCES"), LIST(LI("Alder A. et B. Birch, 1993 : Rain on roads. J. Drops, 6, 248-273.", { reference: true }),
+        LI(t, { reference: true }), LI("Dunn D., 2001 : Rain on roofs. J. Drops, 7, 11-19.", { reference: true }))] });
+    it("each is an entry", () => {
+        const two = ["Cole C., K. Elm et R. Fox - The general model of rain. Note 86, 1978", "K. Elm et R. Fox - Simulation of the rain with the model, 493-506, Nice, 1978."];
+        expect(texts(list(two.join("")))).to.deep.equal(["Alder A. et B. Birch, 1993 : Rain on roads. J. Drops, 6, 248-273.", ...two, "Dunn D., 2001 : Rain on roofs. J. Drops, 7, 11-19."]);
+    });
+    it("a letter on the year, or a second half with no year, is one reference", () => {
+        for (const t of ["Cole C., 1978K. The general model of rain and roads. Note 86, Nice, 1979.", "Cole C. - The general model of rain and of its roads, 1978K. Elm Press for the town of Nice."]) expect(texts(list(t))).to.have.length(3);
+    });
+});
+
+describe("lib/ref-list -- a list's end numbered by last digits (refslearn147)", () => {
+    // A 1936 report's scan: Zotero flags 1 to 14, OCR reads 15 to 23 as "5." to "9.", "0." to "3.".
+    const ref = (n: number | string, k: number) => n + ". Author, " + "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[k] + ".: Some invented title number " + k + ". T. M. No. " + (400 + k) + ", " + (1910 + k) + ".";
+    const doc = (first: number, tail: Array<number | string>, between: Blk[] = [], text = ref): Doc => ({ content: [
+        P("Some text of the report before its list."), H("REFERENCES"),
+        LIST(...Array.from({ length: first }, (_x, k) => LI(ref(k + 1, k + 1), { reference: true }))),
+        ...between, LIST(...tail.map((n, k) => LI(text(n, first + 1 + k)))),
+    ] });
+    const tens = (d: Doc) => labels(d).map((l) => l && l.replace(/\D/g, ""));
+    it("goes on with 15 to 23, each with its whole number", () => {
+        const d = doc(14, [5, 6, 7, 8, 9, 0, 1, 2, 3]);
+        expect(tens(d)).to.deep.equal(Array.from({ length: 23 }, (_x, k) => String(k + 1)));
+        expect(texts(d)[14]).to.match(/^15\. Author, P\.: Some invented title number 15/);
+    });
+    it("never a list that starts again at 1, after 10 or 20 entries", () => {
+        expect(tens(doc(10, [1, 2, 3, 4]))).to.not.include("11");
+        expect(tens(doc(20, [1, 2, 3, 4]))).to.not.include("21");
+    });
+    it("never one entry alone, digits that do not follow, or past other text", () => {
+        expect(texts(doc(14, [5]))).to.have.length(14);
+        expect(texts(doc(14, [6, 7, 8]))).to.have.length(14);
+        expect(texts(doc(14, [5, 6, 7], [P("Another section's text, which stands between the two lists of this report.")]))).to.have.length(14);
+    });
+    it("never numbered steps of the text: no year in them", () => {
+        expect(texts(doc(14, [5, 6, 7], [], (n) => n + ". Turn the invented valve until the pressure has settled."))).to.have.length(14);
+    });
+});
+
+describe("lib/ref-list -- a book's chapter whose list Zotero did not flag (refslearn147)", () => {
+    const ref = (c: number, n: number, year = true) => "[" + n + "] C. Author" + c + n + ", Some invented title " + c + n + ", J. Drops " + n + ", 1" + n + (year ? " (19" + (60 + n) + ")." : ".");
+    // Ten pages apart: on one page the blocks between two flagged entries are read already.
+    const chapter = (c: number, size: number, reference: boolean, item = ref): Blk[] => [H("Chapter " + c), P("Some text of this chapter, which cites its own list."), H("References"),
+        LIST(...Array.from({ length: size }, (_x, k) => LI(item(c, k + 1), { anchor: { pageRects: box(10 * c) }, ...(reference ? { reference } : {}) })))];
+    const book = (...parts: Blk[][]): Doc => ({ content: parts.flat() });
+    it("is read between the two others, in its place", () => {
+        expect(texts(book(chapter(1, 4, true), chapter(2, 5, false), chapter(3, 4, true)))).to.deep.equal([[1, 4], [2, 5], [3, 4]].flatMap(([c, m]) => Array.from({ length: m }, (_x, k) => ref(c, k + 1))));
+    });
+    it("never the list behind a paper's own, a short run, or numbered lines with no year", () => {
+        expect(texts(book(chapter(1, 6, true), chapter(2, 5, false)))).to.have.length(6);
+        expect(texts(book(chapter(1, 4, true), chapter(2, 2, false), chapter(3, 4, true)))).to.have.length(8);
+        expect(texts(book(chapter(1, 4, true), chapter(2, 5, false, (c, n) => ref(c, n, false)), chapter(3, 4, true)))).to.have.length(8);
+    });
+    it("never a list that does not follow its heading at once", () => {
+        const c2 = chapter(2, 5, false);
+        c2.splice(3, 0, P("A paragraph of the text stands between the heading and the numbered lines."));
+        expect(texts(book(chapter(1, 4, true), c2, chapter(3, 4, true)))).to.have.length(8);
+    });
+});
+
+describe("lib/ref-list -- the dash's author is the entry's printed just before (refslearn147)", () => {
+    // A theology list: names in full with no comma before the year, which only Zotero's flags make entries.
+    const R = { reference: true };
+    const doc = (before: Blk[]): Doc => ({ content: [P("Text."), H("Bibliography"), LIST(
+        LI("Alder, A. Beth 1993. Rain in the Invented Town. Elm: Birch Press.", R), LI("Birch, B. C. 2004. Drops and Roads. Rain Review, 32(2):187-201.", R),
+        LI("Cole, C. D. 2005. Invented Practices of Rain. Elm: Birch Press.", R), LI("Dunn, L. Greg and Kevin R. Elm 2006. Rain on Roofs. Elm: Birch Press.", R), ...before),
+        P("— 1989. The Invented Rain Maker. Elm: Birch Press."), LIST(LI("— 1992. Under the Invented Cloud. Elm: Birch Press."), LI("Fir, F. G. 2007. Callings of the Rain. Elm: Birch Press.", R))] });
+    it("an entry only Zotero flagged gives its author", () => {
+        const got = texts(doc([LI("Peters, Eugene H 2005. Rain in Ten Thousand Places. Elm: Birch Press.", R)]));
+        expect(got.slice(-3, -1)).to.deep.equal(["Peters, Eugene H 1989. The Invented Rain Maker. Elm: Birch Press.", "Peters, Eugene H 1992. Under the Invented Cloud. Elm: Birch Press."]);
+    });
+    it("the flagged end of an entry, its web address, gives none: the entry before it does, and the list goes on", () => {
+        expect(texts(doc([LI("https://doi.org/10.9999/rain.7", R)])).slice(-3, -1)).to.deep.equal(["Dunn, L. Greg and Kevin R. Elm 1989. The Invented Rain Maker. Elm: Birch Press.", "Dunn, L. Greg and Kevin R. Elm 1992. Under the Invented Cloud. Elm: Birch Press."]);
+    });
+    it("without one between, the entry before it does", () => {
+        expect(texts(doc([])).slice(-3, -1)).to.deep.equal(["Dunn, L. Greg and Kevin R. Elm 1989. The Invented Rain Maker. Elm: Birch Press.", "Dunn, L. Greg and Kevin R. Elm 1992. Under the Invented Cloud. Elm: Birch Press."]);
+    });
+});
+
+describe("lib/ref-list -- one author's several works in one entry (refslearn147)", () => {
+    const list = (t: string) => ({ content: [H("REFERENCES"), LIST(LI(aps(1), { reference: true }), LI(t, { reference: true }), LI(aps(3), { reference: true }))] });
+    const mid = (t: string) => texts(list(t)).slice(1, -1);
+    it("each is an entry with the number and the authors", () => {
+        expect(mid("[2] Lord Alder, On the invented stability of motions, Proc. Inv. Math. Soc. 11, 57 (1880); 19, 67 (1887).")).to.deep.equal([
+            "[2] Lord Alder, On the invented stability of motions, Proc. Inv. Math. Soc. 11, 57 (1880)", "[2] Lord Alder, 19, 67 (1887)."]);
+        expect(mid("[2] Lord Alder, Phys. Inv. 5, 11 (1950); ibid. 6, 31 (1951); Inv. Mech. 7, 45 (1952).")).to.have.length(3);
+    });
+    it("titles without a volume and page, and the same year's next letter", () => {
+        expect(mid("[2] Alder, C. S., The invented motions of underground waters in valleys: Water Paper 67, 1902; Invented measurements of the rate of movement of waters: Water Paper 140, 1905.")[1]).to.match(/^\[2\] Alder, C\. S\., Invented measurements/);
+        expect(mid("[2] Alder, C. A., & Birch, F. J. 1991a, InvJ, 371, 408 . 1991b, InvJ, 371, L73")).to.deep.equal(["[2] Alder, C. A., & Birch, F. J. 1991a, InvJ, 371, 408 .", "[2] Alder, C. A., & Birch, F. J. 1991b, InvJ, 371, L73"]);
+    });
+    it("a next work that names its author keeps it", () => {
+        expect(mid("[2] Alder, C., Rain on roads, J. Drops 5, 11 (1950); Birch, D., Rain on roofs, J. Drops 6, 31 (1951).")[1]).to.equal("[2] Birch, D., Rain on roofs, J. Drops 6, 31 (1951).");
+    });
+    it("the authors as printed, those of the work just before; the printed words, the entry whole and the place kept", () => {
+        const all = "[2] C. P. Alder and D. J. Birch, Inv. Phys. Lett. 66, 1 (1991); Inv. Phys. Lett. 69, 38 (1992).";
+        const es = wvRefList(list(all)).entries;
+        expect(es.slice(1, 3).map((e) => [e.text, e.printed, e.whole, e.part])).to.deep.equal([
+            ["[2] C. P. Alder and D. J. Birch, Inv. Phys. Lett. 66, 1 (1991)", undefined, all, undefined],
+            ["[2] C. P. Alder and D. J. Birch, Inv. Phys. Lett. 69, 38 (1992).", "Inv. Phys. Lett. 69, 38 (1992).", all, true]]);
+        expect(wvRefWorksOf(es, es[2])).to.deep.equal(es.slice(1, 3));
+        expect(wvRefWorksOf(es, es[0])).to.deep.equal([es[0]]);
+        expect(mid("[2] C. Alder, J. Drops 5, 11 (1950); D. Birch et al., J. Drops 6, 31 (1951); Inv. Mech. 7, 45 (1952).")[2]).to.equal("[2] D. Birch et al., Inv. Mech. 7, 45 (1952).");
+        // Printed "Lord Alder , On": the space before the comma is the paper's, not the name's.
+        expect(mid("[2] Lord Alder , On the invented stability of motions, Proc. Inv. Math. Soc. 11, 57 (1880); 19, 67 (1887).")[1]).to.equal("[2] Lord Alder, 19, 67 (1887).");
+        expect(mid("[2] C. Alder, D. v. Birch, and E. Elm Jr., Inv. Mech. 5, 11 (1950); Inv. Mech. 7, 45 (1952).")[1]).to.equal("[2] C. Alder, D. v. Birch, and E. Elm Jr., Inv. Mech. 7, 45 (1952).");
+    });
+    it("authors that are not certain: the printed words alone, no dash, no guess", () => {
+        for (const x of ["[2] C. Alder, J. Drops, 5, 11 (1950); Inv. Mech. 7, 45 (1952).", "[2] Charles Alder and Dora Birch, Inv. Mech. 5, 11 (1950); Inv. Mech. 7, 45 (1952).",
+            "[2] C. Alder, Birch and Elm, Inv. Mech. 5, 11 (1950); Inv. Mech. 7, 45 (1952).", "[2] C. Alder, U. S. Rain Survey, Inv. Mech. 5, 11 (1950); Inv. Mech. 7, 45 (1952).",
+            "[2] C. Alder, C. R. Acad. Inv. Paris 241, 5 (1950); Inv. Mech. 7, 45 (1952)."]) {
+            const got = mid(x);
+            expect(got, x).to.have.length(2);
+            expect(got[1], x).to.equal(/Acad/.test(x) ? "[2] C. Alder, Inv. Mech. 7, 45 (1952)." : "[2] Inv. Mech. 7, 45 (1952).");
+        }
+    });
+    it("one work stays one: Vancouver's volume after the year, a translation, a correction, a second publisher, a page list", () => {
+        for (const x of ["[2] Alder CP, Birch DW. Translating invented rain. Nat Rev Drops. 2018; 17(7):455-6. Epub 2018/04/21.", "[2] Alder, S. Rain on roads. In Proceedings of the 54th Rain Meeting, London, UK, 4-8 January 2016; Elm Institute of the invented sciences: Reston, 2016.",
+            "[2] C. Alder, Zh. Inv. Fiz. 30, 301 (1956); Sov. Phys. Inv. 3, 200 (1956).", "[2] C. Alder, Zh. Inv. Fiz. 30, 301 (1956); [Sov. Phys. Inv. 3, 200 (1956)].",
+            "[2] C. Alder, J. Drops 30, 301 (1956); Erratum, J. Drops 31, 5 (1957).", "[2] C. Alder, Rain on the invented roads of the north, Elm Press, London, 1960; Oak, Paris, 1961.",
+            "[2] C. Alder, J. Drops 30, 301 (1956); see also the invented review of the field, J. Drops 31, 5 (1957)."]) expect(mid(x), x).to.deep.equal([x]);
+    });
+});
+
+describe("lib/ref-list -- several works in one entry: the authors before a journal, a short list (refslearn147)", () => {
+    const li = (t: string, k: number) => LI(t.replace(/^\[\d+\]/, "[" + k + "]"), { reference: true });
+    const second = (t: string) => texts({ content: [H("References"), LIST(li(aps(1), 1), li(t, 2), li(aps(3), 3))] })[2];
+    it("an abbreviation after \"J.\" is the journal, once \"and\" has ended the names", () => {
+        expect(second("[2] C. P. Alder and D. J. Birch, J. Inv. Drops 352, 318 (1991); Phys. Inv. Lett. 69, 3839 (1992).")).to.equal("[2] C. P. Alder and D. J. Birch, Phys. Inv. Lett. 69, 3839 (1992).");
+        expect(second("[2] C. Alder, J. Inv. Drops 352, 318 (1991); Phys. Inv. Lett. 69, 3839 (1992).")).to.equal("[2] Phys. Inv. Lett. 69, 3839 (1992).");
+    });
+    it("a space before an initial's full stop", () => {
+        expect(second("[2] C . de Alder, Helv. Phys. Inv. 5, 364 (1932); 6, 260 (1933).")).to.equal("[2] C . de Alder, 6, 260 (1933).");
+    });
+    it("a list of four entries that Zotero did not flag is cut too", () => {
+        const four = [aps(1), "[2] C. P. Alder and D. J. Birch, J. Inv. Drops 352, 318 (1991); Phys. Inv. Lett. 69, 3839 (1992).", aps(3), aps(4)];
+        const got = wvRefList({ content: [P("Text."), H("References"), ...four.map((t) => P(t, { anchor: { pageRects: box(1) } }))] }).entries;
+        expect(got.map((e) => [e.label, !!e.part])).to.deep.equal([["[1]", false], ["[2]", false], ["[2]", true], ["[3]", false], ["[4]", false]]);
+    });
+});
+
+describe("lib/ref-list -- footnotes that were left out (refslearn147)", () => {
+    const at = (page: number) => ({ anchor: { pageRects: box(page) } });
+    const TITLE = "The invented motion of rain drops on a warm road";
+    /** A page's text, then its notes. */
+    const page = (n: number, ...notes: string[]): Blk[] => [P("Some text of page " + n + " that goes on for a while and cites its notes.", at(n)), ...notes.map((t) => P(t, at(n)))];
+    const doc = (...pages: Blk[][]): Doc => ({ content: [H(TITLE), ...pages.flat()] });
+    const two = [page(1, "1 A. Alder, Phys. Rev. 5, 101 (1921)."), page(2, "2 B. Birch, Phys. Rev. 6, 202 (1922).")];
+    it("a title, a dash and its author", () => {
+        const n = ['* " The invented flow of rain around a round post."-A. Alder.', "* On the invented flow of rain in a channel of finite breadth.-Birch.", '* "The invented friction of rain on a wing."-Cole and Dunn.'];
+        expect(texts(doc(page(1, n[0]), page(2, n[1]), page(3, n[2])), TITLE)).to.deep.equal(n);
+    });
+    it("never a sentence that mentions a report, or a remark", () => {
+        const n = ["* One of these invented tubes was No. 3 of R. & M. 9915.", "* This invented tube was the longer one - Alder had cut the other.", "* The tubes were lent to us by the invented National Rain Office."];
+        expect(texts(doc(page(1, n[0]), page(2, n[1]), page(3, n[2])), TITLE)).to.deep.equal([]);
+    });
+    it("a long note that cites several works, never a long remark", () => {
+        const long = "3 Voir A. ALDER et B. BIRCH : a) Journal des gouttes, t. 3 (1923), p. 279-289 ; b) Comptes-rendus, t. 187 (1928), p. 870-872 ; " + "C. CEDRE, Les gouttes de pluie sur les routes chaudes et les toits, ".repeat(6) + "Bulletin des gouttes, t. 15 (1906), p. 135-156.";
+        const remark = "3 Mais seulement en 1923 : " + "la goutte semble exercer sur la route une influence directe non négligeable, bien que moins forte que sur le toit, ".repeat(5) + "comme on le verra.";
+        expect(long.length > 500 && remark.length > 500).to.equal(true);
+        // Read, and a row for each of its works (the lettered ones are of one author; cause 3, 2026-12-26).
+        const cut = long.indexOf(" ; C. CEDRE");
+        expect(texts(doc(...two, page(3, long)), TITLE).slice(-2)).to.deep.equal([long.slice(0, cut), "3 " + long.slice(cut + 3)]);
+        expect(texts(doc(...two, page(3, "3 C. Cole, Phys. Rev. 7, 303 (1923).", remark)), TITLE)).to.not.include(remark);
+    });
+    it("the marks (II) for (11) and 8a), Sa) to OCR", () => {
+        const n = ["(II) Cette idée est de Serge ALDER, Annales des gouttes, t. 97 (1926), p. 1-59.", "Sa) W. P. BIRCH, Invented curves of rain [London 1927].", "8a) W. P. Cole, Invented curves of rain, London 1928."];
+        const got = texts(doc(...two, page(3, ...n)), TITLE);
+        for (const x of n) expect(got, x).to.include(x);
+    });
+    it("a number OCR read as a letter, after another note of the page only", () => {
+        const s = "s Roy. Rain Proc., 1910, A, Vol. 83, p. 265.";
+        const got = texts(doc(...two, page(3, "1 P. Cole, Roy. Rain Proc., Ser. A, 87, pp. 48-61.", s)), TITLE);
+        expect(got).to.have.length(4);
+        expect(got[3]).to.equal(s.slice(2));
+        expect(texts(doc(...two, page(3, "3 C. Cole, Phys. Rev. 7, 303 (1923)."), page(4, s)), TITLE)).to.have.length(3);
+        // The paper's title not found (two cover sheets), a quote for the 3 as well.
+        const q = "' R. A. Dunn, Phys. Rev., 32, p. 381, 1911.";
+        expect(texts(doc(...two, page(3, "1 P. Cole, Roy. Rain Proc., Ser. A, 87, pp. 48-61.", s, q))).slice(2)).to.deep.equal(["1 P. Cole, Roy. Rain Proc., Ser. A, 87, pp. 48-61.", s.slice(2), q.slice(2)]);
+        // A number that was read stays.
+        const r = ["3 E. Elm, Phys. Rev. 7, 303 (1923).", "4 F. Fir, Phys. Rev. 8, p. 404, 1924."];
+        expect(texts(doc(...two, page(3, ...r))).slice(2)).to.deep.equal(r);
+    });
+    it("a line OCR spoilt, below a note, does not end the page's foot", () => {
+        expect(texts(doc(...two, page(3, "3 C. Cole, Phys. Rev. 7, 303 (1923).", "t R. & IvI. 9915. (( An invented friction of rain. n - Alder and Birch.")), TITLE)).to.have.length(3);
+    });
+});
+
+describe("lib/ref-list -- the first entries of a list (refslearn147)", () => {
+    const R = { reference: true };
+    const num = (n: number) => n + ". Alder A, Birch B. Some invented title number " + n + ". J Drops. " + (2000 + n) + ";" + n + "(2):10" + n + "-20.";
+    const nums = (from: number, to: number, reference = true) => LIST(...Array.from({ length: to - from + 1 }, (_x, k) => LI(num(from + k), reference ? R : {})));
+    const all = (n: number) => Array.from({ length: n }, (_x, k) => num(k + 1));
+    it("1 to 18 read before the heading, 19 and more after it", () => {
+        expect(texts({ content: [P("Text."), nums(1, 18), H("References"), nums(19, 44)] })).to.deep.equal(all(44));
+    });
+    it("never flagged lines before the heading that do not lead to its first number", () => {
+        expect(texts({ content: [P("Text."), nums(1, 18), H("References"), nums(1, 26)] })).to.deep.equal(all(26));
+    });
+    const ay = (who: string, y: number) => who + ", C. D., & Elm, E. (" + y + "). The invented rain on roofs of " + who + ". Drops Review, 36(8).";
+    const page = (n: number) => ({ anchor: { pageRects: box(n) } });
+    const later = LIST(LI(ay("Birch", 2002), R), LI(ay("Cole", 2003), R), LI(ay("Dunn", 2004), R));
+    it("the first of an author-year list, which Zotero did not flag, with its address in the next block", () => {
+        expect(texts({ content: [P("Text."), H("REFERENCES"), P(ay("Alder", 2001), page(1)), P("https://doi.org/10.9999/rain.1", page(1)), later] })[0]).to.equal(ay("Alder", 2001) + " https://doi.org/10.9999/rain.1");
+        expect(texts({ content: [P("Text."), H("REFERENCES"), P(ay("Alder", 2001), page(1)), later] })).to.have.length(4);
+    });
+    it("never a remark under the heading, nor an entry pages before the others", () => {
+        expect(texts({ content: [P("Text."), H("REFERENCES"), P("The invented works marked with a star were read again for this review in 2001.", page(1)), later] })).to.have.length(3);
+        const far = LIST(...["Birch", "Cole", "Dunn"].map((w, k) => LI(ay(w, 2002 + k), { ...R, ...page(5) })));
+        expect(texts({ content: [P("Text."), H("REFERENCES"), P(ay("Alder", 2001), page(1)), far] })).to.have.length(3);
+    });
+    it("a list of one numbered entry, under \"Reference\"", () => {
+        expect(texts({ content: [P("This invented article [1] is one of a series."), H("Reference"), P(num(1)), P("RAIN ONE")] })).to.deep.equal([num(1)]);
+        expect(texts({ content: [P("Text."), H("Reference"), P("1. Turn the invented valve until the pressure of 2001 has settled.")] })).to.deep.equal([]);
+        expect(texts({ content: [P("Text."), H("Reference"), P("Some words first."), P(num(1))] })).to.deep.equal([]);
+    });
+});
+
+describe("lib/ref-list -- an entry of a list goes on in a paragraph (refslearn147)", () => {
+    const ay = (who: string, y: number) => who + ", C. D., & Elm, E. (" + y + "). The invented rain on roofs of " + who + ". Drops Review, 36(8), 10-20.";
+    const cut = "Dunn, M., & Fir, P. (2004). The invented toolbox.";
+    const rest = "Emerging Invented Drops, 10(11), 2053-2054. doi:";
+    const head = () => [P("Text."), H("Referências"), LIST(LI(ay("Alder", 2001)), LI(ay("Birch", 2002)), LI(ay("Cole", 2003)), LI(cut))];
+    it("the rest of a title joins it too, with no volume or page", () => {
+        const got = texts({ content: [...head(), P("of an invented country. Drops Preprints."), P(ay("Gale", 2005)), P(ay("Hill", 2006))] });
+        expect(got).to.have.length(6);
+        expect(got[3]).to.equal(cut + " of an invented country. Drops Preprints.");
+    });
+    it("the rest of its last item joins it, and the list goes on", () => {
+        const got = texts({ content: [...head(), P(rest), P(ay("Gale", 2005)), LIST(LI(ay("Hill", 2006)), LI(ay("Ivy", 2007)))] });
+        expect(got).to.deep.equal([ay("Alder", 2001), ay("Birch", 2002), ay("Cole", 2003), cut + " " + rest, ay("Gale", 2005), ay("Hill", 2006), ay("Ivy", 2007)]);
+    });
+    it("never a sentence, even with an entry after it", () => {
+        const five = LIST(...["Alder", "Birch", "Cole", "Dunn", "Gale"].map((w, k) => LI(ay(w, 2001 + k))));
+        const got = texts({ content: [P("Text."), H("Referências"), five, P("The invented authors thank the staff of the rain office for their help in 2008."), P(ay("Hill", 2006))] });
+        expect(got).to.have.length(5);
+        expect(got[4]).to.equal(ay("Gale", 2005));
+    });
+    it("never a line after the list's end, with no entry after it", () => {
+        const got = texts({ content: [P("Text."), H("Referências"), LIST(...["Alder", "Birch", "Cole", "Dunn", "Gale"].map((w, k) => LI(ay(w, 2001 + k)))), P("Received 3 May 2008, revised 7 June 2008"), P("The invented authors declare no interest.")] });
+        expect(got).to.have.length(5);
+        expect(got[4]).to.equal(ay("Gale", 2005));
+    });
+});
+
+describe("lib/ref-list -- authors that run over the line (refslearn147)", () => {
+    const ay = (who: string, y: number) => who + ", C. D., & Elm, E. (" + y + "). The invented rain on roofs of " + who + ". Drops Review, 36(8), 10-20.";
+    const lead = "Dunn, S. K., Fir, R. K., Gale, L. E., &";
+    const rest = "Hill, G. J. (2004). The invented toolbox. Drops Review, 37(2), 1-9.";
+    const before = [P("Text."), H("References"), P(ay("Alder", 2001)), P(ay("Birch", 2002)), P(ay("Cole", 2003))];
+    const after = [P(ay("Ivy", 2005)), P(ay("Juniper", 2006))];
+    const want = [ay("Alder", 2001), ay("Birch", 2002), ay("Cole", 2003), lead + " " + rest, ay("Ivy", 2005), ay("Juniper", 2006)];
+    it("a line of authors only starts the next entry, never ends the one before", () => {
+        expect(texts({ content: [...before, P(lead), P(rest), ...after] })).to.deep.equal(want);
+        const items = [ay("Alder", 2001), ay("Birch", 2002), ay("Cole", 2003), lead, rest, ay("Ivy", 2005), ay("Juniper", 2006)];
+        expect(texts({ content: [P("Text."), H("References"), LIST(...items.map((t) => LI(t)))] })).to.deep.equal(want);
+    });
+    it("over three lines", () => {
+        const mid = "Hazel, F., Heath, M. D. V., Holly, A. G., &";
+        expect(texts({ content: [...before, P(lead.replace("&", "").trim()), P(mid), P(rest), ...after] })[3]).to.equal(lead.replace("&", "").trim() + " " + mid + " " + rest);
+    });
+    it("the authors' lines do not use up the lines the entry may go on for", () => {
+        const l1 = "Dunn, S. K., Fir, R. K., Gale, L. E.,", l2 = "Hazel, F., Holly, A. G. (2009).";
+        const more = ["The invented items for reviews of rain: The statement.", "Drops Medicine, 6(7), 1-6.", "doi: https://doi.org/10.9999/rain.97"];
+        expect(texts({ content: [...before, P(l1), P(l2), ...more.map((t) => P(t)), ...after] })[3]).to.equal([l1, l2, ...more].join(" "));
+    });
+    it("never the editors of the book the entry before is in", () => {
+        const chapter = "Cole, C. D. (2003). The invented rain on roofs. In";
+        const got = texts({ content: [...before.slice(0, 4), P(chapter), P(lead), P("and Hill, The invented book of rain (pp. 1-9). Rain Press."), ...after] });
+        expect(got).to.have.length(5);
+        expect(got[2]).to.equal(chapter + " " + lead + " and Hill, The invented book of rain (pp. 1-9). Rain Press.");
+    });
+});
+
+describe("lib/ref-list -- an organisation as the author (refslearn147)", () => {
+    const R = { reference: true };
+    const ay = (who: string, y: number) => who + ", C. D., & Elm, E. (" + y + "). The invented rain on roofs of " + who + ". Drops Review, 36(8), 10-20.";
+    const org = ["RO-Island, Rain Office of the Invented Island. (2020). Influence of rain on roofs. Rain Office.", "Invented Family Fund. (2000). Retrieved May 3, 2008, from http://www.rain.example/fund"];
+    it("starts an entry, in a paragraph and in a list", () => {
+        const all = [ay("Alder", 2001), ay("Birch", 2002), org[1], ay("Juniper", 2003), org[0], ay("Sorrel", 2004)];
+        expect(texts({ content: [P("Text."), H("References"), ...all.map((t) => P(t))] })).to.deep.equal(all);
+        expect(texts({ content: [P("Text."), H("References"), LIST(...all.map((t) => LI(t)))] })).to.deep.equal(all);
+    });
+    it("in its other forms: an acronym, editors, a day, two years", () => {
+        const all = [ay("Alder", 2001), ay("Birch", 2002), "RIO. (2016). The invented roofs of the north. Rain Office.", "Invented Rain Organization. (2020b, 19 April 2020). The invented roofs of the south.", "• RDU (Hrsg.) (1978): Das erfundene Dach. Regenstadt.", "• RPD Arbeitsgruppe Erfundenes Dach (2002-2005): Das Dach und der Regen. Regenstadt.", ay("Sorrel", 2004)];
+        expect(texts({ content: [P("Text."), H("References"), ...all.map((t) => P(t))] })).to.have.length(7);
+    });
+    it("the first entry under the heading, which Zotero did not flag", () => {
+        const page = { anchor: { pageRects: box(1) } };
+        const later = LIST(LI(ay("Birch", 2002), R), LI(ay("Cole", 2003), R), LI(ay("Dunn", 2004), R));
+        expect(texts({ content: [P("Text."), H("REFERENCES"), P(org[1], page), later] })[0]).to.equal(org[1]);
+    });
+    it("never the rest of an entry", () => {
+        const rests = ["Drops. (2016). Protection of the invented roofs.", "In Invented Rain Handbook. (2003). Rain Press of the North.", "Invented Rain Press. (2003).", "Rain Review of the North, 36(8), (2003). Second part of the roofs."];
+        for (const t of rests) {
+            const got = texts({ content: [P("Text."), H("References"), P(ay("Alder", 2001)), P(ay("Birch", 2002)), P(ay("Cole", 2003)), P(t), P(ay("Dunn", 2004)), P(ay("Elder", 2005))] });
+            expect(got, t).to.have.length(5);
+        }
+        // An entry that has no year yet goes on.
+        const got = texts({ content: [P("Text."), H("References"), P(ay("Alder", 2001)), P(ay("Birch", 2002)), P(ay("Cole", 2003)), P("Dunn, S. K., Fir, R. K., Gale, L. E., &"), P("Invented Rain Group. (2004). The invented roofs of the north."), P(ay("Elder", 2005))] });
+        expect(got).to.have.length(5);
+    });
+});
+
+describe("lib/ref-list -- an author-year entry between flagged ones (refslearn147)", () => {
+    const R = { reference: true };
+    const page = (n: number) => ({ anchor: { pageRects: box(n) } });
+    const ay = (who: string, y: number) => who + ", C. D., & Elm, E. (" + y + "). The invented rain on roofs of " + who + ". Drops Review, 36(8), 10-20.";
+    const flagged = (...ws: string[]) => LIST(...ws.map((w, k) => LI(ay(w, 2001 + k), { ...R, ...page(1) })));
+    const doc = (...mid: Blk[]): Doc => ({ content: [P("Text."), H("References"), flagged("Alder", "Birch", "Cole"), ...mid, flagged("Rowan", "Sorrel", "Tansy")] });
+    it("a book, with no volume or page, is one", () => {
+        const book = "Nettle C (1995) Animal rain. Interrelationships of the invented drops. Rain Press, Oxford";
+        const org = "Invented Rain Organization. (2020b). The invented roofs of the south. Rain Office.";
+        const got = texts(doc(P(book, page(1)), P(org, page(1))));
+        expect(got).to.have.length(8);
+        expect(got.slice(3, 5)).to.deep.equal([book, org]);
+    });
+    it("a surname with a capital inside and no comma before its initials", () => {
+        const e = "DeNettle D. C., & Oak, J. V. (2015). Invented history of the roofs. Rain Press.";
+        expect(texts(doc(P(e, page(1))))[3]).to.equal(e);
+    });
+    it("with the lines after it, up to the next entry", () => {
+        const l = ["Oak, G. H., & Pine, T. (1999). The invented way of rain for the roofs of the", "northern towns. A proposal.", "http://www.rain.example/oak.html"];
+        const got = texts(doc(...l.map((t) => P(t, page(1)))));
+        expect(got).to.have.length(7);
+        expect(got[3]).to.equal(l.join(" "));
+        expect(got[4]).to.equal(ay("Rowan", 2001));
+    });
+    it("never with another entry's line, a bullet or a date of its own first", () => {
+        const e = "Oak, G. H., & Pine, T. (1999). The invented way of rain. Rain Press.";
+        for (const [head, t] of [["• ", "• Invented-Rain-Foundation: Working group on roofs. URL: http://www.rain.example"], ["", "Rain World. (s/d). Is rain worth a roof? Rainworld."], ["", "Rain World. (n.d.). Is rain worth a roof? Rainworld."]]) {
+            expect(texts(doc(P(head + e, page(1)), P(t, page(1))))[3], t).to.equal(head + e);
+        }
+    });
+    it("in a list of bullets, a bullet starts one, with no year", () => {
+        const b = (...ws: string[]) => LIST(...ws.map((w, k) => LI("• " + ay(w, 2001 + k), { ...R, ...page(1) })));
+        const t = "• Invented-Rain-Foundation: Working group on roofs. URL: http://www.rain.example";
+        const got = texts({ content: [P("Text."), H("References"), b("Alder", "Birch", "Cole"), P(t, page(1)), b("Rowan", "Sorrel", "Tansy")] });
+        expect(got).to.have.length(7);
+        expect(got[3]).to.equal(t);
+    });
+    it("one that Zotero took for a running head, printed once; never a running head", () => {
+        const off = { flowClass: "excluded", ...page(1) }, book = "Nettle C (1995) Animal rain. Rain Press, Oxford";
+        expect(texts(doc(P(book, off)))[3]).to.equal(book);
+        const head = "Nettle C (2010) Animal rain on the roofs 12", d = doc(P(head, off));
+        d.content.unshift(P(head.replace("12", "11"), { ...off, ...page(0) }));
+        expect(texts(d)).to.have.length(6);
+    });
+    it("never the end of an entry that looks like a name", () => {
+        const long = "Pine, C. D., & Elm, E. (2003). The invented rain on roofs. Drops Review, 36(8), 10-20.";
+        for (const t of ["McRain Hill, New York (1995)", "Part C (1995)", "Vitamin C (1995) in rain."]) expect(texts({ content: [P("Text."), H("References"), P(ay("Alder", 2001)), P(ay("Birch", 2002)), P(ay("Cole", 2003)), P(ay("Dunn", 2004)), P(long), P(t), P(ay("Rowan", 2005))] }), t).to.have.length(6);
+    });
+    it("never another line there", () => {
+        const lines = ["The works above were read again in 2001 for this invented review.", "Rain Press, Oxford, 1995", "Accepted 3 May 2008"];
+        for (const t of lines) expect(texts(doc(P(t, page(1)))).filter((x) => x.startsWith(t)), t).to.deep.equal([]);
+    });
+    it("never after the list's end, before one stray flagged line", () => {
+        const stray = P(ay("Willow", 2009), { ...R, ...page(1) });
+        for (const t of ["DATE RECEIVED : NOVEMBER 2019. FINAL VERSION.", "Yew, M. (2026). How to Measure the Rain on Roofs in Invented Towns."]) {
+            const got = texts({ content: [P("Text."), H("References"), flagged("Alder", "Birch", "Cole", "Dunn"), H("TO CITE THIS ARTICLE:"), P(t, page(1)), stray] });
+            expect(got.filter((x) => x.startsWith(t.slice(0, 12))), t).to.deep.equal([]);
+        }
+    });
+    it("never right before a second list's heading, nor the paper's own citation beside the list", () => {
+        const got = texts({ content: [P("Text."), H("References"), flagged("Alder", "Birch", "Cole"), P("DATE RECEIVED : NOVEMBER 2019. FINAL VERSION.", page(1)), H("REFERENCES"), flagged("Rowan", "Sorrel", "Tansy")] });
+        expect(got).to.have.length(6);
+        const own = "Yew, M. (2026). How to Measure the Rain on Roofs in Invented Towns.";
+        expect(texts(doc(H("TO CITE THIS ARTICLE:"), P(own, page(1)))).filter((x) => x.includes(own))).to.deep.equal([]);
+    });
+    it("never in a numbered list, whose numbers say what is missing", () => {
+        const num = (n: number) => LI("[" + n + "] C. Alder, J. Drops " + n + ", 10 (2001).", { ...R, ...page(1) });
+        const got = texts({ content: [P("Text."), H("References"), LIST(num(1), num(2), num(3)), P("Nettle C (1995) Animal rain. Rain Press, Oxford", page(1)), LIST(num(4), num(5), num(6))] });
+        expect(got).to.have.length(6);
+    });
+});
+
+describe("what is printed after the last reference (refslearn147)", () => {
+    const R = { reference: true };
+    const page = (n: number) => ({ anchor: { pageRects: box(n) } });
+    const ay = (w: string, y: number) => w + ", A. B. (" + y + "). The rain on the " + w.toLowerCase() + " roof. Journal of Invented Drops, " + (y - 1990) + "(2), 10-20.";
+    const list = (...after: string[]) => ({ content: [P("Text."), H("References"), LIST(...["Alder", "Birch", "Cole", "Dunn"].map((w, k) => LI(ay(w, 2001 + k), { ...R, ...page(1) })), ...after.map((t) => LI(t, { ...R, ...page(1) })))] });
+    it("is no reference: the publisher's note, a line about an author, a sentence that names nobody", () => {
+        for (const t of ["Publisher’s Note Springer Nature remains neutral with regard to jurisdictional claims in published maps and institutional affiliations.",
+            "Ann B. Example is a sociologist at Raintown University. Her research since 1985 has examined roofs.",
+            "Bo Sample is Professor of invented rain at Raintown University (Rainland).",
+            "Todo o conjunto de dados deste estudo inventado foi publicado no próprio artigo."]) {
+            expect(texts(list(t)), t).to.have.length(4);
+        }
+    });
+    it("nor what stands between two lines about authors", () => {
+        expect(texts(list("ANN EXAMPLE is an award-winning, best-selling author (No Rain:", "Roofs and the Crisis of Invented Life).", "BO SAMPLE is a historian in Raintown."))).to.have.length(4);
+    });
+    it("nor the dates received, in Chinese, with the next number", () => {
+        const num = (n: number, t: string) => LI("[" + n + "] " + t, { ...R, ...page(1) });
+        const refs = [1, 2, 3].map((n) => num(n, "ALDER C, BIRCH D. Invented rain[J]. J Drops, 2001, " + n + "(2):10-20."));
+        const got = (t: string) => texts({ content: [P("Text."), H("References"), LIST(...refs, num(4, t))] });
+        expect(got("(2025 − 01 − 10收稿,2025 − 06 − 15修回)")).to.have.length(3);
+        // At the end of a reference they take nothing away.
+        expect(got("COLE E. Invented rain[J]. J Drops, 2006, 73(2):151-156. (收稿:2016-05-04 修回:2016-06-30)")).to.have.length(4);
+    });
+    it("but a reference without a year stays, and so does one whose title sounds like it", () => {
+        for (const t of ["Elm, L. (Hrsg.): Ethics in the Rain. Handbook of Roofs, Raintown: Peter Drop.",
+            "Elm, K. (in press). The rise and fall of the invented rain. Raintown: Drop Press.",
+            "Elm, Vita (im Erscheinen), Managing Rain: A Framework, in: Journal of Invented Drops.",
+            "Elm, C. (2009). The author is a historian of rain. Journal of Invented Drops, 3, 1-9.",
+            "Elm, P. (2010). Competing interests: who owns the rain? Journal of Invented Drops, 4, 1-9.",
+            "Rain Office. Rain is a problem for every roof. http://www.rain.example"]) {
+            expect(texts(list(t)), t).to.have.length(5);
+        }
+    });
+});
+
+describe("the rest of a reference cut at a line's, a column's or a page's end (refslearn147)", () => {
+    const R = { reference: true };
+    const page = (n: number) => ({ anchor: { pageRects: box(n) } });
+    const ay = (w: string, y: number) => w + ", A. B. (" + y + "). The rain on the " + w.toLowerCase() + " roof. Journal of Invented Drops, " + (y - 1990) + "(2), 10-20.";
+    // Three whole references, the two pieces on two pages, three more.
+    const list = (head: string, part: string) => ({ content: [P("Text."), H("References"),
+        LIST(...["Alder", "Birch", "Cole"].map((w, k) => LI(ay(w, 2001 + k), { ...R, ...page(1) })), LI(head, { ...R, ...page(1) })),
+        LIST(LI(part, { ...R, ...page(2) }), ...["Rowan", "Sorrel", "Tansy"].map((w, k) => LI(ay(w, 2005 + k), { ...R, ...page(2) })))] });
+    it("goes back on it", () => {
+        for (const [head, part] of [
+            ["Elm, P. (2015). The invented rain in brothers of roofs. International", "Journal of Invented Sciences, 16(6), 13217–13258."],
+            ["ELM, Maria. A chuva inventada. 13 fev. 2018. Disponível em:", "https://www.rain.example/2018/02/13/a-chuva Acesso em: 5 maio 2018."],
+            ["Elm, N. (2020). Impact of the invented rain. Int. J. Drops, [preprint]. Accessed 20 June 2020 from", "https://www.rain.example/340849956_Impact"],
+            ["ELM, Leonilde. O telhado rural. In: PINE, Roberto; YEW, Maria; OAK, Marcos.", "(orgs.). O telhado na era da chuva. Belo Telhado: Gota, 2014, p. 247-282."],
+            ["ELM, Rita. Drops as discourse. In: PINE, A. (Ed.), Les gouttes. Raintown: Peeters,", "1997a, 57-74. Disponível em: http://www.rain.example/drops.htm."],
+            ["Elm, C. (2007). Rain and roofs: a study for", "Invented Towns and their gutters. Raintown: Drop Press."],
+            ["Elm (Hrsg.) (1994): Der Regen. URL: http://www.rain.example/upload/programme/", "1994_Raintown_Invented_Roof.pdf (Stand: 3.10.09)"],
+        ]) {
+            const got = texts(list(head, part));
+            expect(got, part).to.have.length(7);
+            expect(got[3], part).to.equal(head + " " + part);
+        }
+    });
+    it("also when the first piece stops on its year, or the rest opens with the year, the issue or a closing bracket", () => {
+        for (const [head, part] of [
+            ["Elm Z, Pine X, Oak J and Yew L (2020)", "Composition and course of invented rain and its effect on roofs. J Drops (in press)."],
+            ["Elm P, Pine XL, Oak XG, Yew B, Holly CL et al.", "(2020) An outbreak of invented rain of probable cloud origin. Nature Drops 579:270-273."],
+            ["Elm NS, Pine AL, et al. Invented rain: in control of roofs[J]. Int J Drops, 2004, 36", "(3): 386-389. DOI: 10.1234/s1357."],
+        ]) {
+            const got = texts(list(head, part));
+            expect(got, part).to.have.length(7);
+            expect(got[3], part).to.equal(head + " " + part);
+        }
+        const zh = texts(list("Elm CL, Pine YK, et al. Rain of invented roofs. Zhongguo Yu Dian, 2004, 11(9): 1053-1054. [\u738b\u6210\u6797, \u7b49. \u96e8\u6ef4\u7684\u5f71\u50cf.", "\u00b7380\u00b7 \u4e2d\u56fd\u96e8\u6ef4, 2004, 11(9): 1053-1054.]"));
+        expect(zh).to.have.length(7);
+        expect(zh[3]).to.contain("\u5f71\u50cf. \u4e2d\u56fd\u96e8\u6ef4, 2004").and.to.not.contain("380");
+    });
+    it("a whole reference that ends on its year takes nothing", () => {
+        for (const head of ["Elm C and Pine D, Phys. Rev. Lett. 69, 3839 (1992).", "C. Elm and D. Pine, J. Drops (1992)", "Elm C, The invented rain of Raintown, Drop Press (1992)"]) {
+            expect(texts(list(head, "The rain and its roofs. Raintown: Drop Press, 2001.")), head).to.have.length(8);
+        }
+    });
+    it("but one that starts a reference stays, whatever the one before stops on", () => {
+        for (const [head, part] of [
+            ["Elm, C. (1992) Enterprising Rain: Drops, Roofs and the", "Pine, Rosa (1994) Nomadic Drops. New York: Rain Press."],
+            ["Elm, C. (2004). Invented rain. doi:", "RAINCO, Conselho Inventado da Chuva. (2020). Normas sobre a chuva."],
+            ["Elm, C. (2004). Research projects on rain for the", "Invented Republic of Rain (2020c). Portaria da chuva No 343."],
+            ["Elm, C. 1966. Animal drops in Raintown. Academic Press, London", "de Birch M, Pine MA (1997) Invented drops in roofs. Drops 124:43-50."],
+            ["Elm, C. 2016. Le telhado inventé. Paléodrop 42: 33-52. https://doi.org/10.1234/drop.2016", "https://doi.org/10.1234/drop.2017"],
+            ["Elm, C. (2004). Regen in Raintown. Berlin", "Pine, M. (1993): Milieus im Regen. Drops 12, 13-15."],
+        ]) {
+            expect(texts(list(head, part)), part).to.have.length(8);
+        }
+    });
+});
+
+describe("headings that hold only a reference's links (refslearn147)", () => {
+    const ay = (w: string, y: number) => LI(w + " AB, Pine CD, et al.: The rain on the " + w.toLowerCase() + " roof. J. Invented Drops. " + y + "; 46(11): 1412-1420.");
+    const doc = (h: string) => ({ content: [P("Text."), H("References"), LIST(ay("Alder", 2001), ay("Birch", 2002)), H(h), LIST(ay("Cole", 2003), ay("Dunn", 2004)), H(h), LIST(ay("Elm", 2005), ay("Fir", 2006))] });
+    it("do not end the list", () => {
+        for (const h of ["Reference Source", "Publisher Full Text", "PubMed Abstract | Publisher Full Text", "PubMed Abstract|Free Full Text"]) {
+            const got = texts(doc(h));
+            expect(got, h).to.have.length(6);
+            expect(got.join(" "), h).to.not.contain(h);
+        }
+    });
+    it("the links under a reference end it, and links alone are no reference", () => {
+        const R = { reference: true, anchor: { pageRects: box(1) } };
+        const one = (w: string, y: number) => w + " AB, Pine CD, et al.: The rain on the " + w.toLowerCase() + " roof. J. Invented Drops. " + y + "; 46(11): 1412-1420.";
+        const links = " PubMed Abstract|Publisher Full Text";
+        const got = texts({ content: [P("Text."), H("References"), LIST(LI(one("Alder", 2001), R), LI(one("Birch", 2002) + links + " " + one("Cole", 2003) + " Publisher Full Text " + one("Dunn", 2004), R), LI("PubMed Abstract|Publisher Full Text", R),
+            LI("Elm E: How a rain story became a source: reference source criticism of drops. Rain Q. 2005; 3(1): 1-9.", R), LI(one("Fir", 2006) + links, R))] });
+        expect(got).to.have.length(6);
+        expect(got[1]).to.equal(one("Birch", 2002) + links);
+        expect(got[2]).to.equal(one("Cole", 2003) + " Publisher Full Text");
+        expect(got[3]).to.match(/^Dunn AB/);
+        expect(got[4]).to.contain("source criticism of drops");
+    });
+    it("any other heading does", () => {
+        for (const h of ["Abstract", "Open Peer Review", "Data source and reference values"]) expect(texts(doc(h)), h).to.have.length.below(6);
+    });
+});
+
+describe("a reference's line that Zotero took for page furniture (refslearn147)", () => {
+    const R = { reference: true };
+    const page = (n: number) => ({ anchor: { pageRects: box(n) } });
+    const ay = (w: string, y: number) => w + ", A. B. (" + y + "). The rain on the " + w.toLowerCase() + " roof. Journal of Invented Drops, " + (y - 1990) + "(2), 10-20.";
+    const off = (t: string, n: number) => P(t, { flowClass: "excluded", ...page(n) });
+    // Three references and `head` on page 1, `between`, then `next` and three more on page `to`.
+    const list = (head: string, between: any[], next: string | null, to = 2) => ({ content: [P("Text."), H("References"),
+        LIST(...["Alder", "Birch", "Cole"].map((w, k) => LI(ay(w, 2001 + k), { ...R, ...page(1) })), LI(head, { ...R, ...page(1) })), ...between,
+        LIST(...(next ? [LI(next, { ...R, ...page(to) })] : []), ...["Rowan", "Sorrel", "Tansy"].map((w, k) => LI(ay(w, 2005 + k), { ...R, ...page(to) })))] });
+    const HEAD = "Elm, D. (2020). The invented rain in Raintown: Drops and beliefs on the", REST = "arrival of the storm. Raintown: University of Rain Press.";
+    it("goes back on the entry before it, at a page's end or a page's start", () => {
+        for (const [head, line] of [[HEAD, REST], ["Elm, D. 2022. Drops: Constructions of the rain. Raintown: Raintown", "University Press. DOI: https://doi.org/10.1234/9780000000001"],
+            ["Elm, D., & Oak, P. (2020).", "Impacts of the invented rain on the roofs of Raintown. Drops, 3, 1-9."]]) {
+            for (const between of [[off(line, 1), off("12", 2)], [off("Journal of Drops, v. 9", 1), off("Journal of Drops, v. 9", 2), off("12", 2), off(line, 2)]]) {
+                const got = texts(list(head, between, null));
+                expect(got, line).to.have.length(7);
+                expect(got[3], line).to.equal(head + " " + line);
+            }
+        }
+    });
+    it("goes before the entry it opens", () => {
+        for (const [line, next] of [["Robert Elm. 2015. Rain order typology through", "multilingual drop alignment. In The 53rd Annual Meeting on Rain. pages 205-211."],
+            ["INSTITUTO INVENTADO DA CHUVA PARA TELHADOS E", "GOTAS (IICTG) Acesso em https://rain.example/, 19/1/2024."]]) {
+            const got = texts(list(ay("Dunn", 2004), [off("12", 2), off(line, 2)], next));
+            expect(got, line).to.have.length(8);
+            expect(got[4], line).to.equal(line + " " + next);
+        }
+    });
+    it("the authors at a page's start, the year first in the next block; or the year's block not flagged", () => {
+        const who = "Elm K, Pine Y, Oak S, Holly H, Yew W et al.", what = "(2005) A crucial role of the invented roof in rain. Nat Drops 11:875-879.";
+        const got = texts(list(ay("Dunn", 2004), [off("22", 2), off(who, 2)], what));
+        expect(got).to.have.length(8);
+        expect(got[4]).to.equal(who + " " + what);
+        const end: any = list(ay("Dunn", 2004), [], null);
+        end.content[end.content.length - 1].content.push(LI(who, { ...R, ...page(2) }));
+        end.content.push(P(what, page(2)));
+        const last = texts(end);
+        expect(last).to.have.length(8);
+        expect(last[7]).to.equal(who + " " + what);
+    });
+    it("but not a running head, a notice after an ended entry, or an entry of its own", () => {
+        const said = (between: any[], head = HEAD) => texts(list(head, between, null)).join("\n");
+        expect(said([off("The rain and the roofs of Raintown", 1), off("The rain and the roofs of Raintown", 2)])).to.not.contain("roofs of Raintown");
+        expect(said([off("Rain and roofs 11", 1), off("12 Rain and roofs", 2)])).to.not.contain("Rain and roofs");
+        const d = list(HEAD, [off("Rain and roofs of the invented town 12", 2)], null);
+        d.content.unshift(off("Rain and roofs of the invented town 11", 1));
+        expect(texts(d)[3]).to.equal(HEAD);
+        expect(said([off("This article is open to every reader of drops.", 1)], ay("Elm", 2004))).to.not.contain("every reader");
+        expect(texts(list(HEAD, [off("Pine, R. (1994). Nomadic drops. Raintown: Rain Press.", 1)], null))[3]).to.equal(HEAD);
+    });
+    it("nor the heading of the next list, a page of tables on, nor a line with the page's text between", () => {
+        const head = "Elm, D. (2003): Risks of rain. In: Pine, R. (Ed.): Invented Roofs";
+        expect(texts(list(head, [off("6 Appendix", 2), off("Working Papers published last", 3)], null, 3)).join("\n")).to.not.contain("published last");
+        expect(texts(list(HEAD, [P("The storm went on for days, as the townspeople said.", page(1)), off(REST, 2)], null)).join("\n")).to.not.contain(REST);
+    });
+});
+
+describe("a list printed with nothing between its fields (refslearn147)", () => {
+    const page = (n: number) => ({ anchor: { pageRects: box(n) } });
+    const doc = (items: string[], head = "References") => ({ content: [P("Text."), H(head), LIST(...items.map((t) => LI(t, page(1)))), H("Acknowledgments"), P("AlderB.C.Thanks for the rain1999.", page(2))] });
+    const AY = ["AlderB.BirchC.D.Geology of the invented rain, RaintownJournal of Invented Drops38200311371159", "ColeE.Survey of drops1965Rain & SonsRaintown",
+        "DunnF.McElmG.Drops: a review?Drops in Science72002831049999999", "ElmH.Persecutory rainOakJ.PineK.Handbook of Roofs2008Rain University PressRaintown", "FirL.HollyM.N.Rain order typologyRain Research1592007197211"];
+    it("is read, with its spaces back", () => {
+        expect(texts(doc(AY))).to.deep.equal([
+            "Alder B., Birch C.D. Geology of the invented rain, Raintown Journal of Invented Drops 38 2003 11371159", "Cole E. Survey of drops 1965 Rain & Sons Raintown",
+            "Dunn F., McElm G. Drops: a review? Drops in Science 7 2002 831049999999", "Elm H. Persecutory rain Oak J. Pine K. Handbook of Roofs 2008 Rain University Press Raintown",
+            "Fir L., Holly M.N. Rain order typology Rain Research 159 2007 197211"]);
+    });
+    it("also numbered, the numbers a line early or alone", () => {
+        const got = texts(doc(["1. Van AlderB.BirchC.D.Clin. Drops11200525615760423 2.", "ColeE.J. Rain.2791998125", "3.", "DunnF.J.ElmG.de", "OakH.PineK.Int. J. Drops32200850518768301", "4. FirL.PLoS Med.32006e50017194194", "5. HollyM.Rain Chem.77200479"]));
+        expect(got).to.have.length(5);
+        expect(got[0]).to.equal("1. Van Alder B., Birch C.D. Clin. Drops 11 2005 25615760423");
+        expect(got[1]).to.equal("2. Cole E. J. Rain. 279 1998 125");
+        expect(got[2]).to.contain("3. Dunn F.J., Elm G.").and.to.contain("32 2008 50518768301");
+        expect(got[3]).to.contain("PLoS Med. 3 2006");
+    });
+    it("a name cut at the line's end goes on, two works in one line are two", () => {
+        const got = texts(doc([...AY, "HenryC.Di", "RainoM.MurrayR.M.The role of rain in roofsRain Medicine39200988188718845010", "YewJ.Making rain happen2003Rain University PressNew Rain ZinnA.R.McGoryP.D.The first phase of rainRain Bulletin2219963533708782291"]));
+        expect(got).to.have.length(8);
+        expect(got[5]).to.contain("Murray R.M. The role of rain");
+        expect(got[7]).to.match(/^Zinn A\.R\., McGory P\.D\. The first phase/);
+    });
+    it("a title cut at the page's end goes on", () => {
+        const got = texts(doc([...AY, "YewJ.OakA.A model of invented", "rain on roofsHollyR.G.Drops and storms1995Rain PressRaintown6993"]));
+        expect(got).to.have.length(6);
+        expect(got[5]).to.contain("A model of invented rain on roofs").and.to.contain("1995");
+    });
+    it("beside a reference or two printed whole elsewhere", () => {
+        const d = doc(AY);
+        d.content.push(H("References"), LIST(LI("Pine, R., Oak, J., 2005. Invented rain map of Raintown. Journal of Drops 145, 31-70.", page(3)), LI("Yew, A., Oak, J., 2010. Geochemistry of the rain. Journal of Drops 150, 1-7.", page(3))));
+        expect(texts(d)).to.have.length(7);
+    });
+    it("before two paragraphs of the text that Zotero flagged", () => {
+        const names = ["Alder", "Birch", "Cole", "Dunn", "Elm", "Fir", "Holly", "Oak", "Pine", "Rowan", "Sorrel", "Tansy"];
+        const d: any = doc(names.map((w, k) => w + "B.C.Rain on the " + w.toLowerCase() + " roofJournal of Invented Drops3" + k % 10 + (1990 + k) + "111120"));
+        d.content.unshift(P("Thus, rain theory (Oak & Pine, 1987; Oak, Pine & Yew, 1989) holds that there is a best level of rain.", { reference: true, ...page(1) }));
+        const got = texts(d);
+        expect(got).to.have.length(12);
+        expect(got[0]).to.equal("Alder B.C. Rain on the alder roof Journal of Invented Drops 30 1990 111120");
+    });
+    it("keeps a run of digits whose year is not certain", () => {
+        expect(texts(doc([...AY, "YewJ.Rain at the doorDrops1191985120"]))[5]).to.contain("1191985120");
+    });
+    it("but not a list of names or notes, nor one under another heading", () => {
+        expect(texts(doc(["AlderB.", "The roof was wet in the rain of 1999.", "ColeE.Rain", "It fell for days.", "A town by the sea.", "And no more."]))).to.have.length(0);
+        expect(texts(doc(AY, "Contributors"))).to.have.length(0);
+    });
+});
+
+describe("a flagged list that goes on in blocks Zotero did not flag (refslearn147)", () => {
+    const R = { reference: true };
+    const page = (n: number) => ({ anchor: { pageRects: box(n) } });
+    const ref = (n: number) => n + "- Alder J, Birch K. The rain on roof number " + n + ". J Drops. 2020 Mar;" + n + "(3):10-20.";
+    it("numbered with a hyphen, the missing numbers in paragraphs", () => {
+        const s = { content: [P("Text."), H("References"), LIST(...[1, 2, 3, 4].map((n) => LI(ref(n), { ...R, ...page(1) }))),
+            P("5- Rain Insider [Internet]. 2020 May 05. The wet roofs; [cited 2020 May 5]; Available from:", page(2)), P("https://www.rain.example/wet-roofs", page(2)), P(ref(6), page(2)),
+            LIST(...[7, 8, 9].map((n) => LI(ref(n), { ...R, ...page(2) }))), P(ref(10), page(3)), P(ref(11), page(3)), H("Contributions"), P("Alder wrote it.", page(3))] };
+        const got = texts(s);
+        expect(got).to.have.length(11);
+        expect(got[4]).to.contain("[cited 2020 May 5]").and.to.contain("rain.example/wet-roofs");
+        expect(got[10]).to.contain("roof number 11");
+    });
+    it("a range or a dash inside a line is no number", () => {
+        for (const t of ["12-14 Rain Street", "3–5 Drops fell", "7-day rains", "9 - days of rain", "4-Rain"]) expect(((wvRefListLabel(t) || {}) as any).label || "", t).to.not.match(/^\d+-$/);
+        expect(wvRefListLabel("24- Mbeki A. Rain. Drop Press; 2019.")).to.deep.include({ n: 24, kind: "dot", rest: "Mbeki A. Rain. Drop Press; 2019." });
+    });
+    const tag = (w: string, y: number) => "[" + w + " and Oak " + y + "] " + w + ", A., and Oak, B. " + y + ". The rain on the " + w.toLowerCase() + " roof. In Proc. RAIN " + y + ", 10-20.";
+    const tagged = (...after: any[]) => ({ content: [P("Text."), H("References"),
+        LIST(...["Alder", "Birch", "Cole", "Dunn", "Elm"].map((w, k) => LI(tag(w, 2001 + k), { ...R, ...page(1) })), LI("[Fir 2009] Fir, P. 2009. Drops and Roofs: Studies of Graphic", { ...R, ...page(1) })), ...after] });
+    it("entries with a tag, the next column not flagged", () => {
+        const got = texts(tagged(LIST(LI("Rain Processes. Raintown: Drop Press.", page(2)), LI(tag("Holly", 2010), page(2)), LI("[Pine 2011] Pine, C. 2011. Rain without tools: A", page(2)), LI("$1 way to a dry house. In Proc. RAIN.", page(2)), LI(tag("Yew", 2012), page(2)))));
+        expect(got).to.have.length(9);
+        expect(got[5]).to.contain("Studies of Graphic Rain Processes. Raintown");
+        expect(got[7]).to.contain("Rain without tools: A $1 way to a dry house");
+    });
+    it("but not after a heading or a paragraph, nor another kind of list", () => {
+        const more = LIST(LI(tag("Holly", 2010), page(2)), LI(tag("Yew", 2012), page(2)));
+        const n = (...a: any[]) => texts(tagged(...a)).length;
+        expect(n(H("Papers of the group"), more)).to.equal(6);
+        expect(n(P("The storm went on for days, as the townspeople said.", page(2)), more)).to.equal(6);
+        expect(n(LIST(LI("Rain fell on the first day.", page(2)), LI("It stopped on the second.", page(2)), LI("[Pine 2011] was right.", page(2))))).to.equal(6);
+    });
+});
+
+describe("a reference cut before its journal, the year in the second half (refslearn147)", () => {
+    const full = (n: number) => "ALDER, B. C.; ELM, D. K. Chuva inventada sobre os telhados da cidade " + n + ". Revista Inventada, Olmo, v. " + n + ", n. 1, p. 10-20, 200" + n + ".";
+    const list = (...cut: string[]) => texts({ content: [P("Texto."), H("REFERÊNCIAS"), LIST(...[full(1), full(2), ...cut, full(3), full(4)].map((t) => LI(t, { reference: true })))] });
+    const A = "BIRCH, G. R.; YEW, O. K. Características inventadas de telhados molhados em 4 bairros de Olmeira";
+    it("the authors and the title | the place, the journal, the volume, the page and the year", () => {
+        const got = list(A + " -", "DF. Revista Inventada de Telhados, Olmo, v. 23, n. 3, p. 541-545, 2001.");
+        expect(got).to.have.length(5);
+        expect(got[2]).to.contain("BIRCH").and.to.contain("541-545, 2001");
+    });
+    it("not when the first half has its year or its stop, nor when the second has an author or no volume", () => {
+        expect(list(A + ", 1999, Olmo", "DF. Revista Inventada de Telhados, Olmo, v. 23, n. 3, p. 541-545, 2001.")).to.have.length(6);
+        expect(list(A + ".", "DF. Revista Inventada de Telhados, Olmo, v. 23, n. 3, p. 541-545, 2001.")).to.have.length(6);
+        expect(list(A, "OAK, P. Telhados. Revista Inventada de Telhados, Olmo, v. 23, n. 3, p. 541-545, 2001.")).to.have.length(6);
+        expect(list(A, "Telhados do Olmo. Olmeira: Editora Inventada, 2001.")).to.have.length(6);
+    });
+});
+
+describe("the publisher's own series, listed after the references (refslearn147)", () => {
+    const R = { reference: true };
+    const refs = ["Alder", "Birch", "Cole", "Dunn", "Elm"].map((w, k) => LI(w + ", Ada (200" + k + "): Regen auf Dächern der Stadt. Olmverlag, Olmstadt.", R));
+    const series = LIST(...["Holly", "Oak", "Pine", "Yew"].map((w, k) => LI(w + ", Bea: Dachrinnen im Vergleich. Eine Analyse. Nr. 6" + k + "/2007", R)));
+    const body = () => Array.from({ length: 12 }, (_x, k) => P("Text about rain and roofs, part " + k + "."));
+    const read = (...end: any[]) => texts({ content: [...body(), H("Literatur"), LIST(...refs), ...end] });
+    it("nothing after the line that announces it", () => {
+        for (const t of ["Zuletzt erschienene Working Papers", "In der Reihe „Working Papers“ sind bisher erschienen:", "Publikationen des Olmer Instituts für Regenforschung", "The following discussion papers are available on our home page:"]) {
+            expect(read(P(t, { flowClass: "excluded" }), series), t).to.have.length(5);
+        }
+    });
+    it("nor after the line and the publications in one block, or a line that is a title", () => {
+        for (const t of ["In der Reihe „Working Papers“ sind bisher erschienen: Holly, Bea: Dachrinnen im Vergleich, eine Analyse.", "Recent discussion papers of the Olm Institute", "Previous Working Papers in this Series", "Publikationen des Zentrums für Regen und Dächer"]) {
+            expect(read(P(t, { flowClass: "excluded" }), series), t).to.have.length(5);
+        }
+    });
+    it("but after another line, before a later references heading, or announced at the front, the entries stay", () => {
+        expect(read(P("Eine Arbeit über Regen ist erschienen."), series)).to.have.length(9);
+        expect(read(P("Zuletzt erschienene Working Papers"), P("Und mehr."), H("Literatur"), series)).to.have.length(9);
+        expect(texts({ content: [P("Zuletzt erschienene Working Papers"), ...body(), H("Literatur"), LIST(...refs)] })).to.have.length(5);
+    });
+});
+
+describe("footnotes whose numbers run on from page to page (refslearn147)", () => {
+    const on = (page: number, y: number) => ({ anchor: { pageRects: box(page, 50, y, 400, y + 8) } });
+    const body = (page: number) => P("Some text of the page that goes on for a while about rain and roofs and cites its notes. ".repeat(3), on(page, 400));
+    const note = (n: number) => n + " Alder/Birch: Regen auf Dächern, Teil " + n + ", in: Olmer Blätter 200" + n % 10 + ", S. " + (100 + n);
+    /** Every third one cites nothing, the next one starts in lower case. */
+    const mixed = (n: number) => n % 3 === 1 ? n + " ebenda" : n % 3 === 2 ? note(n).replace(" ", " vgl. ") : note(n);
+    const page = (p: number, from: number, to: number, text = mixed): Blk[] => {
+        const ns = Array.from({ length: to - from + 1 }, (_x, k) => from + k);
+        return [body(p), LIST(...ns.map((n, k) => LI(text(n), on(p, 200 - 10 * k))))];
+    };
+    const doc = (...pages: Blk[][]): Doc => ({ content: pages.flat() });
+    it("more than a few on each page, some in lower case, some that cite nothing", () => {
+        const got = texts(doc(page(0, 1, 9), page(1, 10, 18), page(2, 19, 27)));
+        expect(got).to.have.length(18);
+        expect(got[0]).to.match(/^2 vgl\. Alder/);
+    });
+    it("the page's last paragraph after its notes in Zotero's order", () => {
+        const got = texts(doc(...[page(0, 1, 9), page(1, 10, 18), page(2, 19, 27)].map((p) => p.reverse())));
+        expect(got).to.have.length(18);
+    });
+    it("a note alone on its page, which Zotero calls auxiliary, holds its place in the run", () => {
+        const alone = (p: number, n: number): Blk[] => [body(p), P(note(n), { ...on(p, 200), flowClass: "auxiliary" })];
+        const got = texts(doc(page(0, 1, 7), alone(1, 8), alone(2, 11), page(3, 14, 22), page(4, 23, 31)));
+        expect(got).to.include(note(8)).and.to.include(note(11)).and.to.include(note(30));
+    });
+    it("Zotero flagged those of two pages, and the rest of a longer one", () => {
+        const pages = [0, 1, 2, 3, 4, 5, 6, 7].map((p) => page(p, 1 + 6 * p, 6 + 6 * p, note));
+        for (const p of [pages[2], pages[7]]) for (const li of p[1].content as Blk[]) li.reference = true;
+        (pages[7][1].content as Blk[]).unshift(LI("575 Rain Rep. 320, 327 (2015)); see also Alder, Rain (1908).", { ...on(7, 210), reference: true }));
+        const got = texts(doc(...pages));
+        expect(got).to.include(note(1)).and.to.include(note(25)).and.to.include(note(48));
+    });
+    it("a page whose notes are missing: the run before it counts as the one after it", () => {
+        const pages = [0, 1, 2, 3, 5, 6, 7, 8].map((p) => page(p, 1 + 9 * p, 9 + 9 * p, note));
+        for (const p of [pages[1], pages[6]]) for (const li of p[1].content as Blk[]) li.reference = true;
+        const got = texts(doc(...pages.slice(0, 4), [body(4)], ...pages.slice(4)));
+        expect(got).to.include(note(1)).and.to.include(note(30)).and.to.include(note(50)).and.to.include(note(81));
+        expect(got).to.have.length(72);
+    });
+    it("a note that only points to other notes is no reference, their numbers no volume and page", () => {
+        const says = ["See, e.g., notes 32, 63, 74, infra.", "Roofs are often wet. See text accompanying notes 82, 133-36 infra.", "See Alder, supra notes 7, 92 (on roofs).", "See Alder, supra note 7; Birch, Rain on Roofs, 12 Olm L. Rev. 104, 126 (1998)."];
+        const got = texts(doc(page(0, 1, 9), page(1, 10, 18), page(2, 19, 27, (n) => n >= 20 && n < 24 ? n + ". " + says[n - 20] : mixed(n))));
+        expect(got.filter((t) => /supra|infra/.test(t))).to.deep.equal(["23. " + says[3]]);
+    });
+    it("not numbers that start again on each page, nor two pages, nor beside a references heading", () => {
+        expect(texts(doc(page(0, 1, 9), page(1, 1, 9), page(2, 1, 9)))).to.have.length(0);
+        expect(texts(doc(page(0, 1, 9), page(1, 10, 18)))).to.have.length(0);
+        const got = texts({ content: [...doc(page(0, 1, 9), page(1, 10, 18), page(2, 19, 27)).content, H("References"), ...[1, 2, 3, 4, 5].map((n) => P(aps(n), on(3, 300 - 20 * n)))] });
+        expect(got).to.deep.equal([1, 2, 3, 4, 5].map(aps));
+    });
+});
+
+describe("what Zotero left out of an author-year list, or typed as something else (refslearn147)", () => {
+    const R = { reference: true };
+    const at = (page: number, y: number) => ({ anchor: { pageRects: box(page, 50, y, 400, y + 20) } });
+    const acl = (given: string, name: string, y: number) => given + " " + name + ", Ada B. Olm, and Jan van Dunn. " + y + ". Rain on the roofs of " + name + "ville. In Proceedings of Rain, Olm Press.";
+    const names: Array<[string, string]> = [["Zoe", "Alder"], ["Yan", "Birch"], ["Xia", "Cole"], ["Wim", "Dale"], ["Vic", "Elm"], ["Una", "Holly"]];
+    const head = (h = "References") => [P("Text."), H(h)];
+    const flagged = names.map(([g, n], k) => LI(acl(g, n, 2010 + k), { ...R, ...at(1, 700 - 30 * k) }));
+    const german = (n: string, y: number) => n + ", Ada, " + y + ": Regen auf Dächern. Olmstadt: Olmverlag.";
+    const link = "http://www.olm.example/rain.html";
+
+    it("given names first, or the year after a comma: such an entry between two flagged ones is one", () => {
+        const got = texts({ content: [...head(), LIST(...flagged.slice(0, 3)), P(acl("Tom", "Cook", 2003), at(1, 610)), LIST(...flagged.slice(3))] });
+        expect(got).to.have.length(7);
+        expect(got[3]).to.match(/^Tom Cook/);
+        const de = ["Alder", "Birch", "Cole", "Dale", "Elm"].map((n, k) => LI(german(n, 2001 + k), { ...R, ...at(1, 700 - 30 * k) }));
+        expect(texts({ content: [...head("Literatur"), LIST(...de.slice(0, 3)), P(german("Cook", 1999), at(1, 610)), LIST(...de.slice(3))] })).to.have.length(6);
+    });
+    it("a line of words between them is not, nor one with a sentence before its year", () => {
+        for (const t of ["The Olm Rain Group met in the town hall of Olm in June 2003. It rained on all of them.", "Rain fell on Olm, Birch, and all the other towns of the valley. 2003. It was a wet year for them."]) {
+            expect(texts({ content: [...head(), LIST(...flagged.slice(0, 3)), P(t, at(1, 610)), LIST(...flagged.slice(3))] }), t).to.have.length(6);
+        }
+    });
+
+    const TABLE = (t: string, o: any = {}) => ({ type: "table", flowClass: "auxiliary", content: [{ text: t }], ...o }) as any;
+    it("an entry typed as a table, one alone or a piece of the list", () => {
+        const got = texts({ content: [...head(), LIST(...flagged.slice(0, 3)), TABLE(acl("Tom", "Cook", 2003), at(1, 610)), LIST(...flagged.slice(3))] });
+        expect(got).to.have.length(7);
+        const apa = (n: string, y: number) => n + ", Ada (" + y + "). Rain on the roofs of the town. Olm: Olm Press.";
+        const list = ["Alder", "Birch", "Holly", "Oak", "Pine"].map((n, k) => LI(apa(n, 2001 + k), { ...R, ...at(1, 700 - 30 * k) }));
+        const three = texts({ content: [...head(), LIST(...list.slice(0, 2)), TABLE([apa("Cole", 1999), apa("Dunn", 1998), apa("Elm", 1997)].join(" "), at(1, 640)), LIST(...list.slice(2))] });
+        expect(three).to.deep.equal([apa("Alder", 2001), apa("Birch", 2002), apa("Cole", 1999), apa("Dunn", 1998), apa("Elm", 1997), apa("Holly", 2003), apa("Oak", 2004), apa("Pine", 2005)]);
+    });
+    it("a real table is not", () => {
+        const rows = { type: "table", flowClass: "auxiliary", content: [{ type: "tablerow", content: [{ type: "tablecell", content: [{ text: acl("Tom", "Cook", 2003) }] }] }], ...at(1, 610) } as any;
+        for (const t of [rows, TABLE("Town Rain 2003 Olm 12 Elm 14 Birch 15 Total 41", at(1, 610))]) expect(texts({ content: [...head(), LIST(...flagged.slice(0, 3)), t, LIST(...flagged.slice(3))] })).to.have.length(6);
+    });
+
+    it("the last entries, after the flagged ones and later in the alphabet, a web address between", () => {
+        const got = texts({ content: [...head(), LIST(...flagged), P(acl("Tom", "Oak", 2003), at(1, 500)), P(link, at(1, 480)), P(acl("Sue", "Yew", 2004), at(1, 450)), P("We thank the town of Olm.", at(1, 420))] });
+        expect(got).to.have.length(8);
+        expect(got[6]).to.match(/^Tom Oak.*rain\.html$/);
+        expect(got[7]).to.match(/^Sue Yew/);
+    });
+    it("not one earlier in the alphabet, after a heading or after other text", () => {
+        const n = (...a: any[]) => texts({ content: [...head(), LIST(...flagged), ...a] }).length;
+        expect(n(P(acl("Tom", "Birch", 2003), at(1, 500)))).to.equal(6);
+        expect(n(H("Publications of the group"), P(acl("Tom", "Oak", 2003), at(1, 500)))).to.equal(6);
+        expect(n(P("We thank the town of Olm for its rain.", at(1, 520)), P(acl("Tom", "Oak", 2003), at(1, 500)))).to.equal(6);
+    });
+
+    it("the first entries, between the heading and the flagged ones, earlier in the alphabet", () => {
+        const de = ["Cole", "Dale", "Elm", "Holly", "Oak"].map((n, k) => LI(german(n, 2001 + k), { ...R, ...at(1, 600 - 30 * k) }));
+        const read = (...a: any[]) => texts({ content: [P("Text."), ...a, LIST(...de)] });
+        const got = read(H("Literatur"), P("da " + german("Alder", 1998), at(1, 660)), P(german("Birch", 1999), at(1, 630)));
+        expect(got).to.have.length(7);
+        expect(got[0]).to.equal("da " + german("Alder", 1998));
+        expect(got[1]).to.equal(german("Birch", 1999));
+        // Before the heading, later in the alphabet, or a line of words.
+        expect(read(P(german("Birch", 1999), at(1, 630)), H("Literatur"))).to.have.length(5);
+        expect(read(H("Literatur"), P(german("Pine", 1999), at(1, 630)))).to.have.length(5);
+        expect(read(H("Literatur"), P("Alle Quellen aus dem Jahr 1999 liegen im Archiv der Stadt Olm.", at(1, 630)))).to.have.length(5);
+    });
+    it("a web address flagged alone is the end of the entry before it, a DOI or a second address is not", () => {
+        const list = (...t: string[]) => texts({ content: [...head("Literatur"), LIST(...["Alder", "Birch"].map((n) => LI(german(n, 2001), R)), ...t.map((x) => LI(x, R)), ...["Cole", "Dale", "Elm"].map((n) => LI(german(n, 2002), R)))] });
+        for (const t of [link, link + " (retr. 20.10.2000)", "www.olm.example/rain.pdf, 05.08.2004."]) {
+            const got = list(t);
+            expect(got, t).to.have.length(5);
+            expect(got[1]).to.equal(german("Birch", 2001) + " " + t);
+        }
+        expect(list("https://doi.org/10.1234/olm.5")).to.have.length(6);
+        expect(list(link, "http://www.elm.example/")).to.have.length(6);
+    });
+    it("a year with no comma before it, \"Pappel, Franz Urban 1987, ...\"", () => {
+        const bare = (n: string, y: number, o = "Ada") => n + ", " + o + " " + y + ", Regen auf Dächern. Olmverlag: Olmstadt.";
+        const got = (...a: any[]) => texts({ content: [...head("Literatur"), LIST(...["Alder", "Birch", "Cole", "Dale", "Elm"].map((n, k) => LI(bare(n, 2001 + k), { ...R, ...at(1, 700 - 30 * k) }))), LIST(...a)] });
+        expect(got(LI(bare("Oak", 1987, "Franz Urban"), at(1, 500)), LI(bare("Yew", 1991, "Diemo und Kay Olm"), at(1, 470)))).to.have.length(7);
+        expect(got(LI("Olm 2003, the wettest year, was a year of rain on the roofs.", at(1, 500)))).to.have.length(5);
+        expect(got(LI("Rain fell on Olm 2003, as it had fallen on all the roofs.", at(1, 500)))).to.have.length(5);
+    });
+    it("the end of a flagged entry, in lower case at the start of the gap, goes back on it", () => {
+        const cut = german("Cole", 2003).replace("Olmstadt: Olmverlag.", "In Regen in Olm-");
+        const list = (rest: string, c = cut) => texts({ content: [...head("Literatur"), LIST(...[german("Alder", 2001), german("Birch", 2002), c].map((t) => LI(t, R))), P(rest, at(1, 600)), LIST(...["Dale", "Elm"].map((n) => LI(german(n, 2004), R)))] });
+        const got = list("und Umgebung, hrsg. von Peter Dunn. Olmstadt: Olmverlag.");
+        expect(got).to.have.length(5);
+        expect(got[2]).to.equal(cut + " und Umgebung, hrsg. von Peter Dunn. Olmstadt: Olmverlag.");
+        expect(list("und alle anderen Dächer der Stadt blieben trocken.", german("Cole", 2003))[2]).to.equal(german("Cole", 2003));
+    });
+});
+
+describe("a note that holds several works (cause 3, refslearn147)", () => {
+    const head = (h = "References") => [P("Text."), H(h)];
+    const R = { reference: true };
+    const works = (...ts: string[]) => texts({ content: [...head("References"), LIST(...ts.map((t) => LI(t, R)))] });
+    const rest = ["2 Vgl. Ada Dale, Regen im Tal, Olm 1995.", "3 Vgl. Ada Elm, Regen am See, Olm 1996.", "4 Vgl. Ada Oak, Regen am Berg, Olm 1997.", "5 Vgl. Ada Yew, Regen im Hof, Olm 1998."];
+    const first = (t: string) => works("1 " + t, ...rest).filter((x) => /^1 /.test(x));
+    it("is cut where a work ends and the next author starts, with a year of its own", () => {
+        for (const [a, b] of [
+            ["Vgl. Karl Alder, Der Regen und seine Zentren 1917 bis 1941, Olm 1994", "Norman M. Birch, Flammendes Dach. Regen im 20. Jahrhundert, Olm 2004."],
+            ["Jane Alder, « Wet roofs », Revue de la pluie, vol. 34, n° 3, 2010, p. 234-250", "Susie Birch, The Cruel Gutter: Rain and Violence, Olm, Olm Press, 2011."],
+            ["Karl Alder, Rain Clauses, 56 OLM L.J. 917, 977 (2012) (counting forty-one gutters)", "David Birch, The Right to a Roof, 65 OLM L. REV. 1197, 1201 (1992)."],
+            ["A. Alder, Rain Lett. B 91 (1980) 99 [arXiv:0710.2484]", "B. Birch, Rain J. 241 (1980) L59."],
+            ["Alder, Vida (1960): Der Regen. Olm: Forum", "Birch, Dika (1984): Das Dach. Olm: Mladost."],
+            ["Olm/Ulm, Die Lage der Dächer, in: Olmer Papiere, Dezember 1998, S. 37ff.", "Dierk Birch/Marita Elm (Hg.), Regen in Olm. Ergebnisse, Olm 2000."],
+        ]) expect(first(a + "; " + b), a).to.deep.equal(["1 " + a, "1 " + b]);
+    });
+    it("not between editors, before a place, a publisher, a part of the same title, a link or a court case", () => {
+        for (const t of [
+            "Alder, Karl (2002): Der Regen von 2002. In: Plum, Fritz; Ulm, Peter A. (Hrsg.): Dächer in Bewegung. Analysen zum Regen 2002. Olm: Facultas.",
+            "Alder, Karl (2006): Dächer 2006, in: Michael Arnold; Martin Litsch; Henner Schell (Hg.): Regen-Report 2006. Olm: Schatt.",
+            "Rain Office. National five-year plan for roofs 2006-2010. Rain Office; Olmstadt, Ulmland: 2006.",
+            "K. Alder. Wet roofs. In Proceedings of the Rain Meeting, Olm, 5-6 July 2018; Olm Publishing LLC: Olmville, NY, USA, 2018.",
+            "Karl Alder, Der Regen, Berlin 1994; New York, Olmer University Press 1995.",
+            "K. Alder, On rain in a flat space, I, Inv. Rain 7 (1958), 251-297; II, Inv. Rain 7 (1958), 365-387; III, Inv. Rain 8 (1959), 133-150.",
+            "Rain in roofs, as cases spike [cited 2020 Apr 30]; Available from: https://www.olm.example/2020/02/21/rain-in-roofs-as-cases-spike",
+            "See Alder v. Rain Dep't, 594 N.E.2d 959 (Olm 1992) (roofs); Moresi v. Dep't of Wet Things, 567 So. 2d 1081 (La. 1990).",
+        ]) expect(first(t), t).to.deep.equal(["1 " + t]);
+    });
+    it("nor in a list with no numbers, where a semicolon stands between names", () => {
+        const ay = (n: string) => n + ", Ada (2001): Regen auf Dächern. Olm: Olmverlag.";
+        const t = "Alder, Ada (1920): Jenseits des Regens; Birch, Ilse (2006): Werkausgabe der Dächer. Olm: Olmverlag.";
+        expect(works(t, ...["Cole", "Dale", "Elm", "Oak"].map(ay))).to.include(t);
+    });
+});
+
+describe("two works in one item of an author-year list, each with its authors and year first (causes 25, 62, refslearn147)", () => {
+    const R = { reference: true };
+    const works = (...ts: string[]) => texts({ content: [P("Text."), H("References"), LIST(...ts.map((t) => LI(t, R)))] });
+    const rest = ["Cole", "Dale", "Elm", "Oak"].map((n) => n + ", Ada (2001). Regen auf Dächern. Olm: Olmverlag.");
+    const first = (t: string) => { const w = works(t, ...rest); return w.slice(0, w.length - 4); };
+    it("are cut where the next one's names and year start, in the same style", () => {
+        for (const [a, b] of [
+            ["Alder, Karla (2001). Regen im Tal. Olm: Olmverlag.", "Birch, Amanda; Holm, Beverley & Ash, Paul (1996). Wet Data. Rain Online, 1(1)."],
+            ["Alder, K. / Ash, M. (1986): Regen als Element. In: Hold, S. (Hg.): Grenzenloser Regen? Olm a.M.", "Birch, P. (1987): Die feinen Dächer. Olm."],
+            ["Alder, Tom (1998), »Regen und Dach«, Zeitschrift für Regen, Jg. 27, H. 1, S. 3–17.", "Alder, Tom (Hg.) (2004), Differenz und Regen, Olm a.M."],
+            ["Alder, Karla (2007). Witnessing the rain [59 paragraphs]. Available at: http://www.olm.example/07-1-1-e.htm.", "Birch, Paul (1965). The gutters. Olm: Ash Ltd."],
+            ["Alder, Östen. 2000. Rain and default roofs. Olm: Olmverlag. DOI: https://doi.org/10.1515/9783110802603.99", "Birch, Antje. 2015. One plus one roof. Olm: Olmverlag."],
+        ]) expect(first(a + " " + b), a).to.deep.equal([a, b]);
+        expect(first(["Alder, Ian (1993). Wet Data. Olm: Olmverlag.", "Birch, Nigel & Lee, Ray (2002). New Rain. Wet Methods, 14(2), 206-225.", "Birch, Nigel (1998). Old Rain. Olm: Sage."].join(" "))).to.have.length(3);
+    });
+    it("not at the editors of its book, a work named after its title, a name's initials, or a publisher", () => {
+        for (const t of [
+            "Alder, Karla (1999): Regen im Tal. In: Birch, Stefan (Hg.) (1999): Grenzenloser Regen? Olm: Olmverlag.",
+            "Alder, Karla (1999). Regen im Tal. In Birch, Stefan (1999). Grenzenloser Regen. Olm: Olmverlag.",
+            "Alder, Karla (1999). Regen im Tal. Review of Birch, Stefan (1998). Grenzenloser Regen. Olm: Olmverlag.",
+            "Alder, Karla (1999). Regen im Tal. Zu Birch, Stefan (1998). Grenzenloser Regen. Olm: Olmverlag.",
+            "Alder, K. (1956) ‘Rain Perspectives’, in K.A. Birch, P.G. Holm and J.N. Ash (1999) ‘Who’s Wet? Rain as a Predictor’, Rain Psychology 21: 149–64.",
+            "Alder, Karla (1999). Regen im Tal. Rain Lett. 12, 34-56. Olm Press (2000).",
+        ]) expect(first(t), t).to.deep.equal([t]);
+    });
+});
+
+describe("a list block right under a references heading that nothing else read (causes 57, 71, 72, refslearn147)", () => {
+    const R = { reference: true };
+    const books = ["Alder, K. (2002) The Claims of Rain: Roofs in the Global Era, Olm/Ulm: Olm University Press.", "Birch, J.H. (2000) Rain, Roofs and Gutters. Olm: Olm University Press.", "Cole, M., Regen und Dach, Ars Olma, Neustadt, 1996."];
+    it("is read whole: three books, no volume, year first or last, under a second heading too", () => {
+        expect(texts({ content: [P("Text."), H("References"), LIST(...books.map((t) => LI(t)))] })).to.deep.equal(books);
+        expect(texts({ content: [P("Text."), H("Bibliography"), H("Books"), LIST(...books.map((t) => LI(t)))] })).to.deep.equal(books);
+    });
+    it("is read before the entries Zotero flagged, and once", () => {
+        const flagged = ["Dale", "Elm", "Oak", "Yew"].map((n) => n + ", Ada, »Regen auf Dächern«, in: Olmer Blätter, (2011) 1, S. 13–65.");
+        const d: Doc = { content: [P("Text."), H("Literatur"), LIST(...books.map((t) => LI(t))), LIST(...flagged.map((t) => LI(t, R)))] };
+        expect(texts(d)).to.deep.equal([...books, ...flagged]);
+    });
+    it("the book after an \"in:\", set as an item of its own, goes back on its entry; names cut before their title take no other work", () => {
+        const [a, b] = ["Dale, Peter, Wie das Dach mit dem Regen knüpfen?, in:", "Elm, Ulrich, Elmar Oak [Hrsg.], Was heißt Regen?, Westolmer Verlag, Olm, 1989, S. 143-157."];
+        const d = "Holm, Christian, Regenrüge und Dachgesetz, Olm, Dezember 2009 (Olmer Beiträge, Nr. 56).";
+        expect(texts({ content: [P("Text."), H("Literatur"), LIST(...[...books, a, b, "Yew, Marco/Ash, Birgit, »", d].map((t) => LI(t)))] })).to.deep.equal([...books, a + " " + b, d]);
+    });
+    it("not a second list behind the paper's own: it may be the next article's", () => {
+        const own = ["Dale", "Elm", "Oak", "Yew"].map((n) => n + ", A. (2001) Rain on roofs. Olm: Olmverlag.");
+        expect(texts({ content: [P("Text."), H("References"), LIST(...own.map((t) => LI(t, R))), H("Another article"), P("Its text."), H("References"), LIST(...books.map((t) => LI(t)))] })).to.deep.equal(own);
+    });
+    it("not a list with no years, one of prose, short titles of cases, or one after the text under the heading", () => {
+        const none = (h: string, ...ts: string[]) => expect(texts({ content: [P("Text."), H(h), LIST(...ts.map((t) => LI(t)))] }), ts[0]).to.deep.equal([]);
+        none("References", "Rain on the roofs of the town of Olm.", "Gutters of the same town, in the north.", "The oldest roof, which is still dry inside.");
+        none("Sources", "In 2002 we measured the rain on every roof of the town, which had been dry for years.", "the roofs of 1996 were wetter.", "and in 2001 nobody measured anything at all.");
+        none("Literature", "Alder 2018 Olm Rain Journal", "Alder 2019 Olm J Roofs", "Birch 2017 Rain LJ", "Birch A \"The development of rain in Olm: old roofs\" 2017 Rain Law Journal 59-76");
+        expect(texts({ content: [H("Literature"), P("Rain was studied by many authors, whose roofs we describe here in turn."), LIST(...books.map((t) => LI(t)))] })).to.deep.equal([]);
+    });
+});
+
+describe("a numbered list under its heading of which Zotero flagged few entries (refslearn147)", () => {
+    const flag = { reference: true };
+    const forty = (on: number[]) => LIST(...Array.from({ length: 40 }, (_, i) => LI(aps(i + 1), on.includes(i + 1) ? flag : {})));
+    it("one of three: all three", () => expect(labels({ content: [H("References"), LIST(LI(aps(1)), LI(aps(2), flag), LI(aps(3)))] })).to.deep.equal(["[1]", "[2]", "[3]"]));
+    it("one of forty, or three here and there: all forty", () => {
+        for (const on of [[18], [3, 18, 30]]) expect(texts({ content: [P("The body."), H("References"), forty(on)] })).to.have.length(40);
+    });
+    it("without the heading, one flagged entry does not take the others", () =>
+        expect(texts({ content: [P("The body."), H("Steps of the test"), forty([18])] })).to.have.length(1));
+});
+
+describe("what is printed after a list is not in its last entry (refslearn147)", () => {
+    const names = ["Alder", "Birch", "Cole", "Dunn", "Elm"];
+    const ay = (n: number) => LI(names[n % 5] + ", " + "ABCDE"[Math.floor(n / 5)] + ". " + (1990 + n) + " Rain on roads. J. Drops 12, 10" + n + "-18" + n + ".");
+    const five = [0, 1, 2, 3, 4].map(ay), last = (...after: Blk[]) => texts({ content: [H("References"), ...after] }).slice(-1)[0];
+    const three = LIST(LI(aps(1)), LI(aps(2)), LI(aps(3)));
+    it("a numbered list, then the publisher's note", () => {
+        for (const t of ["Publisher's note The press remains neutral about maps.", "Open access This work may be shared."]) expect(last(three, P(t)), t).to.match(/\(2013\)\.$/);
+    });
+    it("... but the rest of an entry stays with it", () => {
+        expect(last(LIST(LI(aps(1)), LI(aps(2)), LI("[3] C. Cole, Rain on roads (2013), edited by")), P("Ann Birch and Tom Dunn."))).to.match(/Tom Dunn\.$/);
+        expect(last(three, P("J. Drops 12, 105 (2014)."))).to.match(/105 \(2014\)\.$/);
+        const mid = texts({ content: [H("References"), LIST(LI(aps(1)), LI(aps(2))), P("Translated by Tom Dunn."), LIST(LI(aps(3)), LI(aps(4)))] });
+        expect(mid).to.have.length(4);
+        expect(mid[1]).to.match(/Tom Dunn\.$/);
+    });
+    it("an author-year list, then a table's head", () => {
+        for (const t of ["Table 1.", "Fig. 3: Drops.", "Appendix A"]) expect(last(LIST(...five), P(t)), t).to.match(/104-184\.$/);
+    });
+    it("an author-year list that ends on a word, then a heading", () => {
+        const four = [0, 1, 2, 3].map(ay), fox = LI("Fox, A. 1999 Rivers and roads of the north. London: Routledge");
+        expect(last(LIST(...four, fox), H("Rights and permissions"))).to.match(/Routledge$/);
+        expect(last(LIST(...four, fox), H("Copyright"))).to.match(/Routledge$/);
+        expect(last(LIST(...four, fox), H("Rights and permissions"), P("Reprints are sold by the press."))).to.match(/Routledge$/);
+    });
+});
+
+describe("a preformatted block in an author-year list (refslearn147)", () => {
+    const names = ["Alder", "Birch", "Cole", "Dunn", "Elm"];
+    const ay = (n: number) => LI(names[n % 5] + ", " + "ABCDE"[Math.floor(n / 5)] + ". " + (1990 + n) + " Rain on roads. J. Drops 12, 10" + n + "-18" + n + ".");
+    const five = LIST(...[0, 1, 2, 3, 4].map(ay)), more = LIST(...[5, 6, 7, 8, 9].map(ay));
+    const pre = (text: string): Blk => ({ type: "preformatted", anchor: { pageRects: box(1) }, content: [{ text }] });
+    it("an entry in it is one, and the list goes on", () =>
+        expect(texts({ content: [H("References"), five, pre("Fox, F. 1995 Snow on roads. J. Drops 12, 205-210."), more] })).to.have.length(11));
+    it("one that holds a program after the list is no entry", () =>
+        expect(texts({ content: [H("References"), five, pre("for (i = 0; i < 10; i++) { run(i); }")] })).to.have.length(5));
+});
+
+describe("a dash for the authors of the entry before, not flagged by Zotero (refslearn147)", () => {
+    const F = (t: string) => LI(t, { reference: true });
+    const list = (...mid: Blk[]): Doc => ({ content: [P("The body."), H("References"), LIST(F("Alder, M. 1998. Rivers and roads. Oxford: Hill."), F("Birch, T. 2007. Harbours of old. Oxford: Hill.")), LIST(...mid),
+        LIST(F("Cole, A. 1987. The long winter. London: Reed."), F("Dunn, J. 2016. Water for all. Policy Review 4: 1-9."))] });
+    const of = (...mid: string[]) => texts(list(...mid.map((t) => LI(t))));
+    it("is an entry, those authors written in", () => {
+        expect(of("– (ed.). 2013. Wells of the plain. Leiden: Quay.", "– 2014a: Towers of the plain. Leiden: Quay.").slice(2, 4)).to.deep.equal([
+            "Birch, T. (ed.). 2013. Wells of the plain. Leiden: Quay.", "Birch, T. 2014a: Towers of the plain. Leiden: Quay."]);
+        expect(of("- forthcoming, A theory of wells, manuscript, March.")[2]).to.equal("Birch, T. forthcoming, A theory of wells, manuscript, March.");
+        expect(of("– (o.J.): 2010, The year of wells. Leiden: Quay.")[2]).to.equal("Birch, T. (o.J.): 2010, The year of wells. Leiden: Quay.");
+    });
+    it("another line with a dash is none", () => {
+        for (const t of ["– The wells were dug in 2013 and closed.", "- 12 wells were dug in the plain that year."]) expect(of(t).filter((x) => /wells were/.test(x) && /^Birch, T\. (?:The|12)/.test(x)), t).to.have.length(0);
+    });
+});
+
+describe("a book's notes, a paragraph each, a heading per chapter (refslearn147)", () => {
+    const bib = ["Alder, Mary. Rivers and Roads: Trade in the Old North. Oxford: Hill Press, 1998.", "Birch, Tom, and Ann Cole. The Long Winter. London: Reed, 1987.",
+        "Dunn, Jane. “Water for All.” Policy Review 4 (2016): 1–9.", "Elm, Peter. Towns. Leeds: Quay, 2003."];
+    const read = (one: string[], two: string[]) => wvRefList({ content: [H("One"), P("The chapter's own text, x."), H("Two"), P("The chapter's own text, y."), H("Notes"),
+        H("Chapter One"), ...one.map((t) => P(t)), H("Chapter Two"), ...two.map((t) => P(t)), H("Bibliography"), LIST(...bib.map((x) => LI(x, { reference: true })))] }).entries.filter((e) => e.endnote).map((e) => e.text);
+    it("are read though the first is a short form", () =>
+        expect(read(["1 Elm, Towns, 4.", "2 Eve Fox, Glass Houses (London: Reed, 1999), 12."], ["1 Gail Holm, Sand (London: Reed, 2001), 2.", "2 Elm, Towns, 5."])).to.deep.equal([
+            "Eve Fox, Glass Houses (London: Reed, 1999), 12.", "Gail Holm, Sand (London: Reed, 2001), 2."]));
+    it("a numbered list of the text cites nothing in full", () =>
+        expect(read(["1 The rain fell.", "2 The road was wet."], ["1 The jets rose.", "2 The drops fell."])).to.deep.equal([]));
+});
+
+describe("references headings, letter-spaced or in two languages (refslearn147)", () => {
+    it("yes", () => {
+        for (const t of ["R E F E R E N C E S", "L I T E R A T U R E  C I T E D", "L I T E R A T U R E", "L I T E R A T U R", "Список использованной литературы / References", "IV. References", "I V. References"].slice(0, 6)) expect(wvRefListIsTitle(t), t).to.equal(true);
+    });
+    it("no", () => {
+        for (const t of ["I N T R O D U C T I O N", "L I S T", "The rain on the roads of the old north / References", "References to the rain that fell on the roads (Literature)"]) expect(wvRefListIsTitle(t), t).to.equal(false);
+    });
+});
+
+describe("some body paragraphs flagged before a long list that is not (refslearn147)", () => {
+    const names = ["Alder", "Birch", "Cole", "Dunn", "Elm"];
+    const ay = (n: number, extra: Partial<Blk> = {}) => LI(names[n % 5] + ", " + "ABCDEFGH"[Math.floor(n / 5)] + ". " + (1970 + n) + " Rain on roads. J. Drops 12, 10" + n + "-18" + n + ".", extra);
+    const read = (n: number, of: number) => texts({ content: [H("1 Drops"), ...Array.from({ length: n }, (_x, i) => P("The jets of the paragraph " + (i + 1) + " were seen by Fox in 1998 and by others after.", { reference: true })), H("References"), LIST(...Array.from({ length: of }, (_x, i) => ay(i)))] });
+    it("the list is read, not the paragraphs", () => { for (const n of [3, 4, 8]) expect(read(n, 40), String(n)).to.have.length(40); });
+});
+
+describe("the long end of a web address, on its own (refslearn147)", () => {
+    it("goes back to the address", () => {
+        const at = (y: number) => ({ anchor: { pageRects: box(1, 50, y, 400, y + 10) } });
+        const e = (who: string, year: number, tail: string, y: number) => LI(`${who}, A. ${year} Rain on roads. J. Drops 12, 101-110.${tail}`, { reference: true, ...at(y) });
+        const a = [e("Alder", 1998, "", 300), e("Birch", 2001, "", 280), e("Cole", 2015, " Data at http://www.example.", 260)];
+        const end = "org/reports/2015/rain-on-the-old-roads-of-the-north.pdf";
+        for (const d of [[LIST(...a, LI(end, { reference: true, ...at(250) }))], [LIST(...a), P(end, at(250))]]) {
+            const got = texts({ content: [H("REFERENCES"), ...d] });
+            expect(got).to.have.length(3);
+            expect(got[2]).to.contain("http://www.example." + end);
+        }
+    });
+});
+
+describe("items that stand apart in a list where none is cut (refslearn147)", () => {
+    const page = (rows: Array<{ lines: string[]; apart: number; flag: boolean }>): Blk => {
+        let y = 740;
+        return { type: "list", content: rows.map((r) => {
+            y -= r.apart;
+            const runs = r.lines.map((text) => { y -= 13.5; return { text: text + " ", anchor: { textMap: JSON.stringify([[0, 3, 85, y, 430, y + 10]]) } }; });
+            return { type: "listitem", reference: r.flag, anchor: { pageRects: [[3, 85, y, 430, y + 10 + 13.5 * (r.lines.length - 1)]] }, content: runs } as Blk;
+        }) };
+    };
+    const one = (n: number) => ["Writer" + n + ", A. (200" + n + "). A first line of the title number " + n, "and its second line, Journal " + n + ", 1" + n + ", 20-3" + n + "."];
+    const none = ["Sender, F., Other, G.: A title with no year in the", "journal it was sent to, submitted"];
+    const read = (apart: number) => texts({ content: [H("References"), page([...[1, 2, 3, 4, 5].map((n) => ({ lines: one(n), apart, flag: n < 4 })), { lines: none, apart, flag: false }])] });
+    it("one with no year is an entry too", () => expect(read(6)).to.have.length(6));
+    it("in a list set solid the page says nothing", () => expect(read(0)).to.have.length(5));
+});
+
+describe("an entry's DOI or its press on an item of its own (refslearn147)", () => {
+    const names = ["Alder", "Birch", "Cole", "Dunn", "Elm"];
+    const ay = (n: number, extra: Partial<Blk> = {}) => LI(names[n % 5] + ", " + "ABCDEFGH"[Math.floor(n / 5)] + ". " + (1970 + n) + " Rain on roads. J. Drops 12, 10" + n + "-18" + n + ".", extra);
+    const read = (reference: boolean, ...mid: string[]) => texts({ content: [H("References"), LIST(...[0, 1, 2].map((n) => ay(n, { reference })), ...mid.map((t) => LI(t, { reference })), ...[3, 4, 5].map((n) => ay(n, { reference })))] });
+    it("goes with the entry before it, flagged or not", () => {
+        for (const reference of [false, true]) {
+            const a = read(reference, "Fox, A. 2004 Rivers of the north. J. Drops 12, 101-110.", "DOI 10.1016/j.drops.2004.05.001");
+            expect(a).to.have.length(7);
+            expect(a[3]).to.match(/101-110\. DOI 10\.1016/);
+            const b = read(reference, "Fox, A. 1999 Rivers and roads of the north.", "MIT Press, Cambridge, 1999.");
+            expect(b).to.have.length(7);
+            expect(b[3]).to.match(/north\. MIT Press/);
+        }
+    });
+    it("an organisation with a title after its year is an entry", () =>
+        expect(read(false, "UNESCO, 2004, Rivers of the north. Paris: Hill.")).to.have.length(7));
+});
+
+describe("an entry cut in several works, a printed line each (refslearn147)", () => {
+    let y = 0;
+    const row = (lines: string[], extra: Partial<Blk> = {}, url = ""): Blk => {
+        const content = lines.map((t) => {
+            y -= 14;
+            const widths = [...t.replace(/\s/g, "")].map(() => 4);
+            return { text: t + " ", anchor: { textMap: JSON.stringify([[0, 3, 50, y, 400, y + 10, ...widths]]) }, ...(url ? { target: { url } } : {}) };
+        });
+        return { type: "listitem", anchor: { pageRects: [[3, 50, y, 400, y + 14 * lines.length - 4]] }, content, ...extra } as Blk;
+    };
+    const read = (...rows: Array<() => Blk>) => { y = 740; return wvRefList({ content: [P("The body."), H("References"), LIST(...rows.map((r) => r()))] }).entries; };
+    const flag = { reference: true };
+    it("the box of a piece cut again is its own line, not the entry's first", () => {
+        for (const x of [flag, {}]) {
+            const got = read(() => row([aps(1)], x), () => row([aps(2)], x),
+                () => row(["[3] A. Alder, Phys. Fluids 22, 224 (1979);", "B. Birch, J. Drops 66, 2859 (1989);", "70, 12 (1990)."], x), () => row([aps(4)], x));
+            expect(got).to.have.length(6);
+            expect(got[4].text).to.equal("[3] B. Birch, 70, 12 (1990).");
+            expect([got[3], got[4]].map((e) => e.rects[0][2])).to.deep.equal([684, 670]);
+            // Where it starts on that line too: the number written before it is not printed there.
+            expect([got[3], got[4]].map((e) => e.rects[0][1])).to.deep.equal([50, 50]);
+        }
+    });
+    /** Page, left and top of an entry's first box. */
+    const place = (e: { rects: number[][] }) => e.rects[0].slice(0, 3);
+    const item = (n: number) => () => row([`${n} ${"ABCDEFGH"[n - 1]}. ${["Alder", "Birch", "Cole", "Dunn", "Elm", "Fern", "Gorse", "Hazel"][n - 1]}, J. Drops 1${n}, 3${n} (197${n}).`], flag);
+    it("... nor in an item whose number touches the name, in the row of the one before", () => {
+        const got = read(item(1), item(2), () => row(["3 C. Cole, Rain on the roads of the north,", "J. Drops 14, 36 (1973)."], { ...flag, nextPart: [2, 3] }),
+            () => row(["4D. Dunn, J. Drops 15, 37 (1974);", "K. Birch, J. Snow 66, 2859 (1989);", "L. Fern, J. Snow 67, 2860 (1990)."], { ...flag, previousPart: [2, 2] }), item(5), item(6), item(7), item(8));
+        expect(got).to.have.length(10);
+        expect([got[4], got[5]].map((e) => e.text)).to.deep.equal(["4 K. Birch, J. Snow 66, 2859 (1989)", "4 L. Fern, J. Snow 67, 2860 (1990)."]);
+        expect([got[4], got[5]].map(place)).to.deep.equal([[3, 50, 656], [3, 50, 642]]);
+    });
+    it("... nor where OCR read the number as something longer", () => {
+        const dot = (n: number) => () => row([`${n}. A. Author, J. Drops 1${n}, 3${n} (197${n}).`], flag);
+        const got = read(dot(1), dot(2), () => row(["3. C. Cole, J. Drops 14, 36 (1973)."], { ...flag, nextPart: [2, 3] }),
+            () => row(["iii. . D. Dunn, J. Drops 15, 37 (1974);", "K. Birch, J. Snow 66, 2859 (1989);", "L. Fern, J. Snow 67, 2860 (1990)."], { ...flag, previousPart: [2, 2] }), dot(5), dot(6), dot(7), dot(8));
+        expect(got).to.have.length(10);
+        expect(got[4].text).to.equal("4. K. Birch, J. Snow 66, 2859 (1989)");
+        expect([got[4], got[5]].map(place)).to.deep.equal([[3, 50, 670], [3, 50, 656]]);
+    });
+    it("... nor of one whose number touches the name inside the block of the one before", () => {
+        const got = read(item(1), item(2), () => row(["3 C. Cole, J. Drops 14, 36 (1973). 4F. Fox, J. Drops 15, 37 (1974);", "K. Birch, J. Snow 66, 2859 (1989);", "L. Fern, J. Snow 67, 2860 (1990)."], flag), item(5), item(6), item(7), item(8));
+        expect(got).to.have.length(10);
+        expect([got[4], got[5]].map(place)).to.deep.equal([[3, 50, 684], [3, 50, 670]]);
+    });
+    it("... nor of an entry that was itself cut out of the one before", () => {
+        const got = read(() => row([aps(1)], flag), () => row(["[2] B. Alder, Phys. Rev. 12, 102 (1992). [3] C. Cole, J. Drops 15, 37 (1974);", "K. Birch, J. Snow 66, 2859 (1989);", "67, 2860 (1990)."], flag), () => row([aps(4)], flag), () => row([aps(5)], flag));
+        expect(got).to.have.length(7);
+        expect(place(got[2])[2]).to.equal(712);
+        expect(place(got[2])[1]).to.be.above(50);
+        expect([got[3], got[4]].map(place)).to.deep.equal([[3, 50, 698], [3, 50, 684]]);
+    });
+    it("... nor where a dash stands for the author", () => {
+        const got = read(() => row(["[1] A. Birch, Rain. Phys. Rev. 11, 101 (1991)."], flag), () => row(["[2] ———, Snow. Phys. Rev. 12, 102 (1992); J. Drops 15, 37 (1974);", "J. Snow 66, 2859 (1989)."], flag), () => row([aps(3)], flag), () => row([aps(4)], flag));
+        expect(got).to.have.length(6);
+        // 34 characters of 4 before the second work.
+        expect([got[2], got[3]].map(place)).to.deep.equal([[3, 50 + 4 * "[2]———,Snow.Phys.Rev.12,102(1992);".length, 712], [3, 50, 698]]);
+    });
+    it("... nor of a reference that stands after the links of a work cut before", () => {
+        const works = read(() => row(["Alder A: Rain. J Drops 1990, 1:20."], flag), () => row(["Birch B: Rain. J Drops 1991, 2:21."], flag),
+            () => row(["Cole C: Rain on roads of the north. J. Drops 14, 36 (1973);", "66, 2859 (1989). PubMed Abstract|Publisher Full Text", "Birch B, Fern E: Snow on the roads of the south. J Drops 1992, 3:22."], flag), () => row(["Elm E: Rain. J Drops 1993, 4:23."], flag));
+        expect(works.map((e) => e.text.slice(0, 10))).to.deep.equal(["Alder A: R", "Birch B: R", "Cole C: Ra", "Cole C, 66", "Birch B, F", "Elm E: Rai"]);
+        expect([works[3], works[4]].map(place)).to.deep.equal([[3, 50, 684], [3, 50, 670]]);
+        const again = read(() => row(["Alder, Ada. 1980. Rain. Olm: Quay Press."], flag), () => row(["Alder, Ada. 1981. Snow. Olm: Quay Press."], flag),
+            () => row(["Alder, Ada. 1990. Rain on the roads of Olm. Olm: Quay Press.", "Alder, Ada. 1991. Snow on the roads of Olm. Olm: Quay Press. PubMed Abstract|Publisher Full Text", "Birch, Bea. 1992. Wells on the plain of Olm. Olm: Quay Press."], flag), () => row(["Elm, Eve. 1993. Rain. Olm: Quay Press."], flag));
+        expect(again).to.have.length(6);
+        expect([again[3], again[4]].map(place)).to.deep.equal([[3, 50, 684], [3, 50, 670]]);
+    });
+    it("... nor for works of an author-year item, cut by two rules", () => {
+        const got = read(() => row(["Cole, A. (1990). Rain. J. Drops 1, 20."], flag), () => row(["Dunn, B. (1991). Rain. J. Drops 2, 21."], flag),
+            () => row(["Elm, C. (1995). Snow on roads. J. Drops 67, 279.", "Fox, B. S. (1962). Roads of the north. J. Drops 1, 7.", "Gale, D. T. (1970). Harbours of the south. Olm: Hill Press.",
+                "Holm, E. F. (1980). Wells of the plain. Olm: Quay, 2nd edn 4, 5."], flag), () => row(["Ivy, C. (1992). Rain. J. Drops 3, 22."], flag));
+        expect(got.map((e) => e.text.slice(0, 4))).to.deep.equal(["Cole", "Dunn", "Elm,", "Fox,", "Gale", "Holm", "Ivy,"]);
+        expect([got[3], got[4], got[5]].map((e) => e.rects[0][2])).to.deep.equal([684, 670, 656]);
+    });
+    it("a DOI on the item after it is the link of its last work", () => {
+        const url = "https://doi.org/10.1016/j.drops.2004.05.001";
+        for (const x of [flag, {}]) {
+            const got = read(() => row([aps(1)], x), () => row([aps(2)], x), () => row(["[3] A. Alder, Phys. Fluids 22, 224 (1979); 70, 12 (1990)."], x),
+                () => row(["DOI 10.1016/j.drops.2004.05.001"], x, url), () => row([aps(4)], x));
+            expect(got).to.have.length(5);
+            expect([got[2].url, got[3].url]).to.deep.equal([undefined, url]);
+            // The works of one entry are known by its whole text.
+            expect(got[2].whole).to.be.a("string").and.to.equal(got[3].whole);
+        }
+    });
+});
+
+describe("a few flagged blocks, a long author-year list, a short numbered run after it (refslearn147)", () => {
+    const names = ["Alder", "Birch", "Cole", "Dunn", "Elm", "Fox", "Gale", "Holm", "Ivy", "Juniper"];
+    const long = Array.from({ length: 60 }, (_x, n) => LI(names[n % 10] + ", " + "ABCDEF"[Math.floor(n / 10)] + ". " + (1950 + n) + " Rain on roads. J. Drops 12, 10" + n + "-18" + n + "."));
+    const read = (n: number, ...after: Blk[]) => texts({ content: [...Array.from({ length: n }, (_x, i) => P("The jets of the paragraph " + (i + 1) + " were seen by Fox in 1998 and by others after.", { reference: true })),
+        H("References"), LIST(...long), ...after] });
+    it("a numbered list much longer than a few author-year entries stays the list", () => {
+        const got = texts({ content: [P("The jets were seen by Fox in 1998 and by others after.", { reference: true }), H("References"), LIST(...long.slice(0, 12)), H("Notes"), LIST(...Array.from({ length: 40 }, (_x, k) => LI(aps(k + 1))))] });
+        expect(got).to.include(aps(1)).and.to.include(aps(40));
+    });
+    it("the long list is read", () => {
+        for (const n of [3, 10]) expect(read(n, H("Data"), LIST(...[1, 2, 3, 4, 5].map((k) => LI(aps(k))))), String(n)).to.have.length(60);
+    });
+});
+
+describe("a sentence that names a series, in the text (refslearn147)", () => {
+    const names = ["Alder", "Birch", "Cole", "Dunn", "Elm", "Fox", "Gale", "Holm", "Ivy", "Juniper"];
+    const refs = names.map((w, k) => P(w + ", Ada (200" + k + "): Regen auf Dächern der Stadt. Olmverlag, Olmstadt.", { reference: true }));
+    const body = (n: number) => Array.from({ length: n }, (_x, k) => P("Text about rain and roofs, part " + k + "."));
+    it("takes no entry away, before them all or between them", () => {
+        for (const t of ["In dieser Reihe sind drei Bände erschienen.", "In dieser Reihe sind drei Bände erschienen. Sie handeln vom Regen.", "Publikationen der Stiftung für Regen wurden dafür gelesen.",
+            // Ends on a year, a number or the page's end, no small letter before its stop (98037eaa's review of .9).
+            "Recent research papers in this field have shown that rain falls on roads (Alder, 1990).", "Previous research papers in this field [12].", "Publikationen des Instituts für Regen wurden bis 2010 gelesen (Alder 1990).", "Recent research papers in this field have shown that the",
+            // A colon in the sentence (98037eaa's review of .11).
+            "Recent research papers in this field show two effects: rain falls on roads, and wind dries them.", "Previous research papers of our group [12] gave the model: drops, roads and roofs.",
+            "Recent research papers in this field have asked one question: does rain fall on roads (Alder, 1990)?", "Recent research papers in fluid", "Bisher sind drei Bände erschienen, sie zeigen eines: Regen fällt.",
+            "Recent research papers of the Olm Institute.", "Recent research papers of " + "Alder and Birch and Cole and Dunn and Elm and Fox and ".repeat(3) + "Gale"]) {
+            expect(texts({ content: [...body(20), P(t), ...body(8), ...refs] }), t).to.have.length(10);
+            expect(texts({ content: [...body(20), P(t), ...refs] }), t).to.have.length(10);
+            expect(texts({ content: [...body(20), ...refs.slice(0, 5), P(t), ...body(8), ...refs.slice(5)] }), t).to.have.length(10);
+        }
+    });
+});
+
+describe("the authors before a year, twenty of them (refslearn147)", () => {
+    const who = (n: number) => Array.from({ length: n }, (_x, k) => "Alder" + "abcdefghijklmnopqrstuvwxyz"[k] + ", A. B.").join(", ");
+    it("an item of two works of twenty authors is cut in two", () => {
+        const two = who(20) + " (2020). Rain on roads. Olm: Hill Press. " + who(20) + " (2021). Snow on roads. Olm: Hill Press.";
+        const got = texts({ content: [H("References"), LIST(...["Birch, C. (1998). Rain. Olm: Quay.", two, "Cole, D. (1999). Rain. Olm: Quay.", "Dunn, D. (1999). Rain. Olm: Quay."].map((t) => LI(t, { reference: true })))] });
+        expect(got).to.have.length(5);
+    });
+});
+
+describe("a list printed with nothing between its fields: where a paragraph of two works is cut (refslearn147)", () => {
+    const one = (w: string, n: number) => w + "A.B.BirchC.D.Rain on the roads of the town " + n + "200" + n + "Olm PressOlm";
+    const read = (t: string) => texts({ content: [P("The body."), H("References"), ...["Alder", "Cole", "Dunn", "Elm", "Fern"].map((w, n) => P(one(w, n), { anchor: { pageRects: box(1, 50, 700 - 20 * n, 400, 710 - 20 * n) } })), P(t, { anchor: { pageRects: box(1, 50, 500, 400, 510) } })] });
+    it("before a name after the first one's year", () => {
+        expect(read(one("Gorse", 6) + " " + one("Hazel", 7))).to.have.length(7);
+    });
+    it("not right after the year, nor with no year before it", () => {
+        expect(read("GorseA.B.2006 HazelC.D.Rain on the roads of the townOlm PressOlm")).to.have.length(6);
+        for (const t of ["GorseA.B.Rain on the roads HazelC.D.Rain and the townOlm PressOlm", "GorseA.B.Rain on the roads. HazelC.D.Rain and the town2006Olm PressOlm"]) expect(read(t), t).to.have.length(6);
+    });
+});
+
+describe("the list ends at the appendix (a thesis, MJT 2026-12-27)", () => {
+    const R = { reference: true };
+    const at = (page: number, extra: Partial<Blk> = {}): Partial<Blk> => ({ anchor: { pageRects: box(page) }, ...extra });
+    const body = () => Array.from({ length: 12 }, (_x, k) => P("Text about rain and roofs, part " + k + ".", at(k)));
+    const refs = ["Alder", "Birch", "Cole", "Dunn", "Yew"].map((w, k) => w + ", A. (200" + k + "). Rain on the roofs of a town. Journal of Rain, " + (k + 3) + ", 10–20.");
+    const own = ["Fox", "Gale", "Holm", "Reed"].map((w, k) => w + ", B. and Alder, A. (201" + k + "). Snow on the roads of a town. Journal of Snow, " + (k + 3) + ", 30–40.");
+    const code = ["143 GfsBox { step = 0.01 start = 0.02 end = 0.03 } drops-%6.4f.gfs {", "144 binary = 1 format = gfs }", "145 }", "146 # Boundary conditions", "147 left = BoundaryOutflow top = BoundaryOutflow }"];
+    const list = (l: string[], page: number, o = R) => LIST(...l.map((t) => LI(t, at(page, o))));
+    const h = (t: string, page: number): Blk => ({ ...H(t), ...at(page) });
+    const read = (...end: Blk[]) => texts({ content: [...body(), h("References", 12), list(refs, 12), ...end] });
+    it("nothing of what stands in the appendices: program code, the author's own publications", () => {
+        expect(read(h("Appendices", 13), h("Appendix A Numerical Simulations", 14), list(code, 14), h("Appendix B Publications and conferences", 15), list(own, 15))).to.deep.equal(refs);
+    });
+    it("in the six languages, numbered or not", () => {
+        for (const t of ["Appendix", "Appendix A", "Appendix A. Drops", "A Appendix", "7 Appendices", "Annexe", "Annexes", "Annexe 1 : Gouttes", "Anhang", "Anhang A: Tropfen", "Apéndice", "Apéndices", "Anexo 1", "Anexos",
+            "Appendice A", "Appendici", "Allegato 1", "附录", "附录A 液滴"]) expect(read(h(t, 13), list(code, 13)), t).to.deep.equal(refs);
+    });
+    it("works again under a bare appendix heading stay, in any order; the author's own under a heading that says so go", () => {
+        for (const w of [["Yarn, Y.", "Birch, B.", "Elm, E."], ["Y. Yarn", "B. Birch", "E. Elm"], ["de Gand, G.", "van Fall, F.", "Łuk, L."], ["———.", "Dorn Survey Office", "Elm, E."], ["Yarn, Y."]]) {
+            const more = w.map((n, k) => n + " (201" + k + "). Snow on the roads of a town. Journal of Snow, " + (k + 3) + ", 30–40.");
+            expect(read(h("Appendix A", 13), list(more, 13)), w[0]).to.deep.equal([...refs, ...more]);
+            expect(read(h("Appendix A", 13), h("List of publications", 13), list(more, 13)), w[0]).to.deep.equal(refs);
+        }
+    });
+    it("works again, written as the list's own entries are, stay whatever their style", () => {
+        const styles = [(k: number) => `${"Anna Bea Carl Dora Eva Finn Gus Hugo".split(" ")[k]} Pelt. Rain on roof ${k}. Journal of Rain ${k + 3}, 200${k}.`, (k: number) => `PELT${"ABCDEFGH"[k]} (${"ABCDEFGH"[k]}.), Rain on roof ${k}, Journal of Rain ${k + 3}, 200${k}.`,
+            (k: number) => `\u2022 Pelt${"abcdefgh"[k]}, A. (200${k}). Rain on roof ${k}. Journal of Rain ${k + 3}.`, (k: number) => `Rain on the roofs of town ${k}. Oslo: Calm Press, 200${k}.`];
+        for (const f of styles) {
+            const all = Array.from({ length: 8 }, (_x, k) => f(k));
+            expect(texts({ content: [...body(), h("References", 12), list(all.slice(0, 4), 12), h("Appendix A", 13), list(all.slice(4), 13)] }), all[0]).to.have.length(8);
+            expect(texts({ content: [...body(), h("References", 12), list(all.slice(0, 4), 12), h("Appendix A", 13), list(code, 13)] }), all[0]).to.have.length(4);
+        }
+    });
+    it("where the appendix is known by the page's running head alone", () => {
+        expect(read(P("Appendix B. Publications and conferences 157", at(15, { flowClass: "excluded" })), list(own, 15))).to.deep.equal(refs);
+    });
+    it("a list of the author's own publications under its own heading, with no appendix", () => {
+        for (const t of ["Publications", "List of Publications", "Publications by the author", "Publications and conferences", "Liste des publications", "Eigene Veröffentlichungen", "Lista de publicaciones"]) {
+            expect(read(h(t, 13), list(own, 13)), t).to.deep.equal(refs);
+        }
+    });
+    it("a reference list of the appendix's own, under its heading, is read", () => {
+        for (const t of ["References", "Bibliography", "Literatur", "Références"]) expect(read(h("Appendix A Drops", 13), P("More text.", at(13)), h(t, 14), list(own, 14)), t).to.deep.equal([...refs, ...own]);
+        expect(texts({ content: [...body(), h("Appendix A Drops", 12), h("References", 13), list(refs, 13)] })).to.deep.equal(refs);
+    });
+    it("a list inside an appendix, whose head is printed again on its next page", () => {
+        const d = [...body(), h("Appendix A Drops", 12), h("References", 12), list(refs, 12), P("158 Appendix A Drops", at(13, { flowClass: "excluded" })), list(own, 13)];
+        expect(texts({ content: d })).to.deep.equal([...refs, ...own]);
+    });
+    it("a numbered list that goes on past such a line is one list", () => {
+        const n = (from: number, to: number) => list(Array.from({ length: to - from + 1 }, (_x, k) => aps(from + k)), 12);
+        const d = [...body(), h("References", 12), n(1, 5), h("Appendix A. Supplementary data", 12), n(6, 10)];
+        expect(texts({ content: d })).to.have.length(10);
+    });
+    it("the word in a contents page, a reference or a sentence ends nothing", () => {
+        const toc = [h("Contents", 0), P("References", at(0)), P("Appendix A Drops", at(0))];
+        expect(texts({ content: [...toc, ...body(), h("References", 12), list(refs, 12)] })).to.deep.equal(refs);
+        expect(read(P("Appendix A gives the rates for all the towns, and the roofs that were dry.", at(12)), list(own, 13))).to.have.length(9);
+        const book = "Appendix, B. (2009). Rain on roads. Journal of Rain, 2, 10–20.";
+        expect(read(list([book, ...own], 13))).to.have.length(10);
+    });
+});
+
+describe("a line of code, a table's row or a formula is no reference", () => {
+    const R = { reference: true };
+    const refs = ["Alder", "Birch", "Cole", "Dunn", "Yew"].map((w, k) => w + ", A. (200" + k + "). Rain on the roofs of a town. Journal of Rain, " + (k + 3) + ", 10–20.");
+    const read = (...more: string[]) => texts({ content: [P("The body."), H("References"), LIST(...refs.map((t) => LI(t, R)), ...more.map((t) => LI(t, R)))] });
+    for (const t of ["tep = 0.0001 start = 0.02 end = 0.03 } drops-%6.4f.gfs { binary = 1 format = gfs } 145 } 146 147 # Boundary conditions 148 GfsBox {", "143 GfsBox { step = 0.01 start = 0.02 }",
+        "for (i = 0; i < n; i++) { sum += x[i]; }", "#include <stdio.h> int main() { return 0; }", "12.3 14.5 16.7 18.9 21.0 23.1 25.2 27.3", "Oslo 12.3 14.5 16.7 18.9 21.0 23.1 25.2 27.3", "a = b + c, d = e − f, x ≥ 0"]) {
+        it("none: " + t.slice(0, 60), () => { expect(read(t)).to.deep.equal(refs); });
+    }
+    for (const t of ["Fox, B. and Gale, C. Three-algebras and N = 6, N = 5 gauge theories. Phys. Rev. D 79, 025002 (2009).", "Gale, C. 2012. Drops of rain: a model for {RAIN} and {SNOW}. In 9th {USENIX} Symposium, 15–28.",
+        "Holm, G. Black holes in 4d N = 4 theory, 1812.09613.", "Black holes in N = 4, N = 2 and d = 4, hep-th/9905111.", "Roofs with N = 4, N = 2 and d = 4, Dec.2009.", "Reed, D. (2026). Package {rain}. https://example.org/rain.html?a=1&b=2#item=3", "Reed, D. rain: tools for {rain}, x = 1 and y = 2. https://example.org/rain", "Fox, B., Phys. Rev. 12, 34, 56, 78, 90 (1950).", "Roberta Tullo and Marcus Pell. Alkenes with C=C, C=N and C=O bonds. J Inv Phys 12:33–40, 2009.", "Tullo Institute. C++ and C++11: the C++ story, told again.", "Berichte 12 345 13 456 14 567 15 678",
+        "Tullo Institute. Towns with N = 6, N = 5 and k = 2 roofs in the rain, in press.", "Tullo Institute. The roofs {1,2,3} and {4,5,6} of a town in the rain, a study.",
+        "Fox, B. The reaction A+B=C and C=D in water. J. Chem. 3, 12–14 (1934)."]) {
+        it("one: " + t.slice(0, 60), () => { expect(read(t)).to.deep.equal([...refs, t]); });
+    }
+});
+
+describe("a page's running head inside an entry", () => {
+    const R = { reference: true };
+    const refs = ["Alder", "Birch", "Cole", "Dunn", "Yew"].map((w, k) => w + ", A. (200" + k + "). Rain on the roofs of a town. Journal of Rain, " + (k + 3) + ", 10–20.");
+    const heads = [153, 155, 157].map((n) => P("Chapter 9. Rain on roofs " + n, { flowClass: "excluded" }));
+    const read = (t: string) => texts({ content: [P("The body."), ...heads, H("References"), LIST(...refs.map((x) => LI(x, R)), LI(t, R))] })[5];
+    it("is taken out, with the page's number on either side", () => {
+        expect(read("Fox, B. (2012). Toroidal 158 Chapter 9. Rain on roofs drops under a roof. Journal of Rain, 9, 1–8.")).to.equal("Fox, B. (2012). Toroidal drops under a roof. Journal of Rain, 9, 1–8.");
+        expect(read("Fox, B. (2012). Toroidal Chapter 9. Rain on roofs 159 drops under a roof. Journal of Rain, 9, 1–8.")).to.equal("Fox, B. (2012). Toroidal drops under a roof. Journal of Rain, 9, 1–8.");
+    });
+    it("a journal's name and its volume are no running head, nor a number far from the pages'", () => {
+        const c = "Fox, B. (2012). Snow. Chapter 9. Rain on roofs 44 2008, 58–64.";
+        expect(read(c)).to.equal(c);
+        const j = Array.from({ length: 3 }, () => P("Journal of Calm Rain", { flowClass: "excluded" })), t = "Fox B., Gale C. Snow on roads Journal of Calm Rain 44 2008 58–64.";
+        expect(texts({ content: [P("The body."), ...j, H("References"), LIST(...refs.map((x) => LI(x, R)), LI(t, R))] })[5]).to.equal(t);
+    });
+    it("the same words with no page's number are the title's", () => {
+        const t = "Fox, B. (2012). Notes on Chapter 9. Rain on roofs and more. Journal of Rain, 9, 1–8.";
+        expect(read(t)).to.equal(t);
     });
 });

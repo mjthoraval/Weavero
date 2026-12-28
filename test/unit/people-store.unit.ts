@@ -99,4 +99,10 @@ describe("lib/people-store -- one serializer for both writers", () => {
     it("writes no empty tagColors list", () => {
         expect(wvPpStoreDoc(people, [])).to.not.have.property("tagColors");
     });
+    it("only the Google Scholar line goes in the field 1.3.x reads, not another value the user chose", () => {
+        const disk = (lines: object[]) => JSON.parse(JSON.stringify(wvPpStoreDoc([wvPpNormalizeRecord({ id: "p1", last: "L", first: "F", lines })!], null))).people[0];
+        const place = { fact: "institution", value: "Silt Institute", source: "me", status: "chosen" };
+        expect(disk([place])).to.not.have.property("scholar");
+        expect(disk([place, { fact: "scholar", value: "AbCdEfGhIjKl", source: "me", status: "chosen" }]).scholar).to.equal("AbCdEfGhIjKl");
+    });
 });

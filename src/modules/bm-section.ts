@@ -31,6 +31,9 @@ export const WV_BMSEC_LAST_PREF = "weavero.bmSection.last";
 export const WV_BMSEC_LAST_H_PREF = "weavero.bmSection.lastH";
 export const WV_BMSEC_MIGRATED_PREF = "weavero.bmSection.migrated";
 
+/** The section's height while none was dragged (left-tabs-lock.ts). */
+export const WV_BMSEC_DEF_H = 180;
+
 /** A window's section, resolved. `h` 0: the part's default height. */
 export interface WvBmSec { shown: boolean; top: boolean; folded: boolean; h: number }
 
@@ -103,6 +106,18 @@ class _BmSectionMixin {
                 try { Zotero.Prefs.set(WV_BMSEC_LAST_PREF, next.shown ? (next.top ? "top" : "bottom") : ""); } catch (e) {}
             }
             if ("h" in patch && next.h > 0) {
+                // The same for their height: a shown section without its own keeps the one it has, or it took
+                // this one at its next fit (review 2026-12-27; guard bm-button.spec.js).
+                for (const w of wvMainWins()) {
+                    if (w === win) continue;
+                    try {
+                        const own = this._wvBmpState(w).by.button as Record<string, unknown> | undefined;
+                        if (own && typeof own.h === "number" && own.h > 0) continue;
+                        const o = this._wvBmSecState(w);
+                        if (!o.shown) continue;
+                        this._wvBmpSetLayoutState(w as WvBmWin, "button", { shown: true, ...(o.top ? { top: true } : {}), ...(o.folded ? { folded: true } : {}), h: Math.round(o.h) || WV_BMSEC_DEF_H });
+                    } catch (e) { Zotero.debug("[Weavero] bookmarks section: another window's height: " + wvTabSessionErrText(e)); }
+                }
                 try { Zotero.Prefs.set(WV_BMSEC_LAST_H_PREF, Math.round(next.h)); } catch (e) {}
             }
             this._wvBmpSetLayoutState(win as WvBmWin, "button", slice);

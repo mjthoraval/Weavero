@@ -77,7 +77,7 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
-    it("from the line to the page's end, flush at the right; the tabs' row and its window button end before it", async function () {
+    it("from the line to the page's end, flush at the right; the tabs' row ends before it, the window button can be clicked", async function () {
         for (const some of [false, true]) {
             if (some) await pick(2);
             const S = R(sec()), P = R(ip()), at = some ? "a publication" : "nothing selected";
@@ -87,9 +87,8 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
             const nav = R(ip().querySelector(".wv-pp-ip-nav"));
             assert.closeTo(nav.top, P.top, 1, at + ": its icons too");
             assert.closeTo(nav.bottom, P.bottom, 1);
-            const head = sec().querySelector(".wv-pp-sectitle"), btn = head.querySelector(".wv-pp-popbtn");
-            assert.isAtMost(R(btn).right, P.left, at + ": the window button at the left of the pane");
-            assert.isAtLeast(R(btn).right, P.left - 40, at + ": at the end of its row");
+            const head = sec().querySelector(".wv-pp-sectitle"), btn = head.querySelector(".wv-pp-popbtn[data-wv-pp-popof='works']");
+            assert.isAtMost(R(head).right, P.left, at + ": the row at the left of the pane");
             const hit = win.document.elementFromPoint(R(btn).left + R(btn).width / 2, R(btn).top + R(btn).height / 2);
             assert.isTrue(btn.contains(hit), at + ": the button can be clicked");
             const table = R(sec().querySelector(".wv-pp-wtable"));
@@ -132,8 +131,7 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
     it("the publications in their own window: the same place", async function () {
         const w = wv._wvPpPopOpen(win);
         await until(() => w._wvPpPopReady && w.document.querySelector(".wv-pp-wtable .row"), "the window");
-        w.resizeTo(1200, 800);
-        await until(() => w.innerWidth > 1000, "its width");
+        await until(() => { if (w.innerWidth > 1000) return true; w.resizeTo(1200, 800); return false; }, "its width");
         await wvT.sleep(300);   // fixed-wait: the window's container queries.
         const S = w.document.querySelector("[data-wv-pp-sec='works']"), P = R(ip(S));
         assert.closeTo(P.top, R(S).top, 1);
@@ -142,7 +140,7 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
         assert.isTrue(seen(toggle(S)));
     });
 
-    it("Google Scholar's and Semantic Scholar's figures: at the left after OpenAlex's, the numbers over their names, the source and its date; the tooltip, a click and Enter as before", function () {
+    it("Google Scholar's and Semantic Scholar's figures: at the left after OpenAlex's, the numbers beside their names, the source and its date; the tooltip, a click and Enter as before", function () {
         const info = sec().querySelector(".wv-pp-winfo"), groups = Array.from(info.querySelectorAll(".wv-pp-stats"));
         assert.lengthOf(groups, 3);
         const [oa, a, b] = groups, gs = [a, b].find((x) => x.hasAttribute("data-wv-pp-gs")), s2 = [a, b].find((x) => x.hasAttribute("data-wv-pp-s2"));
@@ -156,8 +154,9 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
         for (const g of [gs, s2]) {
             assert.strictEqual(win.getComputedStyle(g.querySelector(".wv-pp-stat-v")).fontSize, win.getComputedStyle(oa.querySelector(".wv-pp-stat-v")).fontSize, "the same form");
             assert.isAtMost(R(g).right, R(ip()).left, "in the list's column");
+            assert.isTrue(seen(g), "shown, whatever the room: with the others or on the thin line under the tabs");
             const first = g.querySelector(".wv-pp-stat-v");
-            assert.isBelow(R(first).top, R(first.nextElementSibling).top, "a number over its name");
+            assert.isTrue(R(first).top < R(first.nextElementSibling).bottom && R(first.nextElementSibling).top < R(first).bottom, "a number beside its name, on one line (taboneline150)");
             assert.strictEqual(g.getAttribute("role"), "link");
             assert.isOk(g.getAttribute("title"));
             assert.match(plain(g.getAttribute("aria-label")), /\d/);
@@ -268,10 +267,9 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
     });
 
     it("a narrow page: the pane under the list as before, whatever was collapsed; no toggle there", async function () {
-        const m = q(".wv-pp-main[data-wv-pp-record]");
         wv._wvPpIfShut(win, true);
         try {
-            m.style.flex = "none"; m.style.minWidth = "0"; m.style.maxWidth = m.style.width = "600px";
+            wvT.pageWidth(win, 600);
             await pick(1);
             await wvT.sleep(200);   // fixed-wait: the container queries.
             assert.isAtLeast(R(ip()).top, R(sec().querySelector(".wv-pp-wtable")).bottom - 1, "under the list");
@@ -282,6 +280,6 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
             icon.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1, view: win }));
             assert.strictEqual(Zotero.Prefs.get(SHUT), 1, "an icon pressed here leaves it collapsed in a wide page");
         }
-        finally { for (const k of ["flex", "minWidth", "maxWidth", "width"]) m.style[k] = ""; }
+        finally { wvT.pageWidth(win, 0); }
     });
 });

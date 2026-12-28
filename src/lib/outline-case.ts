@@ -72,11 +72,13 @@ export function wvOlNumberPrefix(title: string): string {
 }
 
 const WORD = /[\p{L}\p{N}]+/gu;
-// An apostrophe right after a one-letter word: an elided article or pronoun
+// An apostrophe right after one of these letters: an elided article or pronoun
 // (French L', D', C', M'; Italian L'), never a numeral, though L, D, C, M
-// are valid ones. Zotero's Sentence case lowers them: "L'impact d'une goutte
+// are valid ones (I and V are not elided: "I'm", "Henry V's"). Zotero's Sentence case lowers them: "L'impact d'une goutte
 // sur l'eau" (review 2026-12-02; the rule had put back "D'une", "L'eau").
-const ELISION = /^['’ʼ]/;
+const ELISION = /^[LDCM]['’ʼ]/;
+// The letter that ends a contraction: "I'm", "we'd".
+const CONTRACTED = /\p{L}['’ʼ]$/u;
 
 /** Put back the capitals of the protected words of `before` into `after`,
  *  word by word. Only when the function changed nothing but letter case (the
@@ -90,7 +92,8 @@ function keepProtected(before: string, after: string): string {
     let out = "", at = 0;
     for (let i = 0; i < b.length; i++) {
         if (!wvOlKeepsCase(a[i][0]) || a[i][0] === b[i][0]) continue;
-        if (a[i][0].length === 1 && ELISION.test(before.slice((a[i].index || 0) + 1))) continue;
+        const from = a[i].index || 0;
+        if (a[i][0].length === 1 && (ELISION.test(before.slice(from)) || CONTRACTED.test(before.slice(0, from)))) continue;
         const idx = b[i].index || 0;
         out += after.slice(at, idx) + a[i][0];
         at = idx + b[i][0].length;

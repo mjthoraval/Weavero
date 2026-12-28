@@ -29,7 +29,7 @@ describe("Weavero — a setting changed while two main windows are open reaches 
         w2 = await wvT.openMainWindow();
         assert.ok(w2, "fixture: a second main window");
         await sleep(3000);   // its wiring: the tabs menu panel's setup retries once a second until upgraded
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         await sleep(500);
     });
 

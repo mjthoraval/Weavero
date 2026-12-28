@@ -16,7 +16,7 @@ import { wvOaKeyClean } from "./openalex";
 /** Where a user asks for a key: a form; the key comes by email. */
 export const WV_S2_KEY_PAGE = "https://www.semanticscholar.org/product/api#api-key-form";
 
-/** The pref the key lives in (Settings > Weavero > Researchers; "" = none), beside Weavero's own branch as
+/** The pref the key lived in as text until keystore141 (lib/key-services.ts; "" = none), beside Weavero's own branch as
  *  lib/openalex.ts WV_OA_KEY_PREF; and its name in the first test builds of 1.4.0. */
 export const WV_S2_KEY_PREF = "weaveroKeys.semanticScholar";
 export const WV_S2_KEY_PREF_FIRST = "weavero.semanticScholarApiKey";

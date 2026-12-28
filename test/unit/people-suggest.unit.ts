@@ -15,6 +15,7 @@ import type { WvSlBand, WvSlLayout, WvSlOpts } from "../../src/lib/people-tree";
 import { wvPpLinkQueue, wvPpQueueGroups, wvPpLinkBand, wvPpQueueKey, wvPpQueueNext, wvPpQueueKept } from "../../src/lib/people-list";
 import { wvPpNewRecord, wvPpMerge, wvPpAct } from "../../src/lib/people-record";
 import type { WvPpLine, WvPpRecord } from "../../src/lib/people-record";
+import { wvPpFollowEntries } from "../../src/lib/people-sources";
 
 // A 240 x 96 card (the screen's are as high as what they hold: people-tree-card.unit.ts), 18 px between cards, 48 px between rows.
 const O: WvSlOpts & { h: number } = { width: 900, w: 240, minW: 168, h: 96, gx: 18, gy: 48, rail: 16, maxCols: 4, label: 18 };
@@ -193,6 +194,9 @@ describe("lib/people-tree -- wvLtSuggestLayout()", () => {
         expect(rowsOf(lay)).to.deep.equal([["b", "c"], ["me"], ["z", "a"]]);
         expect(lay.edges.map((e) => e.key)).to.deep.equal(["b", "c", "z", "a"]);
     });
+    it("maxCols 0: no cap", () => {
+        expect(wvLtSuggestLayout("me", cardsOf(0, 9), Object.assign({}, O, { width: 3000, maxCols: 0 })).cols).to.equal(11);
+    });
 });
 
 const NOW = new Date("2026-12-02T10:00:00Z");
@@ -256,5 +260,17 @@ describe("lib/people-list -- the Suggested links pictures", () => {
         // Only students suggested: no advisor drawn (the picture stays the question asked).
         const b = rec("Alder", "Em", [["link.advisor", "Ada Nomen", "thesesfr"], ["link.student", "Mo Nash", "wikidata"]]);
         expect(wvPpQueueKept(b, wvPpLinkQueue([b]))).to.deep.equal([]);
+    });
+    it("the names of the Feeds list: each person once, no empty one, no profile yet", () => {
+        expect(wvPpFollowEntries(null, ["Ada  Quill", "A. Quill", " ", "Dorvin Lostrel"])).to.deep.equal([
+            { name: "Ada Quill", last: "Quill", first: "Ada", openalex: [], confidence: "" }, { name: "Dorvin Lostrel", last: "Lostrel", first: "Dorvin", openalex: [], confidence: "" }]);
+    });
+    it("wvPpLinkQueue: one link given by two sources, confirmed by one or kept by the user, is not asked about", () => {
+        const a = rec("Quill", "Bo", [["link.advisor", "Ada Nomen", "thesesfr"], ["link.advisor", "Ada Nomen", "openalex"]]);
+        expect(wvPpLinkQueue([a])).to.deep.equal([]);
+        const b = rec("Alder", "Em", [["link.student", "Di Marsh", "openalex"]]);
+        wvPpAct(b, "link.student", "Di Marsh", "keep");
+        wvPpMerge(b, [{ fact: "link.student", value: "Di Marsh", source: "wikidata", status: "suggested" }], "2026-12-02");
+        expect(wvPpLinkQueue([b])).to.deep.equal([]);
     });
 });

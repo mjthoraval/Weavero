@@ -76,7 +76,7 @@ describe("Weavero — disabling Weavero from the Plugins Manager", function () {
         assert.isOk(cd.getElementById("wv-pm-searchbox"), "Weavero back: its box again");
     });
 
-    // G-20261220-23 (GUI campaign 20261220-1729-mjt-X, Zotero 11.0-beta.14, dev.27): after Weavero is switched off
+    // G-20261220-23 (GUI campaign 20261220-1729-linux-a-X, Zotero 11.0-beta.14, dev.27): after Weavero is switched off
     // with the pointer on its toggle, the search box that stays (above) took clicks and typing, then vanished with
     // the typed keys at the first click; and a re-enable within ~1 s gave TWO search boxes, one above the other.
     // The list is held here by `hasMenuOpen` (one of _wvPMWhenListLetGo's three holds), because a re-enable's new box

@@ -349,7 +349,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
     });
 
     it("Semantic Scholar busy, with a key: the wait is said, asked five times, then said busy and offered again; the rest is kept", async function () {
-        Zotero.Prefs.set(wvT.lib().WV_S2_KEY_PREF, "wvFAKEkey0000");
+        wvT.key("s2", "wvFAKEkey0000");
         try {
             const r = await refused();
             assert.lengthOf(r.asked.filter((k) => k === "batch"), 5);
@@ -360,7 +360,7 @@ describe("Weavero — Researchers: Look Up What Is Missing", function () {
             assert.include(txt(gap("s2Figures")), "Semantic Scholar is busy. Try again in a minute.");
             assert.isNull(r.d.querySelector("[data-wv-pp-s2key]"), "no word of a key");
         }
-        finally { Zotero.Prefs.set(wvT.lib().WV_S2_KEY_PREF, ""); }
+        finally { wvT.key("s2", ""); }
     });
 
     it("600 px wide, the list of what each gave and the button inside the page", async function () {

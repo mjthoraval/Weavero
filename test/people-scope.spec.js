@@ -59,6 +59,7 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
     const SELF = ["Winterfold", "Ada"];
 
     before(async function () {
+        colls.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleTabClose", "_wvPeopleTabRender", "_wvPeopleRootOf", "_wvPeopleCacheWrite", "_wvPeopleWtProbe", "_wvPeopleWfPick", "_wvPeopleWfClear",
             "_wvPeopleLibIndexBuild", "_wvPeopleViewOf", "_wvPeopleUtabSet", "_wvPeopleScopeSync", "_wvPeopleScopeSum"]) wvT.method(m);
@@ -129,15 +130,28 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
         assert.deepEqual(["all", "lib", "oa"].map((p) => chip(p).querySelectorAll(".wv-pp-scmark svg").length), [0, 1, 1], "one mark a part: the green dot, the grey ring");
         const row = head().getBoundingClientRect(), last = chip("oa").getBoundingClientRect();
         assert.isAtMost(last.right, row.right + 0.5, "in the row");
-        assert.isAbove(chip("all").getBoundingClientRect().left, q(".wv-pp-uhead [role='tablist'] [role='tab']:last-of-type").getBoundingClientRect().right, "after the tabs");
+        assert.isAbove(chip("all").getBoundingClientRect().left, Math.max(...Array.from(head().querySelectorAll("[role='tablist'] [role='tab']")).map((t) => t.getBoundingClientRect().right)), "after the tabs");
         assert.include(plain(chip("lib").title), "In your libraries: " + N.lib);
         assert.deepEqual(chip("oa").title.split("\n").slice(0, 2).map(plain), ["Only online: " + N.oa, "From OpenAlex"], "where they come from is in the tooltip");
         const info = q("[data-wv-pp-sec='works'] .wv-pp-wtools");
-        assert.isNotOk(info && info.querySelector(".wv-pp-winfo .wv-pp-muted:not([data-wv-pp-counted])"), "no counts sentence in the toolbar");
+        assert.isNotOk(info && info.querySelector(".wv-pp-winfo .wv-pp-muted:not([data-wv-pp-counted], [data-wv-pp-nooa])"), "no counts sentence in the toolbar");
         assert.notInclude(txt(info), "in your libraries");
         const line = txt(q(LIB + " .wv-pp-wkheadrow"));
         assert.include(line, N.all + " publications");
         assert.include(line, "1998–2026");
+        // Where they come from is said beside their number, the whole sum in its tooltip and in All's (MJT 2026-12-25 18:21: "I
+        // still don't know where the 1434 publications are from?").
+        assert.deepEqual(qa(LIB + " .wv-pp-wkheadrow .wv-pp-wksplit").map((e) => plain(txt(e))), [P.length + " from OpenAlex", N.lib + " in your libraries"]);
+        const both = P.filter((p) => p.lib).length, sum = ["From OpenAlex and in your libraries: " + both, "Only from OpenAlex: " + (P.length - both), "Only in your libraries: 2"];
+        assert.strictEqual(P.length + 2, N.all, "fixture: the three add up");
+        const says = plain(q(LIB + " .wv-pp-wkhead").title).split("\n");
+        assert.deepEqual(says.slice(0, 4), ["The publications listed, each counted once", ...sum]);
+        assert.match(says[4], /in My Library · \d+ in group libraries$/, "which of your libraries: here");
+        assert.deepEqual(plain(chip("all").title).split("\n").slice(1, 5), ["The publications listed, each counted once", ...sum]);
+        // The one number over the list is the rest of the total.
+        const others = q("[data-wv-pp-sec='works'] .wv-pp-muted[data-wv-pp-nooa]");
+        assert.strictEqual(plain(txt(others)), "+ 2 not in OpenAlex");
+        assert.include(plain(others.title), "Only in your libraries: 2");
         // "All" is seen as the current one, with a neutral fill; a part chosen has the accent instead.
         const fill = (p) => win.getComputedStyle(chip(p)).backgroundColor;
         const rest = fill("lib"), all = fill("all");
@@ -162,6 +176,8 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
             for (const dark of [0, 1]) {
                 Services.prefs.setIntPref(DARK, dark);
                 await wvT.sleep(300);   // fixed-wait: the theme settles.
+                // The page drawn again can have its chips and its list before its chart (2026-12-26, a busy disk: no bar to read).
+                await until(() => bar(false) && bar(true), dark + ": the chart's bars");
                 assert.strictEqual(fill(bar(false)), markInk("lib"), dark + ": yours, the green of the dot");
                 // On the dark page the ring's grey, brighter than the green, would take the eye (master 2026-12-23 21:47).
                 assert.strictEqual(fill(bar(true)), dark ? "rgb(110, 110, 110)" : markInk("oa"), dark + ": the others, a grey");
@@ -256,13 +272,13 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
             assert.deepEqual([...states].sort(), [false, true], "shown and hidden by the room");
         }
         finally { h.style.width = ""; wv._wvPeopleScopeFit(win); }
-        // One part alone, or a finer choice: the share stays the whole part's, and is not said of a piece of it.
+        // One part alone, or a finer choice: the share stays the whole part's.
         await mouse(chip("lib"));
         await drawnFor(N.lib, "In Your Libraries");
         assert.strictEqual(plain(txt(pct())), share, "of them all, whatever is shown");
         wv._wvPeopleWfPick(win, "kind", ["pdf"], null);
         await drawnFor(N.pdf, "with a PDF");
-        assert.isNull(pct(), "beside \"" + N.pdf + " of " + N.lib + "\" it would be read as theirs");
+        assert.strictEqual(plain(txt(pct())), share, "a finer choice too");
         // OpenAlex's list read in part, back to 2015 (worksall141): of the years read whole, with your two items it lacks.
         const c = await wv._wvPeopleCacheRead(rec.id);
         try {
@@ -272,21 +288,24 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
             await until(() => pct() && plain(txt(pct())) === some + " since 2016", "of the years read: " + (pct() && plain(txt(pct()))));
             assert.strictEqual(tip()[1], mine + " of " + of + " publications since 2016 (" + some + ")");
             assert.include(tip()[2], P.length + " of OpenAlex’s 92 publications were read, back to 2015");
-            // The legend is there for what the choice does not say; in a short row where your copies are goes before it changes line.
+            // The legend is there for what the choice does not say; in a short row it goes under the line, whose every part stays in sight.
             assert.deepEqual(qa(LIB + " .wv-pp-wklegend > span").map(txt), ["Not read from OpenAlex"]);
             const row = q(LIB + " .wv-pp-wkheadrow"), forms = [];
-            for (let px = Math.round(row.getBoundingClientRect().width); px >= 300; px -= 20) {
+            for (let px = 900; px >= 200; px -= 20) {
                 row.style.width = px + "px";
-                const first = q(LIB + " .wv-pp-wkn").getBoundingClientRect(), lg = q(LIB + " .wv-pp-wklegend").getBoundingClientRect(), box = q(LIB + " .wv-pp-wksplits").getBoundingClientRect();
-                const shown = [...row.querySelectorAll(".wv-pp-wksplit")].map((e) => e.getBoundingClientRect()).filter((b) => b.top < box.bottom - 2);
-                for (const b of shown) assert.isAtMost(b.right, box.right + 0.5, px + ": a part shown is whole");
-                const same = Math.abs(lg.bottom - first.bottom) < 4;
-                if (same && shown.length) assert.isAtMost(shown[shown.length - 1].right, lg.left, px + ": not under the legend");
-                const f = (same ? "beside" : "under") + shown.length;
+                const lg = q(LIB + " .wv-pp-wklegend").getBoundingClientRect(), box = q(LIB + " .wv-pp-wkheadclip").getBoundingClientRect();
+                const parts = [...row.querySelectorAll(".wv-pp-wkhead > span")].map((e) => e.getBoundingClientRect());
+                assert.lengthOf(parts, 4, "the number, the years, OpenAlex, your libraries");
+                for (const b of parts) {
+                    assert.isTrue(b.height > 0 && b.top >= box.top - 0.5 && b.bottom <= box.bottom + 0.5, px + ": a part is in sight, whole");
+                    assert.isTrue(b.right <= lg.left + 0.5 || b.bottom <= lg.top + 0.5, px + ": not under the legend");
+                    assert.isAtMost(b.right, row.getBoundingClientRect().right + 0.5, px + ": in the row");
+                }
+                const f = lg.top >= box.bottom - 0.5 ? "under" : "beside";
                 if (forms[forms.length - 1] !== f) forms.push(f);
             }
             row.style.width = "";
-            assert.deepEqual(forms.slice(0, 3), ["beside2", "beside1", "beside0"], "the split first: " + forms);
+            assert.deepEqual(forms, ["beside", "under"], "the legend goes under, once");
         }
         finally { await wv._wvPeopleCacheWrite(rec.id, c); await fresh(); await until(() => pct() && tip()[1] === N.lib + " of " + N.all + " publications (" + share + ")", "the list whole again"); }
     });
@@ -367,10 +386,11 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
         // From the funnel: the papers with a PDF only.
         wv._wvPeopleWfPick(win, "kind", ["pdf"], null);
         await drawnFor(N.pdf, "with a PDF");
-        assert.strictEqual(plain(part("lib")), N.pdf + " of " + N.lib);
+        assert.strictEqual(plain(part("lib")), String(N.lib), "its number stays");
+        assert.include(plain(chip("lib").title), "Shown now: " + N.pdf + " of " + N.lib);
         assert.strictEqual(says(), "Library is In your libraries, with its PDF", "a mark alone in its own words");
         assert.strictEqual(chip("lib").getAttribute("aria-pressed"), "mixed");
-        assert.deepEqual(Array.from(chip("lib").querySelectorAll(".wv-pp-scmark")).map((m) => m.hasAttribute("data-off")), [false, true], "the green mark alone");
+        assert.lengthOf(chip("lib").querySelectorAll(".wv-pp-scmark"), 1, "its one mark");
         await mouse(chip("lib"));
         await drawnFor(N.lib, "the whole part");
         await mouse(chip("all"));
@@ -466,7 +486,7 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
             assert.deepEqual(forms, ["words", "marks", "tight", "line"], "one after the other");
             // Made wide while Sources disagree is on screen: the words are back with the Overview.
             wv._wvPeopleUtabSet(win, "disagree");
-            assert.isFalse(seen(chip("all")), "the chips are the Overview's");
+            assert.strictEqual(win.getComputedStyle(chip("all")).visibility, "hidden", "the chips are the Overview's: their place kept, not seen");
             column(1000);
             await wvT.sleep(200);   // fixed-wait: its ResizeObserver.
             wv._wvPeopleUtabSet(win, "overview");

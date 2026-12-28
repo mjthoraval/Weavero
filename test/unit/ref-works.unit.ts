@@ -126,3 +126,23 @@ describe("lib/ref-match -- one work in several libraries (reflib140)", () => {
         expect(wvRefWorkGroups(ix, [6740, 999])).to.deep.equal([[6740], [999]]);
     });
 });
+
+describe("a record without a DOI beside two works of one title, author and year (B3, refslearn147)", () => {
+    type ItemIn = Omit<WvRefItem, "lib"> & { lib?: number };
+    const index = (items: ItemIn[]): WvRefIndex => { const ix = wvRefIndexNew(); for (const it of items) wvRefIndexPut(ix, { lib: 1, ...it }); return ix; };
+    const T = "Drop impact on a heated plate with a rough surface";
+    const none: ItemIn = { id: 1, title: T, first: "Vexler", date: "2012" };
+    const conf: ItemIn = { ...none, id: 2, DOI: "10.5555/conf.1", itemType: "conferencePaper" }, jour: ItemIn = { ...none, id: 3, DOI: "10.5555/jour.2", itemType: "journalArticle" };
+    for (const o of [[none, conf, jour], [none, jour, conf], [conf, none, jour], [jour, none, conf], [conf, jour, none], [jour, conf, none]]) {
+        it("the two works stay a choice and apart, items in the order " + o.map((x) => x.id), () => {
+            const ix = index(o), m = wvRefMatch(ix, "Vexler, J. 2012. " + T + ".")!;
+            expect((m.ambiguous || []).slice().sort()).to.deep.equal([1, 2, 3]);
+            expect(m.ids).to.have.length(1);
+            expect(wvRefWorkGroups(ix, o.map((x) => x.id)).map((g) => g.length)).to.deep.equal([1, 1, 1]);
+        });
+    }
+    it("beside one work, or two records of one DOI, it is a copy as before", () => {
+        expect(wvRefWorkGroups(index([none, conf]), [1, 2])).to.deep.equal([[1, 2]]);
+        expect(wvRefWorkGroups(index([none, conf, { ...conf, id: 4 }]), [1, 2, 4])).to.deep.equal([[1, 2, 4]]);
+    });
+});

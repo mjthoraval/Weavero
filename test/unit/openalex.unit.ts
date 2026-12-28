@@ -48,6 +48,8 @@ describe("lib/openalex -- the user's key", () => {
     it("the page where a user gets one is OpenAlex's own", () => {
         expect(WV_OA_KEY_PAGE).to.equal("https://openalex.org/settings/api-key");
     });
+    // FNV-1a of "a" is 0xE40C292C.
+    it("a key's tag stays what it was, so the answers kept with it are found again", () => { expect(wvOaKeyTag("a")).to.equal((0xE40C292C).toString(36)); });
 });
 
 describe("lib/openalex -- OpenAlex's refusals", () => {

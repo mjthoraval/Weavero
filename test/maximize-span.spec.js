@@ -128,6 +128,40 @@ describe("Weavero — maximize across monitors", function () {
         }
     });
 
+    // ---- back to a monitor that is gone ----------------------------------------
+
+    // A window spread over two monitors, its place before on a third one that was unplugged since (or gone at
+    // the restart): put back there, it was out of sight. Stand-in windows and monitors: nothing moves.
+    it("put back where its monitor is gone, it comes to the nearest one, whole; where it is still there, to its very place", async function () {
+        const stubs = ["_wvMaxSpanDevRect", "_wvMaxSpanSetDev", "_wvMaxSpanMark", "_wvMaxSpanSyncButtons", "_wvMaxSpanSaveState", "_wvMaxSpanScreens"];
+        /** Where a window whose place was `dev` is put on `screens`: each time it is placed. */
+        const back = async (dev, screens, max) => {
+            /** @type {number[][]} */ const placed = [];
+            let maximized = 0, synced = 0;
+            const w = { closed: false, devicePixelRatio: 1, maximize: () => { maximized++; }, _wvMaxSpan: { key: "h:0,1", rect: [0, 0, 3840, 1040], pre: { dev, max: !!max }, outer: [0, 0, 3840, 1040] } };
+            // Only this window's: the case before may still have a second look to come.
+            wv._wvMaxSpanDevRect = () => placed[placed.length - 1] || [0, 0, 3840, 1040];
+            wv._wvMaxSpanSetDev = (/** @type {any} */ x, /** @type {number[]} */ r) => { if (x === w) placed.push(r.slice()); };
+            wv._wvMaxSpanSyncButtons = (/** @type {any} */ x) => { if (x === w) synced++; };
+            wv._wvMaxSpanScreens = () => screens;
+            wv._wvMaxSpanMark = wv._wvMaxSpanSaveState = () => {};
+            assert.isTrue(wv._wvMaxSpanRestore(w), "put back");
+            // Its buttons are read when the span is dropped, then at the end of the second look.
+            await wvT.waitFor(() => (synced >= 2 ? true : null), 5000, 25);
+            return [placed, maximized];
+        };
+        try {
+            assert.deepEqual(await back([4000, 100, 1200, 800], MJT), [[[4000, 100, 1200, 800]], 0], "its monitor is there: its place, to the pixel");
+            assert.deepEqual(await back([1500, 300, 900, 700], MJT), [[[1500, 300, 900, 700]], 0], "over two monitors, as the user had it");
+            assert.deepEqual(await back([-8, -8, 1936, 1056], MJT), [[[-8, -8, 1936, 1056]], 0], "its invisible frame over the edge");
+            assert.deepEqual(await back([4000, 100, 1200, 800], MJT.slice(0, 2)), [[[2640, 100, 1200, 800]], 0], "the right one gone: the middle one's right edge");
+            assert.deepEqual(await back([4000, 100, 1900, 1190], MJT.slice(0, 2), true), [[[1940, 0, 1900, 1040]], 1], "too tall for it: as tall as it is; and maximized again, there");
+            assert.deepEqual(await back([3700, 1030, 800, 600], MJT.slice(0, 2)), [[[3040, 440, 800, 600]], 0], "a corner in sight, no title bar to take it by");
+            assert.deepEqual(await back([9000, 9000, 800, 600], []), [[[9000, 9000, 800, 600]], 0], "no monitor could be read: as before");
+        }
+        finally { for (const m of stubs) delete wv[m]; }
+    });
+
     // ---- the menu ------------------------------------------------------------
 
     const popupOf = () => win.document.getElementById("wv-maxspan-popup");

@@ -266,7 +266,7 @@ describe("Weavero — links open files only when that is safe", function () {
         const menuSrc = String(wv._appendExternalViewerToItemsMenu);
         assert.include(menuSrc, "_wvOpenItemsExternal", "the items menu's entry goes through the checked opener");
         assert.notInclude(menuSrc, "launchFile", "the items menu's entry launches nothing itself");
-        assert.include(String(tabEntry.run), "_wvMayLaunchExternal", "the tab menu's entry asks the check");
+        assert.include(String(tabEntry.run), "_wvOpenItemsExternal", "the tab menu's entry too");
 
         const progPaper = await mkItem();
         await mkAttachment("Supplementary tool.exe", "application/octet-stream", progPaper.id);
@@ -315,6 +315,55 @@ describe("Weavero — links open files only when that is safe", function () {
             if (hadOwnRefused) wv._wvShowLinkRefused = origRefused;
             else delete wv._wvShowLinkRefused;
             if (typeof origCanLaunch === "function") FH.canLaunch = origCanLaunch;
+        }
+    });
+
+    // Until 2026-12-26 nothing happened: a stored file not downloaded yet, a linked one moved.
+    it("Open in External Viewer on a file that is not here: fetched first, else said (the items menu and the tab menu)", async () => {
+        // A fresh profile has no Zotero user: file syncing then counts as off.
+        if (!Zotero.Users.getCurrentUserID()) await Zotero.Users.setCurrentUserID(1);
+        const tabEntry = wv._wvTabMenuEntries().find((e) => e.key === "externalViewer");
+        const paper = await mkItem();
+        const att = await mkAttachment("Table S4.csv", "text/csv", paper.id);
+        const path = String(await att.getFilePathAsync());
+        const R = Zotero.Sync.Runner, down = R.downloadFile, sync = Zotero.Prefs.get("sync.storage.enabled");
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvToast"), toast = wv._wvToast, said = [];
+        wv._wvToast = (_t, text) => { said.push(String(text)); };
+        try {
+            for (const { what, run } of [
+                { what: "items menu", run: () => wv._wvOpenItemsExternal([paper], Zotero.getMainWindow()) },
+                { what: "tab menu", run: () => tabEntry.run(wv, paper) },
+            ]) {
+                // No file syncing: nothing to fetch.
+                await IOUtils.remove(path, { ignoreAbsent: true });
+                Zotero.Prefs.set("sync.storage.enabled", false);
+                install();
+                said.length = 0;
+                await run();
+                assert.lengthOf(opened("launchFile"), 0, what + ": nothing to open");
+                assert.lengthOf(said, 1, what + ": said, once");
+                assert.include(said[0], "Table S4.csv", what + ": which file");
+                // The system has no application for it.
+                await IOUtils.writeUTF8(path, "WV-TEST");
+                Zotero.launchFile = () => { throw new Error("WV-TEST no application"); };
+                said.length = 0;
+                await run();
+                assert.lengthOf(said, 1, what + ": not opened by the system: said");
+                // Not downloaded yet: fetched, then opened.
+                await IOUtils.remove(path);
+                Zotero.Prefs.set("sync.storage.enabled", true);
+                R.downloadFile = async () => { await IOUtils.writeUTF8(path, "WV-TEST"); return { localChanges: true }; };
+                install();
+                said.length = 0;
+                await run();
+                assert.lengthOf(opened("launchFile"), 1, what + ": fetched, then opened");
+                assert.lengthOf(said, 0, what + ": and nothing said");
+            }
+        }
+        finally {
+            R.downloadFile = down;
+            if (sync === undefined) Zotero.Prefs.clear("sync.storage.enabled"); else Zotero.Prefs.set("sync.storage.enabled", sync);
+            if (own) wv._wvToast = toast; else delete wv._wvToast;
         }
     });
 

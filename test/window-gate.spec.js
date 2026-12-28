@@ -77,7 +77,7 @@ describe("Weavero — switch gating: a switched-off feature's wiring is off the 
         assert.deepEqual(bad, []);
     });
 
-    for (const id of ["merge-newest", "people-toolbar-button", "coll-funnel"]) {
+    for (const id of ["merge-newest", "people-toolbar-button", "suggested-toolbar-button", "coll-funnel"]) {
         it(id + ": switched off, nothing of it on the window; on again, wired as before", async function () {
             const e = gated.find((x) => x.id === id);
             if (!e) { wvT.absent("gated entry " + id); return; }

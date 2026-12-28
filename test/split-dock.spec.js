@@ -678,7 +678,7 @@ describe("Weavero — split view: a tab locked on one side", function () {
     // setPaneCollapsed). Zotero persists it as the splitter's `state`; with Weavero's
     // "stops at minimum width" setting on (the default), which sets the splitter's
     // `collapse` attribute aside, writing that state back neither closes nor opens the
-    // pane (measured: D:/tmp/libdock-probe2-z11.txt).
+    // pane (measured: <tmp>/libdock-probe2-z11.txt).
     it("a library side's item pane closed inside a split is open again when the split ends: a pair, and the locked library (alone again: open; beside the next tab: closed again)", async function () {
         const [t1, t2, t3, tn] = await fresh();
         const L = libTab();
@@ -2052,6 +2052,8 @@ describe("Weavero — split view: a tab locked on one side", function () {
         const growW = count(d1, /zoteroPane\.xhtml/) - count(d0, /zoteroPane\.xhtml/);
         const msg = "detached before " + JSON.stringify(d0) + ", after " + JSON.stringify(d1) + "; listen registry still names " + kept.length + " closed window(s)";
         Zotero.debug("[Weavero] split-dock leak: " + msg);
+        // Into the run's log too, green or red: how the count goes on a slow machine is seen there only.
+        if (typeof globalThis.debug === "function") globalThis.debug("[wv-test] split-dock leak: " + msg);
         assert.deepEqual(kept, [], "the listen registry keeps a closed window: " + msg);
         // A zotero-plugin-toolkit plugin keeps closed main windows itself (reader-leak.spec.js).
         if (/** @type {any} */ (Zotero)._toolkitGlobal) return;

@@ -1,6 +1,6 @@
 /* global describe, it, before, after, assert, Zotero, ChromeUtils, wvT */
 // After a disable, a right-click on an item opens Zotero's item menu (B-01 of the GUI exploration,
-// 2026-12-13, marjane, Zotero 11.0-beta.10 + Weavero 1.3.3): with Weavero switched off in the
+// 2026-12-13, linux-b, Zotero 11.0-beta.10 + Weavero 1.3.3): with Weavero switched off in the
 // Plugins Manager, a right-click on any item opened NO menu, and the console said "Uncaught (in
 // promise) undefined" at zoteroPane.js onItemsContextMenuOpen (`await buildItemContextMenu()`), on
 // every try. The collection and column-header menus kept working; enabling Weavero again brought
@@ -37,7 +37,7 @@ describe("Weavero — after a disable, the item menu still opens (B-01)", functi
         const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
         addon = await AddonManager.getAddonByID("weavero@mjthoraval");
         if (!addon) wvT.absent("the Weavero add-on in AddonManager");
-        // A book with a PDF, as on marjane (the book, the article: every item failed there).
+        // A book with a PDF, as on linux-b (the book, the article: every item failed there).
         item = await wvT.createItem("book", { title: "WV-TEST disable item menu" });
         att = await wvT.createTestPDFItem("wv-disable-item-menu", { parentItemID: item.id });
         const target = item;

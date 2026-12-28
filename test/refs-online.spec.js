@@ -108,6 +108,8 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
     const libSec = () => { const d = libDet(); return d ? /** @type {any} */ (d.querySelector('item-pane-custom-section[data-pane$="weavero-references"]')) : null; };
     const rows = () => { const s = libSec(); return s ? Array.from(s.querySelectorAll(".wv-refs-sec-row")).filter(r => !r.hidden && r.getBoundingClientRect().height > 0) : []; };
     const text = r => r.querySelector(".wv-refs-sec-text").textContent;
+    // The whole reference as Crossref gives it: the tooltip's first line. A row surely one of yours shows its item's words (refline148).
+    const whole = r => r.getAttribute("title").split("\n")[0];
     const kinds = () => rows().map(r => { const m = r.querySelector(".wv-refs-mark"); return m ? m.getAttribute("data-wv-refs-kind") : null; });
     const acts = r => Array.from(r.querySelectorAll(".wv-refs-btn")).map(b => b.getAttribute("data-wv-refs-act"));
     const box = () => { const s = libSec(); return s && !s.hidden ? s.querySelector(".wv-refs-online") : null; };
@@ -135,6 +137,9 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
 
     let Away, A, P;
 
+    // The four sections are what this file checks: they are not the default (one section, Connections, is).
+    let fourBack = null;
+    before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -176,6 +181,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         try { await wv._wvRefsFlush(); } catch (e) {}
         await wvT.waitFor(() => !wv._wvCbRunning, 60000, 50);
     });
+    after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
 
     it("an item with only a web snapshot: the section shows, says why there is no list and offers Crossref's; nothing is asked before the click", async function () {
         await select(P);
@@ -223,8 +229,9 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         assert.deepEqual(kinds(), ["pdf", "nopdf", "web", "web", "web"], state());
         assert.deepEqual(acts(rows()[2]), ["add", "web"], "a DOI: Add, Open in Browser");
         assert.deepEqual(acts(rows()[3]), acts(rows()[4]), "none: the same buttons as a PDF's reference without one");
-        assert.include(text(rows()[2]), "Ferro, R. & Gale, S. (2021)", "the authors and the year it came without");
-        assert.include(text(rows()[0]), "Adams, J., Brown, K. & Clark, L. (2016). Drop impact", "all the authors, not the first alone");
+        assert.include(text(rows()[2]), "Ferro and Gale 2021 ", "the authors and the year it came without");
+        assert.include(whole(rows()[0]), "Adams, J., Brown, K. & Clark, L. (2016). Drop impact", "all the authors, not the first alone");
+        assert.match(text(rows()[0]), /^Adams 2016 Drop impact/, "yours: its item's words");
         assert.include(text(rows()[3]), "Capillary waves on a stretched liquid sheet", "as printed");
         assert.include(text(rows()[4]), "Drops and Sprays");
         const chip = k => libSec().querySelector('.wv-refs-chips .wv-scope-count[data-kind="' + k + '"]');
@@ -303,7 +310,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         await shows("the offer", () => go() && go().getAttribute("data-wv-refs-online") === "get");
         press(go());
         await shows("the whole list", () => rows().length === 3 && /^From Crossref/.test(said()) && /Bubble entrapment/.test(text(rows()[1])));
-        assert.equal(text(rows()[0]), "Adams, Comput. Test Eng. 98, 41 (2014).", "the publisher's words alone");
+        assert.equal(text(rows()[0]), "Adams 2014 Adams, Comput. Test Eng. 98, 41 (2014).", "the publisher's words alone");
         assert.deepEqual(kinds(), ["web", "nopdf", "web"], state());
         assert.deepEqual(acts(rows()[0]), acts(rows()[2]), "the buttons of a reference without a DOI");
         assert.equal(asked.length, 2, "no request more: " + asked.join(" "));
@@ -332,11 +339,11 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         await shows("the offer", () => go() && go().getAttribute("data-wv-refs-online") === "get");
         press(go());
         await shows("the first answer", () => rows().length === 3 && /Asking/.test(go().textContent));
-        assert.deepEqual(rows().map(text), TEXTS, "no DOI before the check");
+        assert.deepEqual(rows().map(whole), TEXTS, "no DOI before the check");
         assert.equal(kinds()[0], "web", "no dot for your copy of the other work: " + state());
         give();
         await shows("the second answer", () => rows().length === 3 && go().textContent === "Ask Again");
-        assert.deepEqual(rows().map(text), [TEXTS[0], TEXTS[1] + " doi:10.5555/ptf.2019.7", TEXTS[2]], "the DOI that was checked, alone");
+        assert.deepEqual(rows().map(whole), [TEXTS[0], TEXTS[1] + " doi:10.5555/ptf.2019.7", TEXTS[2]], "the DOI that was checked, alone");
         assert.deepEqual(kinds(), ["web", "nopdf", "web"], state());
         assert.equal(asked.length, 2, "two requests: " + asked.join(" "));
         assert.include(asked[1], "filter=doi:10.5555/jtm.2016.101,doi:10.5555/ptf.2019.7,doi:10.5555/physrevtest.9.012345&");
@@ -345,7 +352,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         wv._wvRefsOnlineDrop();
         await select(P);
         await shows("kept", () => rows().length === 3 && said() === UNSURE + "From Crossref, " + today() + ".");
-        assert.deepEqual(rows().map(text), [TEXTS[0], TEXTS[1] + " doi:10.5555/ptf.2019.7", TEXTS[2]]);
+        assert.deepEqual(rows().map(whole), [TEXTS[0], TEXTS[1] + " doi:10.5555/ptf.2019.7", TEXTS[2]]);
     });
 
     // refsonline141e (independent review j6-rest 3): the list looked complete, for 30 days.
@@ -357,7 +364,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         await shows("the offer", () => go() && go().getAttribute("data-wv-refs-online") === "get");
         press(go());
         await shows("the line, over the list", () => said() === UNSURE + ALL && rows().length === 1 && go().textContent === "Ask Again");
-        assert.equal(text(rows()[0]), TEXT, "no DOI");
+        assert.equal(whole(rows()[0]), TEXT, "no DOI");
         // The next visit, after a restart: from its file.
         wv._wvRefsOnlineDrop();
         await select(P);
@@ -367,7 +374,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         assert.equal(asked.length, 2, "nothing asked by itself: " + asked.join(" "));
         answer = url => (isNames(url) ? names([NAMES[1]]) : record(list));
         press(go());
-        await shows("checked", () => said() === ALL && text(rows()[0]) === TEXT + " doi:10.5555/ptf.2019.7");
+        await shows("checked", () => said() === ALL && whole(rows()[0]) === TEXT + " doi:10.5555/ptf.2019.7");
         assert.equal(asked.length, 4);
     });
 
@@ -379,7 +386,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         await shows("the offer", () => go() && go().getAttribute("data-wv-refs-online") === "get");
         press(go());
         await shows("the list", () => rows().length === 1 && go().textContent === "Ask Again");
-        assert.equal(text(rows()[0]), "Adams (2014). Dictionaries learnt from large maps. J. Test Mech. 810.", "not the other paper's authors, nor its DOI");
+        assert.equal(text(rows()[0]), "Adams 2014 Adams (2014). Dictionaries learnt from large maps. J. Test Mech. 810.", "not the other paper's authors, nor its DOI");
         assert.deepEqual(kinds(), ["web"], "no dot for your copy of the other paper: " + state());
         assert.equal(said(), "From Crossref, " + today() + ".", "checked: nothing to say");
     });
@@ -512,7 +519,7 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         await read(att);
         await select(Q);
         await shows("the PDF's own three", () => rows().length === 3 && !box());
-        assert.include(text(rows()[0]), "Adams, J., Brown, K.", "as the PDF prints it");
+        assert.include(whole(rows()[0]), "Adams, J., Brown, K.", "as the PDF prints it");
         assert.deepEqual(kinds(), ["pdf", "nopdf", "web"]);
     });
 
@@ -523,12 +530,12 @@ describe("Weavero — References from Crossref (an item with no PDF to read)", f
         H.request = async (method, url, options) => {
             if (!/api\.crossref\.org/.test(url)) return was.call(H, method, url, options);
             sent++;
-            return { status: 200, response: { message: { items: [{ DOI: "10.5555/ptf.2019.7", score: 90, title: ["Bubble entrapment beneath falling droplets of viscous oil"], author: [{ family: "Davis", given: "M.", sequence: "first" }], issued: { "date-parts": [[2019]] } }] } } };
+            return { status: 200, response: { message: { items: [{ DOI: "10.5555/ptf.2019.7", score: 90, type: "journal-article", title: ["Bubble entrapment beneath falling droplets of viscous oil"], "container-title": ["Physics of Test Fluids"], volume: "4", page: "053601", author: [{ family: "Davis", given: "M.", sequence: "first" }], issued: { "date-parts": [[2019]] } }] } } };
         };
         const t0 = Date.now();
         try {
             const all = await Promise.all(Array.from({ length: 7 }, () => wv._wvRefsCrossrefDoi("Davis, M. 2019 Bubble entrapment beneath falling droplets of viscous oil. Phys. Test Fluids 4, 053601.")));
-            assert.deepEqual(all, Array.from({ length: 7 }, () => ({ doi: "10.5555/ptf.2019.7", error: false })));
+            assert.deepEqual(all, Array.from({ length: 7 }, () => ({ doi: "10.5555/ptf.2019.7", error: false, said: "M. Davis 2019, Bubble entrapment beneath falling droplets of viscous oil, Physics of Test Fluids 4", doubt: false })));
         }
         finally { H.request = was; }
         assert.equal(sent, 7);

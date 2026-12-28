@@ -25,6 +25,7 @@ describe("Weavero — Researchers: the Publications funnel's icon tiles", functi
     const typeOf = (i) => (i <= 40 ? TYPES[0] : TYPES[1 + (i % 8)]);
 
     async function fixture() {
+        made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         const item = async (i, pdf) => {
             const it = new Zotero.Item("journalArticle");
             it.libraryID = Zotero.Libraries.userLibraryID;

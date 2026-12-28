@@ -528,7 +528,7 @@ describe("Weavero — the collections column's tabs (Collections, Bookmarks)", f
         await collectionsTab();
         const w2 = await wvT.openMainWindow(30000);
         assert.ok(w2, "a second window");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         try {
             const cp2 = () => lib.wvViewEl(w2.document, "zotero-collections-pane");
             const strip2 = () => { const c = cp2(); return c ? c.querySelector(".wv-lt-strip") : null; };

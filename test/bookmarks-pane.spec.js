@@ -1348,7 +1348,7 @@ describe("Weavero — the Bookmarks pane in the collections column", function ()
         // Zotero's own window where it has them (Zotero 11), Weavero's spawn on 10.
         w2 = await step("the second window opened", wvT.openMainWindow(30000), 45000);
         assert.ok(w2, "a second window");
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         try {
             const pane2 = () => { const c = lib.wvViewEl(w2.document, "zotero-collections-pane"); return c ? c.querySelector(":scope > .wv-bmpane") : null; };
             const ok = await wvT.waitFor(() => w2.document.readyState === "complete" && w2.ZoteroPane && w2.ZoteroPane.itemsView && w2.ZoteroPane.collectionsView && pane2() && pane2().querySelector(".wv-bmp-row"), 30000, 150);

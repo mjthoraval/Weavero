@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT, Components, ChromeUtils */
+/* global describe, it, before, after, afterEach, assert, Zotero, wvT, Components, ChromeUtils */
 // The theme watch is not left on a closed window (2026-11-13).
 //
 // At init Weavero follows theme changes through the most recent main
@@ -43,6 +43,9 @@ describe("Weavero — the theme watch is not left on a closed window", function 
         const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
         addon = await AddonManager.getAddonByID("weavero@mjthoraval");
     });
+
+    // A case that failed before its own close().
+    afterEach(() => wvT.closeMainWindowsBut([A]));
 
     it("a plugin started while a second window was the most recent moves its theme watch off that window when it closes", async function () {
         let B = await wvT.openMainWindow();

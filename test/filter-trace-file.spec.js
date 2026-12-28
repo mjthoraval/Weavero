@@ -137,20 +137,31 @@ describe("Weavero — the filter's persistent trace (filter-trace.json)", functi
         const st = /** @type {any} */ (Zotero)._wvTraceFiles && /** @type {any} */ (Zotero)._wvTraceFiles["filter-trace"];
         assert.isOk(st && st.ready, "fixture: the trace is ready: " + traceState());
         const marker = "wvTraceInflight" + Date.now();
+        // A plain write dispatched with it, as in the case before: on a standing disk both land late (mjt, 2026-12-26: a
+        // plain write and the record both 1205 ms after the push; the reds were 1000 to 2020 ms).
+        const ctrlPath = PathUtils.join(PathUtils.parent(path), "filter-trace-spec-control.txt");
+        await IOUtils.writeUTF8(ctrlPath, "-");
+        let ctrlAtMs = -1;
         // gapMs 1: written at once (an ordinary record 2 s after the last write), its completion not run yet.
         lib.wvTraceFilePush("filter-trace", { t: "x", ev: "spec-ordinary" }, { max: 300, gapMs: 1 });
         assert.isTrue(st.inflight, "fixture: the ordinary record's write is in flight: " + traceState());
         lib.wvTraceFilePush("filter-trace", { t: "x", ev: "spec-urgent", state: marker }, { urgent: true, max: 300 });
+        IOUtils.writeUTF8(ctrlPath, marker, { tmpPath: ctrlPath + ".tmp" }).catch(() => {});
         const atPush = traceState();
-        // Block the main thread and watch the file: the record must land while it is blocked (3 s at most).
+        // Block the main thread and watch the file: the record must land while it is blocked (6 s at most).
         let seenAtMs = -1;
         const t0 = Date.now();
-        while (seenAtMs < 0 && Date.now() - t0 < 3000) {
+        while (seenAtMs < 0 && Date.now() - t0 < 6000) {
             if (readSync(path).includes(marker)) seenAtMs = Date.now() - t0;
+            if (ctrlAtMs < 0 && readSync(ctrlPath).includes(marker)) ctrlAtMs = Date.now() - t0;
             const t1 = Date.now(); while (Date.now() - t1 < 20) { /* spin */ }
         }
-        assert.isAtLeast(seenAtMs, 0, "the urgent record reached the disk while the thread was blocked (after the push: " + atPush + ")");
-        assert.isBelow(seenAtMs, 1000, "within a second");
+        try { await IOUtils.remove(ctrlPath); } catch (e) {}
+        assert.isAtLeast(seenAtMs, 0, "the urgent record reached the disk while the thread was blocked (a plain write: "
+            + (ctrlAtMs < 0 ? "not seen either" : ctrlAtMs + " ms") + "; after the push: " + atPush + ")");
+        // The plain write not there yet when the record is: the disk's time, not the trace's (1901 and 1880 ms, 2026-12-26).
+        assert.isTrue(seenAtMs < 1000 || ctrlAtMs < 0 || seenAtMs < ctrlAtMs + 500, "within a second (" + seenAtMs
+            + " ms), or no later than a plain write (" + (ctrlAtMs < 0 ? "not seen yet" : ctrlAtMs + " ms") + ")");
         // And the file ends with every record: the ordinary one too, and nothing torn.
         const both = (recs) => recs.some(r => r.ev === "spec-ordinary") && recs.some(r => r.state === marker);
         const recs = await until(async () => { const r = await records(); return both(r) ? r : null; }, 3000);

@@ -96,6 +96,9 @@ describe("Weavero — native windows (zotero#6035)", () => {
     it("windows.json stays as it is on disk: no save writes it", async () => {
         let writes = 0;
         const frozen = wv._wvWindowStoreFrozen, quitting = wv._wvQuitting;
+        // The flush marks Zotero.Weavero as quitting too: left on, no window closed later in the run is
+        // recorded (recently-closed-reopen.spec.js, red after this file on Zotero 11, 2026-12-23).
+        const nsQuitting = Z.Weavero._quitting;
         try {
             await withNative(() => withStub(wv, "_wvWindowStoreWrite", () => { writes++; }, async () => {
                 wv._wvWindowStoreFrozen = false;
@@ -108,6 +111,7 @@ describe("Weavero — native windows (zotero#6035)", () => {
         finally {
             wv._wvWindowStoreFrozen = frozen;
             wv._wvQuitting = quitting;
+            Z.Weavero._quitting = nsQuitting;
         }
     });
 
@@ -350,8 +354,7 @@ describe("Weavero — native windows (zotero#6035)", () => {
             await Zotero.Reader.open(att.id, null, /** @type {any} */ ({ window: w }));
             const r = await wvT.waitFor(() => Zotero.Reader._readers.find(x => x.itemID === att.id), 10000);
             await wvT.waitFor(() => T.selectedID === r.tabID, 8000);
-            w.focus();
-            await wvT.waitFor(() => Zotero.getMainWindow() === w, 5000);
+            await wvT.waitFor(() => Zotero.getMainWindow() === w || (w.focus(), null), 5000, 100);
             const shown = /** @type {any} */ (Zotero.getMainWindow());
             wv._navigateToItem(att);
             assert.isOk(await wvT.waitFor(() => shown.Zotero_Tabs.isLibraryTab(shown.Zotero_Tabs.selectedID), 8000), "on the library");

@@ -91,6 +91,8 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
         if (wv._pinnedTabsSet) wv._pinnedTabsSet(JSON.parse(pins0));
         wv._wvTabSessionDoc = JSON.parse(doc0);
         await wv._wvTabSessionPersist();
+        // A notice closes by itself after 15 s: in the middle of a later spec, whose window marks then changed.
+        for (const b of win.document.querySelectorAll(".wv-notice-toast")) wvT.lib().wvNoticeClose(b);
         await wvT.sleep(300);   // fixed-wait: the closes above finish their tab-notifier work before the next test opens tabs
     });
 

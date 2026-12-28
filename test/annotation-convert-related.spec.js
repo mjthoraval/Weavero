@@ -31,6 +31,17 @@ describe("Weavero — converting a highlight keeps what pointed to it (#64)", fu
     const forwards = (a) => a.getRelationsByPredicate("dc:replaces");
     const selected = () => Array.from(ir()._state.selectedAnnotationIDs).join();
     const clear = async () => { ir().setSelectedAnnotations(Cu.cloneInto([], reader._iframeWindow)); await wvT.sleep(200); };
+    /** Both annotations converted once, the plain one last, as the first cases leave them. A case rerun alone (a failure
+     *  under load) finds them as `before` made them, with nothing to undo. */
+    const converted = async () => {
+        for (const text of [TEXT, PLAIN]) {
+            const a = find(text), key = a.key;
+            if (a.annotationType !== "highlight") continue;
+            ir().convertAnnotations(Cu.cloneInto([key], reader._iframeWindow), "underline");
+            const now = await replaced(key, text);
+            await wvT.waitFor(() => forwards(now).length > 0, 4000);
+        }
+    };
     const annotation = (text, sort, page) => {
         const a = /** @type {any} */ (new Zotero.Item("annotation"));
         a.libraryID = att.libraryID;
@@ -129,6 +140,7 @@ describe("Weavero — converting a highlight keeps what pointed to it (#64)", fu
     });
 
     it("Undo, which makes yet another key, keeps them too, and the first link still works", async function () {
+        await converted();
         // The last step was the plain annotation's conversion: undo that first.
         const plainKey = find(PLAIN).key;
         ir().undo();

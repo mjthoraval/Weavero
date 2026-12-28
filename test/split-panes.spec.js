@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT */
+/* global describe, it, before, beforeEach, after, assert, Services, Zotero, wvT */
 // Split view, inside each side (tab-split.ts; MJT 2026-11-11 on 11.0-beta.4 at 1920x1040,
 // a library tab beside a PDF and two PDFs side by side):
 //   - "The item pane should probably stay inside the split view on each side": Zotero's ONE
@@ -54,8 +54,37 @@ describe("Weavero — split view: inside each side", function () {
         if (it.isNote()) { await win.ZoteroPane.openNote(it.id, { openInWindow: false }); return waitFor(() => tabOfItem(it), 15000, "note tab"); }
         return openPDF(it);
     }
+    const toolbarOf = (id) => { const d = rdoc(id); return d && d.querySelector(".toolbar > .end") ? d : null; };
     async function readerReady(id) {
-        return waitFor(() => { const d = rdoc(id); return d && d.querySelector(".toolbar > .end") ? d : null; }, 20000, "reader toolbar " + id);
+        try { return await waitFor(() => toolbarOf(id), 20000, "reader toolbar " + id); }
+        catch (er) { throw new Error(/** @type {any} */ (er).message + " -- " + notStarted(id)); }
+    }
+    /** What a reader without its toolbar has, and what Zotero said of it. Zotero gives a reader's page 1000 turns of
+     *  10 ms and never tries again (reader.js _waitForReader): that tab stays empty until it is closed. */
+    const notStarted = (id) => {
+        const t = ZT._tabs.find(x => x.id === id), d = rdoc(id), all = /** @type {any} */ (Zotero.Reader)._readers.filter(r => r.tabID === id);
+        return "Zotero's reader did not start in " + (t ? t.title + " (" + t.type + ")" : "a tab that is gone") + " [page " + (d ? d.readyState : "none") + ", readers in the tab " + all.length
+            + ", " + (heard.length ? "Zotero gave up: " + heard[heard.length - 1] : "Zotero has not said it gave up") + "]";
+    };
+    const heard = [], suiteT0 = Date.now();
+    const lis = { observe: (m) => { const x = String((m && m.errorMessage) || m); if (/reader failed/i.test(x)) heard.push(x.slice(0, 120) + " at +" + Math.round((Date.now() - suiteT0) / 1000) + " s"); } };
+    /** No case goes on with such a tab: before each one (a retry too), a PDF's reader that has not started within
+     *  Zotero's own limit is closed and opened again, and the log says so ("[wv-test] retry" is a warning on GitHub). */
+    async function readersStarted() {
+        for (const it of [pdf1, pdf2, pdf3]) {
+            const t = tabOfItem(it);
+            if (!t || String(t.type).endsWith("-unloaded") || toolbarOf(t.id)) continue;
+            try { await waitFor(() => toolbarOf(t.id), 12000, "its toolbar"); continue; } catch (er) {}
+            const line = "[wv-test] retry: " + notStarted(t.id) + " -- closed and opened again";
+            wvT.trace(line);
+            // @ts-ignore -- the scaffold runner's global
+            try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (er) {}
+            separateAll();
+            ZT.close(t.id);
+            await waitFor(() => !tabOfItem(it), 10000, "the empty tab closed");
+            // Not started again: the case that needs it says so (a hook that throws ends every case left).
+            try { await readerReady((await openPDF(it)).id); } catch (er) { wvT.trace("[wv-test] " + /** @type {any} */ (er).message); }
+        }
     }
     function secondLibTab() {
         if (!wvT.nativeWindows() || typeof ZT.addLibraryTab !== "function") return null;
@@ -93,7 +122,10 @@ describe("Weavero — split view: inside each side", function () {
     }
     const ctxNormal = {};
 
+    beforeEach(readersStarted);
+
     before(async function () {
+        Services.console.registerListener(lis);
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvTabSplitCreate", "_wvTabSplitSync", "_wvTabSplitSeparate", "_wvTabSplitTotal", "_wvTabSplitMins"]) {
@@ -120,6 +152,7 @@ describe("Weavero — split view: inside each side", function () {
     });
 
     after(async function () {
+        try { Services.console.unregisterListener(lis); } catch (er) {}
         if (!win) return;
         try { separateAll(); } catch (er) {}
         for (const it of [pdf1, pdf2, pdf3, note]) { const t = it && tabOfItem(it); if (t) { try { ZT.close(t.id); } catch (er) {} } }
@@ -1258,17 +1291,21 @@ describe("Weavero — split view: inside each side", function () {
         const PREF = "weavero.splitViewFooter";
         const prev = Zotero.Prefs.get(PREF);
         const footerOf = (id) => doc.querySelector('#wv-tsplit-layer .wv-tsplit-footer[data-tab-id="' + id + '"]');
-        const t2Title = ZT._tabs.find(t => t.id === t2.id).title;
+        const t2Title = pdf2.getField("title");
         const LONG = "Lindborg - 2024 - Reynolds-number scaling and convergence time scale in two-dimensional Rayleigh-Benard convection - RETRACTION";
         const s = await split(t1.id, t2.id, "right");
         try {
             Zotero.Prefs.set(PREF, true);
             await readerReady(t1.id); await readerReady(t2.id);
             await setPaneOpen(false);
-            ZT.rename(t2.id, LONG);
-            wv._wvTabSplitDrawLayer(win); await sleep(500);
+            // The ITEM's title, saved: any save of the item gives its tab the item's title again (Zotero_Tabs.notify), and
+            // Zotero saves a PDF when it is opened (attachmentReadObserver.js) -- a title given to the tab alone was lost.
+            pdf2.setField("title", LONG); await pdf2.saveTx();
+            await waitFor(() => /RETRACTION/.test(ZT._tabs.find(t => t.id === t2.id).title), 10000, "the tab's long title");
+            wv._wvTabSplitDrawLayer(win);
             for (const px of [600, 450, 900]) {
                 await rightAt(s, px);
+                await waitFor(() => /RETRACTION/.test(footerOf(t2.id).querySelector(".wv-tsplit-title").textContent), 10000, "the long title in the footer");
                 const a = footerOf(t1.id), b = footerOf(t2.id);
                 assert.ok(a && !a.hidden && b && !b.hidden, "fixture: both footers shown (both item panes closed) at " + px);
                 assert.include(b.querySelector(".wv-tsplit-title").textContent, "RETRACTION", "fixture: the long title");
@@ -1281,7 +1318,7 @@ describe("Weavero — split view: inside each side", function () {
             }
         }
         finally {
-            try { ZT.rename(t2.id, t2Title); } catch (er) {}
+            try { pdf2.setField("title", t2Title); await pdf2.saveTx(); } catch (er) {}
             if (prev === undefined) Zotero.Prefs.clear(PREF); else Zotero.Prefs.set(PREF, prev);
             wv._wvTabSplitSeparate(win, s.id); await sleep(500);
         }

@@ -60,7 +60,19 @@ describe("Weavero — pinned section headers in the item pane", function () {
     const cs = (el) => win.getComputedStyle(el);
     const paneTop = () => pp.getBoundingClientRect().top;
     const style = () => doc.getElementById("wv-sticky-heads-styles");
-    const scrollTo = async (y) => { pp.scrollTop = y; await wvT.waitFor(() => Math.abs(pp.scrollTop - y) < 2 || null, 2000); await wvT.sleep(60); };
+    // Scrolled, and still there 250 ms later: Zotero draws the item pane again some time after a selection, and a draw
+    // ends with `_paneParent.scrollTo(0, _lastScrollTop)`, 0 here (itemDetails.js render) -- landing after the test's
+    // scroll it put the pane back at its top (this spec first in a run, Zotero 11: the head at 78, the pane's top;
+    // runs dv31c2 and dv31c3, 2026-12-20). Set again then, as the user would; the pin itself is CSS, not in doubt.
+    const scrollTo = async (y) => {
+        let since = 0;
+        const held = await wvT.waitFor(() => {
+            const now = Date.now();
+            if (!since || Math.abs(pp.scrollTop - y) >= 2) { pp.scrollTop = y; since = now; }
+            return now - since >= 250 || null;
+        }, 5000, 20);
+        assert.isOk(held, "fixture: scrolled to " + y + ", at " + pp.scrollTop);
+    };
     const headH = () => head.getBoundingClientRect().height;
 
     it("on by default: the style in the window, every section's head sticky over an opaque background, its height kept on the section", function () {

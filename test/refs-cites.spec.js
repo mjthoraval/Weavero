@@ -584,8 +584,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
     it("the card's column by the keys (trusted): Down reaches its places after the buttons, Enter goes to the place", async function () {
         wvT.method("_wvRefsMenu");
         const es = wv._wvRefsWalk(builtPaper().s);
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         recordShows();
         try {
             const menu = await openCardMenu(es[0]);

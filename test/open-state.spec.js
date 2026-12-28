@@ -262,8 +262,7 @@ describe("Weavero — open state: where a document is open, and a click that goe
         extra.push(w2);
         await closeAll(pdf2);
         // pdf2 open in the second window only.
-        w2.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === w2 || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === w2 || (w2.focus(), null), 3000, 100);
         await Zotero.Reader.open(pdf2.id, null, { openInWindow: false });
         const t2 = await wvT.waitFor(() => Zotero.getMainWindows().map(x => tabOf(x, pdf2) && x).find(Boolean) || null, 20000, 100);
         assert.ok(t2, "fixture: pdf2 open");
@@ -291,8 +290,7 @@ describe("Weavero — open state: where a document is open, and a click that goe
         assert.ok(tp && tp.tabID === place.tabID, "Tab reaches the same tab");
         assert.equal(Zotero.getMainWindows().length, nWins);
         // Open in both: the host's own first for Tab, the other window for Window.
-        other.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === other || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === other || (other.focus(), null), 3000, 100);
         await Zotero.Reader.open(pdf2.id, null, { openInWindow: false, allowDuplicate: true });
         const both = await wvT.waitFor(() => (tabOf(other, pdf2) && tabOf(holder, pdf2)) || null, 10000, 100);
         if (both) {

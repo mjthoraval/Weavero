@@ -118,6 +118,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     async function openMenu(item, ctx) {
         const old = doc.getElementById("wv-refs-menu");
         if (old) await closeMenu(old);
+        wvT.pointerAway(win);   // no row pointed at but by the test
         const btn = doc.getElementById("tab-bar-container") || doc.documentElement;
         wv._wvRefsMenu(ctx || libCtx(), [item.id], "none", btn);
         const m = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
@@ -615,8 +616,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
 
     it("a document's row by the keys (trusted): Down reaches the row past the buttons above, its buttons show with the highlight, Right / Tab go along it, Left back, Down past its buttons to the next row, Enter opens", async function () {
         install();
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu(multi);
         try {
             const keyOf = { ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Tab: 9 };
@@ -833,8 +833,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     it("the captions are not entries: Up and Down pass them, the pointer does not highlight them, a click runs nothing and leaves the menu open, nothing focuses them", async function () {
         install();
         answer = true;
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu(five);
         try {
             const caps = Array.from(m.querySelectorAll(":scope > menucaption"));

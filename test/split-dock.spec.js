@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT, Components, Services */
+/* global describe, it, before, after, afterEach, assert, Zotero, wvT, Components, Services */
 // A tab locked on one side of the window (tab-split-dock.ts). Forum 132980, jandavid
 // 2026-11-14, on Weavero 1.1.0's split view (a pair of tabs): "what I'm hoping for is
 // have the library always open in the left split, and then in the right split be able
@@ -282,6 +282,9 @@ describe("Weavero — split view: a tab locked on one side", function () {
         try { ZT.select(libTab().id); } catch (er) {}
         await sleep(400);
     });
+
+    // A case that failed before its own close().
+    afterEach(() => wvT.closeMainWindowsBut([win]));
 
     after(async function () {
         if (!win) return;

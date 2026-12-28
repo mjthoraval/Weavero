@@ -23,7 +23,7 @@ describe("Weavero — a new Zotero 10 main window keeps the user's first click",
         const w = await wvT.openMainWindow();
         assert.ok(w, "fixture: a new main window");
         opened.push(w);
-        try { win.focus(); } catch (e) {}
+        await wvT.front(win);
         return w;
     };
     const closeAll = async () => {

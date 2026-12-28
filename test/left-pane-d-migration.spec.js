@@ -21,6 +21,7 @@ describe("Weavero — layout D's migration takes back a restored Feeds hiding, n
     /** @type {any} */ let F = null;
     /** @type {Record<string, any>} */ const prefsWas = {};
     let cfWas, hidWas;
+    /** @type {Set<any>} */ let cfEmptyWas = new Set();
     const chip = () => wv._wvCfState(win).kinds.exc.includes("feeds");
     const section = () => wv._wvHidSectionHidden(win, "feeds");
     /** The migration again, as at the first start of a build with it. */
@@ -41,6 +42,7 @@ describe("Weavero — layout D's migration takes back a restored Feeds hiding, n
         cv = win.ZoteroPane.collectionsView;
         cfWas = wv._wvCfCapture(win);
         hidWas = wv._wvHidCapture(win);
+        cfEmptyWas = new Set(win.document.querySelectorAll(".wv-cf-empty"));
         // The Feeds tab off: on, the Feeds section cannot be hidden whole (pane.ts _wvHidCanHideSection).
         Zotero.Prefs.set(FEEDS_TAB, false);
         assert.ok(await wvT.waitFor(() => !win.document.querySelector(".wv-lt-tab-feeds:not([hidden])") || null, 8000, 50), "fixture: the Feeds tab off");
@@ -59,6 +61,16 @@ describe("Weavero — layout D's migration takes back a restored Feeds hiding, n
         // The window store keeps what the user had, not this spec's writes.
         try { wv._wvWindowStoreSaveDebounced(); } catch (e) {}
         try { if (F) await F.eraseTx(); } catch (e) {}
+        // The chips here leave the funnel's "nothing matches" message built and, once the funnel is
+        // restored, hidden: _wvCfDecorate builds it when needed and then only hides it. A later
+        // window-unwire.spec.js round trip drops it (the unwire removes it, the wire builds it only
+        // when it must show) and read the missing #wv-cf-empty id as wiring lost (merge tier
+        // dl132m, part 8, 2026-12-11; the same as coll-funnel.spec.js after dl130s). The window as
+        // this spec found it: a hidden message it made goes.
+        try {
+            await wv._wvCfRefreshWin(win);
+            for (const m of [...win.document.querySelectorAll(".wv-cf-empty[hidden]")]) if (!cfEmptyWas.has(m)) m.remove();
+        } catch (e) {}
         for (const k of Object.keys(prefsWas)) {
             try { if (prefsWas[k] === undefined) Zotero.Prefs.clear(k); else Zotero.Prefs.set(k, prefsWas[k]); } catch (e) {}
         }

@@ -2102,8 +2102,7 @@ describe("Weavero — references in your library: the citation popup", function 
     });
 
     it("the buttons by keyboard (trusted keys): Down and Up through them and the rows in reading order, Left and Right along the row, Enter runs a button, Escape closes", async function () {
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         await withActsRecorded(async (calls) => {
             let menu = await openMarkMenu(0);
             const seen = [];
@@ -2250,8 +2249,7 @@ describe("Weavero — references in your library: the citation popup", function 
     });
 
     it("the row right to left: the buttons at the card's foot on its left, in the popup's order from the right; Left and Right follow the screen", async function () {
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const menu = await openMarkMenu(0, true);
         try {
             assert.equal(win.getComputedStyle(menu).direction, "rtl", "fixture: the menu right to left");
@@ -2281,8 +2279,7 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.ok(await wvT.waitFor(() => ours() === 1 || null, 2000, 20), "one while it is up");
             const menu = await openMarkMenu(0);
             assert.ok(await wvT.waitFor(() => ours() === 1 || null, 2000, 20), "one after a menu replaced the other");
-            win.focus();
-            await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+            await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
             key("ArrowDown");
             await settled(menu);
             key("ArrowRight");

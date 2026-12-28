@@ -146,6 +146,7 @@ describe("Weavero — Zotero's own link popup in a note, a link kind unticked (i
         iwin.addEventListener("pointerdown", onDown, true);
     });
 
+    after(function () { wvT.pointerAway(win); });   // left where the last press was
     after(async function () {
         this.timeout(20000);
         try { if (iwin) iwin.removeEventListener("pointerdown", onDown, true); } catch (e) {}

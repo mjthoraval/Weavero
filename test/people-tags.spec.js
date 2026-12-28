@@ -49,6 +49,9 @@ describe("Weavero — Researchers: tags", function () {
         it.addTag("Turbulence-ItemTag");
         await it.saveTx();
         made.push(it);
+        // The items' tags are kept 60 s (ITEM_TAGS_TTL, people-tags.ts): a list an earlier spec had read lacks this one.
+        await wv._wvPpItemTagsLoading;
+        wv._wvPpItemTags = null;
         wv._wvPeopleTabOpen(win, {});
         const v = wv._wvPeopleViewOf(win);
         v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = "";

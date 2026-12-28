@@ -611,36 +611,57 @@ describe("Weavero — references: the card's button line, the library button and
         // Gecko's popup manager runs itself (Right / Tab / Left are Weavero's window listener): the main window
         // must be the active one, and a failure says what the window held. The 1.3.8 CI's Windows release job
         // failed "Enter runs it" three times in a new shard order (run 50490825867); the same order passed on
-        // Linux and on a Windows Zotero 10 here, the main window active (2026-12-19).
+        // Linux and on a Windows Zotero 10 here, the main window active (2026-12-19). The 1.3.9 CI's (run
+        // 50534257945, job 155927438965) failed the same way, 3 of 3: the main window was active before the menu
+        // opened, reader.xhtml was at Enter -- the spec before it in that shard opens and closes a reader window
+        // (reader-window-pane-ui.spec.js). So the main window is made active again just before Enter too; a menu the
+        // change of window closed is opened again and the keys walked again, at most three times, each loss named.
         const activeName = () => { try { const a = /** @type {Window} */ (/** @type {unknown} */ (Services.focus.activeWindow)); return a === win ? "the main window" : (a ? String(a.location.href) : "none"); } catch (e) { return "?"; } };
-        win.focus();
-        assert.ok(await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50), "fixture: the main window is the active window, the keys' target; active: " + activeName());
-        const m = await openMenu([several]);
+        const lost = [];
+        let m = null, line = [], activeAtEnter = "";
+        // The highlight there and staying: a key's move is made again after 50 ms (refs.ts refsMoveHighlight),
+        // so the opposite key waits until that is over.
+        const stays = async (el) => {
+            if (!await wvT.waitFor(() => el.hasAttribute("_moz-menuactive") || null, 2000, 30)) return false;
+            await wvT.sleep(150);   // fixed-wait: the key's own repeat
+            return el.hasAttribute("_moz-menuactive");
+        };
         try {
-            const entry = attEntry(m, sEpub), line = [entry, ...attBtns(m, sEpub)];
-            await highlight(m, entry);
-            for (let i = 1; i < line.length; i++) {
-                key(i % 2 ? "ArrowRight" : "Tab");
-                assert.ok(await wvT.waitFor(() => line[i].hasAttribute("_moz-menuactive") || null, 2000, 30), (i % 2 ? "Right" : "Tab") + " to " + actOf(line[i]));
+            for (let attempt = 1; ; attempt++) {
+                assert.ok(await mainActive(), "fixture: the main window is the active window, the keys' target; active: " + activeName());
+                m = await openMenu([several]);
+                let ready = await mainActive() && m.state === "open";
+                if (ready) {
+                    const entry = attEntry(m, sEpub);
+                    line = [entry, ...attBtns(m, sEpub)];
+                    await highlight(m, entry);
+                    for (let i = 1; i < line.length; i++) {
+                        key(i % 2 ? "ArrowRight" : "Tab");
+                        assert.ok(await wvT.waitFor(() => line[i].hasAttribute("_moz-menuactive") || null, 2000, 30), (i % 2 ? "Right" : "Tab") + " to " + actOf(line[i]) + "; active: " + activeName());
+                    }
+                    assert.equal(actOf(line[4]), "viewer", "the last one");
+                    assert.ok(await stays(line[4]), "Tab: External Viewer keeps the highlight; active: " + activeName());
+                    key("ArrowLeft");
+                    assert.ok(await stays(line[3]), "Left: back to New Window; active: " + activeName());
+                    key("ArrowRight");
+                    assert.ok(await stays(line[4]), "Right: External Viewer again; active: " + activeName());
+                    activeAtEnter = activeName();
+                    ready = await mainActive() && m.state === "open" && line[4].hasAttribute("_moz-menuactive");
+                }
+                if (ready) break;
+                lost.push({ attempt, active: activeName(), activeBefore: activeAtEnter, menu: m.state });
+                Zotero.debug("[wv-test] refs-card-buttons: the keys' menu lost the main window, again: " + JSON.stringify(lost[lost.length - 1]));
+                assert.isBelow(attempt, 3, "the main window stays the active one for the keys: " + JSON.stringify(lost));
+                await closeMenu(m);
             }
-            assert.equal(actOf(line[4]), "viewer", "the last one");
-            // The highlight there and staying: a key's move is made again after 50 ms (refs.ts refsMoveHighlight),
-            // so the opposite key waits until that is over.
-            const stays = async (el) => {
-                if (!await wvT.waitFor(() => el.hasAttribute("_moz-menuactive") || null, 2000, 30)) return false;
-                await wvT.sleep(150);   // fixed-wait: the key's own repeat
-                return el.hasAttribute("_moz-menuactive");
-            };
-            assert.ok(await stays(line[4]), "Tab: External Viewer keeps the highlight");
-            key("ArrowLeft");
-            assert.ok(await stays(line[3]), "Left: back to New Window");
-            key("ArrowRight");
-            assert.ok(await stays(line[4]), "Right: External Viewer again");
             const enterSeen = [];
             const onKey = (e) => { if (e.key === "Enter") enterSeen.push(e.type + (e.defaultPrevented ? " (prevented)" : "")); };
             win.addEventListener("keydown", onKey, true);
             win.addEventListener("keypress", onKey, true);
             let ran;
+            // What the window held at the key itself: a later "active" alone cannot tell a window that came
+            // forward before Enter from one that came forward because of it.
+            const atKey = { active: activeName(), menu: m.state, viewerHighlighted: line[4].hasAttribute("_moz-menuactive") };
             try {
                 key("Enter");
                 ran = await wvT.waitFor(() => got.length >= 2 || null, 3000, 20);
@@ -663,15 +684,14 @@ describe("Weavero — references: the card's button line, the library button and
                 }
                 return out;
             };
-            assert.ok(ran, "Enter runs it: " + JSON.stringify({ active: activeName(), menu: m.state, viewerHighlighted: line[4].hasAttribute("_moz-menuactive"), enterAtWindow: enterSeen, open: openPops(), got }));
+            assert.ok(ran, "Enter runs it: " + JSON.stringify({ active: activeName(), menu: m.state, viewerHighlighted: line[4].hasAttribute("_moz-menuactive"), enterAtWindow: enterSeen, open: openPops(), got, atKey, lost }));
             assert.deepEqual(got.splice(0), [["check", sEpub.id], ["launchFile", String(await sEpub.getFilePathAsync())]], "the EPUB");
         }
         finally { const p = doc.getElementById("wv-refs-menu"); if (p) await closeMenu(p); }
     });
 
     it("the keys: Right and Tab walk the line, Left and Shift+Tab back; Enter opens \"+2 ▾\", Escape closes it; Space and Right open it too", async function () {
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu([threeU, threeG, threeL]);
         try {
             await highlight(m, libBtn(m));
@@ -718,8 +738,7 @@ describe("Weavero — references: the card's button line, the library button and
     });
 
     it("a press elsewhere on the card closes \"+2 ▾\" and does what it does there, the card stays; inside the menu it closes nothing; Escape closes the menu alone; Copy As ▾ the same (MJT 2026-12-18 16:52)", async function () {
-        win.focus();
-        await wvT.waitFor(() => Services.focus.activeWindow === win || null, 3000, 50);
+        await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu([threeU, threeG, threeL]);
         const press = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
         const libs = moreBtn(m), copyAs = rowOf(m).querySelector(':scope > menu[data-wv-refs-act="copy-as"]');

@@ -112,22 +112,37 @@
          *  function" (per-window-apply-state.spec.js, Zotero 10 full run,
          *  2026-11-19; never alone). */
         async openMainWindow(timeoutMs) {
-            const win = Zotero.getMainWindow(), ms = timeoutMs || 25000, t0 = Date.now();
-            const views = (w) => !!(w && w.ZoteroPane && w.ZoteroPane.itemsView && w.ZoteroPane.collectionsView
+            const win = Zotero.getMainWindow(), ms = timeoutMs || 25000, t0 = Date.now(), before = Zotero.getMainWindows();
+            const open = async () => {
+                if (wvT.nativeWindows()) {
+                    win.ZoteroPane.newWindow();
+                    return wvT.waitFor(() => {
+                        const w = Zotero.getMainWindows().find(x => !before.includes(x));
+                        return wvT.paneViewsReady(w) ? w : null;
+                    }, ms);
+                }
+                const wv = wvT.plugin();
+                const s = wv._wvSpawnMainWindowStart();
+                const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: ms, timerWin: win, dropOnTimeout: true });
+                if (!w) return null;
+                return wvT.waitFor(() => (wvT.paneViewsReady(w) ? w : null), Math.max(1000, ms - (Date.now() - t0)));
+            };
+            const got = await open();
+            // The caller gets no window to close: one that came too late does not stay for the next specs.
+            if (!got) await wvT.closeMainWindowsBut(before);
+            return got;
+        },
+        /** Main window `w` has both its pane views (openMainWindow says why both). */
+        paneViewsReady(w) {
+            return !!(w && w.ZoteroPane && w.ZoteroPane.itemsView && w.ZoteroPane.collectionsView
                 && typeof w.ZoteroPane.collectionsView.selectLibrary === "function");
-            if (wvT.nativeWindows()) {
-                const before = Zotero.getMainWindows();
-                win.ZoteroPane.newWindow();
-                return wvT.waitFor(() => {
-                    const w = Zotero.getMainWindows().find(x => !before.includes(x));
-                    return views(w) ? w : null;
-                }, ms);
-            }
-            const wv = wvT.plugin();
-            const s = wv._wvSpawnMainWindowStart();
-            const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: ms, timerWin: win, dropOnTimeout: true });
-            if (!w) return null;
-            return wvT.waitFor(() => (views(w) ? w : null), Math.max(1000, ms - (Date.now() - t0)));
+        },
+        /** Closes every main window but those of `keep`: what a test that failed before its own close() left open.
+         *  A window left open failed four later specs (macOS, Zotero 10, 2026-12-22). */
+        async closeMainWindowsBut(keep) {
+            const extra = () => Zotero.getMainWindows().filter(w => w && !keep.includes(w));
+            for (const w of extra()) { try { w._wvSavedParkClose = true; w.close(); } catch (e) {} }
+            await wvT.waitFor(() => (extra().length ? null : true), 10000);
         },
         /** What stands down on a Zotero with its own windows (zotero#6035):
          *  the specs of Weavero's extra windows, reader windows and window
@@ -246,6 +261,22 @@
             if (!p) wvT.absent("plugin");
             if (typeof p[name] !== "function") wvT.absent("plugin." + name);
             return p[name];
+        },
+        /** `w` in front, asked again until it is: one focus() before a window is on screen can be lost, and GitHub's
+         *  Ubuntu has no window manager. Never fails: gives what is in front, for the messages. */
+        async front(w) {
+            const on = () => Services.focus.activeWindow === w;
+            if (!on()) await wvT.waitFor(() => on() || (w.focus(), null), 3000, 100);
+            const a = /** @type {any} */ (Services.focus.activeWindow);
+            return on() ? "in front" : "not in front: " + (a ? String(a.document && a.document.title) : "no window of Zotero's is");
+        },
+        /** Gecko's pointer to the corner of `w`. A trusted press (sendMouseEvent) leaves it where it pressed, for every spec
+         *  after: a menu that opens under it has a row pointed at (macOS, 2026-12-25 and 2026-12-28: the red of
+         *  refs-menu-children after link-press-once). Scripted events never move it. */
+        pointerAway(w) {
+            const u = w.windowUtils;
+            if (typeof u.sendMouseEvent === "function") u.sendMouseEvent("mousemove", 2, 2, 0, 0, 0);
+            else if (typeof w.synthesizeMouseEvent === "function") w.synthesizeMouseEvent("mousemove", 2, 2, { button: 0, clickCount: 0 });
         },
         /** A plugin method's source, for source contracts. */
         src(name) { return String(wvT.method(name)); },
@@ -500,9 +531,24 @@
             await it.saveTx();
             return it;
         },
+        /** Wait until no closing window still holds an editor on this note. An editor saves its text as its window
+         *  unloads, in a transaction of its own, and only then leaves Zotero.Notes: a note erased before that makes
+         *  the save fail, and Zotero calls crash() -- see "ZOTERO CRASHED" below. An editor that stays open is not
+         *  waited for. */
+        async noteEditorsClosed(note, ms) {
+            const closing = () => ((Zotero.Notes && Zotero.Notes._editorInstances) || []).some((i) => {
+                try { if (!i._item || i._item.id !== note.id) return false; } catch (e) { return false; }
+                // The editor is in a frame: it is the window around it that says it is closed first.
+                try { const f = i._iframeWindow, bc = /** @type {any} */ (f && f.browsingContext), top = bc && bc.topChromeWindow; return !top || top.closed; } catch (e) { return true; }
+            });
+            return !!(await wvT.waitFor(() => (closing() ? null : true), ms || 5000, 25));
+        },
         /** Erase items, ignoring ones already gone. */
         async erase(...items) {
-            for (const it of items) { try { if (it) await it.eraseTx(); } catch (e) {} }
+            for (const it of items) {
+                try { if (it && it.id && it.isNote && it.isNote()) await wvT.noteEditorsClosed(it); } catch (e) {}
+                try { if (it) await it.eraseTx(); } catch (e) {}
+            }
         },
 
         /** Drop readers whose window is gone from Zotero.Reader._readers

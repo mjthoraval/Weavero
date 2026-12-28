@@ -94,6 +94,7 @@ describe("Weavero — one press on a comment link, one launch (issue #95)", func
         };
     });
 
+    after(function () { wvT.pointerAway(win); });   // left where the last press was
     after(async function () {
         /** @type {any} */ (Zotero).launchURL = realLaunch;
         await wvT.erase(P);

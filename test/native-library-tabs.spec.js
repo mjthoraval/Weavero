@@ -17,6 +17,10 @@ describe("Weavero — the filter in every library tab (zotero#6035)", () => {
         if (!realNative) this.skip();
         this.timeout(60000);
         win = Zotero.getMainWindows()[0];
+        // The windows this spec opens show what the main window shows: start from My Library,
+        // whatever an earlier spec left selected (an empty view, e.g. Duplicate Items, left
+        // filterOn no row to filter -- 3 reds after hidden-collections-tabs, 2026-12-11).
+        await win.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
         items = [];
         for (let i = 0; i < 4; i++) {
             const it = new Zotero.Item("book");

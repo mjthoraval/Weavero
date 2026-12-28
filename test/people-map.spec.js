@@ -798,7 +798,10 @@ describe("Weavero — Researchers: the Connections tab, a map of people", functi
             await drawn("right to left");
             fits("right to left");
             const left = V().map.box.getBoundingClientRect().left, bra = MA(".wv-conn-map .wv-conn-name").find((e) => e.textContent === "Brackenbury");
-            assert.closeTo(bra.getBoundingClientRect().left, left + Number(bra.getAttribute("x")), 4, "a name starts where it was placed");
+            // Where its first letter begins, not its rectangle: that holds the name's edge and what the system adds around its letters
+            // (4.4 px on GitHub's Mac, 2026-12-28).
+            const start = bra.getStartPositionOfChar(0).matrixTransform(bra.getScreenCTM()).x;
+            assert.closeTo(start, left + Number(bra.getAttribute("x")), 1, "a name starts where it was placed; its rectangle at " + bra.getBoundingClientRect().left);
             assert.isBelow(M(".wv-pm-side").getBoundingClientRect().left, V().map.box.getBoundingClientRect().left, "the side on the left");
             await shot("rtl");
         }

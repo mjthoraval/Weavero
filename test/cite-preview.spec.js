@@ -191,6 +191,8 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         if (!wv) wvT.absent("plugin");
         for (const m of ["_wvCpEnter", "_wvCpLeave", "_wvCpShow", "_wvCpPicture", "_wvCpForget", "_wvCpDestroy", "_wvRefsWebMenu"]) wvT.method(m);
         win = Zotero.getMainWindow();
+        // A pointer an earlier spec left at the right would lie on a stand-in row: that row's picture would come instead.
+        wvT.pointerAway(win);
         ctxWas = !!win.ZoteroContextPane.collapsed;
         win.ZoteroContextPane.collapsed = true;
         const path = PathUtils.join(PathUtils.tempDir, "wv-citeprev-" + Date.now() + ".pdf");

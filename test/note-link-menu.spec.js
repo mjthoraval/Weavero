@@ -125,6 +125,7 @@ describe("Weavero — the right-click menu of a link in a note", function () {
         await other.saveTx({ skipSelect: true });
     });
     after(async () => {
+        try { wvT.pointerAway(win); } catch (e) {}   // left where the last press was: the next spec's rows may open there
         Zotero.Prefs.clear(PREF);
         try { await win.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID); } catch (e) { Zotero.debug("[wv-test] " + e); }
         if (g) { await lock(false); await g.eraseTx(); }

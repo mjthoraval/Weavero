@@ -65,6 +65,8 @@ describe("Weavero — the Abstract section's first four lines, then More", funct
         const b = box(); if (b && input(b)) await leave(b);
     });
     after(async function () {
+        // The presses above leave Gecko's pointer in the item pane, for every spec after (cite-preview, main's run, 2026-12-28).
+        wvT.pointerAway(Zotero.getMainWindow());
         if (hadUser) Zotero.Prefs.set(PREF, was); else Zotero.Prefs.clear(PREF);
         await wvT.erase(...made);
     });

@@ -187,6 +187,7 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
     });
     after(async function () {
         if (!win) return;
+        try { wvT.pointerAway(win); } catch (e) {}   // left where the last press was: the next spec's rows may open there
         for (const w of [windowOf(/selectItemsDialog\.xhtml/), windowOf(/attachLink\.xhtml/), windowOf(/commonDialog/)]) if (w) w.close();
         try { for (const s of (win._wvTSplits || []).slice()) wv._wvTabSplitSeparate(win, s.id); } catch (e) {}
         for (const a of [attL, attR]) { const t = a && tabOf(a); if (t) ZT.close(t.id); }

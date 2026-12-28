@@ -20,11 +20,13 @@ on:
   # release.yml checks that run instead of starting another (2026-11-03).
   # A push that changes only documentation starts no run (a release bump
   # touches package.json, so the release gate still finds its run).
-  # Also this maintenance line (MJT 2026-12-06, "Allow a 1.2.x branch"): a
-  # patch of an older release while main carries the next minor's betas. GitHub
-  # reads this trigger from the pushed commit's own test.yml.
+  # A maintenance branch (release-1.3.x) adds its own name to `branches` here
+  # when it is made, or its release has no green run: GitHub reads this trigger
+  # from the pushed commit's own test.yml. Not on main: a branch named release
+  # makes the Workflow lint take this workflow, which only tests, for one that
+  # publishes, and refuse its caches (2026-12-28).
   push:
-    branches: [main, "release-*.x"]
+    branches: [main]
     paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
     branches: [main]
@@ -491,7 +493,16 @@ jobs:
             machine=$!
             trap 'kill "$machine" 2>/dev/null || true' EXIT
           fi
-          npm test 2>&1 | tee "$RUNNER_TEMP/wv-test.log"
+          # Once more when no test ran because the runner's own port was taken:
+          # the scaffold looks for a free one on 127.0.0.1, lets it go, then
+          # listens on every address (macOS, 2026-12-28). Never once a test has begun.
+          run_suite() { npm test 2>&1 | tee "$RUNNER_TEMP/wv-test.log"; }
+          run_suite || {
+            grep -a -q 'listen EADDRINUSE' "$RUNNER_TEMP/wv-test.log" || exit 1
+            if grep -a -q -F -e '[wv-test]' -e 'Test run completed' "$RUNNER_TEMP/wv-test.log"; then exit 1; fi
+            echo "::warning::The test runner's port was taken before Zotero started: the suite starts once more."
+            run_suite
+          }
           summary="$(grep -a -o 'Test run completed - [0-9]* passed[^[:cntrl:]]*' "$RUNNER_TEMP/wv-test.log" | tail -n 1 || true)"
           echo "summary: ${summary:-none}"
           if [ -z "$summary" ]; then

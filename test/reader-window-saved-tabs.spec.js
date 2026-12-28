@@ -572,6 +572,26 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
             assert.isTrue(await wvT.waitFor(() => ![...Services.wm.getEnumerator("zotero:reader")].some((w) => !mine.has(w)), 10000, 50), "fixture: closed");
             wvT.purgeDeadReaders();
         };
+        /** The documents of `want` that `record` does not hold, as often as wanted, whatever window has them there. */
+        const notIn = (record, want) => { const have = record.flatMap((l) => JSON.parse(l)); return want.flatMap((l) => JSON.parse(l)).filter((i) => { const at = have.indexOf(i); if (at >= 0) have.splice(at, 1); return at < 0; }); };
+        const record = () => inDoc({ windows: wv._wvWindowStoreCaptureReaderWindows() });
+        /** The log says what each window should hold and what it holds, with what it keeps as missing and what the start still
+         *  waits for, then the same after up to 30 s more: a tab late, never there, or lost, that is in no record (GitHub's
+         *  macOS, Zotero 10, 2026-12-28: its log did not say which). */
+        const told = async (what, want, got, before) => {
+            const say = (s) => { const l = "[wv-test] saved tabs (" + what + "): " + s; try { Zotero.debug(l); } catch (e) {} try { if (typeof globalThis.debug === "function") globalThis.debug(l); } catch (e) {} };
+            const id = (t) => t.itemID;
+            const now = () => {
+                const rec = record(), lost = notIn(rec, want), waiting = Object.entries(wv._wvWTRestoreMap || {}).map(([k, e]) => [Number(k), ...(e.extras || []).map(id)]);
+                return JSON.stringify({ windows: newOnes("zotero:reader").map((w) => { const d = w._wvWT || {}; return { tabs: (d.tabs || []).map(id), missing: (d.missing || []).map(id) }; }), waiting, record: rec })
+                    + (lost.length ? (waiting.length ? "; a window still waited for, not in the record yet: " : "; LOST, in no record: ") + JSON.stringify(lost) : "; every document is in the record");
+            };
+            const t0 = Date.now();
+            say("A, B, C = " + [A, B, C].map((x) => x.id).join(", ") + "; open before the start " + JSON.stringify(before) + "; expected " + JSON.stringify(want) + "; found " + JSON.stringify(got));
+            say("then: " + now());
+            const came = await wvT.waitFor(() => (strips().join() === want.join() ? true : null), 30000, 200);
+            say((came ? "all there" : "not all there") + " " + ((Date.now() - t0) / 1000).toFixed(1) + " s later: " + now());
+        };
         const mount = async (w, ...items) => { for (const i of items) assert.isOk(await wv._wvWTMountTab(w, i.id, { allowDuplicate: true, select: false, await: true }), "fixture: mounted"); };
         const backAs = async (doc, want, ms = 20000) => {
             await start(doc, async () => {
@@ -609,27 +629,47 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
 
         // The one that comes second waits under another of its documents, or its own first one is a further tab of the first:
         // that was taken for the second's window, and the closing of the first's own tab hid the second (2026-12-25).
+        // Weavero waits 30 s for a window, then keeps what did not come in the records. On a machine so slow that the document
+        // held back here opens after that, the windows may differ: every document must be in the record all the same.
         for (const [what, windows, want, closed] of /** @type {Array<[string, () => any[], () => string[], () => string[]]>} */ ([
             ["AB and ABC", () => [anchored(A, B), anchored(A, B, C)], () => ids([A, B], [A, B, C]), () => ids([B], [A, B, C])],
             ["AB and AB", () => [anchored(A, B), orphan(A, B)], () => ids([A, B], [A, B]), () => ids([B], [A, B])],
             ["AB and BC, not the same first", () => [anchored(A, B), anchored(B, C)], () => ids([A, B], [B, C]), () => ids([B], [B, C])],
         ])) for (const close of [false, true]) it("the second is slow to open (" + what + ")" + (close ? ", the first one's own tab closed meanwhile" : "") + ": the file and the session have both, and it comes with its tabs", async function () {
-            const open = R.open, had = own(R, "open"), all = close ? closed() : want(), first = ids([A, B])[0];
+            this.timeout(180000);
+            const open = R.open, had = own(R, "open"), all = close ? closed() : want(), first = ids([A, B])[0], before = strips();
+            const t0 = Date.now(), LIMIT = typeof wv._wvWTRestoreMs === "number" ? wv._wvWTRestoreMs : 30000, name = what + (close ? ", its own tab closed" : "");
+            let asked = false, opened = 0;   // the open held back: whether it was asked for, when it had ended
             let release = () => {};
             const gate = new Promise((r) => { release = () => r(undefined); });
-            R.open = async function (id) { if (id === B.id) await gate; return open.apply(R, arguments); };
+            R.open = async function (id) {
+                if (id !== B.id) return open.apply(R, arguments);
+                asked = true;
+                await gate;
+                try { return await open.apply(R, arguments); }
+                finally { opened = opened || Date.now(); }
+            };
             const session = () => byText(wv._wvTabSessionCaptureWindows().filter((w) => w.kind === "reader").map((w) => w.tabs.map((t) => Zotero.Items.getIDFromLibraryAndKey(t.libraryID, t.itemKey))));
             try {
                 await start({ version: 4, windows: windows() }, async () => {
-                    assert.isTrue(await wvT.waitFor(() => strips().join() === first, 15000, 50), "fixture: the first is there alone: " + strips());
-                    await wvT.sleep(500);   // fixed-wait: what the start's look for missing windows would drop is dropped
-                    if (close) { const w = newOnes("zotero:reader")[0]; wv._wvWTCloseTab(w, w._wvWT.tabs.find((t) => t.native).id); }
-                    const got = { quit: inDoc(await quit()), session: session() };
-                    release();
-                    got.back = await settled(strips, all);
-                    assert.isTrue(await wvT.waitFor(() => !wv._wvWTRestoreActive, 10000), "the restore is over");
-                    got.save = inDoc({ windows: wv._wvWindowStoreCaptureReaderWindows() });
-                    assert.deepEqual(got, { quit: all, session: all, back: all, save: all });
+                    const got = /** @type {any} */ ({});
+                    try {
+                        assert.isTrue(await wvT.waitFor(() => strips().join() === first, 15000, 50), "fixture: the first is there alone: " + strips());
+                        await wvT.sleep(500);   // fixed-wait: what the start's look for missing windows would drop is dropped
+                        if (close) { const w = newOnes("zotero:reader")[0]; wv._wvWTCloseTab(w, w._wvWT.tabs.find((t) => t.native).id); }
+                        Object.assign(got, { quit: inDoc(await quit()), session: session() });
+                        release();
+                        got.back = await settled(strips, all, LIMIT + 15000);
+                        assert.isTrue(await wvT.waitFor(() => !wv._wvWTRestoreActive, 10000), "the restore is over");
+                        got.save = record();
+                        if (got.back.join() !== all.join() && asked && (!opened || opened - t0 > LIMIT)) {
+                            await told(name + ", a machine slower than Weavero's limit", all, got, before);
+                            assert.deepEqual({ quit: got.quit, session: got.session, lost: notIn(got.save, all) }, { quit: all, session: all, lost: [] });
+                            return;
+                        }
+                        assert.deepEqual(got, { quit: all, session: all, back: all, save: all });
+                    }
+                    catch (e) { release(); await told(name, got.quit ? all : want(), got, before).catch(() => {}); throw e; }
                 }, { late: true });
             }
             finally { release(); if (had) R.open = open; else delete R.open; }

@@ -65,7 +65,7 @@ jobs:
   test:
     name: Mocha + Chai (${{ matrix.label }}, Zotero ${{ matrix.channel }}${{ matrix.shard && format(', {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
-    # 45 minutes on macOS, 30 elsewhere (an expression: timeout-minutes takes
+    # 60 minutes on macOS, 45 elsewhere (an expression: timeout-minutes takes
     # the matrix context). On 1.3.0-beta.1/beta.2's runs (2026-11-28) a macOS
     # job took 25 min with Zotero 10 and 30 with the beta (two shards), and a
     # slow macOS runner took 1.43 times as long as another for the same suites
@@ -73,7 +73,10 @@ jobs:
     # them before the end of their tests. 60 since 1.3.4 (2026-12-14): the shard
     # split put 1727 tests in macOS release 2/2 (1521 on 1.3.3), and a slow
     # runner hit 45 min there (run 49203568368, attempt 4, 05:32-06:17 UTC).
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 60 || 30 }}
+    # 45 on Windows and Ubuntu since 1.3.13 (2026-12-28; 30 before): its new
+    # specs made the parts longer, and 30 min cut Windows with Zotero 10, 2/3,
+    # in its last suite, every case green until then (run 52219078168).
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 60 || 45 }}
     # A row marked `experimental` reports but does not decide the run (a red
     # job leaves the run -- and release.yml's gate on it -- green). The
     # macOS rows were, from 2026-11-03 until their crash was found and fixed

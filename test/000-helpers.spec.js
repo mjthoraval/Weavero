@@ -1440,6 +1440,44 @@
         if (!budgetSaid) { budgetSaid = true; say("[wv-test] retry budget spent (" + RETRY_BUDGET + " retried attempts): no more retries in this run"); }
     });
 
+    // Zotero can start the plugin twice: Zotero.Plugins.init() listens to installs before it asks for the list of add-ons,
+    // and the runner installs Weavero just then. Two Weaveros then run for the whole job, and ten cases far apart went red,
+    // none of them saying why (dupinst145: GitHub, Windows 11.0, 2026-12-26). Zotero names each start in its debug output,
+    // kept from its start (`debug.store`, zotero-plugin.config.ts) and read here, as the page loads and before any test:
+    // the specs that stop and start the plugin on purpose come later and are not in it.
+    const REASON = { APP_STARTUP: 1, ADDON_ENABLE: 3, ADDON_INSTALL: 5, ADDON_UPGRADE: 7, ADDON_DOWNGRADE: 8 };
+    /** What Zotero's debug lines say of the plugin's starts: how many, and `twice`, the reasons of the starts that had no
+     *  stop between them (null when there are none such). */
+    wvT.pluginStarts = (lines) => {
+        let count = 0, open = [], twice = null;
+        for (const l of lines) {
+            const m = /Calling bootstrap method '(startup|shutdown)' for plugin weavero@mjthoraval version \S+ with reason (\w+)/.exec(String(l));
+            if (!m) continue;
+            if (m[1] === "shutdown") { open = []; continue; }
+            count++;
+            open.push(REASON[m[2]] || m[2]);
+            if (open.length > 1) twice = open.slice();
+        }
+        return { count, twice };
+    };
+    /** How many Weaveros run, by Zotero's debug lines: each one registers its observer of the tabs as it starts. */
+    wvT.pluginCopies = (lines) => {
+        const ids = new Set();
+        for (const l of lines) {
+            const m = /(Registering|Unregistering) notifier observer (?:in notifier with id )?'(weavero-tab_[^']+)'/.exec(String(l));
+            if (m) { if (m[1] === "Registering") ids.add(m[2]); else ids.delete(m[2]); }
+        }
+        return ids.size;
+    };
+    /** Ends the run once the test under way is over: what follows would only fail for the same reason. */
+    wvT.stopRun = () => { if (RUNNER) RUNNER.abort(); };
+    const D = /** @type {any} */ (Zotero).Debug;
+    try {
+        wvT.startsSeen = wvT.pluginStarts(D.getConsoleViewerOutput());
+    }
+    catch (e) { wvT.startsSeen = { count: 0, twice: null }; }
+    if (!wvT.startsSeen.count) say("[wv-test] how often Zotero started Weavero is not known: its debug output names no start");
+
     before(async function () {
         // Zotero's OWN readiness, beyond the plugin's: on a fresh profile the
         // bundled files (translators, styles) install right after startup
@@ -1653,6 +1691,48 @@
 })();
 
 describe("Weavero — harness readiness", () => {
+    it("Zotero started the plugin once, or the second start was left out", function () {
+        // Said in every run: how many starts Zotero asked for, and how many Weaveros run.
+        const D = /** @type {any} */ (Zotero).Debug, lines = D.getConsoleViewerOutput();
+        const seen = wvT.pluginStarts(lines), copies = wvT.pluginCopies(lines);
+        if (seen.count) wvT.startsSeen = seen;
+        globalThis.debug("[wv-test] Weavero's starts: asked for " + (seen.count || "?") + (seen.twice ? " (reasons " + seen.twice.join(", ") + ")" : "")
+            + ", running " + (copies || "?"));
+        if (D.storing) { D.setStore(false); D.clear(); }
+        const twice = wvT.startsSeen.twice;
+        if (!twice) return;
+        // Since src/bootstrap.js has `Zotero.Weavero.from`, the second start is left out there: one instance, the run goes on.
+        if (/** @type {any} */ (Zotero).Weavero?.from && copies < 2) {
+            globalThis.debug("[wv-test] Weavero was started twice by Zotero: reasons " + twice.join(", ") + ". One instance runs: the second start was left out");
+            return;
+        }
+        this.retries(0);
+        const what = "Weavero was started twice by Zotero: reasons " + twice.join(", ") + ". Two instances run in this Zotero, so the"
+            + " run stops here: its other tests would fail for that alone. Not a fault of the code under test; run the job again";
+        globalThis.debug("[wv-test] " + what);
+        wvT.stopRun();
+        assert.fail(what);
+    });
+
+    it("the count of Weaveros: one that stopped is no longer counted, another plugin's observer never", () => {
+        const on = (id) => "(4)(+0000001): Registering notifier observer '" + id + "' for [tab]";
+        const off = (id) => "(4)(+0000001): Unregistering notifier observer in notifier with id '" + id + "'";
+        assert.equal(wvT.pluginCopies([]), 0);
+        assert.equal(wvT.pluginCopies([on("weavero-tab_ab"), on("weavero-tabsession-track_ab"), on("tab_cd")]), 1);
+        assert.equal(wvT.pluginCopies([on("weavero-tab_ab"), on("weavero-tab_cd")]), 2);
+        assert.equal(wvT.pluginCopies([on("weavero-tab_ab"), off("weavero-tab_ab"), on("weavero-tab_cd")]), 1);
+    });
+
+    it("the count of starts: a stop between two is no double start, nor is another plugin's", () => {
+        const line = (method, reason, id = "weavero@mjthoraval") => "(3)(+0000001): Calling bootstrap method '" + method + "' for plugin " + id + " version 1.0 with reason " + reason;
+        const of = (...lines) => wvT.pluginStarts(lines);
+        assert.deepEqual(of(), { count: 0, twice: null });
+        assert.deepEqual(of(line("install", "ADDON_INSTALL"), line("startup", "ADDON_INSTALL")), { count: 1, twice: null });
+        assert.deepEqual(of(line("startup", "APP_STARTUP"), line("shutdown", "ADDON_DISABLE"), line("startup", "ADDON_ENABLE")), { count: 2, twice: null });
+        assert.deepEqual(of(line("startup", "APP_STARTUP"), line("startup", "APP_STARTUP", "other@test")), { count: 1, twice: null });
+        assert.deepEqual(of(line("startup", "APP_STARTUP"), line("startup", "ADDON_UPGRADE")), { count: 2, twice: [1, 7] });
+    });
+
     it("the plugin loaded and its init settled before the suite started", () => {
         const Z = /** @type {any} */ (Zotero);
         assert.isOk(Z.Weavero && Z.Weavero.plugin, "Zotero.Weavero.plugin");

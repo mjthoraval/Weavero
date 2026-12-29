@@ -840,6 +840,23 @@ describe("Weavero — backups of Weavero's own data", function () {
 
     // Real restores, 2026-12-23: the session current at the backup was current again, over the windows of another one,
     // and the next switch recorded those into it (23 of 27 tabs lost on Zotero 10, 27 of 27 on Zotero 11).
+    // Over 64 MB a file is in no backup, so not in the copy made before a restore either: written over, it was lost (2026-12-29).
+    it("a file too large for the copy made before a restore is never written over: nothing is restored, and the file is named", async function () {
+        await resetBackups();
+        await fixtures();
+        const b1 = await wv._wvBackupNow("manual", { quiet: true }), size = lib.WV_BK_FILE_CAP + 1, D = JSON.stringify({ v: "D" });
+        await IOUtils.write(at(FIX), new Uint8Array(size));
+        await write(FIX_NEST, D);
+        try {
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+            const b = await boot(1); await b.done();
+            const r = (await wv._wvBkStateRead()).lastRestore;
+            assert.deepEqual([r.ok, (await IOUtils.stat(at(FIX))).size, await readText(FIX_NEST)], [false, size, D]);
+            assert.include(r.problem, FIX + " is too large to copy first");
+        }
+        finally { await IOUtils.remove(at(FIX), { ignoreAbsent: true }); }
+    });
+
     it("restored sessions come back with none current, and undoing it too; a restore of the settings alone leaves them", async () => {
         await resetBackups();
         const SESS = "tab-sessions.json";

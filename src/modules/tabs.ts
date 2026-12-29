@@ -37,6 +37,10 @@ import { WV_GROUPLIB_BADGE_SVG } from "../lib/library-badge";
 import { WV_FUNNEL_DATA_URI } from "./constants";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 
+/** A tab, and a reader in it, as the look at a load that hangs reads them (_wvWireRestoreTracing). */
+interface WvLoadTab { data?: { itemID?: number } | null }
+interface WvLoadReader { tabID?: string | null; _isTabClosed?: boolean; _isUninitialized?: boolean; _customEventHandler?: unknown; _internalReader?: unknown }
+
 /** When each window's place last changed (ms), for the taskbar badge's drag
  *  test (_wvOvDragLive). Keyed by window, so a closed one is not kept. */
 const wvOvMoveSeen = new WeakMap<any, number>();
@@ -11286,13 +11290,25 @@ class _TabsMixin {
             // 6 s after its select, the load hook died silently (e.g. the
             // Notes.open wrong-window bug, patched separately, or any future
             // wedge) — reset to `-unloaded` and re-drive the select once.
+            // A load that goes on is left alone: a second one beside it showed the PDF
+            // twice (29 Dec 2026). So no look counts while Zotero reads the tab's
+            // library; and with a reader in the tab it waits 15 s, as Zotero gives the
+            // reader's page 1000 turns of 10 ms and never tries again (reader.js
+            // _waitForReader). The reader given up goes first. Guard: reader-late-page.spec.js.
+            const libraryLoads = (t: WvLoadTab) => {
+                const at = Zotero.Items.getLibraryAndKeyFromID(t.data?.itemID || 0) as { libraryID: number } | false;
+                const lib = at && Zotero.Libraries.get(at.libraryID) as unknown as { getDataLoaded(type: string): boolean | null } | false;
+                return !!lib && !lib.getDataLoaded("item");
+            };
+            const readerIn = (id: string) => ((Zotero.Reader as unknown as { _readers?: WvLoadReader[] })._readers || [])
+                .find((r) => { try { return r.tabID === id && !r._isTabClosed && !r._isUninitialized; } catch (e) { return false; } });
             wvWrap(Z, "select", "trace", tag, (orig: any) => {
             const origSelect = orig.bind(Z);
             return function (id: any, reopening?: any, opts?: any, ...rest: any[]) {
                 const r = origSelect(id, reopening, opts, ...rest);
                 if (!LP()) return r;   // plugin gone — pass through only
                 try {
-                    win.setTimeout(() => {
+                    const look = () => {
                         try {
                             const p = LP();
                             if (!p) return;   // disabled since the select
@@ -11300,6 +11316,13 @@ class _TabsMixin {
                             if (!t || Z.selectedID !== id) return;
                             if (!String(t.type).endsWith("-loading")) return;
                             if (t._wvWatchdogRetried) return;   // one retry only
+                            if (libraryLoads(t)) { t._wvLoadSeen = 0; win.setTimeout(look, 6000); return; }
+                            const reader = t.type === "reader-loading" ? readerIn(id) : undefined;
+                            if (reader && (reader._customEventHandler || reader._internalReader)) return;   // its page is there
+                            // This load's own age: the timer may be an earlier select's.
+                            if (!t._wvLoadSeen) t._wvLoadSeen = Date.now();
+                            const left = Number(t._wvLoadSeen) + (reader ? 15000 : 6000) - Date.now();
+                            if (left > 0) { win.setTimeout(look, left); return; }
                             t._wvWatchdogRetried = true;
                             t.type = String(t.type).replace(/-loading$/, "-unloaded");
                             // A retry can only succeed when THIS window is the most
@@ -11309,17 +11332,27 @@ class _TabsMixin {
                             const front = (() => { try { return Services.wm.getMostRecentWindow("navigator:browser") === win; } catch (e) { return true; } })();
                             // Not every window has one (a torn-off reader): select throws then.
                             const home = (Z._tabs.find((x: any) => wvIsLibraryTabID(x.id)) || {}).id;
+                            if (home) origSelect(home);
+                            // Zotero's own unload (tabs.js: the tab closed, and added again under its id): the dead reader goes with it.
+                            if (reader && home) {
+                                t.type = "reader";
+                                Z.unload(id);
+                                const again = Z._tabs.find((x: { id: string }) => x.id === id);
+                                if (again === t) t.type = "reader-unloaded";
+                                else if (again) again._wvWatchdogRetried = true;
+                            }
                             if (front) {
                                 trace("watchdog[" + name() + "]: tab " + id + " stuck — retrying load");
-                                if (home) origSelect(home);
                                 win.setTimeout(() => { try { origSelect(id); } catch (e) {} }, 80);
                             } else {
                                 trace("watchdog[" + name() + "]: tab " + id + " stuck in a background window — re-deferring to activate");
-                                if (home) origSelect(home);
                                 try { p._wvDeferSelect(win, t.data && t.data.itemID); } catch (e) {}
                             }
                         } catch (e) {}
-                    }, 6000);
+                    };
+                    const t = Z._tabs.find((x: { id: string }) => x.id === id);
+                    if (t && String(t.type).endsWith("-loading") && !t._wvLoadSeen && !libraryLoads(t)) t._wvLoadSeen = Date.now();
+                    win.setTimeout(look, 6000);
                 } catch (e) {}
                 return r;
             }; });

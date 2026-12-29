@@ -114,6 +114,20 @@ describe("Weavero — a reader whose page comes late, or never, has one reader i
         assert.strictEqual(ZT.selectedID, tabOf(b).id, "and its tab is selected again");
     });
 
+    it("its page there, and Zotero's start fails: a minute after its select the tab is loaded once more, and works", async function () {
+        const late = await selectLate(); let failed = 0;
+        late.reader._getReadAloudEnabledVoices = async function () { failed++; throw new Error("wv-test: the start fails"); };
+        late.give();
+        assert.isOk(await wvT.waitFor(() => (failed ? true : null), 5000, 20), "fixture: the start failed");
+        assert.isAbove(tabOf(b)._wvLoadSeen || 0, 0, "fixture: the look knows since when");
+        tabOf(b)._wvLoadSeen -= 45000;
+        await late.at(9000);
+        assert.deepEqual(state().readers, ["empty"], "not yet: a start may be slow");
+        await wvT.waitFor(() => { const s = state(); return s.type === "reader" && s.readers.includes("whole") ? true : null; }, 20000, 100);
+        assert.deepEqual(state(), ONE);
+        assert.notStrictEqual(readersOf(b)[0], late.reader, "a new one");
+    });
+
     /** `host.open` kept waiting `ms` for the first call that names a tab, then as it is; `calls()`: how many named one. */
     function heldOpen(host, ms) {
         const was = host.open; let n = 0;

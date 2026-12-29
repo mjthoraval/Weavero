@@ -7,7 +7,8 @@
 describe("Weavero — no other paper's item pane beside a document left in a split view (G-20261228-44)", function () {
     this.timeout(180000);
     const Z = /** @type {any} */ (Zotero);
-    let win, ZT, other, web, pdf;
+    let win, ZT, other, web, pdf, paper, first, second;
+    const paperOf = (it) => it.parentItemID || it.id;
     const tabOf = (it) => ZT._tabs.find((x) => x.data && x.data.itemID === it.id);
     const readersOf = (it) => Z.Reader._readers.filter((r) => { try { return r.itemID === it.id && !r._isTabClosed; } catch (e) { return false; } });
     const inner = (w = win) => w.document.getElementById("zotero-context-pane-inner");
@@ -17,18 +18,22 @@ describe("Weavero — no other paper's item pane beside a document left in a spl
     /** The item of the pane a person sees beside the tab, null when none is seen. */
     const paneItem = () => (seenIn(inner()._itemPaneDeck) ? inner()._itemPaneDeck.selectedPanel.item.id : null);
     const loaded = (it, ms = 30000) => wvT.waitFor(() => { const t = tabOf(it), r = readersOf(it)[0]; return t && t.type === "reader" && r && r._internalReader ? true : null; }, ms, 50);
-    const paneIs = (it) => wvT.waitFor(() => (paneItem() === it.id ? true : null), 10000, 50);
+    const paneIs = (it) => wvT.waitFor(() => (paneItem() === paperOf(it) ? true : null), 10000, 50);
 
     before(async function () {
         win = Zotero.getMainWindow(); ZT = win.Zotero_Tabs;
         other = await wvT.createTestPDFItem("wv-split-other");
         web = await Zotero.Attachments.importFromSnapshotContent({ url: "https://example.com/wv-split-web.html", snapshotContent: wvT.minimalSnapshotHTML("wv-split-web") });
         pdf = await wvT.createTestPDFItem("wv-split-pdf");
+        paper = new Zotero.Item("journalArticle");
+        paper.setField("title", "WV-TEST a paper with two files");
+        await paper.saveTx();
+        [first, second] = [await wvT.createTestPDFItem("wv-split-first", { parentItemID: paper.id }), await wvT.createTestPDFItem("wv-split-second", { parentItemID: paper.id })];
         win.ZoteroContextPane.collapsed = false;
     });
     beforeEach(async function () {
         win.ZoteroContextPane.context.mode = "item";
-        for (const it of [web, pdf]) { const t = tabOf(it); if (t) ZT.close(t.id); }
+        for (const it of [web, pdf, first, second]) { const t = tabOf(it); if (t) ZT.close(t.id); }
         if (!tabOf(other)) await Z.Reader.open(other.id, null, { openInWindow: false });
         ZT.select(tabOf(other).id);
         assert.isOk(await loaded(other), "fixture: the other tab");
@@ -37,12 +42,12 @@ describe("Weavero — no other paper's item pane beside a document left in a spl
     });
     after(async function () {
         win.ZoteroContextPane.context.mode = "item";
-        for (const it of [web, pdf, other]) { const t = it && tabOf(it); if (t) ZT.close(t.id); }
-        await wvT.erase(web, pdf, other);
+        for (const it of [web, pdf, first, second, other]) { const t = it && tabOf(it); if (t) ZT.close(t.id); }
+        await wvT.erase(web, pdf, first, second, paper, other);
     });
 
-    /** `it` open, in a split `how` unless null, its tab then unloaded, the other one in front. */
-    async function left(it, how) {
+    /** `it` open, in a split `how` unless null, its tab then unloaded, the other one in front, or `front`. */
+    async function left(it, how, front = other) {
         await Z.Reader.open(it.id, null, { openInWindow: false });
         assert.isOk(await loaded(it), "fixture: open");
         if (how) {
@@ -54,13 +59,15 @@ describe("Weavero — no other paper's item pane beside a document left in a spl
             const kept = () => { const s = tabOf(it).data.secondViewState; return s && s.splitType === how ? true : null; };
             if (!(await wvT.waitFor(kept, 3000, 50))) ZT.setTabData(tabOf(it).id, { secondViewState: { splitType: how, splitSize: "50%" } });
         }
-        ZT.select(tabOf(other).id);
+        if (!tabOf(front)) await Z.Reader.open(front.id, null, { openInWindow: false });
+        assert.isOk(await loaded(front), "fixture: the tab in front");
+        ZT.select(tabOf(front).id);
         ZT.unload(tabOf(it).id);
         const t = tabOf(it);
         assert.strictEqual(t.type, "reader-unloaded", "fixture: unloaded");
         assert.isOk(await wvT.waitFor(() => (win.document.querySelectorAll('[id="' + t.id + '"]').length === 1 && !readersOf(it).length ? true : null), 5000, 20), "fixture: the old page is gone");
         assert.strictEqual((t.data.secondViewState && t.data.secondViewState.splitType) || null, how, "fixture: its split, as it was left");
-        assert.isOk(await paneIs(other), "fixture: the other tab's pane");
+        assert.isOk(await paneIs(front), "fixture: the pane of the tab in front");
     }
     /** `host.open` waits for `go()` once. */
     function held(host) {
@@ -115,6 +122,50 @@ describe("Weavero — no other paper's item pane beside a document left in a spl
             }
         }
         finally { h.off(); }
+    });
+
+    it("two files of one paper, the second left in a split: the pane is the right one from the start, and is not hidden", async function () {
+        await left(second, "vertical", first);
+        const h = held(Z.Reader);
+        try {
+            ZT.select(tabOf(second).id);
+            assert.isOk(await wvT.waitFor(() => (h.asked() ? true : null), 5000, 20), "fixture: its load is held");
+            await wvT.sleep(300);   // fixed-wait: nothing must happen.
+            assert.deepEqual([paneItem(), set()], [paper.id, ""], "their paper, seen");
+            h.go();
+            assert.isOk(await loaded(second), "loaded");
+            assert.isOk(await paneIs(second), "still their paper, not " + paneItem());
+            assert.strictEqual(set(), "", "nothing hidden");
+        }
+        finally { h.off(); }
+    });
+
+    it("a note of its own open in the pane: it stays beside a PDF left in a split, still loading, as Zotero keeps it from tab to tab", async function () {
+        const note = new Zotero.Item("note");
+        note.setNote("<p>WV-TEST a note of its own</p>");
+        await note.saveTx();
+        await left(pdf, "vertical", first);
+        const h = held(Z.Reader), cp = win.ZoteroContextPane.context;
+        let ctx = null;
+        try {
+            cp.mode = "notes";
+            ctx = await wvT.waitFor(() => inner()._notesPaneDeck.selectedPanel, 5000, 20);
+            ctx._setPinnedNote(note);
+            assert.strictEqual(ctx.mode, "standaloneNote", "fixture: a note of no paper");
+            ZT.select(tabOf(pdf).id);
+            assert.isOk(await wvT.waitFor(() => (h.asked() ? true : null), 5000, 20), "fixture: its load is held");
+            await wvT.sleep(300);   // fixed-wait: nothing must happen.
+            assert.deepEqual([ctx.mode, seenIn(inner()._notesPaneDeck)], ["standaloneNote", true], "the note is seen");
+            assert.strictEqual(inner()._itemPaneDeck.style.visibility, "hidden", "the other paper's pane is not there to come back to");
+            h.go();
+            assert.isOk(await loaded(pdf), "loaded");
+            assert.isOk(await wvT.waitFor(() => (set() === "" ? true : null), 5000, 50), "nothing hidden");
+        }
+        finally {
+            h.off();
+            if (ctx) { if (ctx.standaloneEditor) ctx.standaloneEditor.remove(); ctx.standaloneEditor = undefined; ctx.mode = "notesList"; }
+            await wvT.erase(note);
+        }
     });
 
     it("a PDF without a split, still loading: nothing is hidden, the pane is as Zotero leaves it", async function () {

@@ -940,6 +940,98 @@ describe("Weavero — backups of Weavero's own data", function () {
     });
 
     // It ran at the next start that could read it, over what was done since (2026-12-26). Not on Windows: see below.
+    // 2026-12-29: a file whose look at the disk was refused, and a folder that could not be listed, were left out without
+    // a word: the backup passed as whole, and a restore of it took the file for one it lacks and removed it.
+    describe("a file or a folder that is there and cannot be looked at", () => {
+        const text = (v) => JSON.stringify({ v });
+        const refusal = (path) => new DOMException("Could not look at `" + path + "': access denied", "NotAllowedError");
+        const gone = (path) => new DOMException("Could not look at `" + path + "': file does not exist", "NotFoundError");
+        /** `fn` with the plugin's own IOUtils[`op`] failing for `rel` ("" is weavero/ itself), `times` times. */
+        const failing = async (op, rel, error, fn, times = Infinity) => {
+            const io = Components.utils.getGlobalForObject(wv).IOUtils, orig = io[op], path = rel ? at(rel) : root;
+            let n = 0;
+            io[op] = async function (p, ...a) {
+                if (p === path && n < times) { n++; throw error(p); }
+                return orig.call(io, p, ...a);
+            };
+            let r;
+            try { r = await fn(); } finally { io[op] = orig; }
+            assert.isAbove(n, 0, "fixture: " + op + " of " + (rel || "weavero/") + " failed");
+            return r;
+        };
+        const FILE = ["stat", FIX], FOLDER = ["getChildren", "_wv-test-bk"];
+        const names = (r) => r.manifest.files.map((f) => f.path);
+        const list = async () => (await wv._wvBkList()).length;
+        beforeEach(async () => { await resetBackups(); await fixtures(); });
+        after(async () => { await resetBackups(); });
+
+        for (const [what, op, rel] of [["a file", ...FILE], ["a folder", ...FOLDER], ["the folder of Weavero's data", "getChildren", ""]]) {
+            it("Back Up Now, " + what + " refused: no backup, and it says what holds it", async function () {
+                const r = await failing(op, rel, refusal, () => wv._wvBackupNow("manual", { quiet: true }));
+                assert.deepEqual([r.ok, r.kind], [false, "locked"], JSON.stringify(r));
+                assert.include(r.error, rel || "weavero", "named");
+                assert.strictEqual(await list(), 0, "none kept");
+                assert.strictEqual((await wv._wvBkStateRead()).lastError.kind, "locked", "recorded");
+            });
+        }
+
+        // The real refusal of the system, as a check of the ones made above. Windows takes no permission from a file's owner.
+        if (!Zotero.isWin) it("Back Up Now, a folder without the permission to list it: no backup", async function () {
+            await IOUtils.setPermissions(at("_wv-test-bk"), 0o000);
+            let r;
+            try { r = await wv._wvBackupNow("manual", { quiet: true }); }
+            finally { await IOUtils.setPermissions(at("_wv-test-bk"), 0o755); }
+            assert.deepEqual([r.ok, r.kind], [false, "locked"], JSON.stringify(r));
+        });
+
+        it("refused once, then not: the backup is whole", async function () {
+            for (const [op, rel] of [FILE, FOLDER]) {
+                const r = await failing(op, rel, refusal, () => wv._wvBackupNow("manual", { quiet: true }), 1);
+                assert.isTrue(r.ok, r.error);
+                assert.includeMembers(names(await wv._wvBkValidate(r.dir, true)), [FIX, FIX_NEST]);
+            }
+        });
+
+        it("gone meanwhile: passed over, as before; the whole folder gone: an empty backup", async function () {
+            for (const [op, rel, left] of [[...FILE, FIX], [...FOLDER, FIX_NEST]]) {
+                const r = await failing(op, rel, gone, () => wv._wvBackupNow("manual", { quiet: true }));
+                assert.isTrue(r.ok, r.error);
+                assert.notInclude(names(await wv._wvBkValidate(r.dir, true)), left);
+            }
+            assert.deepEqual((await failing("getChildren", "", gone, () => wv._wvBkCollect(["data"], {}))).files, []);
+        });
+
+        it("a cache refused does not stop a backup, which never holds it", async function () {
+            for (const rel of ["trace-_wv-test-bk.json", "cited-by"]) {
+                const r = await failing("stat", rel, refusal, () => wv._wvBackupNow("manual", { quiet: true }));
+                assert.isTrue(r.ok, rel + ": " + r.error);
+                assert.includeMembers(names(await wv._wvBkValidate(r.dir, true)), [FIX, FIX_NEST]);
+            }
+        });
+
+        it("a restore stops before its first write: every file here stays as it is", async function () {
+            await write(FIX, text("in the backup"));
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            assert.isTrue(b1.ok, b1.error);
+            await write(FIX, text("here now"));
+            await write(FIX_EXTRA, text("not in the backup"));
+            const manifest = (await wv._wvBkValidate(b1.dir, true)).manifest;
+            const here = async () => [...(await dataFiles())].map(([rel, b]) => rel + " " + String(b)).sort();
+            const before = await here();
+            for (const [op, rel] of [["stat", FIX_EXTRA], FOLDER]) {
+                const e = await failing(op, rel, refusal, () => wv._wvBkPutData(b1.dir, manifest).then(() => null, (x) => x));
+                assert.strictEqual(e && e.kind, "locked", rel);
+                assert.deepEqual(await here(), before, "nothing written, " + rel);
+                // The whole way: staged, then the next start, whose own copy of what is here comes first.
+                assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok);
+                await failing(op, rel, refusal, async () => { await (await boot(1)).done(); });
+                const last = (await wv._wvBkStateRead()).lastRestore;
+                assert.deepEqual([last.ok, last.problem], [false, "backup first: locked"], JSON.stringify(last));
+                assert.deepEqual(await here(), before, "nothing written at the start, " + rel);
+            }
+        });
+    });
+
     it("a staged restore that cannot be read at the start does not run later: called off, and said", async function () {
         if (Zotero.isWin) this.skip();
         const text = (v) => JSON.stringify({ v }), p = wv._wvBkPendingPath();

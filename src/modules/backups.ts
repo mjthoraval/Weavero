@@ -304,45 +304,49 @@ class _BackupsMixin {
     // ---- collecting the current data ---------------------------------------------
 
     /** The files of weavero/ of the given classes, read and hashed, and the
-     *  prefs (`prefs`, or a snapshot now). Throws { kind, error } when a file
-     *  cannot be read after two tries, or when the whole is over the cap. */
+     *  prefs (`prefs`, or a snapshot now). Throws { kind, error } when a file or a folder
+     *  that is there cannot be read after three tries, or when the whole is over the cap. */
     async _wvBkCollect(classes: WvBkClass[], prefs?: Record<string, any>): Promise<WvBkSnap> {
         const want = new Set(classes);
         const snap: WvBkSnap = { files: [], skipped: [], prefs: prefs || wvBkPrefsSnapshot(), total: 0 };
         const root = wvStoreDir();
+        // One look at the disk, three tries. Null only for what is not there (gone meanwhile), or when a refusal is
+        // `spared`: nothing of it is copied. A folder or a file refused was left out without a word, the backup passed as
+        // whole, and a restore of it removed the file (2026-12-29).
+        const look = async <T>(rel: string, fn: () => Promise<T>, spared?: boolean): Promise<T | null> => {
+            let err: any = null;
+            for (let i = 0; i < 3; i++) {
+                if (i) await new Promise((r) => setTimeout(r, 300));
+                try { return await fn(); }
+                catch (e) {
+                    if (spared || isNotFound(e)) return null;
+                    err = e;
+                }
+            }
+            throw { kind: wvBkErrorKind(err) === "disk-full" ? "error" : "locked", error: rel + ": " + err };
+        };
         const walk = async (dir: string, prefix: string, depth: number) => {
-            let kids: string[] = [];
-            try { kids = await IOUtils.getChildren(dir); } catch (e) { return; }
+            const kids = await look<string[]>(prefix || "weavero", () => IOUtils.getChildren(dir));
+            if (!kids) return;
             kids.sort();
             for (const child of kids) {
                 const name = PathUtils.filename(child);
                 const rel = prefix + name;
-                let st: any = null;
-                try { st = await IOUtils.stat(child); } catch (e) { continue; }
+                const kind = wvBkClassify(rel), skipDir = depth === 0 && wvBkSkipDir(name);
+                const st = await look<{ type: string; size: number }>(rel, () => IOUtils.stat(child), skipDir || !want.has(kind));
+                if (!st) continue;
                 if (st.type === "directory") {
-                    if (depth === 0 && wvBkSkipDir(name)) continue;
+                    if (skipDir) continue;
                     if (depth < 5) await walk(child, rel + "/", depth + 1);
                     continue;
                 }
                 if (st.type !== "regular") continue;
-                const kind = wvBkClassify(rel);
                 if (!want.has(kind)) continue;
                 if (!wvBkValidRel(rel)) { snap.skipped.push({ path: rel, size: st.size, why: "name" }); continue; }
                 if (st.size > WV_BK_FILE_CAP) { snap.skipped.push({ path: rel, size: st.size, why: "too-large" }); continue; }
                 if (snap.files.length >= WV_BK_MAX_FILES) { snap.skipped.push({ path: rel, size: st.size, why: "too-many" }); continue; }
-                let bytes: Uint8Array | null = null, err: any = null;
-                for (let i = 0; i < 3 && !bytes; i++) {
-                    try { bytes = await IOUtils.read(child); }
-                    catch (e) {
-                        err = e;
-                        if (isNotFound(e)) break;   // gone meanwhile: not part of this backup
-                        await new Promise((r) => setTimeout(r, 300));
-                    }
-                }
-                if (!bytes) {
-                    if (isNotFound(err)) continue;
-                    throw { kind: wvBkErrorKind(err) === "disk-full" ? "error" : "locked", error: rel + ": " + err };
-                }
+                const bytes = await look<Uint8Array>(rel, () => IOUtils.read(child));
+                if (!bytes) continue;
                 snap.total += bytes.length;
                 if (snap.total > WV_BK_TOTAL_CAP) throw { kind: "too-large", error: String(snap.total) };
                 snap.files.push({ rel, bytes, size: bytes.length, sha256: await wvBkSha256(bytes), kind });
@@ -827,7 +831,8 @@ class _BackupsMixin {
     /** Make weavero/'s data files those of backup `dir` (verified): each of
      *  its data files written, each current data file it lacks removed, the
      *  caches made from a changed one removed. Session state and caches stay. Changed sessions
-     *  come back with none current (`sessions`: there are some to open), but with `asIs`. */
+     *  come back with none current (`sessions`: there are some to open), but with `asIs`.
+     *  Throws before the first write when a file here cannot be read (_wvBkCollect). */
     async _wvBkPutData(dir: string, manifest: any, asIs?: boolean): Promise<{ written: number; removed: number; sessions: boolean }> {
         const want = new Map<string, any>();
         for (const f of manifest.files || []) if (wvBkClassify(f.path) === "data") want.set(f.path, f);
@@ -894,7 +899,7 @@ class _BackupsMixin {
                     try {
                         const pv = await this._wvBkValidate(pre.dir, true);
                         if (pv.ok) await this._wvBkPutData(pre.dir, pv.manifest, true);
-                    } catch (e2) { res.problem += "; put back: " + e2; }
+                    } catch (e2) { res.problem += "; put back: " + String((e2 as WvBkThrown | null)?.error || e2); }
                 }
                 putPrefsBack();
                 return done();

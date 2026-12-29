@@ -19,6 +19,11 @@ type Method = (...args: unknown[]) => unknown;
 const LAYER = "paneOwn";
 const paneOf = (win: unknown): ContextPane | null => (win as PaneWin).document.getElementById("zotero-context-pane-inner") as ContextPane | null;
 
+/** The document of a tab, null while Zotero has not loaded its library's items: Zotero.Items.get throws then. */
+function fileOf(id: number | undefined): Zotero.Item | null {
+    try { return Zotero.Items.get(id || 0) || null; } catch (e) { return null; }
+}
+
 /** Hides the item pane and the notes, or gives them back. `hideOnly`: before Zotero's own answer, which may still change the pane. */
 function show(win: unknown, hideOnly = false): void {
     try {
@@ -26,7 +31,7 @@ function show(win: unknown, hideOnly = false): void {
         if (!Z || !deck) return;
         const tab = Z._tabs.find((t) => t.id === Z.selectedID), panel = deck.selectedPanel;
         let others = tab?.type === "reader-loading" && !!tab.data?.secondViewState?.splitType && !!panel && panel.dataset.tabId !== tab.id;
-        const file = others && Zotero.Items.get(tab?.data?.itemID || 0);
+        const file = others ? fileOf(tab?.data?.itemID) : null;
         if (file && panel?.item?.id === (file.parentItemID || file.id)) others = false;   // another file of the same paper
         if (hideOnly && !others) return;
         deck.style.visibility = others ? "hidden" : "";

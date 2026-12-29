@@ -124,6 +124,25 @@ describe("Weavero — no other paper's item pane beside a document left in a spl
         finally { h.off(); }
     });
 
+    it("a document left in a split whose item Zotero has not loaded yet: no other paper's pane beside it either", async function () {
+        await left(pdf, "vertical");
+        const h = held(Z.Reader), items = /** @type {any} */ (Zotero.Items), get = items.get, deck = inner()._itemPaneDeck;
+        try {
+            ZT.select(tabOf(pdf).id);
+            assert.isOk(await wvT.waitFor(() => (h.asked() ? true : null), 5000, 20), "fixture: its load is held");
+            await wvT.sleep(300);   // fixed-wait: Zotero's own answer to the select.
+            deck.style.visibility = "";
+            // As dataObjects.js answers for an item that is there and not loaded.
+            items.get = function (id) { if (id === pdf.id) throw new Error("wv-test: item not yet loaded"); return get.call(this, id); };
+            inner()._selectItemContext(ZT.selectedID);
+            assert.strictEqual(deck.style.visibility, "hidden");
+        }
+        finally { items.get = get; h.off(); }
+        assert.isOk(await loaded(pdf), "loaded");
+        assert.isOk(await paneIs(pdf), "its own item pane, not " + paneItem());
+        assert.strictEqual(set(), "", "nothing hidden");
+    });
+
     it("two files of one paper, the second left in a split: the pane is the right one from the start, and is not hidden", async function () {
         await left(second, "vertical", first);
         const h = held(Z.Reader);

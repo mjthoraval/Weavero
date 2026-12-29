@@ -838,7 +838,8 @@ class _BackupsMixin {
         for (const f of manifest.files || []) if (wvBkClassify(f.path) === "data") want.set(f.path, f);
         const cur = await this._wvBkCollect(["data"], {});
         // Too large for a backup, so the undo copy has it not: written over, it would be lost (2026-12-29).
-        const left = cur.skipped.find((f) => want.has(f.path));
+        // Not when that copy itself is put back (`asIs`).
+        const left = asIs ? undefined : cur.skipped.find((f) => want.has(f.path));
         if (left) {
             const error = left.path + (left.why === "too-many" ? " is one file too many to copy first" : " is too large to copy first");
             throw Object.assign(new Error(error), { kind: "error", error });

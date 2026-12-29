@@ -201,5 +201,21 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
             ["the other document of one is a note", () => [anchored(A, B), orphan(A, note)], () => ids([A, B], [A, note])],
             ["that document is a note", () => [orphan(note, A), orphan(note, B)], () => ids([note, A], [note, B])],
         ])) it(what + ": both come back", async function () { await backAs({ version: 4, windows: windows() }, want()); });
+
+        // reader.ts _wvWindowStoreRestoreOrphanReaderWindows took any window with that document as its own tab for the saved one.
+        for (const quick of [true, false]) it("the user opens its first document in a window before it comes" + (quick ? ", still loading" : "") + ": none of its tabs is lost", async function () {
+            const NAME = "_wvWindowStoreRestoreOrphanReaderWindows", real = wv[NAME];
+            await stubbed({ [NAME]: async function () {
+                const opening = R.open(A.id, null, { openInWindow: true });
+                if (!quick) { await opening; await wvT.waitFor(() => strips().length || null, 10000, 50); await wvT.sleep(1500); }   // fixed-wait: Weavero's own wiring of the window
+                else await wvT.waitFor(() => newOnes("zotero:reader").length || null, 10000, 10);
+                return real.apply(wv, arguments);
+            } }, [], () => start({ version: 4, windows: [orphan(A, B, C)] }, async () => {
+                const all = () => Array.from(new Set(newOnes("zotero:reader").flatMap((w) => ((w._wvWT && w._wvWT.tabs) || []).map((t) => t.itemID)))).sort();
+                const want = [A, B, C].map((i) => i.id).sort();
+                assert.deepEqual(await settled(all, want), want, "windows: " + strips());
+                assert.isTrue(await wvT.waitFor(() => !wv._wvWTRestoreActive, 10000), "the restore is over");
+            }));
+        });
     });
 });

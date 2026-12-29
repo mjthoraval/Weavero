@@ -8990,6 +8990,9 @@ class _ReaderMixin {
                         await new Promise((r) => setTimeout(r, 500));
                         continue;
                     }
+                    // Opened by the user meanwhile and still loading: it takes the saved tabs once its strip has its own.
+                    if (this._getCompactTitleBarReader() && ([...Services.wm.getEnumerator("zotero:reader")] as unknown as Array<WvWTStripWindow & { _wvWTRestored?: boolean }>).some((w) => !w._wvWTRestored
+                        && (this._wvWTFindNativeReader(w) || {}).itemID === itemID)) continue;
                     if (this._wvReaderWindowOpenForItem(itemID) || this._wvWTClaimed(itemID)) { try { delete this._wvWTRestoreMap[itemID]; this._wvWTRestoreMaybeDone(); } catch (e) {} continue; }   // already open (a reload: its own first tab may be closed)
                     (Zotero.Reader as any).open(itemID, null, { openInWindow: true, allowDuplicate: true });
                     // Space out window opens so each settles (and its restore runs)

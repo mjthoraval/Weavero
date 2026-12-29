@@ -17,7 +17,7 @@
  *  Ordering: alphabetical within tier (bare-colon `name:` first,
  *  then slash `name://`). Keep in sync with the SCHEMES list in
  *  prefs.js and the grid in prefs.html. */
-import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvRemoteFileHost, wvURLText, wvRemoteFileTarget, wvFileURLAsRead } from "../lib/links";
+import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvRemoteFileHost, wvURLText, wvRemoteFileTarget, wvFileURLAsRead, wvFileURLParts } from "../lib/links";
 import { wvTimeout } from "../lib/timers";
 import { wvCloneFor } from "../lib/xray";
 import { wvL10n, wvStr } from "../lib/l10n";
@@ -1890,10 +1890,7 @@ export const urlMethods = {
 
     /** A file: URL as Zotero reads it before it is opened (lib/links.ts). */
     _wvFileURLRead(url: string): string {
-        return wvFileURLAsRead(url, (u) => {
-            const uri = Services.io.newURI(u, null, null);
-            return { spec: uri.spec, path: String(uri.QueryInterface(Components.interfaces.nsIFileURL).file.path) };
-        });
+        return wvFileURLAsRead(url, (u) => wvFileURLParts(Services.io.newURI(u, null, null).QueryInterface(Components.interfaces.nsIFileURL)));
     },
 
     /** The path on this computer a file: URL names, or null (no file: URL, a

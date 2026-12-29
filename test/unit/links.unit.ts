@@ -3,7 +3,7 @@
 // check (URL_REGEX assembly is pref-driven there; here we test the pure
 // assembly and classification directly).
 import { expect } from "chai";
-import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads, wvOutlineURL, wvURLText, wvFileURLAsRead } from "../../src/lib/links";
+import { MD_REGEX, MD_LINK_SRC, schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, urlPattern, wvRemoteFileHost, wvRemoteFileTarget, wvIsWebURL, wvLabelMisleads, wvOutlineURL, wvURLText, wvFileURLAsRead, wvFileURLParts } from "../../src/lib/links";
 
 describe("lib/links — the URL pattern stays linear on crafted text", () => {
     const ALT = joinSchemeAlt(["https?:\\/\\/", "\\bwww\\.", "zotero:\\/\\/"]);
@@ -260,6 +260,11 @@ describe("lib/links -- a file address with tabs or line breaks in it", () => {
 });
 
 describe("lib/links -- wvFileURLAsRead(): a file address in its normal form", () => {
+    it("an address the system has no path for keeps its form", () => {
+        const spec = "file:///wv-test/x.pdf";
+        expect(wvFileURLParts({ spec, file: { path: "/wv-test/x.pdf" } })).to.deep.equal({ spec, path: "/wv-test/x.pdf" });
+        expect(wvFileURLParts({ spec, file: { get path(): string { throw new Error("no path"); } } })).to.deep.equal({ spec, path: "" });
+    });
     it("a file of this computer stays as written", () => {
         const read = (u: string) => ({ spec: u.replace("file://C:", "file:///C:"), path: decodeURIComponent(u.replace(/^file:\/\/(?=\/)/, "").replace("file://C:", "/C:")) });
         for (const u of ["file:///wv-test//x.pdf", "file://C:/wv/x.pdf", "file:///home/wv/a%20b.pdf"]) expect(wvFileURLAsRead(u, read)).to.equal(u);

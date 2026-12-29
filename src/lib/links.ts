@@ -202,6 +202,15 @@ export function wvRemoteFileHost(url: unknown): string | null {
     return null;
 }
 
+/** The address and the file's path of what Zotero's reader made of a file: URL. The path is "" when the system has none for
+ *  that address (Windows: no drive); the address stands without it. */
+export function wvFileURLParts(uri: { spec: string; file: { path: string } }): { spec: string; path: string } {
+    const spec = uri.spec;
+    let path = "";
+    try { path = String(uri.file.path); } catch (e) { /* ignored: the system has no path for it */ }
+    return { spec, path };
+}
+
 /** A file: URL as Zotero reads it before it is opened. `read`: Zotero's reader, the address it makes of
  *  one and its file's path. What it reads as a file on another computer is given in that form; any other
  *  address stays as written (the reader drops the host of `file://srv/x`, so the written form is asked

@@ -33,8 +33,12 @@ describe("Weavero — split view: inside each side", function () {
     const within = (a, b, tol = 0.5) => a.left >= b.left - tol && a.right <= b.right + tol && a.top >= b.top - tol && a.bottom <= b.bottom + tol;
     const fmt = (r) => r ? "[" + [r.left, r.top, r.width, r.height].map(Math.round).join(",") + "]" : "null";
     const reader = (id) => /** @type {any} */ (Zotero.Reader.getByTabID(id));
-    /** @returns {any} */
-    const rdoc = (id) => { const r = reader(id); return r && r._iframeWindow && r._iframeWindow.document; };
+    /** The reader's page, null when there is none or when it is gone: Zotero can keep a reader on its list
+     *  whose page it has removed ("can't access dead object", see notStarted).
+     *  @returns {any} */
+    const rdoc = (id) => { const r = reader(id); try { return (r && r._iframeWindow && r._iframeWindow.document) || null; } catch (er) { return null; } };
+    /** The readers of a tab whose page Zotero has removed. */
+    const lostPages = (all) => all.filter(r => { try { return !!r._iframeWindow && !r._iframeWindow.document; } catch (er) { return true; } }).length;
     const frameW = (id) => reader(id)._iframe.getBoundingClientRect().width;
     /** On screen: laid out and hit at its centre (zotero.css hides unselected deck
      *  children only visually, reference_zotero_deck_hidden_only_visually). */
@@ -60,10 +64,13 @@ describe("Weavero — split view: inside each side", function () {
         catch (er) { throw new Error(/** @type {any} */ (er).message + " -- " + notStarted(id)); }
     }
     /** What a reader without its toolbar has, and what Zotero said of it. Zotero gives a reader's page 1000 turns of
-     *  10 ms and never tries again (reader.js _waitForReader): that tab stays empty until it is closed. */
+     *  10 ms and never tries again (reader.js _waitForReader): that tab stays empty until it is closed.
+     *  "pages lost": Zotero unloads a PDF not used for a while (a computer with 8 GB or less keeps three). The tab's
+     *  close, sent then (tabs.js close), waits while a database transaction is open and is lost when that one is
+     *  rolled back: the old reader stays first on Zotero's list, its page gone. */
     const notStarted = (id) => {
         const t = ZT._tabs.find(x => x.id === id), d = rdoc(id), all = /** @type {any} */ (Zotero.Reader)._readers.filter(r => r.tabID === id);
-        return "Zotero's reader did not start in " + (t ? t.title + " (" + t.type + ")" : "a tab that is gone") + " [page " + (d ? d.readyState : "none") + ", readers in the tab " + all.length
+        return "Zotero's reader did not start in " + (t ? t.title + " (" + t.type + ")" : "a tab that is gone") + " [page " + (d ? d.readyState : "none") + ", readers in the tab " + all.length + ", pages lost " + lostPages(all)
             + ", " + (heard.length ? "Zotero gave up: " + heard[heard.length - 1] : "Zotero has not said it gave up") + "]";
     };
     const heard = [], suiteT0 = Date.now();

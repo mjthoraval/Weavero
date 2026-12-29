@@ -1371,8 +1371,10 @@ class _UpstreamFixesMixin {
     // main window closes while its items list is still loading over an EMPTY My Library
     // with no groups: collectionViewItemTree.js _updateIntroText() takes the window's
     // document, awaits `collectionTreeRows[0].ref.hasItems()`, then builds the intro with
-    // createElement + innerHTML in that document -- by then a closed window's. (My
-    // Publications never reaches the await: its row is not a library row.) Weavero is
+    // createElement + innerHTML in that document -- by then a closed window's. My
+    // Publications' text has no await of its own, but its caller has (handleRowModelUpdate):
+    // the method is then entered with the window closed already, and is not run at all
+    // (the crash of 2026-12-29, Zotero 11 on Linux, a write of that text's 150 characters). Weavero is
     // what gives Zotero 10 several main windows, so this stand-in is Weavero's to carry
     // (MJT 2026-11-24, "Ok"). Here: for that one branch, the method's synchronous start
     // sees a stand-in for `_ownerDocument` whose createElement refuses a closed window;
@@ -1405,6 +1407,10 @@ class _UpstreamFixesMixin {
                 const real = this._ownerDocument;
                 let swapped = false;
                 try {
+                    if (real && (!real.defaultView || real.defaultView.closed)) {
+                        Zotero.debug("[Weavero] WV-TEMP-INTROCRASH: the intro text of a closed window not asked for");
+                        return Promise.resolve();
+                    }
                     // Only the branch that awaits: rows all libraries, no groups, an empty list.
                     const rows = this.collectionTreeRows;
                     if (real && rows && rows.length && !this.rowCount

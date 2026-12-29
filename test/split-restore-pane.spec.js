@@ -231,7 +231,9 @@ describe("Weavero — no other paper's item pane beside a document left in a spl
             ZT.select(tabOf(pdf).id);
             assert.isOk(await wvT.waitFor(() => (h.asked() ? true : null), 5000, 20), "fixture: its load is held");
             assert.isOk(await wvT.waitFor(() => (set() ? true : null), 5000, 20), "hidden");
-            p._wvUnwireRestoreTracing(win);
+            // The pane's part alone: the layers of Zotero_Tabs, taken off and put back, came back in another order, which
+            // window-unwire.spec.js then found.
+            p._wvUnwireRestoreTracing({ document: win.document, Zotero_Tabs: {} });
             assert.strictEqual(set(), "", "nothing left hidden");
         }
         finally { p._wvWireRestoreTracing(win); h.off(); }

@@ -808,7 +808,7 @@
             { re: /^Weavero — the filter in every library tab \(zotero#6035\)/, why: "version: needs a Zotero with its own windows" },
             { re: /^Weavero — a closed reader or window is not kept alive notes opened in windows of their own/, why: "version: needs a Zotero with its own windows (elsewhere a note window is no main window)" },
             { re: /^Weavero — a tab moved between main windows leaves no item pane behind /, why: "version: Zotero 9/10's no-reload move (on a Zotero with its own windows the move is Zotero's moveToWindow)" },
-            { re: /^Weavero — a closed reader or window is not kept alive (reader windows closed the way Weavero closes them|a reader window closed, then .* before its unload)/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },
+            { re: /^Weavero — a closed reader or window is not kept alive reader windows closed the way Weavero closes them/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },
             { re: /^Weavero — the filter's apply state per window and per view two library tabs in one window /, why: "version: needs a Zotero with its own windows (library tabs)" },
             { re: /^Weavero — the Group Libraries line folds Zotero 11: a further library tab/, why: "version: needs a Zotero with its own windows (library tabs)" },
             { re: /^Weavero — the collections column's Feeds tab \(TRIAL\) Zotero 11: two library views /, why: "version: needs a Zotero with its own windows (library tabs; per library tab, 1.3.0-lefttabs.5)" },

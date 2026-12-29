@@ -5113,10 +5113,6 @@ class _ReaderMixin {
                         try { if (r && r._blockingObserver && typeof r._blockingObserver.dispose === "function") { r._blockingObserver.dispose(); r._blockingObserver = null; } } catch (er) {}
                         rs.splice(i, 1); removed++;
                     }
-                    // Off the list already: an open or a session save drops the readers of closed windows (index.ts,
-                    // purgeDeadReaders), and a session switch opens documents before this unload. Still this window's.
-                    const own = win.reader;
-                    if (own && own._window === win && !own._isUninitialized && typeof own.uninit === "function") own.uninit();
                     if (removed) { try { (Zotero as any).Session.debounceSave(); } catch (er) {} }
                 } catch (er) {}
             };

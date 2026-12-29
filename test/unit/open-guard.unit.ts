@@ -1,7 +1,8 @@
 // Node-tier unit tests for src/lib/open-guard.ts: which files a link may hand
 // to the system (the in-Zotero guard is test/open-guard.spec.js).
 import { expect } from "chai";
-import { wvFileExt, wvIsRunnableFile, wvIsImageFileName, wvHasNoExtension, wvIsProgramHeader, WV_RUNNABLE_EXTENSIONS } from "../../src/lib/open-guard";
+import { wvFileExt, wvIsRunnableFile, wvIsImageFileName, wvHasNoExtension, wvIsProgramHeader, WV_RUNNABLE_EXTENSIONS, wvRemoteFileOpens, wvSharePath, wvShareTarget } from "../../src/lib/open-guard";
+import { wvRemoteFileTarget } from "../../src/lib/links";
 
 describe("lib/open-guard — wvFileExt()", () => {
     it("the last extension, lower case", () => {
@@ -96,5 +97,61 @@ describe("lib/open-guard -- a name with a last slash", () => {
         for (const p of ["/share/Tool.app/", "/share/Tool.APP//", "/share/x.pkg/", "/share/x.prefPane/", "/share/x.workflow/"]) expect(wvIsRunnableFile(p), p).to.equal(true);
         for (const p of ["//server/share/three.js/", "/share/my.com/", "C:\\x\\chart.js\\"]) expect(wvIsRunnableFile(p), p).to.equal(false);
         for (const p of ["/share/three.js", "/share/my.com"]) expect(wvIsRunnableFile(p), p).to.equal(true);
+    });
+});
+
+describe("lib/open-guard -- wvRemoteFileOpens(), a file or folder on another computer", () => {
+    const S = "/share/dir/", both = (x: string) => [wvRemoteFileOpens(S + x, true), wvRemoteFileOpens(S + x, false)];
+    it("a file: launched, or refused when the system would run it", () => {
+        for (const x of ["a.exe", "a.EXE", "a.exe.", "a.exe ", "a.exe . .", "a.exe/.", "a.exe/./.", "a.exe\\.", "a.exe/b/..", "a.exe/b/c/../..", "b/../a.exe",
+            "a.exe/b/../.", "a.exe/ ", "a.exe/. .", "a.exe/...", "a.exe/b/.. ", "a.exe/ /..", "a.exe/b/.. / /..", "a.js", "a.lnk", "a.lnk/."]) {
+            expect(both(x), x).to.deep.equal([null, null]);
+        }
+        for (const x of ["a.pdf", "a", "a.exe/b.pdf", "a.exe/..", "a.exe/../b", "a.exe/b/", "b/", "a.exe/../", "b/ ", "b/...", ""]) {
+            expect(both(x), x).to.deep.equal(["launch", "launch"]);
+        }
+        expect([wvRemoteFileOpens("", true), wvRemoteFileOpens("/", true), wvRemoteFileOpens("/../..", true)]).to.deep.equal(["launch", "launch", "launch"]);
+    });
+    it("Windows, a folder named like what the system runs: shown; the kinds of shortcut: refused", () => {
+        for (const x of ["three.js/", "three.js//", "three.js\\", "three.js. /", "b/../three.js/", "three.js/./", "a.exe/", "Tool.app/"]) expect(wvRemoteFileOpens(S + x, true), x).to.equal("show");
+        for (const e of ["lnk", "url", "scf", "website", "library-ms", "search-ms", "searchconnector-ms", "settingcontent-ms", "appref-ms"]) {
+            for (const x of ["a." + e + "/", "a." + e.toUpperCase() + " ./", "a." + e + "/./", "a." + e + "/ /"]) expect(wvRemoteFileOpens(S + x, true), x).to.equal(null);
+        }
+    });
+    it("elsewhere, a folder: refused when named like what the system runs, but js", () => {
+        const kinds = WV_RUNNABLE_EXTENSIONS.filter((x) => x !== "js");
+        for (const e of kinds) for (const x of ["A." + e + "/", "A." + e.toUpperCase() + "/", "A." + e + "/./", "A." + e + "/b/../"]) expect(wvRemoteFileOpens(S + x, false), x).to.equal(null);
+        for (const x of ["three.js/", "three.js/./", "b/", "a.pdf/"]) expect(wvRemoteFileOpens(S + x, false), x).to.equal("launch");
+        expect(both("three.js")).to.deep.equal([null, null]);
+        for (const x of ["x.command/", "x.desktop/", "x.jar/"]) expect(wvRemoteFileOpens(S + x, true), x).to.equal("show");
+    });
+    it("other characters in a name", () => {
+        for (const c of [0, 9, 10, 13, 31, 127]) for (const x of ["a.exe" + String.fromCharCode(c), "a.exe" + String.fromCharCode(c) + ".pdf", "a" + String.fromCharCode(c) + "/"]) {
+            expect(both(x), JSON.stringify(x)).to.deep.equal([null, null]);
+        }
+        for (const x of ["a.exe:", "a.exe:b.pdf", "a.exe::b", "a.exe.:b", "a.js:b/", "a.lnk:/"]) expect(wvRemoteFileOpens(S + x, true), x).to.equal(null);
+        expect([wvRemoteFileOpens(S + "a:b.pdf", true), wvRemoteFileOpens(S + "a.exe:b.pdf", false)]).to.deep.equal(["launch", "launch"]);
+    });
+    it("the share itself", () => {
+        const at = (p: string) => [wvRemoteFileOpens(p, true), wvRemoteFileOpens(p, false)];
+        expect(at("/a.exe/..")).to.deep.equal([null, null]);
+        expect(at("/a.exe/../../")).to.deep.equal(["show", null]);
+        expect(at("/a.exe/../b")).to.deep.equal(["launch", "launch"]);
+    });
+    it("wvSharePath(): the plain form, unchanged when read again", () => {
+        for (const x of ["", "/", "/s", "/s/", "/s/a b.pdf", "/s/three.js/", "/s/.x/a..b.pdf", "/s/b./c"]) expect(wvSharePath(x), x).to.equal(x);
+        for (const [x, want] of [["/s/a.pdf .", "/s/a.pdf"], ["/s/b/../a.pdf", "/s/a.pdf"], ["/s/../../a", "/s/a"], ["/s/a/./", "/s/a/"], ["/s/a/.", "/s/a"], ["/s/a. /", "/s/a/"],
+            ["/s//a", "/s/a"], ["\\s\\b\\..\\a", "/s/a"], ["/s/a/ ", "/s/a"], ["/...", ""]]) {
+            expect(wvSharePath(x), x).to.equal(want);
+            expect(wvSharePath(want), want).to.equal(want);
+        }
+    });
+    it("wvShareTarget(): the path and the key in their plain form", () => {
+        const w = (u: string) => { const t = wvShareTarget(wvRemoteFileTarget(u)!); return [t.path, t.unc, t.key]; };
+        expect(w("file://Server/share/b/../a.pdf%20.")).to.deep.equal(["/share/b/../a.pdf .", "\\\\Server\\share\\a.pdf", "\\\\server\\share\\a.pdf"]);
+        for (const u of ["file://Server/share/a%20b.pdf", "file://server/share/dir/", "file://server", "file://server/", "file://server/share/a%252E", "file://server/%E0%A4%A"]) expect(wvShareTarget(wvRemoteFileTarget(u)!), u).to.deep.equal(wvRemoteFileTarget(u));
+    });
+    it("every kind of the list: a file is refused on both", () => {
+        for (const e of WV_RUNNABLE_EXTENSIONS) expect(both("x." + e), e).to.deep.equal([null, null]);
     });
 });

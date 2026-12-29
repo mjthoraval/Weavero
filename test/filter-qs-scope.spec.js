@@ -76,4 +76,39 @@ describe("Weavero — the quick search's row kinds count only while a search is 
             assert.lengthOf(wv._filterState.groups, 2, "the empty group goes, the stored choice stays");
         } finally { wv._filterState = saved; }
     });
+
+    // Two library tabs, each search box with its arrow: the first of the window was taken for the one on screen (rolling
+    // review of 2026-12-27, 12271931-2 M1).
+    it("Zotero 11: the arrow of the search box on screen follows, the other tab's does not", async function () {
+        if (!wvT.nativeWindows()) this.skip();
+        const T = win.Zotero_Tabs, first = T.selectedID;
+        await ZP.newLibraryTab();
+        const t = await wvT.waitFor(() => T._tabs.find((x) => x.id !== first && x.type.startsWith("library")), 10000);
+        try {
+            T.select(t.id);
+            assert.isOk(await wvT.waitFor(() => win._wvFilterViewTab === t.id && ZP.libraryView.tabID === t.id, 15000), "fixture: the second tab on screen");
+            wv._installQuickSearchScopeButton(win.document, () => {});   // as the filter panel's opening does
+            const arrow = (id) => /** @type {any} */ (ZP.getLibraryView(id).getElement("zotero-tb-search").querySelector(".wv-qs-scope-btn"));
+            const look = (id) => ({ shown: arrow(id).style.display !== "none", narrowed: arrow(id).hasAttribute("data-modified") });
+            assert.isOk(arrow(first) && arrow(t.id), "fixture: an arrow in each search box");
+            wv._filterState = { groups: [wv._emptyFilterGroup()], activeGroupIndex: 0 };
+            wv._refreshQuickSearchScopeButtonState(arrow(first)); wv._refreshQuickSearchScopeButtonState(arrow(t.id));
+            const before = look(first);
+            assert.deepEqual([before, look(t.id)], [{ shown: false, narrowed: false }, { shown: false, narrowed: false }], "fixture: both at rest");
+            ZP.libraryView.getElement("zotero-tb-search").value = rnd;
+            wv._renderFilterBar();
+            assert.deepEqual([look(first), look(t.id)], [before, { shown: true, narrowed: false }], "a text in the second tab's box");
+            arrow(t.id).click();
+            const box = /** @type {any} */ (win.document.querySelector("panel.wv-qs-scope-panel input"));
+            assert.isOk(box, "fixture: its menu");
+            box.click();
+            assert.deepEqual([look(first), look(t.id)], [before, { shown: true, narrowed: true }], "a kind unticked under it");
+        }
+        finally {
+            for (const p of win.document.querySelectorAll("panel.wv-qs-scope-panel")) p.remove();
+            T.select(first);
+            await wvT.waitFor(() => win._wvFilterViewTab === first, 15000);
+            T.close(t.id);
+        }
+    });
 });

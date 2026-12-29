@@ -3527,7 +3527,7 @@ class _PeopleMixin {
         // waited for it (MJT 2026-12-20, "The Researchers tab is taking some time to appear
         // after a reload of the plugin"). The read also waits for the writes queued on this
         // file: the record the previous instance's destroy() wrote is read whole.
-        const r = await wvStoreRead(this._wvPeopleTabsPath(), { retries: 0, onParseError: "keep", gate: "file" });
+        const r = await wvStoreRead(this._wvPeopleTabsPath(), { onParseError: "keep", gate: "file" });
         if (P._wvDestroyed) return;
         const recs = r.status === "ok" && r.doc && Array.isArray(r.doc.tabs) ? r.doc.tabs.filter((x: any) => x && Array.isArray(x.w)) : [];
         // The page's data read beside it: the tab comes back drawn, not filled a read later.

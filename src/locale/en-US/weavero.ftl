@@ -4871,6 +4871,99 @@ weavero-outline-create-button = Create an Outline
 # A search in the pane that finds no entry.
 weavero-outline-search-no-match = No outline entries match the search.
 
+# The Outline tab's views: the outline itself (Sections), and the document's figures,
+# tables and numbered equations. The row of buttons, their tooltips (the count in
+# brackets), and a view whose kind the document lacks.
+weavero-olv-views = Outline views
+weavero-olv-view = { $kind ->
+    [figure] Figures
+    [table] Tables
+    [equation] Equations
+   *[section] Sections
+ }
+weavero-olv-view-tip = { $kind ->
+    [figure] Figures ({ $count })
+    [table] Tables ({ $count })
+    [equation] Equations ({ $count })
+   *[section] Sections ({ $count })
+ }
+# The second line of a filter tile's tooltip in the Outline tab while other tiles are on.
+weavero-olv-tile-hint = { $state ->
+    [on] These are shown · click again: leave them out
+   *[off] Click: show these too · Alt+click: hide these
+ }
+weavero-olv-view-none = { $kind ->
+    [figure] No figures found in this document
+    [table] No tables found in this document
+    [equation] No numbered equations found in this document
+   *[section] No sections found in this document
+ }
+# A search in one of these views that finds nothing.
+weavero-olv-no-match = { $kind ->
+    [figure] No figures match the search.
+    [table] No tables match the search.
+    [several] Nothing matches the search.
+   *[equation] No equations match the search.
+ }
+# A figure's or table's right-click menu: the caption's whole text to the clipboard;
+# the heading over the pages ("p. 5") where the text names it. The list may miss
+# some, so it says "found".
+weavero-menu-olv-copy-caption =
+    .label = Copy Caption
+weavero-menu-olv-mentions = Mentions Found in the Text
+# The column at the right of a figure, a table or an equation, the pages where the text names it: its tooltip, and its
+# heading, the words, then how many places, as weavero-refs-cites-col-head.
+weavero-olv-mentions-tip = Mentions found in the text
+weavero-olv-mentions-head = Mentions · { $count }
+# In the list opened from a figure's mark in the page: the tooltip of the place whose link was clicked.
+weavero-olv-came = Back to where you came from
+# In the tooltip of a figure's mark in the page, the pages that name it: $pages, a list ("2, 3, 13"); $count, how many.
+weavero-olv-pages = { $count ->
+    [1] p. { $pages }
+   *[other] pp. { $pages }
+ }
+# The reader's Appearance popup ("Aa"), two switches under the name "Weavero", each with its tooltip: all that Weavero draws on a PDF's page (marks, colors, badges) ...
+weavero-looks-layers = Marks, Links and Colors in the PDF
+weavero-looks-layers-tip = The marks in the margin, the links Weavero adds on the words, the colors and the badges of annotations. The links that come with References stay.
+# ... and the colors of the words that name a figure, a table or an equation.
+weavero-looks-colors = Figure, Table and Equation Colors
+weavero-looks-colors-tip = The colors of the words that name a figure, a table or an equation
+# ... and the previews that open under the pointer, Zotero's and Weavero's.
+weavero-looks-previews = Previews on Hover
+weavero-looks-previews-tip = Zotero opens these popups when you point at a citation, a figure, an equation or a link. Weavero adds whole figures and equations, the cited entry highlighted and the reference cards. Off, no popup opens
+# Two headings among these switches: what is Weavero's alone, what is a feature of Zotero's.
+weavero-looks-own = Added by Weavero
+weavero-looks-zotero = Built into Zotero, Enhanced by Weavero
+# Under a caption cut after two lines.
+weavero-olv-caption-more = { $state ->
+    [less] Show Less
+   *[more] Show More
+ }
+# Tooltip of the work a figure is taken from ("Adapted from Takahashi (1975)"): $to says where a
+# click goes, its document, its item (no document), or the paper's own list of references.
+weavero-olv-source-tip = { $to ->
+    [paper] Open the cited paper
+    [library] Show the cited paper in the library
+   *[entry] Show in the reference list
+ }
+# The switch at the end of the Outline panel's header: the outline as text, or the document's pictures.
+# Its name for screen readers, its two buttons' tooltips, and that of the second in a document that has
+# sections alone.
+weavero-olv-modes = Outline display
+weavero-olv-mode-tip = { $mode ->
+    [graph] Graphical view
+   *[text] Text view
+ }
+weavero-olv-mode-none = No figures, tables or numbered equations found in this document
+# The second line of the graphical view's tooltip.
+weavero-olv-size-tip = { $platform ->
+    [mac] ⌘
+   *[other] Ctrl
+ }+scroll changes the size of the figures
+# The list with every tile Alt+clicked, and the button that shows all again.
+weavero-olv-all-hidden = Everything is hidden.
+weavero-olv-show-all = Show All
+
 # Tooltips on an entry's row: its title, the icon of a "box" entry (a
 # sidebar or a box in the document).
 weavero-outline-row-tip = Double-click to rename, right-click for more
@@ -9046,7 +9139,6 @@ weavero-addmiss-crossref-down = { $who } did not answer: nothing was added
 weavero-addmiss-cr-slow = { $who } is slow, still waiting…
 weavero-addmiss-cr-wait = { $who } asked to wait: trying again shortly…
 weavero-addmiss-cr-again = { $who } did not answer: trying again shortly…
-weavero-addmiss-cr-wait-until = { $who } asked to wait: Zotero tries again at { $time }.
 weavero-addmiss-cr-refused = { $who } refused the request for now: nothing was added
 weavero-addmiss-cr-until = { $who } asked to wait until { $time }: nothing was added
 weavero-addmiss-cr-rest = Not asked: { $who } was not answering

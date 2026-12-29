@@ -5,7 +5,7 @@
 //  - the file cannot be READ at start: the store is empty and read-only, and
 //    each edit was dropped with a debug line only. The first edit now says so,
 //    once per file; the file stays byte for byte (search-folders.json and
-//    ann-order.json too, upgrev141);
+//    ann-order.json too, upgrev141); the same when the memory runs out over its text;
 //  - the file reads and parses but has no usable list: it was taken as empty
 //    and the next write replaced it. It is copied aside first (a dated name
 //    that never overwrites an earlier copy), and what it does hold is kept. Saved
@@ -237,6 +237,37 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
                 // What the message promises: the next start reads the file as it was.
                 s.reset(); await s.load();
                 assert.isFalse(!!s.readOnly());
+                assert.strictEqual(await bytes(s.path()), had);
+            });
+
+            // The text is read and is right, and JSON.parse has no memory left for it: Gecko throws the plain string
+            // "out of memory", no SyntaxError. The file was taken for a damaged one, moved aside, and an empty one begun.
+            it("no memory left to parse it at start: the file stays in its place, byte for byte, and nothing is written to it", async function () {
+                // Zotero 11 freezes JSON in the sandbox of a plugin: its parse cannot be made to fail from here.
+                if (Zotero.platformMajorVersion > 140) this.skip();
+                const had = await bytes(s.path()), J = Components.utils.getGlobalForObject(wv._wvWireTag).JSON, parse = J.parse;
+                let threw = 0;
+                J.parse = function (/** @type {any[]} */ ...a) {
+                    if (a[0] === original) { threw++; throw "out of memory"; }   // eslint-disable-line no-throw-literal
+                    return parse.apply(J, a);
+                };
+                s.reset();
+                try { await s.load(); } finally { J.parse = parse; }
+                assert.isAbove(threw, 0, "fixture: the parse of this file failed");
+                const same = async (/** @type {string} */ when) => {
+                    assert.isTrue(await IOUtils.exists(s.path()), "in its place, " + when);
+                    assert.strictEqual(await bytes(s.path()), had, "byte for byte the same, " + when);
+                    assert.deepEqual([await aside(s.path()), await replaced(s.path())], [asideBefore, replacedBefore], "no copy made of it, " + when);
+                };
+                await same("after the start");
+                assert.isTrue(!!s.readOnly(), "read-only");
+                if (s.silent) { await s.silent(); await wvT.lib().wvStoreChain(s.path()); await same("after an automatic write"); }
+                await s.edit(); await wvT.lib().wvStoreChain(s.path());
+                assert.ok(toast(), "the edit is answered");
+                await same("after an edit");
+                // The next start has the memory: the file is read as it was.
+                s.reset(); await s.load();
+                assert.isFalse(!!s.readOnly(), "read again");
                 assert.strictEqual(await bytes(s.path()), had);
             });
 

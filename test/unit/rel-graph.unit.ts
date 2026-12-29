@@ -169,4 +169,13 @@ describe("lib/rel-graph -- pages printed with their volume", () => {
         for (const p of ["II-1013\u2013II-1016", "II-1013-II-1016", "ii-1013 - ii-1016", "II-1013--II-1016"]) expect(wvTrFirstPage(p), p).to.deep.equal({ roman: false, n: 1013 });
         for (const [p, n] of [["i-12", 1], ["xii-xx", 12], ["II-1013\u2013III-2", 2]] as Array<[string, number]>) expect(wvTrFirstPage(p), p).to.deep.equal({ roman: true, n });
     });
+
+    it("an appendix's pages come after the body, by letter then page; I, V and X stay numerals (12271924-1 M2)", () => {
+        const of = (rows: Array<[string, string]>) => wvTrOrderParts(rows.map(([id, pages]) => ({ id, pages }))).map((p) => p.id);
+        expect(of([["C", "C-1"], ["A2", "A-9"], ["two", "21-40"], ["none", ""], ["A", "A-1"], ["one", "1-20"], ["front", "xii-xx"], ["D", "D-3\u2013D-15"]]))
+            .to.deep.equal(["front", "one", "two", "A", "A2", "C", "D", "none"]);
+        expect(wvTrFirstPage("C-3\u2013C-15")).to.deep.equal({ roman: false, n: 3, appendix: "C" });
+        expect(wvTrFirstPage("x-12")).to.deep.equal({ roman: true, n: 10 });
+        expect(wvTrFirstPage("V-3\u2013V-9")).to.deep.equal({ roman: false, n: 3 });
+    });
 });

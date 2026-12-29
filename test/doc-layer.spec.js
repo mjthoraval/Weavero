@@ -639,7 +639,8 @@ describe("Weavero — the document layer (doc layer Phase 1)", function () {
             assert.notEqual(named, "1029", "Weavero's bookmarks never take the repair");
             assert.equal(named, shown, "Weavero names page 1 as the reader labels it");
             const ol = await wv._wvReaderFetchOutline(reader);
-            assert.notInclude(JSON.stringify(ol), "1029", "nothing of the repair in what the Outline panel gets");
+            // Without its stamp: that holds the PDF's time in ms, and any digits with it (GitHub, 2026-12-28: 1798490010291).
+            assert.notInclude(JSON.stringify(ol, (k, v) => (k === "sdtStamp" ? undefined : v)), "1029", "nothing of the repair in what the Outline panel gets");
         }
         finally { wvT.closeReaderTab(reader); }
     });

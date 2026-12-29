@@ -387,6 +387,8 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.outlineKey.selection": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.outlineKey.selection\")"],
         "extensions.zotero.weavero.outlinePageNumbers": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.outlinePageNumbers\")"],
         "extensions.zotero.weavero.outlineTextSize": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.outlineTextSize\")"],
+        "extensions.zotero.weavero.outlineFigureSize": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.outlineFigureSize\")"],
+        "extensions.zotero.weavero.outlineView": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.outlineView\")"],
         "extensions.zotero.weavero.paneDragNoCollapse": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.paneDragNoCollapse\")", "_wvApplyPaneDragNoCollapse(win:navigator:browser)"],
         // The item pane sections' Settings grid (pane-scope.ts): a default
         // or an "always shown" pin changed, and every section draws again
@@ -443,6 +445,9 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         // A pinned library tab's name (dev.68, MJT 2026-11-21): the pins drawn again.
         "extensions.zotero.weavero.pinnedLibraryTabName": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.pinnedLibraryTabName\")", "_applyPinnedTabs(win:navigator:browser)"],
         // Read when a preview opens (preview-highlight.ts): nothing to re-apply.
+        "extensions.zotero.weavero.readerPageColors": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.readerPageColors\")", "_wvLooksChanged()"],
+        "extensions.zotero.weavero.readerPageLayers": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.readerPageLayers\")", "_wvLooksChanged()"],
+        "extensions.zotero.weavero.readerPagePreviews": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.readerPagePreviews\")", "_wvLooksChanged()"],
         "extensions.zotero.weavero.previewEntryHighlight": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.previewEntryHighlight\")"],
         "extensions.zotero.weavero.previewLinkZones": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.previewLinkZones\")"],
         // Read at each open of Zotero's progress window and each click of its Minimize button

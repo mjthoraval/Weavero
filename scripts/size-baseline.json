@@ -7,7 +7,7 @@
   },
   "files": {
     "src/features.ts": 2151,
-    "src/index.ts": 6302,
+    "src/index.ts": 6379,
     "src/lib/cite-find.ts": 2344,
     "src/lib/outline-build.ts": 2471,
     "src/lib/people-list.ts": 1383,
@@ -48,7 +48,7 @@
     "src/modules/people-wtable.ts": 1266,
     "src/modules/people.ts": 8518,
     "src/modules/prefs-observers.ts": 1189,
-    "src/modules/reader-panels.ts": 29130,
+    "src/modules/reader-panels.ts": 29115,
     "src/modules/reader.ts": 19512,
     "src/modules/refs.ts": 9814,
     "src/modules/sdt-build.ts": 1673,
@@ -59,10 +59,10 @@
     "src/modules/tab-groups.ts": 7260,
     "src/modules/tab-split-follow.ts": 1019,
     "src/modules/tab-split.ts": 4563,
-    "src/modules/tabs.ts": 16543,
+    "src/modules/tabs.ts": 16538,
     "src/modules/upstream-fixes.ts": 1576,
     "src/modules/url.ts": 2648,
-    "src/modules/window-wiring.ts": 1333,
+    "src/modules/window-wiring.ts": 1313,
     "src/note-editor-inject.ts": 1198,
     "src/prefs/index.ts": 2586
   },
@@ -145,6 +145,13 @@
       "reason": "tabscroll359: the session list's padding and thin bar, four lines of a style that has to stand beside the others of the Tabs menu, with the reason for its border-box",
       "files": [
         "src/modules/sessions.ts: 3060 -> 3104 (+44)"
+      ]
+    },
+    {
+      "date": "2026-12-28",
+      "reason": "figout: ten new modules of the reader's figures, tables and equations are wired in src/index.ts, an import and four lines each",
+      "files": [
+        "src/index.ts: 6302 -> 6379 (+77)"
       ]
     }
   ]

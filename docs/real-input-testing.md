@@ -96,6 +96,42 @@ menu of the section's header.
       *Code:* `src/modules/reader-panels.ts` (`auxclick` button 2).
       *Why:* FocusManager suppresses `contextmenu` there; the real press
       also sends the mouseup that closes a wrongly opened popup.
+- [ ] The Outline tab's figures as pictures, a figure the text names: at its
+      right *Mentions · N* and one line per place (*p. 8*, *p. 8 (2)*). Rest on
+      a line → the picture of that part of the page beside the panel, the words
+      that name the figure tinted; a click → the PDF there. Again with Ctrl
+      (Cmd), with Shift, with the middle button → beside, a new window, a tab
+      behind, once each. M on the row goes to its mentions, ↓ along them, Enter
+      chooses. Ctrl+wheel over a figure → larger or smaller, the figure stays
+      under the pointer; two fingers spread on a touchpad do the same.
+      *Code:* `src/modules/outline-rows.ts` (`_wvOlvColumn`),
+      `src/modules/outline-pictures.ts` (`_wvOlvResize`). *Why:* only a real
+      middle button and a real touchpad show what they send.
+- [ ] A PDF whose text names its figures: *Fig. 2* in the text is printed in
+      the figures' colour; click it → the page goes to the figure, and the mark
+      before its caption is ringed. Click the mark → *Mentions · N*, the place
+      you came from marked ↩; rest on a line → its picture; click it → back
+      there. Select text starting on the mark's line → the text is selected.
+      Rest on a bare *(2.3)* that names an equation → that equation, larger;
+      click it → the page goes there.
+      *Code:* `src/modules/outline-marks.ts`. *Why:* the reader takes real
+      presses on its pages itself.
+- [ ] The outline with its figures as lines (text mode): drag a section slowly
+      over a figure's line and drop it there → the blue line stands under the
+      lines of the section above, and the section lands there, not at the end.
+      Select a section, click a figure's line, press Delete → nothing is
+      deleted. Rest on a line → its picture beside the panel; ↓ and ↑ go
+      through sections and lines, one blue ring at a time.
+      *Code:* `src/modules/outline-lines.ts`, `src/lib/olv-lines.ts`. *Why:* a
+      spec's drag has no pointer, and the reader's focus manager moves the
+      focus only for a real arrow key.
+- [ ] The switch at the right end of the Outline panel's header: click its
+      second button → the figures with their pictures, its first → the outline
+      again, scrolled as it was. Scroll to a figure or click a section, switch
+      → that figure, or the section's own, is in sight. Tab into the switch, →,
+      Space → switched, the focus still there; Tab → the tiles.
+      *Code:* `src/modules/outline-modes.ts`. *Why:* the reader's focus manager
+      takes Tab and the arrows first, for real keys only.
 - [ ] Click an empty part of the Outline panel, press `+` then `-` → all
       entries expand, then collapse.
       *Code:* `src/modules/reader-panels.ts` (the main-window press

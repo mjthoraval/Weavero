@@ -122,6 +122,8 @@ function isbnTokens(s: string): string[] {
 
 const ORDINALS: Record<string, number> = {
     first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
+    eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18,
+    nineteenth: 19, twentieth: 20,
 };
 
 /** An edition as a comparable key: its number ("2nd ed." / "2e éd." / "Second
@@ -136,6 +138,14 @@ export function wvTrEditionKey(e: string | undefined): string {
     const r = wvTrRoman(w);
     if (!isNaN(r)) return "n" + r;
     return "s" + s;
+}
+
+/** Whether two edition keys name two editions: two numbers, or two years, that differ. A number says nothing about a year
+ *  ("1st ed. 2012", "2012 edition"), nor a text ("Revised edition") about either (rolling review of 2026-12-27). */
+function otherEdition(a: string, b: string): boolean {
+    const num = (k: string) => (k[0] === "n" ? Number(k.slice(1)) : NaN);
+    const x = num(a), y = num(b);
+    return !isNaN(x) && !isNaN(y) && x !== y && (x < 1000) === (y < 1000);
 }
 
 function volumeKey(v: string | undefined): string {
@@ -153,8 +163,7 @@ export function wvTrInferMatch(part: WvTrInferItem, whole: WvTrInferItem): "isbn
     if (!WV_TR_PART_TYPES.includes(part.type) || !WV_TR_WHOLE_TYPES.includes(whole.type)) return null;
     const pv = volumeKey(part.volume), wv = volumeKey(whole.volume);
     if (pv && wv && pv !== wv) return null;
-    const pe = wvTrEditionKey(part.edition), we = wvTrEditionKey(whole.edition);
-    if (pe && we && pe !== we) return null;
+    if (otherEdition(wvTrEditionKey(part.edition), wvTrEditionKey(whole.edition))) return null;
     const pi = wvTrIsbns(part.isbn), wi = wvTrIsbns(whole.isbn);
     if (pi.length && wi.length) {
         if (pi.some((x) => wi.includes(x))) return "isbn";

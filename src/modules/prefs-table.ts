@@ -388,6 +388,12 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // Labels in the reader Bookmarks tab (prefs.4: greyed with it).
     bookmarkPageNumbers: { def: true, masters: ["_getEnableReaderBookmarks"] },
     readerOutlineTakeover: { def: true },
+    // The switches in the reader's Appearance popup (reader-looks.ts): what Weavero draws on a
+    // PDF's page, and the colours of the words that name a figure, a table or an equation.
+    readerPageLayers: { def: true },
+    readerPageColors: { def: true },
+    // The previews that open under the pointer, Zotero's and Weavero's (the same popup).
+    readerPagePreviews: { def: true },
     recolorAmLinks: { def: true },
     // A link preview tints the whole reference entry, lightly, in place of
     // Zotero's dark box on its first line (preview-highlight.ts; MJT
@@ -561,6 +567,11 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     bookmarkCollectionScroll: "top",
     // Reader outline text size (issue #47): "zotero" or a px size.
     outlineTextSize: "zotero",
+    // What the Outline tab last showed: its mode, then the tiles of text and of graphical (lib/olv-views.ts
+    // wvOlvModesParse), each "section", "section,figure", "-equation" (all but these) or "all".
+    outlineView: "text|section|figure",
+    // The size of the pictures in its graphical mode, per cent (lib/olv-views.ts WV_OLV_SIZES; Ctrl+scroll).
+    outlineFigureSize: 100,
     // Outline keyboard shortcuts (issue #51): none bound by default.
     "outlineKey.selection": "",
     "outlineKey.pin": "",

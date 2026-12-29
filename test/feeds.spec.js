@@ -82,6 +82,23 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         await iv().waitForLoad();
         await wvT.waitFor(() => iv().collectionTreeRows && iv().collectionTreeRows[0] && iv().collectionTreeRows[0].id === id, 10000, 50);
     }
+    // A header click, ended. Zotero stores the sort in the redraw's callback, for the list shown by
+    // then: left before, a feed's sort is stored for My Library's list, and later files find that
+    // list turned. The selection events let go is not the sign: other redraws let them go too.
+    const sortByHeader = async (v, i, dir) => {
+        const key = v._getColumns()[i].dataKey, own = v._storeColumnPrefs;
+        let stored = false;
+        v._storeColumnPrefs = function (prefs) {
+            const out = own.apply(this, arguments);
+            if (prefs && prefs[key] && prefs[key].sortDirection === dir) stored = true;
+            return out;
+        };
+        try {
+            await v._handleColumnSort(i, dir);
+            assert.ok(await wvT.waitFor(() => stored, 5000, 20), "the sort on " + key + ", " + dir + ", was stored");
+        }
+        finally { v._storeColumnPrefs = own; }
+    };
     /** The view's top-level item ids in row order (what the user sees: the row provider). */
     const rowIDs = () => {
         const rp = iv().rowProvider || iv();
@@ -428,11 +445,11 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         const v = iv();
         const di = v._getColumns().findIndex(c => c.dataKey === "date");
         if (di >= 0 && !v._getColumns()[di].hidden) {
-            await v._handleColumnSort(di, 1);
+            await sortByHeader(v, di, 1);
             assert.equal(v.getSortField(), "date");
             const dates = rowIDs().map(x => /** @type {any} */ (Zotero.Items.get(x)).getField("date", true, true));
             for (let i = 1; i < dates.length; i++) assert.isTrue(String(dates[i - 1]) <= String(dates[i]), "ascending dates: " + JSON.stringify(dates));
-            await v._handleColumnSort(v._getColumns().findIndex(c => c.dataKey === colKey()), -1);
+            await sortByHeader(v, v._getColumns().findIndex(c => c.dataKey === colKey()), -1);
         }
         assert.equal(v.getSortField(), colKey());
         // Outside the feeds the column is not offered where Zotero can say so.
@@ -440,6 +457,80 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         const lc = iv()._getColumns().find(c => c.dataKey === colKey());
         if (typeof iv()._matchesViewType === "function") assert.ok(!lc || lc.disabled, "disabled in My Library");
         else assert.ok(!lc || lc.hidden, "hidden in My Library");
+    });
+
+    // A slow computer or a quick hand: Zotero stores a header click's settings when the sort has ended, for the list shown by then.
+    /** In the library tab shown: a feed's sort whose end comes once the user is in the library. */
+    async function lateSort() {
+        const LIB = "L" + Zotero.Libraries.userLibraryID, FEED = "L" + feedA.libraryID;
+        // Zotero gives the list its rows first and its settings' key after a write to the disk (setCollectionTreeRows, setId).
+        const show = async (id) => {
+            await showRow(id);
+            const v = iv(), end = "-" + (v.collectionTreeRows[0].visibilityGroup || "default");
+            assert.ok(await wvT.waitFor(() => String(v.prefsId ?? v.id).endsWith(end), 15000, 20), "fixture: the settings of " + id + " are the list's: " + v.id + ", wanted " + end);
+            await v._ensureSortContextReady();
+            await v.waitForLoad();
+        };
+        const own = Object.prototype.hasOwnProperty;
+        const state = () => ({ sort: [iv().getSortField(), iv().getSortDirection()], prefs: JSON.parse(JSON.stringify(iv()._getColumnPrefs())) });
+        await show(LIB);
+        const before = state(), libID = iv().id;
+        await show(FEED);
+        const v = iv(), feedID = v.id, real = v.forceUpdate, had = own.call(v, "forceUpdate");
+        assert.notEqual(feedID, libID, "fixture: a feed has settings of its own");
+        let late = null;
+        // The redraw after the sort, whose end stores the settings, is held back.
+        v.forceUpdate = function (cb) {
+            if (late || typeof cb !== "function" || !/_storeColumnPrefs/.test(String(cb))) return real.apply(v, arguments);
+            late = cb;
+        };
+        try {
+            await v._handleColumnSort(v._getColumns().findIndex(c => c.dataKey === colKey()), 1);
+            assert.isFunction(late, "fixture: the end of the sort is held");
+            await show(LIB);
+            assert.strictEqual(iv(), v, "fixture: the same view");
+            assert.equal(v.id, libID, "fixture: the library's list");
+            assert.deepEqual(state(), before, "fixture: the library as it was");
+            await new Promise((r) => real.call(v, () => { late(); r(undefined); }));
+            assert.isFalse(v.selection.selectEventsSuppressed, "the selection is heard again");
+            assert.deepEqual(state(), before, "the library's own columns and sort");
+            await show(FEED);
+            assert.deepEqual([iv().getSortField(), iv().getSortDirection()], [colKey(), 1], "the feed has the sort asked for");
+        }
+        finally {
+            if (had) v.forceUpdate = real; else delete v.forceUpdate;
+            if (v.selection.selectEventsSuppressed) v.selection.selectEventsSuppressed = false;
+            // Whatever went wrong: the feed most relevant first, the library as it was, for the cases after this one.
+            await show(FEED);
+            await sortByHeader(v, v._getColumns().findIndex(c => c.dataKey === colKey()), -1);
+            await show(LIB);
+            if (JSON.stringify(state()) !== JSON.stringify(before)) { iv()._storeColumnPrefs(before.prefs); iv()._sortedColumn = null; iv()._getColumns(); await iv().sort(); }
+        }
+    }
+    it("a sort that ends after the user went to the library: the library keeps its own columns and sort, the feed its new one", async function () {
+        await lateSort();
+    });
+
+    // Zotero 11 keeps the settings under the list's prefsId; a further library tab's list has an `id` with a
+    // suffix (libraryView.js domIdSuffix), under which nobody reads them.
+    it("the same in a second library tab, whose list has an id with a suffix", async function () {
+        if (!wvT.nativeWindows() || typeof win.ZoteroPane.newLibraryTab !== "function") this.skip(); // version: further library tabs are Zotero 11's
+        const T = win.Zotero_Tabs, ZP = win.ZoteroPane, first = T.selectedID, v1 = ZP.libraryView, had = new Set(T._tabs.map(t => t.id));
+        await ZP.newLibraryTab();
+        const tab = await wvT.waitFor(() => T._tabs.find(t => !had.has(t.id) && String(t.type).startsWith("library")) || null, 10000);
+        assert.ok(tab, "fixture: a second library tab");
+        try {
+            T.select(tab.id);
+            assert.ok(await wvT.waitFor(() => { const lv = ZP.getLibraryView(tab.id); return lv && lv.loaded && lv.itemsView && ZP.libraryView === lv; }, 15000), "fixture: its view, in front");
+            assert.ok(await wvT.waitFor(() => L.wvWrapLayers(iv(), "_handleColumnSort").some(r => r.layer === "feeds"), 15000), "fixture: its list has Weavero's feed sort");
+            assert.notEqual(iv().id, iv().prefsId, "fixture: its list's id has a suffix");
+            await lateSort();
+        }
+        finally {
+            try { T.select(first); } catch (e) {}
+            try { T.close(tab.id); } catch (e) {}
+            await wvT.waitFor(() => ZP.libraryView === v1, 8000);
+        }
     });
 
     // feeds-5 + upgrade-3 (review 2026-12-02): Zotero's sort takes ONE direction for
@@ -472,12 +563,7 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         const relIdx = () => v._getColumns().findIndex(c => c.dataKey === colKey());
         const unsave = () => { for (const x of Object.values(v._getColumnPrefs())) if (x && x.sortDirection) delete x.sortDirection; };
         const savedKeys = () => Object.entries(v._getColumnPrefs()).filter(([, x]) => x && x.sortDirection).map(([k]) => k);
-        // A header click, ended: Zotero stores the sort (and rebuilds the columns) in the
-        // redraw's callback, where it lets the selection events go again (itemTree.jsx).
-        const click = async (dir) => {
-            await v._handleColumnSort(relIdx(), dir);
-            await wvT.waitFor(() => !v.selection.selectEventsSuppressed, 5000, 20);
-        };
+        const click = (dir) => sortByHeader(v, relIdx(), dir);
         const hiddenToo = async (why) => {
             const col = v._getColumns().find(c => c.dataKey === colKey());
             col.hidden = true;

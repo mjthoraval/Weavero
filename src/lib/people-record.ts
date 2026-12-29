@@ -66,7 +66,7 @@ import { WV_PP_ORG_FACTS, wvPpInspireNearest, wvPpOrgKey, wvPpRorId } from "./pe
 import { WV_PP_PROFILES, WV_PP_PROFILE_KEYS, WV_PP_PROFILE_OTHER, wvPpProfile, wvPpProfileId } from "./people-profiles";
 import { wvGiAgain, wvGiApart, wvGiIncoming, wvGiRefused } from "./people-grantid";
 import type { WvPpS2 } from "./people-sources";
-import { wvPpGivenFirst, wvPpNameAgain, wvPpNameTidy, wvPpSplitName } from "./people-cut";
+import { wvPpFirstFit, wvPpGivenFirst, wvPpNameAgain, wvPpNameTidy, wvPpNameWhole, wvPpSplitName } from "./people-cut";
 
 export type WvPpStatus = "chosen" | "confirmed" | "suggested" | "alternative" | "rejected";
 /** "items": a spelling of the name on your libraries' items (people4, the
@@ -661,18 +661,20 @@ export function wvPpOwnWords(p: { last: string; first: string }): string[] { con
 /** The same folded, a space at each end and between the words. */
 export const wvPpOwnText = (p: { last: string; first: string }): string => " " + wvPpFold(wvPpOwnWords(p).join(" ")) + " ";
 
-/** What names are looked up by before they are compared: the last name folded, a name in Chinese characters whole. */
-export function wvPpLastKey(last: string, first: string): string { return wvPpHanWhole(last, first) || wvPpFold(last); }
+const lastWord = (folded: string): string => { const i = folded.lastIndexOf(" "); return i < 0 ? folded : folded.slice(i + 1); };
+/** What names are looked up by before they are compared: the last word of the last name, folded, where every cut of a name agrees
+ *  ("Nguyen" | "Hung Van", "Van Nguyen" | "Hung"); a name in Chinese characters whole. Never enough alone to say two names are one. */
+export function wvPpLastKey(last: string, first: string): string { return wvPpHanWhole(last, first) || wvPpLastKeyOf(wvPpFold(last), last, first); }
+/** The same, for a last name folded already (`fl`, a name in Chinese characters whole). A particle goes before the last word, which stays; only
+ *  a last name that is a mere suffix ("Jr.") is cut again. */
+export function wvPpLastKeyOf(fl: string, last: string, first: string): string { return lastWord(fl.length < 4 && /^(?:[js]n?r|i{2,3}|iv)$/.test(fl) ? wvPpFold(wvPpNameWhole(String(last || ""), String(first || "")).last) : fl); }
 
-/** A name as it is compared exactly: its last and first names folded, a name in Chinese characters whole. */
+/** A name as it is compared exactly: its last and first names folded, whichever way it was cut (wvPpNameWhole), a name in Chinese characters whole. */
 export function wvPpNameKey(last: string, first: string): string {
     const h = wvPpHanWhole(last, first);
-    return h ? h + "|" : wvPpFold(last) + "|" + wvPpFold(first);
-}
-
-/** "Aldwin", "A.", "A. B." -- the initials of a first name. */
-function initials(first: string): string {
-    return wvPpFold(first).split(" ").filter(Boolean).map((w) => w[0]).join("");
+    if (h) return h + "|";
+    const n = wvPpNameWhole(String(last || ""), String(first || ""));
+    return wvPpFold(n.last) + "|" + wvPpFold(n.first);
 }
 
 /** A given name written out, with a word of it or, in Chinese characters or in Hangul, with one character ("伟"): initials alone fit
@@ -684,26 +686,26 @@ export function wvPpGivenWhole(last: string, first: string): boolean {
 /** How a creator's name fits a person's: "exact" (same last and first
  *  names), "initials" (same last name, first names that agree as far as the
  *  shorter goes -- "A." and "Aldwin"), or null. Accents, case and punctuation
- *  aside. A NAME match only (homonyms, research doc 3.7): it finds a record
+ *  aside, and whichever way each was cut (wvPpNameWhole). A NAME match only (homonyms, research doc 3.7): it finds a record
  *  to show, never one to fetch for. */
 export function wvPpNameMatch(aLast: string, aFirst: string, bLast: string, bFirst: string): "exact" | "initials" | null {
     // In Chinese characters: the whole name, wherever each side cuts it; a part of one is nobody.
     const ha = wvPpHanWhole(aLast, aFirst), hb = wvPpHanWhole(bLast, bFirst);
     if (ha || hb) return ha === hb ? "exact" : null;
-    if (!wvPpFold(aLast) || wvPpFold(aLast) !== wvPpFold(bLast)) return null;
+    const la = wvPpFold(aLast), lb = wvPpFold(bLast);
+    // "Jr" alone as a last name: only the whole names tell.
+    if (!la || !lb || (la !== lb && la.length > 3 && lb.length > 3 && lastWord(la) !== lastWord(lb))) return null;
     const fa = wvPpFold(aFirst), fb = wvPpFold(bFirst);
-    if (fa === fb) return "exact";
-    if (!fa || !fb) return null;
-    const ia = initials(aFirst), ib = initials(bFirst);
-    const n = Math.min(ia.length, ib.length);
-    if (!n || ia.slice(0, n) !== ib.slice(0, n)) return null;
-    // Initials agree; a full first name on both sides must agree too ("Aldwin"
-    // is not "Albert"), as far as the shorter written word goes.
-    const wa = fa.split(" "), wb = fb.split(" ");
-    for (let i = 0; i < Math.min(wa.length, wb.length); i++) {
-        if (wa[i].length > 1 && wb[i].length > 1 && wa[i] !== wb[i]) return null;
-    }
-    return "initials";
+    // No cut changes the first letter, but for "Jr" alone as a last name.
+    if (fa && fb && fa[0] !== fb[0] && la.length > 3 && lb.length > 3) return null;
+    const m = la === lb ? wvPpFirstFit(fa, fb) : null;
+    if (m === "exact" || !(/\s/.test(aFirst || "") || /\s/.test(bFirst || ""))) return m;
+    const a = wvPpNameWhole(aLast, String(aFirst || "")), b = wvPpNameWhole(bLast, String(bFirst || ""));
+    const wa = wvPpFold(a.last), wb = wvPpFold(b.last);
+    if (lastWord(wa) !== lastWord(wb)) return null;
+    if (wa !== wb || (wa === la && wb === lb)) return m;
+    const w = wvPpFirstFit(wvPpFold(a.first), wvPpFold(b.first));
+    return w === "exact" ? w : m || w;
 }
 
 /** A name whose two parts are known, in one string: "First Last", as sources write names; in Chinese characters as

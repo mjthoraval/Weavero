@@ -4,11 +4,11 @@
 // wait, or why nothing was added, with Try Again for the papers that failed, and Cancel for those not started.
 //
 // ZOTERO'S OWN LOOKUP (Zotero.Translate.Search) asks doi.org, then Crossref, by itself: it runs while Weavero holds a turn, given
-// back when the item is saved, so that its PDF keeps nobody waiting. A refusal ends the lookup (lib/crossref-watch.ts), which is
-// then run again here. An arXiv ID's journal DOI is not known beforehand: there Zotero's own repeats go on, and the popup says so.
+// back when the item is saved, so that its PDF keeps nobody waiting. Its request is sent once (lib/crossref-lookup.ts), and the lookup
+// run again here after a refusal. An arXiv ID's journal DOI is asked for by a lookup inside that lookup: there Zotero's own repeats go on.
 
 import { wvCrDatacite, wvCrSaid, wvCrTry, type WvCrFailed, type WvCrGroup, type WvCrSaid, type WvCrState } from "../lib/crossref-gate";
-import { wvCrNotThere, wvCrNoteError, wvCrWatch } from "../lib/crossref-watch";
+import { wvCrLead, wvCrNotThere, type WvCrMet } from "../lib/crossref-lookup";
 import { wvRecordOther, type WvRecord } from "../lib/record-fit";
 import { wvCrClock, wvCrossref } from "../lib/net-gate";
 import { WV_SCHEMA_WAIT_MS, wvSchemaReady } from "../lib/schema-ready";
@@ -86,31 +86,27 @@ class AddCrossrefMixin {
         const r = await wvCrTry(wvCrossref, wvCrClock, {
             tries: LOOKUP_TRIES, silent: LOOKUP_SILENT, off: how.off, group: how.group, keep: true,
             said: (e, now) => (e as { said?: WvCrSaid } | null)?.said || wvCrSaid(e, now),
-            // Slow is not said over "asked to wait", which Zotero is waiting out.
-            on: (s) => { if (!(s && s.at === "slow" && job.cr && job.cr.at === "wait")) how.on(s); },
+            on: how.on,
             run: async (turn) => {
                 const end = await wvCrossref.take("one", { ...turn, plain: true });
-                const watch = wvCrWatch(ident.key === "DOI" ? ident.value : "", (n) => {
-                    job.who = n.who;
-                    if (n.status === 429 || n.status >= 500) {
-                        // The next request waits as long, whoever sends it.
-                        if (n.after) wvCrossref.hold(n.after);
-                        how.on({ at: "wait", why: "refused", until: Date.now() + (n.after || 0) });
-                    }
-                    else if (!n.status && job.cr && job.cr.at === "wait") how.on({ at: "asked" });
-                });
+                let met: () => WvCrMet | null = () => null;
                 job.busy = true;
                 turn.sent();
                 try {
                     let items: WvAmItem[] = [], thrown: unknown = null;
-                    try { items = (await this._wvAmLookup(ident, t, end, check)) || []; }
+                    try { items = (await this._wvAmLookup(ident, t, end, check, (tr) => { if (ident.key === "DOI") met = wvCrLead(tr, ident.value, (who) => { job.who = who; }); })) || []; }
                     catch (e) { thrown = e || new Error("the lookup failed"); }
                     if (items.length) return items;
-                    const met = wvCrNoteError(watch.last(), Date.now());
-                    if (met || (thrown && !wvCrNotThere(watch.last()))) throw met || thrown;
-                    return items;
+                    const why = met();
+                    if (wvCrNotThere(why) || (!why && !thrown)) return items;
+                    throw why || thrown;
                 }
-                finally { watch.stop(); end(); job.busy = false; }
+                finally {
+                    // Before the turn is given back, and though cancelled: whoever is next waits as long as the refusal asks.
+                    wvCrossref.hold(met()?.said.after || 0);
+                    end();
+                    job.busy = false;
+                }
             },
         });
         if (r.ok === true) return journals && !r.value.length ? this._wvAmAsk(job, { key: "DOI", value: "10.48550/arXiv." + ident.value }, t) : { items: r.value };
@@ -147,8 +143,6 @@ class AddCrossrefMixin {
         if (job.onArxiv?.asking) return wvStr("weavero-addmiss-ax-finding", null, null);
         if (s && s.at === "slow") return wvStr("weavero-addmiss-cr-slow", { who }, null);
         if (!s || s.at !== "wait") return "";
-        // A wait of a minute and more is Zotero's own: until when.
-        if (s.until - Date.now() > 60000) return wvStr("weavero-addmiss-cr-wait-until", { who, time: wvHoldTime(s.until, Date.now(), String(Zotero.locale || "en-US")) }, null);
         return wvStr(s.why === "refused" ? "weavero-addmiss-cr-wait" : "weavero-addmiss-cr-again", { who }, null);
     }
 

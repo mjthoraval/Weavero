@@ -6,7 +6,7 @@
 // (zotero#6080) would call dead. Runs last (zzz-): it disables and re-enables the plugin.
 describe("Weavero — selecting in the items list after a disable, and after an update", function () {
     this.timeout(240000);
-    let A, B, coll, addon; const made = [], errors = [];
+    let A, B, coll, addon, unsort; const made = [], errors = [];
     const L = () => Zotero.Libraries.userLibraryID;
     const heard = { observe(m) { const s = String((m && m.message) || m); if (/dead object|weavero/i.test(s) && (!m.QueryInterface || /error/i.test(s))) errors.push(s.slice(0, 300)); } };
     const selected = (w) => w.ZoteroPane.getSelectedItems().map((x) => x.id);
@@ -54,7 +54,11 @@ describe("Weavero — selecting in the items list after a disable, and after an 
         B = await wvT.openMainWindow();
         assert.isOk(B, "fixture: a second window");
         assert.isOk(await wvT.waitFor(() => (B.ZoteroPane.itemsView && B.ZoteroPane.collectionsView && B._wvFilterTreeObserver) || null, 20000), "fixture: its filter is wired");
-        for (const w of [A, B]) { await w.ZoteroPane.collectionsView.selectCollection(coll.id); await w.ZoteroPane.itemsView.waitForLoad(); wire(w); }
+        for (const w of [A, B]) { await w.ZoteroPane.collectionsView.selectCollection(coll.id); await w.ZoteroPane.itemsView.waitForLoad();
+            // By title, whatever a spec before left: Z to A, the first paper is the last row, with none under it for Shift+arrow (GitHub's Mac, 28 Dec 2026).
+            const back = await wvT.pinTitleSort(w.ZoteroPane.itemsView); if (w === A) unsort = back;
+            wire(w);
+        }
         await wvT.sleep(3400);   // fixed-wait: every pass of the ladder is over
         for (const w of [A, B]) assert.isOk(w.ZoteroPane.itemsView._wvSelChangeWired, "fixture: Weavero hears the selection");
         Services.console.registerListener(heard);
@@ -64,6 +68,7 @@ describe("Weavero — selecting in the items list after a disable, and after an 
         if (addon && !addon.isActive) { /** @type {any} */ (Zotero)._weaveroReady = false; await addon.enable(); await wvT.waitFor(() => /** @type {any} */ (Zotero)._weaveroReady === true, 60000, 100); }
         if (B && !B.closed) { B._wvSavedParkClose = true; B.close(); }
         await wvT.waitFor(() => Zotero.getMainWindows().length === 1, 8000);
+        if (unsort) await unsort();
         await A.ZoteroPane.collectionsView.selectLibrary(L());
         for (const x of made) await x.eraseTx();
         if (coll) await coll.eraseTx();

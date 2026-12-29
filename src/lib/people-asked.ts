@@ -4,7 +4,7 @@
 // the id restored, its list is back without a request. What writes the cache reads it whole.
 
 import { WvPpLine, WvPpRecord, wvPpFold, wvPpGivenToo, wvPpIds, wvPpMerge, wvPpOrcidOff, wvPpS2Join, wvPpSame, wvPpWorksDate } from "./people-record";
-import { wvDegreeBefore } from "./people-degree";
+import { wvDegreeBefore, wvDegreeNot } from "./people-degree";
 import { wvPostState } from "./people-when";
 import { wvPpAge, wvPpToday } from "./people-record";
 import { wvGiFinder } from "./people-grantid";
@@ -86,7 +86,7 @@ function postsTaken(rec: WvPpRecord, cache: object | null | undefined, today: st
 }
 
 /** The PhD of a record saved before peoplefix357, read again in the ORCID answer it kept: an honorary or a medical degree taken for
- *  one goes, a doctorate written in a language that was not read comes. No request; the user's word stays. */
+ *  one goes, when it surely is none (wvDegreeNot), a doctorate written in a language that was not read comes. No request; the user's word stays. */
 function degreesTaken(rec: WvPpRecord, cache: object | null | undefined): boolean {
     const kept = orcidKept(rec, cache);
     if (!kept) return false;
@@ -94,7 +94,7 @@ function degreesTaken(rec: WvPpRecord, cache: object | null | undefined): boolea
     const all = [...wvPpOrcidAffs(json, "educations", "education-summary"), ...wvPpOrcidAffs(json, "qualifications", "qualification-summary")], is = (e: { "role-title"?: unknown }) => wvPpOrcidIsPhd(e["role-title"]), was = (e: { "role-title"?: unknown }) => wvDegreeBefore(e["role-title"]);
     if (!all.some((e) => is(e) !== was(e))) return false;
     const now = wvPpFromOrcid(json, iD).filter((l) => l.fact.startsWith("phd.")), same = (l: WvPpLine) => (x: WvPpLine) => x.fact === l.fact && x.source === l.source && wvPpSame(l.fact, x.value, l.value, x.ref, l.ref);
-    const wrong = wvPpFromOrcid({ "activities-summary": { educations: { "affiliation-group": all.filter((e) => was(e) && !is(e)).map((e) => ({ summaries: [{ "education-summary": { ...e, "role-title": "PhD" } }] })) } } }, iD).filter((l) => l.fact.startsWith("phd."));
+    const wrong = wvPpFromOrcid({ "activities-summary": { educations: { "affiliation-group": all.filter((e) => was(e) && wvDegreeNot(e["role-title"])).map((e) => ({ summaries: [{ "education-summary": { ...e, "role-title": "PhD" } }] })) } } }, iD).filter((l) => l.fact.startsWith("phd."));
     const left = rec.lines.filter((l) => l.status === "chosen" || l.status === "rejected" || !wrong.some(same(l)) || now.some(same(l)));
     const gone = left.length < rec.lines.length, lacks = now.filter((l) => !left.some(same(l)));
     if (gone) rec.lines = left;

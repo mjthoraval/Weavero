@@ -53,6 +53,8 @@ describe("Weavero — the published version of a cited preprint", function () {
         await win.ZoteroPane.selectItem(citing.id);
         wv._wvRefsSecRefreshFor(null);
         await answered(() => rowAt(5), "the list");
+        // Its rows can be there while Zotero, still drawing the pane, has the section hidden: a scroll to it moves nothing then.
+        await answered(() => sec().getBoundingClientRect().height > 0, "the section shown");
         sec().scrollIntoView({ block: "start" });
     }
 

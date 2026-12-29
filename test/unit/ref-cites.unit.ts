@@ -8,7 +8,7 @@
 // its "Equations (7), (15) and (16)" linked to reference 7, Barenblatt 1996's prose block
 // with 241 backRefs, 240 of them the exponent "2".
 import { expect } from "chai";
-import { wvRefCites, wvRefCiteSentence, wvRefCiteAround, wvRefCitePlaceText, wvRefCitesLines, WV_REF_CITES_MAX, numbersIn } from "../../src/lib/ref-cites";
+import { wvRefCites, wvRefCiteSentence, wvRefCiteAround, wvRefCitePlaceText, wvRefCitesLines, wvRefCitesPages, WV_REF_CITES_MAX, numbersIn } from "../../src/lib/ref-cites";
 import type { WvRefCite } from "../../src/lib/ref-cites";
 import { wvRefList } from "../../src/lib/ref-list";
 
@@ -1154,5 +1154,15 @@ describe("lib/ref-cites -- names in a sentence of the first page", () => {
         expect(n([{ text: "Rain on roads was first filmed by Ada Quill," }, S("3", 7), { text: " Bo Vane,4 and others." }])).to.deep.equal([1]);
         expect(n([{ text: "Ada Quill," }, S("3", 7), { text: " Bo Vane,4 and Cy Dell" }])).to.deep.equal([0]);
         expect(n([{ text: "Orvil tamsen4, Ada Rose Quill" }, S("3", 7), { text: " and Bo Vane4" }])).to.deep.equal([0]);
+    });
+});
+
+describe("ref-cites: the pages of a tooltip", () => {
+    it("each once, in their order; cut past the most", () => {
+        const at = (...pages: number[]) => pages.map((page) => ({ page, label: String(page + 1) }));
+        expect(wvRefCitesPages(at(1, 1, 2, 12))).to.deep.equal({ count: 3, pages: "2, 3, 13" });
+        expect(wvRefCitesPages(at(0, 1, 2), 2)).to.deep.equal({ count: 3, pages: "1, 2…" });
+        // Two pages with one printed number are two.
+        expect(wvRefCitesPages([{ page: 0, label: "1" }, { page: 4, label: "1" }])).to.deep.equal({ count: 2, pages: "1, 1" });
     });
 });

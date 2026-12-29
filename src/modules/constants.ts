@@ -223,6 +223,21 @@ export const WV_AMBER_DARK = "#fbbf24";
 export const WV_COLLECTION_BLUE = "#4072e5";
 export const WV_SEARCH_FOLDER_THEMED = "light-dark(#59adc4, #59adc4e5)";
 export const WV_AMBER_THEMED = "light-dark(" + WV_AMBER_LIGHT + ", " + WV_AMBER_DARK + ")";
+/** The icon of a section, a figure, a table and an equation in the reader's Outline tab, on its lines and on its filter tiles
+ *  (MJT 2026-12-27: "Make some indent or use color icon for images?"). At least 3:1 on the sidebar in both themes, and on
+ *  a tile that is on. A figure is rose: the teal it had first was 15 degrees of hue from the blue Zotero prints citations and
+ *  links in (#245e91; MJT 2026-12-27 15:23, "Is the teal you are using on figures the same as Zotero is using on references?").
+ *  An equation is violet: the purple it had first (#823a9e) is close to rose, and for a green-blind reader next to the same blue as
+ *  the citations (MJT 2026-12-27 15:52). */
+export const WV_OBJ_THEMED = { section: WV_AMBER_THEMED, figure: "light-dark(#b5305f, #f58fb0)", table: "light-dark(#33691e, #93cf6b)", equation: "light-dark(#6a2fb5, #c4a5ff)" };
+/** The same colours in the PDF's page (outline-marks.ts), whose theme is the page's own, not the window's: on a light
+ *  page and on a dark one. The first of each is about 6:1 on white or more: under 4.5:1 with what is painted
+ *  behind them, a box a little grey included, the reader leaves the letters as they are. */
+export const WV_OBJ_PAGE = { figure: ["#b5305f", "#f58fb0"], table: ["#33691e", "#93cf6b"], equation: ["#6a2fb5", "#c4a5ff"] } as const;
+/** What the reader is given for an equation's words on a dark page. It turns the colours it is given into light ones there, and a
+ *  violet towards pink: #6a2fb5 came out as #f3a0ff, close to a figure's #ff8cbd; this one as #d1aaff (measured on Zotero's
+ *  Dark, 2026-12-27). */
+export const WV_OBJ_EQUATION_ON_DARK = "#4a3ac6";
 /** A followed researcher's star, in its four places (people-table.ts). Light theme: Zotero's yellow. Dark: a lighter one
  *  (MJT 2026-12-22 14:57: "A bit lighter yellow for the stars"), since Zotero's own is at 80 % there, #ce8c06 on the page:
  *  5.84:1 on the page (#1e1e1e) and 4.82:1 on the left pane (#303030), against 10.78:1 and 8.54:1. The annotations' yellow,

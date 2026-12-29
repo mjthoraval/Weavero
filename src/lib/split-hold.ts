@@ -26,6 +26,8 @@ export function wvSplitHold(win: Window, id: string, button: number, release: (h
         // The right button's menu opens after its release, or not.
         ["mouseup", (e) => { if ((e as MouseEvent).button === button) over(button === 2 ? 500 : 0); }],
         ["dragend", () => over(0)],
+        // Pressed elsewhere before the release has run (a busy computer): the focus is where that press put it.
+        ["mousedown", () => { if (!open()) h.edit = null; }],
         ["popupshowing", (e) => { const m = e.target as Element; if (m.localName === "menupopup") menus.add(m); }],
         // Zotero gives the document the focus as the side is selected (tabs.js `refocus`), and a new tag's empty row
         // goes as it loses the focus (tagsBox.js saveTag): the field is noted while it has it.

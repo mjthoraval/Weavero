@@ -631,13 +631,22 @@ function addonFindings(unit, lx, out) {
 
 /** Network observers and proxy filters (analyze.ts:4952-4954, 5072-5075). */
 function interceptFindings(unit, lx, out) {
+    const why = "An http-on-* observer sees Zotero's traffic: medium at the Atlas (CAP-INTERCEPT), grade B.";
+    let seen = false, untold = -1;
     for (const m of lx.code.matchAll(/(?<![\w$])addObserver\s*\(/g)) {
         const { args } = argsAt(lx.code, m.index + m[0].length - 1, lx.bare);
         if (args.length < 2) continue;
         const topic = textOf(lx, args[1][0], args[1][1]);
-        if (topic && topic.startsWith("http-on-"))
-            out.push(finding(unit, "network-intercept", "medium", m.index, lx.src.slice(m.index, m.index + 120), "An http-on-* observer sees Zotero's traffic: medium at the Atlas (CAP-INTERCEPT), grade B."));
+        if (topic === null && untold < 0) untold = m.index;
+        if (!topic || !topic.startsWith("http-on-")) continue;
+        seen = true;
+        out.push(finding(unit, "network-intercept", "medium", m.index, lx.src.slice(m.index, m.index + 120), why));
     }
+    // A topic given by a loop, an array or a call cannot be read here. Where the code also names an http-on-* notice, such an observer
+    // is taken to watch it: beta.4's went unseen, and the Atlas gave the published file B (2026-12-28). A name put together from
+    // pieces stays unseen.
+    const named = seen || untold < 0 ? undefined : lx.strings.find((x) => String(x.value).startsWith("http-on-"));
+    if (named) out.push(finding(unit, "network-intercept", "medium", named.quoted[0], lx.src.slice(named.quoted[0], named.quoted[0] + 120), why + " Named here; the observer's topic comes from a variable."));
     for (const m of lx.code.matchAll(new RegExp(SEP + "(?:registerFilter|registerChannelFilter)\\s*\\(", "g")))
         out.push(finding(unit, "network-intercept", "medium", m.index, lx.src.slice(Math.max(0, m.index - 40), m.index + 80), "A proxy filter sees every connection: medium at the Atlas (CAP-INTERCEPT), grade B."));
 }

@@ -2750,6 +2750,75 @@ weavero-outline-create-button = Crear un esquema
     .title = Iniciar un esquema editable para este documento
 weavero-outline-search-no-match = Ninguna entrada del esquema coincide con la búsqueda.
 
+weavero-olv-views = Vistas del esquema
+weavero-olv-view = { $kind ->
+    [figure] Figuras
+    [table] Tablas
+    [equation] Ecuaciones
+   *[section] Secciones
+ }
+weavero-olv-view-tip = { $kind ->
+    [figure] Figuras ({ $count })
+    [table] Tablas ({ $count })
+    [equation] Ecuaciones ({ $count })
+   *[section] Secciones ({ $count })
+ }
+weavero-olv-tile-hint = { $state ->
+    [on] Estos se muestran · vuelva a hacer clic: quitarlos
+   *[off] Clic: mostrar también estos · Alt+clic: ocultar estos
+ }
+weavero-olv-view-none = { $kind ->
+    [figure] No se encontraron figuras en este documento
+    [table] No se encontraron tablas en este documento
+    [equation] No se encontraron ecuaciones numeradas en este documento
+   *[section] No se encontraron secciones en este documento
+ }
+weavero-olv-no-match = { $kind ->
+    [figure] Ninguna figura coincide con la búsqueda.
+    [table] Ninguna tabla coincide con la búsqueda.
+    [several] Nada coincide con la búsqueda.
+   *[equation] Ninguna ecuación coincide con la búsqueda.
+ }
+weavero-menu-olv-copy-caption =
+    .label = Copiar leyenda
+weavero-menu-olv-mentions = Menciones encontradas en el texto
+weavero-olv-mentions-tip = Menciones encontradas en el texto
+weavero-olv-mentions-head = Menciones · { $count }
+weavero-olv-came = Volver al lugar de donde vino
+weavero-olv-pages = { $count ->
+    [1] p. { $pages }
+   *[other] pp. { $pages }
+ }
+weavero-looks-layers = Marcas, enlaces y colores en el PDF
+weavero-looks-layers-tip = Las marcas del margen, los enlaces que Weavero añade en las palabras, los colores y los distintivos de las anotaciones. Los enlaces que vienen con Referencias se quedan.
+weavero-looks-colors = Colores de figuras, tablas y ecuaciones
+weavero-looks-colors-tip = Los colores de las palabras que nombran una figura, una tabla o una ecuación
+weavero-looks-previews = Vistas previas al pasar el ratón
+weavero-looks-previews-tip = Zotero abre estas ventanas emergentes al señalar una cita, una figura, una ecuación o un enlace. Weavero añade las figuras y ecuaciones enteras, la entrada citada resaltada y las tarjetas de las referencias. Desactivado, no se abre ninguna
+weavero-looks-own = Añadido por Weavero
+weavero-looks-zotero = Integrado en Zotero, mejorado por Weavero
+weavero-olv-caption-more = { $state ->
+    [less] Mostrar menos
+   *[more] Mostrar más
+ }
+weavero-olv-source-tip = { $to ->
+    [paper] Abrir el artículo citado
+    [library] Mostrar el artículo citado en la biblioteca
+   *[entry] Mostrar en la lista de referencias
+ }
+weavero-olv-modes = Presentación del esquema
+weavero-olv-mode-tip = { $mode ->
+    [graph] Vista gráfica
+   *[text] Vista de texto
+ }
+weavero-olv-mode-none = No se encontraron figuras, tablas ni ecuaciones numeradas en este documento
+weavero-olv-size-tip = { $platform ->
+    [mac] ⌘
+   *[other] Ctrl
+ }+rueda cambia el tamaño de las figuras
+weavero-olv-all-hidden = Todo está oculto.
+weavero-olv-show-all = Mostrar todo
+
 weavero-outline-row-tip = Doble clic para renombrar, clic derecho para más opciones
 weavero-outline-kind-box-tip = Barra lateral / recuadro
 weavero-outline-pin-title = Punto fijado de la página { $page }
@@ -7277,7 +7346,6 @@ weavero-addmiss-crossref-down = { $who } no respondió: no se añadió nada
 weavero-addmiss-cr-slow = { $who } está lento, seguimos esperando…
 weavero-addmiss-cr-wait = { $who } pide esperar: se volverá a intentar en breve…
 weavero-addmiss-cr-again = { $who } no respondió: se volverá a intentar en breve…
-weavero-addmiss-cr-wait-until = { $who } pide esperar: Zotero lo volverá a intentar a esta hora: { $time }.
 weavero-addmiss-cr-refused = { $who } rechazó la solicitud por ahora: no se añadió nada
 weavero-addmiss-cr-until = { $who } pide esperar hasta esta hora: { $time }. No se añadió nada
 weavero-addmiss-cr-rest = Sin consultar: { $who } no respondía

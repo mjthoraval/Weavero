@@ -417,3 +417,88 @@ describe("Weavero — a disable leaves no Weavero code in Zotero", function () {
         assert.deepEqual(hard, [], "left after disable:\n" + (hard || []).join("\n"));
     });
 });
+
+// What the sweep above cannot see: it looks at the rows on screen for Zotero's row classes, as Weavero's own undo did, and
+// its windows have one library tab each (rolling reviews of 2026-12-27, 12271931-1 I2 and 12271931-2 I2).
+describe("Weavero — a disable gives back the lists that are not on screen", function () {
+    this.timeout(240000);
+    const TAG = "wv back tab", ARROW = ".wv-qs-scope-btn";
+    let w = null, made = [], addon = null, classes = null, back = null, left = null, tab = null;
+    const ours = (fn) => typeof fn === "function" && /\bWeavero\b|_wv[A-Za-z_]|WV_GCI/.test(Function.prototype.toString.call(fn));
+    const own = (o, label) => Object.getOwnPropertyNames(o).filter((n) => { const d = Object.getOwnPropertyDescriptor(o, n); return d && !/^_wv/.test(n) && ours(d.value); }).map((n) => label + "." + n);
+    const wrapped = () => ["ZoteroItemTreeRow", "FileItemTreeRow"].flatMap((c) => own(classes[c].prototype, c));
+
+    before(async function () {
+        const wv = wvT.plugin();
+        if (!wv) wvT.absent("plugin");
+        const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+        addon = await AddonManager.getAddonByID("weavero@mjthoraval");
+        if (!addon) wvT.absent("the Weavero add-on in AddonManager");
+        const coll = async (n) => { const c = /** @type {any} */ (new Zotero.Collection()); c.libraryID = Zotero.Libraries.userLibraryID; c.name = "wv back " + n; await c.saveTx({ skipSelect: true }); made.push(c); return c; };
+        const A = await coll("A"), empty = await coll("empty");
+        for (const tag of [TAG, null]) {
+            const i = new Zotero.Item("book"); i.setField("title", "wv back " + (tag || "plain")); i.addToCollection(A.id); if (tag) i.addTag(tag);
+            await i.saveTx({ skipSelect: true }); made.push(i);
+        }
+        made.push(await wvT.createTestPDFItem("wv-back-tab", { collections: [A.id] }));
+        wv._wvRecentlyAddedItemIDs = null;   // shown whatever the filter says for 10 s (filter-fresh.ts)
+        w = await wvT.openMainWindow();
+        assert.isOk(await wvT.waitFor(() => w.document.getElementById("wv-filter-bar"), 15000), "fixture: the filter's bar");
+        const inW = (fn) => wv._wvWithFilterWin(w, fn);
+        const choose = async (c, n) => {
+            await w.ZoteroPane.collectionsView.selectCollection(c.id);
+            const iv = w.ZoteroPane.itemsView;
+            assert.isOk(await wvT.waitFor(() => { const r = iv.collectionTreeRows?.[0]; return r && r.ref.id === c.id && iv.rowProvider._rows.length === n && inW(() => !wv._filterApplying); }, 10000),
+                "fixture: " + c.name + ": " + iv.collectionTreeRows?.[0]?.ref?.name + ", " + iv.rowProvider._rows.length + " rows, on screen " + (iv === w.ZoteroPane.itemsView));
+        };
+        await choose(A, 3);
+        inW(() => {
+            const g = wv._emptyFilterGroup(); g.annotationTag = [TAG];
+            wv._filterState = { groups: [g], activeGroupIndex: 0 };
+            wv._renderFilterBar(); wv._applyItemsListFilter({ cascade: true });
+        });
+        back = w.ZoteroPane.itemsView;
+        assert.isOk(await wvT.waitFor(() => back.rowProvider.getRowCount() === 1, 8000), "fixture: filtered by its tag");
+        classes = w.require("zotero/itemTreeRow");
+        assert.isOk(await wvT.waitFor(() => { const n = wrapped(); return n.includes("ZoteroItemTreeRow.getChildItems") && n.includes("FileItemTreeRow.getChildItems"); }, 8000), "fixture: both row classes wrapped: " + wrapped());
+        if (wvT.nativeWindows()) {
+            const T = w.Zotero_Tabs, first = T.selectedID;
+            tab = w.ZoteroPane.getLibraryView(first);
+            assert.isOk(tab.getElement("zotero-tb-search").querySelector(ARROW), "fixture: the arrow in the first tab's search box");
+            await w.ZoteroPane.newLibraryTab();
+            const t = await wvT.waitFor(() => T._tabs.find((x) => x.id !== first && x.type.startsWith("library")), 10000);
+            T.select(t.id);
+            assert.isOk(await wvT.waitFor(() => w._wvFilterViewTab === t.id && w.ZoteroPane.itemsView !== back, 15000), "fixture: the second tab on screen");
+            // The new tab's own first selection comes after its lists are ready, over what is chosen meanwhile (openMainWindow's comment).
+            let placed = false;
+            const done = () => { placed = true; };
+            w.ZoteroPane.waitForLibraryView(t.id).then(done, done);
+            assert.isOk(await wvT.waitFor(() => placed, 15000), "fixture: the second tab has its first collection");
+        }
+        await choose(empty, 0);
+        try {
+            await addon.disable();
+            left = { classes: wrapped(), view: [...own(back, "itemsView"), ...own(back.rowProvider, "rowProvider")], rows: back.rowProvider.getRowCount(), arrow: !!tab && !!tab.getElement("zotero-tb-search").querySelector(ARROW) };
+        }
+        finally {
+            await wvT.waitFor(() => !(/** @type {any} */ (Zotero)).Weavero, 10000);
+            /** @type {any} */ (Zotero)._weaveroReady = false;
+            await addon.enable();
+            await wvT.waitFor(() => /** @type {any} */ (Zotero)._weaveroReady === true, 60000);
+        }
+    });
+    after(async function () {
+        if (w && !w.closed) { try { w.close(); } catch (e) {} await wvT.waitFor(() => !Zotero.getMainWindows().includes(w), 8000); }
+        w = classes = back = tab = null;
+        for (const o of made.reverse()) { try { await o.eraseTx(); } catch (e) {} }
+    });
+
+    it("the row classes are Zotero's again with no paper on the list", () => {
+        assert.deepEqual(left.classes, []);
+    });
+
+    it("Zotero 11: a library tab in the back has its own rows, search box and list again", function () {
+        if (!wvT.nativeWindows()) this.skip();
+        assert.deepEqual({ rows: left.rows, view: left.view, arrow: left.arrow }, { rows: 3, view: [], arrow: false });
+    });
+});

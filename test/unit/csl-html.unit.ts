@@ -1,7 +1,7 @@
 // Node-tier tests for src/lib/csl-html.ts: the inline styles and classes a formatted entry keeps.
 // The walk itself needs a DOM: test/refs-card-links.spec.js.
 import { expect } from "chai";
-import { wvCslStyle, wvCslClass } from "../../src/lib/csl-html";
+import { wvCslStyle, wvCslClass, wvStyleHref } from "../../src/lib/csl-html";
 
 describe("lib/csl-html", () => {
     it("the declarations citeproc and Zotero write are kept", () => {
@@ -19,4 +19,16 @@ describe("lib/csl-html", () => {
         expect(wvCslClass(undefined)).to.equal("");
     });
     it("the nodecor mark is kept", () => expect(wvCslClass("csl-entry nodecor")).to.equal("csl-entry nodecor"));
+});
+
+describe("lib/csl-html — wvStyleHref()", () => {
+    it("a DOI's address a citation style escaped twice is escaped once; one escaped once, and any other address, stay", () => {
+        for (const [href, want] of [["https://doi.org/10.1002/a%253C1::b%253E3.0.co;2-%2523", "https://doi.org/10.1002/a%3C1::b%3E3.0.co;2-%23"],
+            ["http://dx.doi.org/10.1/a%253fb", "http://dx.doi.org/10.1/a%3fb"],
+            ["https://doi.org/10.1002/a%3C1::b%3E3.0.co;2-%23", "https://doi.org/10.1002/a%3C1::b%3E3.0.co;2-%23"],
+            ["https://doi.org/10.1/50%25off", "https://doi.org/10.1/50%25off"],
+            ["https://doi.org/10.1017/jfm.2020.1", "https://doi.org/10.1017/jfm.2020.1"],
+            ["https://example.org/a%2520b", "https://example.org/a%2520b"], ["https://example.org/?u=https://doi.org/10.1/a%2523", "https://example.org/?u=https://doi.org/10.1/a%2523"],
+            ["", ""]]) expect(wvStyleHref(href), href).to.equal(want);
+    });
 });

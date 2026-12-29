@@ -1,8 +1,8 @@
 {
   "about": "Run time of each spec file in ms, per Zotero major: WV_TEST_SHARD balances its parts by it (scripts/spec-shard.mjs). Written by scripts/spec-times.mjs from a run's WV_TEST_TIMES record or log; refresh after a full run on each Zotero major.",
   "sources": {
-    "10": "beta4-z10.json: Zotero 10.0.11, 2026-12-28: each file's median in the three full runs of 2026-12-27, a new or longer file's in its newest runs alone, brought to the scale of the table before (final324); l10n-fit.spec.js as in CI, where nothing names it",
-    "11": "beta4-z11.json: Zotero 11.0, 2026-12-28: each file's median in the three full runs of 2026-12-27, a new or longer file's in its newest runs alone, brought to the scale of the table before (final324); l10n-fit.spec.js as in CI, where nothing names it"
+    "10": "beta4-z10.json: Zotero 10.0.11, 2026-12-28: each file's median in the three full runs of 2026-12-27, a new or longer file's in its newest runs alone, brought to the scale of the table before (final324); l10n-fit.spec.js as in CI, where nothing names it; outline-lines, outline-objects and outline-reading.spec.js from fig1227j of 2026-12-27",
+    "11": "beta4-z11.json: Zotero 11.0, 2026-12-28: each file's median in the three full runs of 2026-12-27, a new or longer file's in its newest runs alone, brought to the scale of the table before (final324); l10n-fit.spec.js as in CI, where nothing names it; outline-lines, outline-objects and outline-reading.spec.js from fig1227j of 2026-12-27"
   },
   "files": {
     "001-ssf-install.spec.js": {"10":6, "11":5},
@@ -88,6 +88,7 @@
     "collapse-quick-search-tabs.spec.js": {"10":22, "11":712},
     "collapse-to-quick-search.spec.js": {"10":94, "11":27},
     "collection-drop-lib.spec.js": {"10":318, "11":418},
+    "collection-left.spec.js": {"10":6011.053, "11":6011.053},
     "collection-menu-row.spec.js": {"10":148, "11":14729},
     "collection-open-in-window.spec.js": {"10":11718, "11":1236},
     "collections-pane-toggle.spec.js": {"10":5577, "11":13142},
@@ -170,6 +171,7 @@
     "feeds-why.spec.js": {"10":7302, "11":1661},
     "feeds.spec.js": {"10":46972, "11":53592},
     "file-links.spec.js": {"10":453, "11":407},
+    "filter-add-flash.spec.js": {"10":10715.404, "11":10715.404},
     "filter-add-row.spec.js": {"10":22832, "11":23510},
     "filter-all-of.spec.js": {"10":620, "11":661},
     "filter-annauthor.spec.js": {"10":499, "11":626},
@@ -180,6 +182,7 @@
     "filter-clear-selection.spec.js": {"10":6279, "11":6609},
     "filter-collection-tree.spec.js": {"10":476, "11":387},
     "filter-collset.spec.js": {"10":1925, "11":1006},
+    "filter-data-change-ladder.spec.js": {"10":7567.313, "11":7567.313},
     "filter-deliberate-retry.spec.js": {"10":6671, "11":3856},
     "filter-display-toggle.spec.js": {"10":253, "11":276},
     "filter-facets-match.spec.js": {"10":1438, "11":4869},
@@ -342,7 +345,9 @@
     "outline-href-history.spec.js": {"10":47, "11":36},
     "outline-late-draw.spec.js": {"10":2367, "11":2701},
     "outline-level-kept.spec.js": {"10":8279, "11":8584},
+    "outline-lines.spec.js": {"10":24815, "11":24670},
     "outline-menu-parity.spec.js": {"10":88, "11":97},
+    "outline-objects.spec.js": {"10":20569, "11":20945},
     "outline-one-ring.spec.js": {"10":168, "11":88},
     "outline-order.spec.js": {"10":640, "11":617},
     "outline-page-labels.spec.js": {"10":68, "11":58},
@@ -350,6 +355,7 @@
     "outline-pdf-export.spec.js": {"10":19081, "11":22614},
     "outline-pin-arm.spec.js": {"10":256, "11":263},
     "outline-pin-timing.spec.js": {"10":1370, "11":1361},
+    "outline-reading.spec.js": {"10":25838, "11":5284},
     "outline-rename-menu.spec.js": {"10":73, "11":78},
     "outline-reset-original.spec.js": {"10":34, "11":51},
     "outline-sdt.spec.js": {"10":5142, "11":5403},
@@ -483,6 +489,7 @@
     "people-toolbar-button.spec.js": {"10":4628, "11":6200},
     "people-values.spec.js": {"10":3497, "11":3974},
     "people-wfilter.spec.js": {"10":5405, "11":5365},
+    "people-which.spec.js": {"10":4866.646, "11":4866.646},
     "people-wkids.spec.js": {"10":15487, "11":5836},
     "people-works-focus.spec.js": {"10":5214, "11":5846},
     "people-works-more.spec.js": {"10":18229, "11":19816},
@@ -553,6 +560,7 @@
     "reader-menu-disabled.spec.js": {"10":1902, "11":1635},
     "reader-notes-loop.spec.js": {"10":23221, "11":83},
     "reader-page-teardown.spec.js": {"10":1588, "11":1905},
+    "reader-readingmode-outline.spec.js": {"10":4985, "11":4993},
     "reader-scrollbar-press.spec.js": {"10":1375, "11":1609},
     "reader-split-link.spec.js": {"10":3620, "11":4724},
     "reader-styles.spec.js": {"10":165, "11":175},
@@ -628,6 +636,7 @@
     "section-rebuild.spec.js": {"10":63750, "11":64312},
     "select-keep.spec.js": {"10":8710, "11":11727},
     "selected-tab-ring.spec.js": {"10":880, "11":1067},
+    "selection-heard.spec.js": {"10":2153.752, "11":2153.752},
     "selection-native.spec.js": {"10":2175, "11":1936},
     "selection-target-gate.spec.js": {"10":13540, "11":1656},
     "selector-handle.spec.js": {"10":6025, "11":4716},
@@ -681,6 +690,7 @@
     "survey-fixes-b.spec.js": {"10":279, "11":407},
     "survey-fixes-d.spec.js": {"10":2967, "11":284},
     "survey-fixes-e.spec.js": {"10":135, "11":168},
+    "switch-every-window.spec.js": {"10":4370.311, "11":4370.311},
     "tab-bar-item-drop.spec.js": {"10":3429, "11":5068},
     "tab-drag-cancel.spec.js": {"10":6075, "11":1529},
     "tab-drop-place.spec.js": {"10":59201, "11":3100},
@@ -714,6 +724,7 @@
     "tabs-menu-scope-search.spec.js": {"10":1869, "11":2004},
     "tabs-menu-scope-twisty.spec.js": {"10":4416, "11":2272},
     "tabs-menu-search-speed.spec.js": {"10":1184, "11":1691},
+    "tabs-menu-session-bar.spec.js": {"10":3564.391, "11":3564.391},
     "tabs-menu-tag-chips.spec.js": {"10":1529, "11":1590},
     "tabs-menu-tag-search.spec.js": {"10":1903, "11":1479},
     "tabs-menu-unloaded.spec.js": {"10":939, "11":922},
@@ -793,6 +804,7 @@
     "zzz-disable-late-retries.spec.js": {"10":5462, "11":5747},
     "zzz-disable-leftovers.spec.js": {"10":19731, "11":20520},
     "zzz-disable-reader-filter.spec.js": {"10":5515, "11":8665},
+    "zzz-disable-selection.spec.js": {"10":4176.89, "11":4176.89},
     "zzz-start-no-main-window.spec.js": {"10":8927, "11":7685}
   }
 }

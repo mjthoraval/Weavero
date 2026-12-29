@@ -34,6 +34,15 @@ import { wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderNa
 import { backupsMethods, wvBkPrefsSnapshot, wvBkPrefsApply } from "./modules/backups";
 import { updatesMethods } from "./modules/updates";
 import { outlinePdfMethods } from "./modules/outline-pdf";
+import { outlineObjectsMethods } from "./modules/outline-objects";
+import { outlineLinesMethods } from "./modules/outline-lines";
+import { outlineLinksMethods } from "./modules/outline-links";
+import { readerLooksMethods } from "./modules/reader-looks";
+import { outlineMarksMethods } from "./modules/outline-marks";
+import { outlineReadingMethods } from "./modules/outline-reading";
+import { outlineModesMethods } from "./modules/outline-modes";
+import { outlinePicturesMethods } from "./modules/outline-pictures";
+import { outlineRowsMethods } from "./modules/outline-rows";
 import { wvUpdCompare, wvUpdKind, wvUpdChoose } from "./lib/update-channel";
 import { wvActedEnd, wvStillFilling } from "./lib/user-acted";
 import { prefsResetMethods, wvPrUserPrefs } from "./modules/prefs-reset";
@@ -163,6 +172,7 @@ import { windowWiringMethods, wvGateNote } from "./modules/window-wiring";
 import { windowStateMethods } from "./modules/window-state";
 import { maxSpanMethods } from "./modules/max-span";
 import { previewHighlightMethods } from "./modules/preview-highlight";
+import { previewFigureMethods } from "./modules/preview-figure";
 import { citePreviewMethods } from "./modules/cite-preview";
 import { refsMethods, WV_REFS_PAINT_TEXT_MS, refsUrlsIn as wvRefsUrlsIn } from "./modules/refs";
 import { citedByMethods } from "./modules/cited-by";
@@ -2979,7 +2989,9 @@ class WeaveroPlugin {
                                         const doNav = () => { try { if (navTab.reader && typeof navTab.reader.navigate === "function") navTab.reader.navigate(location); } catch (e) {} };
                                         if (navTab.reader && navTab.reader._internalReader) doNav(); else st2(doNav, 200);
                                     }
-                                    return Promise.resolve(undefined);   // handled — don't open a duplicate
+                                    // Handled: no duplicate. Its reader, as Zotero's own open() gives the one it shows
+                                    // (undefined while the tab has none yet): the callers go on with it (2026-12-28).
+                                    return Promise.resolve(hosted.tab.reader || undefined);
                                 }
                             }
                         }
@@ -5744,6 +5756,10 @@ Object.defineProperties(
 );
 Object.defineProperties(
     WeaveroPlugin.prototype,
+    previewFigureMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
     citePreviewMethods,
 );
 Object.defineProperties(
@@ -6140,6 +6156,42 @@ Object.defineProperties(
 Object.defineProperties(
     WeaveroPlugin.prototype,
     outlinePdfMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    outlineObjectsMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    outlineLinesMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    outlineModesMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    outlineMarksMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    outlineReadingMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    outlineLinksMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    readerLooksMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    outlinePicturesMethods,
+);
+Object.defineProperties(
+    WeaveroPlugin.prototype,
+    outlineRowsMethods,
 );
 Object.defineProperties(
     WeaveroPlugin.prototype,

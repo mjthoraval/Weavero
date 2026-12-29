@@ -350,12 +350,12 @@ export interface WvCpPlaceAt {
 /** Between the picture and what it stands beside. */
 const GAP = 8;
 /** A picture cut at its sides (around the citation) is shown only when this much is left. */
-const MIN_W = 240;
+export const WV_CP_MIN = 240;
 
 /** Where a picture of `size` goes: inside `view`, beside one of `avoid` and never over it, at the
  *  height of `focus`. The boxes of `avoid` in turn (the pane, then the row): the first side with
  *  room for the whole picture -- the end side, the start side, below, above. With none, the side
- *  with the most room, the picture cut at its sides. Null when not even MIN_W fits. `never`: boxes
+ *  with the most room, the picture cut at its sides. Null when not even WV_CP_MIN fits. `never`: boxes
  *  it covers no part of, whatever it stands beside -- a menu's popups, which the system draws over
  *  the window: a picture there would be behind them (MJT 2026-12-26 23:01); just past one of them
  *  is tried before the picture is cut. */
@@ -391,7 +391,7 @@ export function wvCpPlace(size: { w: number; h: number }, avoid: WvCpBox[], focu
         for (const side of sides) {
             const room = side === "right" ? view[2] - a[2] - GAP : side === "left" ? a[0] - GAP - view[0] : w(view);
             const pw = Math.floor(Math.min(size.w, room));
-            if (pw < Math.min(MIN_W, size.w)) continue;
+            if (pw < Math.min(WV_CP_MIN, size.w)) continue;
             const at = tryAt(a, side, pw), p = free(at) || past(at);
             if (p && (!best || p.w > best.w)) best = p;
         }

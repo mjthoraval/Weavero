@@ -131,6 +131,30 @@ describe("Weavero — Citing my work: the store", function () {
         }
     });
 
+    it("read twice at once, and only the first can: the marks made after it are kept", async function () {
+        const p = wv._wvCitingStorePath(you.id), text = await IOUtils.readUTF8(p), t = new Date().toISOString(), key = "L1/ABCD2345";
+        const real = Zotero.File.getContentsAsync;
+        let asked = 0;
+        try {
+            await wv._wvCitingStoreWrite(you.id, { v: 1, base: t, cited: [5], diffs: [], citers: { [key]: { first: t, seen: false, dois: [] } } });
+            wv._wvCitingMem = null;
+            /** @type {any} */ (Zotero.File).getContentsAsync = function (path, ...a) { return String(path) === p && ++asked > 1 ? Promise.reject(new Error("WV-TEST held by another program")) : real.call(this, path, ...a); };
+            const both = await Promise.all([wv._wvCitingStoreRead(you.id), wv._wvCitingStoreRead(you.id)]);
+            assert.isAbove(asked, 1, "fixture: read twice");
+            Zotero.File.getContentsAsync = real;
+            assert.deepEqual(both.map((s) => Object.keys(s.citers)), [[key], [key]], "both have what the first read");
+            await wv._wvCitingMarkSeen([key], true);
+            assert.isTrue(JSON.parse(await IOUtils.readUTF8(p)).citers[key].seen, "the mark is written");
+        }
+        finally {
+            Zotero.File.getContentsAsync = real;
+            if (wv._wvCitingHeld) wv._wvCitingHeld.delete(you.id);
+            await IOUtils.writeUTF8(p, text);
+            wv._wvCitingMem = null;
+            await wv._wvCitingStoreRead(you.id);
+        }
+    });
+
     it("two papers marked at the same moment, the store in memory or not yet read: both marks are kept", async function () {
         const p = wv._wvCitingStorePath(you.id), text = await IOUtils.readUTF8(p), t = new Date().toISOString();
         const keys = ["L1/ABCD2345", "L1/BCDE3456"];

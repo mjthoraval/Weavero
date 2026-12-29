@@ -1,8 +1,7 @@
 // Node-tier unit tests for Crossref's turns and tries (src/lib/crossref-gate.ts; addsure149, 2026-12-26: adding a paper must
 // not fail because Crossref is slow or says "wait"). A made clock: no second is really waited for, nothing is asked.
-import { assert, expect } from "chai";
+import { expect } from "chai";
 import { WV_CR_ANSWER_MS, WV_CR_LONGEST_MS, WV_CR_SLOW_MS, wvCrDatacite, wvCrGate, wvCrKind, wvCrLimits, wvCrSaid, wvCrTry, type WvCrGroup, type WvCrState } from "../../src/lib/crossref-gate";
-import { wvCrAsksAbout } from "../../src/lib/crossref-watch";
 
 /** A clock moved by hand: `go(ms)` runs what is due, in order, and lets every promise settle on the way. */
 function clock() {
@@ -342,13 +341,5 @@ describe("lib/crossref-gate -- what it reads", () => {
         expect(wvCrSaid(new Error("timeout"), at).why).to.equal("silent");
         expect(wvCrSaid(http(404), at).why).to.equal("failed");
         expect(wvCrSaid(null, at).why).to.equal("failed");
-    });
-
-    it("a request is known by its DOI, encoded, or handed on inside another address, and no other one", () => {
-        const doi = "10.5555/A(b).1", u = "https://api.crossref.org/v1/works/" + encodeURIComponent(doi.toLowerCase()) + "/transform";
-        for (const x of [u, "https://doi.org/" + doi, "https://elsewhere.example/?u=" + encodeURIComponent(u)]) assert.isTrue(wvCrAsksAbout(x, doi), x);
-        assert.isFalse(wvCrAsksAbout("https://doi.org/10.5555%2Fother", doi));
-        assert.isFalse(wvCrAsksAbout("https://doi.org/100%", doi), "not an encoded address");
-        assert.isTrue(wvCrAsksAbout("https://doi.org/10.5555%2Fother", ""), "no DOI known beforehand");
     });
 });

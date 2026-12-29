@@ -51,6 +51,8 @@ import { wvSvgEl } from "../lib/svg";
 import { wvLinkClassRules, wvOutlineURL } from "../lib/links";
 import { wvL10n, wvStr, wvZoteroText } from "../lib/l10n";
 import { wvSdtModule } from "../lib/sdt";
+import { WV_OLV_CSS } from "./outline-objects";
+import { wvOlvDropAt, wvOlvDropLine, wvOlvSearch } from "../lib/olv-lines";
 import { WvOlSdt, WvOlNode } from "../lib/outline-sdt";
 import { wvOutlineBuild, wvOlSameTree } from "../lib/outline-build";
 import { wvOlChangeCase, WvCaseFn } from "../lib/outline-case";
@@ -80,8 +82,10 @@ interface WvOlReader {
     _wvOutlineExpanded?: Set<string>;
     /** Zotero's structure data was asked for and is not there yet. */
     _wvOutlineSdtPending?: boolean;
-    /** It was asked for (once per reader). */
+    /** It was asked for, and is not asked again until it has come. */
     _wvOutlineSdtAsked?: boolean;
+    /** How many times it was asked for. */
+    _wvOutlineSdtAsks?: number;
     /** A typed title no entry came of (_wvOutlinePromptTitle). */
     _wvOutlineTitleKept?: string;
 }
@@ -669,7 +673,7 @@ interface WvListKeys {
     cursor(p: any, reader: any, rows: any[]): number;
     navigate(p: any, reader: any, idoc: any, row: any): void;
     edit(p: any, reader: any, idoc: any, row: any): void;
-    container(p: any, reader: any, row: any): { has: boolean; open: boolean };
+    container(p: any, reader: any, row: any): { has: boolean; open: boolean; fixed?: boolean };
     depth(p: any, row: any): number;
     /** Only called when the container's state differs from `open`. */
     setOpen(p: any, reader: any, idoc: any, row: any, open: boolean): void;
@@ -693,7 +697,7 @@ const WV_KEYS_OUTLINE: WvListKeys = {
     container: (_p, _reader, row) => {
         const tw = row.querySelector(".wv-outline-twisty");
         const has = !!(tw && !tw.classList.contains("wv-outline-leaf"));
-        return { has, open: has && !tw.classList.contains("wv-outline-collapsed") };
+        return { has, open: has && !tw.classList.contains("wv-outline-collapsed"), fixed: !!row.closest("[data-wv-filtered]") };
     },
     depth: (_p, row) => Math.max(0, (row._wvOl && row._wvOl.entry.indentLevel) || 0),
     setOpen: (p, reader, idoc, row, open) => { p._wvOutlineKeyExpand(reader, idoc, row, open); },
@@ -2128,6 +2132,7 @@ const RP_OUTLINE_CSS = [
     // Danger (Delete) row in the outline entry context menu.
     "#" + RP_BM_CTX_ID + " .wv-ctx-item.wv-ctx-danger{color:rgb(210,72,72);}",
     "#" + RP_BM_CTX_ID + " .wv-ctx-item.wv-ctx-danger .wv-ctx-ic svg{color:rgb(210,72,72);}",
+    WV_OLV_CSS,   // the Figures, Tables and Equations views (outline-objects.ts)
 ].join("");
 
 /** Rich bookmark hover card styles. Extracted from RP_BM_CSS so the library-
@@ -2231,6 +2236,7 @@ class _ReaderPanelsMixin {
             try { wvPaneStubReaderEnsure(idoc); } catch (_) {}
             this._wvReaderEnsureBookmarksTab(reader, idoc);
             this._wvReaderEnsureOutlinePanel(reader, idoc);
+            this._wvLooksEnsure(reader, idoc);
             // The merged undo (reader undo / redo take Weavero's newer steps,
             // MJT 2026-10-01), the history stamps and the toolbar Undo / Redo
             // buttons belong to the TAB, not to the outline takeover: wired
@@ -3348,7 +3354,7 @@ class _ReaderPanelsMixin {
      *  to self-heal a hot plugin update (install/reload without a Zotero
      *  restart), where the create-if-absent panels otherwise stay wired to the
      *  dead instance. Records the active panel on the doc for restoration. */
-    _wvReaderRewirePanels(_reader: any, idoc: any) {
+    _wvReaderRewirePanels(reader: any, idoc: any) {
         try {
             // Remember the active panel (restored after the ensure rebuild).
             let active = "native";
@@ -3367,6 +3373,7 @@ class _ReaderPanelsMixin {
             rm("." + RP_BM_TAB_CLASS);
             rm("." + RP_BM_VIEW_CLASS);
             rm("." + RP_OUTLINE_VIEW_CLASS);
+            this._wvOlvStop(reader);
             rm("." + RP_OUTLINE_ENTRY_CLASS);
             rm(".wv-bm-sidebar-actions");
             rm(".wv-al-actions");
@@ -3586,7 +3593,7 @@ class _ReaderPanelsMixin {
                 view.addEventListener("mousedown", (e: any) => {
                     try {
                         const t = e.target;
-                        if (t && t.closest && t.closest(".wv-outline-row, .wv-outline-head-btn, .wv-outline-src-chip, input, button")) return;
+                        if (t && t.closest && t.closest(".wv-outline-row, .wv-outline-obj, .wv-outline-head-btn, .wv-outline-src-chip, input, button")) return;
                         // preventDefault is REQUIRED: a tabindex=-1 element is not
                         // mouse-focusable, so the browser's default mousedown focus
                         // handling would move focus OFF the view right after our
@@ -3960,7 +3967,7 @@ class _ReaderPanelsMixin {
                                             // carry tabindex=-1, so arrows continue
                                             // from the landed row).
                                             const row = outlineOn
-                                                ? (v3.querySelector(".wv-outline-row.wv-outline-active") || v3.querySelector(".wv-outline-row"))
+                                                ? (v3.querySelector(".wv-outline-row.wv-outline-active") || v3.querySelector(".wv-outline-obj.wv-olv-active") || v3.querySelector(".wv-outline-row"))
                                                 : (v3.querySelector(".wv-bm-reader-row.wv-bm-reader-focused") || v3.querySelector(".wv-bm-reader-row"));
                                             tlog("TAB landing", { row: desc(row), rowTabindex: row ? row.getAttribute("tabindex") : null });
                                             // focusVisible forces the :focus-visible ring --
@@ -4018,9 +4025,9 @@ class _ReaderPanelsMixin {
                         // keydown path).
                         const btn = t.closest("button, .search-box .btn, [role='button']");
                         if (!btn || !inOutlineSearchCtx(btn)) return;
-                        // Only the search area's buttons matter; a re-render is
-                        // idempotent, so being slightly generous here is safe.
-                        schedOutlineRender();
+                        // Only the search area's buttons matter. Never the panel's switch, tiles and
+                        // rows: the render would take the place a switch keeps (outline-modes.ts).
+                        if (!btn.closest(".wv-olv-modes, .wv-olv-bar, .wv-olv-list")) schedOutlineRender();
                     } catch (_) {}
                 };
                 // Last-mousedown region tracker for the Ctrl+F router: sidebar
@@ -4149,7 +4156,7 @@ class _ReaderPanelsMixin {
                             } catch (_) {}
                             const v = tg.closest("." + RP_OUTLINE_VIEW_CLASS);
                             if (v) {
-                                if (tg.closest(".wv-outline-row, .wv-outline-head-btn, .wv-outline-src-chip, input, button")) return;   // rows/widgets keep their own handling
+                                if (tg.closest(".wv-outline-row, .wv-outline-obj, .wv-outline-head-btn, .wv-outline-src-chip, input, button")) return;   // rows/widgets keep their own handling
                                 ev.preventDefault();   // stop the reader moving focus off to the browser/PDF
                                 v.focus();
                                 return;
@@ -4272,6 +4279,8 @@ class _ReaderPanelsMixin {
                                         lp._wvReaderActivateOutlineTakeover(r, idoc, true);
                                     }
                                 }
+                                // The marks, coloured words and links in the page have the same setting.
+                                lp._wvOlvMarks(r);
                             } catch (_) {}
                         }
                     } catch (e) { Zotero.debug("[Weavero] takeover pref watch err: " + e); }
@@ -4292,6 +4301,7 @@ class _ReaderPanelsMixin {
                     nat.removeAttribute("data-wv-parked-tabstop");
                 }
             } catch (_) {}
+            this._wvOlvStop(reader);
             // Remove the takeover view itself — an empty invisible wrapper is
             // exactly the half-state that read as "outline not working".
             try {
@@ -4554,6 +4564,8 @@ class _ReaderPanelsMixin {
             const container = idoc.getElementById("sidebarContainer");
             if (!container) return;
             try { this._wvReaderSetBmActive(reader, idoc, false); } catch (_) {}
+            // Back in sight, the list has lost its scroll: the spy brings the current section into view.
+            if (!container.classList.contains(RP_OUTLINE_TAB_ON)) for (const r of idoc.querySelectorAll("." + RP_OUTLINE_VIEW_CLASS + " .wv-outline-current")) r.classList.remove("wv-outline-current");
             container.classList.add(RP_OUTLINE_TAB_ON);
             try { this._wvOutlineTabBtnSync(idoc); } catch (_) {}
             reader._wvOutlineFetchTries = 0;   // restart extraction-retry budget
@@ -4839,7 +4851,7 @@ class _ReaderPanelsMixin {
         return rec;
     }
 
-    /** The open PDF has no pack yet: ask Zotero for it ONCE per reader --
+    /** The open PDF has no pack yet, or one older than the file: ask Zotero for it ONCE --
      *  `Zotero.SDT.getPack`, which builds a missing pack; on Zotero 11 the
      *  reader makes the same call at its init (xpcom/reader.js
      *  _createGetSDTPack, isPriority) and the two share one build (sdt.js
@@ -4851,11 +4863,16 @@ class _ReaderPanelsMixin {
             if (!SDT || typeof SDT.getPack !== "function" || !wvSdtModule()) return;
             if (!reader || reader._wvOutlineSdtAsked || !reader.itemID) return;
             reader._wvOutlineSdtAsked = true;
+            reader._wvOutlineSdtAsks = (reader._wvOutlineSdtAsks || 0) + 1;
             reader._wvOutlineSdtPending = true;   // _wvOutlineForCopy waits for it
-            Promise.resolve(SDT.getPack(reader.itemID, { isPriority: true })).then((r: any) => {
+            Promise.resolve(SDT.getPack(reader.itemID, { isPriority: true })).then(async (r: any) => {
                 reader._wvOutlineSdtPending = false;
                 if (!r || !r.ok) return;
-                const lp: any = wvLivePlugin();
+                const lp: any = wvLivePlugin(), a = lp && lp._wvReaderAtt(reader);
+                // Asked again when the PDF has changed since (a page deleted): else the figures were gone until another tab was shown. Not
+                // when what came is no good for the file as it is: each draw would ask once more.
+                if (a && await lp._wvOutlineSdtStamp(a.att)) reader._wvOutlineSdtAsked = false;
+                if (lp && !lp._wvDestroyed) lp._wvOlvPack(reader);
                 if (lp && !lp._wvDestroyed) return lp._wvOutlineSdtRefresh(reader);
             }).catch(() => { reader._wvOutlineSdtPending = false; });
         } catch (_) {}
@@ -5000,6 +5017,7 @@ class _ReaderPanelsMixin {
                         title: String(it.title || ""),
                         indentLevel: depth,
                         _sdtHref: (it.location && it.location.href) || null,
+                        _sdtPage: it.location && !it.location.href && Number.isInteger(it.location.pageIndex) ? it.location.pageIndex : null,
                     });
                     walk(it.items, depth + 1);
                 }
@@ -5715,7 +5733,7 @@ class _ReaderPanelsMixin {
             // filtered array would corrupt that mapping (the 2026-07-21 Del
             // bug class). Read from the reader state, falling back to the
             // input box (state field name can move across reader versions).
-            let outlineFilter: any = null;
+            let outlineFilter: any = null, olvQuery = "";
             try {
                 // Query source: the VISIBLE input box first (what the user
                 // sees; also survives the reader renaming its state field),
@@ -5740,26 +5758,10 @@ class _ReaderPanelsMixin {
                     try { q = String((reader._internalReader && reader._internalReader._state
                         && reader._internalReader._state.outlineQuery) || ""); } catch (_) {}
                 }
-                q = q.trim().toLowerCase();
-                if (q && entries.length) {
-                    const visible = new Set<number>(); const dimmed = new Set<number>();
-                    const direct: boolean[] = entries.map((e: any) =>
-                        String(e.title || "").toLowerCase().indexOf(q) >= 0);
-                    const stack: number[] = [];
-                    for (let i = 0; i < entries.length; i++) {
-                        const lvl = Math.max(0, entries[i].indentLevel || 0);
-                        stack.length = lvl; stack[lvl] = i;
-                        if (!direct[i]) continue;
-                        visible.add(i);
-                        for (let d = 0; d < lvl; d++) {
-                            const ai = stack[d];
-                            if (ai != null && !visible.has(ai)) visible.add(ai);
-                        }
-                    }
-                    for (const i of visible) if (!direct[i]) dimmed.add(i);
-                    outlineFilter = { q, visible, dimmed };
-                }
+                q = olvQuery = q.trim().toLowerCase();
+                if (q && entries.length) outlineFilter = wvOlvSearch(entries, q, this._wvOlvHeld(reader, entries, q));
             } catch (_) {}
+            this._wvOlvRender(reader, view, entries, olvQuery);
             // The blue cursor (wv-outline-active) is state, like the selection:
             // it survives the rebuild. Every menu action re-renders (Reset,
             // Mark as Box, Re-detect, Fix Spacing, Edit Region...) and each one
@@ -5771,12 +5773,17 @@ class _ReaderPanelsMixin {
                 const act = list.querySelector(".wv-outline-row.wv-outline-active");
                 keepActiveKey = act ? this._wvOutlineRowKey(act) : null;
             } catch (_) {}
+            // The current section's mark too: without it the spy takes the row for a new one and brings
+            // it into view, and a list the user had scrolled jumps at every render. Not across a search,
+            // whose short list leaves no scroll to keep.
+            const curRow = outlineFilter || list.hasAttribute("data-wv-filtered") ? null : list.querySelector(".wv-outline-row.wv-outline-current");
+            const curKey = curRow && this._wvOutlineRowKey(curRow), curTitle = curRow && curRow._wvOl && curRow._wvOl.entry.title;
             while (list.firstChild) list.firstChild.remove();
             // Active search with no hits: say so and stop. Falling through to
             // the empty branch would show "No outline for this document" (a
             // lie) and could arm its extraction-retry loop.
             if (outlineFilter && !outlineFilter.visible.size) {
-                wvHtmlEl(idoc, "div", "wv-outline-empty", wvStr("weavero-outline-search-no-match"), list);
+                if (!this._wvOlvLines(reader)) wvHtmlEl(idoc, "div", "wv-outline-empty", wvStr("weavero-outline-search-no-match"), list);
                 return;
             }
             if (!entries.length) {
@@ -5825,6 +5832,7 @@ class _ReaderPanelsMixin {
                         } catch (_) {}
                     }, 700);
                 }
+                this._wvOlvLines(reader);
                 return;
             }
             this._wvRenderOutlineEntries(reader, idoc, list, entries, curatedView, outlineFilter);
@@ -5835,6 +5843,11 @@ class _ReaderPanelsMixin {
                     if (back) (back as any).classList.add("wv-outline-active");
                 } catch (_) {}
             }
+            // By its title too: another source of the outline has other entries under the same keys.
+            if (curKey) {
+                for (const r of list.querySelectorAll(".wv-outline-row")) if (this._wvOutlineRowKey(r) === curKey && r._wvOl.entry.title === curTitle) r.classList.add("wv-outline-current");
+            }
+            this._wvOlvLines(reader);   // before the spy, which scrolls to its row
             // Scroll-spy: (re)wire the scroll feed and recompute the
             // current-position highlight at every render -- rendering is
             // what expand/collapse and source switches go through, so this
@@ -5955,6 +5968,7 @@ class _ReaderPanelsMixin {
         };
         const pageTpl = wvStr("weavero-rpanel-page-short", { page: "\u0001" });
         const txtPage = (lbl: string) => pageTpl.replace("\u0001", () => lbl);
+        container.toggleAttribute("data-wv-filtered", !!filter);
         let hideBelow = Infinity;
         for (let i = 0; i < entries.length; i++) {
             const entry = entries[i];
@@ -6036,13 +6050,13 @@ class _ReaderPanelsMixin {
                     wvHtmlEl(idoc, "span", "wv-outline-page", txtPage(elbl), row);
                 }
             }
-            if (hasKids) {
-                tw.addEventListener("click", (e: any) => {
-                    e.stopPropagation();
-                    if (expandedSet.has(key)) expandedSet.delete(key); else expandedSet.add(key);
-                    this._wvReaderRenderOutline(reader, idoc);
-                });
-            }
+            // On a leaf too: it may come to hold lines of figures (outline-lines.ts), which show its arrow.
+            tw.addEventListener("click", (e: any) => {
+                e.stopPropagation();
+                if (filter) return;   // a search shows all it finds, whatever is folded
+                if (expandedSet.has(key)) expandedSet.delete(key); else expandedSet.add(key);
+                this._wvReaderRenderOutline(reader, idoc);
+            });
             // Focusable (programmatic only -- not in the tab order) so a click
             // leaves keyboard focus ON the row and the Del-to-delete handler
             // (wired on this document's window) actually receives the key;
@@ -6174,25 +6188,9 @@ class _ReaderPanelsMixin {
      *  earlier outliner cursor-X indent model at the user's request). */
     _wvOutlineDropAt(list: any, clientY: number): { row: any, index: number, orient: number } {
         const rows: any[] = [...list.querySelectorAll(".wv-outline-row")];
-        if (!rows.length) return { row: null, index: -1, orient: 1 };
-        const first = rows[0];
-        if (clientY < first.getBoundingClientRect().top) {
-            return { row: first, index: first._wvOl.index, orient: -1 };
-        }
-        const last = rows[rows.length - 1];
-        if (clientY > last.getBoundingClientRect().bottom) {
-            return { row: last, index: last._wvOl.index, orient: 1 };
-        }
-        let hov = last;
-        for (const r of rows) {
-            const b = r.getBoundingClientRect();
-            if (clientY >= b.top && clientY <= b.bottom) { hov = r; break; }
-        }
-        const rect = hov.getBoundingClientRect();
-        const ratio = rect.height ? (clientY - rect.top) / rect.height : 0.5;
-        // Matches components/utils.js getDragTargetOrient thirds.
-        const orient = ratio <= 0.166 ? -1 : (ratio <= 0.833 ? 0 : 1);
-        return { row: hov, index: hov._wvOl.index, orient };
+        const at = wvOlvDropAt(rows.map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, depth: this._wvOutlineRowDepth(r) }; }), clientY);
+        const row = rows[at.i] || null;
+        return { row, index: row ? row._wvOl.index : -1, orient: at.orient };
     }
 
     /** Client-X of a level-0 row's LABEL left (past the twisty). Measured from a
@@ -6223,6 +6221,8 @@ class _ReaderPanelsMixin {
         } catch (_) { return 0; }
     }
 
+    _wvOutlineRowDepth(r: { _wvOl?: WvOlMenuTarget }): number { return Math.max(0, (r._wvOl && r._wvOl.entry && r._wvOl.entry.indentLevel) || 0); }
+
     /** Clear both drop affordances: the sibling line AND the "nest into" box. */
     _wvOutlineHideDropInd(idoc: any) {
         try {
@@ -6243,34 +6243,17 @@ class _ReaderPanelsMixin {
             const rows: any[] = [...list.querySelectorAll(".wv-outline-row")];
             const origin0 = this._wvOutlineIndentOrigin(list, rows, step);
             const listContentLeft = list.getBoundingClientRect().left + 8;   // list padding
-            const isRow = (r: any) => !!(r && r.classList && r.classList.contains("wv-outline-row"));
-            const depthOf = (r: any) => isRow(r) && r._wvOl && r._wvOl.entry ? Math.max(0, r._wvOl.entry.indentLevel || 0) : -1;
-            const tDepth = Math.max(0, depthOf(target));
             // Bound the indent by the rows the line sits BETWEEN, then let cursor-X
             // (desiredIndent) choose within: from the depth of the row BELOW (can't
             // be shallower -- that would re-parent it) up to one deeper than the row
             // ABOVE. At the very end the row below is absent -> min 0, so top level
-            // is reachable (2026-07-23).
-            let insertRef: any = null, prevRow: any = null, nextRow: any = null;
-            if (orient < 0) {
-                nextRow = target;
-                prevRow = isRow(target.previousElementSibling) ? target.previousElementSibling : null;
-                insertRef = target;
-            } else {
-                let afterEl = target, n = target.nextElementSibling;
-                while (isRow(n) && depthOf(n) > tDepth) { afterEl = n; n = n.nextElementSibling; }
-                prevRow = afterEl;
-                nextRow = isRow(n) ? n : null;
-                insertRef = afterEl.nextElementSibling || null;
-            }
-            const prevDepth = prevRow ? depthOf(prevRow) : -1;
-            const nextDepth = nextRow ? depthOf(nextRow) : 0;
-            const minI = nextDepth, maxI = Math.max(nextDepth, prevDepth + 1);
-            const drawDepth = (desiredIndent != null) ? Math.max(minI, Math.min(desiredIndent, maxI)) : tDepth;
+            // is reachable (2026-07-23). By the rows alone: a figure's line between
+            // them is none (lib/olv-lines.ts), and the drop goes under it.
+            const at = wvOlvDropLine(rows.map((r) => this._wvOutlineRowDepth(r)), rows.indexOf(target), orient, desiredIndent ?? null);
             const ind = wvHtmlEl(idoc, "div");
             ind.className = "wv-outline-drop-ind";
-            ind.style.marginLeft = ((origin0 - listContentLeft) + drawDepth * step) + "px";
-            if (insertRef) list.insertBefore(ind, insertRef); else list.appendChild(ind);
+            ind.style.marginLeft = ((origin0 - listContentLeft) + at.depth * step) + "px";
+            list.insertBefore(ind, rows[at.before] || null);
         } catch (_) {}
     }
 
@@ -6479,7 +6462,7 @@ class _ReaderPanelsMixin {
         } catch (err) { Zotero.debug("[Weavero] _wvOutlineReorder err: " + err); }
     }
 
-    /** Every expandable (has-children) entry's expand key, in the current view. */
+    /** Every expandable entry's expand key, in the current view: it has children, or lines of figures (_wvOlvHeld). */
     _wvOutlineParentKeys(reader: any): { expandedSet: Set<string>, parentKeys: string[] } {
         const att = this._wvReaderAtt(reader);
         const viewOriginal = reader._wvOutlineViewSource === "original";
@@ -6489,10 +6472,10 @@ class _ReaderPanelsMixin {
         else { entries = this._wvOutlineFlattenTree((reader._wvOutlineCache && reader._wvOutlineCache.tree) || []); }
         const expandedSet: Set<string> = reader._wvOutlineExpanded || (reader._wvOutlineExpanded = new Set());
         const keyOf = (entry: any, i: number) => curatedView ? String(entry.id) : ("idx-" + i);
-        const parentKeys: string[] = [];
+        const parentKeys: string[] = [], held = this._wvOlvHeld(reader, entries, "");
         for (let i = 0; i < entries.length; i++) {
             const depth = Math.max(0, entries[i].indentLevel || 0);
-            if (i + 1 < entries.length && Math.max(0, entries[i + 1].indentLevel || 0) > depth) parentKeys.push(keyOf(entries[i], i));
+            if (held.has(i) || (i + 1 < entries.length && Math.max(0, entries[i + 1].indentLevel || 0) > depth)) parentKeys.push(keyOf(entries[i], i));
         }
         return { expandedSet, parentKeys };
     }
@@ -6750,9 +6733,9 @@ class _ReaderPanelsMixin {
         // `early`: read empty while the data was not there -- also when it came during the read, which had looked before.
         let early = false;
         const read = async (): Promise<WvOlKept | null> => {
-            const waiting = !!reader._wvOutlineSdtPending, asked = !!reader._wvOutlineSdtAsked;
+            const waiting = !!reader._wvOutlineSdtPending, asked = !!reader._wvOutlineSdtAsked, asks = reader._wvOutlineSdtAsks;
             const o: WvOlKept | null = await this._wvReaderFetchOutline(reader);
-            early = !!(o && o.tree && !o.tree.length) && (waiting || !!reader._wvOutlineSdtPending || (!asked && !!reader._wvOutlineSdtAsked));
+            early = !!(o && o.tree && !o.tree.length) && (waiting || !!reader._wvOutlineSdtPending || (!asked && !!reader._wvOutlineSdtAsked) || asks !== reader._wvOutlineSdtAsks);
             return o;
         };
         let got = await read();
@@ -6890,6 +6873,7 @@ class _ReaderPanelsMixin {
             // read-only reference (row indices don't map to curated entries) --
             // refuse, same rule as _wvOutlineResolveId / _wvOutlineReorder.
             if (!curatedView && this._wvOutlineHasCurated(att.libraryID, att.itemKey)) return;
+            this._wvOlvSections(reader);   // the row to rename is in the outline's list
             // Commit-time resolver. An already-curated entry knows its id up front
             // (no new snapshot). For the not-yet-curated original view we DEFER:
             // curation (copy-on-first-edit) runs only if the user commits a CHANGED
@@ -6991,6 +6975,7 @@ class _ReaderPanelsMixin {
             // Pane-focused nav bootstrap: container-targeted nav keys hand
             // focus to the active view and replay the key there.
             if (this._wvSidebarNavBootstrap(reader, idoc, e)) return;
+            if (this._wvOlvKey(reader, idoc, e)) return;   // the tiles, the lines among the rows, the graphical list
             const container = idoc.getElementById("sidebarContainer");
             if (!container || !container.classList.contains(RP_OUTLINE_TAB_ON)) { dlog("BAIL: outline tab not active"); return; }
             const t = e.target;
@@ -7136,7 +7121,7 @@ class _ReaderPanelsMixin {
             break;
         case "ArrowLeft":
             if (selCount > 1) { m.setSelectionOpen(this, reader, idoc, false); break; }
-            if (c.has && c.open) m.setOpen(this, reader, idoc, row, false);
+            if (c.has && c.open && !c.fixed) m.setOpen(this, reader, idoc, row, false);
             else {
                 const depth = m.depth(this, row);
                 let p = i - 1;
@@ -7360,7 +7345,8 @@ class _ReaderPanelsMixin {
                     for (const id of selectIds) {
                         const idx = ce.findIndex((x: any) => String(x.id) === id);
                         if (idx < 0) continue;
-                        let lvl = Math.max(0, ce[idx].indentLevel || 0);
+                        expandedSet.add(String(ce[idx].id));   // the lines of figures it now holds (outline-lines.ts)
+                    let lvl = Math.max(0, ce[idx].indentLevel || 0);
                         for (let j = idx - 1; j >= 0 && lvl > 0; j--) {
                             const jl = Math.max(0, ce[j].indentLevel || 0);
                             if (jl < lvl) { expandedSet.add(String(ce[j].id)); lvl = jl; }
@@ -7372,7 +7358,7 @@ class _ReaderPanelsMixin {
                 else {
                     try { if (reader._wvOutlineSel) reader._wvOutlineSel.clear(); } catch (_) {}
                 }
-                await this._wvReaderRenderOutline(reader, idoc);
+                await this._wvOlvSeenAgain(reader, () => this._wvReaderRenderOutline(reader, idoc));
                 try {
                     const first = selectIds[0];
                     const row: any = first && [...idoc.querySelectorAll(".wv-outline-row")]
@@ -7806,6 +7792,7 @@ class _ReaderPanelsMixin {
             try { if (ir && ir._state && !ir._state.sidebarOpen && typeof ir.toggleSidebar === "function") ir.toggleSidebar(true); } catch (_) {}
             const sc = idoc && idoc.getElementById("sidebarContainer");
             if (!sc) return;
+            if (pane === "outline") this._wvOlvSections(reader);
             if (pane === "outline" && !sc.classList.contains(RP_OUTLINE_TAB_ON)) {
                 try { if (ir && typeof ir.setSidebarView === "function") ir.setSidebarView("outline"); } catch (_) {}
                 this._wvReaderActivateOutlineTakeover(reader, idoc, true);
@@ -9150,6 +9137,15 @@ class _ReaderPanelsMixin {
      *  compartment, so storing it directly would both mutate the view's state and
      *  keep an Xray reference in our JSON store. */
     _wvOutlineSelectionInfo(reader: any): any {
+        // Under Reading Mode the PDF view keeps the selection made before it, and so did the remembered one: that older
+        // text was stored. Reading Mode's own, or none (review 2026-12-27). Not where the first pane of a split reader is
+        // shown as a PDF and the user is in it.
+        const st = reader && reader._internalReader && reader._internalReader._state;
+        if (st && this._wvReadingModeActive(reader)
+            && (st.primaryReadingModeEnabled || st.readingModeLoading || st.primary === false)) {
+            const sel = (this as unknown as { _wvReadSelectionForLink(r: unknown): { position: object; text: string } | null })._wvReadSelectionForLink(reader);
+            return sel && { position: JSON.parse(JSON.stringify(sel.position)), text: sel.text.replace(/\s+/g, " ").trim() };
+        }
         const live = this._wvOutlineReadSelection(reader);
         if (live) { try { reader._wvLastSelInfo = live; } catch (_) {} return live; }
         // Fall back to the last selection we saw. Requiring a LIVE one made the
@@ -11032,6 +11028,7 @@ class _ReaderPanelsMixin {
                 source: { title, position: pos, url: null, origin: "user" },
             };
             const stored = await this._wvOutlineInsertEntry(att.libraryID, att.itemKey, entry, gap);   // the store records the step
+            this._wvOlvSections(reader);
             reader._wvOutlineViewSource = null;
             // REALLY select the new entry (blue selected row), not just a
             // focus ring — the same contract the bookmark reveal follows
@@ -11058,6 +11055,7 @@ class _ReaderPanelsMixin {
                 const idx = stored ? ce.findIndex((x: any) => x.id === stored.id) : -1;
                 if (idx >= 0) {
                     const expandedSet: Set<string> = reader._wvOutlineExpanded || (reader._wvOutlineExpanded = new Set());
+                    expandedSet.add(String(ce[idx].id));   // the lines of figures it now holds (outline-lines.ts)
                     let lvl = Math.max(0, ce[idx].indentLevel || 0);
                     for (let j = idx - 1; j >= 0 && lvl > 0; j--) {
                         const jl = Math.max(0, ce[j].indentLevel || 0);
@@ -11532,6 +11530,7 @@ class _ReaderPanelsMixin {
                 source: { title, position: pos, url: null, origin: "user" },
             };
             const stored = await this._wvOutlineInsertEntry(att.libraryID, att.itemKey, entry, gap);   // the store records the step
+            this._wvOlvSections(reader);
             // REALLY select the new entry (blue selected row, exclusive) --
             // this path inserts directly rather than via _wvOutlineCreateEntry
             // (which got the same contract earlier today), so it marked the
@@ -11558,6 +11557,7 @@ class _ReaderPanelsMixin {
                 const idx = stored ? ce.findIndex((x: any) => x.id === stored.id) : -1;
                 if (idx >= 0) {
                     const expandedSet: Set<string> = reader._wvOutlineExpanded || (reader._wvOutlineExpanded = new Set());
+                    expandedSet.add(String(ce[idx].id));   // the lines of figures it now holds (outline-lines.ts)
                     let lvl = Math.max(0, ce[idx].indentLevel || 0);
                     for (let j = idx - 1; j >= 0 && lvl > 0; j--) {
                         const jl = Math.max(0, ce[j].indentLevel || 0);
@@ -13567,7 +13567,7 @@ class _ReaderPanelsMixin {
                 .then(() => {
                     reader._wvOutlineViewSource = null;
                     reader._wvOutlineExpanded = new Set();
-                    this._wvReaderRenderOutline(reader, idoc);
+                    return this._wvOlvSeenAgain(reader, () => this._wvReaderRenderOutline(reader, idoc));
                 }).catch(() => {});
         } catch (_) {}
     }
@@ -13586,7 +13586,7 @@ class _ReaderPanelsMixin {
             // The button that has the focus: the one drawn in its place takes it.
             const ae = head.contains(idoc.activeElement) ? idoc.activeElement : null;
             const had = ae ? { sel: [".wv-outline-src-chip", ".wv-outline-add-btn", ".wv-outline-eval-btn"].find((c) => ae.matches(c)), ring: ae.matches(":focus-visible") } : null;
-            while (head.firstChild) head.firstChild.remove();
+            this._wvOlvHeadOff(reader, head);
             const title = wvHtmlEl(idoc, "span");
             title.className = "wv-outline-head-title";
             title.textContent = wvStr("weavero-outline-title");
@@ -14656,7 +14656,7 @@ class _ReaderPanelsMixin {
                     c.tree = JSON.parse(JSON.stringify(c.alts[source]));
                 }
             }
-            this._wvReaderRenderOutline(reader, idoc);
+            this._wvOlvSeenAgain(reader, () => this._wvReaderRenderOutline(reader, idoc));
         } catch (_) {}
     }
 
@@ -19813,7 +19813,7 @@ class _ReaderPanelsMixin {
             // also Calorion's #18 flicker).
             if (on && sc) {
                 sc.classList.remove(RP_OUTLINE_TAB_ON);
-                try { const ov = idoc.querySelector("." + RP_OUTLINE_VIEW_CLASS); if (ov) ov.removeAttribute("data-tabstop"); } catch (_) {}
+                try { const ov = idoc.querySelector("." + RP_OUTLINE_VIEW_CLASS); if (ov) for (const x of [ov, ...ov.querySelectorAll(".wv-olv-bar, .wv-olv-modes")]) x.removeAttribute("data-tabstop"); } catch (_) {}
             }
             // Only the ACTIVE takeover view is a [data-tabstop] (see the
             // outline takeover's note -- an invisible stop wedges Tab).
@@ -22458,6 +22458,7 @@ class _ReaderPanelsMixin {
             // tab with the new entries selected and the first one focused --
             // same landing the add-from-selection path gives.
             reader._wvOutlineViewSource = null;
+            this._wvOlvSections(reader);
             try {
                 // Expand every new entry's ancestor chain so all new rows render.
                 const dd = this._wvOutlineDoc(att.libraryID, att.itemKey);
@@ -22466,6 +22467,7 @@ class _ReaderPanelsMixin {
                 for (const id of newIds) {
                     const idx = ce.findIndex((x: any) => String(x.id) === id);
                     if (idx < 0) continue;
+                    expandedSet.add(String(ce[idx].id));   // the lines of figures it now holds (outline-lines.ts)
                     let lvl = Math.max(0, ce[idx].indentLevel || 0);
                     for (let j = idx - 1; j >= 0 && lvl > 0; j--) {
                         const jl = Math.max(0, ce[j].indentLevel || 0);

@@ -109,7 +109,7 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         "enableReaderViewIcons", "enableRelatedColumn", "enableRelations", "enableRightPane", "enableSelectionTarget",
         "enableTabGroups", "enableTabSessions", "enableTabsFileTypeFilter", "enableTabsLibraryFilter",
         "enableTagsCountAuto", "enableUriUtilities", "enableVisualExtras", "enableZoteroLinks", "inlineLinks",
-        "outlinePageNumbers", "readerItemPane", "readerOutlineTakeover", "recolorAmLinks",
+        "outlinePageNumbers", "readerItemPane", "readerOutlineTakeover", "readerPageLayers", "readerPageColors", "readerPagePreviews", "recolorAmLinks",
         "showLibraryBookmarksInReader", "windowIcons", "itemPaneStickyHeaders", "enableTagsRelatedScope",
         "noteOutline", "noteFolding", "splitViewFooter", "previewEntryHighlight",
         "enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy",

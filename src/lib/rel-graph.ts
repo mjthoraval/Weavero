@@ -142,9 +142,13 @@ export function wvTrRoman(s: string): number {
 
 /** The first page of a `pages` value, as an order key: front matter in Roman
  *  numerals ("xii-xx") before the body (`roman: true` sorts first), the body by
- *  the first run of digits ("123-145" -> 123, "e123" -> 123, "S12" -> 12).
+ *  the first run of digits ("123-145" -> 123, "e123" -> 123, "S12" -> 12). A
+ *  page of an appendix ("C-1", "C-3–C-15") carries its letter: after the body.
  *  Null when there is no page to read. */
-export function wvTrFirstPage(pages: string | undefined): { roman: boolean; n: number } | null {
+export function wvTrFirstPage(pages: string | undefined): { roman: boolean; n: number; appendix?: string } | null {
+    // One letter and a hyphen. Not I, V, X: "x-12" is front matter up to page 12, "V-3–V-9" pages of volume V.
+    const app = /^([a-hj-uwyz])[-‐‑](\d+)(?:\s*[-‐‑‒–—]+\s*\1[-‐‑]\d+)?\s*(?:[,;]|$)/i.exec(String(pages || "").trim());
+    if (app) return { roman: false, n: Number(app[2]), appendix: app[1].toUpperCase() };
     // "II-1013–II-1016": the volume's numeral printed with each page.
     const vol = /^([ivxlcdm]+)[-‐‑](\d+)\s*[-‐‑‒–—]+\s*\1[-‐‑]\d+$/i.exec(String(pages || "").trim());
     if (vol) return { roman: false, n: Number(vol[2]) };
@@ -183,7 +187,7 @@ function dateKey(d: string | undefined): string {
  *  chapters?": volume, first page, date, title, id): by volume first (numeric;
  *  parts without one after those with one) -- a volume's pages start again at
  *  1, so page alone put volume 2's first chapter among volume 1's -- then by
- *  first page (Roman front matter first, then the body; without a page after
+ *  first page (Roman front matter first, then the body, then the appendices "A-1"; without a page after
  *  with), then date (without after with), then title through `collate` (the UI
  *  locale's collation, passed in), then id, so the order is total and the same
  *  on every run. Returns a new array. */
@@ -198,6 +202,8 @@ export function wvTrOrderParts<T extends WvTrPart>(parts: readonly T[], collate?
         if (!a.page && b.page) return 1;
         if (a.page && b.page) {
             if (a.page.roman !== b.page.roman) return a.page.roman ? -1 : 1;
+            const al = a.page.appendix || "", bl = b.page.appendix || "";
+            if (al !== bl) return al < bl ? -1 : 1;   // the body ("") first, then the appendices by letter
             if (a.page.n !== b.page.n) return a.page.n - b.page.n;
         }
         if (!!a.date !== !!b.date) return a.date ? -1 : 1;

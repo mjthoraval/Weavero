@@ -43,6 +43,7 @@ import { WV_LF_BUTTON, WvLfList, WvLfView, wvLfSortKey } from "./list-filter";
 import { WvLfRow, WvLfField, wvLfFold } from "../lib/list-filter";
 import { WvRefIndex, wvRefCopiesOfItem, wvRefSelfOf } from "../lib/ref-match";
 import { wvRefWebCardText } from "../lib/ref-web";
+import { wvDoiUrl } from "../lib/text";
 import { wvOvNameOf } from "../lib/overview";
 import { WvCoWhy, WvCoWork, wvCoFailed, wvCoRefText } from "../lib/cited-online";
 import { WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS } from "../lib/ref-citedby";
@@ -51,8 +52,7 @@ import { wvSlSetSteps, wvSlRefsSteps, wvSlCitersSteps, wvSlCitersMergeSteps, wvS
 import type { WvSlLib, WvSlSet, WvSlRefs, WvSlCited, WvSlCiter, WvSlCiters, WvSlOnline } from "../lib/set-lists";
 import { wvSlAgain, wvSlDocs, wvSlDocsForget, wvSlEye, wvSlHoldsNow, wvSlNote, wvSlPrintNow, wvSlStateNow, wvSlTooSoon, wvSlWholeSet } from "./set-lists-made";
 import type { WvSlAnswer, WvSlAnswers, WvSlDoc, WvSlMade, WvSlWhole } from "./set-lists-made";
-import { wvCbSecStyle } from "./cited-by";
-import type { WvCbRowAs } from "./cited-by";
+import { wvCbSecStyle, type WvCbRowAs } from "./cited-by";
 import { wvSlBar, wvSlLines, wvSlWhole } from "./set-lines";
 import { slPack, slUnmark, wvSlSheet } from "./set-lists-css";
 import { wvScFrame, wvScWords } from "./set-connections";
@@ -722,7 +722,7 @@ class _SetListsMixin {
         else for (const r of refs as WvSlCited[]) {
             if (r.by.length < floor) continue;
             const text = r.ids.length ? "" : wvRefWebCardText(c.texts.get(r.key) || r.head).body.replace(/^(?:\[\d{1,4}\]|\(\d{1,4}\)|\d{1,4}\.)\s+/, "");
-            rows.push({ key: r.key, n: rows.length, ids: r.ids, hit: hitOf(r.ids), work: workOf(r.key, r.ids, r.year, r.doi, text, r.first), entry: text ? { text, rects: [], url: r.doi ? "https://doi.org/" + r.doi : "" } as WvRefsEntry : null, by: r.by, inSet: r.inSet, year: r.year });
+            rows.push({ key: r.key, n: rows.length, ids: r.ids, hit: hitOf(r.ids), work: workOf(r.key, r.ids, r.year, r.doi, text, r.first), entry: text ? { text, rects: [], url: r.doi ? wvDoiUrl(r.doi) : "" } as WvRefsEntry : null, by: r.by, inSet: r.inSet, year: r.year });
         }
         b.rows = rows; b.rowsOf = of; b.floor = floor;
         return rows;

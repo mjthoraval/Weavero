@@ -5,6 +5,8 @@
 // The in-Zotero normalize.spec.js remains as the thin adapter check
 // (verifies the plugin methods delegate here correctly).
 import { expect } from "chai";
+// @ts-ignore
+import { readdirSync, readFileSync } from "node:fs";
 import { wvCommentBlank, normalize, makeInvisibleRe, TRAILING_RE, WHITE_CHARS, wvDoiUrl, wvTrimTrailing } from "../../src/lib/text";
 
 describe("lib/text — wvCommentBlank()", () => {
@@ -18,6 +20,17 @@ describe("lib/text — wvDoiUrl()", () => {
     it("what would end or change the address is escaped, once; the rest is as written", () => {
         for (const [doi, want] of [["10.1017/jfm.2020.1", "10.1017/jfm.2020.1"], ["10.1002/a<1::b>3.0.co;2-#", "10.1002/a<1::b>3.0.co;2-%23"],
             ["10.1/a?b", "10.1/a%3Fb"], ["10.1/50%off", "10.1/50%25off"], ["10.1002/a%3C1", "10.1002/a%3C1"]]) expect(wvDoiUrl(doi)).to.equal("https://doi.org/" + want);
+    });
+});
+
+describe("lib/text — every row's DOI address goes through wvDoiUrl()", () => {
+    it("no entry's `url:` puts a DOI after doi.org/ as it is", () => {
+        const dir = new URL("../../src/modules/", import.meta.url), raw: string[] = [];
+        for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts"))) {
+            // suggested-view.ts's list of papers put away keeps an address, which is never opened.
+            readFileSync(new URL(f, dir), "utf8").split("\n").forEach((l, i) => { if (/\burl: [^,}]*"https:\/\/doi\.org\/" \+ \w+\.doi/.test(l) && !l.includes("wvSgHide(")) raw.push(f + ":" + (i + 1)); });
+        }
+        expect(raw).to.deep.equal([]);
     });
 });
 

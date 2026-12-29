@@ -82,4 +82,46 @@ describe("Weavero — filter tile icons", () => {
 		}
 		finally { inner.remove(); }
 	});
+
+	// A tick draws the section again, arrow and all: the second press closed the menu and its click opened it anew
+	// (rolling review of 2026-12-27, 12271931-2 M2).
+	it("a ▾ pressed again closes its menu after a box in it was ticked too", async () => {
+		const win = Zotero.getMainWindow(), doc = win.document;
+		const inner = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+		inner.className = "wv-filter-popup-inner";
+		inner.style.cssText = "position:fixed;left:0;top:0;width:400px;";
+		doc.documentElement.appendChild(inner);
+		const menu = () => inner.querySelector(".wv-filter-scope-popup");
+		const press = (el) => { for (const t of ["mousedown", "mouseup"]) el.dispatchEvent(new win.MouseEvent(t, { bubbles: true, cancelable: true })); el.click(); };
+		const state = wv._filterState;
+		try {
+			wv._filterState = { groups: [wv._emptyFilterGroup()], activeGroupIndex: 0 };
+			const section = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+			inner.appendChild(section);
+			const draw = () => wv._renderCrossLevelSection(doc, section, draw);
+			draw();
+			const arrows = () => [...section.querySelectorAll(".wv-filter-cross-scope-arrow")];
+			const first = arrows()[0], tip = first.getAttribute("title");
+			press(first);
+			assert.isOk(menu(), "its menu open");
+			await wvT.sleep(50);   // the menu's outside-press listener comes a tick later
+			/** @type {any} */ (menu().querySelector("input")).click();
+			const now = arrows()[0];
+			assert.notStrictEqual(now, first, "fixture: the arrow is a new one");
+			assert.isOk(menu(), "the menu stays for the next tick");
+			assert.isFalse(now.hasAttribute("title"), "no tooltip over the open menu");
+			press(now);
+			assert.isNull(menu(), "closed by the second press");
+			assert.strictEqual(now.getAttribute("title"), tip, "its tooltip back");
+			press(now);
+			assert.isOk(menu(), "and opened by the third");
+			await wvT.sleep(50);   // as above
+			press(arrows()[1]);
+			assert.lengthOf(inner.querySelectorAll(".wv-filter-scope-popup"), 1, "another arrow: its own menu, alone");
+		}
+		finally {
+			try { /** @type {any} */ (menu())?._wvClose?.(); } catch (e) {}
+			inner.remove(); wv._filterState = state; wv._renderFilterBar(); wv._applyItemsListFilter({});
+		}
+	});
 });

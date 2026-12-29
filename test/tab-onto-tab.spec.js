@@ -39,18 +39,19 @@ describe("Weavero — a tab dropped on another tab makes a group", function () {
 
     /** `a` dragged onto `b` and held on it for `hold` ms, then dropped. The other tabs slide to make room while one is dragged:
      *  the pointer follows `b`, as a hand does, on its right half (its left half means "before it"). Was `b` highlighted
-     *  (`lit`), and the longest time the window stood still between two events until then (`gap`, ms; the handlers' own time is not in it)? */
-    async function drop(a, b, hold) {
+     *  (`lit`), and the time the drag took between its events until then (`gap`, ms, all of them; the handlers' own time is not in it)?
+     *  `pause`: the wait after each of its first five steps. */
+    async function drop(a, b, hold, pause = 30) {
         const src = node(a), r0 = src.getBoundingClientRect(), dt = new win.DataTransfer();
         const y = Math.round(r0.top + r0.height / 2), x0 = Math.round(r0.left + r0.width / 2);
         const on = () => { const r = node(b).getBoundingClientRect(); return Math.round(r.left + r.width * 0.7); };
         let gap = 0, last = 0;
-        const still = () => { if (last) gap = Math.max(gap, Date.now() - last); };
+        const still = () => { if (last) gap += Date.now() - last; };
         const ev = (type, x, target) => { still(); target.dispatchEvent(new win.DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, screenX: Math.round(win.mozInnerScreenX + x), screenY: Math.round(win.mozInnerScreenY + y), dataTransfer: dt })); last = Date.now(); };
         const at = (x) => { const el = doc.elementFromPoint(x, y); return el && cont.contains(el) ? el : cont; };
         let x = x0;
         ev("dragstart", x0, src);
-        for (let i = 1; i <= 5; i++) { x = Math.round(x + (on() - x) * i / 5); ev("dragover", x, at(x)); await wvT.sleep(30); }
+        for (let i = 1; i <= 5; i++) { x = Math.round(x + (on() - x) * i / 5); ev("dragover", x, at(x)); if (pause) await wvT.sleep(pause); }
         for (const t0 = Date.now(); Date.now() - t0 < hold;) { x = on(); ev("dragover", x, at(x)); await wvT.sleep(50); }
         const lit = !!node(b).classList.contains("wv-group-create-target");
         still();
@@ -70,13 +71,14 @@ describe("Weavero — a tab dropped on another tab makes a group", function () {
     it("dropped at once: no group", async function () {
         const had = groups();
         let d = await drop(items[0], items[1], 0);
-        // A tab lights after 350 ms: a window that stood still for longer (558 ms seen, 2026-12-26) made the drag a slow one. Once more then.
+        // A tab lights after 350 ms: a slow window made the drag a slow one, by one wait (558 ms, 2026-12-26) or by the five together
+        // (173 ms at most each, GitHub's Mac, 2026-12-28). Once more then, with no wait in it.
         if (d.lit && d.gap > 350) {
             await wvT.waitFor(() => stamp(items[0]) && stamp(items[1]), 5000, 50);
             ungroup(items.slice(0, 2), groups().filter((g) => !had.includes(g)));
-            d = await drop(items[0], items[1], 0);
+            d = await drop(items[0], items[1], 0, 0);
         }
-        assert.isFalse(d.lit, "not highlighted (the window stood still for " + d.gap + " ms at most)");
+        assert.isFalse(d.lit, "not highlighted (" + d.gap + " ms between the drag's events)");
         assert.notOk(await wvT.waitFor(() => groups().length !== had.length, 800, 50), "no group made");
     });
 

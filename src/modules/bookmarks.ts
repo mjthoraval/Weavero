@@ -1171,6 +1171,7 @@ class _BookmarksMixin {
             }
         };
         walk(tree, 0);
+        this._wvOlvOpenKept(libraryID, itemKey, entries.map((e: { id: string }) => e.id));
         // The BASE the user's edits start from (MJT 2026-11-24): which source,
         // the extraction code's fingerprint with the structure data's stamp,
         // and the entries as copied (title, level, page, position). Read by
@@ -4104,11 +4105,10 @@ class _BookmarksMixin {
                 let srcAtt: any = null;
                 try { srcAtt = await Zotero.Items.getAsync(sid); } catch (_) { return null; }
                 if (!srcAtt || !(srcAtt.isAttachment && srcAtt.isAttachment())) return null;
-                let tl: any = null;
-                if (srcAtt.isPDFAttachment && srcAtt.isPDFAttachment()) tl = "pdf";
-                else if (srcAtt.isEPUBAttachment && srcAtt.isEPUBAttachment()) tl = "epub";
-                else if (srcAtt.isSnapshotAttachment && srcAtt.isSnapshotAttachment()) tl = "snapshot";
-                else return null;
+                // Zotero's own answer, as its reader opens it: isSnapshotAttachment() is a saved web page alone, and
+                // an HTML file added from the disk opens in the reader too (2026-12-28).
+                const tl = srcAtt.attachmentReaderType;
+                if (!tl) return null;
                 // Whole-page bookmark: scroll to that page index (no rects).
                 let location: any = null;
                 if (bm.type === "page") {
@@ -4143,11 +4143,8 @@ class _BookmarksMixin {
             }
             if (!attachment) return null;
             // The reader type, for the "Open <type> in ..." entries (weavero.ftl $type).
-            let typeKey: "pdf" | "epub" | "snapshot" | null = null;
-            if (attachment.isPDFAttachment && attachment.isPDFAttachment()) typeKey = "pdf";
-            else if (attachment.isEPUBAttachment && attachment.isEPUBAttachment()) typeKey = "epub";
-            else if (attachment.isSnapshotAttachment && attachment.isSnapshotAttachment()) typeKey = "snapshot";
-            else return null; // not a reader type → no tab/window open
+            const typeKey: "pdf" | "epub" | "snapshot" | undefined = attachment.attachmentReaderType;
+            if (!typeKey) return null; // not a reader type → no tab/window open
             return { attachment, location, typeKey };
         } catch (e) {
             Zotero.debug("[Weavero] _bmResolveOpenTarget err: " + e);

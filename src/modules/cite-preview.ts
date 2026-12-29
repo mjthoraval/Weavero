@@ -76,7 +76,7 @@ import type { WvPageTheme } from "../lib/reader-theme";
 import { wvHtmlEl, winOf } from "../lib/dom";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvCloneFor } from "../lib/xray";
-import { wvCpBand, wvCpCrop, wvCpInkCrop, wvCpPlace, wvCpRot, wvCpScale, wvCpSegs, wvCpToView, WV_CP_LINES } from "../lib/cite-preview";
+import { wvCpBand, wvCpCrop, wvCpInkCrop, wvCpPlace, wvCpRot, wvCpScale, wvCpSegs, wvCpToView, WV_CP_LINES, WV_CP_MIN } from "../lib/cite-preview";
 import { wvCiteRects } from "../lib/cite-box";
 import type { WvCpBox, WvCpChar, WvCpPlaceAt } from "../lib/cite-preview";
 import type { WvRefCite } from "../lib/ref-cites";
@@ -155,11 +155,12 @@ interface CpWindow extends Window {
     theme?: { background?: string; foreground?: string; invertImages?: boolean } | null;
 }
 interface CpView { _iframeWindow?: CpWindow; _pdfPages?: { [i: number]: CpPageData | undefined } }
-interface CpReader { wvLib?: boolean; itemID?: number }
+interface CpReader { wvLib?: boolean; itemID?: number; _iframeWindow?: Window }
 interface CpMenu extends Element { state?: string }
 
-/** A picture: the crop as a PNG, its size and the citation's centre in it (CSS px). */
-interface CpPic { image: string; w: number; h: number; x: number; y: number }
+/** A picture: the crop as a PNG, its size and the citation's centre in it (CSS px). `whole`: made smaller
+ *  where it has less room, never cut. */
+export interface CpPic { image: string; w: number; h: number; x: number; y: number; whole?: true }
 /** The place pointed at. */
 interface CpState {
     anchor: Element;
@@ -184,7 +185,7 @@ interface CpState {
 /** A picture to make: the place `index` of `cites`, for `win` (its pixel ratio). `live()` says
  *  whether it is still wanted (checked after every wait); `setTask` hands over pdf.js's render task
  *  while it runs (null after), so whoever no longer wants it can cancel it. */
-interface CpJob {
+export interface CpJob {
     reader: CpReader;
     cites: WvRefCite[];
     index: number;
@@ -214,6 +215,14 @@ let cur: CpState | null = null;
 const cache: WeakMap<object, Map<string, CpPic>> = new WeakMap();
 /** The pictures being made ahead, per reader and key: a place pointed at meanwhile waits for its own. */
 const making: WeakMap<object, Map<string, Promise<CpPic | null>>> = new WeakMap();
+/** Lists of places that are not the References section's (a figure's mentions, outline-rows.ts): their pictures show whatever
+ *  its setting is. With `make`, the picture is not of the text around a place but the one that makes (a figure itself,
+ *  outline-lines.ts). */
+const free: WeakMap<object, CpMake | null> = new WeakMap();
+type CpMake = (job: CpJob) => Promise<CpPic | null>;
+export function wvCpFree(cites: WvRefCite[], make: CpMake | null = null): void { free.set(cites, make); }
+/** The picture's largest size (CSS px). */
+export const WV_CP_MAX = [MAX_W, MAX_H] as const;
 /** The one pre-render under way (one menu is open at a time). */
 let pre: CpPre | null = null;
 
@@ -304,9 +313,9 @@ class _CitePreviewMixin {
     declare _wvDestroyed: boolean;
 
     /** The reader's PDF view when it can draw a picture: a real reader, its document loaded. */
-    _wvCpView(reader: CpReader | null): CpView | null {
+    _wvCpView(reader: CpReader | null, cites?: WvRefCite[]): CpView | null {
         try {
-            if (!reader || reader.wvLib || !this._wvRefsSectionOn()) return null;
+            if (!reader || reader.wvLib || !((cites && free.has(cites)) || this._wvRefsSectionOn())) return null;
             const v = this._wvRefsViewOf(reader);
             const app = v && v._iframeWindow && Cu().waiveXrays(v._iframeWindow.PDFViewerApplication);
             return v && app && app.pdfDocument && app.pdfViewer ? v : null;
@@ -348,7 +357,7 @@ class _CitePreviewMixin {
             const cite = cites[index];
             if (this._wvDestroyed || !cite) return;
             if (!this._wvCpSays(reader, cite)) {
-                if (!this._wvCpView(reader)) return;
+                if (!this._wvCpView(reader, cites)) return;
                 // No box on its page, no picture (_wvCpPicture): the place's own tooltip stays.
                 if (!Array.isArray(cite.rects) || !cite.rects.some((r) => r[0] === cite.page)) return;
             }
@@ -414,7 +423,7 @@ class _CitePreviewMixin {
             return;
         }
         let pic: CpPic | null = null;
-        st.look = this._wvCpLook(this._wvCpView(st.reader));
+        st.look = this._wvCpLook(this._wvCpView(st.reader, st.cites));
         try { pic = await this._wvCpPicture(st); }
         catch (e) { if (cur === st) Zotero.debug("[Weavero] cite preview: no picture: " + errText(e)); }
         if (cur !== st) return;
@@ -624,7 +633,7 @@ class _CitePreviewMixin {
             avoid.push([all(0, Math.min), all(1, Math.min), all(2, Math.max), all(3, Math.max)], ...pops);
         }
         else {
-            const pane = st.anchor.closest("item-details") || st.anchor.closest(".wv-refs-sec");
+            const pane = st.anchor.closest("item-details") || st.anchor.closest(".wv-refs-sec, .wv-outline-reader-view");
             if (pane) avoid.push(boxOf(pane));
             avoid.push(a);
         }
@@ -635,7 +644,15 @@ class _CitePreviewMixin {
 
     /** The picture in its place. */
     _wvCpDraw(st: CpState, doc: Document, img: HTMLImageElement, pic: CpPic): boolean {
-        const at = this._wvCpPlaceFor(st, { w: pic.w, h: pic.h });
+        let at = this._wvCpPlaceFor(st, { w: pic.w, h: pic.h });
+        // Beside the outline, made smaller, rather than over its lines: in a narrow window.
+        const pane = pic.whole && st.anchor.closest(".wv-outline-reader-view"), r = pane && pane.getBoundingClientRect();
+        const room = r ? Math.max((winOf(st.anchor) as Window).innerWidth - r.right, r.left) - 2 * EDGE : 0;
+        const k = at && pic.whole ? Math.min(at.w / pic.w, at.h / pic.h, room >= WV_CP_MIN ? room / pic.w : 1) : 1;
+        if (k < 1) {
+            pic = { ...pic, w: Math.floor(pic.w * k), h: Math.floor(pic.h * k), x: pic.x * k, y: pic.y * k };
+            at = this._wvCpPlaceFor(st, { w: pic.w, h: pic.h });
+        }
         if (!at) return false;
         // Cut where it does not fit: around the citation.
         const off = (p: number, room: number, size: number) => Math.round(Math.max(Math.min(0, room - size), Math.min(0, room / 2 - p)));
@@ -698,7 +715,7 @@ class _CitePreviewMixin {
             if (!lp || !lp._wvCpAlive(st)) { if (lp) lp._wvCpLeave(st.anchor); return; }
             // The page's theme changed under the picture (the system went dark): drawn again in the
             // new one, the old one up until then; _wvCpShow comes back here.
-            const v = lp._wvCpView(st.reader);
+            const v = lp._wvCpView(st.reader, st.cites);
             if (v && lp._wvCpLook(v) !== st.look) { void lp._wvCpShow(st); return; }
             // From the library, the same: the old picture up until the new one takes its place.
             if (!v && st.reader.wvLib && st.look && JSON.stringify(lp._wvCpLibTheme(win)) !== st.look) void lp._wvCpLibShow(st);
@@ -722,8 +739,10 @@ class _CitePreviewMixin {
      *  read, or the job stopped being wanted meanwhile. */
     async _wvCpRender(job: CpJob): Promise<CpPic | null> {
         if (!job.live()) return null;
+        const own = free.get(job.cites);
+        if (own) return own(job);
         const cite = job.cites[job.index];
-        const v = this._wvCpView(job.reader);
+        const v = this._wvCpView(job.reader, job.cites);
         if (!v || !v._iframeWindow) return noPic("no PDF view");
         const iwin = v._iframeWindow;
         const app = Cu().waiveXrays(iwin.PDFViewerApplication) as CpApp;
@@ -734,8 +753,10 @@ class _CitePreviewMixin {
         const zoom = num(viewer._currentScale);
         const look = this._wvCpLook(v);
         // Each place's own key: the entry's other places on the page are in the picture's
-        // rendering, and an entry's places do not change while its list is shown.
-        const key = JSON.stringify([pdf.loadingTask ? String(pdf.loadingTask.docId) : "", cite.page, cite.rects, job.cites.length, dpr, zoom, look]);
+        // rendering, and an entry's places do not change while its list is shown. "Figs. 2 and 3" is a
+        // place of both figures, whose others differ: a free list's are named.
+        const all = free.has(job.cites) ? job.cites.map((c) => c.rects) : job.cites.length;
+        const key = JSON.stringify([pdf.loadingTask ? String(pdf.loadingTask.docId) : "", cite.page, cite.rects, all, dpr, zoom, look]);
         const mine = cache.get(job.reader);
         const had = mine && mine.get(key);
         if (mine && had) { mine.delete(key); mine.set(key, had); return had; }
@@ -859,7 +880,7 @@ class _CitePreviewMixin {
     _wvCpPrerender(menu: CpMenu, reader: CpReader, cites: WvRefCite[], order: number[]): void {
         try {
             this._wvCpPreStop();
-            if (this._wvDestroyed || !this._wvCpView(reader)) return;
+            if (this._wvDestroyed || !this._wvCpView(reader, cites)) return;
             const todo = order.filter((k) => { const c = cites[k]; return !!c && Array.isArray(c.rects) && c.rects.some((r) => r[0] === c.page); }).slice(0, PRE_MAX);
             if (!todo.length) return;
             const win = winOf(menu) as Window;
@@ -912,6 +933,8 @@ class _CitePreviewMixin {
             this._wvCpPreStop(null, reader);
             cache.delete(reader);
             making.delete(reader);
+            // A line of the reader's own Outline tab showed one in the reader's page.
+            if (reader._iframeWindow) wvRemoveStyle(reader._iframeWindow.document, STYLE_ID);
         } catch (e) {}
     }
 

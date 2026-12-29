@@ -2433,6 +2433,18 @@ describe("cite-find: a sole author \"Surname AB.\" is read up to the initials, n
         expect(authors("7. A. B. Namely, Drops in jars, J. Jars 3 (2011).")).to.deep.equal(["namely"]);
         expect(authors("7. Namely AB, Other CD. Drops in jars. 2011.")[0]).to.equal("namely");
     });
+    it("an accented initial in two characters, as a text layer keeps it (rolling review 2026-12-28)", function () {
+        for (const e of ["\u00c9", "E\u0301"]) for (const i of [e, e + "B", "B" + e, e + "-" + e]) expect(authors("7. Namely " + i + ". Drops in jars of glass. Pelt Verlag, 2006."), i).to.deep.equal(["namely"]);
+        expect(authors("7. Robert E\u0301. Namely, Drops in jars, J. Jars 3 (2011).")).to.not.deep.equal(["robert"]);
+        expect(authors("7. Robert E\u0301. DeName. Chapter one. Jar Press, 2011.")).to.not.deep.equal(["robert"]);
+    });
+    it("two initials with their stops, before a title (rolling review 2026-12-28)", function () {
+        for (const i of ["M.P.", "M. P.", "M.-P.", "E\u0301.P.", "M.P.R."]) expect(authors("7. Namely " + i + " Drops in jars of glass. Pelt Verlag, 2006."), i).to.deep.equal(["namely"]);
+        expect(authors("7. van der Namely M.P. Drops in jars of glass. Pelt Verlag, 2006.")).to.deep.equal(["namely"]);
+        // They may be middle ones, before the surname; or another author comes.
+        for (const t of ["7. Robert D.M. Namely, Drops in jars, J. Jars 3 (2011).", "7. Robert D. M. Namely. Drops in jars. Jar Press, 2011.", "7. Robert D.M. van Namely. Drops in jars. Jar Press, 2011.", "7. Robert D.M. DeName. Chapter one. Jar Press, 2011.", "7. Robert D. M. Namely et Jon Other. Icing of roofs. 1998.", "7. Robert D. M. Namely og Jon Other. Icing of roofs. 1998.", "7. Robert D. M. Namely et J.B. Other. Icing of roofs. 1998.", "7. Robert D. M. Namely et Other, 1998", "7. Robert D. M. Namely i Jon Other. Icing of roofs. 1998.", "7. Robert D. M. Namely hrsg. Icing of roofs. 1998.", "7. Robert D. M. Namely editor. Icing of roofs. 1998.", "7. Robert D. M. Namely Other. Icing of roofs. 1998."]) expect(authors(t), t).to.not.deep.equal(["robert"]);
+        for (const t of ["7. Namely M.P. et Other J. Drops in jars. 2011.", "7. Namely M. P. Other J. Drops in jars. 2011.", "7. Namely M. P. og Other J. Drops in jars. 2011.", "7. Namely M. P. avec Other J. Drops in jars. 2011.", "7. Namely M. P. Jon Other. Drops in jars. 2011."]) expect(authors(t), t).to.not.deep.equal(["namely"]);
+    });
     it("one initial, then a title of capitalised words up to its stop: the name alone (2026-12-27)", function () {
         for (const city of ["Oslo", "G\u00f6ttlach", "G \u00f6ttlach"]) {
             expect(authors("7. Namely S. Quiet Icing. " + city + ": Pelt Verlag, 2020."), city).to.deep.equal(["namely"]);

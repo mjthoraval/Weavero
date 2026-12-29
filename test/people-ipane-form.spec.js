@@ -202,6 +202,11 @@ describe("Weavero — Researchers: the item pane in a feed item's form", functio
                 assert.deepEqual(went.splice(0), [["wv-test:place", library]]);
             }
             assert.deepEqual(direct, []);
+            // A DOI's address as citeproc writes it, escaped twice (lib/csl-html.ts wvStyleHref; 2026-12-28).
+            C.makeFormattedBibliographyOrCitationList = () => '<div class="csl-bib-body"><div class="csl-entry"><a href="https://doi.org/10.1002/wv%253C1::test%253E3.0.CO;2-%2523">its DOI</a></div></div>';
+            fill(web());
+            q(".wv-pp-ip-bib .csl-bib-body a").click();
+            assert.deepEqual(went.splice(0), [["https://doi.org/10.1002/wv%3C1::test%3E3.0.CO;2-%23", null]]);
         }
         finally { C.makeFormattedBibliographyOrCitationList = make; Zotero.launchURL = launch; wv._launchURL = ours; }
     });

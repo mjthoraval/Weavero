@@ -546,7 +546,9 @@ describe("Weavero — clickable column counts open a popup of what was counted",
         wv.openCommentPopup("a comment", { anchorNode: doc.documentElement });
         const cbox = panel().querySelector(".wv-popup-container");
         assert.strictEqual(win.getComputedStyle(cbox).maxHeight, "400px", "the comment popup keeps its 400-px scroll");
-        closePanel();
+        // Its own close: hidden only, it went on following its anchor, here the whole document, and took the item pane's
+        // Related popup of a later spec to the window's middle (related-pane-popup, GitHub, 28 Dec 2026).
+        panel().hidePopup();
     });
 
     // MJT 2026-11-04: "The counts popup do not have the same width. Why?" ->

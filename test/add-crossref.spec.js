@@ -45,11 +45,15 @@ describe("Weavero — Add, when Crossref is slow or asks to wait", function () {
 
     /** What Crossref does not know; the titles of its records, where a case says them. */
     let unknown = [], titles = {};
+    /** Where doi.org leads instead of Crossref. */
+    let agency = "";
 
     function serve(s) {
         const url = new URL(s.url), accept = s.accept;
         const r = { host: url.host, path: url.pathname + url.search, at: Date.now(), accept, head: s.head };
         log.push(r);
+        if (url.host === "doi.org" && agency) return { status: 302, location: "https://" + agency + url.pathname };
+        if (agency && url.host === agency) return { status: 200, body: record(decodeURIComponent(url.pathname.slice(1))) };
         if (url.host === "doi.org") return { status: 302, location: "https://api.crossref.org/v1/works" + url.pathname + "/transform" };
         if (url.host !== "api.crossref.org") return { status: 404 };
         const doi = decodeURIComponent((/^\/v1\/works\/(.+)\/transform$/.exec(url.pathname) || [])[1] || "");
@@ -105,7 +109,7 @@ describe("Weavero — Add, when Crossref is slow or asks to wait", function () {
         await win.ZoteroPane.collectionsView.selectLibrary(MY);
     });
 
-    beforeEach(function () { log = []; ends = []; open = most = 0; unknown = []; titles = {}; });
+    beforeEach(function () { log = []; ends = []; open = most = 0; unknown = []; titles = {}; agency = ""; });
     afterEach(async function () {
         crossref = () => ({});
         if (wv._wvAmCrForget) wv._wvAmCrForget();
@@ -155,6 +159,42 @@ describe("Weavero — Add, when Crossref is slow or asks to wait", function () {
         assert.equal(job.state, "saved", job.error);
         assert.equal(at.length, 2);
         assert.isAtLeast(at[1] - at[0], 6900);
+    });
+
+    it("a DOI refused with Retry-After: the paper waiting behind it is not asked for before it either", async function () {
+        crossref = (p, n) => (p.includes("held1") && n === 1 ? { status: 429, retry: "7", ms: 1500 } : {});
+        const job = await wv._wvAmAddMany(win, ["held1", "held2"].map((k) => ({ ids: { doi: DOI(k) }, hint: k })));
+        assert.deepEqual(job.parts.map((p) => p.state), ["saved", "saved"], told());
+        const first = asked("held1")[0].at, next = log.filter((r) => r.at > first);
+        assert.isOk(next.length, told());
+        // 1.5 s for the refusal to come, then the 7 s it asks for.
+        for (const r of next) assert.isAtLeast(r.at - first, 8400, told());
+    });
+
+    it("a DOI refused with Retry-After after Cancel: the next Add waits for it too", async function () {
+        crossref = (p) => (p.includes("gone1") ? { status: 429, retry: "7", ms: 3000 } : {});
+        const p = wv._wvAmAddMany(win, ["gone1", "gone2"].map((k) => ({ ids: { doi: DOI(k) }, hint: k })));
+        assert.ok(await wvT.waitFor(() => asked("gone1").length === 1 && button("cancel"), 8000, 20), "under way: " + told());
+        button("cancel").doCommand();
+        const job = await ended(p), first = asked("gone1")[0].at;
+        assert.deepEqual(job.parts.map((x) => x.state), ["cancelled", "cancelled"], told());
+        assert.equal((await addDoi("after")).state, "saved");
+        assert.isAtLeast(asked("after")[0].at - first, 9900, told());
+        assert.equal(log.filter((r) => r.path.includes("gone2")).length, 0);
+    });
+
+    it("doi.org leads to another agency: asked with the headers Zotero's own lookup sends there", async function () {
+        agency = "agency.example";
+        const sent = () => log.map((r) => r.host + "\n" + r.head.replace(/^GET .*$/m, "").split("\r\n").filter(Boolean).sort().join("\n"));
+        assert.equal((await addDoi("agency")).state, "saved", told());
+        const ours = sent();
+        assert.deepEqual(log.map((r) => r.host), ["doi.org", agency]);
+        assert.isOk(log[1].accept, "an Accept header after the redirect");
+        assert.equal(log[1].accept, log[0].accept);
+        log = [];
+        const items = await wv._wvAmLookup({ key: "DOI", value: DOI("agency") }, { libraryID: MY, collectionID: null });
+        assert.lengthOf(items, 1, "fixture: Zotero alone finds it");
+        assert.deepEqual(ours, sent());
     });
 
     it("a DOI refused twice, which Zotero 10 would ask for again for an hour: looked up again, not more often, and added", async function () {

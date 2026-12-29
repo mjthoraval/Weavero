@@ -3513,6 +3513,75 @@ weavero-outline-empty-hint = Seleziona del testo nel documento, poi clic destro 
 weavero-outline-create-button = Crea un indice
     .title = Avvia un indice modificabile per questo documento
 weavero-outline-search-no-match = Nessuna voce dell’indice corrisponde alla ricerca.
+
+weavero-olv-views = Viste dell’indice
+weavero-olv-view = { $kind ->
+    [figure] Figure
+    [table] Tabelle
+    [equation] Equazioni
+   *[section] Sezioni
+ }
+weavero-olv-view-tip = { $kind ->
+    [figure] Figure ({ $count })
+    [table] Tabelle ({ $count })
+    [equation] Equazioni ({ $count })
+   *[section] Sezioni ({ $count })
+ }
+weavero-olv-tile-hint = { $state ->
+    [on] Questi sono mostrati · clicca di nuovo: toglili
+   *[off] Clic: mostra anche questi · Alt+clic: nascondi questi
+ }
+weavero-olv-view-none = { $kind ->
+    [figure] Nessuna figura trovata in questo documento
+    [table] Nessuna tabella trovata in questo documento
+    [equation] Nessuna equazione numerata trovata in questo documento
+   *[section] Nessuna sezione trovata in questo documento
+ }
+weavero-olv-no-match = { $kind ->
+    [figure] Nessuna figura corrisponde alla ricerca.
+    [table] Nessuna tabella corrisponde alla ricerca.
+    [several] Nulla corrisponde alla ricerca.
+   *[equation] Nessuna equazione corrisponde alla ricerca.
+ }
+weavero-menu-olv-copy-caption =
+    .label = Copia didascalia
+weavero-menu-olv-mentions = Menzioni trovate nel testo
+weavero-olv-mentions-tip = Menzioni trovate nel testo
+weavero-olv-mentions-head = Menzioni · { $count }
+weavero-olv-came = Torna al punto di partenza
+weavero-olv-pages = { $count ->
+    [1] p. { $pages }
+   *[other] pp. { $pages }
+ }
+weavero-looks-layers = Segni, link e colori nel PDF
+weavero-looks-layers-tip = I segni a margine, i link che Weavero aggiunge sulle parole, i colori e i simboli delle annotazioni. I link che vengono con Riferimenti bibliografici restano.
+weavero-looks-colors = Colori di figure, tabelle ed equazioni
+weavero-looks-colors-tip = I colori delle parole che nominano una figura, una tabella o un’equazione
+weavero-looks-previews = Anteprime al passaggio del mouse
+weavero-looks-previews-tip = Zotero apre questi popup quando si punta una citazione, una figura, un’equazione o un link. Weavero aggiunge figure ed equazioni intere, la voce citata evidenziata e le schede dei riferimenti. Disattivato, non si apre nessun popup
+weavero-looks-own = Aggiunto da Weavero
+weavero-looks-zotero = Integrato in Zotero, arricchito da Weavero
+weavero-olv-caption-more = { $state ->
+    [less] Mostra meno
+   *[more] Mostra di più
+ }
+weavero-olv-source-tip = { $to ->
+    [paper] Apri l’articolo citato
+    [library] Mostra l’articolo citato nella biblioteca
+   *[entry] Mostra nell’elenco dei riferimenti
+ }
+weavero-olv-modes = Visualizzazione dell’indice
+weavero-olv-mode-tip = { $mode ->
+    [graph] Vista grafica
+   *[text] Vista testo
+ }
+weavero-olv-mode-none = Nessuna figura, tabella o equazione numerata trovata in questo documento
+weavero-olv-size-tip = { $platform ->
+    [mac] ⌘
+   *[other] Ctrl
+ }+rotella cambia la dimensione delle figure
+weavero-olv-all-hidden = Tutto è nascosto.
+weavero-olv-show-all = Mostra tutto
 weavero-outline-row-tip = Doppio clic per rinominare, clic destro per altre opzioni
 weavero-outline-kind-box-tip = Barra laterale / riquadro
 weavero-outline-pin-title = Puntina a pagina { $page }
@@ -7066,7 +7135,6 @@ weavero-addmiss-crossref-down = { $who } non ha risposto: non è stato aggiunto 
 weavero-addmiss-cr-slow = { $who } è lento, ancora in attesa…
 weavero-addmiss-cr-wait = { $who } chiede di attendere: nuovo tentativo tra poco…
 weavero-addmiss-cr-again = { $who } non ha risposto: nuovo tentativo tra poco…
-weavero-addmiss-cr-wait-until = { $who } chiede di attendere: Zotero riproverà a quest’ora: { $time }.
 weavero-addmiss-cr-refused = { $who } ha rifiutato la richiesta per ora: non è stato aggiunto nulla
 weavero-addmiss-cr-until = { $who } chiede di attendere fino a quest’ora: { $time }. Non è stato aggiunto nulla
 weavero-addmiss-cr-rest = Non richiesto: { $who } non rispondeva

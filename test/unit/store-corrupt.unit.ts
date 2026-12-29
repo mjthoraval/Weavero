@@ -43,6 +43,30 @@ describe("lib/store: a corrupt file that cannot be moved aside", () => {
         expect(files.get(PATH)).to.contain("sessions");
     });
 
+    // Every error of the parse was a damaged file: a good one was moved aside and its list started empty.
+    for (const [what, error] of [["out of memory, a string", "out of memory"], ["an InternalError", Object.assign(new Error("allocation size overflow"), { name: "InternalError" })]] as const) {
+        it("a parse that fails for want of memory (" + what + "): the file stays and the answer is io-error", async () => {
+            const good = "{ \"sessions\": [] }", parse = JSON.parse;
+            files.set(PATH, good);
+            JSON.parse = function (text: string, ...a: any[]) { if (text === good) throw error; return parse.call(JSON, text, ...a as []); } as typeof JSON.parse;
+            let r;
+            try { r = await wvStoreRead(PATH); }
+            finally { JSON.parse = parse; }
+            expect([r.status, r.error, r.movedTo]).to.deep.equal(["io-error", error, undefined]);
+            expect([...files]).to.deep.equal([[PATH, good]]);
+        });
+    }
+
+    it("a SyntaxError of another global is one: moved aside", async () => {
+        const parse = JSON.parse;
+        JSON.parse = function () { throw { name: "SyntaxError", message: "from another global" }; } as typeof JSON.parse;
+        let r;
+        try { r = await wvStoreRead(PATH); }
+        finally { JSON.parse = parse; }
+        expect(r.status).to.equal("parse-error");
+        expect(files.has(PATH)).to.equal(false);
+    });
+
     it("asked to keep it: parse-error, as before", async () => {
         refuse = true;
         expect((await wvStoreRead(PATH, { onParseError: "keep" })).status).to.equal("parse-error");

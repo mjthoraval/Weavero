@@ -183,6 +183,35 @@ describe("lib/people-list -- linked researchers and date checks", () => {
         expect(link("link.coadvisor"), "the other link was not asked about").to.deep.equal([null, undefined]);
         expect(wvPpShown(s, "link.advisor").length).to.equal(1);
     });
+    it("wvPpLinkIs: an answer for one never rewrites the user's own line for another of that name", () => {
+        const line = (value: string, source: WvPpLine["source"], ref: WvPpRef): WvPpLine => ({ fact: "link.student", value, source, status: source === "me" ? "chosen" : "confirmed", date: "2026-12-01", ref });
+        const NAME = "Orvin Farrow", A = { openalex: "A5000000001" }, I1 = { idref: "111111111" }, I2 = { idref: "222222222" };
+        const a = rec("Farrow", "Orvin", [["openalex", A.openalex, "openalex"]]);
+        for (const [how, b, ids] of [["ids of one kind", rec("Farrow", "Orvin", [["openalex", "A5000000002", "openalex"]]), { openalex: "A5000000002" }], ["ids of two kinds", rec("Farrow", "Orvin", [["orcid", "0000-0001-1111-1111", "orcid"]]), { orcid: "0000-0001-1111-1111" }]] as const) {
+            const s = rec("Quenoe", "Davin");
+            s.lines.push(line(NAME, "me", A), line(NAME, "thesesfr", I1), line(NAME, "thesesfr", I2));
+            expect(wvPpLinkIs(s, "link.student", NAME, I2, b, "2026-12-28"), how).to.equal(true);
+            const mine = s.lines.filter((l) => l.source === "me").map((l) => l.ref);
+            expect(mine, how).to.have.length(2);
+            expect(mine, how).to.deep.include(A);
+            expect(mine, how).to.deep.include({ ...ids, ...I2 });
+            expect(wvPpShown(s, "link.student").map((x) => wvPpFindLinked([a, b], x.value, x.ref)), how).to.have.members([a, b]);
+            // Said again: nothing more.
+            wvPpLinkIs(s, "link.student", NAME, I2, b, "2026-12-29");
+            expect(s.lines.filter((l) => l.source === "me"), how).to.have.length(2);
+        }
+        // The years are those of a line with their ids, never of another's.
+        const y = rec("Quenoe", "Davin"), O = { orcid: "0000-0001-1111-1111" };
+        y.lines.push({ ...line(NAME, "thesesfr", I1), years: "1992-1997" }, { ...line(NAME, "wikidata", O), years: "2001-2005" });
+        expect(wvPpLinkIs(y, "link.student", NAME, O, rec("Farrow", "Orvin", [["orcid", O.orcid, "orcid"]]), "2026-12-28")).to.equal(true);
+        expect(y.lines.find((l) => l.source === "me")!.years).to.equal("2001-2005");
+        // Nothing would tell the two lines apart on the page: nothing is written.
+        const b = rec("Farrow", "Orvin", [["orcid", "0000-0001-1111-1111", "orcid"]]), s = rec("Quenoe", "Davin");
+        s.lines.push(line(NAME, "me", A), { ...line(NAME, "wikidata", {}), ref: undefined });
+        const was = JSON.stringify(s);
+        expect(wvPpLinkIs(s, "link.student", NAME, undefined, b, "2026-12-28")).to.equal(false);
+        expect(JSON.stringify(s)).to.equal(was);
+    });
     it("two researchers of the advisor's name: the student counts for neither, and no date is checked against a guess", () => {
         const one = rec("Lostrel", "Dorvin", [["phd.year", "2015", "me"]]), two = rec("Lostrel", "Dorvin", [["phd.year", "1980", "me"]]), s = rec("Quenoe", "Davin", [["phd.year", "2010", "me"], ["link.advisor", "Dorvin Lostrel", "me"]]);
         one.id = "one"; two.id = "two"; s.id = "s";

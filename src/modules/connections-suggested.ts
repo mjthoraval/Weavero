@@ -9,6 +9,7 @@ import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
 import { wvStr } from "../lib/l10n";
 import { wvClearTimeout, wvTimeout } from "../lib/timers";
 import { wvCoRefText } from "../lib/cited-online";
+import { wvDoiUrl } from "../lib/text";
 import { WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS } from "../lib/ref-citedby";
 import type { WvCoWork } from "../lib/cited-online";
 import type { WvSgRow } from "../lib/suggest";
@@ -196,7 +197,7 @@ export function wvCsDraw(box: HTMLElement, body: HTMLElement, of: WvCsOf, s: WvC
 function rowDraw(P: Host, list: HTMLElement, lib: number, r: WvSgRow, s: WvCsNow, g: WvSgCounted, draw: WvSgDraw): Element {
     const hit = hitOf(P, r, g, lib), text = g.text(r), whys = s.whys.get(r.key) || g.whys(r);
     const work: WvCoWork = r.work || { id: r.key, doi: r.doi, title: text, year: r.year ? String(r.year) : "", authors: r.ref && r.ref.first ? [r.ref.first] : [], pub: "" };
-    const row = P._wvCbOnlineRow(list, work, draw, hit, { tip: whys.join("\n"), entry: r.work || hit ? null : { text, rects: [], url: r.doi ? "https://doi.org/" + r.doi : "" } as WvRefsEntry });
+    const row = P._wvCbOnlineRow(list, work, draw, hit, { tip: whys.join("\n"), entry: r.work || hit ? null : { text, rects: [], url: r.doi ? wvDoiUrl(r.doi) : "" } as WvRefsEntry });
     row.classList.add("wv-cs-row");
     row.setAttribute("data-wv-conn-row", "g" + r.key);
     const tx = row.querySelector<HTMLElement>(".wv-refs-sec-text"), w = !tx ? null : hit ? wvConnIdWords(hit.ids[0]) : r.work ? wvConnWorkWords(r.work) : wvConnEntryWords(text);

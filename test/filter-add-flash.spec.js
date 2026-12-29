@@ -5,7 +5,7 @@
 // 0.3 s and more, each time (Zotero 11.0 and 10). These cases look at every frame drawn meanwhile.
 describe("Weavero — the list never shows what the filter hides while papers come, change and go", function () {
     this.timeout(180000);
-    let wv, A, B, coll, elsewhere, green, blue;
+    let wv, A, B, coll, elsewhere, green, blue, unsort;
     const HID = "wvhid", L = () => Zotero.Libraries.userLibraryID, made = [];
     const rpOf = (w) => { const iv = w.ZoteroPane.itemsView; return iv.rowProvider || iv; };
     const listed = (w) => { const p = rpOf(w), o = []; for (let i = 0; i < p.getRowCount(); i++) o.push(p.getRow(i).ref.id); return o; };
@@ -60,6 +60,8 @@ describe("Weavero — the list never shows what the filter hides while papers co
         });
         await A.ZoteroPane.collectionsView.selectCollection(coll.id);
         await A.ZoteroPane.itemsView.waitForLoad();
+        // By title, whatever a spec before left: Z to A, "wv z moves" went to the top (GitHub's Mac, 28 Dec 2026).
+        unsort = await wvT.pinTitleSort(A.ZoteroPane.itemsView);
     });
     beforeEach(async function () {
         filter(A, {});
@@ -75,6 +77,7 @@ describe("Weavero — the list never shows what the filter hides while papers co
     after(async function () {
         if (B && !B.closed) { B._wvSavedParkClose = true; B.close(); }
         try { wv._wvWithFilterWin(A, () => wv._clearAllFilters()); } catch (e) { /* ignored: nothing set */ }
+        if (unsort) await unsort();
         await A.ZoteroPane.collectionsView.selectLibrary(L());
         await wvT.erase(...made.filter((x) => Zotero.Items.exists(x.id)));
         for (const c of [coll, elsewhere]) if (c) await c.eraseTx();

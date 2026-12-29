@@ -105,7 +105,9 @@ export function patternsOf(file, others = []) {
 const UNITS = ["Alder, A. B., ", "Alder, A. B.; ", "Alder A. B. ", "Alder A. B., ", "Alder AB, ", "Alder A, ", "A. B. Alder, ", "Alder Birch, A., ", "Alder, Amanda, ", "Alder, ", "Alder ", "ALDER, A. B.; ", "ALDER ",
     "van der Alder, A., ", "Alder-Birch, A.-B., ", "A. ", "A.", "A.-", "A", "Ab", "Ab ", "a", "ab ", "ab-", "a. ", "a, ", "and ", "& ", "al. ", "1", "1 ", "12 ", "1-", "1, ", "1.", "1. ", "(1) ", "[1] ", "[1], ", "[1]", "2001 ",
     "2001, ", "(2001) ", "12 (2001) ", "12, 34 (2001); ", " ", "\u00a0", "\n", "(", ")", "[", "]", "()", ".", ". ", ",", ", ", ";", "/", "/a", "-", "- ", "\u2013", "'", "\u201d", "\"a\" ", "II", "II ", "vol. 1 ", "p. 1 ", "land ", "land", "1and ", "1and", "De ", "De La ", "Du ", "pp. 1-2, ",
-    "http://a.b/", "10.1000/a", "10.1000/", "\u738b", "\u738b ", "\u0416. ", "In: ", "no. ", "ed. ", "\u0301", "e\u0301"];
+    "http://a.b/", "10.1000/a", "10.1000/", "\u738b", "\u738b ", "\u0416. ", "In: ", "no. ", "ed. ", "\u0301", "e\u0301",
+    // A space before the separator too, "(0 , 1 , 0 ...": two optional spaces side by side read it in two ways (figout, 2026-12-28).
+    "1 , ", "a , ", "1a , ", "A , ", "A1 , ", "1.1 , ", "1 - ", "1 \u2212 ", "a - ", "1 ; ", "1 . "];
 // The ways to write a list of authors: a surname, what follows it, the initials or the given name, what follows them.
 const mix = (...lists) => lists.reduce((out, l) => out.flatMap((a) => l.map((b) => a + b)), [""]);
 const AFTER = [", ", "; ", " ", " & ", " and ", "/", ". ", ": ", ""];

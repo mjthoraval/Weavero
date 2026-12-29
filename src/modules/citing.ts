@@ -263,9 +263,11 @@ class _CitingMixin {
         }
         catch (e) { held = "unreadable"; }
         const no = this._wvCitingHeld || (this._wvCitingHeld = new Map<string, "newer" | "unreadable">());
+        const mem = this._wvCitingMemMap(), got = mem.get(id);
+        // Read meanwhile by another ask: that one stands, a mark set now would never go (the memory answers first).
+        if (held && got) return got;
         if (held) { no.set(id, held); return wvCtStoreNorm(null); }
         no.delete(id);
-        const mem = this._wvCitingMemMap();
         if (!mem.has(id)) mem.set(id, wvCtStoreNorm(doc));
         return mem.get(id) as WvCtStore;
     }

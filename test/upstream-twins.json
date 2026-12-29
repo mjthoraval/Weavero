@@ -127,7 +127,8 @@
     "reinject-sidebars": "Zotero 11.0 (20261221185745): Weavero's own upkeep, nothing of Zotero's: its buttons on the annotations already drawn in a reader",
     "note-editor-sweeps": "Zotero 11.0 (20261221185745): Weavero's own upkeep, nothing of Zotero's: its links and styles in the note editors that finish loading late",
     "item-count-breakdown": "Zotero 11.0 (20261221185745): elements/itemPane.js renderMessage shows one number, objectRowCount",
-    "set-lists": "Zotero 11.0 (20261221185745): elements/itemPane.js renderMessage shows the number of items and nothing under it"
+    "set-lists": "Zotero 11.0 (20261221185745): elements/itemPane.js renderMessage shows the number of items and nothing under it",
+    "reader-tip-keys": "Zotero 10.0.11 and 11.0: the reader's toolbar.js gives each button a plain name as its tooltip, no key; the keys themselves are in KeyboardManager and PDFView"
   },
   "notSaid": []
 }

@@ -175,3 +175,42 @@ describe("lib/ref-web wvRefWebPick -- what Add takes", () => {
         expect(p && [p.doi, !!p.doubt]).to.deep.equal(["10.5555/dl.3", false]);
     });
 });
+
+describe("lib/ref-sure -- a volume in Roman numerals, or one that is not read (rolling review 2026-12-28)", () => {
+    const BOOK = { type: "book", "container-title": undefined, page: undefined, publisher: "Norhof" }, B = (tail: string) => `Pellwick, J., & Tosk, R. (2018). ${T}. Ghent: Norhof${tail}.`;
+    const vol = (volume: unknown, tail: string) => sure(B(tail), { ...BOOK, volume });
+    it("a book: another volume than the printed one, however each is written, is asked about", () => {
+        for (const [v, tail] of [["II", ", vol. 1"], ["II", ", Vol. I"], ["II", ""], ["I", ", vol. 2"], ["2", ", vol. I"], ["Vol. II", ", vol. 1"], ["IV", ", Bd. 6"], ["2", ", 2nd ed., vol. 1"], ["2", ", 2nd ed."], ["1", ", Vol. I-II"], ["2", ", Vol. II–IV"], ["1", ", Vol. I and II"], ["1", ", vol. 1-2"], ["1", ", vol. I through III"], ["2", ", vol. II bis"], ["1-2", ", vol. 12"], ["1.2", ", vol. 12"], ["2 A", ", Vol. II"]] as const) expect(vol(v, tail), v + " / " + tail).to.equal("doubt");
+    });
+    it("... the same one, however each is written, is sure", () => {
+        for (const [v, tail] of [["II", ", vol. 2"], ["II", ", Vol. II"], ["ii", ", vol. 2"], ["2", ", vol. II"], ["2", ", vol. 2"], ["2", ", vol. 2, part 1"], ["2", ", vol. 2 – 345 pp"], ["Vol. II", ", vol. 2"], ["XIV", ", Bd. 14"], ["1234", ", vol. 1234"], [undefined, ", part C"], [undefined, ", vol. C"]] as const) expect(vol(v, tail), v + " / " + tail).to.equal("sure");
+    });
+    it("... one that is no number is not read: asked", () => {
+        for (const v of ["A", "First", "IIII", "-", "XII/2", "II 1"]) for (const tail of ["", ", vol. 2", ", vol. 12"]) expect(vol(v, tail), v + " / " + tail).to.equal("doubt");
+    });
+    it("Add takes volume I when the reference prints it and Crossref lists volume II first", () => {
+        const book = (DOI: string, volume: string) => ({ ...work({ ...BOOK, volume }), DOI });
+        const pick = (tail: string, a: string, b: string) => wvRefWebPick({ message: { items: [book("10.5555/two", a), book("10.5555/one", b)] } }, B(tail), { title: true });
+        for (const [a, b] of [["II", "I"], ["2", "1"]]) for (const tail of [", vol. 1", ", Vol. I"]) {
+            const got = pick(tail, a, b);
+            expect([got?.doi, !!got?.doubt], a + tail).to.deep.equal(["10.5555/one", false]);
+        }
+    });
+    it("an article: a Roman volume is compared too, where no title is printed", () => {
+        expect(sure("J. Pellwick and R. Tosk, Drop Lett. 3, 12 (2018).", { volume: "III" })).to.equal("sure");
+        expect(sure("J. Pellwick and R. Tosk, Drop Lett. III, 12 (2018).", { volume: "III" })).to.equal("sure");
+        for (const v of ["II", "A"]) expect(sure("J. Pellwick and R. Tosk, Drop Lett. 3, 12 (2018).", { volume: v }), v).to.equal("doubt");
+        expect(sure(`Pellwick, J., & Tosk, R. (2018). ${T}. Drop Letters, 3(2), 12–19.`, { volume: "III", issue: "4" }), "another issue").to.equal("doubt");
+        expect(sure(PLACED, { volume: "III" })).to.equal("sure");
+        expect(sure("J. Pellwick and R. Tosk, Drop Letters. I. 12-19. 2018.", { volume: "I" })).to.equal("sure");
+        expect(sure("Pellwick, J., & Tosk, R. (2018). Drop Letters, Vol. I, No. 3, pp. 12-19.", { volume: "I", page: undefined }), "not another place").to.equal("doubt");
+        const ini = { author: [{ given: "Vera", family: "Pellwick" }, { given: "Ivo", family: "Tosk" }], volume: "I" };
+        expect(sure("Pellwick V, Tosk I, 2018. Drop Lett. II: 12-19.", ini), "an author's initial").to.equal("doubt");
+        expect(sure("J. Pellwick and R. Tosk, Drop Letters. 2018;I:12-19.", { volume: "I" }), "behind the year").to.equal("sure");
+        expect(sure("Pellwick J, 2018. Drop Letters III. 12-19.", { volume: "III" }), "read as a title").to.equal("doubt");
+        const t0 = Date.now();
+        sure(`Pellwick, J., & Tosk, R. (2018). ${T}. ${"I".repeat(40000)}`, { volume: "II" });
+        expect(Date.now() - t0, "one long word").to.be.below(1500);
+        expect(sure("Pellwick V, Tosk I, 2018. Drop Lett. I: 12-19.", ini)).to.equal("sure");
+    });
+});

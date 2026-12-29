@@ -126,7 +126,7 @@ const SIDE_MAX = 140;
  *  collapsed, a side of SIDE_MAX may span more of the text). */
 const SCAN_MAX = 2 * SIDE_MAX;
 /** What may end a sentence (endAfter decides). */
-const STOPS = /[.!?。！？．]/g;
+export const STOPS = /[.!?。！？．]/g;
 /** Chinese stops, which need no space after them, and what closes with them ("……。”"). */
 const HAN_STOP = /[。！？]/u;
 const CLOSERS = /[。！？”’"」』）)】]/u;
@@ -565,7 +565,7 @@ function endsAt(text: string, i: number): boolean {
  *  bracket that closes with it); -1 when it ends none. Chinese prints no space after a stop, and several journals print
  *  a plain "." or "．" for "。" (hanrev141, 2026-12-23): such a point ends a sentence before a Chinese character, or
  *  after one before a capital -- not a number's ("2.1.节", "1.引言"), an abbreviation's nor dots that go on. */
-function endAfter(text: string, i: number): number {
+export function endAfter(text: string, i: number): number {
     const ch = text[i];
     let j = i + 1;
     while (j < text.length && CLOSERS.test(text[j])) j++;
@@ -1079,6 +1079,12 @@ export function wvRefCitesLines(cites: ReadonlyArray<{ page: number; label: stri
         seen.set(c.page, nth);
         return { index, label: String(c.label), nth };
     });
+}
+
+/** The pages of places, each once, in their order, for a tooltip: "2, 3, 13", "…" past `most`; `count`: how many. */
+export function wvRefCitesPages(cites: ReadonlyArray<{ page: number; label: string }>, most = 12): { count: number; pages: string } {
+    const all = Array.from(new Map(cites.map((c) => [c.page, String(c.label)])).values());
+    return { count: all.length, pages: all.slice(0, most).join(", ") + (all.length > most ? "…" : "") };
 }
 
 /** Are two places of one entry one, Zotero having copied their paragraph: in two blocks, the

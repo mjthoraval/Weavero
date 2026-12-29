@@ -1199,22 +1199,19 @@ class _AttachmentsMixin {
             }
             if (!g._wvDefattParentCache) g._wvDefattParentCache = new Map();
             const cache: Map<number, number | null> = g._wvDefattParentCache;
-            // Seed: every currently-marked child across all libraries.
+            // Seed: every currently-marked child across all libraries, its parent read in the DATABASE: Zotero loads a
+            // library's items when it is first opened, and Items.get throws for them until then. Nothing was known of a
+            // group not open at the start, and a default chosen there before the restart kept its mark under a new parent
+            // (rolling review of 2026-12-27, 12271924-1 I1; seen in a real restart, Zotero 11.0 and 10.0.11, 2026-12-28).
             (async () => {
                 try {
-                    for (const lib of (Zotero.Libraries.getAll ? Zotero.Libraries.getAll() : [])) {
-                        try {
-                            const s: any = new Zotero.Search();
-                            s.libraryID = lib.libraryID;
-                            s.addCondition("tag", "is", OPEN_BY_DEFAULT_TAG);
-                            const ids: number[] = await s.search();
-                            for (const id of (ids || [])) {
-                                const it: any = Zotero.Items.get(id);
-                                if (it && !cache.has(id)) cache.set(id, it.parentItemID || null);
-                            }
-                        } catch (e) {}
-                    }
-                } catch (e) {}
+                    const of = (table: string) => "SELECT itemID, parentItemID FROM " + table
+                        + " JOIN itemTags USING (itemID) JOIN tags USING (tagID) WHERE name=?";
+                    const rows = await Zotero.DB.queryAsync(of("itemAttachments") + " UNION ALL " + of("itemNotes"), [OPEN_BY_DEFAULT_TAG, OPEN_BY_DEFAULT_TAG]);
+                    for (const r of rows || []) if (!cache.has(r.itemID)) cache.set(r.itemID, r.parentItemID || null);
+                } catch (e) {
+                    Zotero.logError(e as Error);
+                }
             })();
             const obs = {
                 notify: (event: string, type: string, ids: any[]) => {

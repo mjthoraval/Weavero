@@ -43,15 +43,28 @@ const names = (s: string): boolean => /\p{L}{2}/u.test(s) && s.split(/[\s,.;:()&
 /** Not the names of authors: "In: Proc. Symp. Drops (1999)". */
 const VENUE = /(?<!\p{L})(?:In|Proc|Symp|Conf)(?!\p{L})/u;
 
+/** Printed without a date, "Lee, J. (n.d.). Drops of 1921. Norhof, 2019": a year of the title after it is no date. Not where a year is right behind it. */
+const UNDATED = /[([]\s*(?:n\.\s?d\.?|no date|undated|s\.\s?d\.?|o\.\s?J\.?|in press|forthcoming|to appear|submitted|accepted|under review|in preparation)(?:-[a-z])?\s*[)\]](?![\s.,:([]*(?:1[6-9]|20)\d\d)/iu;
+/** The title behind it: in quotes, or its sentence. */
+const UNDATED_TITLE = /^[\s.,:;]*(?:[“"«][^”"»]*[”"»]|[^.?!]*)/u;
+
 /** An issue or a page that looks like a year, "432 (1884), 13", "485, 1864": what stands before it, and after it. */
 const ISSUE = [/\d\s?\($/u, /^\)\s?[,:]\s?[\d\uE001]/u], PAGE = /[\d)]\s?,\s$/u;
 
 /** The year to show; 0: none is written, or it is not sure which. */
 export function wvRefShownYear(text: string): number {
-    const known = wvRefYears(text), bare = wvRefWebBare(text).slice(0, 3000).replace(/\b(arxiv|doi)\.\s+org/giu, "$1.org");
+    const known = wvRefYears(text);
+    let bare = wvRefWebBare(text).slice(0, 3000).replace(/\b(arxiv|doi)\.\s+org/giu, "$1.org");
     if (!known.length) return 0;
     // As an old scan spells it ("I879"): not in the text, as it is known.
     if (known.length === 1 && !bare.includes(known[0])) return Number(known[0]);
+    const undated = UNDATED.exec(bare);
+    if (undated && names(bare.slice(0, undated.index))) {
+        const at = undated.index + undated[0].length;
+        // Not the entry's last word behind a comma or in brackets, where no stop ends the title: "(n.d.) Quiet drops, Drop Letters, 2018."
+        const last = /[,(]\s*(?:\p{L}+\.?\s+)?(?:1[6-9]|20)\d\d\)?[\s.]*$/u.exec(bare.slice(at)), end = last ? at + last.index : bare.length;
+        bare = bare.slice(0, at) + bare.slice(at, end).replace(UNDATED_TITLE, (m) => m.replace(/(?<!\d)(?:1[6-9]|20)\d\d(?!\d)/g, OUT)) + bare.slice(end);
+    }
     const glued = GLUED.exec(bare);
     if (glued && names(glued[1])) return Number(glued[2]);
     let t = bare.replace(ADDRESS, (m) => OUT + (/[,;.]$/.exec(m)?.[0] || "")).replace(READ, OUT).replace(EDITION, "").replace(RANGE, OUT).replace(NUMBER, OUT).replace(PAGES_OF, OUT).replace(AFTER_COLON, OUT);

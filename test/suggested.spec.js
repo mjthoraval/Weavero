@@ -872,8 +872,15 @@ describe("Weavero — the Suggested tab", function () {
         try {
             await until(() => list.scrollHeight > list.clientHeight + 40, "fixture: more rows than there is room for");
             await idle();
-            list.scrollTop = 30;
-            await until(() => list.scrollTop === 30, "scrolled");
+            // Scrolled again while it is not there: on GitHub's Mac under load the one scroll did not hold, three times, and did alone
+            // (28 Dec 2026; the cause is not known, so the log says the list's figures).
+            let again = 0;
+            await until(() => {
+                if (list.scrollTop === 30) return true;
+                if (again++ && again < 5) globalThis.debug("[wv-test] the list's head: scrolled again, the list at " + list.scrollTop + " of " + list.scrollHeight + " in " + list.clientHeight);
+                list.scrollTop = 30;
+                return list.scrollTop === 30;
+            }, "scrolled");
             const now = headOf().getBoundingClientRect(), x = now.left + 30;
             assert.deepEqual([Math.round(now.top), Math.round(now.height)], [Math.round(h.top), Math.round(h.height)], "the head stays");
             assert.isBelow(rows()[0].getBoundingClientRect().top, now.bottom, "fixture: the first row is partly under it");

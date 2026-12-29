@@ -72,6 +72,53 @@ export function wvIsRunnableFile(name: unknown): boolean {
     return !!ext && (typeof name === "string" && /[\\/]$/.test(name) ? RUNNABLE_FOLDER : RUNNABLE).has(ext);
 }
 
+/** The kinds refused off Windows when written with a last slash (wvRemoteFileOpens). */
+const RUNNABLE_SLASHED = new Set(WV_RUNNABLE_EXTENSIONS.filter((x) => x !== "js"));
+
+/** The kinds of shortcut (wvRemoteFileOpens). */
+const SHORTCUT = new Set(["lnk", "url", "scf", "website", "library-ms", "search-ms", "searchconnector-ms", "settingcontent-ms", "appref-ms"]);
+
+/** `path` (decoded, from the share on) in its plain form; a last slash stays, one. */
+export function wvSharePath(path: string): string {
+    const left: string[] = [];
+    for (const p of path.split(/[\\/]/)) {
+        if (!p || p === ".") continue;
+        if (p !== "..") left.push(p);
+        else if (left.length > 1) left.pop();
+    }
+    while (left.length) {
+        const last = left.pop() as string;
+        let to = last.length;
+        while (to > 0 && (last[to - 1] === "." || last[to - 1] === " ")) to--;
+        if (to) { left.push(last.slice(0, to)); break; }
+    }
+    return left.map((p) => "/" + p).join("") + (/[\\/]$/.test(path) ? "/" : "");
+}
+
+/** A file's place on another computer (links.ts wvRemoteFileTarget), its path to open and the link's key in their plain form
+ *  (wvSharePath). */
+export function wvShareTarget<T extends { host: string; path: string; unc: string; key: string }>(t: T): T {
+    if (t.host === "?") return t;
+    const tail = wvSharePath(t.path).replace(/\//g, "\\");
+    return { ...t, unc: "\\\\" + t.host + tail, key: "\\\\" + t.host.toLowerCase() + tail };
+}
+
+/** What a click does with `path` (decoded, from the share on) on another computer, `win`: on Windows. "launch": hand it to
+ *  the system; "show": show it in its folder, never open it; null: refuse it. */
+export function wvRemoteFileOpens(path: string, win: boolean): "launch" | "show" | null {
+    if (/\p{Cc}/u.test(path)) return null;
+    const parts = path.split(/[\\/]/);
+    const odd = parts.some((p) => p !== "." && p !== ".." && /^[. ]+$/.test(p));
+    let names = odd ? parts : wvSharePath(path).split("/").filter((p) => p).slice(-1);
+    const colon = win && names.some((n) => n.includes(":"));
+    if (colon) names = names.flatMap((n) => n.split(":"));
+    const has = (kinds: Set<string>) => names.some((n) => kinds.has(wvFileExt(n)));
+    const folder = /[\\/]$/.test(path);
+    if (folder && !win) return has(RUNNABLE_SLASHED) ? null : "launch";
+    if (!has(RUNNABLE)) return "launch";
+    return folder && !colon && !has(SHORTCUT) ? "show" : null;
+}
+
 /** Whether a file NAME has no extension: none after the last dot, or a dot
  *  only in front (a hidden Unix file, `.profile`). A path's folders are
  *  ignored, Windows' trailing dots and spaces dropped (wvFileExt). */

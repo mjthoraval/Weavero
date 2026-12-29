@@ -4,6 +4,7 @@
 // Guard: test/unit/ref-sure.unit.ts.
 import { wvRefApproxDistance, wvRefCompact, wvRefVolPages, wvRefYears } from "./ref-match";
 import { wvJournalAbbreviates, wvJournalWords } from "./ref-other-work";
+import { romanValue } from "./outline-numbers";
 import { wvRnFirst, wvRnOthers } from "./ref-names";
 import { wvRefWebBare, wvRefWebTitle } from "./ref-title";
 import { wvTitleAfter, wvTitleBefore, wvTitleDiffers, wvTitleGreek } from "./title-differs";
@@ -178,6 +179,26 @@ function goesOn(after: string, js: string[][]): boolean {
     return /^(?:The|An?|On|How|Why|What|When|From|Towards?)\s/.test(name) || /(?<!\p{L})\p{Ll}{4,}/u.test(name);
 }
 
+/** The number of a volume, "2", "Vol. II", "ii"; 0 when it is not read: "A", "First", "XII/2", "1-2", "2A". */
+function volumeOf(v: unknown): number {
+    const s = text(v).trim().replace(/^(?:bd|band|tome|tomo|vol|volume|teil|part)(?!\p{L})\.?\s*/iu, "");
+    return /^\d+$/.test(s) ? Number(s) : romanValue(s.toUpperCase());
+}
+/** The volumes printed with their word, "vol. 2", "Bd. II"; those of "part" and "Teil" only when there is no other. 0: several, "Vol. I-II", or not read. */
+function volumesIn(rest: string): number[] {
+    const all = [...rest.matchAll(/(?<!\p{L})(?:(bd|band|tome|tomo|vols?|volumes?)|teil|part)[.:]?\s*(\d{1,4}\p{L}?|[ivx]+)(?!\p{L})(\s*(?:[-\u2010-\u2015/&+]|and|und|et|to|through|bis|y|e)\s*(?:\d{1,2}(?!\d)|[ivx]+(?!\p{L}))|\s*bis(?!\p{L}))?/giu)], own = all.filter((m) => m[1]);
+    return (own.length ? own : all).map((m) => (m[3] ? 0 : volumeOf(m[2])));
+}
+/** `rest` with the work's volume `raw`, in Roman numerals, as the number `n` where it stands as a volume: after its word, or after a word of
+ *  the journal's name and before a number ("Drop Lett. II, 45"), or between the year and the pages ("2018;II:45"). Never an author's initial: "Tosk I, 2018". */
+function inArabic(rest: string, raw: string, n: number, journals: string[]): string {
+    const js = journals.flatMap((j) => wvJournalWords(j));
+    return rest.replace(new RegExp("(?<=(?<!\\d)(?:1[6-9]|20)\\d\\d;\\s?)" + raw + "(?=\\s?(?:\\(\\d+\\))?:\\s?\\d)", "giu"), String(n)).replace(new RegExp("(?<!\\p{L})(\\p{L}+)([.,:]?\\s*)(?<!\\p{L})" + raw + "(?!\\p{L})(?=(\\s*(?:\\(\\d+\\)\\s*)?[,.:;]\\s*\\d)?)", "giu"), (all: string, word: string, gap: string, page: string | undefined) => {
+        const c = wvJournalWords(word)[0] || "";
+        return /^(?:bd|band|tome|tomo|vol|volume)$/i.test(word) || (page && c.length > 1 && js.some((j) => j.startsWith(c))) ? word + gap + n : all;
+    });
+}
+
 /** Is the work, one of no journal, what the reference says it is: a thesis for a thesis, a preprint for a preprint, a book by its publisher? */
 function ownKind(rest: string, after: string, w: WvSureWork, at: string): boolean {
     const type = text(w.type);
@@ -194,8 +215,9 @@ function ownKind(rest: string, after: string, w: WvSureWork, at: string): boolea
         // "Bd. 2: Werkstoffe", "Tome II", "Workbook.": another volume, or a companion of the book.
         const next = after.replace(/^[\s"”’'».,;?!]+/u, ""), one = next.split(/\.(?:\s|$)/)[0];
         // A volume on one side alone: "Norhof, 2018, vol. 2".
-        const vol = text(w.volume).trim(), printed = /(?<!\p{L})(?:bd|band|tome|tomo|vol|volume|teil|part)\.?\s*(\d{1,3}|[ivx]+)(?!\p{L})/iu.exec(rest);
-        if (vol ? !new RegExp("(?<!\\d)" + vol.replace(/\D+/g, "") + "(?!\\d)").test(rest) : printed) return false;
+        const vol = text(w.volume).trim(), n = volumeOf(vol), printed = volumesIn(rest);
+        // One that is not read ("A") agrees with nothing.
+        if (vol ? !n || !(printed.length ? printed.includes(n) : new RegExp("(?<!\\d)" + n + "(?![\\d\\p{L}])", "u").test(rest)) : printed.length) return false;
         if (/^(?:bd|band|tome|tomo|vols?|volume|teil|part|livre|book)\.?\s*(?:\d|[ivx]+(?!\p{L}))/iu.test(next)) return false;
         // "Workbook. Ghent: Leiehof": a sentence that is neither the place, the publisher nor the edition.
         if (COMPANION.test(next) || (one && next.length > one.length + 2 && !/[:,(\d]/.test(one) && !/(?<!\p{L})(?:ed|edn|edition|aufl\p{L}*|éd|édition|edición|edizione|rev)(?!\p{L})/iu.test(one) && !ours.some((x) => wvJournalWords(one).includes(x)))) return false;
@@ -219,15 +241,21 @@ const plainNames = (s: string): string => s.replace(/(?<!\p{L})(\p{Lu})\.?-(\p{L
 /** How sure it is that the reference `entry` names the work `w`, whose first author's family name, year and score agree already; `why` in
  *  one word. */
 export function wvRefSure(entry: unknown, w: WvSureWork): { sure: WvSure; why: string } {
+    // A volume in Roman numerals is compared by its number, in the reference too.
+    const raw = text(w.volume).trim(), roman = romanValue(raw.toUpperCase());
+    if (roman) w = { ...w, volume: String(roman) };
     // PubMed's note behind a paper's own reference: "Erratum in: Drop Lett. 2019;4:7."
     const t = wvRefWebBare(entry).replace(/(?<=\d[^\n]{0,80}[.;\]]\s*)(?:Erratum|Corrigendum|Comment) in:.*$/u, ""), read = wvRefWebTitle(t), say = (sure: WvSure, why: string) => ({ sure, why });
     const title = bareTitle(list(w.title)[0] || ""), sub = bareTitle(list(w.subtitle)[0] || "");
     let where = null as [number, number] | null;
     for (const x of [sub && title + ": " + sub, title]) if (x && !where) where = find(t, x);
-    const head = where ? t.slice(0, where[0]) : read ? t.slice(0, t.indexOf(read)) : t.slice(0, 160), after = where ? t.slice(where[1]) : read ? t.slice(t.indexOf(read) + read.length) : "";
-    const rest = where || read ? head + " | " + after : t, at = place(rest, w), by = names(w);
+    const head = where ? t.slice(0, where[0]) : read ? t.slice(0, t.indexOf(read)) : t.slice(0, 160), behind = where ? where[1] : read ? t.indexOf(read) + read.length : t.length;
+    const journals = list(w["container-title"]).concat(list(w["short-container-title"])), arabic = (s: string) => (roman ? inArabic(s, raw, roman, journals) : s);
+    // With the words before it, for "Vol" read as the title's end; as printed when those change, with the volume when the numeral is that end.
+    const near = t.slice(Math.max(0, behind - 12), behind), tail = arabic(near + t.slice(behind)), after = tail.startsWith(near) ? tail.slice(near.length) : (!where && near.toLowerCase().endsWith(raw.toLowerCase()) ? " " + roman : "") + t.slice(behind);
+    const rest = where || read ? arabic(head) + " | " + after : arabic(t), at = place(rest, w), by = names(w);
     // The journal: said, not said, or null for a work that has none.
-    const journals = list(w["container-title"]).concat(list(w["short-container-title"])), journal = journals.length ? journals.some((j) => said(rest, j)) : null;
+    const journal = journals.length ? journals.some((j) => said(rest, j)) : null;
     // What is printed against the title: a notice about it, its second part, another number or sign.
     let whole = false, why = "";
     if (where) {
@@ -264,7 +292,7 @@ export function wvRefSure(entry: unknown, w: WvSureWork): { sure: WvSure; why: s
         if (!whole && (where || (read && !nearly(read, title)))) return say("doubt", "title");
         if (!who) return say("doubt", "first author");
         if (!others) return say("doubt", "second author");
-        return journal === null || (!whole && !text(w.volume)) ? say("doubt", "place") : say("sure", "place");
+        return journal === null || (!whole && !volumeOf(w.volume)) ? say("doubt", "place") : say("sure", "place");
     }
     if (!whole) return say("doubt", read || where ? "title" : "no title");
     if (GENERIC.test(title)) return say("doubt", "generic");

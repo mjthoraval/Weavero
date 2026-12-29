@@ -76,10 +76,9 @@ describe("Weavero — the item pane's Related popup stays where it was opened wh
             rows()[0].querySelector(".wv-rel-remove").click();
             assert.isOk(await wvT.waitFor(() => (shown() && rows().length === left) || null, 8000, 20), "drawn again with " + left);
             const now = at();
-            // At the window's edge it is kept inside, and its size changes with its rows: then its far edge stays, not its near one
-            // (GitHub's Windows, 302 x 236 and then 494 x 89, both against 994, 594).
-            const off = (i) => Math.min(Math.abs(now[i] - from[i]), Math.abs(now[i + 2] - from[i + 2]));
-            assert.isBelow(off(0) + off(1), 80, left + " left: at " + now + ", opened at " + from);
+            // At the window's lower edge it is kept inside, and it gets lower with its rows: then its lower edge stays, not its upper one.
+            const down = Math.min(Math.abs(now[1] - from[1]), Math.abs(now[3] - from[3]));
+            assert.isBelow(Math.abs(now[0] - from[0]) + down, 80, left + " left: at " + now + ", opened at " + from);
         }
     });
 });

@@ -37,4 +37,9 @@ describe("modules/add-like -- the older item without a DOI", () => {
         expect(surely("Dunning, P. (2011). " + T + ". Norhof Press.", it0({ publicationTitle: "", volume: "", issue: "", pages: "", publisher: "Norhof Press" }, [["Dunning", "Paul"]], 2))).to.equal(true);
         expect(surely("Dunning, P. (2011). " + T + ". PhD thesis, University of Leiehof.", it0({ publicationTitle: "", volume: "", issue: "", pages: "", publisher: "University of Leiehof" }, [["Dunning", "Paul"]], 3))).to.equal(true);
     });
+    it("a book in volumes: the older item's own volume, in Roman numerals too (rolling review 2026-12-28)", () => {
+        const own = (volume: string, tail: string) => surely("Dunning, P. (2011). " + T + ". Norhof Press" + tail, it0({ publicationTitle: "", volume, issue: "", pages: "", publisher: "Norhof Press" }, [["Dunning", "Paul"]], 2));
+        for (const [v, tail] of [["II", ", vol. 1."], ["II", ", Vol. I."], ["II", "."], ["2", ", vol. I."], ["First", ", vol. 2."]]) expect(own(v, tail), v + tail).to.equal(false);
+        for (const [v, tail] of [["II", ", vol. 2."], ["II", ", vol. II."], ["2", ", vol. 2."]]) expect(own(v, tail), v + tail).to.equal(true);
+    });
 });

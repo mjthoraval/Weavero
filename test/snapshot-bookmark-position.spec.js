@@ -1,4 +1,4 @@
-/* global describe, it, before, assert, Zotero */
+/* global describe, it, before, after, assert, Zotero, wvT */
 
 // "Add Bookmark to This Position" must anchor a SNAPSHOT to the clicked point
 // (2026-08-24).
@@ -22,6 +22,36 @@
 // (`caretPositionFromPoint` needs real layout, so the caret itself is stubbed;
 // the live round trip -- click -> selector -> back to the same text -- was
 // verified against a real snapshot when the fix landed.)
+
+// Zotero's reader opens any HTML file kept as an attachment; isSnapshotAttachment() is a page saved from the web alone.
+// A bookmark in a file added from the disk opened nothing (2026-12-28).
+describe("Weavero — a bookmark in an HTML file added from the disk opens it", () => {
+    let wv, att, note;
+    before(async function () {
+        wv = wvT.plugin();
+        wvT.method("_bmResolveOpenTarget");
+        att = await wvT.createTestSnapshotItem("wv-bm-html");
+        assert.isFalse(att.isSnapshotAttachment(), "fixture: not a page saved from the web");
+        assert.strictEqual(/** @type {any} */ (att).attachmentReaderType, "snapshot", "fixture: Zotero's reader opens it");
+        note = await wvT.createItem("document", { title: "WV-TEST no file" });
+    });
+    after(() => wvT.erase(att, note));
+
+    const POS = { type: "CssSelector", value: "#p2" };
+    it("a place in it, and the file itself", async () => {
+        const at = await wv._bmResolveOpenTarget({ type: "position", srcLibraryID: att.libraryID, srcItemKey: att.key, position: POS });
+        assert.isOk(at, "a place");
+        assert.strictEqual(at.attachment.id, att.id);
+        assert.strictEqual(at.typeKey, "snapshot");
+        assert.deepEqual(at.location, { position: POS });
+        const it = await wv._bmResolveOpenTarget({ type: "item", libraryID: att.libraryID, itemKey: att.key });
+        assert.isOk(it, "the file");
+        assert.strictEqual(it.typeKey, "snapshot");
+    });
+    it("an item with no file still opens nothing", async () => {
+        assert.isNull(await wv._bmResolveOpenTarget({ type: "item", libraryID: note.libraryID, itemKey: note.key }));
+    });
+});
 
 describe("Weavero — snapshot position bookmarks anchor to the click", () => {
     let wv;

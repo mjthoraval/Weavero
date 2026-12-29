@@ -98,7 +98,7 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         const o = Cu.cloneInto(overlay, rwin);
         const pic = Cu.waiveXrays(await pv._pdfRenderer.renderPreviewPage(o.destinationPosition));
         pv._onSetOverlayPopup(Cu.cloneInto(Object.assign({}, overlay, {
-            rect: [100, 100, 120, 120], image: String(pic.image), width: pic.width, height: pic.height, x: pic.x, y: pic.y,
+            rect: Array.from(pv.getClientRect(Cu.cloneInto(overlay.position.rects[0], rwin), overlay.position.pageIndex)).map(Number), image: String(pic.image), width: pic.width, height: pic.height, x: pic.x, y: pic.y,
         }), rwin));
     }
 
@@ -411,6 +411,33 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         assert.equal(builds, 0, "Weavero built no picture for a point target");
         assert.isFalse(wv._wvPrevHlWanted(Cu.cloneInto(Object.assign({}, plain, { image: b.image }), pv._iframeWindow)), "not one Weavero redraws");
         assert.match(b.image, /^data:image\/png/, "Zotero's own picture shown");
+    });
+
+    it("the arrow of a figure's preview, moved for it, is not the next preview's", async function () {
+        const D = reader._iframeWindow.document, sheet = () => D.getElementById("wv-prevfig-arrow");
+        const w = pv._iframeWindow.innerWidth;
+        wv._wvPrevFigPlace(reader, pv, Cu.cloneInto({ _wvFigure: true, rect: [2, 300, 12, 310], width: w / 2, height: 60 }, pv._iframeWindow));
+        assert.isOk(sheet(), "fixture: a preview at the view's edge moves its arrow");
+        // Words that name nothing and a point: handed on as Zotero made it.
+        wv._wvPrevHlFigure = () => null;
+        try {
+            await open({ type: "internal-link", source: "annotation", position: { pageIndex: 0, rects: [[128, 697, 140, 709]] }, destinationPosition: { pageIndex: 1, rects: [[72, 713, 72, 713]] } });
+            assert.isNull(sheet(), "Zotero's own arrow");
+        }
+        finally { delete wv._wvPrevHlFigure; await close(); }
+    });
+
+    it("the PDF's own link on an entry: tinted in time though the figures are not read yet", async function () {
+        let builds = 0;
+        const realBuild = wv._wvPrevHlBuild;
+        wv._wvPrevHlFigure = () => ({ kind: "equation", n: "" });
+        wv._wvPrevFig = () => new Promise(() => {});
+        wv._wvPrevHlBuild = function () { builds++; return realBuild.apply(this, arguments); };
+        try {
+            await wvT.withPref("weavero.previewEntryHighlight", true, () => open({ type: "internal-link", source: "annotation", position: { pageIndex: 0, rects: [[128, 697, 140, 709]] }, destinationPosition: { pageIndex: 1, rects: [AREA] } }));
+            assert.equal(builds, 1, "Weavero's picture was begun before the preview came");
+        }
+        finally { delete wv._wvPrevHlFigure; delete wv._wvPrevFig; delete wv._wvPrevHlBuild; await close(); }
     });
 
     it("a close while the picture renders drops the held preview", async function () {

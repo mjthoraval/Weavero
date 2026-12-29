@@ -115,3 +115,20 @@ describe("ref-shown: who and when, as they are shown", () => {
         }
     });
 });
+
+describe("ref-shown: a work printed without a date (rolling review 2026-12-28)", () => {
+    it("a year of its title is not its own", () => {
+        for (const w of ["n.d.", "n. d.", "n.d.-a", "in press", "In press", "forthcoming", "to appear", "submitted", "no date", "s.d.", "undated", "accepted", "under review", "o. J.", "in press-a"]) for (const y of ["Drops of 1921.", "The storm of 1953."]) {
+            const t = "Thoranel, M. J. (" + w + "). " + y;
+            expect(wvRefShownYear(t), t).to.equal(0);
+            expect(wvRefShown(t).cite, t).to.equal("Thoranel");
+        }
+        expect(wvRefShownYear("Thoranel, M. J., & Bee, Z. [n.d.]. Drops of 1921.")).to.equal(0);
+    });
+    it("a year that is its own stays", () => {
+        for (const [t, y] of [["Thoranel, M. J. (in press), “Drops of 1921,” Test Letters, 2018.", 2018], ["Thoranel, M. J. (n.d.). Drops of 1921. Test Lett. 12, 45-50 (2019).", 2019], ["Thoranel, M. J. (n.d.). Drops of 1921. Test Lett. 2019;12:45-50.", 2019],
+            ["Thoranel, M. J. (n.d.) Quiet drops, Test Letters, 2018.", 2018], ["Thoranel, M. J. (n.d.) ‘Drops of 1921’, Test Letters 12, 45-50 (2018).", 2018], ["Thoranel, M. J. (n.d.) Drops of 1921, Test Letters 12, 45-50 (2018)", 2018], ["Thoranel, M. J. (to appear). Test Letters, March 2018.", 2018],
+            ["Thoranel, M. J. (n.d.). Drops of 1921. Oslo: Norhof, 2019.", 2019], ["Thoranel, M. J. (n.d.) (2017). Drops of 1921. Oslo: Norhof.", 2017], ["Thoranel, M. J. (n.d.) [2017]. Drops of 1921. Oslo: Norhof.", 2017], ["Thoranel, M. J. (undated). Drops of 1921. Retrieved May 3, 2019, from http://a.example", 0]] as const) expect(wvRefShownYear(t), t).to.equal(y);
+        for (const t of ["M. J. Thoranel, Invented drops of water, J. Test (in press), 2018.", "Thoranel, M. J. (2018). Invented drops (in press).", "Thoranel, M. J. (2018, in press). Invented drops."]) expect(wvRefShownYear(t), t).to.equal(2018);
+    });
+});

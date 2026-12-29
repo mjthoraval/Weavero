@@ -60,6 +60,22 @@ const send = (method: string, url: string, options: object): Promise<XMLHttpRequ
     return Zotero.HTTP.request(method, url, options);
 };
 
+/** The request to doi.org of Zotero's own lookup, as Zotero sends it, but once: no try again by itself after a refusal, on Zotero 10 and 11
+ *  (lib/crossref-lookup.ts). Not one of Weavero's services: no tick, no count, no address of the user's; its turn is the lookup's. `to`:
+ *  told each host the answer leads on to, from this request alone. */
+export async function wvNetLookup(url: string, headers: object, to: (host: string) => void): Promise<string> {
+    const xhr = await send("GET", url, {
+        headers, responseType: "text", errorDelayMax: 0, noRetryOnThrottle: true,
+        notificationCallbacks: {
+            asyncOnChannelRedirect(_from: unknown, next: { URI: { asciiHost: string } }, _flags: number, go: { onRedirectVerifyCallback(r: number): void }) {
+                to(next.URI.asciiHost);
+                go.onRedirectVerifyCallback(0);   // NS_OK: followed, as without this
+            },
+        },
+    });
+    return String(xhr.response ?? "");
+}
+
 /** A request to Crossref, in its turn: with the user's address when there is one, which goes to Crossref's own host alone, not where
  *  a redirect would take it; and what the answer says of its limits, for the next ones. */
 async function sendCrossref(method: string, url: string, options: object): Promise<XMLHttpRequest> {

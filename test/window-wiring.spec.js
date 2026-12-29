@@ -125,7 +125,9 @@
 //     the document, lib/tip-keys.ts; the same way, tk358a, 2026-12-27). And with
 //     what notes a main window as it closes (`wv-window-closing`, window-closing.ts) and
 //     the mark of one Weavero opened (`_wvSpawned`, window-wiring.ts), the same way
-//     (wo359a, 2026-12-28). Set
+//     (wo359a, 2026-12-28). And with the watch on Zotero's own selection of a list
+//     update (`ownSelect` on the items view's handleRowModelUpdate, filter-own-select.ts;
+//     by hand from the Zotero 10 run's received object, fo359a, 2026-12-28). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -479,9 +481,10 @@ const WIRING_EXPECTED = {
             "_wvResetColumnsWrapVer", "_wvSelChangeWired", "_wvSetFilterWrapped",
             // Feeds (feeds.ts `feeds-sort`): the feed views' sort.
             "wrap _handleColumnSort:feeds",
-            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023",
+            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:stuckDropRow", "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
+            "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
             "_wvExpandMatchParentsPatched", "_wvNotifyForFilterPatched", "_wvOrigNotifyForFilter",
@@ -517,7 +520,7 @@ const WIRING_EXPECTED = {
             "_wvAdvSearchWinHandler", "_wvAdvSearchWinWire", "_wvCollSearchKeyHandler", "_wvCollSearchUnwire",
             "_wvCollSearchWired", "_wvCollTreeGestures", "_wvCollTreeUnwire", "_wvCollTreeWired",
             "_wvMenuGhostFix", "_wvMenuGhostUnwire", "_wvReaderFindKeyHandler", "_wvReaderFindRoute",
-            "_wvReaderFindUnwire", "listen abs4:focusin", "listen abs4:mousedown", "listen colPickMark:popupshowing", "listen defpane:contextmenu", "listen filterPanel:keys",
+            "_wvReaderFindUnwire", "listen abs4:focusin", "listen abs4:mousedown", "listen colPickMark:popupshowing", "listen defpane:contextmenu", "listen filterKeys:toolbar", "listen filterPanel:keys",
             "listen lazy:ppCmark:click", "listen lazy:ppCmark:mousedown", "listen readerTipKeys", "listen xwinDrop:dragstart",
         ],
         documentElement: [],
@@ -666,9 +669,10 @@ const WIRING_EXPECTED = {
         itemsView: [
             "_wvColIsolated", "_wvColKey", "_wvCollChangeWrapped", "_wvIsSelectableOrig",
             "_wvSetFilterWrapped", "wrap _handleColumnSort:feeds",
-            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023",
+            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:stuckDropRow", "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
+            "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
             "_wvExpandMatchParentsPatched",
@@ -696,7 +700,7 @@ const WIRING_EXPECTED = {
             "_wvAdvSearchWinHandler", "_wvAdvSearchWinWire", "_wvCollSearchKeyHandler", "_wvCollSearchUnwire",
             "_wvCollSearchWired", "_wvCollTreeGestures", "_wvCollTreeUnwire", "_wvCollTreeWired",
             "_wvMenuGhostFix", "_wvMenuGhostUnwire", "_wvReaderFindKeyHandler", "_wvReaderFindRoute",
-            "_wvReaderFindUnwire", "listen abs4:focusin", "listen abs4:mousedown", "listen colPickMark:popupshowing", "listen defpane:contextmenu", "listen filterPanel:keys",
+            "_wvReaderFindUnwire", "listen abs4:focusin", "listen abs4:mousedown", "listen colPickMark:popupshowing", "listen defpane:contextmenu", "listen filterKeys:toolbar", "listen filterPanel:keys",
             "listen lazy:ppCmark:click", "listen lazy:ppCmark:mousedown", "listen readerTipKeys", "listen xwinDrop:dragstart",
         ],
         documentElement: [],

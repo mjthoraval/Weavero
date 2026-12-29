@@ -61,10 +61,12 @@ export function wvAxTitle(text: string): string {
     return namesOnly(t.slice(0, at), /[“"]\s*$/u.test(t.slice(0, at))) ? title : "";
 }
 
-/** The one request: the title's words, nothing else. Its marks are taken out: some mean something to the search. */
+/** The one request: the title's words, nothing else. Its marks are taken out: some mean something to the search. The apostrophe inside a
+ *  word stays, as every word must be found and the "s" of "Hilbert's" alone is none there (rolling review 2026-12-28). */
 export function wvAxUrl(title: string): string {
-    const q = (title.match(/[\p{L}\p{M}\p{N}]+/gu) || []).join(" ").toLowerCase().slice(0, 300);
-    return "https://api.openalex.org/works?filter=title.search:" + encodeURIComponent(q) + "&per_page=10&select=doi,display_name,publication_year,authorships,is_retracted";
+    const q = (title.replace(/[’ʼ]/g, "'").match(/[\p{L}\p{M}\p{N}]+(?:(?<!\p{N})'(?=\p{L})[\p{L}\p{M}\p{N}]+)*/gu) || []).join(" ").toLowerCase(), end = q.lastIndexOf(" ", 300);
+    // Cut between two words: a part of one is not found. A title without a space (Chinese) is cut anywhere but inside a character.
+    return "https://api.openalex.org/works?filter=title.search:" + encodeURIComponent(q.length <= 300 ? q : end > 0 ? q.slice(0, end) : q.slice(0, 300).replace(/[\uD800-\uDBFF']$/, "")) + "&per_page=10&select=doi,display_name,publication_year,authorships,is_retracted";
 }
 
 /** `s` without its markup: tags by their name, as "p < 2 and q > 5" holds none. */

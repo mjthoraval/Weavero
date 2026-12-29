@@ -253,6 +253,8 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
     it("Tags, + pressed at once, a tag typed: it goes to the right paper", async function () {
         await press(plus('tags-box[data-pane="tags"]'));
         await sleep(1200);   // fixed-wait: a user's pace, and the panes at rest
+        // On a busy computer the document takes the focus first, and the field has it back later.
+        await waitFor(() => doc.activeElement.closest('tags-box[data-pane="tags"] editable-text'), 10000, "the new tag's field");
         const ae = doc.activeElement, field = ae && ae.closest("editable-text"), pane = ae && ae.closest("item-details");
         assert.ok(field && field.closest('tags-box[data-pane="tags"]'), "a new tag is being typed");
         assert.equal(win.getComputedStyle(ae).visibility, "visible", "in a pane on screen");
@@ -431,6 +433,13 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
         await sleep(200);   // fixed-wait: within the second the field may take the focus back
         await pressDocument(attR);
         await sleep(1300);   // fixed-wait: past that second
+        const ae = doc.activeElement;
+        assert.isNull(ae && ae.closest("item-details"), "not back in a pane: " + (ae && ae.localName + " " + ae.className));
+    });
+    it("the title pressed and the document with no pause at all, as on a busy computer: the document keeps the focus", async function () {
+        await press(paneOfRight().querySelector("item-pane-header .title editable-text"));
+        await pressDocument(attR);
+        await sleep(1300);   // fixed-wait: past the second in which the field may take the focus back
         const ae = doc.activeElement;
         assert.isNull(ae && ae.closest("item-details"), "not back in a pane: " + (ae && ae.localName + " " + ae.className));
     });

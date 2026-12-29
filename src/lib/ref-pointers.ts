@@ -4,8 +4,11 @@
 import type { WvSteps } from "./steps";
 
 /** The words, in Latin and German. */
-const BACK_POINTER = /\b(?:loc\.\s*cit|op\.\s*cit|ibid|idem|ebenda|ebd|l\.\s*c\.)\b/i;
-/** "l. c." before a space or a mark, which BACK_POINTER's `\b` after the full stop never matched
+const BACK_POINTER = /\b(?:loc\.\s*cit|op\.\s*cit|ibid|idem|ebenda|ebd)\b/i;
+/** "l. c." with a letter right after it ("l.c.p. 123", "l.c.S. 40"), with a small letter of its own; in capitals only before a number or a page: "L.C.Woods" is an
+ *  author, whose reference went (rolling review 2026-12-28). */
+const LC_GLUED = /\b(?:(?:[lL]\.\s*c|l\.\s*C)\.\b|L\.\s*C\.(?=\d|pp?\.\s*\d))/;
+/** "l. c." before a space or a mark, which the `\b` after LC_GLUED's full stop never matched
  *  ("* Stokes, l.c. ante p. 123.", Lamb), and OCR's "L c." (Ann. IHP 1930, "(9) Voir L c. 7) b)
  *  p. 56-66.") -- since 2026-11-27, case-sensitive: never the initials "L. C." of an author ("L.
  *  C. Woods, Proc. Roy. Soc. A 229, 152 (1955)."). */
@@ -15,7 +18,7 @@ const LC_POINTER = /(?<![\p{L}.])(?:l\.\s?c|L\sc)\.(?!\p{L}|\s*\p{Lu}\.)/u;
 const AAO_POINTER = /(?<![\p{L}.])a\.\s?a\.\s?O\./u;
 /** The surname (1) and the year with its letter (2) that such a pointer starts with. */
 const SAID_NAME = /(\p{Lu}[\p{L}'’-]+)[^\p{L}\d]{1,3}(?:(?:u\.\s?a\.|et al\.?)[^\p{L}\d]{0,3})?((?:1[6-9]|20)\d\d[a-z]?)(?![\p{L}\d])/u;
-const POINTERS = [BACK_POINTER, LC_POINTER, AAO_POINTER];
+const POINTERS = [BACK_POINTER, LC_GLUED, LC_POINTER, AAO_POINTER];
 /** Does a note point to another one, whatever else it says? */
 export const wvRefPoints = (t: string): boolean => POINTERS.some((p) => p.test(t));
 /** Is a note no more than a pointer to another one? */

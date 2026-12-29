@@ -16,7 +16,8 @@
 //   - a target whose entry cannot be found keeps its own line(s) under the
 //     same tint;
 //   - a POINT target (Zotero's 7-px dot: the rect under 5 px either way at the
-//     render scale) stays as Zotero draws it.
+//     render scale) stays as Zotero draws it -- but a link whose words name a
+//     figure or a table shows that one (preview-figure.ts, MJT 2026-12-27).
 //
 // UPSTREAM CONSTRAINT -- revisit if Zotero changes renderPreviewPage: Zotero's
 // renderer marks only rects[0], with a multiply fill (pdf-renderer.js
@@ -63,10 +64,12 @@
 // does not start that caption (wvIsCaptionStart) shows the PDF's own link on
 // the spot, or, without one, the page with no mark.
 
-import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvCloneFor } from "../lib/xray";
 import { WV_JUMP_MARK_COLOR, wvJumpMarkLook } from "./constants";
 import { wvIsCaptionStart, wvObjRefAt } from "../lib/ref-dest";
+import { wvPfNamed } from "./preview-figure";
+import type { WvPfNamed } from "./preview-figure";
 
 declare const Zotero: any;
 declare const Components: any;
@@ -75,6 +78,8 @@ declare const Components: any;
  *  as Zotero made it. Rendering the page again costs what Zotero's own render
  *  cost; past this the user would wait longer than a hover deserves. */
 export const WV_PREVHL_HOLD_MS = 1500;
+/** Of these, what a figure may take when the link has another picture to show. */
+const WV_PREVHL_FIG_MS = 900;
 /** At most this many lines in one entry (a runaway guard). */
 const WV_PREVHL_MAX_LINES = 12;
 
@@ -125,7 +130,35 @@ const sameLine = (r: number[], t: number[]) => {
     if (ix <= 0 || iy <= 0) return false;
     return iy >= 0.5 * Math.min(r[3] - r[1], t[3] - t[1]);
 };
+const inRects = (ch: WvPhChar | null | undefined, rs: number[][]) => {
+    const r = rect4(ch && ch.rect);
+    if (!r) return false;
+    const cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
+    return rs.some(q => cx >= q[0] - 0.5 && cx <= q[2] + 0.5 && cy >= q[1] - 0.5 && cy <= q[3] + 0.5);
+};
+/** The text of characters `a` to `b`; `only`: those in these rects. */
+const spell = (cs: ArrayLike<WvPhChar>, a: number, b: number, only?: number[][]) => {
+    let s = "";
+    for (let i = a; i < b; i++) {
+        const ch = cs[i];
+        if (!ch || (only && !inRects(ch, only))) continue;
+        s += (typeof ch.c === "string" ? ch.c : "") + (ch.spaceAfter || ch.lineBreakAfter ? " " : "");
+    }
+    return s;
+};
 const area = (rs: number[][]) => rs.reduce((s, r) => s + (r[2] - r[0]) * (r[3] - r[1]), 0);
+
+/** Did the page move while Zotero drew `popup`, the preview of a link? Its `rect` is where the link stood before (pdf-view.js
+ *  _openOverlayPopup, which awaits renderPreviewPage and looks at nothing after it): a click made meanwhile went to the figure, and the
+ *  preview came up over it (MJT 2026-12-27 16:55). The popup is dropped then. From there on, _wvPrevHlHeld watches. */
+export function wvPrevHlLate(view: { getClientRect?(rect: unknown, pageIndex: number): ArrayLike<number> }, popup: { type?: string; image?: unknown; rect?: ArrayLike<number>; position?: { pageIndex: number; rects: ArrayLike<unknown> } }): boolean {
+    try {
+        if (popup.type !== "internal-link" || !popup.image || !popup.rect || !popup.position || typeof view.getClientRect !== "function") return false;
+        const now = view.getClientRect(popup.position.rects[0], popup.position.pageIndex), was = popup.rect;
+        return Math.abs(num(now[0]) - num(was[0])) > 2 || Math.abs(num(now[1]) - num(was[1])) > 2;
+    }
+    catch (e) { Zotero.logError(e); return false; }
+}
 
 class _PreviewHighlightMixin {
     [k: string]: any;
@@ -154,24 +187,37 @@ class _PreviewHighlightMixin {
      *  the view's `_wvPrevHlSeq` for this call: any later call of the wrapper
      *  (another popup, a close) bumps it, and this one is then dropped. */
     _wvPrevHlHold(this: any, reader: any, pv: any, popup: any, seq: number, deliver: (p: any) => void): void {
-        const v = (Components as any).utils.waiveXrays(pv);
+        const v = (Components as any).utils.waiveXrays(pv), show = deliver;
+        deliver = (p) => { this._wvPrevFigPlace(reader, pv, p); show(p); };
         let rev: any = null;
         try { rev = v._overlayRevision; } catch (e) {}
         // WV-TEMP-134821: Zotero 11's text matcher sent the link to the text it is
         // written in, while the PDF has its own link on that spot -- that one is shown.
         const alt = this._wvPrevHlSelfLinkAlt(pv, popup);
-        if (alt) {
+        const named = this._wvPrevHlFigure(pv, popup);
+        if (alt && !named) {
             this._wvPrevHlShowOwnLink(pv, popup, alt, rev, seq, deliver);
             return;
         }
         let done = false;
         let timer: any = null;
+        // Nothing of the reader's closes a popup that is not up yet: held, it must not come up once the
+        // pointer has left the link or the page has moved (a click on it).
+        const held = this._wvPrevHlHeld(v, popup);
         // WV-TEMP-134821, the other page: a figure / table reference whose matched link misses
         // the caption (Backhaus et al. 2011, "Fig. 1(d)" -> a body paragraph of page 2) shows the
         // PDF's own link on its spot, else the page with no mark. The cite-zones layer already
         // leaves such links out where it runs (References on, structure data, caption known):
         // this is the net for the rest.
         const missedJob = async (): Promise<unknown> => {
+            // With another way to go, it keeps some of the time.
+            const other = alt || popup.source === "matched" || (named && named.kind === "equation" && this._wvPrevHlWanted(popup));   // "[12]", an entry to tint
+            const pic = named && this._wvPrevFig(reader, pv, popup, named);
+            const fig = pic && await (other ? Promise.race([pic, wvSleep(WV_PREVHL_FIG_MS).then(() => null)]) : pic);
+            if (fig) return fig;
+            if (alt) return { own: alt };
+            // Held only to look for what its words might name ("[2]", an equation?): a point stays Zotero's.
+            if (!this._wvPrevHlWanted(popup)) return null;
             if (await this._wvPrevHlObjLinkMissed(pv, popup)) {
                 const own = this._wvPrevHlOwnLinkAt(pv, popup);
                 if (own) return { own };
@@ -186,7 +232,7 @@ class _PreviewHighlightMixin {
             // Superseded, or the view moved on as Zotero's own check after its
             // render would have found (pdf-view.js _openOverlayPopup: the
             // overlay revision), or the view is gone: dropped.
-            try { if (seq !== pv._wvPrevHlSeq || v._destroyed || v._overlayRevision !== rev) return; } catch (e) { return; }
+            try { if (seq !== pv._wvPrevHlSeq || v._destroyed || v._overlayRevision !== rev || held()) return; } catch (e) { return; }
             if (pic) {
                 try {
                     const w = (Components as any).utils.waiveXrays(popup);
@@ -195,21 +241,28 @@ class _PreviewHighlightMixin {
                     w.height = pic.height;
                     w.x = pic.x;
                     w.y = pic.y;
+                    if (pic.figure) { w._wvFigure = true; this._wvPrevHlLastInfo = { how: "figure" }; }
                 }
                 catch (e) { Zotero.debug("[Weavero] preview highlight: popup not updated: " + e); }
             }
+            // The reader keeps the popup's box from one link to the next, and its scroll with it.
+            const box = pic && pic.figure && reader._iframeWindow.document.querySelector(".preview-popup .inner");
+            if (box) { box.scrollTop = 0; box.scrollLeft = 0; }
             try { deliver(popup); } catch (e) { Zotero.debug("[Weavero] preview highlight: deliver err: " + e); }
         };
-        timer = wvTimeout(() => finish(null), WV_PREVHL_HOLD_MS);
+        const own = (link: unknown, how?: string) => {
+            if (done) return;
+            done = true;
+            wvClearTimeout(timer);
+            if (!held()) this._wvPrevHlShowOwnLink(pv, popup, link, rev, seq, deliver, how);
+        };
+        timer = wvTimeout(() => { if (alt) own(alt); else finish(null); }, WV_PREVHL_HOLD_MS);
         let job: Promise<any>;
         try { job = missedJob(); }
         catch (e) { job = Promise.resolve(null); }
         job.then((pic: any) => {
             if (pic && pic.own) {
-                if (done) return;
-                done = true;
-                wvClearTimeout(timer);
-                this._wvPrevHlShowOwnLink(pv, popup, pic.own, rev, seq, deliver, "own-link, matched figure link off its caption (WV-TEMP-134821)");
+                own(pic.own, pic.own === alt ? undefined : "own-link, matched figure link off its caption (WV-TEMP-134821)");
                 return;
             }
             finish(pic);
@@ -217,6 +270,19 @@ class _PreviewHighlightMixin {
             Zotero.debug("[Weavero] preview highlight: build err: " + e);
             finish(null);
         });
+    }
+
+    /** Has the pointer left the link `popup` was asked for, or the view moved, since this call? Then the
+     *  link may ask again. */
+    _wvPrevHlHeld(v: { _hover?: unknown; _selectedOverlay?: unknown; _iframeWindow?: { PDFViewerApplication?: { pdfViewer?: { container?: Element } } } }, popup: WvPhOverlay): () => boolean {
+        const at = (p: unknown) => { const q = p as WvPhPos | null; return q ? num(q.pageIndex) + ":" + rectsOf(q).join(" ") : ""; };
+        const box = v._iframeWindow?.PDFViewerApplication?.pdfViewer?.container, top = box?.scrollTop, left = box?.scrollLeft;
+        const own = at(popup.position), hovered = !!own && at(v._hover) === own;
+        return () => {
+            const gone = (hovered && at(v._hover) !== own) || box?.scrollTop !== top || box?.scrollLeft !== left;
+            if (gone) v._selectedOverlay = null;   // else the reader takes it as shown, and shows no other (pdf-view.js)
+            return gone;
+        };
     }
 
     /** The preview picture again, without Zotero's mark and with the entry's
@@ -409,6 +475,35 @@ class _PreviewHighlightMixin {
         return null;
     }
 
+    /** The words of the link `popup` opened from, after those before it on the page; null: no text there. */
+    _wvPrevHlWords(pv: unknown, popup: WvPhOverlay | null): [string, string] | null {
+        const own = popup && popup.position, v = Components.utils.waiveXrays(pv);
+        const pg = own && v._pdfPages && v._pdfPages[num(own.pageIndex)];
+        const chars: ArrayLike<WvPhChar> | null = pg && pg.chars;
+        const mine = rectsOf(own);
+        if (!chars || !chars.length || !mine.length) return null;
+        let first = -1, last = -1;
+        for (let i = 0; i < chars.length; i++) {
+            if (!inRects(chars[i], mine)) continue;
+            if (first < 0) first = i;
+            last = i;
+        }
+        return first < 0 ? null : [spell(chars, Math.max(0, first - 40), first), spell(chars, first, last + 1)];
+    }
+
+    /** The figure or table the words of the internal link `popup` name (preview-figure.ts shows it); else, for words with a
+     *  number, an equation maybe (its place says which); null: none, or the setting is off. */
+    _wvPrevHlFigure(pv: unknown, popup: (WvPhOverlay & { image?: unknown }) | null): WvPfNamed | null {
+        try {
+            if (!popup || popup.type !== "internal-link" || typeof popup.image !== "string" || !popup.image) return null;
+            if (!popup.destinationPosition || !this._wvPref("previewEntryHighlight")) return null;
+            const words = this._wvPrevHlWords(pv, popup);
+            if (!words) return null;
+            return wvPfNamed(words[0], words[1]) || (/\d/.test(words[1]) ? { kind: "equation", n: "" } : null);
+        }
+        catch (e) { Zotero.logError(e); return null; }
+    }
+
     /** Is `popup` a 'matched' link on a figure or table reference ("Fig. 1(d)", read on the
      *  spot with the words before it) whose destination does not start that figure's (table's)
      *  caption -- Zotero's text matcher sent it to another place the same text occurs, a body
@@ -422,37 +517,9 @@ class _PreviewHighlightMixin {
             // that caption (review of cites1205, 2026-12-05: a caption line the regex below did not
             // know made such a right link "missed").
             if (popup._wvCiteAdded || popup._wvCzOnCaption) return false;
-            const own = popup.position, dest = popup.destinationPosition;
-            if (!own || !dest) return false;
-            const v = Components.utils.waiveXrays(pv);
-            const pg = v._pdfPages && v._pdfPages[num(own.pageIndex)];
-            const chars: ArrayLike<WvPhChar> | null = pg && pg.chars;
-            const mine = rectsOf(own);
-            if (!chars || !chars.length || !mine.length) return false;
-            const inRects = (ch: WvPhChar | null | undefined, rs: number[][]) => {
-                const r = rect4(ch && ch.rect);
-                if (!r) return false;
-                const cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
-                return rs.some(q => cx >= q[0] - 0.5 && cx <= q[2] + 0.5 && cy >= q[1] - 0.5 && cy <= q[3] + 0.5);
-            };
-            const spell = (cs: ArrayLike<WvPhChar>, a: number, b: number, only?: number[][]) => {
-                let s = "";
-                for (let i = a; i < b; i++) {
-                    const ch = cs[i];
-                    if (!ch || (only && !inRects(ch, only))) continue;
-                    s += (typeof ch.c === "string" ? ch.c : "") + (ch.spaceAfter || ch.lineBreakAfter ? " " : "");
-                }
-                return s;
-            };
-            let first = -1, last = -1;
-            for (let i = 0; i < chars.length; i++) {
-                if (!inRects(chars[i], mine)) continue;
-                if (first < 0) first = i;
-                last = i;
-            }
-            if (first < 0) return false;
-            const obj = wvObjRefAt(spell(chars, Math.max(0, first - 40), first), spell(chars, first, last + 1));
-            if (!obj) return false;
+            const dest = popup.destinationPosition;
+            const words = this._wvPrevHlWords(pv, popup), obj = words && wvObjRefAt(words[0], words[1]);
+            if (!obj || !dest) return false;
             const t = rectsOf(dest)[0];
             const dChars: ArrayLike<WvPhChar> | null = t ? await this._wvPrevHlPageChars(pv, num(dest.pageIndex)) : null;
             if (this._wvDestroyed || !dChars) return false;

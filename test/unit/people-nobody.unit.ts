@@ -3,6 +3,9 @@
 //   - asked by the ORCID iD: nobody there has it. An answer, not a failure;
 //   - asked by its own id, which the record holds: it was joined to another or removed. Said, and nothing kept is taken away:
 //     its works were asked for all the same, and the empty list that came took the place of the one kept.
+// Joined to another, OpenAlex answers for the old id with that one (read 2026-12-28 on the example of its own help page): the
+// profile is the other's, HTTP 200, and the works asked by the old id are the other's, `meta.merged_ids` saying so. Such a profile
+// is not one it has no more: its publications go on being read.
 // The module's own steps, without a Zotero. The people and works are invented.
 import { expect } from "chai";
 import { wvL10nStub } from "../../src/lib/l10n";
@@ -12,12 +15,12 @@ import { wvPpNewRecord, WvPpRecord } from "../../src/lib/people-record";
 const G: any = globalThis;
 const STUBS = ["PathUtils", "IOUtils", "Zotero", "Components", "Services", "ChromeUtils"];
 const saved: Record<string, any> = {};
-const A = "A5099900001", B = "A5099900002", ORCID = "0000-0000-0007-1010", O = "https://openalex.org/";
+const A = "A5099900001", B = "A5099900002", C = "A5099900003", ORCID = "0000-0000-0007-1010", O = "https://openalex.org/";
 let people: any;
 
 describe("modules/people -- a profile OpenAlex does not have (404)", function () {
     this.timeout(30000);
-    let p: any, rec: WvPpRecord, cache: any, asked: string[];
+    let p: any, rec: WvPpRecord, cache: any, asked: string[], joined = false;
 
     before(async () => {
         for (const k of STUBS) saved[k] = G[k];
@@ -27,6 +30,7 @@ describe("modules/people -- a profile OpenAlex does not have (404)", function ()
         ({ peopleMethods: people } = await import("../../src/modules/people") as any);
         wvL10nStub((id: string) => id);
     });
+    beforeEach(() => { joined = false; });
     after(() => { wvL10nStub(null); for (const k of STUBS) { if (saved[k] === undefined) delete G[k]; else G[k] = saved[k]; } });
 
     const work = (n: number, by: string) => ({ id: O + "W" + n, doi: null, display_name: "An invented work " + n, publication_year: 2020, type: "article", cited_by_count: 0,
@@ -35,6 +39,8 @@ describe("modules/people -- a profile OpenAlex does not have (404)", function ()
     const fail = (status: number) => Object.assign(new Error("HTTP " + status), { status });
     /** `gone`: what each profile asked for answers instead of itself. */
     const answer = (url: string, gone: Record<string, number>): any => {
+        if (joined && url.includes("/authors/A")) return profile(C);
+        if (joined && url.includes("/works?")) return { meta: { count: 3, merged_ids: [{ id: O + A, merge_into_id: O + C }] }, results: [work(1, C), work(3, C), work(6, C)] };
         if (url.includes("/authors/")) { for (const [id, status] of Object.entries(gone)) if (url.includes("/authors/" + id)) throw fail(status); return profile(url.includes(B) ? B : A); }
         // OpenAlex has no work of a profile it has not.
         if (url.includes("/works?")) { const r = [work(1, A), work(2, B)].filter((w) => [A, B].some((x) => url.includes(x) && !gone[x] && w.authorships[0].author.id === O + x)); return { meta: { count: r.length }, results: r }; }
@@ -111,6 +117,16 @@ describe("modules/people -- a profile OpenAlex does not have (404)", function ()
         delete was.worksBy; delete was.worksFrom;
         await look([own("openalex", A), own("openalex", B)], { [A]: 404 }, was);
         expect(ids()).to.deep.equal(["W1", "W2", "W3"]);
+    });
+    it("joined to another: the works go on being read by the old id, the other is suggested, and nothing is a failure", async () => {
+        joined = true;
+        const ids4 = () => rec.lines.filter((l) => l.fact === "openalex").map((l) => [l.value, l.status]);
+        let r = await look([own("openalex", A)], {}, listed([A], [kept(A, 1), kept(A, 3)]));
+        expect([errors(r), ids()], "W6 is new").to.deep.equal([[], ["W1", "W3", "W6"]]);
+        expect(ids4()).to.deep.equal([[A, "chosen"], [C, "suggested"]]);
+        r = await look(rec.lines, {}, cache);
+        expect([errors(r), r.added, ids(), cache.worksCount], "by both, each work once").to.deep.equal([[], 0, ["W1", "W3", "W6"], 3]);
+        expect(ids4(), "suggested once").to.deep.equal([[A, "chosen"], [C, "suggested"]]);
     });
     it("control, a profile it has: a work OpenAlex lists no more goes", async () => {
         const r = await look([own("openalex", B)], {}, listed([B], [kept(B, 4)]));

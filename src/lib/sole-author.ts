@@ -27,12 +27,27 @@ export function nameish(w: string): boolean {
  *  taken out ("Robert D. Moser et al. Icing of roofs."). Read into the title, such an entry had no
  *  author, or "brennerdropsimpact" (220 entries of 587 papers, 2026-12-25). */
 export function soleAuthor(seg: string, titles: boolean): string[] | null {
-    const m = /^((?:\S+\s+){1,3})(\p{Lu}(?:[-‐]?\p{Lu}){0,2})[.:]\s+(\S+)(?:\s+(\S+))?/u.exec(seg.trim());
+    const s = seg.trim();
+    return soleBefore(s, GLUED_INITIALS.exec(s), titles, false) || soleBefore(s, DOTTED_INITIALS.exec(s), titles, true);
+}
+
+/** "Brenner MP. Drops in"; "Reyssat É." with its accent apart. */
+const GLUED_INITIALS = /^((?:\S+\s+){1,3})(\p{Lu}\p{M}*(?:[-‐]?\p{Lu}\p{M}*){0,2})[.:]\p{M}*\s+(\S+)(?:\s+(\S+))?/u;
+/** "Orvan M.P. Drops in", "Orvan M. P. Drops in": middle ones at times ("Robert D. M. Moser"), so only before a
+ *  title that shows itself by a small word, and not where another author follows ("Orvan M. P. og Keller J.", "Moser et Jon Keller"). */
+const DOTTED_INITIALS = /^((?:\S+\s+){1,3}?)(\p{Lu}\p{M}*(?:\.\s?[-‐]?\p{Lu}\p{M}*){1,2})\.\p{M}*\s+(\S+)(?:\s+(\S+))?/u;
+
+/** What joins two authors. */
+const ANOTHER = /^(?:&|and|et|e|y|i|a|og|och|und|en|és|ja|ve|avec|con|with|и)$/;
+
+/** soleAuthor for one way of writing the initials, found as `m` in `seg`. */
+function soleBefore(seg: string, m: RegExpExecArray | null, titles: boolean, dotted: boolean): string[] | null {
     if (!m) return null;
     const ws = m[1].trim().split(/\s+/);
     if (!ws.every((w) => nameish(w) && !INITIAL.test(w) && !/\p{Ll}\p{Lu}+$/u.test(w)) || !/\p{Ll}/u.test(ws[ws.length - 1]) || NAME_SUFFIX.test(m[2]) || /^(?:et|e|y)$/.test(m[3])) return null;
     const small = (w: string | undefined) => !!w && /^\p{Ll}/u.test(w) && !nameish(w);
-    if (m[2].length === 1 && !small(m[3]) && !(/[\p{L}\d]$/u.test(m[3]) && small(m[4])) && !(titles && titleStop(seg.trim().slice(m[1].length + m[2].length + 1).trim()))) return null;
+    if (dotted && (ANOTHER.test(m[3]) || ANOTHER.test(m[4] || "") || /^(?:eds?|editors?|hrsg|dir|transl\p{L}*)\.?$/iu.test(m[4] || ""))) return null;
+    if ((dotted || m[2].replace(/\p{M}/gu, "").length === 1) && !small(m[3]) && !(/[\p{L}\d]$/u.test(m[3]) && small(m[4])) && !(titles && !dotted && titleStop(seg.slice(m[1].length + m[2].length + 1).replace(/^\p{M}+/u, "").trim()))) return null;
     return ws;
 }
 

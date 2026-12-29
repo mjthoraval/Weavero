@@ -138,9 +138,14 @@ describe("Weavero — translations: every locale file matches en-US", function (
             "weavero-rpanel-dialog-page": "Page: Zotero fr-FR reader-page",
             "weavero-people-pane-wk-count": "publication(s): the same word in French",
             "weavero-people-scope-least": "publications: the same word in French",
+            "weavero-olv-mentions-head": "Mentions: the same word in French",
         },
         "es-ES": {
             "weavero-conn-similar-word": "similar: the same word in Spanish",
+            "weavero-olv-pages": "p. / pp.: the same abbreviations in Spanish",
+        },
+        "it-IT": {
+            "weavero-olv-pages": "p. / pp.: the same abbreviations in Italian",
         },
     };
 

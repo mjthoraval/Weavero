@@ -391,6 +391,23 @@ export function wvEyeBody(paint: string): string {
     return '<path fill-rule="evenodd" clip-rule="evenodd" d="M8.00003 12C5.20911 12 2.79758 10.3664 1.67338 8C2.79758 5.6336 5.20911 4 8.00003 4C10.7909 4 13.2025 5.6336 14.3267 8C13.2025 10.3664 10.7909 12 8.00003 12ZM8.00003 3C11.3574 3 14.2317 5.06817 15.4185 8C14.2317 10.9318 11.3574 13 8.00003 13C4.64265 13 1.76832 10.9318 0.581543 8C1.76832 5.06817 4.64265 3 8.00003 3ZM10 8C10 9.10457 9.10457 10 8 10C6.89543 10 6 9.10457 6 8C6 6.89543 6.89543 6 8 6C9.10457 6 10 6.89543 10 8ZM11 8C11 9.65685 9.65685 11 8 11C6.34315 11 5 9.65685 5 8C5 6.34315 6.34315 5 8 5C9.65685 5 11 6.34315 11 8Z" fill="' + paint + '"/>';
 }
 
+/** Weavero's own icon (src/icons/icon.svg) for a surface of 16 or 20 px: Weavero's box in the reader's Appearance popup
+ *  (reader-looks.ts); it was the item pane's one section's before (MJT 2026-12-25 18:37). The logo's own paths, its lines set in the shown size's
+ *  pixels: the needle a little fuller, or its tip and eye fade; the thread kept clear of the eye. Of twelve drawn in
+ *  Gecko at both sizes; without the thread, or with a straight needle, it read as a crossed-out link. */
+const WV_LOGO_NEEDLE = "M0,0c4.92,3.42,8.62,8.25,12.97,12.33.79.71,2.39,2.54,3.42,2.9.47.24.93.48,1.49.61l-2.05,2.05c-.31-1.03-.77-1.99-1.44-2.78,0,0-2.08-2.14-2.08-2.14C8.25,8.62,3.42,4.92,0,0h0Z";
+const WV_LOGO_THREAD = "M12.63,18.34c1.04,3.94,1.89,5.05,2.54,5.03,1.39-.03,1.95-5.04,3.34-5.04,1.4,0,2.04,5.08,3.15,5.04.46-.02,1.08-.91,1.71-5.04";
+export function wvLogoUri(size: 16 | 20, ink: string, blue: string): string {
+    const w = (px: number) => +(px * 24 / size).toFixed(3), line = Object.keys(LINE).map((k) => " " + k + '="' + (LINE as Record<string, string>)[k] + '"').join("");
+    const needle = (paint: string, more: number) => '<path d="' + WV_LOGO_NEEDLE + '" fill="' + paint + '" stroke="' + paint + '" stroke-width="' + more + '"/>'
+        + '<ellipse cx="18.52" cy="18.52" rx="1.5" ry="2.78" transform="translate(-7.67 18.52) rotate(-45)" fill="' + (paint === "#000" ? paint : "none") + '" stroke="' + paint + '" stroke-width="' + (1 + more) + '"/>';
+    return "data:image/svg+xml," + encodeURIComponent(svgMarkup(size, WV_LINK_VIEWBOX,
+        '<mask id="wvlogo" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/>' + needle("#000", 0.6 + w(0.8)) + "</mask>"
+        + '<g stroke="' + ink + '"' + line + ' stroke-width="' + w(1.3) + '">' + WV_LINK_CHAIN_PATHS.map((d) => '<path d="' + d + '"/>').join("") + "</g>"
+        + '<path d="' + WV_LOGO_THREAD + '" stroke="' + ink + '"' + line + ' stroke-width="' + w(0.9) + '" mask="url(#wvlogo)"/>'
+        + needle(blue, 0.6)));
+}
+
 /** The PLAIN chain on the 16-px grid (micon140): the copy-link menu entries, the reader's link
  *  bookmarks, the annotation context menu's link entry. Its two links scaled by 0.75 about the
  *  box's centre (translate 8 - 12 x 0.75 = -1), lines 1.25 px: the chain reaches the box's edges,

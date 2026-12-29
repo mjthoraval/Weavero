@@ -12,12 +12,6 @@ describe("Weavero — the right-click menu of a row of the reader's Bookmarks", 
     const labels = () => Array.from(list().querySelectorAll(":scope > .wv-ctx-item")).map((m) => m.textContent.trim());
     const row = (id) => idoc.querySelector(".wv-bm-reader-row[data-wv-bm-id='" + id + "']");
     const page = () => Components.utils.unwaiveXrays(Components.utils.waiveXrays(reader._internalReader)._primaryView._iframeWindow);
-    /** The pointer out of the way at the end: where it is left, a row keeps its hover fill for the specs that follow. */
-    function pointerAway() {
-        const u = win.windowUtils, x = win.innerWidth - 3, y = win.innerHeight - 3;
-        if (typeof u.sendMouseEvent === "function") u.sendMouseEvent("mousemove", x, y, 0, 0, 0);
-        else win.synthesizeMouseEvent("mousemove", x, y, { button: 0, clickCount: 0 });
-    }
     async function rightClick(el) {
         const b = el.getBoundingClientRect(), x = b.left + Math.min(40, b.width / 2), y = b.top + b.height / 2, u = iwin.windowUtils;
         for (const t of ["mousedown", "mouseup", "contextmenu"]) {
@@ -56,7 +50,7 @@ describe("Weavero — the right-click menu of a row of the reader's Bookmarks", 
         try { await wv._bmReaderRemove(att.libraryID, att.key, bm.id); await wv._bmReaderRemove(att.libraryID, att.key, folder.id); } catch (e) {}
         wvT.closeReaderTab(reader);
         await wvT.erase(att);
-        pointerAway();
+        wvT.pointerAway(win);   // left where the last press was: a row keeps its hover, or opens under it, in the specs after
         if (sortWas === undefined) Zotero.Prefs.clear(PREF); else Zotero.Prefs.set(PREF, sortWas);
     });
 

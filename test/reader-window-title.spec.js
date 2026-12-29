@@ -66,6 +66,17 @@ describe("Weavero — a reader window is named after the tab it shows", function
         assert.match(title(), PDF, "the PDF shown again, its title computed again");
     });
 
+    // Who asks Zotero to open a document goes on with the reader it gives back (scrolls it, marks a place): for one
+    // already open here it was nothing (2026-12-28).
+    it("opening its PDF again shows it here and gives its reader, as Zotero's own open does", async function () {
+        wv._wvWTSwitch(w, tabOf(note).id);
+        const n = windows().length, r = await Zotero.Reader.open(pdf.id);
+        assert.strictEqual(windows().length, n, "no window more");
+        assert.strictEqual(w._wvWT.activeId, tabOf(pdf).id, "its tab shown");
+        assert.isOk(r, "a reader");
+        assert.strictEqual(r, tabOf(pdf).reader);
+    });
+
     it("a note whose first line changes: the window and its tab follow", async function () {
         wv._wvWTSwitch(w, tabOf(note).id);
         note.setNote("<p>WV-TEST title second line</p>");

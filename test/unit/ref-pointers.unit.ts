@@ -1,5 +1,5 @@
 // Node-tier unit tests for src/lib/ref-pointers.ts: the notes that only point to another note.
-import { wvRefWithoutPointers } from "../../src/lib/ref-pointers";
+import { wvRefPoints, wvRefPointsOnly, wvRefWithoutPointers } from "../../src/lib/ref-pointers";
 import { wvStepsNow } from "../../src/lib/steps";
 import { expect } from "chai";
 
@@ -37,5 +37,18 @@ describe("lib/ref-pointers -- wvRefWithoutPointers(): \"a. a. O.\" in a book of 
     it("no pointer: the very same list", () => {
         const none = notes.filter((e) => !said(e.text));
         expect(wvStepsNow(wvRefWithoutPointers(none))).to.equal(none);
+    });
+});
+
+describe("lib/ref-pointers -- \"l. c.\" and the initials L. C. (rolling review 2026-12-28)", () => {
+    it("initials printed without a space before the name are no pointer", () => {
+        for (const t of ["L.C.Tolver, Drop Lett. 12, 345 (1998).", "3 L.C.Tolver, Drop Lett. 12, 345 (1998).", "K.L.C.Hunder, Drop Lett. 12, 345 (1998).", "L.C.Tolver and R.Tosk, Folding of cold cranes on plates, Drop Lett. 12, 345 (1998).", "L. C.Tolver, Drop Lett. 12 (1998).",
+            "Hunder, L.C.G., The relaxed drop, Drop Lett. 5 (2001), 131.", "Hunder, F.P.L.C.S., Drops at speed, Report B109, 1953.", "R.Tosk, L.C.Pellwick, Drop Lett. 12, 345 (1998).", "L.C. Tolver, Drop Lett. 12, 345 (1998).", "L. C. Tolver, Drop Lett. 12, 345 (1998)."]) {
+            expect(wvRefPoints(t), t).to.equal(false);
+            expect(wvRefPointsOnly(t), t).to.equal(false);
+        }
+    });
+    it("the pointers stay, with a letter right after them too", () => {
+        for (const t of ["l.c.p. 123", "l. c.p. 123.", "Tolver, l.c.pp. 12-13.", "L.c.p. 123", "L.C.p. 123", "L.C.1", "L.C.7, p. 5", "[l.C.1)], 27", "Tolver, l.c.S. 40.", "Tolver, l.c. ante p. 123.", "l. c., p. 5", "Voir L c. 7) b) p. 56-66.", "loc. cit. p. 5", "op.cit, p. 5", "Ibid., p. 12.", "Ebd. S. 4", "Tolver (1931), a. a. O., S. 40."]) expect(wvRefPointsOnly(t), t).to.equal(true);
     });
 });

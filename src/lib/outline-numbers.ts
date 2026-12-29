@@ -44,8 +44,9 @@ export const NUM_WORDS = ["one", "two", "three", "four", "five", "six", "seven",
 
 /** Rule 18: a Contents entry's label: its kind and its numbering's parts. */
 export function wvTocKind(t: string): { kind: WvOlTocEntry["kind"]; parts: string[] } {
-    let m = /^\s*(part|partie|teil)\b/i.exec(t);
-    if (m) return { kind: "part", parts: [] };
+    let m = /^\s*(part|partie|teil)\b(?:([-\u2010\u2011])|\s+)?(\p{L}{2,})?/iu.exec(t.normalize("NFC"));
+    // Not "Part-load behaviour of weirs", "Part of the flow": a word joined to it, or in small letters after it, that is no number.
+    if (m && !(m[3] && (m[2] || /^\p{Ll}/u.test(m[3])) && !/^(?:[ivxlc]+|une|deux|trois|quatre|cinq|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt|premi(?:er|[eè]re)|seconde?|\p{L}+i[eè]me|(?:eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|zwanzig)(?:s?te[rs]?)?|(?:ers|drit|sieb)te[rs]?|the|first|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/iu.test(m[3]) && !NUM_WORDS.includes(m[3].toLowerCase()))) return { kind: "part", parts: [] };
     m = /^\s*(?:chapter|chapitre|kapitel|lecture|chap\.?)(?!\p{L})\s*(\d+|[a-z]+)?/iu.exec(t);
     if (m) return { kind: "chapter", parts: [m[1] ? (romanValue(m[1].toUpperCase()) ? String(romanValue(m[1].toUpperCase())) : String(NUM_WORDS.indexOf(m[1].toLowerCase()) + 1 || m[1])) : ""] };
     if (/^\s*(?:appendix|appendices|annexes?|anhang)\b/i.test(t)) return { kind: "appendix", parts: [] };
@@ -172,16 +173,18 @@ export function wvTocMissed(heads: Node[], lastPage: number, said: string, bare:
 export function wvTocAround<N extends Node>(tree: N[], root: N[], toc: WvOlToc, plain: (n: N) => N, word: (t: string) => boolean, norm: (t: string) => string): N[] {
     const pageOf = (n: Node) => (n.position ? n.position.pageIndex : -1), out = tree.slice(), es = toc.entries;
     const landed = (e: WvOlTocEntry) => e.landed && !e.roman && e.pageIndex != null;
+    const first = Math.min(tree.length && tree[0].position ? tree[0].position.pageIndex : 0, toc.contentsPage);
+    /** Before the Contents: put in below, once and in the order of the pages. */
+    const front = (n: N) => pageOf(n) >= 0 && pageOf(n) < first && word(n.title);
     es.forEach((c, k) => {
         if (c.landed || c.roman || c.kind === "num" || (c.kind === "none" && !word(c.title))) return;
         const next = es.slice(k + 1).find(landed);
         if (next && !c.chapter) return;
         const from = Math.max(-1, ...es.slice(0, k).filter(landed).map((e) => e.pageIndex as number)), to = next ? next.pageIndex as number : Infinity;
         const n = root.find((x) => pageOf(x) > from && pageOf(x) <= to && norm(x.title) === norm(c.title));
-        if (!n) return;
+        if (!n || front(n)) return;
         const at = out.findIndex((x) => pageOf(x) >= pageOf(n));
         out.splice(at < 0 ? out.length : at, 0, plain(n));
     });
-    const first = Math.min(tree.length && tree[0].position ? tree[0].position.pageIndex : 0, toc.contentsPage);
-    return [...root.filter((n) => pageOf(n) >= 0 && pageOf(n) < first && word(n.title)).map(plain), ...out];
+    return [...root.filter(front).map(plain), ...out];
 }

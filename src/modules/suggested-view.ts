@@ -25,6 +25,7 @@ import { wvLfFold } from "../lib/list-filter";
 import { wvPpEm } from "../lib/people-list";
 import { wvCoFailed, wvCoRefText, wvCoUrl, wvCoWhy } from "../lib/cited-online";
 import type { WvCoWhy, WvCoWork } from "../lib/cited-online";
+import { wvDoiUrl } from "../lib/text";
 import { wvOvNameOf } from "../lib/overview";
 import { WV_CK_MAX_FILES } from "../lib/cited-keep";
 import { WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS, wvStepClock } from "../lib/ref-citedby";
@@ -902,7 +903,7 @@ export class WvSgTabView {
     private row(P: WvSgHost, c: WvSgCalc, list: HTMLElement, r: WvSgRow, hit: WvRefsHit | null, draw: WvSgDraw): HTMLElement {
         const { doc } = draw, ways = WV_SG_WAYS.filter((w) => r[w].length > 0), text = c.texts.get(r.key) || "";
         const work: WvCoWork = r.work || { id: r.key, doi: r.doi, title: text, year: r.year ? String(r.year) : "", authors: r.ref && r.ref.first ? [r.ref.first] : [], pub: "" };
-        const row = P._wvCbOnlineRow(list, work, draw, hit, { tip: ways.map((w) => wvSgWhy(c, r, w)).join("\n"), entry: r.work || hit ? null : { text, rects: [], url: r.doi ? "https://doi.org/" + r.doi : "" } as WvRefsEntry });
+        const row = P._wvCbOnlineRow(list, work, draw, hit, { tip: ways.map((w) => wvSgWhy(c, r, w)).join("\n"), entry: r.work || hit ? null : { text, rects: [], url: r.doi ? wvDoiUrl(r.doi) : "" } as WvRefsEntry });
         const pub = wvPvNow(this.printed(c, r)), tx = pub && row.querySelector(".wv-cb-text")?.firstElementChild;
         if (tx) wvPvInto(tx, this.printed(c, r), !!hit && !P._wvRefsIx?.byDOI.has(r.doi));
         row.classList.add("wv-sg-row");
@@ -1168,7 +1169,7 @@ export class WvSgTabView {
         else void P._wvRefsWebOpen(this.menuCtx, this.entryOf(r), null).catch(log);
     }
     private get menuCtx(): WvSgCtx { return { wvLib: false, itemID: 0, _window: this.win, tabID: null, type: "pdf" }; }
-    private entryOf(r: WvSgRow): WvRefsEntry { return { text: r.work ? wvCoRefText(r.work) : this.calc?.texts.get(r.key) || "", rects: [], url: r.work ? wvCoUrl(r.work) : r.doi ? "https://doi.org/" + r.doi : "" } as WvRefsEntry; }
+    private entryOf(r: WvSgRow): WvRefsEntry { return { text: r.work ? wvCoRefText(r.work) : this.calc?.texts.get(r.key) || "", rects: [], url: r.work ? wvCoUrl(r.work) : r.doi ? wvDoiUrl(r.doi) : "" } as WvRefsEntry; }
     private menuOf(key: string, at: [number, number], el: Element): void {
         const P = wvSgLive(), c = this.calc, ctx = this.menuCtx;
         if (!P || !c) return;

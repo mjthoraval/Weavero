@@ -53,7 +53,7 @@ import { WvFdWhyCreator, WvFdWhyRow, wvFdWhy, wvFdWhyCreator, wvFdWhyFit, wvFdWh
 import { wvHanShown } from "../lib/people-han";
 import { wvLibBadgeEl, wvLibBadgeMarkup } from "../lib/library-badge";
 import { wvStr, wvL10n } from "../lib/l10n";
-import { wvHtmlEl, wvSetBoolAttr, wvTitlePlain } from "../lib/dom";
+import { winOf, wvHtmlEl, wvSetBoolAttr, wvTitlePlain } from "../lib/dom";
 import { wvRefDraw, wvRefOfItem } from "./ref-line";
 import { wvPaneClosed, wvPaneForget, wvPaneOnceOpen } from "../lib/pane-open";
 import { wvStoreRead, wvStoreWrite, wvStoreDir, wvStoreRetry, wvStoreRemove } from "../lib/store";
@@ -500,6 +500,9 @@ const WHY_ICON: Record<string, string> = {
  *  review 2026-12-02: item A's scoring ended after B was drawn, and A's
  *  reasons were drawn over B's; feeds-graphical.ts has the same guard). */
 const secGen: WeakMap<object, number> = new WeakMap();
+/** The list whose column settings a header click took, by the key Zotero keeps them under: `prefsId` (Zotero 11, where
+ *  a further library tab's list has an `id` with a suffix), `id` on Zotero 10. */
+const sortedFor: WeakMap<object, string> = new WeakMap();
 const secBump = (body: object): number => { const g = (secGen.get(body) || 0) + 1; secGen.set(body, g); return g; };
 
 const isFeedView = (v: any): boolean => {
@@ -2141,6 +2144,22 @@ class _FeedsMixin {
             if (typeof v._handleColumnSort === "function") {
                 wvWrap(v, "_handleColumnSort", "feeds", tag, (orig: any) => function (this: any, index: number) {
                     try { const lp: any = wvLivePlugin(); if (lp) lp._wvFdBeforeColumnSort(v, index); } catch (e) {}
+                    try { if (v._columnPrefs) sortedFor.set(v._columnPrefs, v.prefsId ?? v.id); } catch (e) { Zotero.logError(e); }
+                    return orig.apply(this, arguments);
+                });
+            }
+            // Zotero stores the settings a header click took once the sort has ended, for the list shown by then: a feed's
+            // went to the library when the user had gone there meanwhile (10.0.11, 2026-12-28). The list left keeps
+            // its new sort: Zotero 10 saves its settings, changed at the click, as it goes (itemTree.jsx setId); Zotero 11
+            // reads the window's own copy first, which only this store brings up to date (zoteroPane.js).
+            // Guard: test/feeds.spec.js "a sort that ends after the user went to the library".
+            if (typeof v._storeColumnPrefs === "function") {
+                wvWrap(v, "_storeColumnPrefs", "feeds", tag, (orig) => function (this: unknown, prefs: object) {
+                    const of = prefs && sortedFor.get(prefs);
+                    if (of && of !== (v.prefsId ?? v.id)) {
+                        try { winOf(v.domEl)?.ZoteroPane?.setItemTreeColumnPrefs?.(of, prefs); } catch (e) { Zotero.logError(e); }
+                        return;
+                    }
                     return orig.apply(this, arguments);
                 });
             }
@@ -2159,7 +2178,7 @@ class _FeedsMixin {
         for (const w of wvMainWins()) { try { all.push(...this._wvFdViewsOf(w)); } catch (e) {} }
         for (const v of all) {
             let had = false;
-            for (const m of ["getSortField", "getSortDirection", "getSortFields", "_handleColumnSort"]) { try { if (wvUnwrap(v, m, "feeds")) had = true; } catch (e) {} }
+            for (const m of ["getSortField", "getSortDirection", "getSortFields", "_handleColumnSort", "_storeColumnPrefs"]) { try { if (wvUnwrap(v, m, "feeds")) had = true; } catch (e) {} }
             if (!had) continue;
             // The table's props keep `this._handleColumnSort` from the last render (the
             // wrapper) until the view renders again: render now (zzz-disable-leftovers).

@@ -17,6 +17,7 @@ interface OhItem {
     isPDFAttachment?(): boolean;
     isEPUBAttachment?(): boolean;
     isSnapshotAttachment?(): boolean;
+    attachmentReaderType?: string;
 }
 declare const Zotero: {
     Items: { get(id: number): OhItem | false | null | undefined };
@@ -39,7 +40,8 @@ export function wvOpenHow(r: { ids: number[] | null; url: string; pdf?: boolean 
         const item = Zotero.Items.get(r.ids[0]);
         // A group's item not loaded yet: what the caller knows of it.
         if (!item) return typeof r.pdf === "boolean" ? (r.pdf ? "file" : "online") : "";
-        const typeOf = (a: OhItem): string => (a.isPDFAttachment && a.isPDFAttachment() ? "pdf"
+        // An HTML file added from the disk is no isSnapshotAttachment(), and the reader opens it as one (2026-12-28).
+        const typeOf = (a: OhItem): string => a.attachmentReaderType || (a.isPDFAttachment && a.isPDFAttachment() ? "pdf"
             : a.isSnapshotAttachment && a.isSnapshotAttachment() ? "snapshot"
                 : a.isEPUBAttachment && a.isEPUBAttachment() ? "epub" : "file");
         let linked = 3;

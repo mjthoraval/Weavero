@@ -712,9 +712,10 @@ class AddMissingMixin {
     }
 
     /** Zotero's Add Item by Identifier for one identifier (lookup.js), the record first, then its save (add-record.ts): the
-     *  items saved. `found`: told once the record is there. `fits`: asked of it before the save. */
-    async _wvAmLookup(ident: WvAtIdentifier, t: WvAtTarget, found?: () => void, fits?: (r: WvRecord) => boolean): Promise<WvAmItem[]> {
+     *  items saved. `found`: told once the record is there. `fits`: asked of it before the save. `lead`: given the lookup before it starts. */
+    async _wvAmLookup(ident: WvAtIdentifier, t: WvAtTarget, found?: () => void, fits?: (r: WvRecord) => boolean, lead?: (tr: object) => void): Promise<WvAmItem[]> {
         const tr = new Zotero.Translate.Search();
+        if (lead) lead(tr);
         tr.setIdentifier({ [ident.key]: ident.value });
         // Lenient about translators, as lookup.js is.
         const translators = await tr.getTranslators();

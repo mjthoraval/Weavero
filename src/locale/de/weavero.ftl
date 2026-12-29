@@ -2610,6 +2610,72 @@ weavero-outline-empty-hint = Wählen Sie Text im Dokument aus, dann Rechtsklick 
 weavero-outline-create-button = Gliederung erstellen
     .title = Eine bearbeitbare Gliederung für dieses Dokument beginnen
 weavero-outline-search-no-match = Keine Gliederungseinträge passen zur Suche.
+
+weavero-olv-views = Ansichten der Gliederung
+weavero-olv-view = { $kind ->
+    [figure] Abbildungen
+    [table] Tabellen
+    [equation] Gleichungen
+   *[section] Abschnitte
+ }
+weavero-olv-view-tip = { $kind ->
+    [figure] Abbildungen ({ $count })
+    [table] Tabellen ({ $count })
+    [equation] Gleichungen ({ $count })
+   *[section] Abschnitte ({ $count })
+ }
+weavero-olv-tile-hint = { $state ->
+    [on] Diese werden angezeigt · erneut klicken: sie weglassen
+   *[off] Klick: auch diese anzeigen · Alt+Klick: diese ausblenden
+ }
+weavero-olv-view-none = { $kind ->
+    [figure] Keine Abbildungen in diesem Dokument gefunden
+    [table] Keine Tabellen in diesem Dokument gefunden
+    [equation] Keine nummerierten Gleichungen in diesem Dokument gefunden
+   *[section] Keine Abschnitte in diesem Dokument gefunden
+ }
+weavero-olv-no-match = { $kind ->
+    [figure] Keine Abbildungen passen zur Suche.
+    [table] Keine Tabellen passen zur Suche.
+    [several] Nichts passt zur Suche.
+   *[equation] Keine Gleichungen passen zur Suche.
+ }
+weavero-menu-olv-copy-caption =
+    .label = Bildunterschrift kopieren
+weavero-menu-olv-mentions = Im Text gefundene Erwähnungen
+weavero-olv-mentions-tip = Im Text gefundene Erwähnungen
+weavero-olv-mentions-head = Erwähnungen · { $count }
+weavero-olv-came = Zurück zur Ausgangsstelle
+weavero-olv-pages = S. { $pages }
+weavero-looks-layers = Markierungen, Links und Farben im PDF
+weavero-looks-layers-tip = Die Markierungen am Rand, die Links, die Weavero auf den Wörtern ergänzt, die Farben und die Symbole an Anmerkungen. Die Links, die mit den Referenzen kommen, bleiben.
+weavero-looks-colors = Farben für Abbildungen, Tabellen und Gleichungen
+weavero-looks-colors-tip = Die Farben der Wörter, die eine Abbildung, eine Tabelle oder eine Gleichung nennen
+weavero-looks-previews = Vorschau beim Überfahren
+weavero-looks-previews-tip = Zotero öffnet diese Pop-ups, wenn Sie auf ein Zitat, eine Abbildung, eine Gleichung oder einen Link zeigen. Weavero ergänzt ganze Abbildungen und Gleichungen, den hervorgehobenen zitierten Eintrag und die Karten der Referenzen. Ausgeschaltet öffnet sich kein Pop-up
+weavero-looks-own = Von Weavero hinzugefügt
+weavero-looks-zotero = In Zotero eingebaut, von Weavero erweitert
+weavero-olv-caption-more = { $state ->
+    [less] Weniger anzeigen
+   *[more] Mehr anzeigen
+ }
+weavero-olv-source-tip = { $to ->
+    [paper] Zitierten Artikel öffnen
+    [library] Zitierten Artikel in der Bibliothek anzeigen
+   *[entry] Im Literaturverzeichnis anzeigen
+ }
+weavero-olv-modes = Darstellung der Gliederung
+weavero-olv-mode-tip = { $mode ->
+    [graph] Grafische Ansicht
+   *[text] Textansicht
+ }
+weavero-olv-mode-none = Keine Abbildungen, Tabellen oder nummerierten Gleichungen in diesem Dokument gefunden
+weavero-olv-size-tip = { $platform ->
+    [mac] ⌘
+   *[other] Strg
+ }+Mausrad ändert die Größe der Abbildungen
+weavero-olv-all-hidden = Alles ist ausgeblendet.
+weavero-olv-show-all = Alles anzeigen
 weavero-outline-row-tip = Doppelklick zum Umbenennen, Rechtsklick für mehr
 weavero-outline-kind-box-tip = Infokasten / Kasten
 weavero-outline-pin-title = Nadel auf Seite { $page }
@@ -7064,7 +7130,6 @@ weavero-addmiss-crossref-down = { $who } hat nicht geantwortet: nichts hinzugef�
 weavero-addmiss-cr-slow = { $who } ist langsam, es wird weiter gewartet…
 weavero-addmiss-cr-wait = { $who } bittet zu warten: gleich folgt ein neuer Versuch…
 weavero-addmiss-cr-again = { $who } hat nicht geantwortet: gleich folgt ein neuer Versuch…
-weavero-addmiss-cr-wait-until = { $who } bittet zu warten: Zotero versucht es um { $time } erneut.
 weavero-addmiss-cr-refused = { $who } hat die Anfrage vorerst abgelehnt: nichts hinzugefügt
 weavero-addmiss-cr-until = { $who } bittet, bis { $time } zu warten: nichts hinzugefügt
 weavero-addmiss-cr-rest = Nicht angefragt: { $who } hat nicht geantwortet

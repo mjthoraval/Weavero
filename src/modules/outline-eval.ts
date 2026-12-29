@@ -341,7 +341,7 @@ class _OutlineEvalMixin {
                             try { opened = await Zotero.Reader.open(att.id, null, { openInBackground: true }); } catch (_) {}
                             if (!opened) await sleep(600);
                         }
-                        if (!opened) throw new Error("open failed");
+                        if (!opened || !opened.tabID) throw new Error("open failed");   // a reader window shows it: no tab to read
                         tabID = opened.tabID;
                         const t0 = Date.now();
                         let pdfDoc: any = null;

@@ -31,12 +31,6 @@ describe("Weavero — the end of an outline entry's Edit Position", function () 
         if (typeof u.sendMouseEvent === "function") u.sendMouseEvent(type, x, y, button, 1, 0, false, 0, 1, false, false, held);
         else w.synthesizeMouseEvent(type, x, y, { button, clickCount: 1, buttons: held });
     }
-    /** The pointer out of the way at the end: where it is left, a row keeps its hover fill for the specs that follow. */
-    function pointerAway() {
-        const u = win.windowUtils, x = win.innerWidth - 3, y = win.innerHeight - 3;
-        if (typeof u.sendMouseEvent === "function") u.sendMouseEvent("mousemove", x, y, 0, 0, 0);
-        else win.synthesizeMouseEvent("mousemove", x, y, { button: 0, clickCount: 0 });
-    }
     /** Through the entry's own menu, as by hand. */
     async function choose(title, label) {
         const i = indexOf(title);
@@ -67,7 +61,7 @@ describe("Weavero — the end of an outline entry's Edit Position", function () 
         try { await wv._wvOutlineRevert(att.libraryID, att.key); wv._wvUndoClear(scope()); } catch (e) {}
         wvT.closeReaderTab(reader);
         await wvT.erase(att);
-        pointerAway();
+        wvT.pointerAway(win);   // left where the last press was: a row keeps its hover, or opens under it, in the specs after
     }
     const focusRow = () => { win.focus(); iwin.focus(); const r = idoc.querySelector(".wv-outline-row"); r.setAttribute("tabindex", "-1"); r.focus(); };
     const focusPage = () => { win.focus(); page().win.focus(); };

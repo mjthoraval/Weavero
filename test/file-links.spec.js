@@ -293,6 +293,83 @@ describe("Weavero — file links always ask, and never reach another computer", 
         Zotero.Prefs.clear("weavero.remoteFileLinksOpened");
     });
 
+    // The real launchers, on a file that counts what is asked of it; `win`: as on Windows.
+    const counting = (win, fn) => {
+        const isWin = Zotero.isWin, toFile = Zotero.File.pathToFile, n = { launch: [], reveal: [] };
+        delete wv._wvLaunchPath;
+        try {
+            /** @type {any} */ (Zotero).isWin = win;
+            assert.strictEqual(Zotero.isWin, win, "fixture: the platform");
+            Zotero.File.pathToFile = (p) => /** @type {any} */ ({ path: p, launch: () => { n.launch.push(p); }, reveal: () => { n.reveal.push(p); } });
+            fn(n);
+        }
+        finally { Zotero.File.pathToFile = toFile; /** @type {any} */ (Zotero).isWin = isWin; }
+    };
+
+    it("on, Windows: a folder on another computer named like a script asks once and is shown in its place, remembered or not", () => {
+        allOn();
+        Zotero.Prefs.set("weavero.remoteFileLinks", true);
+        Zotero.Prefs.clear("weavero.remoteFileLinksOpened");
+        record();
+        stubRemote();
+        const url = "file://wv-test-srv.invalid/share/three.js/", unc = "\\\\wv-test-srv.invalid\\share\\three.js\\";
+        counting(true, (n) => {
+            wv._launchURL(url);
+            assert.deepEqual([asked, n, remembered()], [[unc], { launch: [], reveal: [] }, []], "Cancel: nothing");
+            answer = true;
+            wv._launchURL(url);
+            assert.deepEqual([asked.length, n, remembered()], [2, { launch: [], reveal: [unc] }, [unc]], "the first Open");
+            wv._launchURL(url);
+            assert.deepEqual([asked.length, n], [2, { launch: [], reveal: [unc, unc] }], "remembered: no question, shown again");
+            // A file opens by its plain path.
+            wv._launchURL("file://wv-test-srv.invalid/share/b/../notes.pdf%20.");
+            assert.deepEqual([asked[2], n.launch], ["\\\\wv-test-srv.invalid\\share\\notes.pdf", ["\\\\wv-test-srv.invalid\\share\\notes.pdf"]]);
+            n.launch = [];
+            // Any other folder or file opens as before.
+            wv._launchURL("file://wv-test-srv.invalid/share/data/");
+            assert.deepEqual([n.launch, n.reveal.length], [["\\\\wv-test-srv.invalid\\share\\data\\"], 2]);
+        });
+        assert.deepEqual([launched, opened, refused], [[], [], []]);
+        Zotero.Prefs.clear("weavero.remoteFileLinksOpened");
+    });
+
+    it("on: what the system would run is refused, remembered or not", () => {
+        allOn();
+        Zotero.Prefs.set("weavero.remoteFileLinks", true);
+        const S = "file://wv-test-srv.invalid/share/";
+        for (const win of [true, false]) {
+            Zotero.Prefs.clear("weavero.remoteFileLinksOpened");
+            record();
+            stubRemote();
+            answer = true;
+            const urls = ["setup.exe/.", "setup.exe/a/..", "setup.exe%20.", "setup.exe/%20", "setup.exe/.%20.", "setup.exe%00", "setup.exe%00.pdf"].map((x) => S + x);
+            if (win) urls.push(S + "Papers.lnk/");
+            else urls.push(S + "Tool.app/", S + "Tool.app/./", S + "x.command/", S + "x.desktop/", S + "x.jar/", S + "Tool.app/b%2Fc/..", S + "Tool.app//..");
+            for (const u of urls) wv._wvRemoteFileLinksRemember(wvT.lib().wvRemoteFileTarget(u).key);
+            counting(win, (n) => {
+                for (const u of urls) wv._launchURL(u);
+                assert.deepEqual([n, opened, asked, launched], [{ launch: [], reveal: [] }, [], [], []], win ? "Windows" : "elsewhere");
+            });
+            assert.lengthOf(refused, urls.length, "each one said");
+        }
+        Zotero.Prefs.clear("weavero.remoteFileLinksOpened");
+    });
+
+    it("on, not Windows: a folder on another computer named three.js opens as any other", () => {
+        allOn();
+        Zotero.Prefs.set("weavero.remoteFileLinks", true);
+        Zotero.Prefs.clear("weavero.remoteFileLinksOpened");
+        record();
+        stubRemote();
+        answer = true;
+        const url = "file://wv-test-srv.invalid/share/three.js/";
+        counting(false, (n) => {
+            wv._launchURL(url);
+            assert.deepEqual([asked.length, opened, n, refused], [1, [url], { launch: [], reveal: [] }, []]);
+        });
+        Zotero.Prefs.clear("weavero.remoteFileLinksOpened");
+    });
+
     it("the launch goes to the system directly, never through a prompting call (source contracts)", () => {
         const path = wvT.src("_wvLaunchPath");
         assert.match(path, /\.launch\(\)/, "Windows: nsIFile.launch (ShellExecute), as Zotero.launchFile does first");

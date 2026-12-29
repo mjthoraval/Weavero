@@ -1164,6 +1164,13 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
             }
         },
     },
+    // The switches in the reader's Appearance popup (reader-looks.ts, 2026-12-27).
+    {
+        keys: ["extensions.zotero.weavero.readerPageLayers", "extensions.zotero.weavero.readerPageColors", "extensions.zotero.weavero.readerPagePreviews"],
+        run(p) {
+            p._wvLooksChanged();
+        },
+    },
     // The default attachment's options (attachments.ts, 1.2.1-defpane.1):
     // the cached default / automatic pair goes (the master switch gates the
     // default) and every item pane's Attachments and Notes sections redraw.

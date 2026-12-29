@@ -56,3 +56,10 @@ function attrs(el: Element): void {
         else if (v !== a.value) el.setAttribute(a.name, v);
     }
 }
+
+/** The address of a link in a citation style's output. Zotero hands citeproc a DOI already escaped, and citeproc escapes it
+ *  again in the link it writes: "%2523" for "#", a page doi.org does not have (2026-12-28). One escape is taken off a
+ *  doi.org address that has two; any other address is left as written. */
+export function wvStyleHref(href: string): string {
+    return /^https?:\/\/(?:dx\.)?doi\.org\//i.test(href) ? href.replace(/%25([0-9a-f]{2})/gi, "%$1") : href;
+}

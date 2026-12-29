@@ -134,7 +134,7 @@ export function* wvScAuthorsSteps(papers: ScPapers, selfIds: ReadonlySet<string>
         const bySelf = p.oa.some((a) => selfIds.has(a.id));
         const list: Named[] = p.oa.map((o) => (wvOaNobodysName(o.name) && !selfIds.has(o.id) ? { name: o.name, id: "" } : o)).map((a) => Object.assign({}, split(a.name), { id: (oneOf && oneOf.get(a.id)) || a.id, self: !a.id || !bySelf ? undefined : selfIds.has(a.id) }));
         const byLast = new Map<string, Named[]>();
-        const put = (a: Named) => { const k = wvPpLastKey(a.last, a.first), l = byLast.get(k); if (l) l.push(a); else byLast.set(k, [a]); };
+        const put = (a: Named) => { const k = wvPpLastKey(a.last, a.first), l = byLast.get(k); if (!l) byLast.set(k, [a]); else if (!l.includes(a)) l.push(a); };
         for (const a of list) put(a);
         const oaN = list.length;
         for (const copy of p.copies) {

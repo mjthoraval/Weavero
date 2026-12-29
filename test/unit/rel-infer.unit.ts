@@ -93,6 +93,12 @@ describe("lib/rel-infer — the guards", () => {
         const r = wvTrInferPart(sec(), [rel(BOOK, { rejected: true }), rel({ ...BOOK })]);
         expect(r).to.deep.include({ result: "partOf", whole: 1 });
     });
+    it("G6: a number and a year, or a text, are not two editions; two numbers, or two years, are (12271924-1 M1)", () => {
+        const both = (x: string, y: string) => wvTrInferMatch(sec({ edition: x }), { ...BOOK, edition: y });
+        for (const [x, y] of [["11th ed.", "Eleventh edition"], ["2012 edition", "1st ed. 2012"], ["Revised edition", "2nd rev. ed."]]) expect(both(x, y), x + " / " + y).to.equal("title");
+        for (const [x, y] of [["11th ed.", "Twelfth edition"], ["2012 edition", "2015 edition"], ["2nd", "3rd"]]) expect(both(x, y), x + " / " + y).to.equal(null);
+    });
+
     it("G5, G6: a volume or an edition on one side only refuses nothing", () => {
         expect(wvTrInferMatch(sec(), { ...BOOK, volume: "2" })).to.equal("title");
         expect(wvTrInferMatch(sec({ volume: "2" }), BOOK)).to.equal("title");

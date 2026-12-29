@@ -54,7 +54,7 @@ describe("Weavero — a bookmark's hover card does not outlive a reload", functi
     });
 
     after(async function () {
-        try { if (canPoint()) moveTo(win.innerWidth - 5, win.innerHeight - 5); } catch (e) {}
+        try { wvT.pointerAway(win); } catch (e) {}   // the corner every spec leaves it in
         const p = wv();
         try { if (p) p._wvReaderHideBmHoverCard(doc); } catch (e) {}
         try { if (p) p._wvBmpRestore(win, paneFound); } catch (e) {}

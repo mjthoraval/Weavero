@@ -617,6 +617,22 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
             await backAs(doc, want);
         });
 
+        it("a start with the window still there, its own first tab closed (an update of the plugin): not opened a second time", async function () {
+            const w = await openWindow(C), want = ids([A, B]), real = R.open, had = own(R, "open"), opened = [];
+            await mount(w, A, B);
+            wv._wvWTCloseTab(w, w._wvWT.tabs.find((t) => t.native).id);
+            const doc = await quit();
+            assert.deepEqual([strips(), inDoc(doc), doc.windows.filter((e) => /^reader/.test(e.kind)).map((e) => e.kind)], [want, want, ["reader-orphan"]], "fixture: one window, without its own first tab");
+            R.open = function (id) { opened.push(id); return real.apply(R, arguments); };
+            try {
+                await start(doc, async () => {
+                    assert.deepEqual({ strips: await settled(strips, want), opened }, { strips: want, opened: [] });
+                    assert.isTrue(await wvT.waitFor(() => !wv._wvWTRestoreActive, 10000), "the restore is over");
+                });
+            }
+            finally { if (had) R.open = real; else delete R.open; }
+        });
+
         for (const [how, windows, want] of /** @type {Array<[string, () => any[], () => string[]]>} */ ([
             ["", () => [orphan(A, B), anchored(A, C)], () => ids([A, B], [A, C])],
             [", one with only that document", () => [anchored(A, B), orphan(A)], () => ids([A, B], [A])],

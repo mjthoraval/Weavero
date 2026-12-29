@@ -86,4 +86,26 @@ describe("Weavero — the reference card's entry opens its links through the lau
         finally { box.remove(); delete wv._launchURL; }
         assert.deepEqual(calls, [urls[0]], "the click opened it through the launcher");
     });
+
+    // citeproc-js escapes the DOI in the link it writes, and Zotero hands it one already escaped: "%2523" for "#",
+    // which doi.org does not find (old Wiley DOIs; 2026-12-28).
+    it("a DOI with signs an address escapes: its link holds them escaped once", async () => {
+        const doi = "10.1002/(SICI)1097-0363(19990815)30:7<921::AID-FLD872>3.0.CO;2-#";
+        const it = new Zotero.Item("journalArticle");
+        it.setField("title", "WV-TEST card DOI");
+        it.setField("DOI", doi);
+        await it.saveTx();
+        try {
+            const box = await drawn(wvT.win().document, it);
+            assert.isOk(box, "drawn");
+            const urls = Array.from(box.querySelectorAll("a")).map((a) => a.getAttribute("data-wv-url")).filter((u) => /doi\.org/.test(u || ""));
+            assert.isAbove(urls.length, 0, "the style wrote the DOI's link");
+            for (const u of urls) {
+                assert.notMatch(u, /%25/, "escaped once");
+                assert.notInclude(u, "#");
+                assert.strictEqual(decodeURIComponent(u.replace(/^https?:\/\/doi\.org\//, "")).toLowerCase(), doi.toLowerCase());
+            }
+        }
+        finally { await it.eraseTx(); }
+    });
 });

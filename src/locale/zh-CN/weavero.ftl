@@ -2487,6 +2487,72 @@ weavero-outline-empty-hint = 在文档中选择文本，然后右键单击 →�
 weavero-outline-create-button = 创建大纲
     .title = 为此文档创建一个可编辑的大纲
 weavero-outline-search-no-match = 没有与搜索匹配的大纲项。
+
+weavero-olv-views = 大纲视图
+weavero-olv-view = { $kind ->
+    [figure] 图
+    [table] 表
+    [equation] 公式
+   *[section] 章节
+ }
+weavero-olv-view-tip = { $kind ->
+    [figure] 图（{ $count }）
+    [table] 表（{ $count }）
+    [equation] 公式（{ $count }）
+   *[section] 章节（{ $count }）
+ }
+weavero-olv-tile-hint = { $state ->
+    [on] 这些已显示 · 再次单击：移除它们
+   *[off] 单击：同时显示这些 · Alt+单击：隐藏这些
+ }
+weavero-olv-view-none = { $kind ->
+    [figure] 未在此文档中找到图
+    [table] 未在此文档中找到表
+    [equation] 未在此文档中找到带编号的公式
+   *[section] 未在此文档中找到章节
+ }
+weavero-olv-no-match = { $kind ->
+    [figure] 没有与搜索匹配的图。
+    [table] 没有与搜索匹配的表。
+    [several] 没有与搜索匹配的内容。
+   *[equation] 没有与搜索匹配的公式。
+ }
+weavero-menu-olv-copy-caption =
+    .label = 复制图注
+weavero-menu-olv-mentions = 正文中找到的提及
+weavero-olv-mentions-tip = 正文中找到的提及
+weavero-olv-mentions-head = 提及 · { $count }
+weavero-olv-came = 返回跳转前的位置
+weavero-olv-pages = 第 { $pages } 页
+weavero-looks-layers = PDF 中的标记、链接和颜色
+weavero-looks-layers-tip = 页边标记、Weavero 在文字上添加的链接、颜色以及注释徽标。随“参考文献”而来的链接会保留。
+weavero-looks-colors = 图、表和公式的颜色
+weavero-looks-colors-tip = 提及图、表或公式的文字的颜色
+weavero-looks-previews = 悬停预览
+weavero-looks-previews-tip = 指向引文、图、公式或链接时，Zotero 会打开这些弹出窗口。Weavero 在其中加入完整的图和公式、高亮显示的被引条目以及参考文献卡片。关闭后不再打开任何弹出窗口
+weavero-looks-own = 由 Weavero 添加
+weavero-looks-zotero = Zotero 自带，由 Weavero 增强
+weavero-olv-caption-more = { $state ->
+    [less] 收起
+   *[more] 展开
+ }
+weavero-olv-source-tip = { $to ->
+    [paper] 打开被引论文
+    [library] 在文库中显示被引论文
+   *[entry] 在参考文献列表中显示
+ }
+weavero-olv-modes = 大纲显示方式
+weavero-olv-mode-tip = { $mode ->
+    [graph] 图形视图
+   *[text] 文本视图
+ }
+weavero-olv-mode-none = 未在此文档中找到图、表或带编号的公式
+weavero-olv-size-tip = { $platform ->
+    [mac] ⌘
+   *[other] Ctrl
+ }+滚轮可调整图的大小
+weavero-olv-all-hidden = 所有内容均已隐藏。
+weavero-olv-show-all = 全部显示
 weavero-outline-row-tip = 双击可重命名，右键单击查看更多
 weavero-outline-kind-box-tip = 边栏/方框
 weavero-outline-pin-title = 第 { $page } 页图钉
@@ -6663,7 +6729,6 @@ weavero-addmiss-crossref-down = { $who } 未响应：未添加任何内容
 weavero-addmiss-cr-slow = { $who } 响应缓慢，仍在等待…
 weavero-addmiss-cr-wait = { $who } 要求等待：稍后重试…
 weavero-addmiss-cr-again = { $who } 未响应：稍后重试…
-weavero-addmiss-cr-wait-until = { $who } 要求等待：Zotero 将在 { $time } 重试。
 weavero-addmiss-cr-refused = { $who } 暂时拒绝了请求：未添加任何内容
 weavero-addmiss-cr-until = { $who } 要求等到 { $time }：未添加任何内容
 weavero-addmiss-cr-rest = 未查询：{ $who } 没有响应

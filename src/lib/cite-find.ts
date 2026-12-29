@@ -353,13 +353,13 @@ const OBJ_WORD = /(?<![\p{L}])(Figures?|FIGURES?|figures?|Figs?\.|FIGS?\.|figs?\
  *  "表 3", "由式(4)", "公式（4）", "方程(4)". No space stands before the word, so the character before it tells:
  *  never the end of another word -- 代表 3 (stands for 3), 发表 2 (published 2), 地图 (a map), 方式(1) (a way).
  *  An equation only by its number in brackets. */
-const HAN_WORD = /(?<![地视視意构構框截附草蓝藍企试試版力])([图圖図])(?=\s?\d)|(?<![代发發列量图圖外年报報仪儀手钟鐘地附])(表)(?=\s?\d)|((?:公|(?<![方形模样樣格正型款程样公版新旧舊老各西中洋]))式|(?:方程式?))(?=\s?[(（]\s?\d)/gu;
+export const HAN_WORD = /(?<![地视視意构構框截附草蓝藍企试試版力])([图圖図])(?=\s?\d)|(?<![代发發列量图圖外年报報仪儀手钟鐘地附])(表)(?=\s?\d)|((?:公|(?<![方形模样樣格正型款程样公版新旧舊老各西中洋]))式|(?:方程式?))(?=\s?[(（]\s?\d)/gu;
 /** What after a number makes it a count: "图 2 种", "表 3 个". */
 const HAN_COUNT = /^\s?[种種个個篇次年月人名倍]/u;
 /** A Chinese item: "1", "1.2", "2-1" (a thesis: chapter 2's first), with a part "(a)", "a". */
-const HAN_ITEM = /^(\d{1,3}(?:[.-]\d{1,3})*)(?![\d%‰])(?:\s?[(（][a-z](?:[,–、-][a-z])?[)）]|[a-z](?![a-z]))?/u;
-const HAN_EQ = /^[(（]\s?(\d{1,3}(?:[.-]\d{1,3})*[a-z]?)\s?[)）]/u;
-const HAN_SEP = /^\s?(?:[、和与與及至~～–—]|,(?!\s?\d{4}))\s?/u;
+export const HAN_ITEM = /^(\d{1,3}(?:[.-]\d{1,3})*)(?![\d%‰])(?:\s?[(（][a-z](?:[,–、-][a-z])?[)）]|[a-z](?![a-z]))?/u;
+export const HAN_EQ = /^[(（]\s?(\d{1,3}(?:[.-]\d{1,3})*[a-z]?)\s?[)）]/u;
+export const HAN_SEP = /^\s?(?:[、和与與及至~～–—]|,(?!\s?\d{4}))\s?/u;
 /** A caption's word and number: the number whole ("图1.2", never its "1"). */
 const HAN_HEAD = /^\s*([图圖図表])\s?(\d{1,3}(?:[.-]\d{1,3})*)(?![\d%‰]|[.-]\d)/u;
 /** Words a title starts with whose first character also goes on with a sentence: "图1 中国各省分布" (China) beside
@@ -387,7 +387,7 @@ const HAN_TITLE = {
 const HAN_SAYS = new RegExp("^\\s?(?:所示|所列|[与與至、是则則的，,。;；)）]|给出|給出|表明|列出|展示|反映|[显顯]示(?![器屏]|技[术術]|面板|系[统統]|界面|模[块塊])|[说說]明(?![变變]量|[书書性文])|描述(?!性|[统統][计計]|符)|\\p{Script=Han}{1,3}了(?!解)|"
     + Object.entries(HAN_TITLE).map(([c, words]) => "[" + c + "](?!" + words + ")").join("|") + ")", "u");
 /** A caption at the start of `text`: its word, its number, its length without a stop after it; null for none. */
-function hanCaption(text: string): { word: string; num: string; len: number } | null {
+export function wvHanCaption(text: string): { word: string; num: string; len: number } | null {
     const h = HAN_HEAD.exec(text);
     if (!h) return null;
     const rest = text.slice(h[0].length);
@@ -410,7 +410,7 @@ const DOC_TAB = /^\s*(?:Table|TABLE)\s?(\d{1,3}|[IVXL]{1,6})(?![\p{L}\p{N}])/u;
 const DOC_EQ = /\s\((\d{1,3}(?:\.\d{1,3})*[a-z]?)\)\s*$/u;
 /** A value's unit right after a number: "section 2 mm below", "the test section 2 m long" --
  *  a measurement, no reference (review 2026-12-04). */
-const UNIT_AFTER = /^\s?(?:[nµμmck]?m|[mµμn]?s|min|hr?|[mk]?g|[mkMG]?Pa|bar|atm|[mk]?J|[mkM]?W|[mµμ]?N|mol|[mµμ]?[lL]|K|°C?|%|[kMG]?Hz|rad|deg|rpm)(?![\p{L}\p{N}])/u;
+export const UNIT_AFTER = /^\s?(?:[nµμmck]?m|[mµμn]?s|min|hr?|[mk]?g|[mkMG]?Pa|bar|atm|[mk]?J|[mkM]?W|[mµμ]?N|mol|[mµμ]?[lL]|K|°C?|%|[kMG]?Hz|rad|deg|rpm)(?![\p{L}\p{N}])/u;
 /** "section" inside a word of its own: a cross-section, a test section. */
 const NOT_SECTION = /(?:cross[-‐\s]?|test\s|working\s|measuring\s)$/iu;
 
@@ -2077,6 +2077,26 @@ function destOf(o: WvCfOverlay): WvCfPos | null {
     return d ? { pageIndex: Number(d.pageIndex), rects: rects4(d.rects) } : null;
 }
 
+/** The numbers of a reference's list from `t` on ("2 and 4b", "(1)–(3)"), `sep` what stands before
+ *  each (lib/doc-mentions.ts reads the structure's text with it too). */
+export function wvCfItemsAt(text: string, t: number, item: RegExp, sep: RegExp, han: boolean, unit = UNIT_AFTER): Array<{ a: number; b: number; num: string; sep: string }> {
+    const items: Array<{ a: number; b: number; num: string; sep: string }> = [];
+    for (let s = ""; ;) {
+        const im = item.exec(text.slice(t, t + 24));
+        if (!im) return items;
+        const num = im[1] || im[2] || "";
+        // A value with its unit ("section 2 mm below", "table 1 m wide"): no reference.
+        if (!/^[(（]/u.test(im[0]) && unit.test(text.slice(t + num.length, t + num.length + 8))) return items;
+        if (han && HAN_COUNT.test(text.slice(t + im[0].length, t + im[0].length + 3))) return items;
+        items.push({ a: t, b: t + im[0].length, num, sep: s });
+        t += im[0].length;
+        const m = sep.exec(text.slice(t, t + 8));
+        if (!m || !item.test(text.slice(t + m[0].length, t + m[0].length + 24))) return items;
+        t += m[0].length;
+        s = m[0];
+    }
+}
+
 /** The page's figure / table / equation / section references: `linked` (a PDF link on part
  *  of it, stretched; its target the link's), `pending` (no link: a target to find) and
  *  `relink` (a figure or table whose number carries Zotero's 'matched' link: wvCfPickLinks). */
@@ -2102,25 +2122,12 @@ function objectRefs(st: Stream, ovs: ReadonlyArray<WvCfOverlay>, ovRects: number
         const SEP = han ? HAN_SEP : ITEM_SEP;
         let t = wa + m[0].length;
         if (text[t] === " ") t++;
-        const items: Array<{ a: number; b: number; num: string }> = [];
-        for (;;) {
-            const im = ITEM.exec(text.slice(t, t + 24));
-            if (!im) break;
-            const num = im[1] || im[2] || "";
-            // A value with its unit ("section 2 mm below", "table 1 m wide"): no reference.
-            if (!/^[(（]/u.test(im[0]) && UNIT_AFTER.test(text.slice(t + num.length, t + num.length + 8))) break;
-            if (han && HAN_COUNT.test(text.slice(t + im[0].length, t + im[0].length + 3))) break;
-            items.push({ a: t, b: t + im[0].length, num });
-            t += im[0].length;
-            const sep = SEP.exec(text.slice(t, t + 8));
-            if (!sep || !ITEM.test(text.slice(t + sep[0].length, t + sep[0].length + 24))) break;
-            t += sep[0].length;
-        }
+        const items = wvCfItemsAt(text, t, ITEM, SEP, han);
         if (!items.length) continue;
         // A caption itself: "Figure 3." / "Supplementary Figure 1." starting its line -- not a body
         // line wrapped there.
         if (st.lineStart.has(start) && /^\s?[.:|]/.test(text.slice(items[0].b, items[0].b + 2)) && !wrapped(st, start)) continue;
-        if (han && st.lineStart.has(wa) && !!hanCaption(text.slice(wa, wa + 40)) && !wrapped(st, wa, true)) continue;
+        if (han && st.lineStart.has(wa) && !!wvHanCaption(text.slice(wa, wa + 40)) && !wrapped(st, wa, true)) continue;
         items.forEach((it, n) => {
             const [a, b] = trim(st, n === 0 ? wa : it.a, it.b);
             const rects = rectsOf(st, a, b);
@@ -2184,7 +2191,7 @@ export function wvCfPageTargets(pg: { pageIndex: number; chars: ArrayLike<WvCfCh
         // "Supplementary Figure 1.", "Extended Data Fig. 1 |": that series' caption, never the main one's.
         const ss = wvObjSeriesStart(lt);
         const ct = ss ? lt.slice(ss.len) : lt;
-        const h = hanCaption(lt);
+        const h = wvHanCaption(lt);
         if (h && !wrapped(st, s, true)) {
             const [a, b] = trim(st, s, s + h.len);
             out.push({ kind: objKind(h.word) as "figure" | "table", key: h.num, pos: { pageIndex, rects: rectsOf(st, a, b) }, han: true });
@@ -2212,7 +2219,7 @@ export function wvCfPageTargets(pg: { pageIndex: number; chars: ArrayLike<WvCfCh
  *  may start with ("Supplementary Figure 1." -> "S:1", "Extended Data Fig. 1 |" -> "ED:1"); null
  *  for none. */
 function docCaption(text: string): { kind: "figure" | "table"; key: string; han?: true } | null {
-    const h = hanCaption(text);
+    const h = wvHanCaption(text);
     if (h) return { kind: objKind(h.word) as "figure" | "table", key: h.num, han: true };
     const ss = wvObjSeriesStart(text);
     const t = ss ? text.slice(ss.len) : text;

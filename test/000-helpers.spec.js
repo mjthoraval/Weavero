@@ -257,7 +257,7 @@
          *  run; everywhere else they run as ever. Bring an entry back with its
          *  feature. */
         NATIVE_RETIRED: [
-            /^Weavero — List all Tabs: the session's scrollbar stays off the rows' close buttons, and is the only one a reader window$/,
+            /^Weavero — List all Tabs: the session's scrollbar stays off the rows' close buttons, and is the only one a reader window( reaching below the screen)?$/,
             /^Weavero — Move Tab in a reader window lists that window's tab groups/,
             /^Weavero — the main window reopens on its own collection/,
             /^Weavero — the background-restore focus guard ends/,
@@ -879,6 +879,10 @@
             // A collection context-menu action's highlight (set, then null):
             // gesture state, there only after an earlier spec used the menu.
             "_wvCollAfterglow",
+            // Which tab stands in which tab group, as last drawn (tab-groups.ts): there once a
+            // window was drawn while a group existed, so after a spec that left one (macOS,
+            // Zotero 10, 2026-12-28).
+            "_wvGroupStampSnap",
             // The References module's 300-ms re-check timers on a reader
             // (refs.ts _wvRefsOnMutations): set when the reader made its
             // views again or Reading Mode flipped while the page observer
@@ -1029,6 +1033,7 @@
             { re: /^Weavero — a bookmark's hover card does not outlive a reload /, why: "version: needs windowUtils.sendMouseEvent, a pointer the pres shell keeps (Zotero 10); Zotero 11 has only the native one, which moves the real cursor; platform: on macOS its synthetic move opened no card (1.3.0 release CI), skipped there until 1.3.1 (the maintainer's macOS list, M11)" },
             { re: /^Weavero — one area per in-text citation \(WV-TEMP-CITEZONES\) in a reader/, why: "version: Zotero 10 has no structure-data citations (no PDFDocumentData), the fix installs nothing there" },
             { re: /^Weavero — the citations and references Zotero misses \(citefind\) /, why: "version: Zotero 10 has no structure data (no _documentData), so Weavero adds nothing there (cite-find.spec.js before())" },
+            { re: /^Weavero — figures, tables and equations in Reading Mode, and where a click on their words lands a click on an equation's words/, why: "version: Zotero 10 makes no link on such words, and has nothing a plugin could add one to (outline-links.ts)" },
             { re: /^Weavero — upstream fixes WV-TEMP-134893b: .* torn down, B stays blank/, why: "version: Zotero 10's feed-abstract browser is in process, and taking it out mid-load ends its load -- nothing jams there (10.0.8, no add-on, 2026-11-24), so the stand-in installs nothing and there is nothing to trip" },
             { re: /^Weavero — upstream fixes WV-TEMP-INTROCRASH: /, why: "version: a Zotero 10 crash (Zotero 11's windows are its own, the stand-in installs nothing there); or precondition: the intro shows only for an empty My Library with no groups" },
             { re: /^Weavero — Advanced Search in New Window on a Zotero with its own windows real windows/, why: "version: needs a Zotero with its own windows" },
@@ -1039,6 +1044,9 @@
             { re: /^Weavero — saved windows and group moves on Zotero's windows \(zotero#6035\) on a real native build/, why: "version: needs a Zotero with its own windows" },
             { re: /^Weavero — named sessions on Zotero's windows \(zotero#6035\)/, why: "version: needs a Zotero with its own windows" },
             { re: /^Weavero — the filter in every library tab \(zotero#6035\)/, why: "version: needs a Zotero with its own windows" },
+            { re: /^Weavero — the filter pane turned off: no filter acts on the list until it is on again Zotero 11: /, why: "version: needs a Zotero with library tabs" },
+            { re: /^Weavero — the quick search's row kinds count only while a search is typed \(G-20261220-13\) Zotero 11: /, why: "version: needs a Zotero with library tabs" },
+            { re: /^Weavero — a disable gives back the lists that are not on screen Zotero 11: /, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — a library tab keeps the collections of its filter while a tab of another library is visited /, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — a closed reader or window is not kept alive notes opened in windows of their own/, why: "version: needs a Zotero with its own windows (elsewhere a note window is no main window)" },
             { re: /^Weavero — Esc cancels the drag of a tab let go over the page, the tab is torn off/, why: "version: Zotero 9/10 only (a Zotero with its own windows tears a tab off itself)" },
@@ -1047,11 +1055,13 @@
             { re: /^Weavero — the place of a drop on the tab bar a tab of another window, on the pinned icons /, why: "version: Zotero 9/10 only (a Zotero with its own windows pins tabs and moves them between windows itself)" },
             { re: /^Weavero — a tab moved between main windows leaves no item pane behind /, why: "version: Zotero 9/10's no-reload move (on a Zotero with its own windows the move is Zotero's moveToWindow)" },
             { re: /^Weavero — several items open in one new window tabs moved to a new reader window: one alone/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows the tabs go to a main window, moved by Zotero)" },
+            { re: /^Weavero — bookmarks and outlines: an edit that is not saved says so, an odd file is copied aside .* no memory left to parse it at start: /, why: "version: Zotero 9/10 only (Zotero 11 freezes JSON in a plugin's sandbox, so its parse cannot be made to fail from a test; test/unit/store-corrupt.unit.ts covers both)" },
             { re: /^Weavero — a closed reader or window is not kept alive reader windows closed the way Weavero closes them/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },
             { re: /^Weavero — the filter's apply state per window and per view two library tabs in one window /, why: "version: needs a Zotero with its own windows (library tabs)" },
             { re: /^Weavero — a row of the items list is looked up in its own list two library tabs of one window: /, why: "version: needs a Zotero with its own windows (library tabs)" },
             { re: /^Weavero — the Group Libraries line folds Zotero 11: a further library tab/, why: "version: needs a Zotero with its own windows (library tabs)" },
             { re: /^Weavero — the collections column's Feeds tab \(TRIAL\) Zotero 11: two library views /, why: "version: needs a Zotero with its own windows (library tabs; per library tab, 1.3.0-lefttabs.5)" },
+            { re: /^Weavero — Feeds: relevance, sorting, Why relevant, in-library mark the same in a second library tab, whose list has an id with a suffix$/, why: "version: needs a Zotero with its own windows (library tabs)" },
             { re: /^Weavero — the Bookmarks pane in the collections column two library views of one window keep their own tab/, why: "version: needs a Zotero with its own windows (library tabs; per library tab, 1.3.0-lefttabs.5)" },
             { re: /^Weavero — a library tab is a tab like any other on a Zotero with its own windows /, why: "version: needs a Zotero with its own windows (an older Zotero's library tab is fixed first), without Zotero's own Pin Tab (there: library-tab-zotero-pin.spec.js)" },
             { re: /^Weavero — My Library pinned by Zotero's own Pin Tab /, why: "version: needs Zotero's own Pin Tab for library tabs (Zotero_Tabs.setPinned, zotero 49b48f5d08, the beta after 11.0-beta.4)" },

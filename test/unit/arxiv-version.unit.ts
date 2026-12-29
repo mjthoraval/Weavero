@@ -100,4 +100,17 @@ describe("lib/arxiv-version", () => {
         expect(pick(APA, { ...good, publication_year: { a: 1 } })).to.equal(null);
         expect(pick(APA, { ...good, is_retracted: "true" })).to.equal(null);
     });
+    it("the request keeps the apostrophe inside a word, whichever is printed; no other quote (rolling review 2026-12-28)", () => {
+        const q = (t: string) => new URL(wvAxUrl(t)).searchParams.get("filter");
+        for (const a of ["'", "’", "ʼ"]) {
+            expect(q("On Tolver" + a + "s sheets of liquid"), a).to.equal("title.search:on tolver's sheets of liquid");
+            expect(q("L" + a + "impact des nappes d" + a + "eau"), a).to.equal("title.search:l'impact des nappes d'eau");
+        }
+        expect(q("The drops’ impact on ‘cold’ plates and 5' ends")).to.equal("title.search:the drops impact on cold plates and 5 ends");
+        expect(q("Rock 'n' roll of 'sheets'")).to.equal("title.search:rock n roll of sheets");
+        expect(q("水".repeat(900)), "no space").to.equal("title.search:" + "水".repeat(300));
+        expect(q("a" + "𝒜".repeat(400)), "no half character").to.equal("title.search:a" + "𝒜".repeat(149));
+        // A long one is cut between two words.
+        for (const w of ["tolver's", "𝒜𝒜𝒜𝒜", "drops"]) for (let n = 285; n < 302; n++) expect(q("a".repeat(n) + " b " + w + " end".repeat(9)), w + n).to.match(/^title\.search:a+(?: b(?: (?:tolver's|𝒜𝒜𝒜𝒜|drops)(?: end)*)?)?$/u);
+    });
 });

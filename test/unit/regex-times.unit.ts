@@ -6,13 +6,14 @@
 import { expect } from "chai";
 import { patternsOf, worstOf } from "../../scripts/regex-times.mjs";
 
-const FILES = ["ref-list", "ref-note-marks", "ref-after-list", "ref-strays", "ref-cut-signs", "ref-pointers", "ref-match", "ref-endnotes", "sdt-run-text", "ref-cites", "ref-cites-found", "cite-zones", "cite-find", "cite-year", "sole-author", "ref-web"].map((f) => "src/lib/" + f + ".ts");
+const FILES = ["ref-list", "ref-note-marks", "ref-after-list", "ref-strays", "ref-cut-signs", "ref-pointers", "ref-match", "ref-endnotes", "sdt-run-text", "ref-cites", "ref-cites-found", "cite-zones", "cite-find", "cite-year", "sole-author", "ref-web", "doc-mentions", "doc-source", "doc-nodes", "doc-objects", "olv-lines", "olv-views", "sdt-dom", "link-glyph"].map((f) => "src/lib/" + f + ".ts");
 
 /** Patterns made of a word of the document at run time, which cannot be read from the file: the word is escaped, or a number.
  *  A new one is looked at by hand, then counted here (cite-zones.ts, the fourth: a surname with a hyphen, escaped, one space run before it
  *  and one after; ref-after-list.ts: a number of the list, plus one). */
 const MADE_LATER: Record<string, number> = {
     "src/lib/ref-list.ts": 4, "src/lib/ref-after-list.ts": 1, "src/lib/ref-match.ts": 3, "src/lib/cite-zones.ts": 4, "src/lib/cite-find.ts": 1, "src/lib/ref-web.ts": 1,
+    "src/lib/doc-mentions.ts": 1,
 };
 
 describe("no regular expression that takes forever (refslearn147)", function () {

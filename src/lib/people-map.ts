@@ -22,7 +22,7 @@ import type { WvCvScale } from "./conn-scale";
 import { wvCvHalf } from "./conn-view";
 import { wvStepClock } from "./ref-citedby";
 import type { WvCbSteps } from "./ref-citedby";
-import { wvPpGivenWhole, wvPpLastKey } from "./people-record";
+import { wvPpGivenWhole, wvPpLastKey, wvPpLastKeyOf } from "./people-record";
 
 /** Students drawn at most; the others are a number under the center. */
 export const WV_PM_TRAINEES = 36;
@@ -101,6 +101,8 @@ export function* wvPmModelSteps(m: WvScModel, family: WvPmFamily | null, who: (k
     const clk = wvStepClock(), years = m.papers.map((p) => p.year), on = (wi: number): boolean => { const y = years[wi]; return !o.years || (y !== null && y >= o.years[0] && y <= o.years[1]); };
     const share = m.papers.map((p) => 1 / Math.max(1, p.authors.length - 1));
     const all: WvPmPerson[] = [], co: WvPwPerson[] = [], left: WvPmModel["left"] = [], byId: Map<string, number> = new Map(), byLast: Map<string, number[]> = new Map();
+    // Only the family is looked up by name: nobody else's last name is kept.
+    const kinOf = Array.from(family ? family.rel : [], ([key, rel]) => ({ key, rel, w: who(key) })), sought = new Set(kinOf.map(({ w }) => wvPpLastKey(w.last, w.first)));
     for (const p of m.people) {
         if (clk.due()) { yield; clk.resumed(); }
         const works = Array.from(p.works).filter(on);
@@ -108,15 +110,17 @@ export function* wvPmModelSteps(m: WvScModel, family: WvPmFamily | null, who: (k
         let s = 0, from: number | null = null, to: number | null = null, also = 0;
         for (const wi of works) { s += share[wi]; const y = years[wi]; if (y !== null) { if (from === null || y < from) from = y; if (to === null || y > to) to = y; } }
         for (const wi of p.also) if (on(wi)) also++;
-        const i = all.length, l = byLast.get(p.fl);
+        const i = all.length;
         all.push({ last: p.last, first: p.first, id: p.id, key: "", rel: "", by: "", n: works.length, also, s, from, to, works, ...(p.twin ? { twin: p.twin } : {}) });
         co.push(p);
         if (p.id && !byId.has(p.id)) byId.set(p.id, i);
-        if (l) l.push(i); else byLast.set(p.fl, [i]);
+        if (!sought.size) continue;
+        const lk = wvPpLastKeyOf(p.fl, p.last, p.first);
+        if (sought.has(lk)) { const l = byLast.get(lk); if (l) l.push(i); else byLast.set(lk, [i]); }
     }
     const kin: WvPmPerson[] = [], taken: Set<number> = new Set();
-    for (const [key, rel] of family ? family.rel : []) {
-        const w = who(key), got = coauthorOf(w, co, byId, byLast);
+    for (const { key, rel, w } of kinOf) {
+        const got = coauthorOf(w, co, byId, byLast);
         if (got.at >= 0 && !taken.has(got.at)) {
             taken.add(got.at);
             // Nothing together in these years, but family all the same.

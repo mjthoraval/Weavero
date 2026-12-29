@@ -522,6 +522,12 @@ export async function wvStoreRead(path: string, opts?: WvStoreReadOptions): Prom
         return { status: "ok", doc: JSON.parse(text as string) };
     }
     catch (e) {
+        // Damaged: it does not decompress, or its text is no JSON (by the name: the error may come from another
+        // global). Anything else, "out of memory" (thrown as a plain string), says nothing of the file: it is kept.
+        if (!undecodable && (!e || (e as Error).name !== "SyntaxError")) {
+            try { Zotero.debug("[Weavero] store not parsed, kept (" + path + "):"); Zotero.logError(e as Error); } catch (_) {}   // ignored: no log to write to
+            return { status: "io-error", doc: null, error: e };
+        }
         let movedTo: string | undefined;
         if (onParseError === "move-aside") {
             movedTo = path + ".corrupt-" + Date.now();

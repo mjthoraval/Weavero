@@ -54,7 +54,8 @@ describe("Weavero — an outline click lands on a turned page", function () {
         container().scrollTop = i > 2 ? 0 : container().scrollHeight;
         await wvT.sleep(150); // fixed-wait: the view elsewhere, and settled
         const row = Array.from(idoc.querySelectorAll(".wv-outline-row")).find((r) => r._wvOl && r._wvOl.entry && r._wvOl.entry.title === title);
-        assert.isOk(row, "fixture: the row " + title);
+        const seen = idoc.querySelector(".wv-outline-reader-view");
+        assert.isOk(row, "fixture: the row " + title + "; in the panel: " + (seen ? seen.textContent.slice(0, 300) + " | " + seen.className + " | " + Array.from(seen.children).map((c) => c.className + ":" + c.childElementCount + (c.hidden ? " hidden" : "")).join(", ") : "none") + " | view " + Zotero.Prefs.get("weavero.outlineView"));
         row.scrollIntoView({ block: "center" });
         const r = row.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, u = iwin.windowUtils;
         for (const type of ["mousemove", "mousedown", "mouseup"]) {

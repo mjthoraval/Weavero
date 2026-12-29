@@ -3,6 +3,7 @@
 // Invented books only. Plain Node via `npm run test:unit`, no Zotero.
 import { expect } from "chai";
 import { wvOutlineBuild, wvOlContents, wvOlGoodBookmarks, wvOlIdLabel, type WvOlBlock } from "../../src/lib/outline-build";
+import { wvTocAround, wvTocKind } from "../../src/lib/outline-numbers";
 
 const BODY = "The drop falls on the film and spreads there for some time before it comes to rest in the tank of water.";
 const PG = (n: number) => Array.from({ length: n }, () => ({ viewRect: [0, 0, 612, 792] }));
@@ -343,5 +344,20 @@ describe("lib/outline-build -- a file whose own bookmarks are a publisher's anch
         const heads = ["Introduction", "Methods", "Results", "Discussion", "Conclusions", "References"];
         const blocks = heads.flatMap((t, p) => [block(2 * p, "heading", t, p, 700), block(2 * p + 1, "paragraph", BODY, p, 400)]);
         expect(flat(wvOutlineBuild(own(["SEC1", "F1", "SEC2", "T1", "SEC3", "B1"]), blocks, PG(6), {}))).to.deep.equal(heads);
+    });
+});
+
+describe("lib/outline-numbers -- front sections once, and the word Part (rolling review 2026-12-28)", () => {
+    it("a front section that the Contents names with a wrong page is there once", () => {
+        const at = (title: string, pageIndex: number) => ({ title, position: { pageIndex } });
+        const e = (title: string, pageIndex: number | null, more = {}) => ({ title, pageIndex, landed: pageIndex != null, roman: false, kind: "none", chapter: true, parts: [], ...more });
+        const root = [at("Abstract", 2), at("Acknowledgements", 3), at("1 Canals", 10), at("2 Locks", 30)];
+        const toc = { contentsPage: 5, entries: [e("Abstract", null), e("1 Canals", 10, { kind: "num", parts: ["1"] }), e("2 Locks", 30, { kind: "num", parts: ["2"] })] };
+        const got = wvTocAround(root.slice(2), root, toc as never, (n) => n, (t) => /^(?:abstract|acknowledgements)$/i.test(t), (t) => t.toLowerCase());
+        expect(got.map((n) => n.title)).to.deep.equal(["Abstract", "Acknowledgements", "1 Canals", "2 Locks"]);
+    });
+    it("a title that begins with the word Part is no Part of the book", () => {
+        for (const t of ["Part-load behaviour of weirs", "Part of the flow", "Part load and full load", "Partial flows", "Partie de campagne"]) expect(wvTocKind(t).kind, t).to.equal("none");
+        for (const t of ["Part I", "PART TWO", "Part one: Weirs", "Part 2. Locks", "part ii", "Part A", "Part", "Part – Weirs", "Part: Weirs", "Teil 1", "Partie II Canaux", "Part Three Rivers", "Part I-Weirs", "Part-I Weirs", "Part III Water", "Partie Une", "Partie première", "Teil eins", "Partie deux", "Partie trois", "Partie cinquième", "Partie seconde", "Teil fünf", "Part first", "Part xc", "Partie premie\u0300re", "Teil fu\u0308nf", "Partie onze", "Partie premier", "Teil elf", "Teil erster", "Teil zweiter", "Part sixth", "Part the first"]) expect(wvTocKind(t).kind, t).to.equal("part");
     });
 });

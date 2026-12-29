@@ -169,6 +169,23 @@ describe("check:atlas network, database, programs", () => {
         expect(caps(scan('Services.obs.addObserver(obs, "http-on-modify-request");\n'), "medium")).to.deep.equal(["network-intercept"]);
         expect(caps(scan("// observes http-on-modify-request? no\nServices.obs.addObserver(obs, \"memory-pressure\");\n"))).to.deep.equal([]);
     });
+
+    // beta.4 (2026-12-28): the site's checker gave B, this one A -- the notices' names came from a loop.
+    it("an http-on-* observer whose topic comes from a loop, an array or a call is medium all the same", () => {
+        for (const how of [
+            'var T = ["http-on-modify-request", "http-on-examine-response"];\nfor (const t of T) Services.obs.addObserver(obs, t);\n',
+            'const ASKED = "http-on-modify-request", MORE = ["http-on-examine-response"];\nfunction w() { const topics = [ASKED, ...MORE]; for (const t of topics) g.Services.obs.addObserver(obs, t); }\n',
+            '["http-on-examine-response"].forEach((t) => Services.obs.addObserver(obs, t));\n',
+            'Services.obs.addObserver(obs, pick("http-on-examine-response"));\n',
+            "const T = `http-on-modify-request`;\nServices.obs.addObserver(obs, T2());\n",
+        ]) expect(caps(scan(how), "medium"), how).to.deep.equal(["network-intercept"]);
+    });
+
+    it("a topic nobody can tell is no finding where the code names no http-on-* notice, nor a named one without an observer", () => {
+        expect(caps(scan('for (const t of ["memory-pressure", "idle-daily"]) Services.obs.addObserver(obs, t);\n'))).to.deep.equal([]);
+        expect(caps(scan('// http-on-modify-request\nfor (const t of topics) Services.obs.addObserver(obs, t);\n'))).to.deep.equal([]);
+        expect(caps(scan('const WORDS = ["http-on-modify-request"];\nServices.obs.addObserver(obs, "memory-pressure");\n'))).to.deep.equal([]);
+    });
     it("SQL that writes Zotero's tables is high, its own table medium, a SELECT nothing", () => {
         expect(caps(scan('await Zotero.DB.queryAsync("INSERT INTO items (itemID) VALUES (?)", [1]);\n'), "high")).to.deep.equal(["db-write-zotero"]);
         expect(caps(scan('await Zotero.DB.queryAsync("CREATE TABLE IF NOT EXISTS wvCache (k TEXT)");\n'), "medium")).to.deep.equal(["db-write"]);

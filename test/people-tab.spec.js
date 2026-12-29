@@ -278,6 +278,38 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
         assert.ok(await wvT.waitFor(() => ppTab(), 8000, 100), "the next start brings it back");
     });
 
+    it("a record held for a moment at the start: read at the second try, its tab back, the next ones recorded", async function () {
+        const Z = /** @type {any} */ (Zotero), path = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people-tabs.json"), real = Z.File.getContentsAsync;
+        const P = await ppTabHere();
+        assert.ok(P);
+        ZT.select(P.id);
+        await sleep(200);   // fixed-wait: the selection reaches the record through a notifier
+        const before = await recordedNow(path);
+        wv._wvPeopleTabClose(win);
+        await sleep(300);   // fixed-wait: the close goes through the tab notifier
+        delete wv._wvPpTabsPending;
+        delete wv._wvPpTabsLast;
+        wv._wvPpTabsRead = false;   // as at a start: the save the close has set for later writes nothing before the read
+        let asked = 0;
+        Z.File.getContentsAsync = function (p, ...a) { if (p === path && ++asked === 1) return Promise.reject(new Error("wv-test: locked")); return real.call(this, p, ...a); };
+        try {
+            try { await wv._wvPeopleTabsLoad(); }
+            finally { Z.File.getContentsAsync = real; }
+            wv._wvPeopleTabsRestoreAll();
+            assert.isTrue(wv._wvPpTabsRead, "the record is read");
+            assert.ok(await wvT.waitFor(() => ppTab(), 8000, 100), "its tab is back");
+        }
+        finally {
+            if (!ppTab()) {   // the next cases need the tab
+                await IOUtils.writeUTF8(path, before);
+                delete wv._wvPpTabsPending;
+                await wv._wvPeopleTabsLoad();
+                wv._wvPeopleTabsRestoreAll();
+                await wvT.waitFor(() => ppTab(), 8000, 100);
+            }
+        }
+    });
+
     // MJT 2026-11-25: "The list all tabs is broken" -- Zotero's List all tabs reads every
     // non-library tab's item (tabsMenuPanel.js refreshList: getItemTypeIconName) and threw on
     // the Researchers tab, which has none: the list ended there (pinned right after My

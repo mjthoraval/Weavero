@@ -29,7 +29,7 @@ import { winOf, wvHtmlEl, wvIsHiddenOrCollapsed } from "../lib/dom";
 import { wvBkSha256Sync, wvBkUtf8 } from "../lib/backup";
 import { WV_COPY_TIP_MAX, wvCopyTipHead, wvCopyTipSelectHead, wvCslFormatted, wvCopyTipJoin } from "../lib/copy-tip";
 import type { WvCopyTipHead } from "../lib/copy-tip";
-import { wvIsRunnableFile, wvHasNoExtension, wvIsProgramHeader } from "../lib/open-guard";
+import { wvIsRunnableFile, wvRemoteFileOpens, wvShareTarget, wvHasNoExtension, wvIsProgramHeader } from "../lib/open-guard";
 import { wvTabSessionErrText } from "../lib/tab-session";
 
 // What each scheme opens is said by the Settings pane's tooltips, weavero.ftl's
@@ -2199,7 +2199,8 @@ export const urlMethods = {
     // WV_REMOTE_FILE_LINKS_MAX, the oldest dropped; switching the setting off
     // forgets them (prefs-observers.ts, and here at the next click). A file the
     // system would run (lib/open-guard.ts) is refused even then, as from any
-    // link. Guard: test/file-links.spec.js.
+    // link; on Windows a folder named like one is shown in its place, never
+    // opened. Guard: test/file-links.spec.js.
     // ─────────────────────────────────────────────────────────────────────────
 
     /** Whether file:// links to another computer may open: the setting, under
@@ -2246,7 +2247,7 @@ export const urlMethods = {
      *  wvRemoteFileHost reads it). */
     _wvOpenRemoteFileLink(url: string, host: string) {
         try {
-            const t = wvRemoteFileTarget(url);
+            const at = wvRemoteFileTarget(url), t = at && Zotero.isWin ? wvShareTarget(at) : at;
             if (!this._wvRemoteFileLinksOn() || !t || t.host === "?") {
                 this._wvRemoteFileLinksSync();
                 (this as any)._wvShowLinkRefused(wvStr("weavero-misc-link-refused-remote-file", { host: (t && t.host !== "?") ? t.host : host }));
@@ -2255,7 +2256,8 @@ export const urlMethods = {
             // The name rule only: off Windows such a link names no path on this
             // computer whose executable bit could be read (`_wvRunsAsProgram`),
             // and on Windows the extension decides anyway (W15, 2026-11-24).
-            if (wvIsRunnableFile(t.path)) {
+            const how = this._wvRemoteFileHow(url, t.path);
+            if (!how) {
                 (this as any)._wvShowLinkRefused(wvStr("weavero-misc-link-refused-runnable", { name: t.unc }));
                 return;
             }
@@ -2266,8 +2268,20 @@ export const urlMethods = {
                 if (!this._wvAskOpenRemoteFile(null, t)) return;
                 this._wvRemoteFileLinksRemember(t.key);
             }
-            this._wvLaunchRemoteFile(t, url);
+            if (how === "show") this._wvLaunchPath(t.unc, true);
+            else this._wvLaunchRemoteFile(t, url);
         } catch (e) { Zotero.debug("[Weavero] _wvOpenRemoteFileLink err: " + e); }
+    },
+
+    /** What a click does with `url`, whose path is `path` (open-guard.ts wvRemoteFileOpens); null, refused, for an address
+     *  that cannot be read. */
+    _wvRemoteFileHow(url: string, path: string): "launch" | "show" | null {
+        if (Zotero.isWin) return wvRemoteFileOpens(path, true);
+        try {
+            const read = Services.io.newURI(url, null, null).QueryInterface(Components.interfaces.nsIURL).filePath;
+            if (!wvRemoteFileOpens(decodeURIComponent(read), false)) return null;
+        } catch (e) { Zotero.debug("[Weavero] remote file link: not read (" + (e instanceof Error ? e.message : "") + ")"); return null; }
+        return wvRemoteFileOpens(path, false);
     },
 
     /** The question before a link to another computer opens the first time:
@@ -2302,11 +2316,12 @@ export const urlMethods = {
     },
 
     /** Windows: hand the path to the system (ShellExecute through
-     *  nsIFile.launch); a failure is logged, never handed on to a prompt. */
-    _wvLaunchPath(path: string): boolean {
+     *  nsIFile.launch); a failure is logged, never handed on to a prompt.
+     *  `show`: shown in its folder (nsIFile.reveal), never launched. */
+    _wvLaunchPath(path: string, show?: boolean): boolean {
         try {
             const f: any = Zotero.File.pathToFile(path);
-            f.launch();
+            if (show) f.reveal(); else f.launch();
             return true;
         } catch (e) { Zotero.debug("[Weavero] remote file link: launch err: " + e); return false; }
     },

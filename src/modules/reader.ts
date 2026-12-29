@@ -47,6 +47,7 @@ import { wvCloneFor } from "../lib/xray";
 import { wvSvgEl } from "../lib/svg";
 import { WV_LINK_MENU_ICON } from "../lib/link-glyph";
 import { wvStageNativeUndo } from "./undo";
+import { wvPrevHlLate } from "./preview-highlight";
 import { wvRefTitle, type WvRefKind } from "./backlinks";
 import { wvAltReveal, wvMenubarTakesNonMenus, wvMenubarSafeBefore } from "../lib/menubar";
 import { wvL10n, wvStr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
@@ -9461,7 +9462,8 @@ class _ReaderMixin {
                         await new Promise((r) => setTimeout(r, 500));
                         continue;
                     }
-                    if (this._wvReaderWindowOpenForItem(itemID)) {
+                    // Already open: a window that was there before this start (a reload) may have its own first tab closed.
+                    if (this._wvWTClaimed(itemID, true) || this._wvReaderWindowOpenForItem(itemID)) {
                         // Opened by the user meanwhile and still loading: it takes the saved tabs, which were dropped (review147c, 2026-12-26).
                         if (this._getCompactTitleBarReader() && !this._wvWTClaimed(itemID) && this._wvWTTieHead(itemID)) continue;
                         try { delete this._wvWTRestoreMap[itemID]; this._wvWTRestoreMaybeDone(); } catch (e) {}   // already open (e.g. reload)
@@ -18825,6 +18827,7 @@ class _ReaderMixin {
             for (const pv of [pv0, ir._secondaryView]) {
                 if (!ready(pv)) continue;
                 const tag = this._wvWireTag();
+                this._wvLooksWirePreviews(pv, ir._state);
                 // A layer of wvWrap since 1.0.5-dev.7, beside the link-modifier
                 // layer (_wvWireReaderLinkClicks): one table holds the native, so a
                 // disable gives it back whichever layer came first. A view wired by
@@ -18870,6 +18873,10 @@ class _ReaderMixin {
                         // previews, VS Code hovers), so reappearing is the correct
                         // behaviour.
                         if (!popup) { try { (this as any)._selectedOverlay = null; } catch (_) {} }
+                        // Its link has moved while Zotero drew it: a click went there (preview-highlight.ts).
+                        else if (wvPrevHlLate(this, popup)) { this._selectedOverlay = null; return undefined; }
+                        // Zotero 10, whose hover has no opener to stop (reader-looks.ts).
+                        else if (typeof this._openOverlayPopup !== "function" && !((wvLivePlugin() as { _wvLooksPreview(view: unknown, overlay: unknown): boolean } | null)?._wvLooksPreview(pv, popup) ?? true)) { this._selectedOverlay = null; return undefined; }
                         // WV-TEMP-134867 (preview-highlight.ts _wvCitCardFor): a PDF link's
                         // picture over a reference card shows the card -- one popup per
                         // citation. Before the hold below, which then leaves the card alone.
@@ -18897,11 +18904,12 @@ class _ReaderMixin {
                         try { seq = pv._wvPrevHlSeq = (pv._wvPrevHlSeq || 0) + 1; } catch (_) {}
                         try {
                             const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                            if (seq && lp && popup && typeof lp._wvPrevHlWanted === "function" && lp._wvPrevHlWanted(popup)) {
+                            if (seq && lp && popup && typeof lp._wvPrevHlWanted === "function" && (lp._wvPrevHlWanted(popup) || lp._wvPrevHlFigure(pv, popup))) {
                                 const self = this;
                                 lp._wvPrevHlHold(reader, pv, popup, seq, (p: any) => { deliver(self, p); });
                                 return undefined;
                             }
+                            if (lp && popup) lp._wvPrevFigGone(reader);   // the arrow of a figure's preview is that one's
                         } catch (_) {}
                         return deliver(this, popup);
                     };
@@ -19453,6 +19461,7 @@ class _ReaderMixin {
             inner.setAttribute("data-wv-zones", String(seq));
             try { const old0 = inner.querySelector(".wv-preview-linkzones"); if (old0) old0.remove(); } catch (_) {}
             const Cu = (Components as any).utils;
+            if (Cu.waiveXrays(popup)._wvFigure) return;   // a part of the page, at a scale of its own (preview-figure.ts)
             const app = Cu.waiveXrays(pv._iframeWindow.PDFViewerApplication);
             const pageIndex = popup.destinationPosition.pageIndex;
             const page = Cu.waiveXrays(await app.pdfDocument.getPage(pageIndex + 1));

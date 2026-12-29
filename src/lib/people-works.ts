@@ -25,7 +25,7 @@
 // _wvPeoplePaneWorks) took 57 ms more in his running Zotero, once per
 // researcher: the result is remembered until the library index changes.
 
-import { wvPpFold, wvPpHanWhole, wvPpNameMatch } from "./people-record";
+import { wvPpFold, wvPpHanWhole, wvPpLastKeyOf, wvPpNameKey, wvPpNameMatch } from "./people-record";
 import { wvCbRun, wvStepClock } from "./ref-citedby";
 import type { WvCbSteps } from "./ref-citedby";
 
@@ -405,7 +405,37 @@ export function* wvPwPeopleSteps(works: WvPwAuthor[][], self: Array<{ last: stri
             if (clk.due()) { yield; clk.resumed(); }
         }
     }
-    return co;
+    return joinCuts(co);
+}
+
+/** One name cut two ways ("Nguyen" | "Hung Van", "Van Nguyen" | "Hung") was two people: one, when nothing says two (a paper together,
+ *  two profiles, a third of that name, initials alone). Under the name of the more works, never "Jr." */
+function joinCuts(co: WvPwPerson[]): WvPwPerson[] {
+    // Of two cuts of one name, one has another last name than its last word (several words, or "Jr." alone): only those, and who has that word as last name and more than one first name.
+    const by = new Map<string, WvPwPerson[]>(), ends = new Set<string>(), endOf = (p: WvPwPerson) => wvPpLastKeyOf(p.fl, p.last, p.first), noName = (p: WvPwPerson) => Number(!p.fl.includes(" ") && endOf(p) !== p.fl);
+    const other = new Set<string>();
+    let was = "";
+    // Those of one last name follow one another.
+    for (const p of co) { if (p.fl === was && p.fl.length > 3) continue; was = p.fl; const e = endOf(p); if (e !== p.fl) { ends.add(e); other.add(p.fl); } }
+    if (!ends.size) return co;
+    for (const p of co) {
+        if (!other.has(p.fl) && !(ends.has(p.fl) && p.ff.includes(" "))) continue;
+        const k = wvPpNameKey(p.last, p.first), l = by.get(k);
+        if (l) l.push(p); else by.set(k, [p]);
+    }
+    const gone = new Set<WvPwPerson>();
+    for (const [k, l] of by) {
+        // Initials alone fit too many.
+        if (l.length !== 2 || !/\|(?:.* )?[^ ]{2}/.test(k) || l[0].fl === l[1].fl || l.some((p) => p.ambiguous || p.twin) || (l[0].id && l[1].id && l[0].id !== l[1].id)) continue;
+        const [a, b] = l.slice().sort((x, y) => (noName(x) - noName(y)) || (y.works.size - x.works.size) || (x.fl.length - y.fl.length) || (x.fl < y.fl ? -1 : 1));
+        if ([...b.works].some((wi) => a.works.has(wi))) continue;
+        for (const wi of b.works) a.works.add(wi);
+        for (const wi of b.also) a.also.add(wi);
+        for (const wi of a.works) a.also.delete(wi);
+        a.id = a.id || b.id;
+        gone.add(b);
+    }
+    return gone.size ? co.filter((p) => !gone.has(p)) : co;
 }
 
 /** The chips of the co-authors `people`, the most works first, at most `cap`. A chip's words: the last name; with its

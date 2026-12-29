@@ -8,7 +8,7 @@
 // Zotero's citation engine reads it from there. The engine is one of ours: Zotero keeps the one of its own pane, whose
 // source of items this one changes.
 
-import { wvCslClean } from "../lib/csl-html";
+import { wvCslClean, wvStyleHref } from "../lib/csl-html";
 import { wvHtmlEl } from "../lib/dom";
 import { wvStr } from "../lib/l10n";
 import { wvSchemaReady } from "../lib/schema-ready";
@@ -146,7 +146,7 @@ export function wvIpHeadDraw(box: HTMLElement, r: WvPpWorkRowLike, item: WvZItem
                 if (!a) return;
                 e.preventDefault();
                 const lp = wvLivePlugin() as unknown as { _launchURL(url: string, libraryID: number | null): void } | null;
-                if (e.button === 0 && lp) lp._launchURL((a.getAttribute("href") || "").trim(), item ? item.libraryID : null);
+                if (e.button === 0 && lp) lp._launchURL(wvStyleHref((a.getAttribute("href") || "").trim()), item ? item.libraryID : null);
             });
         }
     }

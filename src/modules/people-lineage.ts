@@ -45,6 +45,7 @@ import { wvMainWins, wvViewerBrowserAway } from "../lib/windows";
 import { wvTimeout } from "../lib/timers";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvUIRoot, wvUIRootsPrune } from "../lib/ui-roots";
+import { wvPpNameCuts } from "../lib/people-cut";
 import { WvPpLine, WvPpNameOrder, WvPpRecord, WvPpRef, wvPpFold, wvPpIds, wvPpNameAs, wvPpNameMatch, wvPpNameTextAs, wvPpSame, wvPpShown, wvPpSplitName } from "../lib/people-record";
 import type { WvPpWhichLink } from "./people-which";
 import { WvLtEdge, WvLtGraph, WvLtHistory, WvLtLayout, WvLtNode, WvLtType, WvSlBand, WvSlOpts, wvLtCsv, wvLtHistGo, wvLtHistGone, wvLtHistMove, wvLtHistNew, wvLtLayout, wvLtBounds, wvLtBranches, wvLtLastYear, wvLtLatest, wvLtWhen, WvLtLabel, WvLtLabelSpot, wvLtLabelEnds, wvLtPlaceLabels, wvLtSuggestLayout, wvLtYearAbove } from "../lib/people-tree";
@@ -474,7 +475,7 @@ class _PeopleLineageMixin {
         const other = (pid: string) => { const p = src.person(pid); return !!p && wvAftOtherOrcid(p, orcids); };
         const byUnit = src.pidOfUnit(rec.last, rec.first);
         if (byUnit && !other(byUnit)) return byUnit;
-        const exact = src.pidsOfName(rec.last, rec.first).filter((pid) => {
+        const exact = Array.from(new Set(wvPpNameCuts(rec.last, rec.first).flatMap((n) => src.pidsOfName(n.last, n.first)))).filter((pid) => {
             const p = src.person(pid);
             return !!p && !other(pid) && wvPpNameMatch(p.last, p.first, rec.last, rec.first) === "exact";
         });

@@ -1440,7 +1440,7 @@ describe("Weavero — references in your library: the citation popup", function 
             await openPopup();
             const ML = userLibName();
             assert.equal(plain(rowMark(rowFor(1)).getAttribute("title")), "In your libraries (" + ML + "), with an EPUB.");
-            assert.equal(plain(bibMarkOf(1).getAttribute("title")), "In your libraries (" + ML + "), with an EPUB.\nClick for its details and where to open it.");
+            assert.equal(plain(bibMarkOf(1).getAttribute("title")), "In your libraries (" + ML + "), with an EPUB.\nCited on p. 1\nClick for its details and where to open it.");
         }
         finally { await wvT.erase(ep); }
         assert.ok(await until(async () => { await openPopup(); return kindOf(rowFor(1)) === "nopdf"; }, 10000, 600), "[2] without it: the blue dot again");
@@ -1556,7 +1556,7 @@ describe("Weavero — references in your library: the citation popup", function 
         // with no title, until then: "no native tooltip on the ring", "Click to look it up online").
         const xs = marks.map(m => { const q = m.getBoundingClientRect(); return Math.round(((q.left + q.right) / 2) * 10) / 10; });
         assert.isAtMost(Math.max(...xs) - Math.min(...xs), 0.5, "every dot in one column: " + xs.join(" "));
-        assert.equal(plain(marks[2].getAttribute("title")), "Not found in your libraries.\nClick to see where it is cited.", "[3]: what a click does");
+        assert.equal(plain(marks[2].getAttribute("title")), "Not found in your libraries.\nCited on p. 1\nClick to see where it is cited.", "[3]: what a click does");
         await marksBesideEntries("at the reader's zoom");
     });
 
@@ -2992,7 +2992,7 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.notInclude(String(marks[1].getAttribute("title")), "Several items");
             // The margin's mark (B2) says what a click does after the works.
             const full = wv._wvRefsMarkTip(reader, hit, r1.entry);
-            assert.match(full, /\nSeveral items[^]*\n“⁨?Bubble entrapment[^\n]*\n.*[Cc]lick/, "the click's line last (Fluent's isolation mark before a placeable): " + full);
+            assert.match(full, /\nSeveral items[^]*\n“⁨?Bubble entrapment[^\n]*\nCited on [^\n]*\n.*[Cc]lick/, "the click's line last (Fluent's isolation mark before a placeable): " + full);
         }
         finally { body.remove(); prow.remove(); }
     });
@@ -3712,7 +3712,7 @@ describe("Weavero — references in your library: the citation popup", function 
             // The reference list's marks.
             assert.ok(await wvT.waitFor(() => bibMarks().length === 4 && bibMarkOf(2) && bibMarkOf(2).getAttribute("data-wv-refs-kind") === "nopdf", 8000, 100), "four marks beside the list, [3] a blue dot now (" + bibMarks().length + ")");
             assert.equal(badgeOf(bibMarkOf(2)), "group");
-            assert.equal(plain(bibMarkOf(2).getAttribute("title")), "Only in wv-refs-group, without a PDF.\nClick for its details.");
+            assert.equal(plain(bibMarkOf(2).getAttribute("title")), "Only in wv-refs-group, without a PDF.\nCited on p. 1\nClick for its details.");
             for (const k of [0, 1, 3]) assert.isNull(badgeOf(bibMarkOf(k)), "entry " + k + ": no badge");
             await marksBesideEntries("with a badge");
             await badgesClearOfText("with a badge");
@@ -3735,7 +3735,7 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.ok(await wvT.waitFor(() => secMarkOf(2) && secMarkOf(2).getAttribute("data-wv-refs-kind") === "nopdf", 8000, 100), "the section's [3] marked");
             assert.equal(badgeOf(secMarkOf(2)), "group");
             // The row's dot opens the reference's menu (MJT 2026-12-20 22:33): the margin mark's words, its click line too.
-            assert.equal(plain(secMarkOf(2).getAttribute("title")), "Only in wv-refs-group, without a PDF.\nClick for its details.");
+            assert.equal(plain(secMarkOf(2).getAttribute("title")), "Only in wv-refs-group, without a PDF.\nCited on p. 1\nClick for its details.");
             badgeBeside(secMarkOf(2), "the References row");
             for (const k of [0, 1, 3]) assert.isNull(badgeOf(secMarkOf(k)), "section row " + k + ": no badge");
         }
@@ -3785,7 +3785,7 @@ describe("Weavero — references in your library: the citation popup", function 
                 // The reference list's marks.
                 assert.ok(await wvT.waitFor(() => bibMarks().length === 4, 10000, 100), "four marks beside its list (" + bibMarks().length + ")");
                 assert.deepEqual([0, 1, 2, 3].map(k => badgeOf(bibMarkOf(k))), ["user", "user", "group", null]);
-                assert.equal(plain(bibMarkOf(0).getAttribute("title")), "Only in " + ML + ", with a PDF.\nClick for its details and where to open it.");
+                assert.equal(plain(bibMarkOf(0).getAttribute("title")), "Only in " + ML + ", with a PDF.\nCited on p. 1\nClick for its details and where to open it.");
                 await marksBesideEntries("from the group");
                 await badgesClearOfText("from the group");
                 const m1 = await bibMenu(0);
@@ -3797,7 +3797,7 @@ describe("Weavero — references in your library: the citation popup", function 
                 await showSection();
                 assert.ok(await wvT.waitFor(() => secRows().length === 4 && secMarkOf(2) && secMarkOf(2).getAttribute("data-wv-refs-kind") === "nopdf", 10000, 100), "its section's rows");
                 assert.deepEqual([0, 1, 2, 3].map(k => badgeOf(secMarkOf(k))), ["user", "user", "group", null]);
-                assert.equal(plain(secMarkOf(2).getAttribute("title")), "Only in wv-refs-group-b, without a PDF.\nClick for its details.", "the dot acts: the margin mark's words");
+                assert.equal(plain(secMarkOf(2).getAttribute("title")), "Only in wv-refs-group-b, without a PDF.\nCited on p. 1\nClick for its details.", "the dot acts: the margin mark's words");
             });
         }
         finally {
@@ -4027,7 +4027,7 @@ describe("Weavero — references in your library: the citation popup", function 
     it("the grey ring's tip in the PDF: its title, two lines -- where it is cited, or details -- no link, no URL tip", async function () {
         const ring = await wvT.waitFor(() => bibMarks().find(x => x.getAttribute("data-wv-refs-entry") === "2") || null, 10000, 100);
         assert.ok(ring, "the ring beside [3]");
-        assert.equal(plain(ring.getAttribute("title")), "Not found in your libraries.\nClick to see where it is cited.", "[3] is cited on page 1: its places");
+        assert.equal(plain(ring.getAttribute("title")), "Not found in your libraries.\nCited on p. 1\nClick to see where it is cited.", "[3] is cited on page 1: its places");
         assert.notInclude(ring.getAttribute("title"), "http", "no link in it");
         const noPlace = plain(wv._wvRefsMarkTip(reader, null, { text: "[9] Nobody, A. 1999 Nowhere.", rects: [] }));
         assert.equal(noPlace, "Not found in your libraries.\nClick for details.", "no place known: details");

@@ -18,10 +18,10 @@ describe("Weavero — a Researchers field closed by its redraw leaves no text ca
     const q = (sel) => (root() ? root().querySelector(sel) : null);
     const until = async (f, what) => assert.isOk(await wvT.waitFor(() => (f() ? true : null), 10000, 40), what);
     /** A real key, its default action with it. */
-    const press = (key, keyCode, ctrl = false) => {
+    const press = (key, keyCode, accel = false) => {   // accel: Cmd on a Mac, Ctrl elsewhere
         const C = /** @type {any} */ (Components), t = C.classes["@mozilla.org/text-input-processor;1"].createInstance(I.nsITextInputProcessor);
         assert.isTrue(t.beginInputTransactionForTests(win), "fixture: keys can be sent");
-        const c = ctrl ? new win.KeyboardEvent("", { key: "Control", code: "ControlLeft", keyCode: 17 }) : null;
+        const c = !accel ? null : new win.KeyboardEvent("", Zotero.isMac ? { key: "Meta", code: "MetaLeft", keyCode: 224 } : { key: "Control", code: "ControlLeft", keyCode: 17 });
         const ev = new win.KeyboardEvent("", { key, code: key.length === 1 ? "Key" + key.toUpperCase() : key, keyCode });
         if (c) t.keydown(c);
         t.keydown(ev); t.keyup(ev);
@@ -144,7 +144,7 @@ describe("Weavero — a Researchers field closed by its redraw leaves no text ca
         }
     });
 
-    it("the tab closed with Ctrl+W while an evidence is typed", async function () {
+    it("the tab closed with Ctrl+W (Cmd+W on a Mac) while an evidence is typed", async function () {
         // Zotero takes the tab's box, the field in it, out in a timer of its own (tabs.js, close). A frame drawn before that
         // timer takes the focus from the hidden field, with a blur; none drawn, the field goes with the keys in it. Which comes
         // first is luck: the second pass holds the frames back.

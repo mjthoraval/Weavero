@@ -3,14 +3,16 @@
 // Zotero's item pane answers a tab of type `reader` or `note` only (elements/contextPane.js _handleTabSelect). One still loading is
 // `reader-loading`: selecting it leaves the pane as it was, the paper of the tab shown before, whose fields can be edited. A web page
 // left in a split stays so for good after a restart: Zotero's reader fails while it makes both halves at once (G-20261228-44).
-// So the pane is hidden for a tab still loading that was left in a split, and only while the pane is another tab's.
+// So the pane is hidden for a tab still loading that was left in a split, and only while it is another paper's. A note of its own in
+// the notes pane stays, as Zotero keeps it from tab to tab: it may be the one being written.
 // Guard: test/split-restore-pane.spec.js.
 
 import { wvUnwrap, wvWrap } from "./wrap";
 
-interface PanesDeck extends HTMLElement { selectedPanel?: HTMLElement | null }
-interface ContextPane { _itemPaneDeck?: PanesDeck | null; _notesPaneDeck?: HTMLElement | null }
-interface SplitTab { id: string; type: string; data?: { secondViewState?: { splitType?: string | null } | null } | null }
+interface Panel extends HTMLElement { item?: { id: number } | null; mode?: string; libraryID?: number }
+interface PanesDeck extends HTMLElement { selectedPanel?: Panel | null }
+interface ContextPane { _itemPaneDeck?: PanesDeck | null; _notesPaneDeck?: PanesDeck | null }
+interface SplitTab { id: string; type: string; data?: { itemID?: number; secondViewState?: { splitType?: string | null } | null } | null }
 interface PaneWin { document: Document; Zotero_Tabs?: { selectedID: string; _tabs: SplitTab[] } }
 type Method = (...args: unknown[]) => unknown;
 
@@ -23,9 +25,14 @@ function show(win: unknown, hideOnly = false): void {
         const Z = (win as PaneWin).Zotero_Tabs, cp = paneOf(win), deck = cp?._itemPaneDeck;
         if (!Z || !deck) return;
         const tab = Z._tabs.find((t) => t.id === Z.selectedID), panel = deck.selectedPanel;
-        const others = tab?.type === "reader-loading" && !!tab.data?.secondViewState?.splitType && !!panel && panel.dataset.tabId !== tab.id;
+        let others = tab?.type === "reader-loading" && !!tab.data?.secondViewState?.splitType && !!panel && panel.dataset.tabId !== tab.id;
+        const file = others && Zotero.Items.get(tab?.data?.itemID || 0);
+        if (file && panel?.item?.id === (file.parentItemID || file.id)) others = false;   // another file of the same paper
         if (hideOnly && !others) return;
-        for (const d of [deck, cp?._notesPaneDeck]) if (d) d.style.visibility = others ? "hidden" : "";
+        deck.style.visibility = others ? "hidden" : "";
+        const notes = cp?._notesPaneDeck, ctx = notes?.selectedPanel;
+        const ownNote = !!file && ctx?.mode === "standaloneNote" && ctx.libraryID === file.libraryID;
+        if (notes) notes.style.visibility = others && !ownNote ? "hidden" : "";
     }
     catch (e) { Zotero.logError(e as Error); }   // never in the way of Zotero's own answer
 }

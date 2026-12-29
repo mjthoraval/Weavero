@@ -200,12 +200,32 @@ describe("Weavero — references in your library: the citation popup", function 
         }, 30000, 200);
     }
 
-    /** Open the citation popup as a hover does, and wait for its rows and Weavero's marks. */
+    /** How often Zotero 11 took the page's citations away with the popup shown over one: it closes the popup then
+     *  (pdf-view.js _resetSemanticOverlayState). Undefined on 10. */
+    const overlaysRev = () => { try { return pv._overlayRevision; } catch (e) { return undefined; } };
+    const popupRev = { of: null, n: undefined };
+    /** The popup shown last is gone because Zotero composed the page again, not for a reason of Weavero's. */
+    const popupTaken = () => !popupEl() && !state() && popupRev.of === pv && popupRev.n !== undefined && overlaysRev() !== popupRev.n;
+
+    /** Open the citation popup as a hover does, and wait for its rows and Weavero's marks. Closed by Zotero because it
+     *  composed the page again meanwhile, it is opened again, as the next move of a pointer would. */
     async function openPopup(wantMarks = true) {
+        const end = Date.now() + 15000;
+        for (;;) {
+            await openPopupOnce();
+            const ok = await wvT.waitFor(() => popupTaken() ? "taken" : rowsOf().length === 4 && (!wantMarks || ctlOf(rowFor(0))), 15000, 50);
+            if (ok === "taken" && Date.now() < end) continue;
+            assert.ok(ok && ok !== "taken", "the popup shows its 4 rows" + (wantMarks ? " and the first is marked" : "") + " (rows " + rowsOf().length + (ok ? ", closed by Zotero each time" : "") + ")");
+            return;
+        }
+    }
+    async function openPopupOnce() {
         await closePopup();
         // version: 11.0-beta.11 desktop (reader 3fd95ec2) opens a popup only for an overlay on the page NOW, and
         // composes the page again after a References switch or the link scan: take the citation from the page again.
         if (pv._options && pv._options.linkScan) citeOverlay = (await findOverlay()) || citeOverlay;
+        popupRev.of = pv;
+        popupRev.n = overlaysRev();
         if (typeof pv._openOverlayPopup === "function") await pv._openOverlayPopup(citeOverlay);
         else {
             const W = Cu.waiveXrays(reader._iframeWindow);
@@ -215,8 +235,6 @@ describe("Weavero — references in your library: the citation popup", function 
             pv._selectedOverlay = citeOverlay;
             pv._onSetOverlayPopup(popup);
         }
-        const ok = await wvT.waitFor(() => rowsOf().length === 4 && (!wantMarks || ctlOf(rowFor(0))), 15000, 50);
-        assert.ok(ok, "the popup shows its 4 rows" + (wantMarks ? " and the first is marked" : "") + " (rows " + rowsOf().length + ")");
     }
 
     function press(row, act) {
@@ -2983,7 +3001,14 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.ok(readerG, "the group's citing paper opened");
             const ML = userLibName();
             await onReader(readerG, async () => {
-                assert.ok(await until(async () => { await openPopup(); return badgeOf(popMark(2)) === "group"; }, 15000, 600), "[3] marked from the second group");
+                let seen = "the popup did not open";
+                const third = await until(async () => {
+                    try { await openPopup(); } catch (e) { seen = String(e); throw e; }
+                    const m = popMark(2);
+                    seen = m ? JSON.stringify({ kind: kindOf(rowFor(2)), badge: m.getAttribute("data-wv-refs-lib"), title: plain(m.getAttribute("title")) }) : "no mark on its row";
+                    return badgeOf(m) === "group";
+                }, 15000, 600);
+                assert.ok(third, "[3] marked from the second group; at the last look: " + seen + ", its copy there: " + JSON.stringify({ id: a3b.id, deleted: a3b.deleted, library: a3b.libraryID === groupB.libraryID }));
                 assert.equal(badgeOf(popMark(0)), "user", "[1], only in My Library: My Library's badge");
                 assert.equal(plain(popMark(0).getAttribute("title")), "Only in " + ML + ", with a PDF.");
                 assert.equal(badgeOf(popMark(1)), "user", "[2], in My Library and the second group: My Library's copy first");

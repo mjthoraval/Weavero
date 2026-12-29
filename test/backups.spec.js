@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, IOUtils, PathUtils, Services, ChromeUtils, Components */
+/* global describe, it, before, after, beforeEach, afterEach, assert, Zotero, IOUtils, PathUtils, Services, ChromeUtils, Components */
 
 // Backups of Weavero's own data (branch backups, MJT 2026-11-22; modules/
 // backups.ts, lib/backup.ts). Contracts:
@@ -29,6 +29,8 @@ describe("Weavero — backups of Weavero's own data", function () {
     let root = "", bk = "";
     /** @type {Map<string, Uint8Array>} */ let savedData = new Map();
     let savedState = null;
+    // What a restore says opens 2.5 s after it, over the buttons of whichever file runs by then: asked for here, never opened.
+    /** @type {Array<[string, boolean, any]>} */ let notices = [];
     const FIX = "_wv-test-bk.json", FIX_NEST = "_wv-test-bk/nested.json", FIX_BIN = "_wv-test-bk.bin", FIX_EXTRA = "_wv-test-bk-extra.json";
     const CACHE_FIX = ["cited-by/_wv-test-bk-cache.json", "doc-layer/_wv-test-bk-layer.jsonlz4", "trace-_wv-test-bk.json", "_wv-test-bk.json.corrupt-1", "_wv-test-bk.json.tmp", "_wv-test-bk-old.json.migrated", "drag-ring.json"];
     const enc = (s) => new TextEncoder().encode(s);
@@ -143,6 +145,8 @@ describe("Weavero — backups of Weavero's own data", function () {
         if (!lib || typeof lib.wvBkClassify !== "function") wvT.absent("lib.wvBkClassify");
         root = lib.wvStoreDir();
         bk = wv._wvBkDir();
+        notices = ["_wvBkNotifyRestore", "_wvBkNotifyFailure"].map((k) => [k, Object.prototype.hasOwnProperty.call(wv, k), wv[k]]);
+        for (const [k] of notices) { wvT.method(k); wv[k] = () => {}; }
         wv._wvBkDestroy();   // no daily check in the middle of a count
         await wv._wvBkSerial(async () => {});
         savedData = await dataFiles();
@@ -163,7 +167,10 @@ describe("Weavero — backups of Weavero's own data", function () {
             clearKeep();
             for (const w of Zotero.getMainWindows()) { const t = w.document.getElementById("wv-bk-toast"); if (t) t.remove(); }
         }
-        finally { try { wv._wvBkScheduleDaily(60 * 60 * 1000); } catch (e) {} }
+        finally {
+            for (const [k, own, was] of notices) { if (own) wv[k] = was; else delete wv[k]; }
+            try { wv._wvBkScheduleDaily(60 * 60 * 1000); } catch (e) {}
+        }
     });
 
     it("the inventory: data and session state are copied, caches and transient files never; an unknown store is data", () => {
@@ -570,6 +577,49 @@ describe("Weavero — backups of Weavero's own data", function () {
         assert.deepEqual(reads[0].doc, { v: "A", list: [1, 2, 3] }, "with what was restored");
     });
 
+    // The start's record waits its turn among the backup operations, and the stores wait for the start: an operation that
+    // waited for the stores would wait for ever. None does.
+    it("Back Up Now during a slow restore at the start: both end, and the restore is recorded once", async function () {
+        this.timeout(60000);
+        await resetBackups();
+        await fixtures();
+        const b1 = await wv._wvBackupNow("manual", { quiet: true });
+        await write(FIX, JSON.stringify({ v: "C" }));
+        assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+        const mine = { put: wv._wvBkPutData, patch: wv._wvBkStatePatch, notify: wv._wvBkNotifyRestore }, records = [], told = [];
+        const own = ["_wvBkPutData", "_wvBkStatePatch", "_wvBkNotifyRestore"].map((k) => [k, Object.prototype.hasOwnProperty.call(wv, k), wv[k]]);
+        const inTime = (p) => Promise.race([p.then((v) => v || true), wvT.sleep(15000).then(() => null)]);   // fixed-wait: the limit, null when it is reached
+        let go, started;
+        const hold = new Promise((r) => { go = r; }), atPut = new Promise((r) => { started = r; });
+        wv._wvBkPutData = async function (...a) { started(); await hold; return mine.put.apply(this, a); };
+        wv._wvBkStatePatch = function (patch) { if ("lastRestore" in patch) records.push(patch.lastRestore.name); return mine.patch.apply(this, arguments); };
+        wv._wvBkNotifyRestore = (r) => { told.push(r.name); };
+        let read = false, during, after;
+        try {
+            const b = await boot(1);
+            const reading = lib.wvStoreRead(at(FIX)).then(() => { read = true; });
+            await atPut;
+            during = await inTime(wv._wvBackupNow("manual", { quiet: true }));
+            assert.isOk(during, "the backup ends while the files are still being put back");
+            assert.isTrue(during.ok);
+            assert.isFalse(read, "fixture: the stores still wait");
+            const next = wv._wvBackupNow("manual", { quiet: true });   // before the start's record on the chain
+            go();
+            assert.isOk(await inTime(b.done()), "the start ends");
+            after = await inTime(next);
+            assert.isTrue(!!after && after.ok, "and the backup asked before its record");
+            assert.isOk(await inTime(reading), "and the stores");
+        }
+        finally {
+            go();
+            for (const [k, had, was] of own) { if (had) wv[k] = was; else delete wv[k]; }
+        }
+        await assertRestored(b1.name, "the restore");
+        assert.deepEqual([records, told], [[b1.name], [b1.name]], "recorded and said once");
+        assert.strictEqual((await wv._wvBkStateRead()).lastBackup.name, after.name, "the backup's own record is kept");
+        assert.isNull(await wv._wvBkPendingRead(), "none waiting");
+    });
+
     it("a store write queued during the startup restore lands after it, never under it", async function () {
         await resetBackups();
         await fixtures();
@@ -720,6 +770,190 @@ describe("Weavero — backups of Weavero's own data", function () {
         assert.isTrue(pre[0].valid, "complete");
         assert.deepEqual(JSON.parse(await IOUtils.readUTF8(PathUtils.join(pre[0].dir, "data", FIX))), { v: "C" }, "it holds what the restore replaced");
         assert.isNull(partialIn(bk), "no .partial- folder left");
+    });
+
+    /** `paths` cannot be removed nor written: their folder on Linux and macOS, the files themselves on Windows, as when
+     *  another program holds them. Returns what lets them go. */
+    const holdFiles = async (paths) => {
+        const dirs = [...new Set(paths.map((p) => PathUtils.parent(p)))];
+        const set = async (on) => {
+            if (Zotero.isWin) { for (const p of paths) if (await IOUtils.exists(p)) await IOUtils.setWindowsAttributes(p, { readOnly: on }); }
+            else for (const d of dirs) await IOUtils.setPermissions(d, on ? 0o555 : 0o755);
+        };
+        await set(true);
+        return () => set(false);
+    };
+
+    // 24 December 2026: the staged restore's file is what makes a start restore. Not removable, it said nothing: the
+    // restore ran again at every start, over what was done since, and one the user had cancelled ran all the same.
+    describe("a staged restore whose file cannot be removed", () => {
+        const text = (v) => JSON.stringify({ v });
+        let b1, own, dir, free = null;
+        beforeEach(async () => {
+            await resetBackups();
+            await write(FIX, text("in the backup"));
+            b1 = await wv._wvBackupNow("manual", { quiet: true });
+            assert.isTrue(b1.ok);
+            await write(FIX, text("after it"));
+            // In a folder of its own: the backups' folder itself stays writable.
+            dir = PathUtils.join(PathUtils.tempDir, "wv-test-bk-staged-" + Date.now());
+            await IOUtils.makeDirectory(dir);
+            const path = PathUtils.join(dir, "restore.json");
+            own = Object.prototype.hasOwnProperty.call(wv, "_wvBkPendingPath") ? wv._wvBkPendingPath : null;
+            wv._wvBkPendingPath = () => path;
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok);
+            free = await holdFiles([path]);
+        });
+        afterEach(async () => {
+            if (free) await free();
+            free = null;
+            if (own) wv._wvBkPendingPath = own; else delete wv._wvBkPendingPath;
+            await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true });
+        });
+        const start = async () => { const b = await boot(1); await b.done(); };
+
+        it("done once: the next start leaves what was changed since", async function () {
+            await start();
+            await assertRestoredData("in the backup");
+            assert.isTrue(await IOUtils.exists(wv._wvBkPendingPath()), "fixture: its file is still there");
+            await write(FIX, text("changed after the restore"));
+            await start();
+            await assertRestoredData("changed after the restore");
+            await free(); free = null;
+            await start();
+            assert.isFalse(await IOUtils.exists(wv._wvBkPendingPath()), "removed once it can be");
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok);
+            await start();
+            await assertRestoredData("in the backup");   // the same backup, asked for again
+        });
+
+        it("cancelled: it does not run at the next start", async function () {
+            await wv._wvBkCancelPending();
+            assert.isTrue(await IOUtils.exists(wv._wvBkPendingPath()), "fixture: its file is still there");
+            assert.isNull(await wv._wvBkPendingRead(), "Settings shows none waiting");
+            await start();
+            await assertRestoredData("after it");
+        });
+
+        const assertRestoredData = async (v) => assert.strictEqual(await readText(FIX), text(v));
+    });
+
+    // Real restores, 2026-12-23: the session current at the backup was current again, over the windows of another one,
+    // and the next switch recorded those into it (23 of 27 tabs lost on Zotero 10, 27 of 27 on Zotero 11).
+    it("restored sessions come back with none current, and undoing it too; a restore of the settings alone leaves them", async () => {
+        await resetBackups();
+        const SESS = "tab-sessions.json";
+        const s = (id, key) => ({ id, name: id, created: 1, modified: 1, lastUsed: 1, tabGroups: [], windows: [{ kind: "main", tabs: [{ type: "reader", title: key, libraryID: 1, itemKey: key, location: null, selected: true }] }] });
+        const then = { version: 1, activeSessionId: "a", zpin: 1, sessions: [s("a", "AAAAAAAA"), s("b", "BBBBBBBB")] };
+        const now = { version: 1, activeSessionId: "b", switchingTo: "b", zpin: 1, sessions: [s("a", "AAAAAAAA"), s("b", "CCCCCCCC")] };
+        const none = (d) => { const c = Object.assign({}, d, { activeSessionId: null }); delete c.switchingTo; return c; };
+        const inFile = async () => JSON.parse(await readText(SESS));
+        const restore = async (name, o) => {
+            assert.isTrue((await wv._wvBkStageRestore(name, o)).ok, "staged");
+            await (await boot(1)).done();
+            await assertRestored(name, "the restore");
+            return (await wv._wvBkStateRead()).lastRestore;
+        };
+        await write(SESS, JSON.stringify(then));
+        const b1 = await wv._wvBackupNow("manual", { quiet: true });
+        await write(SESS, JSON.stringify(now));
+        await restore(b1.name, { data: false, settings: true });
+        assert.deepEqual(await inFile(), now, "the settings alone: the sessions as they were");
+        assert.isTrue((await restore(b1.name, { data: true, settings: false })).sessions, "there are sessions to choose from");
+        assert.deepEqual(await inFile(), none(then), "both sessions whole, none current");
+        const pre = (await listOf("pre-restore")).find((e) => e.name !== b1.name);
+        assert.deepEqual(JSON.parse(await IOUtils.readUTF8(PathUtils.join(pre.dir, "data", SESS))), now, "the copy made before holds what was current");
+        await restore(pre.name, { data: true, settings: false });
+        assert.deepEqual(await inFile(), none(now), "undone, by the same rule");
+    });
+
+    it("the restore's notice says to choose a session only when sessions came back", async () => {
+        const said = [], own = Object.prototype.hasOwnProperty.call(wv, "_wvToast") ? wv._wvToast : null, on = wv._wvGetEnableTabSessions;
+        const name = "2026-12-01_101112_manual";
+        const tell = notices.filter(([k]) => k === "_wvBkNotifyRestore")[0][2];   // the plugin's, which the other cases hold back
+        const date = wv._wvBkDateText(lib.wvBkParseName(name).at), own1 = plain(lib.wvStr("weavero-backups-restored", { date }, null));
+        wv._wvToast = (_title, lines, opts) => { if (plain(lines[0]) === own1) said.push({ lines: lines.map(plain), stays: !opts.autoCloseMs }); };
+        try {
+            for (const [sessions, enabled] of [[true, true], [false, true], [true, false]]) {
+                wv._wvGetEnableTabSessions = () => enabled;
+                const n = said.length;
+                tell.call(wv, { ok: true, name, sessions });
+                assert.isOk(await wvT.waitFor(() => said.length > n, 8000), "said");
+            }
+        }
+        finally {
+            if (own) wv._wvToast = own; else delete wv._wvToast;
+            delete wv._wvGetEnableTabSessions;
+            if (wv._wvGetEnableTabSessions !== on) wv._wvGetEnableTabSessions = on;
+        }
+        const line = plain(lib.wvStr("weavero-backups-restored-sessions", null, null));
+        assert.deepEqual(said.map((t) => [t.lines.length, t.lines.includes(line), t.stays]), [[2, true, true], [1, false, false], [1, false, false]]);
+    });
+
+    // Refused the read, it answered "empty", and the next record was written over all the others (2026-12-26).
+    // Not on Windows: no permission there makes a file its owner cannot read.
+    it("state.json that cannot be read now is not written over, but for the end of a restore", async function () {
+        if (Zotero.isWin) this.skip();
+        await resetBackups();
+        const path = PathUtils.join(bk, "state.json");
+        await wv._wvBkStateWrite({ lastVersion: "1.0", hiddenDone: 5 });
+        try {
+            await IOUtils.setPermissions(path, 0o000);
+            await wv._wvBkStatePatch({ lastError: { at: 1 } });
+            await IOUtils.setPermissions(path, 0o644);
+            const s = await wv._wvBkStateRead();
+            assert.deepEqual([s.lastVersion, s.hiddenDone, s.lastError], ["1.0", 5, undefined], "what it held is there");
+            await IOUtils.setPermissions(path, 0o000);
+            await wv._wvBkStatePatch({ pendingDone: 7 });
+            assert.strictEqual((await wv._wvBkStateRead()).pendingDone, 7, "a restore that is over is recorded all the same");
+            // Read at the second try: nothing lost.
+            await wv._wvBkStateWrite({ lastVersion: "1.0" });
+            await IOUtils.setPermissions(path, 0o000);
+            const later = wv._wvBkStatePatch({ hiddenDone: 6 });
+            await IOUtils.setPermissions(path, 0o644);
+            await later;
+            const t = await wv._wvBkStateRead();
+            assert.deepEqual([t.lastVersion, t.hiddenDone], ["1.0", 6], "read again, then written");
+            // Damaged: started afresh, as before.
+            await IOUtils.writeUTF8(path, "{ cut");
+            await wv._wvBkStatePatch({ hiddenDone: 8 });
+            assert.strictEqual((await wv._wvBkStateRead()).hiddenDone, 8);
+        }
+        finally { await resetBackups(); }
+    });
+
+    // It ran at the next start that could read it, over what was done since (2026-12-26). Not on Windows: see below.
+    it("a staged restore that cannot be read at the start does not run later: called off, and said", async function () {
+        if (Zotero.isWin) this.skip();
+        const text = (v) => JSON.stringify({ v }), p = wv._wvBkPendingPath();
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvBkNotifyRestore"), orig = wv._wvBkNotifyRestore, said = [];
+        wv._wvBkNotifyRestore = (r) => { said.push(r); };
+        try {
+            for (const late of [true, false]) {   // readable a moment later, or never
+                await resetBackups();
+                await write(FIX, text("in the backup"));
+                const b1 = await wv._wvBackupNow("manual", { quiet: true });
+                await write(FIX, text("after it"));
+                assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok);
+                said.length = 0;
+                await IOUtils.setPermissions(p, 0o000);
+                const b = await boot(1);
+                if (late) await IOUtils.setPermissions(p, 0o644);
+                await b.done();
+                assert.lengthOf(said, 1, "said, once");
+                assert.isFalse(said[0].ok);
+                if (late) assert.strictEqual(said[0].name, b1.name, "which backup");
+                assert.isNull(await wv._wvBkPendingRead(), "none waiting");
+                await write(FIX, text("done since"));
+                await (await boot(1)).done();
+                assert.strictEqual(await readText(FIX), text("done since"), "the next start leaves the work done since");
+                assert.lengthOf(said, 1, "and has nothing to say");
+            }
+        }
+        finally {
+            if (own) wv._wvBkNotifyRestore = orig; else delete wv._wvBkNotifyRestore;
+            await resetBackups();
+        }
     });
 
     it("Export -> Import: the same data and settings come back; the import is a backup of its own, with a pre-import copy", async function () {

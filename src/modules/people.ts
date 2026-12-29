@@ -47,6 +47,7 @@ import { wvRestoreRunning, wvSessionRestoreDone, wvZoteroSession } from "../lib/
 import { wvWrapLayers } from "../lib/wrap";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvListen, wvUnlisten } from "../lib/listen";
+import { wvCaretOff } from "../lib/caret-off";
 import { wvAccelAny } from "../lib/keys";
 import { wvUIRoot, wvUIRootRelease, wvUIRootsPrune } from "../lib/ui-roots";
 import { wvStoreDir, wvStoreRead, wvStoreWrite, wvStoreRemove } from "../lib/store";
@@ -571,6 +572,9 @@ function dropView(win: any) {
     try { wvPpTableDrop(win); } catch (e) {}
     try { if (win && win.document) wvUnlisten(win.document, NAME_EDIT_KEY); } catch (e) {}
     views.delete(win);
+    // The tab closed with a field of it typed in (Ctrl+W): Zotero takes its box out in a timeout of the window, set before this
+    // one. A timer of the plugin fires too soon, and so would this one if set in the tab's onClose, which runs before Zotero's.
+    if (win && !win.closed) win.setTimeout(() => wvCaretOff(win), 0);
 }
 
 /** The Suggested links screen's width observer let go (a redraw, another
@@ -807,7 +811,10 @@ class _PeopleMixin {
                     for (const x of r.doc.people) { const rec = wvPpNormalizeRecord(x); if (rec && !people.some((p) => p.id === rec.id)) people.push(rec); }
                 }
                 // The coloured tags (people-tags.ts): the store's own list, beside the records.
-                P._wvPeopleDB = { people, readOnly: r.status === "io-error", tagColors: wvPpTagColorsNorm(r.status === "ok" && r.doc ? r.doc.tagColors : null) };
+                // JSON, with no list of people in it: a copy first, as the bookmarks; no copy, read-only.
+                const odd = r.status === "ok" && !(r.doc && Array.isArray(r.doc.people)), kept = odd && !!(await P._bmSetAside(this._wvPeoplePath()));
+                P._wvPeopleDB = { people, readOnly: r.status === "io-error" || (odd && !kept), tagColors: wvPpTagColorsNorm(r.status === "ok" && r.doc ? r.doc.tagColors : null) };
+                if (kept) void this._wvPeopleSave();   // or each start makes another copy
                 return people;
             })().finally(() => { P._wvPeopleLoading = null; });
         }
@@ -1912,11 +1919,13 @@ class _PeopleMixin {
         const P: any = this;
         if (P._wvPpTabsPending) return;
         P._wvPpTabsPending = [];
-        const r = await wvStoreRead(this._wvPeopleTabsPath(), { retries: 0, onParseError: "keep" });
+        const r = await wvStoreRead(this._wvPeopleTabsPath(), { onParseError: "keep" });
         if (P._wvDestroyed) return;
         const recs = r.status === "ok" && r.doc && Array.isArray(r.doc.tabs) ? r.doc.tabs.filter((x: any) => x && Array.isArray(x.w)) : [];
         P._wvPpTabsPending = recs;
-        P._wvPpTabsRead = true;
+        // There but not readable (a lock): never written over this session
+        // (_wvPeopleTabsPersist), its tabs come back at the next start.
+        P._wvPpTabsRead = r.status !== "io-error";
         // Counted from Zotero's UI being ready, the first try: a slow start does not use it up.
         P._wvPpTabsUntil = Infinity;
         if (recs.length) {
@@ -2101,6 +2110,8 @@ class _PeopleMixin {
             // The table had the keys (Space, Escape...): it gets them back.
             else if (ae && root.contains(ae) && ae.closest && ae.closest("#" + WV_PP_TABLE_ID)) keep.table = true;
             root.remove();
+            // A field that had the keys went with it, and may not come back (Escape, Enter): lib/caret-off.ts.
+            wvCaretOff(win);
         }
         root = wvHtmlEl(doc, "div", "wv-pp-root", undefined, box);
         root.id = rootID;

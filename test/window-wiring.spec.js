@@ -105,7 +105,10 @@
 //     strip's [Feeds] button (`wv-lt-tab-feeds`), the tab's "No feeds yet" line, its
 //     New Feed button and menu, and its sheet (`wv-ft-empty`, `wv-ft-newfeed`,
 //     `wv-ft-newfeed-menu`, `wv-ft-style`); edited by hand from the Zotero 10 run's
-//     received object on mjt (fdZ10, 2026-12-06), checked by a plain run. Set
+//     received object on mjt (fdZ10, 2026-12-06), checked by a plain run. And
+//     with the watch on Zotero's own selection of a list update (`ownSelect` on the
+//     items view's handleRowModelUpdate, filter-own-select.ts; by hand from the Zotero 10
+//     run's received object, fo359a, 2026-12-28). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -355,9 +358,10 @@ const WIRING_EXPECTED = {
             "_wvResetColumnsWrapVer", "_wvSelChangeWired", "_wvSetFilterWrapped",
             // Feeds (feeds.ts `feeds-sort`): the feed views' sort.
             "wrap _handleColumnSort:feeds",
-            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023",
+            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:stuckDropRow", "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
+            "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
             "_wvExpandMatchParentsPatched", "_wvNotifyForFilterPatched", "_wvOrigNotifyForFilter",
@@ -539,9 +543,10 @@ const WIRING_EXPECTED = {
         itemsView: [
             "_wvColIsolated", "_wvColKey", "_wvCollChangeWrapped", "_wvIsSelectableOrig",
             "_wvSetFilterWrapped", "wrap _handleColumnSort:feeds",
-            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023",
+            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:stuckDropRow", "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
+            "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
             "_wvExpandMatchParentsPatched",

@@ -144,12 +144,18 @@ class _SearchFoldersMixin {
             let doc: any = null;
             try {
                 const r = await wvStoreRead(this._wvSfPath());
-                if (r.status === "ok") doc = r.doc;
                 // lib/store.ts: unreadable = kept, and no write may replace it this session.
                 this._wvSfReadOnly = r.status === "io-error";
+                if (r.status === "ok" && r.doc && r.doc.libs && typeof r.doc.libs === "object" && !Array.isArray(r.doc.libs)) doc = r.doc;
+                // Readable, but no folders in it: copied aside before a write replaces it, and
+                // the usable form written, or each start would make another copy.
+                else if (r.status === "ok") {
+                    if (await this._bmSetAside(this._wvSfPath())) void wvStoreWrite(this._wvSfPath(), { version: 1, libs: {} });
+                    else this._wvSfReadOnly = true;
+                }
             } catch (e) { Zotero.debug("[Weavero] search folders: load err: " + e); }
             if (this._wvDestroyed) return;
-            if (!doc || typeof doc !== "object" || !doc.libs || typeof doc.libs !== "object") doc = { version: 1, libs: {} };
+            if (!doc) doc = { version: 1, libs: {} };
             this._wvSfDoc = doc;
             if (Object.keys(doc.libs).length) this._wvSfRefreshAll();
         })();

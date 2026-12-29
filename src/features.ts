@@ -1208,7 +1208,7 @@ export const WV_FEATURES: WvFeature[] = [
         wiring: ["compact-title-bar"],
         docs: "index.md",
         specs: ["caption-reserve.spec.js", "csd-refresh.spec.js", "linux-window-chrome.spec.js", "menubar-alt-reveal.spec.js",
-            "plugins-chrome-platform.spec.js", "note-deck-anchor.spec.js", "mac-window-titlebar.spec.js", "reader-window-move-button.spec.js", "reader-window-own-close.spec.js"],
+            "plugins-chrome-platform.spec.js", "note-deck-anchor.spec.js", "mac-window-titlebar.spec.js", "reader-window-move-button.spec.js", "reader-window-own-close.spec.js", "reader-window-saved-tabs.spec.js"],
         readme: ["Hide title bar (Firefox-style)"],
         status: "stable",
     },

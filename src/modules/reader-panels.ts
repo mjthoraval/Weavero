@@ -31,6 +31,7 @@ import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvBoolAttrOn, wvReaderMen
 import { wvLivePlugin } from "../lib/live";
 import { wvOpenedInstance, wvZoteroAccelShiftCommand } from "../lib/compat";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
+import { wvLandAt } from "../lib/land-across";
 import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvPdfNotePlace } from "../lib/pdf-place";
 import { wvMenuItem, wvMenuItemByLabel, wvMenuImage, wvItemIconURL } from "../lib/menu";
@@ -2768,8 +2769,15 @@ class _ReaderPanelsMixin {
             // lib/store.ts: missing = empty store; corrupt = moved aside;
             // unreadable = kept, and no write may replace it this session.
             const rd = await wvStoreRead(this._wvAnnOrderPath());
-            if (rd.status === "ok" && rd.doc && typeof rd.doc === "object" && rd.doc.orders) doc = rd.doc;
+            const usable = rd.status === "ok" && !!rd.doc && !!rd.doc.orders && typeof rd.doc.orders === "object" && !Array.isArray(rd.doc.orders);
+            if (usable) doc = rd.doc;
             if (rd.status === "io-error") this._wvAnnOrderReadOnly = true;
+            // Readable, but no orders in it: copied aside before a write replaces it, and
+            // the usable form written, or each start would make another copy.
+            if (rd.status === "ok" && !usable) {
+                if (await this._bmSetAside(this._wvAnnOrderPath())) void wvStoreWrite(this._wvAnnOrderPath(), doc, { pretty: null });
+                else this._wvAnnOrderReadOnly = true;
+            }
             if (!this._wvLive || this._wvLive()) {
                 this._wvAnnOrderDoc = doc;
                 this._wvAnnOrderLoading = false;
@@ -9068,6 +9076,15 @@ class _ReaderPanelsMixin {
      *  compartment, so storing it directly would both mutate the view's state and
      *  keep an Xray reference in our JSON store. */
     _wvOutlineSelectionInfo(reader: any): any {
+        // Under Reading Mode the PDF view keeps the selection made before it, and so did the remembered one: that older
+        // text was stored. Reading Mode's own, or none (review 2026-12-27). Not where the first pane of a split reader is
+        // shown as a PDF and the user is in it.
+        const st = reader && reader._internalReader && reader._internalReader._state;
+        if (st && this._wvReadingModeActive(reader)
+            && (st.primaryReadingModeEnabled || st.readingModeLoading || st.primary === false)) {
+            const sel = (this as unknown as { _wvReadSelectionForLink(r: unknown): { position: object; text: string } | null })._wvReadSelectionForLink(reader);
+            return sel && { position: JSON.parse(JSON.stringify(sel.position)), text: sel.text.replace(/\s+/g, " ").trim() };
+        }
         const live = this._wvOutlineReadSelection(reader);
         if (live) { try { reader._wvLastSelInfo = live; } catch (_) {} return live; }
         // Fall back to the last selection we saw. Requiring a LIVE one made the
@@ -14956,7 +14973,7 @@ class _ReaderPanelsMixin {
                 // to that by scrolling the page to the TOP, which would override
                 // this alignment (invisible for top, but it broke bottom-align).
                 // pdf.js updates the current page from the scroll itself.
-                container.scrollTop = Math.max(0, pageView.div.offsetTop);
+                wvLandAt(container, pageView.div, pageView.div.offsetTop);
                 return;
             }
             // Page view not built yet -> at least land on the right page.
@@ -14982,7 +14999,7 @@ class _ReaderPanelsMixin {
                 const pageBottom = pageView.div.offsetTop + pageView.div.offsetHeight;
                 // NOT viewer.currentPageNumber -- that re-scrolls to the page top
                 // and would cancel this bottom-align (2026-07-23).
-                container.scrollTop = Math.max(0, pageBottom - container.clientHeight);
+                wvLandAt(container, pageView.div, pageBottom - container.clientHeight);
                 return;
             }
             this._wvOutlineNavRaw(reader, pv, { pageIndex, rects: [[0, 0, 0, 0]] });
@@ -26062,7 +26079,7 @@ class _ReaderPanelsMixin {
 
     /** Scroll the reader so the recovered heading `rect` (PDF points, bottom-left
      *  origin) on `pageIndex` sits near the top of the viewport. Done by setting
-     *  the viewer container's `scrollTop` DIRECTLY — the reader's own
+     *  the viewer container's scroll DIRECTLY — the reader's own
      *  `navigateToPosition` throws across the chrome↔content Xray boundary
      *  (`_pages[pageIndex]` reads as undefined even when the page is laid out), but
      *  a plain DOM scroll property works. Falls back to `currentPageNumber` when the
@@ -26095,15 +26112,18 @@ class _ReaderPanelsMixin {
             const lineCache: Map<string, number> = pv._wvPinLineTop || (pv._wvPinLineTop = new Map());
             let topPts = rect[3];   // rect[3] = y1 = heading top edge
             if (isPoint && lineCache.has(cacheKey)) topPts = lineCache.get(cacheKey) as number;
+            // Across (lib/land-across.ts): the place's sides on an upright page. On a turned one, and for a point at 0,
+            // which names a height alone, the page is what is known.
+            const left0 = (vp.viewBox && vp.viewBox[0]) || 0;
+            const across: [number, number] | null = vp.rotation || (isPoint && !rect[0]) ? null : [(rect[0]! - left0) * scale, (rect[2]! - left0) * scale];
             const place = (yTop: number) => {
                 const headingTopDocY = pageView.div.offsetTop + (pageHeightPts - yTop) * scale;
                 // Place the heading ONE QUARTER down from the top of the view. This is the
                 // single consistent rule for ALL outline clicks (embedded + extracted) —
                 // deliberately neither native's top-align (`block: 'start'`, outline
                 // sidebar) nor its centre (`block: 'center'`, search/annotations).
-                const t = Math.max(0, headingTopDocY - (container.clientHeight / 4));
-                container.scrollTop = t;
-                return container.scrollTop;
+                wvLandAt(container, pageView.div, headingTopDocY - (container.clientHeight / 4), across);
+                return [container.scrollTop, container.scrollLeft];
             };
             const setAt = place(topPts);
             if (isPoint && !lineCache.has(cacheKey)) {
@@ -26117,7 +26137,7 @@ class _ReaderPanelsMixin {
                                 if (top == null) return;
                                 lineCache.set(cacheKey, top);
                                 // Only if nothing (the user, another jump) moved the view since.
-                                if (Math.abs(container.scrollTop - setAt) < 2) place(top);
+                                if (Math.abs(container.scrollTop - setAt[0]!) < 2 && Math.abs(container.scrollLeft - setAt[1]!) < 2) place(top);
                             })
                             .catch(() => {});
                     }

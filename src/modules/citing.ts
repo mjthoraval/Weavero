@@ -206,17 +206,38 @@ class _CitingMixin {
     async _wvCitingStoreRead(id: string): Promise<WvCtStore> {
         const hit = this._wvCitingMemMap().get(id);
         if (hit) return hit;
-        let doc: unknown = null;
-        try { const r = await wvStoreRead(this._wvCitingStorePath(id), { retries: 0 }); doc = r.status === "ok" ? r.doc : null; }
-        catch (e) {}
-        const mem = this._wvCitingMemMap();
+        let doc: unknown = null, held = false;
+        try {
+            const r = await wvStoreRead(this._wvCitingStorePath(id));
+            doc = r.status === "ok" ? r.doc : null;
+            // Not read (another program holds it), or a newer Weavero's: never written over, and read again at the next ask
+            // (taken for empty, what was seen went at the next write).
+            const v = doc && typeof doc === "object" ? (doc as { v?: unknown }).v : null;
+            held = r.status === "io-error" || (typeof v === "number" && v > 1);
+        }
+        catch (e) { held = true; }
+        const no = this._wvCitingHeld || (this._wvCitingHeld = new Set<string>());
+        const mem = this._wvCitingMemMap(), got = mem.get(id);
+        // Read meanwhile by another ask: that one stands, a mark set now would never go (the memory answers first).
+        if (held && got) return got;
+        if (held) { no.add(id); return wvCtStoreNorm(null); }
+        no.delete(id);
         if (!mem.has(id)) mem.set(id, wvCtStoreNorm(doc));
         return mem.get(id) as WvCtStore;
+    }
+
+    /** For a change of the store: read, then what gives it as it is at that moment. Two that ask at once get the same
+     *  object, and the second's change, made on it, took the first's away. Nothing waits between the answer's call
+     *  and the write. */
+    async _wvCitingStoreNow(id: string): Promise<() => WvCtStore> {
+        const st = await this._wvCitingStoreRead(id);
+        return () => this._wvCitingMemMap().get(id) || st;
     }
 
     /** Write record `id`'s store (lib/store.ts, the only writer of the stores), then
      *  every window's section and table show it. */
     async _wvCitingStoreWrite(id: string, doc: unknown): Promise<void> {
+        if (this._wvCitingHeld && this._wvCitingHeld.has(id)) return;
         const st = wvCtStoreNorm(doc);
         this._wvCitingMemMap().set(id, st);
         const p = wvStoreWrite(this._wvCitingStorePath(id), st, { pretty: null });
@@ -243,8 +264,8 @@ class _CitingMixin {
     async _wvCitingMarkSeen(keys: string[], on: boolean): Promise<void> {
         const rec = this._wvCitingSelf();
         if (!rec || !keys.length) return;
-        const st = await this._wvCitingStoreRead(rec.id);
-        await this._wvCitingStoreWrite(rec.id, wvCtMarkSeen(st, keys, on));
+        const st = await this._wvCitingStoreNow(rec.id);
+        await this._wvCitingStoreWrite(rec.id, wvCtMarkSeen(st(), keys, on));
     }
 
     /** Mark All as Seen: what the section of `win` shows now -- its funnel and search
@@ -379,8 +400,9 @@ class _CitingMixin {
         st.slices++; st.workMs += d; if (d > st.maxSliceMs) st.maxSliceMs = d;
         st.citers = agg.list.length;
         P._wvCitingStat = st;
-        const store = await this._wvCitingStoreRead(rec.id);
+        const now = await this._wvCitingStoreNow(rec.id);
         if ((P._wvCbEpoch || 0) !== ep || P._wvDestroyed) return;
+        const store = now();
         const ix: WvCbIndex | null = P._wvCbIx || null;
         const r = wvCtDiff(store, dated, new Date(), ix ? ix.seq : 0, agg.cited);
         const same = !!store.base && !r.added.length && !r.gone.length && !r.back.length && store.cited.join(",") === agg.cited.join(",");
@@ -926,7 +948,7 @@ class _CitingMixin {
     _wvCitingTeardown() {
         this._wvCitingUnregisterMenu();
         const P = this;
-        P._wvCitingMem = null; P._wvCitingAgg = null; P._wvCitingAggRun = null; P._wvCitingCitedMemo = null;
+        P._wvCitingMem = null; P._wvCitingHeld = null; P._wvCitingAgg = null; P._wvCitingAggRun = null; P._wvCitingCitedMemo = null;
         for (const w of wvMainWins()) {
             try { this._wvCitingFunnelClose(w); drawers.delete(w); }
             catch (e) {}

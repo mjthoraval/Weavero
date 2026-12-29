@@ -463,7 +463,9 @@ class _TabsMixin {
                     if (h) { try { input.removeEventListener("input", h); } catch (_) {} }
                 }
                 // The list's re-fit observer (the same story).
-                this._wvTabsMenuFitObsOff(p._tabsList || p.querySelector("#zotero-tabs-menu-list"));
+                const fitted = p._tabsList || p.querySelector("#zotero-tabs-menu-list");
+                this._wvTabsMenuFitObsOff(fitted);
+                if (fitted) fitted.style.removeProperty("padding-inline-end");
             }
             wvDismissOff(this, "_wvFileTypeOutsideClose");
             wvDismissOff(this, "_wvSettingsOutsideClose");
@@ -1763,7 +1765,7 @@ class _TabsMixin {
     /** Cap the tabs-menu list to the space remaining below it on screen, so a long
      *  list scrolls (overflow-y:auto) instead of pushing the panel off the bottom.
      *  Computed from the list's live top after the panel is positioned. */
-    _wvTabsMenuFitListHeight(panel: any, attempt?: number) {
+    _wvTabsMenuFitListHeight(panel: any, attempt?: number, cut?: number) {
         try {
             const win = winOf(panel);
             const list = panel._tabsList || panel.querySelector("#zotero-tabs-menu-list") || panel.querySelector("#wv-wtl-list");
@@ -1775,7 +1777,7 @@ class _TabsMixin {
                 win.requestAnimationFrame(() => this._wvTabsMenuFitListHeight(panel, (attempt || 0) + 1));
                 return;
             }
-            const avail = Math.max(200, Math.floor(win.innerHeight - top - 18));
+            const avail = cut || Math.max(200, Math.floor(win.innerHeight - top - 18));
             // Reset the height first so scrollHeight reflects the ACTUAL content.
             // A previously-set (larger) height makes scrollHeight report that height
             // when the content no longer overflows, so the list would never shrink
@@ -1805,6 +1807,16 @@ class _TabsMixin {
             // so a short list doesn't leave empty space below.
             list.style.setProperty("height", h + "px", "important");
             list.style.setProperty("overflow-y", "auto", "important");
+            // The list's own scrollbar (no session box to scroll): the same 10 px at the rows' end as in that box (sessions.ts).
+            if (content > h && !list.querySelector(".wv-sess-body")) list.style.setProperty("padding-inline-end", "10px", "important");
+            else list.style.removeProperty("padding-inline-end");
+            // Gecko keeps a panel on the available screen (nsMenuPopupFrame.cpp, GetConstraintRect): in a window that reaches
+            // below it the panel is cut, and the list, lower than asked, scrolled around the session's own scrollbar. Where
+            // the cut falls differs by platform, so the height the list really got is measured once laid out, and fitted to.
+            if (!cut) win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
+                const got = panel.state === "open" ? Math.floor(list.getBoundingClientRect().height) : 0;
+                if (got >= 200 && got < h - 1 && list.style.height === h + "px") this._wvTabsMenuFitListHeight(panel, attempt, got);
+            }));
             // Sections are appended ASYNCHRONOUSLY after the first fit (other
             // windows, groups nesting, sessions), growing the content past the
             // measured snapshot — the list then scrolled inside a stale short
@@ -9267,9 +9279,9 @@ class _TabsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvWindowStoreWrite err: " + e); }
     }
 
-    /** Synchronous capture + issue write. Safe from `quit-application-granted`:
-     *  capture is sync; the IOUtils write is flushed by Gecko's profile-before-
-     *  change I/O barrier as long as it's *issued* here (no awaits before it). */
+    // The saves below capture at once and issue the write; at a quit, Zotero waits
+    // for it (lib/store.ts, "THE QUIT WAITS"): it runs after the file's earlier
+    // writes, so being issued before the quit is not enough.
     /** Which window has focus — restored at the end of the startup chain so
      *  the user lands where they left off (anchor / managed main / reader). */
     _wvWindowStoreFocusDescriptor() {
@@ -9412,7 +9424,9 @@ class _TabsMixin {
 
     /** Load saved-windows.json once (cached promise); corrupt → backed up
      *  and started clean; unreadable → kept, store read-only this session
-     *  (lib/store.ts) — same contract as tab-sessions.json. */
+     *  (lib/store.ts) — same contract as tab-sessions.json. Readable, but
+     *  with no list of windows in it: copied aside before a write replaces it
+     *  (read-only when it cannot be), as the bookmarks and the outlines. */
     _wvSavedWindowsInit() {
         const p: any = this as any;
         if (p._wvSavedWinInitPromise) return p._wvSavedWinInitPromise;
@@ -9420,8 +9434,12 @@ class _TabsMixin {
             const r = await wvStoreRead(this._wvSavedWindowsPath());
             const doc = r.doc;
             if (r.status === "io-error") p._wvSavedWinReadOnly = true;
-            p._wvSavedWinDoc = (r.status === "ok" && doc && Array.isArray(doc.windows))
-                ? { version: 1, windows: doc.windows } : { version: 1, windows: [] };
+            const usable = r.status === "ok" && !!doc && Array.isArray(doc.windows);
+            const odd = r.status === "ok" && !usable && await p._bmSetAside(this._wvSavedWindowsPath());
+            if (r.status === "ok" && !usable && !odd) p._wvSavedWinReadOnly = true;
+            p._wvSavedWinDoc = { version: 1, windows: usable ? doc.windows : [] };
+            // Its copy is made: write the usable form, or each start would make another copy.
+            if (odd) void this._wvSavedWindowsPersist();
             return p._wvSavedWinDoc;
         })();
         return p._wvSavedWinInitPromise;
@@ -10380,7 +10398,7 @@ class _TabsMixin {
     }
 
     /** Persist the trace buffer (fire-and-forget; same write mechanism as the
-     *  window store, so a quit-time flush rides the shutdown I/O barrier) --
+     *  window store, so the quit waits for a quit-time flush, lib/store.ts) --
      *  a diagnostics file, written only with the developer setting
      *  `weavero.devBootTrace` on, as the boot-groups trace is. */
     _wvTraceFlush(tag: string) {
@@ -12394,23 +12412,23 @@ class _TabsMixin {
             // upstream's 2 Sep fix ("don't clear the saved session if startup
             // fails"), one level down: don't drop what has not been restored.
             try {
-                const bootDoc: any = (this as any)._wvBootWindowStoreDoc;
                 const map: any = (this as any)._wvWTRestoreMap || {};
-                const pending = new Set(Object.keys(map).map(k => Number(k)));
-                const headOf = (en: any) => en && (en.kind === "reader" ? en.nativeItemID
-                    : (en.kind === "reader-orphan" && en.tabs && en.tabs[0] ? en.tabs[0].itemID : null));
-                const liveHeads = new Set(live.map(headOf).filter((x: any) => x != null));
-                if ((this as any)._wvWTRestoreActive && pending.size && bootDoc && Array.isArray(bootDoc.windows)) {
-                    for (let en of bootDoc.windows) {
-                        const head = headOf(en);
-                        if (head == null || !pending.has(head) || liveHeads.has(head)) continue;
+                // Captured already: the window that starts with the document an entry waits under and has all the entry's
+                // others. The first document alone is not enough, two windows can have the same one (2026-12-25).
+                const captured: number[][] = live.filter((en: any) => en && en.kind !== "main-dev" && en.kind !== "main-anchor").map(ids);
+                const covered = (head: number) => this._wvWTClaimed(head, true) || captured.some((l) => l[0] === head
+                    && ((map[head].extras || []) as Array<{ itemID: number }>).every((t) => l.includes(t.itemID) || !Zotero.Items.exists(t.itemID)));
+                if ((this as any)._wvWTRestoreActive) {
+                    for (const head of Object.keys(map).map(Number)) {
+                        // Two can have the same first document (reader.ts _wvWTRestoreMapFill).
+                        const boot: any[] = (this._wvWTBootOf && this._wvWTBootOf.get(map[head])) || [];
+                        if (!boot.length || covered(head)) continue;
                         // Keep the BOOT entry's geometry: an unadopted window that
                         // already exists still has Zotero's persisted size (the
                         // last closed reader window's), not its own -- reading
                         // it live handed R2 R1's 1000x700 (2026-09-16).
-                        live.push(en);
-                        liveHeads.add(head);
-                        this._wvTrace && this._wvTrace("quit-flush: kept unrestored " + en.kind + " entry for item " + head);
+                        live.push(...boot);
+                        this._wvTrace && this._wvTrace("quit-flush: kept unrestored " + boot[0].kind + " entry for item " + head);
                     }
                 }
                 for (const q of ((this as any)._wvDevSpawnQueue || [])) {

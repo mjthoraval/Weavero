@@ -35,6 +35,7 @@
 // NEVER point it at a real profile: it creates its own and writes test data.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
@@ -157,14 +158,35 @@ export function vcompare(a, b) {
     return 0;
 }
 
+/** A dead end on this computer for every request of the test's Zoteros: each is refused (502) and its host noted, so
+ *  that nothing of a run reaches a real service, and what a start asks by itself can be read (updlog141).
+ *  @returns {Promise<{ port: number, asked: string[], close: () => void }>} */
+export async function noNet() {
+    const asked = /** @type {string[]} */ ([]);
+    const server = http.createServer((req, res) => {
+        let host = "";
+        try { host = new URL(String(req.url)).hostname; } catch (e) {}
+        asked.push(host || "?");
+        res.writeHead(502).end();
+    });
+    server.on("connect", (req, socket) => {
+        asked.push(String(req.url).replace(/:\d+$/, ""));
+        socket.on("error", () => {});
+        socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+    });
+    await new Promise((r) => { server.listen(0, "127.0.0.1", () => r(null)); });
+    const at = server.address();
+    return { port: at && typeof at === "object" ? at.port : 0, asked, close: () => { server.close(); } };
+}
+
 /** prefs.js of a fresh test profile (the scaffold's test-profile prefs, plus
  *  the driver's plan, Zotero's debug store from the start, no updates, no
  *  network-heavy defaults, no speech, and a connector port of its own).
  *  WV_UPG_PREFS, a JSON object merged last, changes a pref for one run. Not the
  *  scaffold's WV_TEST_PREFS: a gate exports that one with its own connector port.
  *  Guard: test/unit/upgrade-prefs.unit.ts.
- *  @param {string} planPath @param {string} dataDir */
-export function prefsJs(planPath, dataDir) {
+ *  @param {string} planPath @param {string} dataDir @param {number} [proxyPort] noNet's; 0: the network as it is */
+export function prefsJs(planPath, dataDir, proxyPort = 0) {
     const prefs = {
         "extensions.experiments.enabled": true,
         "extensions.autoDisableScopes": 0,
@@ -201,6 +223,11 @@ export function prefsJs(planPath, dataDir) {
         // start. With this pref Gecko answers with fake voices. Not
         // media.webspeech.synth.enabled = false: the reader then never becomes ready.
         "media.webspeech.synth.test": true,
+        ...(proxyPort ? {
+            "network.proxy.type": 1,
+            "network.proxy.http": "127.0.0.1", "network.proxy.http_port": proxyPort,
+            "network.proxy.ssl": "127.0.0.1", "network.proxy.ssl_port": proxyPort,
+        } : {}),
         ...JSON.parse(process.env.WV_UPG_PREFS || "{}"),
     };
     return Object.entries(prefs).map(([k, v]) => "user_pref(" + JSON.stringify(k) + ", " + JSON.stringify(v) + ");").join("\n") + "\n";

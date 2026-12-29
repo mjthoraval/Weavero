@@ -4647,6 +4647,7 @@ weavero-backups-import-newer = Ce fichier a été créé par une version plus r�
 weavero-backups-import-not-weavero = Ce n’est pas un fichier exporté par Weavero.
 weavero-backups-restored-title = Weavero a restauré une sauvegarde
 weavero-backups-restored = Les données et les paramètres de Weavero sont ceux de la sauvegarde du { $date }. Pour l’annuler, restaurez la copie faite juste avant, dans Paramètres → Weavero → Sauvegardes.
+weavero-backups-restored-sessions = Les fenêtres ouvertes ont été laissées telles quelles : choisissez la session à ouvrir dans « Lister tous les onglets », sous Sessions.
 weavero-backups-restore-failed-title = Weavero n’a pas restauré la sauvegarde
 weavero-backups-restore-failed = La sauvegarde du { $date } n’a pas été restaurée : vos données et vos paramètres sont tels qu’ils étaient.
 # Researchers: the lineage tree (peoplenet, 2026-11-25).

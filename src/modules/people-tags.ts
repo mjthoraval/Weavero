@@ -797,7 +797,23 @@ class _PeopleTagsMixin {
                             // Put away first, so the save's redraw draws no field.
                             vv.paneTagAdd = null;
                             if (vv.tagDraft && vv.tagDraft.pane) vv.tagDraft = null;
-                            const done = () => { const lp2 = live(); if (lp2) lp2._wvPeoplePaneTagAdd(win, rec.id, false, back); };
+                            // Its end comes with the people.json write, late on a loaded disk: by then the user
+                            // may have opened the field again (its text theirs) or put the focus elsewhere. So it
+                            // leaves a field opened since alone, and brings the focus back to "+" only when it is
+                            // still in the Tags section or went nowhere (the pane's redraw below replaces "+").
+                            // Until 1.4.0-ptagflake140.1 it put away whatever field was open (its text dropped) and
+                            // took the focus to "+" from wherever it was: a row's minus sent it to the researchers'
+                            // list, and it came back to "+" (dev81g, Zotero 10, 2026-12-22; a write held 1.5 s did
+                            // it every time).
+                            const done = () => {
+                                const lp2 = live();
+                                const v2 = lp2 && lp2._wvPeopleViewOf(win);
+                                if (!lp2 || !v2 || v2.paneTagAdd) return;
+                                const ae = doc.activeElement;
+                                const ours = !ae || !ae.isConnected || ae === doc.documentElement || ae === doc.body
+                                    || !!(ae.closest && ae.closest(".wv-pp-tagsbox"));
+                                lp2._wvPeoplePaneTagAdd(win, rec.id, false, back && ours);
+                            };
                             lp._wvPeopleTagApply(win, [rec.id], t, true).then(done, done);
                         }
                         catch (e) {}

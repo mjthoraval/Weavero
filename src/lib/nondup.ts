@@ -56,12 +56,12 @@ export function wvNdEmptyStore(): WvNdStore {
 }
 
 /** The store read from disk, normalised: bad pairs dropped, duplicates merged (the
- *  earliest date kept), keys sorted. Null when `doc` is not a store of this format
+ *  earliest date kept), keys sorted. Null when `doc` is not a store of this format and version
  *  (the caller keeps the file and starts no new one over it). */
 export function wvNdParseStore(doc: unknown): WvNdStore | null {
     if (!doc || typeof doc !== "object") return null;
     const d = doc as { format?: unknown; version?: unknown; libraries?: unknown };
-    if (d.format !== WV_ND_FORMAT || typeof d.version !== "number" || d.version < 1) return null;
+    if (d.format !== WV_ND_FORMAT || d.version !== 1) return null;
     const out = wvNdEmptyStore();
     const libs = d.libraries && typeof d.libraries === "object" ? d.libraries as Record<string, unknown> : {};
     for (const lk of Object.keys(libs)) {

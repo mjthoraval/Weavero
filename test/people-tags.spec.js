@@ -492,7 +492,7 @@ describe("Weavero — Researchers: tags", function () {
         typeOnly("blurtag");
         await blurField(plus());
         assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("blurtag") && sec() && !field() ? true : null), 4000, 30), "the tag typed added on blur, the row put away: " + tagsOf(T.id));
-        assert.isOk(await wvT.waitFor(() => (win.document.activeElement === plus() ? true : null), 4000, 30), "the focus back on \"+\"");
+        assert.isOk(await wvT.waitFor(() => (win.document.activeElement === plus() ? true : null), 4000, 30), "the focus back on \"+\": " + (win.document.activeElement && (win.document.activeElement.localName + "#" + win.document.activeElement.id + "." + win.document.activeElement.className)));
         assert.isOk(rowOfTag("blurtag"), "its row in the pane");
         // An empty field the focus leaves goes away.
         plus().doCommand();
@@ -519,5 +519,36 @@ describe("Weavero — Researchers: tags", function () {
         assert.isNull(field(), "not open for another researcher");
         assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("switchtag") ? true : null), 4000, 30), "the tag typed added to the researcher it was typed for: " + tagsOf(T.id));
         assert.notInclude(tagsOf(R.Clanet.id), "switchtag", "not to the one shown now");
+        // A tag added on blur ends with its people.json write, late on a loaded disk (dev81g, Zotero 10, 2026-12-22:
+        // "the focus on the researchers' list: toolbarbutton#" -- the end of the "blurtag" add above took the focus
+        // back to "+"; a write held 1.5 s did it every time). Its end leaves what the user did meanwhile alone: a
+        // field opened again keeps its text and the focus.
+        await show(T.id);
+        const ownSave = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleSave");
+        const realSave = wv._wvPeopleSave;
+        // fixed-wait: the people.json write held 1.5 s on purpose, the late end under test
+        wv._wvPeopleSave = async function (...args) { const r = await realSave.apply(this, args); await wvT.sleep(1500); return r; };
+        try {
+            plus().doCommand();
+            assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
+            field().focus();
+            typeOnly("latetag");
+            await blurField(plus());
+            assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("latetag") && sec() && !field() ? true : null), 4000, 30), "fixture: added on blur, its write still under way");
+            plus().doCommand();
+            assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30), "the field opened again");
+            field().focus();
+            typeOnly("next");
+            await wvT.sleep(2000); // fixed-wait: the held write (1.5 s) has ended, and its end has run
+            assert.isOk(field(), "the field opened since is still open");
+            assert.strictEqual(field().value, "next", "its text kept");
+            assert.strictEqual(win.document.activeElement, field(), "the focus still in it");
+        }
+        finally {
+            if (ownSave) wv._wvPeopleSave = realSave; else delete wv._wvPeopleSave;
+        }
+        key("Escape");
+        assert.isOk(await wvT.waitFor(() => (sec() && !field() ? true : null), 4000, 30), "put away");
+        assert.notInclude(tagsOf(T.id), "next", "nothing added by Escape");
     });
 });

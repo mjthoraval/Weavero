@@ -35,19 +35,24 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
     async function press(el, button = 0, quick = false, held = async () => {}) {
         // The sections draw themselves as they come into view and push the others: pressed only once `el` rests under the pointer.
         let x = 0, y = 0, was = "", hit = null, rest = 0;
+        const places = [];   // for a failure's message: each new place, when, and what was under it
         const under = () => hit && (el === hit || el.contains(hit) || hit.contains(el) && hit.localName === "toolbarbutton");
-        for (const t0 = Date.now(); Date.now() - t0 < 12000 && rest < (quick ? 1 : 4); await sleep(quick ? 10 : 150)) {
+        const t0 = Date.now();
+        for (; Date.now() - t0 < 12000 && rest < (quick ? 1 : 4); await sleep(quick ? 10 : 150)) {
             const b = el.getBoundingClientRect();
             x = b.left + b.width / 2; y = b.top + b.height / 2; hit = doc.elementFromPoint(x, y);
             const now = Math.round(x) + "," + Math.round(y);
             rest = under() && now === was ? rest + 1 : 0;
+            const at = now + (under() ? "" : " under " + (hit ? hit.localName + (hit.id ? "#" + hit.id : "") : "nothing")) + (el.isConnected ? "" : " taken out of the page");
+            if (!places.length || places[places.length - 1].at !== at) places.push({ at, ms: Date.now() - t0 });
             was = now;
             if (!under()) el.scrollIntoView({ block: "center", behavior: "instant" });
         }
         const path = [];
         for (let n = hit; n && path.length < 7; n = n.parentElement) path.push(n.localName + (n.id ? "#" + n.id : "") + "." + n.className);
         const own = el.getBoundingClientRect(), pane = el.closest("item-details") || el, pr = pane.getBoundingClientRect();
-        assert.ok(rest >= (quick ? 1 : 4), "fixture: under the pointer at " + was + " (" + own.width + "x" + own.height + ", pane " + [pr.left, pr.top, pr.width, pr.height].map(Math.round) + "): " + path.join(" < "));
+        assert.ok(rest >= (quick ? 1 : 4), "fixture: under the pointer at " + was + " (" + own.width + "x" + own.height + ", pane " + [pr.left, pr.top, pr.width, pr.height].map(Math.round) + "): " + path.join(" < ")
+            + "; its last places of " + places.length + ": " + places.slice(-12).map((p) => p.ms + " ms " + p.at).join(" | "));
         mouse("mousemove", x, y, 0);
         hit = doc.elementFromPoint(x, y);
         assert.ok(under(), "fixture: still under the pointer once it came there: " + (hit && hit.localName + "." + hit.className));
@@ -194,6 +199,7 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
     });
     after(async function () {
         if (!win) return;
+        try { wvT.pointerAway(win); } catch (e) {}   // left where the last press was: the next spec's rows may open there
         for (const w of [windowOf(/selectItemsDialog\.xhtml/), windowOf(/attachLink\.xhtml/), windowOf(/commonDialog/)]) if (w) w.close();
         try { for (const s of (win._wvTSplits || []).slice()) wv._wvTabSplitSeparate(win, s.id); } catch (e) {}
         for (const a of [attL, attR]) { const t = a && tabOf(a); if (t) ZT.close(t.id); }
@@ -259,6 +265,8 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
     it("Tags, + pressed at once, a tag typed: it goes to the right paper", async function () {
         await press(plus('tags-box[data-pane="tags"]'));
         await sleep(1200);   // fixed-wait: a user's pace, and the panes at rest
+        // On a busy computer the document takes the focus first, and the field has it back later.
+        await waitFor(() => doc.activeElement.closest('tags-box[data-pane="tags"] editable-text'), 10000, "the new tag's field");
         const ae = doc.activeElement, field = ae && ae.closest("editable-text"), pane = ae && ae.closest("item-details");
         assert.ok(field && field.closest('tags-box[data-pane="tags"]'), "a new tag is being typed");
         assert.equal(win.getComputedStyle(ae).visibility, "visible", "in a pane on screen");
@@ -437,6 +445,13 @@ describe("Weavero — split view: what is begun in a side's pane ends on its pap
         await sleep(200);   // fixed-wait: within the second the field may take the focus back
         await pressDocument(attR);
         await sleep(1300);   // fixed-wait: past that second
+        const ae = doc.activeElement;
+        assert.isNull(ae && ae.closest("item-details"), "not back in a pane: " + (ae && ae.localName + " " + ae.className));
+    });
+    it("the title pressed and the document with no pause at all, as on a busy computer: the document keeps the focus", async function () {
+        await press(paneOfRight().querySelector("item-pane-header .title editable-text"));
+        await pressDocument(attR);
+        await sleep(1300);   // fixed-wait: past the second in which the field may take the focus back
         const ae = doc.activeElement;
         assert.isNull(ae && ae.closest("item-details"), "not back in a pane: " + (ae && ae.localName + " " + ae.className));
     });

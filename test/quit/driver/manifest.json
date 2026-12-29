@@ -1,0 +1,14 @@
+{
+  "manifest_version": 2,
+  "name": "Weavero quit test driver",
+  "version": "1.0.0",
+  "description": "Runs the sessions of Weavero's quit test (test/quit/run.mjs) inside a throwaway Zotero profile, then quits Zotero. Never install it in a real profile.",
+  "applications": {
+    "zotero": {
+      "id": "weavero-quit-driver@mjthoraval",
+      "update_url": "https://example.invalid/weavero-quit-driver/update.json",
+      "strict_min_version": "7.0",
+      "strict_max_version": "999.*"
+    }
+  }
+}

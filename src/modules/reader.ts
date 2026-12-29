@@ -60,6 +60,15 @@ interface WvReaderPaneWin {
     _wvReaderNotesObsID?: string;
 }
 
+/** A saved tab of a reader window that is to come back. */
+interface WvWTSavedTab { itemID: number; pinned: boolean; grp: string | null }
+/** A reader window's entry in the restore map (_wvWTLoadRestoreMap). */
+interface WvWTEntry { extras?: WvWTSavedTab[]; activeIndex?: number; nativePinned?: boolean; nativeGrp?: string | null; order?: number[]; geom?: unknown; sb?: unknown; glyph?: unknown; glyphPicked?: unknown }
+/** A reader window of windows.json, read at the start: `boot` as the file has it. */
+interface WvWTBootWindow { head: number; entry: WvWTEntry; orphan: boolean; boot: unknown }
+/** A reader window, by the documents of its tabs. */
+interface WvWTStripWindow { _wvWT?: { tabs: Array<{ itemID: number; native?: boolean }> } }
+
 class _ReaderMixin {
     [k: string]: any;
 
@@ -5104,6 +5113,10 @@ class _ReaderMixin {
                         try { if (r && r._blockingObserver && typeof r._blockingObserver.dispose === "function") { r._blockingObserver.dispose(); r._blockingObserver = null; } } catch (er) {}
                         rs.splice(i, 1); removed++;
                     }
+                    // Off the list already: an open or a session save drops the readers of closed windows (index.ts,
+                    // purgeDeadReaders), and a session switch opens documents before this unload. Still this window's.
+                    const own = win.reader;
+                    if (own && own._window === win && !own._isUninitialized && typeof own.uninit === "function") own.uninit();
                     if (removed) { try { (Zotero as any).Session.debounceSave(); } catch (er) {} }
                 } catch (er) {}
             };
@@ -8453,8 +8466,12 @@ class _ReaderMixin {
     _wvWTLoadRestoreMap() {
         if (wvNativeWindows()) return Promise.resolve(null);
         if (this._wvWTRestoreLoadPromise) return this._wvWTRestoreLoadPromise;
+        // The windows with further tabs already: there since before this start (a plugin reload).
+        this._wvWTThere = new WeakSet(([...Services.wm.getEnumerator("zotero:reader")] as unknown as WvWTStripWindow[])
+            .filter((w) => w._wvWT && w._wvWT.tabs.some((t) => !t.native)));
         this._wvWTRestoreLoadPromise = (async () => {
             let map: any = {};
+            const saved: WvWTBootWindow[] = [];
             // Unified store: pull the `kind:'reader'` entries, re-keyed by
             // nativeItemID (the shape _wvWTMaybeRestore expects).
             try {
@@ -8477,8 +8494,8 @@ class _ReaderMixin {
                     const orphanIDs: any[] = [];
                     for (const g of doc.windows) {
                         if (g && g.kind === "reader" && g.nativeItemID != null) {
-                            map[g.nativeItemID] = { extras: g.extras, activeIndex: g.activeIndex, nativePinned: g.nativePinned, nativeGrp: g.nativeGrp || null, order: g.order, geom: g.geom || null, sb: g.sb || null,
-                                glyph: g.glyph, glyphPicked: g.glyphPicked };
+                            saved.push({ head: g.nativeItemID, orphan: false, boot: g, entry: { extras: g.extras, activeIndex: g.activeIndex, nativePinned: g.nativePinned, nativeGrp: g.nativeGrp || null, order: g.order, geom: g.geom || null, sb: g.sb || null,
+                                glyph: g.glyph, glyphPicked: g.glyphPicked } });
                         } else if (g && g.kind === "reader-orphan" && Array.isArray(g.tabs) && g.tabs.length) {
                             // Orphan: recreate by opening the FIRST tab as a fresh
                             // reader window (it becomes the new native); the rest
@@ -8487,19 +8504,19 @@ class _ReaderMixin {
                             // which equals the rebuilt [native=t0, …extras] order.
                             const head = g.tabs[0];
                             if (head && head.itemID != null) {
-                                map[head.itemID] = {
+                                saved.push({ head: head.itemID, orphan: true, boot: g, entry: {
                                     extras: g.tabs.slice(1).map((t: any) => ({ itemID: t.itemID, pinned: !!t.pinned, grp: t.grp || null })),
                                     activeIndex: (g.activeIndex != null) ? g.activeIndex : 0,
                                     nativePinned: !!head.pinned,
                                     nativeGrp: head.grp || null,
                                     geom: g.geom || null, sb: g.sb || null,
                                     glyph: g.glyph, glyphPicked: g.glyphPicked,
-                                };
-                                orphanIDs.push(head.itemID);
+                                } });
                             }
                         }
                     }
                     this._wvOrphanReaderItemIDs = orphanIDs;
+                    await this._wvWTRestoreMapFill(map, saved, orphanIDs);
                 }
             } catch (e) { /* missing/unreadable → empty */ }
             // (The legacy reader-tab-windows.json fallback is GONE: months-stale
@@ -8529,6 +8546,54 @@ class _ReaderMixin {
             return map;
         })();
         return this._wvWTRestoreLoadPromise;
+    }
+
+    /** Puts the start's reader windows in `map`, each under its first document, and in `orphanIDs`
+     *  those without their own. Zotero 10 opens one window for a document: of two windows with the
+     *  same first one, the second took the first's place and it was lost (2026-12-24). It goes under
+     *  another of its documents, its tabs in their order all the same; the shorter window keeps the
+     *  first. With none left, its tabs join that document's window. `_wvWTBootOf`: what the file had
+     *  for an entry, which a quit before it is back writes again (tabs.ts _wvWindowStoreQuitFlush).
+     *  Guard: test/reader-window-saved-tabs.spec.js. */
+    async _wvWTRestoreMapFill(map: Record<number, WvWTEntry>, saved: WvWTBootWindow[], orphanIDs: number[]): Promise<void> {
+        const bootOf: Map<WvWTEntry, unknown[]> = this._wvWTBootOf = new Map();
+        const first = new Map<number, WvWTBootWindow>(), twice: WvWTBootWindow[] = [];
+        for (const w of saved) {
+            const had = first.get(w.head);
+            const goes = !had ? null : (w.entry.extras || []).length < (had.entry.extras || []).length ? had : w;
+            if (goes) twice.push(goes);
+            if (goes !== w) first.set(w.head, w);
+        }
+        for (const w of saved) {
+            if (first.get(w.head) !== w) continue;
+            map[w.head] = w.entry;
+            bootOf.set(w.entry, [w.boot]);
+            if (w.orphan) orphanIDs.push(w.head);
+        }
+        for (const { head, entry, boot } of twice) {
+            const tabs: WvWTSavedTab[] = [{ itemID: head, pinned: !!entry.nativePinned, grp: entry.nativeGrp || null },
+                ...((entry.extras || []) as Array<WvWTSavedTab | number>).map((t) => typeof t === "object" ? t : { itemID: t, pinned: false, grp: null })];
+            let at = -1, note = false;
+            for (let i = 1; i < tabs.length && (at < 0 || note); i++) {
+                const id = tabs[i].itemID;
+                if (map[id] || !Zotero.Items.exists(id)) continue;
+                const isNote = (await Zotero.Items.getAsync(id) as Zotero.Item).isNote();
+                if (at < 0 || !isNote) { at = i; note = isNote; }   // Reader.open opens no note
+            }
+            if (at < 0) {
+                const e = map[head], has = new Set([head, ...(e.extras || []).map((t) => t.itemID)]);
+                e.extras = (e.extras || []).concat(tabs.filter((t) => !has.has(t.itemID)));
+                (bootOf.get(e) as unknown[]).push(boot);
+                continue;
+            }
+            const lead = tabs[at], extras = tabs.filter((t) => t !== lead);
+            const under: WvWTEntry = { ...entry, extras, nativePinned: lead.pinned, nativeGrp: lead.grp || null,
+                activeIndex: Math.max(0, [lead, ...extras].indexOf(tabs[entry.activeIndex || 0])),
+                order: entry.order || tabs.map((t) => t.itemID) };
+            map[lead.itemID] = under;
+            bootOf.set(under, [boot]);
+            if (note) orphanIDs.push(lead.itemID);
+        }
     }
 
     /** Clear the restore-active flag as soon as every map entry is consumed —
@@ -8717,6 +8782,17 @@ class _ReaderMixin {
         return false;
     }
 
+    /** The window of the entry that waits under `itemID` is open: that document is its own tab, or a tab of a
+     *  window that was there before this start (a reload; `there`: only those). A further tab of a window this
+     *  start opened says nothing: two saved windows can have the same document, and the second one, slow to
+     *  open, came back without its other tabs (2026-12-25).
+     *  Guard: test/reader-window-saved-tabs.spec.js. */
+    _wvWTClaimed(itemID: number, there = false): boolean {
+        const before = this._wvWTThere as WeakSet<object> | undefined;
+        return ([...Services.wm.getEnumerator("zotero:reader")] as unknown as WvWTStripWindow[]).some((w) => !!w._wvWT
+            && w._wvWT.tabs.some((t) => t.itemID === itemID && ((t.native && !there) || !!(before && before.has(w)))));
+    }
+
     /** Recreate reader windows that were ORPHANED (native tab closed). Zotero
      *  can't restore them — there's no `getWindowStates` entry — so Weavero
      *  opens the first saved tab as a fresh reader window; the window's normal
@@ -8762,7 +8838,7 @@ class _ReaderMixin {
                     if (!Zotero.Items.exists(itemID)) return; // genuinely gone
                     const it: any = Zotero.Items.get(itemID);
                     if (it && typeof it.isNote === "function" && it.isNote()) return;   // note-head decks restore as orphans
-                    if (this._wvReaderWindowHostingItem(itemID)) return;
+                    if (this._wvWTRestoreMap[itemID] ? this._wvWTClaimed(itemID) : this._wvReaderWindowHostingItem(itemID)) return;
                     const inFlight = (((Zotero as any).Reader && (Zotero as any).Reader._readers) || []).some((r: any) => {
                         try {
                             return r.itemID === itemID && r._window && r._window.document
@@ -8830,7 +8906,7 @@ class _ReaderMixin {
             for (const itemID of ids) {
                 try {
                     if (!Zotero.Items.exists(itemID)) { consume(itemID); continue; }   // gone for good
-                    if (this._wvReaderWindowHostingItem(itemID)) { consume(itemID); continue; }   // claimed after all
+                    if (this._wvWTClaimed(itemID)) { consume(itemID); continue; }   // claimed after all
                     // Left open by the last disable (Zotero's own window): open, or
                     // closed by the user since -- either way not ours to reopen.
                     const kept: any = (this as any)._wvDisableKeptReaderIDs;
@@ -8854,6 +8930,8 @@ class _ReaderMixin {
             this._wvOrphanRestored = true;
             await this._wvWTLoadRestoreMap();   // populates the map + _wvOrphanReaderItemIDs
             const ids = (this._wvOrphanReaderItemIDs || []).slice();
+            // There before this start's own windows come (a reload), which can have the same note as a further tab.
+            const there = new Set(ids.filter((id: number) => this._wvReaderWindowHostingItem(id)));
             for (const itemID of ids) {
                 try {
                     if (!Zotero.Items.exists(itemID)) { try { delete this._wvWTRestoreMap[itemID]; this._wvWTRestoreMaybeDone(); } catch (e) {} continue; }
@@ -8864,7 +8942,7 @@ class _ReaderMixin {
                     // window (anchor → mount note → drop anchor) and mount the
                     // rest of its tabs.
                     if (item && typeof item.isNote === "function" && item.isNote()) {
-                        if (this._wvReaderWindowHostingItem(itemID)) { try { delete this._wvWTRestoreMap[itemID]; this._wvWTRestoreMaybeDone(); } catch (e) {} continue; }   // already there (reload)
+                        if (there.has(itemID)) { try { delete this._wvWTRestoreMap[itemID]; this._wvWTRestoreMaybeDone(); } catch (e) {} continue; }   // already there (reload)
                         const win: any = await this._wvOpenNoteInDeckWindow(itemID, null);
                         if (win) {
                             const entry: any = this._wvWTRestoreMap && this._wvWTRestoreMap[itemID];
@@ -8892,6 +8970,13 @@ class _ReaderMixin {
                                     }
                                 } catch (e) {}
                             }
+                            // Under this note though another document was first (_wvWTRestoreMapFill).
+                            const st1 = win._wvWT, order: number[] = (entry && entry.order) || [];
+                            if (st1 && order.length) {
+                                st1.tabs.sort((a: { itemID: number }, b: { itemID: number }) => order.indexOf(a.itemID) - order.indexOf(b.itemID));
+                                this._wvWTStabilizePinned(st1);
+                                this._wvWTRenderStrip(win);
+                            }
                             try { if ((this as any)._applyTabGroupsReader) (this as any)._applyTabGroupsReader(win); } catch (e) {}
                             // Re-activate the tab that was active (index into
                             // [note-head, ...extras]).
@@ -8909,7 +8994,7 @@ class _ReaderMixin {
                         await new Promise((r) => setTimeout(r, 500));
                         continue;
                     }
-                    if (this._wvReaderWindowOpenForItem(itemID)) { try { delete this._wvWTRestoreMap[itemID]; this._wvWTRestoreMaybeDone(); } catch (e) {} continue; }   // already open (e.g. reload)
+                    if (this._wvReaderWindowOpenForItem(itemID) || this._wvWTClaimed(itemID)) { try { delete this._wvWTRestoreMap[itemID]; this._wvWTRestoreMaybeDone(); } catch (e) {} continue; }   // already open (a reload: its own first tab may be closed)
                     (Zotero.Reader as any).open(itemID, null, { openInWindow: true, allowDuplicate: true });
                     // Space out window opens so each settles (and its restore runs)
                     // before the next.

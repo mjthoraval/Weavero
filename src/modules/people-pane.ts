@@ -54,6 +54,7 @@ import { wvViewEl } from "../lib/windows";
 import { WvPpRecord, WV_PP_FACTS_SHOWN, WV_PP_ID_KEYS, WV_PP_LINKS, WV_PP_SOURCES, WvPpSource, wvPpNameAs, wvPpNameForms, wvPpRejectedForms, wvPpShown, wvPpSplitName } from "../lib/people-record";
 import { WV_PP_PANE_MIN, WvPpConflictWords, WvPpLibIndex, WvPpPanePrefs, wvPpConflicts, wvPpInitials, wvPpLibStatOf, wvPpPaneParse, wvPpPaneStore } from "../lib/people-list";
 import { WvPwItem, WvPwSummary, wvPwBarPath, wvPwBars, wvPwSummarize } from "../lib/people-works";
+import { wvCaretOff } from "../lib/caret-off";
 
 declare const Zotero: any;
 
@@ -441,6 +442,7 @@ class _PeoplePaneMixin {
             if (v.paneRO) { try { v.paneRO.disconnect(); } catch (e) {} v.paneRO = null; }
             v.paneDraw = null;
             pane.textContent = "";
+            wvCaretOff(win);
             pane.removeAttribute("data-wv-pp-person");
             // The pane's toggle, at its top corner while it is open (WV_PP_PANE_CSS).
             if (!this._wvPeoplePaneState(win).c) wvHtmlEl(doc, "div", "wv-pp-panetg", undefined, pane).appendChild(this._wvPeoplePaneToggleBtn(win, "pane"));

@@ -51,6 +51,7 @@ import { WV_LK_ICON_CONTEXT } from "./links";
 import { WV_FILTER_DIMS, wvDimSet, wvDimDefaults, wvDimLevels, wvDimChildFields, wvDimNoFeed, wvDimNoFeedDefaults } from "./filter-facets";
 import type { WvDim } from "./filter-facets";
 import { URL_SCHEMES } from "./url";
+import { wvOwnSelect, wvOwnSelectUnwatch, wvOwnSelectWatch } from "./filter-own-select";
 import {
     BTN_CLASS, BTN_TREE_CLASS, BTN_PANE_CLASS, BTN_POPUP_CLASS,
     wvRibbonEl, WV_FUNNEL_PATH, wvFunnelStemEl,
@@ -7478,9 +7479,12 @@ class _FilterMixin {
                 // Tag-stamped layer "filterParity" (lib/wrap.ts): a reload
                 // re-wraps from the native; `selectItems` is a prototype
                 // method, so the unwrap deletes the own property.
+                wvOwnSelectWatch(itemsView, this._wvWireTag());
                 wvWrap(itemsView, "selectItems", "filterParity", this._wvWireTag(), (orig: any) => {
                 const origSelect = (ids: any, noRecurse: any, noScroll: any) => orig.call(itemsView, ids, noRecurse, noScroll);
                 return async (ids, noRecurse, noScroll) => {
+                    // Zotero's own, while it updates its list: never a reason to take the filter off (filter-own-select.ts).
+                    const zoteros = wvOwnSelect(itemsView, ids);
                     // A list the filter narrows: the selection in ITS row numbers.
                     const throughFilter = (only: boolean): Promise<number> | "hidden" | null => {
                         try {
@@ -7514,7 +7518,7 @@ class _FilterMixin {
                         // per-window-state.spec.js). Bound only for the
                         // synchronous part -- never across the await below.
                         const cleared = !!(live
-                            && !noRecurse && ids && ids.length
+                            && !noRecurse && !zoteros && ids && ids.length
                             && win && !win.closed
                             && live._wvWithFilterWin(win, () => {
                             if (!live._isFilterActive(live._filterState)) return false;
@@ -7726,6 +7730,7 @@ class _FilterMixin {
             // the prototype method — delete lets it show through).
             if (itemsView) {
                 wvUnwrap(itemsView, "selectItems", "filterParity");
+                wvOwnSelectUnwatch(itemsView);
                 // Legacy keys (builds before the layered helper).
                 if (itemsView._wvSelectItemsWrapVer) {
                     delete itemsView.selectItems;
@@ -13664,6 +13669,10 @@ class _FilterMixin {
             wrapper._wvNative = native;
             itemsView._handleSelectionChange = wrapper;
             itemsView._wvSelChangeWired = this._wvWireTag();
+            // The list holds the handler it was last drawn with (itemTree.jsx, `render`): drawn once more, it takes this one.
+            // Else, in a window not drawn again since, the filter put back a paper selected before (Zotero 10 and 11, 2026-12-28;
+            // guard test/selection-heard.spec.js).
+            if (itemsView.tree && typeof itemsView.forceUpdate === "function") itemsView.forceUpdate();
         } catch (e) {
             Zotero.debug("[Weavero] _wvPatchSelectionChangeForCapture err: " + e);
         }

@@ -5191,7 +5191,11 @@ class WeaveroPlugin {
      *  left there becomes a dead object (alignment review 2026-11-11; 8 were left
      *  after a disable, zzz-disable-leftovers.spec.js). An UPDATE keeps the undo
      *  stacks and the write chains, which are there to outlive an instance; their
-     *  readers recreate them if they come back dead. Primitive values stay. */
+     *  readers recreate them if they come back dead. The write chains stay at a
+     *  disable too: there only while a write is pending, gone with the last one
+     *  (lib/store.ts); dropped, an earlier write still waiting landed AFTER the
+     *  next instance's, and the file went back to the older state (2026-12-24).
+     *  Guard: test/zz-store-reenable.spec.js. Primitive values stay. */
     _wvReleaseGlobalState(reason: any) {
         const g: any = Zotero;
         const update = reason === 7 || reason === 8;   // ADDON_UPGRADE, ADDON_DOWNGRADE
@@ -5210,7 +5214,7 @@ class WeaveroPlugin {
                 }
             } catch (e) { Zotero.debug("[Weavero] undo hand-over err: " + e); }
         }
-        const keep = update && !nuked ? new Set(["_wvUndoState", "_wvStoreChains"]) : new Set<string>();
+        const keep = new Set(nuked ? [] : update ? ["_wvUndoState", "_wvStoreChains"] : ["_wvStoreChains"]);
         for (const k of Object.getOwnPropertyNames(g)) {
             if (!/^_wv/.test(k) || keep.has(k)) continue;
             let v: any;

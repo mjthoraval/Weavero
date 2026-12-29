@@ -92,6 +92,9 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
         for (const k of Object.keys(Zotero).filter(x => x.startsWith("_wv"))) { let v; try { v = Zotero[k]; } catch (e) { continue; } look("Zotero." + k, v); }
         return out;
     }
+    /** Which of the readers' windows are still in memory, by Gecko's own weak references, which keep nothing. */
+    const stillThere = (refs) => refs.flatMap((two, i) => ["page", "PDF"].filter((_, k) => { try { return !!two[k].get(); } catch (e) { return false; } }).map((what) => "reader " + (i + 1) + "'s " + what));
+
     /** Open `pdf` in a tab, wait until Weavero has wired it, close it; only
      *  numbers and names come back (nothing that holds the reader). */
     async function tabCycle() {
@@ -102,6 +105,7 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
         const pv = r._internalReader._primaryView;
         const objs = [r, r._iframe, r._iframeWindow, r._iframeWindow.document, r._internalReader, pv, pv._iframeWindow];
         const wids = [widOf(r._iframeWindow), widOf(pv._iframeWindow)];
+        const refs = [r._iframeWindow, pv._iframeWindow].map((w) => Cu.getWeakReference(w));
         const id = r.tabID;
         ZT.close(id);
         await waitFor(() => !ZT._tabs.some(t => t.id === id), 5000, "the tab to close");
@@ -109,7 +113,7 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
         const held = heldBy(objs);
         objs.length = 0;
         r = null;
-        return { wids, held };
+        return { wids, held, refs };
     }
 
     before(async function () {
@@ -129,11 +133,12 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
     it("four reader tabs opened and closed: none stays (no detached reader window, nothing of it in Weavero)", async function () {
         await settle();
         const d0 = await detached();
-        const wids = [], held = [];
+        const wids = [], held = [], refs = [];
         for (let i = 0; i < 4; i++) {
             const c = await tabCycle();
             wids.push(...c.wids);
             held.push(...c.held);
+            refs.push(c.refs);
         }
         await settle();
         const d1 = await detached();
@@ -141,7 +146,8 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
         const kept = wids.filter(w => w && (reg.wids.includes(w) || reg.hooked.includes(w)));
         const grow = count(d1, /reader\.html|viewer\.html/) - count(d0, /reader\.html|viewer\.html/);
         const msg = "detached before " + JSON.stringify(d0) + ", after " + JSON.stringify(d1)
-            + "; listen registry still names " + kept.length + " closed window(s); held by " + JSON.stringify([...new Set(held)]);
+            + "; listen registry still names " + kept.length + " closed window(s); held by " + JSON.stringify([...new Set(held)])
+            + "; still in memory: " + (stillThere(refs).join(", ") || "none of the four readers' windows");
         Zotero.debug("[Weavero] reader-leak tabs: " + msg);
         assert.deepEqual([...new Set(held)], [], "Weavero's own maps keep a closed reader: " + msg);
         assert.deepEqual(kept, [], "the listen registry keeps a closed reader's windows: " + msg);
@@ -210,6 +216,33 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
         Zotero.debug("[Weavero] reader-leak reader windows by window.close(): " + msg);
         assert.isAtMost(grow, 0, "reader windows closed by window.close() stay alive (detached): " + msg);
     });
+
+    // A session switch closes its reader windows and opens the next session's documents at once: each open (and each
+    // session save) first drops the readers of closed windows from Zotero's list, before the window's own unload. That
+    // found no reader to end: 15 of 16 windows of 8 switches stayed, about 14 MB each (GC/CC paths, 2026-12-28).
+    for (const [what, drop] of /** @type {Array<[string, () => Promise<any>]>} */ ([
+        ["a session save", async () => { Zotero.Reader.getWindowStates(); }],
+        ["another document opened", async () => { await Zotero.Reader.open(pdf.id, null, { openInWindow: true, allowDuplicate: true }); }],
+    ])) {
+        it("a reader window closed, then " + what + " before its unload: its reader is ended all the same", async function () {
+            if (wvT.nativeWindows()) this.skip();   // version: needs a Zotero with reader windows
+            const r = /** @type {any} */ (await Zotero.Reader.open(pdf.id, null, { openInWindow: true, allowDuplicate: true }));
+            await waitFor(() => r && r._window && r._iframeWindow && r._iframeWindow.document.querySelector(".toolbar"), 20000, "the reader window");
+            await sleep(1500);   // fixed-wait: Weavero's own wiring of the window
+            const w = r._window, before = new Set(Services.wm.getEnumerator("zotero:reader"));
+            try {
+                w.close();
+                assert.isTrue(w.closed && !r._isUninitialized, "fixture: closed, its unload still to come");
+                await drop();
+                assert.isFalse(Zotero.Reader._readers.includes(r), "fixture: off Zotero's list");
+                await waitFor(() => r._isUninitialized, 5000, "the reader of the closed window to be ended");
+            }
+            finally {
+                for (const x of Services.wm.getEnumerator("zotero:reader")) if (!before.has(x)) x.close();
+                await sleep(1000);   // fixed-wait: the unload of the window opened here
+            }
+        });
+    }
 
     it("two further main windows opened and closed: neither stays", async function () {
         await settle();

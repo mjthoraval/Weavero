@@ -464,6 +464,251 @@ describe("Weavero — multi-line titles in the items list", function () {
             });
         });
 
+        // rolling review 12272234-1, I2: heights go by row number, so a search made from far down a long list kept
+        // the old rows' heights, and the list its old height; the view stayed past the last row and no row was drawn.
+        describe("a change that leaves few rows, made from far down the list", function () {
+            const FEW = "wv-title-lines short 3";
+            const box = () => wvT.lib().wvViewEl(win.document, "zotero-tb-search");
+            const search = async (text) => { (box().searchTextbox || box()).value = text; await ZP.search(); await ZP.itemsView.waitForLoad(); };
+            const inView = () => {
+                const v = jsw.targetElement.getBoundingClientRect();
+                return rows().filter((r) => { const b = r.el.getBoundingClientRect(); return b.height && b.bottom > v.top + 1 && b.top < v.bottom - 1; }).map((r) => r.i);
+            };
+            const state = () => JSON.stringify({ rows: rowCount(), drawn: rows().map((r) => r.i), inView: inView(), scroll: Math.round(jsw.scrollOffset), top: Math.round(jsw.targetElement.scrollTop),
+                list: jsw.innerElem.style.height, view: Math.round(jsw.getWindowHeight()), heights: jsw.customRowHeights.length });
+            const right = () => rowCount() > 0 && inView().length === rowCount();
+            const down = async () => {
+                assert.isOk(await settled(3), "fixture: the heights");
+                ZP.itemsView.selection.clearSelection();
+                jsw.scrollTo(jsw._getItemPosition(rowCount()));
+                await wvT.sleep(150);   // fixed-wait: the scroll's own event, and what it draws.
+                assert.isAbove(jsw.scrollOffset, 12 * native, "fixture: far down");
+                assert.isAbove(inView().length, 1, "fixture: rows drawn there");
+            };
+            const picture = async (name) => {
+                const out = Services.env.exists("WV_TEST_OUT") ? Services.env.get("WV_TEST_OUT") : "";
+                if (!out) return;
+                const b = win.document.querySelector("#zotero-items-tree").getBoundingClientRect();
+                const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(b.x, b.y, b.width, b.height), 2, "white");
+                const cv = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+                cv.width = bmp.width; cv.height = bmp.height;
+                cv.getContext("2d").drawImage(bmp, 0, 0);
+                const blob = await new Promise((ok) => cv.toBlob(ok, "image/png"));
+                const dir = PathUtils.join(out, "title-lines");
+                await IOUtils.makeDirectory(dir, { createAncestors: true });
+                await IOUtils.write(PathUtils.join(dir, name + "-z" + String(Services.appinfo.version).split(".")[0] + ".png"), new Uint8Array(await blob.arrayBuffer()));
+            };
+
+            afterEach(async function () {
+                await search("");
+                await ZP.itemsView.setFilter("tags", new Set());
+                jsw.scrollTo(0);
+            });
+
+            it("without title lines, Zotero's own: the rows found are in view", async function () {
+                jsw.scrollTo(jsw._getItemPosition(rowCount()));
+                await wvT.sleep(150);   // fixed-wait: the scroll's own event.
+                await search(FEW);
+                assert.isBelow(rowCount(), 15, "fixture: few found");
+                assert.isOk(await wvT.waitFor(() => right() || null, 3000, 30), state());
+            });
+
+            it("a quick search: the rows found are in view, at once and after, each at its own height", async function () {
+                set("adaptive", 3);
+                await down();
+                await search(FEW);
+                const atOnce = state(), ok = right();
+                await wvT.sleep(1000);   // fixed-wait: a list that stays empty is shown to stay so.
+                await picture("search-from-far-down");
+                assert.isBelow(rowCount(), 15, "fixture: few found");
+                assert.isOk(right(), "a second later: " + state() + ", at once: " + atOnce);
+                assert.isOk(ok, "at once: " + atOnce);
+                assert.isTrue(rows().every((r) => r.h === native), "one line each: " + rows().map((r) => r.h));
+                assert.closeTo(parseFloat(jsw.innerElem.style.height), rowCount() * native, 0.6, "the list's height");
+                contiguous();
+            });
+
+            // Where the old heights add up to more than what was scrolled, nothing moves the view: no scroll event
+            // comes to draw the rows, and the list stays empty until the user scrolls.
+            it("tall rows, a quick search from the middle of the list: not empty for good", async function () {
+                set("adaptive", 10);
+                assert.isOk(await settled(10), "fixture: the heights");
+                ZP.itemsView.selection.clearSelection();
+                jsw.scrollTo(jsw._getItemPosition(20));
+                await wvT.sleep(150);   // fixed-wait: the scroll's own event, and what it draws.
+                assert.isAbove(inView().length, 1, "fixture: rows drawn there");
+                await search(FEW);
+                const atOnce = state();
+                await wvT.sleep(1500);   // fixed-wait: a list that stays empty is shown to stay so.
+                await picture("search-from-the-middle");
+                assert.isBelow(rowCount(), 15, "fixture: few found");
+                assert.isOk(right(), "1.5 s later: " + state() + ", at once: " + atOnce);
+            });
+
+            it("a tag chosen: the same, a tall row among them", async function () {
+                const some = [items.find(isLong), items.find((x) => !isLong(x))];
+                for (const it of some) { it.addTag("wv-title-lines tag"); await it.saveTx({ skipSelect: true }); }
+                try {
+                    set("adaptive", 3);
+                    await down();
+                    await ZP.itemsView.setFilter("tags", new Set(["wv-title-lines tag"]));
+                    assert.strictEqual(rowCount(), 2, "fixture: the two");
+                    assert.isOk(right(), "at once: " + state());
+                    assert.sameMembers(rows().map((r) => r.h), [native, tall(3)]);
+                    contiguous();
+                }
+                finally { for (const it of some) { it.removeTag("wv-title-lines tag"); await it.saveTx({ skipSelect: true }); } }
+            });
+
+            for (const mode of ["off", "adaptive"]) {
+                it("a reader tab in front, an item changed and one added: back in the library the view is where it was" + (mode === "off" ? " (Zotero's own)" : ", the heights right"), async function () {
+                    const short = items.find((x) => !isLong(x)), keep = short.getField("title");
+                    const att = await wvT.createTestPDFItem("wv-title-lines-tab", { parentItemID: short.id });
+                    let reader = null, added = null;
+                    const ids = () => inView().map((i) => ZP.itemsView.getRow(i).id);
+                    try {
+                        set(mode, 3);
+                        // At a row's start: after an add Zotero puts the view back there (itemTree _restoreScrollPosition), not inside the row.
+                        if (mode === "off") { ZP.itemsView.selection.clearSelection(); jsw.scrollTo(10 * jsw.itemHeight); await wvT.sleep(150); }   // fixed-wait: the scroll's own event.
+                        else await down();
+                        const at = jsw.scrollOffset, seen = ids();
+                        reader = await wvT.openReaderTab(att.id);
+                        assert.isOk(reader, "fixture: the PDF opened");
+                        await wvT.waitFor(() => (win.Zotero_Tabs.selectedID === reader.tabID ? true : null), 5000, 30);
+                        assert.strictEqual(win.Zotero_Tabs.selectedID, reader.tabID, "fixture: in front");
+                        short.setField("title", keep + " changed");
+                        await short.saveTx({ skipSelect: true });
+                        added = /** @type {any} */ (new Zotero.Item("book"));
+                        added.libraryID = Zotero.Libraries.userLibraryID;
+                        added.setField("title", "wv-title-lines zz added");
+                        await added.saveTx({ skipSelect: true });
+                        assert.isOk(await wvT.waitFor(() => (ZP.itemsView.getRowIndexByID(added.treeViewID) !== false ? true : null), 6000, 30), "fixture: the row added");
+                        tree.invalidate();
+                        await wvT.sleep(400);   // fixed-wait: what the redraw still had to do behind the reader.
+                        const behind = state();
+                        win.Zotero_Tabs.select("zotero-pane");
+                        await wvT.sleep(400);   // fixed-wait: a view that moves after the return is shown to move.
+                        assert.closeTo(jsw.scrollOffset, at, 1, "the same place: " + state() + ", behind the reader: " + behind);
+                        assert.includeMembers(ids(), seen, "the same rows in view");
+                        if (mode === "adaptive") assert.isTrue(rows().filter((x) => items.includes(itemAt(x.i))).every((x) => x.h === (isLong(itemAt(x.i)) ? tall(3) : native)), "heights: " + rows().map((x) => x.h));
+                        contiguous();
+                    }
+                    finally {
+                        win.Zotero_Tabs.select("zotero-pane");
+                        if (reader) wvT.closeReaderTab(reader);
+                        short.setField("title", keep);
+                        await short.saveTx({ skipSelect: true });
+                        if (added) await wvT.erase(added);
+                        await wvT.erase(att);
+                    }
+                });
+            }
+
+            it("a reader tab in front while the rows become few: back in the library they are in view", async function () {
+                const att = await wvT.createTestPDFItem("wv-title-lines-few", { parentItemID: items[1].id });
+                let reader = null;
+                try {
+                    set("adaptive", 3);
+                    await down();
+                    reader = await wvT.openReaderTab(att.id);
+                    assert.isOk(reader, "fixture: the PDF opened");
+                    await ZP.itemsView.setFilter("search", FEW);
+                    assert.isBelow(rowCount(), 15, "fixture: few found");
+                    win.Zotero_Tabs.select("zotero-pane");
+                    assert.isOk(await wvT.waitFor(() => right() || null, 2000, 30), state());
+                    assert.isTrue(rows().every((x) => x.h === native), "one line each: " + rows().map((x) => x.h));
+                }
+                finally {
+                    win.Zotero_Tabs.select("zotero-pane");
+                    if (reader) wvT.closeReaderTab(reader);
+                    await ZP.itemsView.setFilter("search", "");
+                    await wvT.erase(att);
+                }
+            });
+
+            it("nothing found: an empty list that is left alone; the search cleared, the rows and their heights are back", async function () {
+                set("adaptive", 3);
+                await down();
+                let n = 0;
+                const update = jsw.update;
+                await search("wv-title-lines nothing has this");
+                assert.strictEqual(rowCount(), 0, "fixture: none");
+                await wvT.sleep(300);   // fixed-wait: what the change itself still had to do.
+                jsw.update = function (...a) { n++; return update.apply(this, a); };
+                try { await wvT.sleep(600); }   // fixed-wait: nothing must come.
+                finally { delete jsw.update; }
+                assert.strictEqual(n, 0, "no more work on an empty list");
+                await search("");
+                assert.isOk(await settled(3), state());
+            });
+
+            it("rows drawn: a redraw moves nothing, and a scroll costs no update of the list", async function () {
+                set("adaptive", 3);
+                await down();
+                const at = jsw.scrollOffset, update = jsw.update;
+                tree.invalidate();
+                await wvT.sleep(200);   // fixed-wait: the timer's redo after it.
+                assert.strictEqual(jsw.scrollOffset, at, "the view stays");
+                let n = 0;
+                jsw.update = function (...a) { n++; return update.apply(this, a); };
+                try {
+                    for (let y = at; y > at - 200; y -= 40) { jsw.targetElement.scrollTop = y; await wvT.sleep(40); }
+                    await wvT.sleep(200);   // fixed-wait: nothing must come.
+                }
+                finally { delete jsw.update; }
+                assert.strictEqual(n, 0, "updates during a scroll");
+            });
+        });
+
+        // The same review, M1: a deleted collection's row id is text ("C7"), and the check for rows that moved lost
+        // every row before it.
+        it("in the Trash, a deleted collection last: another sort takes the heights with the items", async function () {
+            const mine = [], T = "T" + Zotero.Libraries.userLibraryID;
+            const col = /** @type {any} */ (new Zotero.Collection({ name: "zzzz wv-title-lines", libraryID: Zotero.Libraries.userLibraryID }));
+            await col.saveTx();
+            for (let i = 0; i < 8; i++) {
+                const it = /** @type {any} */ (new Zotero.Item("book"));
+                it.libraryID = Zotero.Libraries.userLibraryID;
+                it.setField("title", i + (i < 3 ? " " + LONG : " wv-title-lines in the trash"));
+                it.setCreators([{ creatorType: "author", lastName: "Wv" + "HGFEDCBA"[i], firstName: "" }]);
+                it.deleted = true;
+                await it.saveTx({ skipSelect: true });
+                mine.push(it);
+            }
+            col.deleted = true;
+            await col.saveTx();
+            const by = async (key) => {
+                const iv = ZP.itemsView, k = iv._getColumns().findIndex((c) => c.dataKey === key);
+                assert.isAtLeast(k, 0, "fixture: the column " + key);
+                await iv._handleColumnSort(k, 1);
+                await iv.waitForLoad();
+            };
+            const last = () => ZP.itemsView.getRow(rowCount() - 1).id;
+            const heights = () => mine.map((it) => ZP.itemsView.tree._customRowHeightMap[ZP.itemsView.getRowIndexByID(it.treeViewID)] || native);
+            const want = mine.map((_it, i) => (i < 3 ? tall(3) : native));
+            try {
+                set("adaptive", 3);
+                await ZP.collectionsView.selectByID(T);
+                await wvT.waitFor(() => (ZP.itemsView.getRowIndexByID(mine[7].treeViewID) !== false ? true : null), 8000, 40);
+                await by("title");
+                assert.strictEqual(last(), "C" + col.id, "fixture: the collection last, its id text");
+                assert.isOk(await wvT.waitFor(() => (String(heights()) === String(want) ? true : null), 6000, 40), "by title: " + heights());
+                await by("firstCreator");
+                assert.strictEqual(last(), "C" + col.id, "fixture: last under this sort too");
+                assert.isAbove(ZP.itemsView.getRowIndexByID(mine[0].treeViewID), ZP.itemsView.getRowIndexByID(mine[7].treeViewID), "fixture: the rows moved");
+                const atOnce = String(heights());
+                await wvT.sleep(600);   // fixed-wait: heights that stay wrong are shown to stay so.
+                assert.deepEqual(heights(), want, "by creator, after; at once: " + atOnce);
+                assert.strictEqual(atOnce, String(want), "at once");
+            }
+            finally {
+                await by("title");
+                await ZP.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+                await ZP.itemsView.waitForLoad();
+                await wvT.erase(...mine, col);
+            }
+        });
+
         it("a resized Title column: the lines follow, without a new setting", async function () {
             set("adaptive", 4);
             await settled(4);

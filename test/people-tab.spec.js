@@ -243,6 +243,75 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
         assert.ok(await wvT.waitFor(() => ppTab(), 8000, 100), "the next start brings it back");
     });
 
+    it("a record that is there but cannot be read is not written over, and comes back at the next start", async function () {
+        const Z = /** @type {any} */ (Zotero);
+        const P = ppTab();
+        assert.ok(P);
+        ZT.select(P.id);
+        await sleep(200);   // fixed-wait: the selection reaches the record through a notifier
+        const path = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people-tabs.json");
+        wv._wvPeopleTabsPersist(true);
+        let before = "";
+        for (let i = 0; i < 50 && !/"sel":true/.test(before); i++) {
+            await sleep(100);   // fixed-wait: a poll of the file on disk
+            try { before = await IOUtils.readUTF8(path); } catch (e) {}
+        }
+        assert.match(before, /"sel":true/, "recorded");
+        wv._wvPeopleTabClose(win);
+        await sleep(300);   // fixed-wait: the close goes through the tab notifier
+        const real = Z.File.getContentsAsync;
+        delete wv._wvPpTabsPending;
+        delete wv._wvPpTabsLast;
+        Z.File.getContentsAsync = function (p, ...a) { if (p === path) return Promise.reject(new Error("wv-test: locked")); return real.call(this, p, ...a); };
+        const nextStart = async () => {
+            delete wv._wvPpTabsPending;
+            await wv._wvPeopleTabsLoad();
+            wv._wvPeopleTabsRestoreAll();
+            return wvT.waitFor(() => ppTab(), 8000, 100);
+        };
+        try {
+            try { await wv._wvPeopleTabsLoad(); }
+            finally { Z.File.getContentsAsync = real; }
+            wv._wvPeopleTabsPersist(true);
+            await sleep(800);   // fixed-wait: room for the write that must not come
+            assert.strictEqual(await IOUtils.readUTF8(path), before, "the record is unchanged");
+            assert.ok(await nextStart(), "the next start brings it back");
+        }
+        finally {
+            if (!ppTab()) { await IOUtils.writeUTF8(path, before); await nextStart(); }   // the next cases need the tab
+        }
+    });
+
+    it("a record held for a moment at the start: read at the second try, its tab back, the next ones recorded", async function () {
+        const Z = /** @type {any} */ (Zotero), path = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people-tabs.json"), real = Z.File.getContentsAsync;
+        assert.ok(ppTab());
+        wv._wvPeopleTabsPersist(true);
+        await wvT.waitFor(async () => { try { return JSON.parse(await IOUtils.readUTF8(path)).tabs.length || null; } catch (e) { return null; } }, 5000, 100);
+        const before = await IOUtils.readUTF8(path);
+        wv._wvPeopleTabClose(win);
+        await sleep(300);   // fixed-wait: the close goes through the tab notifier
+        delete wv._wvPpTabsPending;
+        delete wv._wvPpTabsLast;
+        let asked = 0;
+        Z.File.getContentsAsync = function (p, ...a) { if (p === path && ++asked === 1) return Promise.reject(new Error("wv-test: locked")); return real.call(this, p, ...a); };
+        try {
+            try { await wv._wvPeopleTabsLoad(); }
+            finally { Z.File.getContentsAsync = real; }
+            wv._wvPeopleTabsRestoreAll();
+            assert.isTrue(wv._wvPpTabsRead, "the record is read");
+            assert.ok(await wvT.waitFor(() => ppTab(), 8000, 100), "its tab is back");
+        }
+        finally {
+            if (!ppTab()) {   // the next cases need the tab
+                await IOUtils.writeUTF8(path, before);
+                delete wv._wvPpTabsPending;
+                await wv._wvPeopleTabsLoad();
+                wv._wvPeopleTabsRestoreAll();
+                await wvT.waitFor(() => ppTab(), 8000, 100);
+            }
+        }
+    });
+
     // MJT 2026-11-25: "The list all tabs is broken" -- Zotero's List all tabs reads every
     // non-library tab's item (tabsMenuPanel.js refreshList: getItemTypeIconName) and threw on
     // the Researchers tab, which has none: the list ended there (pinned right after My

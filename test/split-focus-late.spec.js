@@ -49,6 +49,7 @@ describe("Weavero — split view: a late focus does not change the side", functi
     });
     after(async function () {
         if (!win) return;
+        try { wvT.pointerAway(win); } catch (e) {}   // left where the last press was: the next spec's rows may open there
         if (realSelect) ZT.select = realSelect;
         for (const id of [l, r]) { const reader = id && Zotero.Reader.getByTabID(id); if (reader) delete reader.focus; }
         for (const s of (win._wvTSplits || []).slice()) wv._wvTabSplitSeparate(win, s.id);

@@ -4256,6 +4256,7 @@ weavero-backups-import-newer = 此文件由更新版本的 Weavero 创建。请�
 weavero-backups-import-not-weavero = 这不是 Weavero 导出的文件。
 weavero-backups-restored-title = Weavero 已恢复一份备份
 weavero-backups-restored = Weavero 的数据和设置现在是 { $date } 备份中的内容。要撤销，请在 设置 → Weavero → 备份 中恢复紧接其前生成的副本。
+weavero-backups-restored-sessions = 已打开的窗口保持原样：请在“列出所有标签页”的“会话”中选择要打开的会话。
 weavero-backups-restore-failed-title = Weavero 未恢复该备份
 weavero-backups-restore-failed = { $date } 的备份未被恢复：您的数据和设置保持原样。
 # Researchers: the lineage tree (peoplenet, 2026-11-25).

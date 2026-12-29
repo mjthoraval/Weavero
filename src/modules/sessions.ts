@@ -191,7 +191,11 @@ class _TabSessionsMixin {
             const path = this._wvTabSessionPath();
             const r = await wvStoreRead(path);
             if (r.status === "ok") {
-                try { this._wvTabSessionDoc = this._wvTabSessionNormalize(r.doc); }
+                // JSON, with no list of sessions in it: a copy first, as the saved windows (tabs.ts
+                // _wvSavedWindowsInit); no copy, read-only.
+                const odd = !r.doc || !Array.isArray(r.doc.sessions), kept = odd && await this._bmSetAside(path);
+                if (odd && !kept) this._wvTabSessionReadOnly = true;
+                try { this._wvTabSessionDoc = this._wvTabSessionNormalize(r.doc); if (kept) void this._wvTabSessionPersist(); }
                 catch (e) {
                     const bak = path + ".corrupt-" + Date.now();
                     try { await IOUtils.move(path, bak); } catch (_) {}

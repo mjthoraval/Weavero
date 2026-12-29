@@ -6054,6 +6054,8 @@ weavero-backups-import-newer = This file was made by a newer Weavero. Update Wea
 weavero-backups-import-not-weavero = This is not a file exported by Weavero.
 weavero-backups-restored-title = Weavero restored a backup
 weavero-backups-restored = Weavero’s data and settings are those of the backup of { $date }. To undo it, restore the copy made just before, in Settings → Weavero → Backups.
+# Added to the notice when tab sessions were restored. “List all tabs” is Zotero's name for its tabs list.
+weavero-backups-restored-sessions = The open windows were left as they are: choose the session to open in “List all tabs”, under Sessions.
 weavero-backups-restore-failed-title = Weavero did not restore the backup
 weavero-backups-restore-failed = The backup of { $date } was not restored: your data and settings are as they were.
 # Researchers: the lineage tree (peoplenet, MJT 2026-11-25). $type: phd, coadvisor, postdoc, research,

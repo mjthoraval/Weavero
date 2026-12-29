@@ -72,6 +72,7 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
             free.add(Math.round(edge - x.getBoundingClientRect().right));
             x.style.display = had;
         }
+        assert.strictEqual(w.getComputedStyle(list).paddingInlineEnd, "0px", "the room is the box's, none on the list around it");
         const cs = w.getComputedStyle(body), bar = cs.scrollbarWidth;
         list.style.direction = "rtl";
         const rtl = [cs.paddingLeft, cs.paddingRight];
@@ -86,7 +87,8 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
             + " | " + ends.length + " rows, free at their end " + [...free].join(", ") + ", bar " + bar + ", right to left " + rtl.join(" ");
         if (typeof globalThis.debug === "function") globalThis.debug("[wv-test] " + what);
         assert.closeTo(past, lacks, 1, "the list scrolls for lack of room only; " + what);
-        assert.closeTo(box, Math.max(BOX, avail - rest), 1, "the box as high as the window has room for; " + what);
+        const given = Math.min(avail, parseFloat(list.style.height));   // less than the window's room where the screen cut the panel
+        assert.closeTo(box, Math.max(BOX, given - rest), 1, "the box as high as there is room for; " + what);
         assert.deepEqual({ near: [...free].filter((r) => r < 12), bar, rtl }, { near: [], bar: "thin", rtl: ["10px", "7px"] }, what);
         return past;
     };
@@ -127,6 +129,66 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
             win.resizeTo(size[0], size[1]);
             win.moveTo(at[0], at[1]);
             await wvT.sleep(300);   // fixed-wait: back as the files after expect it
+        }
+    });
+
+    it("the main window reaching below the screen", async function () {
+        const size = [win.outerWidth, win.outerHeight], at = [win.screenX, win.screenY], end = win.screen.availTop + win.screen.availHeight;
+        win.resizeTo(size[0], 600);
+        win.moveTo(at[0], end - 530);
+        await wvT.sleep(700);   // fixed-wait: the window's new size and place
+        try {
+            assert.isAbove(win.mozInnerScreenY + win.innerHeight, end + 30, "fixture: the window reaches below the screen");
+            assert.strictEqual(await main("its end below the screen"), 0, "one scrollbar, the session's own");
+        }
+        finally {
+            win.resizeTo(size[0], size[1]);
+            win.moveTo(at[0], at[1]);
+            await wvT.sleep(300);   // fixed-wait: back as the files after expect it
+        }
+    });
+
+    // Without the session's box the list itself scrolls, and its bar lies over the same buttons (issue 103).
+    it("the main window, sessions off", async function () {
+        Zotero.Prefs.set("weavero.enableTabSessions", false);
+        const list = panel.querySelector("#zotero-tabs-menu-list"), hidden = [];
+        try {
+            panel.openPopup(doc.getElementById("tab-bar-container"), "after_start", 0, 0, false, false);
+            assert.isOk(await wvT.waitFor(() => (panel.state === "open" ? true : null), 5000, 50), "fixture: the tabs menu open");
+            await settle(win);
+            assert.isNull(list.querySelector(".wv-sess-body"), "fixture: no session's box");
+            assert.isAbove(list.scrollHeight, list.clientHeight + 100, "fixture: a long list, it scrolls");
+            const ends = Array.from(list.querySelectorAll(".row .zotero-tabs-menu-entry.close")).filter((x) => !x.hidden);
+            assert.isAtLeast(ends.length, 60, "fixture: rows with a close button");
+            // To where the list ends, or its bar begins where the bar takes room of its own.
+            const free = (rtl) => {
+                list.style.direction = rtl ? "rtl" : "ltr";
+                const left = list.getBoundingClientRect().left + list.clientLeft, out = new Set();
+                for (const x of ends) {
+                    const had = x.style.display;
+                    x.style.display = "flex";   // Zotero shows it on the row under the mouse only
+                    const r = x.getBoundingClientRect();
+                    out.add(Math.round(rtl ? r.left - left : left + list.clientWidth - r.right));
+                    x.style.display = had;
+                }
+                list.style.removeProperty("direction");
+                return [...out];
+            };
+            const ltr = free(false), rtl = free(true), bar = win.getComputedStyle(list).scrollbarWidth;
+            const what = "sessions off: " + ends.length + " rows, free at their end " + ltr.join(", ") + ", right to left " + rtl.join(", ") + ", bar " + bar + ", list " + list.clientWidth + " of " + list.offsetWidth + " px wide";
+            if (typeof globalThis.debug === "function") globalThis.debug("[wv-test] " + what);
+            assert.deepEqual({ near: [...ltr, ...rtl].filter((r) => r < 12), bar }, { near: [], bar: "thin" }, what);
+            // A list that fits keeps its whole width.
+            for (const x of Array.from(list.querySelectorAll(".row")).slice(3)) { hidden.push([x, x.style.display]); x.style.setProperty("display", "none", "important"); }
+            wv._wvTabsMenuFitListHeight(panel);
+            assert.isAtMost(list.scrollHeight, list.clientHeight, "fixture: a short list, it does not scroll");
+            assert.strictEqual(win.getComputedStyle(list).paddingInlineEnd, "0px", "no scrollbar, no room for one");
+        }
+        finally {
+            for (const [x, d] of hidden) x.style.display = d;
+            panel.hidePopup();
+            await wvT.waitFor(() => (panel.state === "closed" ? true : null), 5000, 50);
+            Zotero.Prefs.set("weavero.enableTabSessions", true);
         }
     });
 

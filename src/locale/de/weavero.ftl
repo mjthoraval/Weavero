@@ -4518,6 +4518,7 @@ weavero-backups-import-newer = Diese Datei wurde von einem neueren Weavero erste
 weavero-backups-import-not-weavero = Dies ist keine von Weavero exportierte Datei.
 weavero-backups-restored-title = Weavero hat eine Sicherung wiederhergestellt
 weavero-backups-restored = Die Daten und Einstellungen von Weavero sind die der Sicherung vom { $date }. Um es rückgängig zu machen, stellen Sie die kurz davor erstellte Kopie wieder her, unter Einstellungen → Weavero → Sicherungen.
+weavero-backups-restored-sessions = Die offenen Fenster wurden so gelassen, wie sie sind: Wählen Sie die Sitzung, die geöffnet werden soll, in „Alle Tabs auflisten“ unter Sitzungen.
 weavero-backups-restore-failed-title = Weavero hat die Sicherung nicht wiederhergestellt
 weavero-backups-restore-failed = Die Sicherung vom { $date } wurde nicht wiederhergestellt: Ihre Daten und Einstellungen sind unverändert.
 # Researchers: the lineage tree (peoplenet, 2026-11-25).

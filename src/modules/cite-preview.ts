@@ -328,7 +328,11 @@ class _CitePreviewMixin {
         on(KEYS.wheel, "wheel", gone);
         on(KEYS.scroll, "scroll", gone);
         on(KEYS.size, "resize", (e) => { if (e.target === win) gone(); });
-        on(KEYS.unload, "unload", gone);
+        // The window's own document only: in the capture phase the window also hears the unload of
+        // every frame's document in it, and one going away while a picture showed took the
+        // picture with it (the dark-page case's "no picture" on Zotero 10, 2026-12-02 to 12-12;
+        // runs cdtr1-2: an unload of a 207-ms-old document right after the picture was drawn).
+        on(KEYS.unload, "unload", (e) => { if ((e.target as unknown) === win.document) gone(); });
         const look = () => {
             const lp = wvLivePlugin();
             if (cur !== st) return;

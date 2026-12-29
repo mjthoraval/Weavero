@@ -65,6 +65,10 @@ describe("lib/nondup — pairs and the store", () => {
         expect(ok.readOnly).to.equal(false);
         expect(wvNdCount(ok.store)).to.equal(1);
     });
+    it("a later version's file: nothing read, never written over", () => {
+        const r = wvNdStoreFromRead({ status: "ok", doc: { format: "weavero-nondup", version: 2, libraries: { u: { pairs: [{ a: "K1", b: "K2" }] } } } });
+        expect([r.readOnly, wvNdCount(r.store)]).to.deep.equal([true, 0]);
+    });
     it("pairs among a list: n(n-1)/2, duplicates ignored", () => {
         expect(wvNdPairsAmong(["a", "b", "c", "d", "a"])).to.have.length(6);
     });

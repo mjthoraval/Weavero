@@ -1414,6 +1414,9 @@ function refsAttRowStep(pop: Element, down: boolean): { popup: Element; cur: Ele
     return null;
 }
 
+/** The latest refsMoveHighlight: an earlier one's retries stop. */
+let refsMoveTurn = 0;
+
 /** The menu's highlight from `cur` onto `next`, the way the pointer moves it: a mousemove on
  *  `next` (a menupopup has no script setter for its active item). */
 function refsMoveHighlight(w: Window & typeof globalThis, pop: Element & { state?: string }, cur: Element, next: Element) {
@@ -1425,11 +1428,14 @@ function refsMoveHighlight(w: Window & typeof globalThis, pop: Element & { state
     // Gecko moves the highlight a moment after the move (never within the dispatch),
     // and not after every move: one Left moved nothing in the runner's right-to-left
     // check, the next one did (2026-11-22). Again a few times, while the highlight is
-    // still on the cell the key left.
+    // still on the cell the key left -- and no later key moved it: Left, then Right within
+    // 50 ms, and Left's retry took the highlight back, Right's forth, for 0.6 s; Enter ran New
+    // Window for External Viewer (2026-12-23; test/refs-card-buttons.spec.js).
+    const turn = ++refsMoveTurn;
     let tries = 0;
     const again = () => {
         try {
-            if (tries++ >= 12 || pop.state !== "open" || next.hasAttribute("_moz-menuactive") || !cur.hasAttribute("_moz-menuactive")) return;
+            if (turn !== refsMoveTurn || tries++ >= 12 || pop.state !== "open" || next.hasAttribute("_moz-menuactive") || !cur.hasAttribute("_moz-menuactive")) return;
             move();
             w.setTimeout(again, 50);
         } catch (er) {}

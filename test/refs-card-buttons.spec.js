@@ -690,6 +690,43 @@ describe("Weavero — references: the card's button line, the library button and
         finally { const p = doc.getElementById("wv-refs-menu"); if (p) await closeMenu(p); }
     });
 
+    // The retry of an arrow key's move outlived the next key: Left, then Right 20 to 45 ms later, and the
+    // highlight went back and forth for 0.6 s; Enter opened a new window instead of External Viewer (2026-12-23).
+    it("Left, then Right a moment later: the highlight stays on the button Right reached, and Enter runs that one", async function () {
+        const own = wv._wvRefsAct, ran = [];
+        const hot = (line) => line.map((x, i) => x.hasAttribute("_moz-menuactive") ? i : "").join("");
+        try {
+            wv._wvRefsAct = async (_r, act) => { ran.push(act); return true; };
+            for (const d of [20, 30, 40]) {
+                await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 50);
+                const m = await openMenu([several]);
+                try {
+                    const line = [attEntry(m, sEpub), ...attBtns(m, sEpub)];
+                    assert.equal(actOf(line[4]), "viewer", "fixture: the last one");
+                    await highlight(m, line[4]);
+                    await wvT.sleep(150);   // fixed-wait: the fixture's own moves are over
+                    key("ArrowLeft");
+                    const t0 = win.performance.now();
+                    while (win.performance.now() - t0 < d) await new Promise(r => win.setTimeout(r, 1));
+                    key("ArrowRight");
+                    assert.ok(await wvT.waitFor(() => line[4].hasAttribute("_moz-menuactive") || null, 2000, 5), d + " ms: External Viewer highlighted");
+                    const seen = [];
+                    const mo = new win.MutationObserver(() => { const h = hot(line); if (h && h !== "4") seen.push(h); });
+                    for (const x of line) mo.observe(x, { attributes: true, attributeFilter: ["_moz-menuactive"] });
+                    await wvT.sleep(800);   // fixed-wait: past the twelve retries of 50 ms
+                    mo.disconnect();
+                    assert.deepEqual(seen, [], d + " ms: the highlight never went back");
+                    ran.length = 0;
+                    key("Enter");
+                    await wvT.waitFor(() => ran.length || null, 3000, 20);
+                    assert.deepEqual(ran, ["viewer"], d + " ms: Enter");
+                }
+                finally { await closeMenu(m); }
+            }
+        }
+        finally { wv._wvRefsAct = own; }
+    });
+
     it("the keys: Right and Tab walk the line, Left and Shift+Tab back; Enter opens \"+2 ▾\", Escape closes it; Space and Right open it too", async function () {
         await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 100);
         const m = await openMenu([threeU, threeG, threeL]);

@@ -553,6 +553,36 @@ describe("Weavero — the picture of the place a reference is cited at", functio
         assert.ok(await gone(), "gone with its row");
     });
 
+    it("stays when a frame's document in the window unloads: only the window's own unload takes it", async function () {
+        // The dark-page case lost its picture to such an unload on Zotero 10, one run in three
+        // before 2026-12-12 (runs cdtr1-2: an unload of a 207-ms-old document, right after the
+        // picture was drawn): the window's capture listener hears every frame's unload.
+        const pls = openSection();
+        mouse(pls[0], "mouseenter");
+        const h = await shownPic();
+        assert.ok(h, "shown");
+        const foreign = [];
+        const hear = (e) => { if (e.target !== win.document) foreign.push(e.target.nodeName + " " + (e.target.URL || "")); };
+        win.addEventListener("unload", hear, true);
+        const fr = win.document.createElementNS("http://www.w3.org/1999/xhtml", "iframe");
+        try {
+            // No address: a data: page never loads in this window (runs cdfxa, cdffa, 2026-12-16).
+            win.document.documentElement.appendChild(fr);
+            assert.ok(await wvT.waitFor(() => fr.contentDocument && fr.contentDocument.readyState === "complete", 5000, 20), "the frame is ready");
+            assert.strictEqual(host(), h, "still shown before the frame goes; unloads heard: " + JSON.stringify(foreign));
+            // Sent by hand from the frame's document, on the way a real one takes: a frame with no address
+            // may go without one (none in 3 s on 11.0, run cpn11, 2026-12-29).
+            fr.contentDocument.dispatchEvent(new win.Event("unload"));
+            assert.isNotEmpty(foreign, "the frame's unload reached the window (the case this guards)");
+            fr.remove();
+        }
+        finally { win.removeEventListener("unload", hear, true); fr.remove(); }
+        assert.strictEqual(host(), h, "the picture stays");
+        mouse(pls[0], "mouseleave");
+        assert.ok(await gone(), "gone on leaving, as before");
+        dropSection();
+    });
+
     it("from the library's pane (no reader open) and with the section's setting off: no picture, the tooltip stays", async function () {
         const lib = { wvLib: true, itemID: made[0].id, _window: win };
         let pls = openSection(lib);

@@ -11296,7 +11296,8 @@ class _TabsMixin {
             // twice (29 Dec 2026). So no look counts while Zotero reads the tab's
             // library; and with a reader in the tab it waits 15 s, as Zotero gives the
             // reader's page 1000 turns of 10 ms and never tries again (reader.js
-            // _waitForReader). The reader given up goes first. Guard: reader-late-page.spec.js.
+            // _waitForReader). Its page there, only its start is awaited: a minute, as a start
+            // that failed tells nobody. The reader given up goes first. Guard: reader-late-page.spec.js.
             const libraryLoads = (t: WvLoadTab) => {
                 const at = Zotero.Items.getLibraryAndKeyFromID(t.data?.itemID || 0) as { libraryID: number } | false;
                 const lib = at && Zotero.Libraries.get(at.libraryID) as unknown as { getDataLoaded(type: string): boolean | null } | false;
@@ -11320,10 +11321,10 @@ class _TabsMixin {
                             if (t._wvWatchdogRetried) return;   // one retry only
                             if (libraryLoads(t)) { t._wvLoadSeen = 0; win.setTimeout(look, 6000); return; }
                             const reader = t.type === "reader-loading" ? readerIn(id) : undefined;
-                            if (reader && (reader._customEventHandler || reader._internalReader)) return;   // its page is there
+                            if (reader && reader._internalReader) return;   // started
                             // This load's own age: the timer may be an earlier select's.
                             if (!t._wvLoadSeen) t._wvLoadSeen = Date.now();
-                            const left = Number(t._wvLoadSeen) + (reader ? 15000 : 6000) - Date.now();
+                            const left = Number(t._wvLoadSeen) + (!reader ? 6000 : reader._customEventHandler ? 60000 : 15000) - Date.now();
                             if (left > 0) { win.setTimeout(look, left); return; }
                             t._wvWatchdogRetried = true;
                             t.type = String(t.type).replace(/-loading$/, "-unloaded");

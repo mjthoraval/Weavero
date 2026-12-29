@@ -1140,7 +1140,7 @@ export const WV_FEATURES: WvFeature[] = [
         surfaces: ["windows", "collections-pane", "menus"],
         master: "newMainWindow",
         prefs: ["sessionAutoReopen"],
-        modules: ["modules/tabs.ts", "modules/pane.ts", "lib/windows.ts"],
+        modules: ["modules/tabs.ts", "modules/pane.ts", "lib/windows.ts", "lib/pane-own.ts"],
         wiring: ["itemdetails-tabselect", "new-tab-shortcut", "new-window-shortcut", "reader:new-window-shortcut", "tag-selector-class",
             "window-pane-prefs", "collection-tree-gestures", "items-cross-window-drop", "managed-window", "context-pane-guard",
             "collection-select-guard"],

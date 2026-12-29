@@ -36,6 +36,7 @@ import { wvIsWebURL } from "../lib/links";
 import { WV_GROUPLIB_BADGE_SVG } from "../lib/library-badge";
 import { WV_FUNNEL_DATA_URI } from "./constants";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
+import { wvPaneOwnUnwire, wvPaneOwnWire } from "../lib/pane-own";
 
 /** A tab, and a reader in it, as the look at a load that hangs reads them (_wvWireRestoreTracing). */
 interface WvLoadTab { data?: { itemID?: number } | null }
@@ -11286,6 +11287,7 @@ class _TabsMixin {
                     return r;
                 }; });
             }
+            wvPaneOwnWire(win, tag);
             // Stuck-loading WATCHDOG: if a selected tab still shows `-loading`
             // 6 s after its select, the load hook died silently (e.g. the
             // Notes.open wrong-window bug, patched separately, or any future
@@ -11367,6 +11369,7 @@ class _TabsMixin {
             const Z = win && win.Zotero_Tabs;
             if (!Z) return;
             for (const m of ["restoreState", "close", "markAsLoaded", "select"]) wvUnwrap(Z, m, "trace");
+            wvPaneOwnUnwire(win);
             // Legacy keys from builds before the layered helper.
             if (Z._wvOrigRestoreState) { Z.restoreState = Z._wvOrigRestoreState; delete Z._wvOrigRestoreState; }
             if (Z._wvOrigClose) { Z.close = Z._wvOrigClose; delete Z._wvOrigClose; }

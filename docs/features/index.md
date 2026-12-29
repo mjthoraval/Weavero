@@ -19,6 +19,7 @@ Connect your whole Zotero library for easier navigation in your research. This d
 
 - [References and Citing Papers](references.md)
 - [Reader outline](outline.md)
+- [Figures, tables and equations](figures.md)
 - [Links and relations](links.md)
 - [Notes](notes.md)
 
@@ -78,6 +79,7 @@ Each group of features has its page.
 - **[Filters](filters.md)** — items-tree filter popup (annotation color/type/comment, attachment & item type, *Has DOI/URL/Related/External Link/Item Links/Edited Outline*, multi-select tag/publication/author/added-by/collection/search) with a removable chip bar; reader annotation filter; Selection Target tri-state; structured tabs menu with a search (title, authors, year, tags) and filters by library, file type and tag.
 - **[Bookmarks](bookmarks.md)** — library bookmarks (items / collections / searches / URLs) via a toolbar dropdown; document bookmarks (in-PDF positions, pages, selected text, annotations) in a reader-sidebar tab, foldered and draggable, with search + funnel filter and hover cards; auto-hide when empty.
 - **[Reader outline](outline.md)** — an editable Outline tab: rename entries, add your own (selected text, page anchors, pinned spots), reorder and nest by drag, switch between the document's original outline and your curated copy, export a new PDF with the outline shown — and a **current-section highlight** that follows your reading position.
+- **[Figures, tables and equations](figures.md)** — a PDF's figures, tables and numbered equations in the Outline tab, as lines or as pictures, each with the places where the text names it; the whole figure in the preview of "Fig. 4".
 - **[Notes](notes.md)** — an outline panel beside a note that marks the section you are reading; fold arrows on headings and list items; links to a heading (*Copy zotero://select Link to Heading* / *Copy zotero://note Link to Heading*) and open links for notes, in the `zotero://note/…` form other note plugins use; a web address in a note can stay plain text.
 - **[Tabs and Windows](tabs-and-windows.md)** — pinned tabs (Firefox-style, icon only); named, color-coded **tab groups** (collapse, drag-into, reopen, move between windows); **tab sessions** (save and switch whole workspaces); multi-select tabs; **move or tear-off a reader tab to another window with no reload** (scroll, zoom and selection preserved); **multi-tab reader windows** with their own tab strip and a Firefox-style **+** button; full drag-and-drop tab management in the "List all tabs" popup; reopen a closed window or group (*Recently Closed*); an item-details pane beside the reader in separate windows; and optional multiple main windows. Ready for the windows and library tabs Zotero 11 brings itself.
 - **[Default attachment](default-attachment.md)** — choose which child an item opens: any attachment (PDF or not), a linked URL, or a child note. Stored as a tag, so the choice syncs and survives without the plugin.

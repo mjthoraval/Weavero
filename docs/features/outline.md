@@ -10,6 +10,8 @@ The reader's **Outline** tab becomes editable. Your edits are **stored locally**
 
 It works in **PDFs, EPUBs and web snapshots**: an EPUB's outline is its table of contents (scrolled and paginated layouts), a snapshot's is built from the page's headings.
 
+A PDF's figures, tables and numbered equations can stand in the same tab: see [Figures, tables and equations](figures.md).
+
 ## Where the outline comes from
 
 A chip in the panel header switches between the sources, in this order; the first one a document has is usually shown:

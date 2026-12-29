@@ -16,6 +16,8 @@
       url: /features/connections
     - title: Reader outline
       url: /features/outline
+    - title: Figures, tables and equations
+      url: /features/figures
     - title: Links and relations
       url: /features/links
     - title: Notes

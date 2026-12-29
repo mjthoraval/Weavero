@@ -52,7 +52,7 @@ Weavero's `zotero://` handler also opens `…/collections/<key>` and `…/search
 
 ### Link previews
 
-Rest the pointer on a citation and Zotero shows a picture of the reference page. Weavero marks every line of the cited entry there with a light red tint, where Zotero boxes only its first line in dark red, and the DOIs and web links in the picture are clickable. A link to a bare point on the page keeps Zotero's dot. *Settings → Weavero → Links and Files → Link Navigation and Previews*.
+Rest the pointer on a citation and Zotero shows a picture of the reference page. Weavero marks every line of the cited entry there with a light blue tint, where Zotero boxes only its first line in dark red, and the DOIs and web links in the picture are clickable. A link to a figure, a table or an equation that Weavero found shows it whole ([Figures, tables and equations](figures.md#in-the-text)). Any other link to a bare point on the page keeps Zotero's dot. *Settings → Weavero → Links and Files → Link Navigation and Previews*.
 
 Built on Zotero's own reader ([`zotero/reader`](https://github.com/zotero/reader), AGPL-3.0); it implements an idea first raised in [this 2022 forum request](https://forums.zotero.org/discussion/100095) for interconnected split views and reader windows.
 
@@ -176,7 +176,7 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 
 - **Icons over annotations in the Document view**: Link / related-item badges drawn on the page over annotations that have a link or related items. Uncheck to keep the document free of overlays.
 - **Internal-Link Navigation**: **Ctrl/Cmd+click** an internal link (figure, equation, citation) to send its target to a split pane; **Shift+click** sends it to a separate window. When no split is open yet, create a:
-- **Mark the whole reference in link previews**: When the pointer rests on a citation, the preview of the reference list marks every line of the cited entry with a light red tint, in place of Zotero’s dark box on its first line. Off: Zotero’s preview as it is. Default on.
+- **Mark the whole reference in link previews**: When the pointer rests on a citation, the preview of the reference list marks every line of the cited entry with a light blue tint, in place of Zotero’s dark box on its first line. Off: Zotero’s preview as it is. Default on.
 
 ### Copy Links {#settings-copylinks}
 

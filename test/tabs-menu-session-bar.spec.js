@@ -93,6 +93,26 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
         return past;
     };
 
+    /** A list's height is a whole number of px, what it holds may be a fraction more, by the font: it must not scroll by that.
+     *  At every tenth of a px the list can begin at and `low`, a part of it, can be high. */
+    const fractions = (list, low, name) => {
+        const high = low.getBoundingClientRect().height, wrong = [];
+        low.style.setProperty("box-sizing", "border-box", "important");
+        try {
+            for (let a = 0; a < 10; a++) for (let b = 0; b < 10; b++) {
+                list.style.setProperty("margin-top", a / 10 + "px", "important");
+                low.style.setProperty("height", high + b / 10 + "px", "important");
+                wv._wvTabsMenuFitListHeight(panel);
+                const l = list.getBoundingClientRect();
+                if (list.scrollTopMax || win.getComputedStyle(list).paddingInlineEnd !== "0px") wrong.push("from " + l.top.toFixed(2) + ", " + l.height.toFixed(2) + " high, asked " + list.style.height + ": it scrolls by " + list.scrollTopMax);
+            }
+        }
+        finally { list.style.removeProperty("margin-top"); for (const k of ["height", "box-sizing"]) low.style.removeProperty(k); }
+        const what = name + ", 100 places: the list scrolls in " + wrong.length;
+        if (typeof globalThis.debug === "function") globalThis.debug("[wv-test] " + what);
+        assert.deepEqual(wrong.slice(0, 5), [], what);
+    };
+
     const main = async (when) => {
         panel.openPopup(doc.getElementById("tab-bar-container"), "after_start", 0, 0, false, false);
         try {
@@ -148,6 +168,66 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
         }
     });
 
+    // On Windows the panel cut at the screen's end cut the list again, by 4 px, after it was fitted to the first cut. Here a
+    // stand-in cuts it three times, each time by less, as the height asked of the list gets nearer to what there is.
+    it("a list cut again each time it is fitted", async function () {
+        const list = panel.querySelector("#zotero-tabs-menu-list"), lim = [], names = wv._wvTabSessionNamedList, own = Object.prototype.hasOwnProperty.call(wv, "_wvTabSessionNamedList");
+        let first = 0;
+        const cut = () => {
+            const asked = parseFloat(list.style.height);
+            if (!asked) return;
+            if (!first) first = asked;
+            const less = first - asked, to = less < 20 ? 19.6 : less < 24 ? 23.8 : less < 26 ? 25.5 : 0;
+            const max = to ? first - to + "px" : "";
+            if (list.style.maxHeight === max) return;
+            if (max) { list.style.setProperty("max-height", max, "important"); lim.push(max); }
+            else list.style.removeProperty("max-height");
+        };
+        const obs = new win.MutationObserver(cut);
+        wv._wvTabSessionNamedList = () => [];
+        try {
+            panel.openPopup(doc.getElementById("tab-bar-container"), "after_start", 0, 0, false, false);
+            assert.isOk(await wvT.waitFor(() => (panel.state === "open" ? true : null), 5000, 50), "fixture: the tabs menu open");
+            await settle(win);
+            assert.strictEqual(list.scrollTopMax, 0, "fixture: one scrollbar before the cut");
+            obs.observe(list, { attributes: true, attributeFilter: ["style"] });
+            wv._wvTabsMenuFitListHeight(panel);
+            await settle(win);
+            await settle(win);
+            const l = list.getBoundingClientRect(), body = list.querySelector(".wv-sess-body");
+            const what = "a list cut again: first asked " + first + ", cut to " + lim.join(", ") + ", in the end asked " + list.style.height + ", got " + l.height.toFixed(1) + ", it scrolls by " + list.scrollTopMax;
+            if (typeof globalThis.debug === "function") globalThis.debug("[wv-test] " + what);
+            assert.isAtLeast(lim.length, 1, "fixture: the stand-in cuts; " + what);
+            assert.isAbove(first, l.height + 19, "fixture: the list got less than asked; " + what);
+            assert.strictEqual(list.scrollTopMax, 0, "one scrollbar, the session's own; " + what);
+            assert.isAbove(body.scrollTopMax, 100, "the session's box scrolls");
+        }
+        finally {
+            obs.disconnect();
+            list.style.removeProperty("max-height");
+            if (own) wv._wvTabSessionNamedList = names; else delete wv._wvTabSessionNamedList;
+            panel.hidePopup();
+            await wvT.waitFor(() => (panel.state === "closed" ? true : null), 5000, 50);
+        }
+    });
+
+    it("the session's list at every fraction of a pixel", async function () {
+        const list = panel.querySelector("#zotero-tabs-menu-list");
+        panel.openPopup(doc.getElementById("tab-bar-container"), "after_start", 0, 0, false, false);
+        try {
+            assert.isOk(await wvT.waitFor(() => (panel.state === "open" ? true : null), 5000, 50), "fixture: the tabs menu open");
+            await settle(win);
+            assert.isOk(list.querySelector(".wv-sess-body"), "fixture: the session's box");
+            const low = Array.from(list.children).filter((x) => x.getBoundingClientRect().height && !x.querySelector(".wv-sess-body")).pop();
+            assert.isOk(low, "fixture: a part of the list below the session");
+            fractions(list, low, "the session's list");
+        }
+        finally {
+            panel.hidePopup();
+            await wvT.waitFor(() => (panel.state === "closed" ? true : null), 5000, 50);
+        }
+    });
+
     // Without the session's box the list itself scrolls, and its bar lies over the same buttons (issue 103).
     it("the main window, sessions off", async function () {
         Zotero.Prefs.set("weavero.enableTabSessions", false);
@@ -180,9 +260,9 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
             assert.deepEqual({ near: [...ltr, ...rtl].filter((r) => r < 12), bar }, { near: [], bar: "thin" }, what);
             // A list that fits keeps its whole width.
             for (const x of Array.from(list.querySelectorAll(".row")).slice(3)) { hidden.push([x, x.style.display]); x.style.setProperty("display", "none", "important"); }
-            wv._wvTabsMenuFitListHeight(panel);
-            assert.isAtMost(list.scrollHeight, list.clientHeight, "fixture: a short list, it does not scroll");
-            assert.strictEqual(win.getComputedStyle(list).paddingInlineEnd, "0px", "no scrollbar, no room for one");
+            const rows = Array.from(list.querySelectorAll(".row")).filter((x) => x.getBoundingClientRect().height);
+            assert.isAtLeast(rows.length, 1, "fixture: rows left");
+            fractions(list, rows[rows.length - 1], "a short list, " + rows.length + " rows");
         }
         finally {
             for (const [x, d] of hidden) x.style.display = d;

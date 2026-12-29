@@ -1765,7 +1765,7 @@ class _TabsMixin {
     /** Cap the tabs-menu list to the space remaining below it on screen, so a long
      *  list scrolls (overflow-y:auto) instead of pushing the panel off the bottom.
      *  Computed from the list's live top after the panel is positioned. */
-    _wvTabsMenuFitListHeight(panel: any, attempt?: number, cut?: number) {
+    _wvTabsMenuFitListHeight(panel: any, attempt?: number, cut?: number, cuts = 0) {
         try {
             const win = winOf(panel);
             const list = panel._tabsList || panel.querySelector("#zotero-tabs-menu-list") || panel.querySelector("#wv-wtl-list");
@@ -1800,22 +1800,32 @@ class _TabsMixin {
                 }
             } catch (e) {}
             const content = list.scrollHeight;
-            const h = Math.min(content, avail);
+            let h = Math.min(content, avail);
             // The list is a XUL vbox — CSS max-height is ignored, but an explicit
             // height is honoured. Set it so the list caps to the on-screen space and
             // its (non-shrinking) children overflow → it scrolls. Use min(content,…)
             // so a short list doesn't leave empty space below.
             list.style.setProperty("height", h + "px", "important");
             list.style.setProperty("overflow-y", "auto", "important");
+            // What the list holds may be a fraction of a px more than this whole number, by the font: it then scrolled by
+            // 1 px. One px less for the session's box where that scrolls, else one more for the list. Not where the list
+            // did not get its height: that is the cut below.
+            if (content <= avail && list.scrollTopMax > 0 && list.getBoundingClientRect().height > h - 0.5) {
+                const box = list.querySelector(".wv-sess-body");
+                if (box && box.scrollTopMax > 0) box.style.setProperty("max-height", (parseFloat(box.style.maxHeight) - 1) + "px", "important");
+                else list.style.setProperty("height", ++h + "px", "important");
+            }
             // The list's own scrollbar (no session box to scroll): the same 10 px at the rows' end as in that box (sessions.ts).
             if (content > h && !list.querySelector(".wv-sess-body")) list.style.setProperty("padding-inline-end", "10px", "important");
             else list.style.removeProperty("padding-inline-end");
             // Gecko keeps a panel on the available screen (nsMenuPopupFrame.cpp, GetConstraintRect): in a window that reaches
             // below it the panel is cut, and the list, lower than asked, scrolled around the session's own scrollbar. Where
             // the cut falls differs by platform, so the height the list really got is measured once laid out, and fitted to.
-            if (!cut) win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
-                const got = panel.state === "open" ? Math.floor(list.getBoundingClientRect().height) : 0;
-                if (got >= 200 && got < h - 1 && list.style.height === h + "px") this._wvTabsMenuFitListHeight(panel, attempt, got);
+            // The rest of the panel then takes back what it had given up, and the list is cut again, by less each time (4 px
+            // on Windows, a second scrollbar): measured again after each fit, four at most, each lower than the one before.
+            if (cuts < 4) win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
+                const got = panel.state === "open" ? Math.floor(list.getBoundingClientRect().height + 0.02) : 0;
+                if (got >= 200 && got < h && list.style.height === h + "px") this._wvTabsMenuFitListHeight(panel, attempt, got, cuts + 1);
             }));
             // Sections are appended ASYNCHRONOUSLY after the first fit (other
             // windows, groups nesting, sessions), growing the content past the

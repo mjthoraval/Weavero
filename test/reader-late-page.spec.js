@@ -162,19 +162,21 @@ describe("Weavero — a reader whose page comes late, or never, has one reader i
     });
 
     it("a load that waits 20 s for its library's items: it is not loaded a second time", async function () {
-        const lib = /** @type {any} */ (Zotero.Libraries.get(b.libraryID)); let n = 0;
+        const lib = /** @type {any} */ (Zotero.Libraries.get(b.libraryID)), held = heldOpen(Z.Reader, 0); let waits = 0;
         // As Zotero while it reads a library (library.js waitForDataLoad): not loaded, and the wait ends when it is.
         const there = () => { delete lib.waitForDataLoad; delete lib.getDataLoaded; };
         lib.getDataLoaded = function (type) { return type === "item" ? null : Object.getPrototypeOf(lib).getDataLoaded.call(this, type); };
-        lib.waitForDataLoad = async function () { n++; await wvT.sleep(20000); there(); };   // fixed-wait: the slow library itself
+        lib.waitForDataLoad = async function () { waits++; await wvT.sleep(20000); there(); };   // fixed-wait: the slow library itself
         try {
             ZT.select(tabOf(b).id);
             await wvT.sleep(19000);   // fixed-wait: three looks go by
-            assert.strictEqual(n, 1, "loads started");
+            // Not the waits: others wait for a library too, and a wait is no load of the tab.
+            assert.isAbove(waits, 0, "fixture: the load waits for the library");
+            assert.strictEqual(held.calls(), 1, "loads started");
             assert.deepEqual([tabOf(b).type, readersOf(b).length], ["reader-loading", 0], "still waiting");
             await oneThenNone();
         }
-        finally { there(); }
+        finally { held.off(); there(); }
     });
 
     it("a load that was refused: the tab is loaded once more, and works", async function () {

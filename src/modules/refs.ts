@@ -72,6 +72,7 @@
 
 import { wvCslClean } from "../lib/csl-html";
 import { wvLivePlugin } from "../lib/live";
+import { wvFileMd5 } from "../lib/file-md5";
 import { wvOnRealHover } from "../lib/hover";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
@@ -3016,7 +3017,7 @@ class _RefsMixin {
             if (!rd || !(await wvSdtVersionOk(rd))) return null;
             const md = await rd.getMetadata();
             if (!md || !md.processor || md.processor.type !== "pdf") return null;
-            const hash = await att.attachmentHash;
+            const hash = await wvFileMd5(att);
             if (!hash || !md.source || md.source.hash !== hash) return null;
             await wvSleep(0);
             if (P._wvDestroyed) return null;

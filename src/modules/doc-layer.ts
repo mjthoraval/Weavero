@@ -44,6 +44,7 @@ import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvStoreRead, wvStoreWrite, wvStoreDir, wvStoreChain, wvStoreRetry, wvStoreSettled } from "../lib/store";
 import { wvSdtModule, wvSdtMeta, wvSdtOpen } from "../lib/sdt";
 import { wvLivePlugin } from "../lib/live";
+import { wvFileMd5 } from "../lib/file-md5";
 import {
     WvDlComp, WvDlDoc, WvDlNow, WvDlComputed, WvDlComputeInput, WV_DL_STORED,
     wvDlChainFps, wvDlMetaSig, wvDlStale, wvDlComputeParts, wvDlAssemble, wvDlOutlineSdt, wvDlGone,
@@ -188,7 +189,7 @@ class _DocLayerMixin {
         const want = wvDlStale(prev, st.now);
         if (!want.length) return { doc: prev, from: "file", saved: true };
         let hash = "";
-        try { hash = String((await att.attachmentHash) || ""); } catch (e) {}
+        try { hash = await wvFileMd5(att); } catch (e) { Zotero.logError(e); }
         if (!hash || P._wvDestroyed) return null;
         const input: WvDlComputeInput = { want, meta: JSON.parse(JSON.stringify(st.meta || {})), hash, format: st.now.format };
         const c = await this._wvDlCompute(st.packPath, input, o.bytes || null, !!o.allowMain);

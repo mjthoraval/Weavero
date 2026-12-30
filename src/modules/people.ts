@@ -72,6 +72,7 @@ import {
 } from "../lib/people-list";
 import { WV_PP_TABLE_CSS, WV_PP_TABLE_ID, wvPpFilterValueLabel, wvPpTableDrop } from "./people-table";
 import { WV_PP_PANE_CSS } from "./people-pane";
+import { WV_AWAY_CSS } from "../lib/page-away";
 import { WV_PP_TAGS_CSS } from "./people-tags";
 import { wvPpTagColorsNorm } from "../lib/people-tags";
 import {
@@ -1570,7 +1571,7 @@ class _PeopleMixin {
             if (!Z || typeof Z.add !== "function") return null;
             const doc = win.document;
             // Citing my work's rules (citing.ts) in the same sheet: one teardown.
-            wvInjectStyle(doc, STYLE_ID, CSS + WV_CT_CSS);
+            wvInjectStyle(doc, STYLE_ID, WV_AWAY_CSS + CSS + WV_CT_CSS);
             let t = this._wvPeopleTabOf(win);
             if (!t) {
                 const index = typeof o.index === "number" && o.index >= 0 ? Math.min(o.index, Z._tabs.length) : undefined;

@@ -118,8 +118,8 @@ ${LJ_SECTIONS.map((s) => `.wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump-$
    buttons need its room: toggle 28 + divider 9 + the pins shown, 28 each + Researchers 28 + Bookmarks ▾ 40.
    left-pins.ts _wvTbPinFit decides it from the pins really shown. A fixed 188.5-px rule here counted three
    jumps always: without a feed there are two, and at Zotero's default 200-px pane (184 px of row) the
-   button was missing beside 23 px of free room. */
-#zotero-collections-pane > toolbar.wv-lt-bar[data-wv-lt-jumps] { container-type: inline-size; }
+   button was missing beside 23 px of free room. Never a size container: lib/page-away.ts. */
+#zotero-collections-pane > toolbar.wv-lt-bar[data-wv-lt-jumps] { contain: inline-size; }
 @media (prefers-color-scheme: dark) {
 ${LJ_SECTIONS.map((s) => `  .wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump-${s} { list-style-image: url("${LJ_ICON(s, "dark")}"); }`).join("\n")}
 }

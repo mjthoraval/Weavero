@@ -90,6 +90,7 @@ interface WvLjHost {
     _wvGfSetFolded?(cv: unknown, folded: boolean, persist: boolean): Promise<boolean>;
     _wvLjRowID(section: WvLjSection): string;
     _wvLjSync(lbar: Element, cv: WvLjCv | null): void;
+    _wvTbPinFit?(lbar: Element): void;
     _wvLjOpen(cv: WvLjCv, section: WvLjSection): Promise<boolean>;
     _wvLjFold(cv: WvLjCv, section: WvLjSection): Promise<boolean>;
     _wvLjJump(win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void>;
@@ -113,13 +114,12 @@ export const LJ_CSS = `
 .wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump[hidden] { display: none; }
 .wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump > .toolbarbutton-icon { width: 16px; height: 16px; }
 ${LJ_SECTIONS.map((s) => `.wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump-${s} { list-style-image: url("${LJ_ICON(s, "light")}"); }`).join("\n")}
-/* The narrowest pane (plan §2, DEC-20): Researchers yields first, hidden rather than clipped once row 1's
-   content box is under toggle 28 + divider 9 + 3 jumps 84 + Researchers 28 + Bookmarks ▾ 40 = 189 px
-   (Zotero's 200-px pane gives 184). The toggle, the jumps and ▾ always stay: 161 px. */
+/* The narrowest pane (plan §2, DEC-20): Researchers yields first, hidden rather than clipped once the row's
+   buttons need its room: toggle 28 + divider 9 + the pins shown, 28 each + Researchers 28 + Bookmarks ▾ 40.
+   left-pins.ts _wvTbPinFit decides it from the pins really shown. A fixed 188.5-px rule here counted three
+   jumps always: without a feed there are two, and at Zotero's default 200-px pane (184 px of row) the
+   button was missing beside 23 px of free room. */
 #zotero-collections-pane > toolbar.wv-lt-bar[data-wv-lt-jumps] { container-type: inline-size; }
-@container (max-width: 188.5px) {
-  .wv-lt-bar[data-wv-lt-jumps] > toolbarbutton[id^="wv-pp-tb-button"] { display: none; }
-}
 @media (prefers-color-scheme: dark) {
 ${LJ_SECTIONS.map((s) => `  .wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump-${s} { list-style-image: url("${LJ_ICON(s, "dark")}"); }`).join("\n")}
 }
@@ -279,7 +279,11 @@ class _LeftJumpsMixin {
             const el = cv && cv.domEl;
             const colPane = el && typeof el.closest === "function" ? el.closest("[id^='zotero-collections-pane']") : null;
             const lbar = colPane ? colPane.querySelector(":scope > .wv-lt-bar[data-wv-lt-jumps]") : null;
-            if (lbar) this._wvLjSync(lbar, cv);
+            if (lbar) {
+                this._wvLjSync(lbar, cv);
+                // A jump gone or back changes the room left on the row, not its width: no resize tells.
+                if (this._wvTbPinFit) this._wvTbPinFit(lbar);
+            }
         } catch (e) {}
     }
 

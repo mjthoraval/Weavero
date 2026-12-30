@@ -390,4 +390,39 @@ describe("Weavero — the left pane's row 1 as a toolbar (layout D): section jum
         }
         finally { cp.style.width = widthWas; }
     });
+
+    // Red before the fix: a 188.5-px rule counted three jumps whatever was shown, so without a feed the
+    // Researchers button was missing at Zotero's default 200-px pane, with room for it.
+    it("at the narrowest pane with one jump gone: Researchers shown, inside row 1; the jump back: hidden again", async () => {
+        const pp = () => lbar().querySelector(":scope > toolbarbutton[id^='wv-pp-tb-button']");
+        await settle(() => pp(), "fixture: the Researchers button on row 1");
+        const cp = colPane(), widthWas = cp.style.width, minW = parseFloat(win.getComputedStyle(cp).minWidth);
+        const map = cv._rowMap, f1 = map.F1;
+        try {
+            cp.style.width = minW + "px";
+            await frame();
+            assert.isFalse(shown(pp()), "fixture: three jumps, no room for Researchers");
+            // The tree without its Feeds head row, as in a profile with no feed.
+            delete map.F1;
+            wv._wvLjRowsChanged(cv);
+            await frame();
+            assert.isFalse(shown(jump("feeds")), "fixture: the Feeds jump gone");
+            assert.isTrue(shown(pp()), "two jumps: Researchers shown at " + Math.round(R(cp).width) + " px");
+            assert.isAtMost(R(pp()).right, R(lbar()).right + 0.5, "inside row 1");
+            for (const el of [jump("lib"), jump("groups"), lbar().querySelector(":scope > .wv-bm-tb-button")]) {
+                assert.isTrue(shown(el), (el && (el.id || el.className)) + " shown");
+                assert.isAtLeast(R(el).width, 27.5, (el && (el.id || el.className)) + " at its full width");
+            }
+            map.F1 = f1;
+            wv._wvLjRowsChanged(cv);
+            await frame();
+            assert.isTrue(shown(jump("feeds")), "the Feeds jump back");
+            assert.isFalse(shown(pp()), "Researchers yields again");
+        }
+        finally {
+            map.F1 = f1;
+            try { wv._wvLjRowsChanged(cv); } catch (e) {}
+            cp.style.width = widthWas;
+        }
+    });
 });

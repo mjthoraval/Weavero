@@ -19,8 +19,16 @@ describe("Weavero — selecting in the items list after a disable, and after an 
         wv._renderFilterBar(); wv._applyItemsListFilter({ cascade: true });
     }); };
     const paneOf = (w) => { const p = w.ZoteroPane.itemPane, d = w.document.querySelector("item-details"); return { mode: p && p.mode, item: d && d.item && d.item.id }; };
+    // An arrow key selects at the window's next frame (virtualized-table.js, oncePerAnimationFrame), and a window another one covers
+    // whole draws next to none. Where nothing manages the windows (GitHub's Ubuntu, Xvfb), a focus() does not bring it in front.
+    async function uncover(w) {
+        const other = w === A ? B : A;
+        if (!w.document.hidden || !other || other.closed) return;
+        other.moveTo(w.screenX + 80, w.screenY + 80);
+        await wvT.waitFor(() => !w.document.hidden || null, 3000, 50);
+    }
     async function selects(w, what) {
-        w.focus();
+        w.focus(); await uncover(w);
         const ids = made.map((x) => x.id), tree = w.document.getElementById(w.ZoteroPane.itemsView.tree.props.id);
         const press = (id) => { const r = rowOf(w, id); assert.isOk(r, "fixture: the paper's row is drawn"); const b = r.getBoundingClientRect();
             for (const t of ["mousedown", "mouseup", "click"]) r.dispatchEvent(new w.MouseEvent(t, { bubbles: true, cancelable: true, button: 0, clientX: b.left + 40, clientY: b.top + 5, view: w })); };
@@ -32,7 +40,7 @@ describe("Weavero — selecting in the items list after a disable, and after an 
         }
         key("ArrowDown", { shiftKey: true });
         await wvT.waitFor(() => paneOf(w).mode !== "item" || null, 4000, 30);
-        assert.deepEqual([selected(w).length, paneOf(w).mode !== "item"], [2, true], what + ": Shift+arrow, the pane of several papers");
+        assert.deepEqual([selected(w).length, paneOf(w).mode !== "item"], [2, true], what + ": Shift+arrow, the pane of several papers" + (w.document.hidden ? " (the window is covered, and draws no frames)" : ""));
         press(ids[2]);
         await wvT.waitFor(() => paneOf(w).item === ids[2] || null, 4000, 30);
         key("a", Zotero.isMac ? { metaKey: true } : { ctrlKey: true });

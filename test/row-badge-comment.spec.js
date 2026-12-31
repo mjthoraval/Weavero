@@ -104,6 +104,9 @@ describe("Weavero — the items list: a comment and the name of who added it sta
         if (win.Zotero_Tabs.selectedID !== "zotero-pane") win.Zotero_Tabs.select("zotero-pane");
         await ZP.collectionsView.selectLibrary(group.libraryID);
         await ZP.selectItems([A.plain.id]);
+        // Weavero looks for the first annotation row again only once the number of rows has moved: a list just before with as many
+        // rows and no annotation leaves the names out (older than 1.3.16; repaired for 1.4). Not what this file tests: looked at anew.
+        wv._wvAnnRowScanLen = null;
     });
 
     afterEach(() => { for (const p of PREFS) if (Zotero.Prefs.get(p) !== was[p]) Zotero.Prefs.set(p, was[p]); });

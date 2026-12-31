@@ -28962,8 +28962,7 @@ class _ReaderPanelsMixin {
      *      multi-select copies one link per line.
      *
      *  The Reader plugin API surfaces this hook once (not per-window), so
-     *  one listener covers every reader instance. Keep the handler ref so
-     *  the teardown call passes the exact handler to `unregisterEventListener`. */
+     *  one listener covers every reader instance. */
     _setupThumbnailContextMenu() {
         try {
             if (!Zotero.Reader || typeof Zotero.Reader.registerEventListener !== "function") return;
@@ -29105,10 +29104,9 @@ class _ReaderPanelsMixin {
     _teardownThumbnailContextMenu() {
         try {
             if (!this._thumbnailMenuHandler) return;
-            if (Zotero.Reader && typeof Zotero.Reader.unregisterEventListener === "function") {
-                Zotero.Reader.unregisterEventListener(
-                    "createThumbnailContextMenu", this._thumbnailMenuHandler);
-            }
+            // By plugin ID, as Zotero's own clean-up does; called by destroy() only. Its unregisterEventListener kept the
+            // match and dropped every other plugin's from 9.0.0 to 9.0.6. Guard: test/unit/reader-handlers-off.unit.ts.
+            if (Zotero.Reader) (Zotero.Reader as unknown as { _unregisterEventListenerByPluginID(id: string): void })._unregisterEventListenerByPluginID("weavero@mjthoraval");
             this._thumbnailMenuHandler = null;
         } catch (e) {}
     }

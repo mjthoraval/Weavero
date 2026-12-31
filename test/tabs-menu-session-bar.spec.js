@@ -50,6 +50,10 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
     // a limit chosen, not Gecko's: over the 25 px measured, with some room for a platform not measured.
     const ROOM = 200, BOX = 120, NEAR = 40;
 
+    /** The room the list keeps at its rows' end that is its own: its padding, less what it took of the panel's by a negative
+     *  margin. Zotero 11.0.1 (3499ea710) does that by 8 px where scrollbars lie over the rows: its rows end where they did. */
+    const ownRoom = (w, list) => { const c = w.getComputedStyle(list); return parseFloat(c.paddingInlineEnd) + Math.min(0, parseFloat(c.marginInlineEnd)); };
+
     /** `last` = what stands at the end of a row, `n` = how many rows have it at least. Returns by how much the list scrolls. */
     const check = (w, list, last, n, when) => {
         const body = list.querySelector(".wv-cursess-scope > .wv-sess-body");
@@ -72,7 +76,7 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
             free.add(Math.round(edge - x.getBoundingClientRect().right));
             x.style.display = had;
         }
-        assert.strictEqual(w.getComputedStyle(list).paddingInlineEnd, "0px", "the room is the box's, none on the list around it");
+        assert.strictEqual(ownRoom(w, list), 0, "the room is the box's, none on the list around it");
         const cs = w.getComputedStyle(body), bar = cs.scrollbarWidth;
         list.style.direction = "rtl";
         const rtl = [cs.paddingLeft, cs.paddingRight];
@@ -104,7 +108,7 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
                 low.style.setProperty("height", high + b / 10 + "px", "important");
                 wv._wvTabsMenuFitListHeight(panel);
                 const l = list.getBoundingClientRect();
-                if (list.scrollTopMax || win.getComputedStyle(list).paddingInlineEnd !== "0px") wrong.push("from " + l.top.toFixed(2) + ", " + l.height.toFixed(2) + " high, asked " + list.style.height + ": it scrolls by " + list.scrollTopMax);
+                if (list.scrollTopMax || ownRoom(win, list) !== 0) wrong.push("from " + l.top.toFixed(2) + ", " + l.height.toFixed(2) + " high, asked " + list.style.height + ": it scrolls by " + list.scrollTopMax);
             }
         }
         finally { list.style.removeProperty("margin-top"); for (const k of ["height", "box-sizing"]) low.style.removeProperty(k); }

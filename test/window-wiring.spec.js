@@ -108,7 +108,8 @@
 //     received object on mjt (fdZ10, 2026-12-06), checked by a plain run. And
 //     with the watch on Zotero's own selection of a list update (`ownSelect` on the
 //     items view's handleRowModelUpdate, filter-own-select.ts; by hand from the Zotero 10
-//     run's received object, fo359a, 2026-12-28). Set
+//     run's received object, fo359a, 2026-12-28). And with what
+//     each row on the screen shows (`shown` on the items view's _renderItem, lib/filter-shown.ts; by hand, 2027-01-01). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -358,7 +359,7 @@ const WIRING_EXPECTED = {
             "_wvResetColumnsWrapVer", "_wvSelChangeWired", "_wvSetFilterWrapped",
             // Feeds (feeds.ts `feeds-sort`): the feed views' sort.
             "wrap _handleColumnSort:feeds",
-            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
+            "wrap _renderItem:shown", "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
             "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
             "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
@@ -543,7 +544,7 @@ const WIRING_EXPECTED = {
         itemsView: [
             "_wvColIsolated", "_wvColKey", "_wvCollChangeWrapped", "_wvIsSelectableOrig",
             "_wvSetFilterWrapped", "wrap _handleColumnSort:feeds",
-            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
+            "wrap _renderItem:shown", "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
             "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
             "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",

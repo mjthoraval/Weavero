@@ -5443,7 +5443,11 @@ class _PaneMixin {
             onContextMenu: (e: any, x: number, y: number, index?: number) => {
                 try {
                     const t = trees[side];
-                    if (index != null && t && !t.selection.isSelected(index)) t.selection.select(index);
+                    // Zotero 10 gives no index: the row under the mouse. A grey row is not selected: no menu, or it was
+                    // about the row selected before, and deleted that (test/hid-mgr-delete-filter.spec.js).
+                    const el = index == null && e.target && e.target.closest && e.target.closest(".row[id^='collection-tree-row-']");
+                    const at = el ? parseInt(el.id.slice("collection-tree-row-".length), 10) : index;
+                    if (at != null && t && !t.selection.isSelected(at)) { t.selection.select(at); if (!t.selection.isSelected(at)) return; }
                 } catch (_) {}
                 openCtx(side, e, x, y);
             },
@@ -5674,6 +5678,7 @@ class _PaneMixin {
                         if (!t.selection.isSelected(now)) {
                             t.selection.selectEventsSuppressed = true;
                             try { t.selection.select(now); } finally { t.selection.selectEventsSuppressed = false; }
+                            if (!t.selection.isSelected(now)) return;   // a grey row, as in onContextMenu above
                         }
                     } catch (_) {}
                     openCtx(side, e, e.screenX, e.screenY);
@@ -6262,6 +6267,12 @@ class _PaneMixin {
             const doc = win.document;
             const zp = win.ZoteroPane;
             if (!zp || typeof zp.onCollectionsContextMenuOpen !== "function") return;
+            // A heading cannot be selected: Zotero's menu would be about the row selected before. As on its own row (onContext).
+            if (typeof cv.isSelectable === "function" && !cv.isSelectable(now)) {
+                const r = cv.getRow(now), P = this as unknown as { _wvHidOn(): boolean; _wvHidOpenGroupsMenu(w: Window, x: number, y: number): void };
+                if (r && r.ref && r.ref.id === "group-libraries-header" && P._wvHidOn()) P._wvHidOpenGroupsMenu(win, e.screenX, e.screenY);
+                return;
+            }
             const quiet = (fn: () => void) => {
                 const own = Object.prototype.hasOwnProperty.call(zp, "onCollectionSelected");
                 const orig = zp.onCollectionSelected;

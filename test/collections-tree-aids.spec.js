@@ -235,4 +235,31 @@ describe("Weavero — collections-tree reading aids", () => {
         assert.equal(wv._wvCollRowPath(cv, 5), "Lib › Coll A › Sub A1 › Leaf 5");
         assert.isNull(wv._wvCollRowPath(cv, 0));
     });
+
+    // A heading (Group Libraries) kept in sight by scrolling cannot be selected: Zotero's menu came for the collection selected
+    // before, with its Delete Collection (review of 1.4.0, 2026-12-31). As on the heading's own row: Weavero's menu, or none.
+    for (const groups of [true, false]) {
+        it("a right-click on a pinned heading never opens the menu of the row selected before: " + (groups ? "Group Libraries, its own menu" : "another heading, none"), function () {
+            const wv = Zotero.Weavero.plugin, win = Zotero.getMainWindow(), zp = win.ZoteroPane;
+            const own = Object.prototype.hasOwnProperty.call(zp, "onCollectionsContextMenuOpen"), was = zp.onCollectionsContextMenuOpen;
+            const ownG = Object.prototype.hasOwnProperty.call(wv, "_wvHidOpenGroupsMenu"), wasG = wv._wvHidOpenGroupsMenu;
+            const zotero = [], ours = [];
+            // The tree as this path reads it: row 0 selected, row 1 a heading.
+            const cv = {
+                rowCount: 2, isSelectable: (i) => i !== 1,
+                getRow: (i) => ({ id: "r" + i, ref: { id: groups ? "group-libraries-header" : "x" }, isHeader: () => i === 1, isSeparator: () => false }),
+                selection: { selected: new Set([0]), focused: 0, selectEventsSuppressed: false, isSelected(i) { return this.selected.has(i); }, select() {} },
+            };
+            try {
+                zp.onCollectionsContextMenuOpen = (...a) => { zotero.push(a); };
+                wv._wvHidOpenGroupsMenu = (...a) => { ours.push(a); };
+                wv._wvCollAidsPaneContext(win, cv, { screenX: 5, screenY: 6 }, 1);
+            }
+            finally {
+                if (own) zp.onCollectionsContextMenuOpen = was; else delete zp.onCollectionsContextMenuOpen;
+                if (ownG) wv._wvHidOpenGroupsMenu = wasG; else delete wv._wvHidOpenGroupsMenu;
+            }
+            assert.deepEqual({ zotero: zotero.length, ours: ours.length }, { zotero: 0, ours: groups && wv._wvHidOn() ? 1 : 0 });
+        });
+    }
 });

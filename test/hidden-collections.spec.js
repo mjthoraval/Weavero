@@ -936,12 +936,14 @@ describe("Weavero — hidden collections (per window)", () => {
             assert.equal(L.selection.selected.size, 2, "a right-click inside the selection keeps it");
             assert.equal(pop3.querySelector(".wv-hid-mgr-hideshow").getAttribute("label"), "Hide 2 →");
             try { pop3.hidePopup(); } catch (_) {}
-            // A fixed row: nothing movable selected, the item is disabled.
-            L.selection.clearSelection();
-            const pop4 = await ctx("left", L.getRowIndexByID("L" + LIB()));
-            assert.isOk(pop4, "the menu opened on My Library");
-            assert.equal(pop4.querySelector(".wv-hid-mgr-hideshow").getAttribute("disabled"), "true", "nothing movable: disabled");
-            try { pop4.hidePopup(); } catch (_) {}
+            // A fixed row (the last library shown) cannot be selected: no menu, whatever is selected. Until 2026-12-31 one came: its
+            // only entry disabled with nothing selected, and about the row selected before otherwise (hid-mgr-delete-filter.spec.js).
+            for (const before of [[], [A]]) {
+                L.selection.clearSelection();
+                for (const c of before) L.selection.toggleSelect(idxOf(L, c));
+                assert.isNull(await ctx("left", L.getRowIndexByID("L" + LIB())), "no menu on My Library, selected before: " + before.length);
+                assert.equal(L.selection.selected.size, before.length, "the selection stays");
+            }
         } finally {
             await closeMgr(mw);
             await wv._wvHidShow(win, LIB(), null, []);

@@ -97,10 +97,11 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
     /** The padlock a menu entry draws (Zotero 11's menus draw --menuitem-icon, 10's and
      *  macOS's list-style-image): each of the two that is set must name the same one.
      *  Read in an OPEN menu: a closed menupopup's entries compute no style at all
-     *  (both values empty, Zotero 11, 2026-11-29). */
+     *  (both values empty, Zotero 11, 2026-11-29). On macOS, Zotero 11.0.1 (2aa81cebd) takes the icons off its context
+     *  menus, Weavero's entries too: --menuitem-icon is "normal", no picture. The other value still follows the theme. */
     const menuPadlock = (mi) => {
         const cs = mi.ownerDocument.defaultView.getComputedStyle(mi);
-        const vals = [cs.getPropertyValue("--menuitem-icon"), cs.listStyleImage].map((x) => String(x || "").trim()).filter((x) => x && x !== "none");
+        const vals = [cs.getPropertyValue("--menuitem-icon"), cs.listStyleImage].map((x) => String(x || "").trim()).filter((x) => x && x !== "none" && !(Zotero.isMac && x === "normal"));
         const got = [...new Set(vals.map(padlockIn))];
         return got.length === 1 ? got[0] : "mixed or none: " + got.join(" / ");
     };

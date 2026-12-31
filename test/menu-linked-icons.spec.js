@@ -135,7 +135,9 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
             if (!el) wvT.absent("#" + id);
             const ours = rules.find(r => r.icon.includes(file) && el.matches(r.sel)
                 && r.media.every(m => win.matchMedia(m).matches));
-            assert.ok(ours, id + ": a rule gives it " + file + " ("
+            // Zotero 11.0.1 (a5bb8a089) gives the entry its own icon's class: the stand-in's rule then leaves it alone.
+            const theirs = el.classList.contains("zotero-menuitem-" + file.replace(".svg", ""));
+            assert.strictEqual(!!ours, !theirs, id + ": one icon, Zotero's (" + theirs + ") or a rule that gives it " + file + " ("
                 + rules.map(r => r.sel + " @" + r.media.join(",") + " -> " + r.icon).join(" | ") + ")");
             assert.isTrue(await loads("chrome://zotero/skin/16/universal/" + file), file + " exists");
         }

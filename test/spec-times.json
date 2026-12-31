@@ -341,6 +341,7 @@
     "reader-filter.spec.js": {"10":3200, "11":3560},
     "reader-global-undo.spec.js": {"10":595, "11":585},
     "reader-land-across.spec.js": {"10":9782, "11":10801},
+    "reader-land-hidden.spec.js": {"10":0.5, "11":0.5},
     "reader-late-page.spec.js": {"10":6969.81, "11":6969.81},
     "reader-leak.spec.js": {"10":214245, "11":186103},
     "reader-menu-disabled.spec.js": {"10":1832, "11":2360},

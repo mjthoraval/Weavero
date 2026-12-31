@@ -26123,6 +26123,7 @@ class _ReaderPanelsMixin {
                 // deliberately neither native's top-align (`block: 'start'`, outline
                 // sidebar) nor its centre (`block: 'center'`, search/annotations).
                 wvLandAt(container, pageView.div, headingTopDocY - (container.clientHeight / 4), across);
+                wvPdfNotePlace(pv);   // its tab still coming up: pdf.js told the place now (lib/pdf-place.ts)
                 return [container.scrollTop, container.scrollLeft];
             };
             const setAt = place(topPts);

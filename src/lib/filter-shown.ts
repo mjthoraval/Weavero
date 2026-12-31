@@ -1,0 +1,96 @@
+// The item a click means, in a list a filter narrows: the one its row SHOWS. Zotero selects by the row's number alone. While a
+// search is looked up, and for a third of a second after it, the filter's numbers are off and the list on the screen is still
+// the filter's: the number clicked was another paper's, and Delete took that one (1.3.16, Zotero 11.0 and 10.0, 2026-12-31).
+// So each row says what it shows, noted as Zotero draws it, and what a click selects is compared with it. The same item:
+// nothing is touched. Another one: the item shown is selected, or nothing when it is not in the list any more.
+// Guards: test/filter-click-shown.spec.js, test/unit/filter-shown.unit.ts.
+
+import { wvListen, wvUnlisten } from "./listen";
+import { wvUnwrap, wvWrap } from "./wrap";
+
+type Hand = Pick<Event, "eventPhase" | "type" | "target"> & { detail?: number };
+/** The row pressed: its number, and the item it showed then (null: a row of no item; undefined: drawn before anyone took note). */
+interface Press { row: object; n: number; item: object | null | undefined }
+/** Zotero's row provider (Zotero 10 and later). */
+interface Rows {
+    _rows: ArrayLike<unknown>;
+    /** The filter's numbers; none while they are off, out of date when the count is not the list's. */
+    _wvFilterView?: { keepRowsLen: number } | null;
+    _wvFilterSelfCall?: boolean;
+    /** A filter narrows this list, its numbers on or off for the moment (filter.ts). */
+    _wvFiltered?: boolean;
+    _wvHand?: Hand | null;
+    _wvPress?: Press | null;
+    getRow(i: number): { ref?: object } | undefined;
+    getRowCount(): number;
+}
+export interface WvShownView {
+    rowProvider?: Rows | null;
+    domEl?: unknown;
+    _renderItem?: unknown;
+    _cachedSelection?: object[];
+    selection?: { selected: Set<number>; focused: number; pivot: number } | null;
+    tree?: { invalidate?(): void } | null;
+    forceUpdate?(): void;
+}
+
+const LAYER = "shown", HANDS = ["mousedown", "mouseup", "contextmenu", "keydown"];
+/** What each row on the screen shows. Zotero uses the same element again for another item. */
+const SHOWS: WeakMap<object, object | null> = new WeakMap();
+/** The list keeps the function it was last given for its rows (itemTree.jsx, `render`): it takes the one of now. */
+const again = (view: WvShownView) => { if (view.tree && view.forceUpdate) view.forceUpdate(); };
+
+/** A click or a key in the list, before Zotero hears of it. A press is read once, as it begins: Zotero 10 selects when the
+ *  button goes down, may draw the row again, and selects once more when it is up. The second press of a double click means
+ *  the item of the first one: the list may have changed under the pointer. */
+function handSeen(rp: Rows, e: Hand): void {
+    const at = e.target as { closest?(what: string): { id: string } | null } | null;
+    const row = e.type !== "keydown" && at && at.closest ? at.closest(".row") : null, was = rp._wvPress;
+    rp._wvHand = e;
+    if (!row) { rp._wvPress = null; return; }
+    const n = Number(row.id.replace(/^.*-row-/, ""));
+    if (was && (e.detail || 0) > 1) rp._wvPress = { row, n, item: was.item };
+    else if (e.type === "mousedown" || !was || was.row !== row) rp._wvPress = { row, n, item: SHOWS.get(row) };
+}
+
+export function wvShownWatch(view: WvShownView, tag: string): void {
+    if (!view.rowProvider || typeof view._renderItem !== "function") return;   // Zotero 9: as before
+    for (const type of HANDS) wvListen(view.domEl, "filterShown:" + type, type, (e: Event) => { if (view.rowProvider) handSeen(view.rowProvider, e); }, true, tag);
+    if (wvWrap(view, "_renderItem", LAYER, tag, (orig: (...args: unknown[]) => unknown) => function (this: unknown, ...args: unknown[]) {
+        const row = orig.apply(this, args), r = row && view.rowProvider ? view.rowProvider.getRow(args[0] as number) : null;
+        if (row) SHOWS.set(row as object, (r && r.ref) || null);
+        return row;
+    })) again(view);
+}
+
+export function wvShownUnwatch(view: WvShownView): void {
+    for (const type of HANDS) wvUnlisten(view.domEl, "filterShown:" + type);
+    if (wvUnwrap(view, "_renderItem", LAYER)) again(view);
+    const rp = view.rowProvider;
+    if (rp) { delete rp._wvHand; delete rp._wvPress; delete rp._wvFiltered; }
+}
+
+/** The selection has just changed. True when a click or a key did it with a filter on, and it is then the user's choice, set
+ *  right if the row clicked showed another item. */
+export function wvShownChosen(view: WvShownView): boolean {
+    const rp = view.rowProvider, sel = view.selection;
+    if (!rp || !rp._wvFiltered || rp._wvFilterSelfCall || !rp._wvHand || !rp._wvHand.eventPhase || !sel || !sel.selected) return false;
+    const on = !!rp._wvFilterView && rp._rows.length === rp._wvFilterView.keepRowsLen, press = rp._wvPress;
+    const at = (i: number) => rp.getRow(i)?.ref;
+    // Zotero moves the focus to the row clicked, also when Ctrl takes it out of the selection. Elsewhere: not this click's work.
+    if (press && sel.focused === press.n && sel.selected.size) {
+        const item = press.item, alone = sel.selected.size === 1 && sel.selected.has(press.n);
+        // Several rows (Ctrl, Shift, Duplicate Items) are right only by the filter's own numbers.
+        if (!(item === undefined ? on : at(press.n) === item && (on || alone))) {
+            let to = -1;
+            if (item && alone) for (let i = 0, n = rp.getRowCount(); i < n && to < 0; i++) if (at(i) === item) to = i;
+            sel.selected = new Set(to < 0 ? [] : [to]);
+            if (to >= 0) sel.focused = sel.pivot = to;
+            if (on && view.tree && view.tree.invalidate) view.tree.invalidate();   // the screen was behind
+        }
+    }
+    // Zotero notes what is selected as a search or a change begins, and puts it back once its rows are made: over this choice.
+    const note = view._cachedSelection;
+    if (note && (note.length || !on)) view._cachedSelection = Array.from(sel.selected, at).filter((o): o is object => !!o);
+    return true;
+}

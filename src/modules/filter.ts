@@ -41,6 +41,7 @@ import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvTraceFilePush } from "../lib/trace-file";
 import { wvListen, wvUnlisten } from "../lib/listen";
+import { wvShownChosen, wvShownUnwatch, wvShownWatch } from "../lib/filter-shown";
 import { wvLibraryViews, wvMainWins, wvNativeWindows, wvViewEl, wvViewEls } from "../lib/windows";
 import { wvSvgEl } from "../lib/svg";
 import { wvDataColor } from "../lib/style";
@@ -7480,6 +7481,7 @@ class _FilterMixin {
                 // re-wraps from the native; `selectItems` is a prototype
                 // method, so the unwrap deletes the own property.
                 wvOwnSelectWatch(itemsView, this._wvWireTag());
+                wvShownWatch(itemsView, this._wvWireTag());
                 wvWrap(itemsView, "selectItems", "filterParity", this._wvWireTag(), (orig: any) => {
                 const origSelect = (ids: any, noRecurse: any, noScroll: any) => orig.call(itemsView, ids, noRecurse, noScroll);
                 return async (ids, noRecurse, noScroll) => {
@@ -7731,6 +7733,7 @@ class _FilterMixin {
             if (itemsView) {
                 wvUnwrap(itemsView, "selectItems", "filterParity");
                 wvOwnSelectUnwatch(itemsView);
+                wvShownUnwatch(itemsView);
                 // Legacy keys (builds before the layered helper).
                 if (itemsView._wvSelectItemsWrapVer) {
                     delete itemsView.selectItems;
@@ -13648,8 +13651,8 @@ class _FilterMixin {
                     const P: any = (Zotero as any).Weavero
                         && (Zotero as any).Weavero.plugin;
                     const rp: any = itemsView.rowProvider || itemsView;
-                    // Same coherence test the null path uses.
-                    const coherent = !(rp && rp._wvKeepRowsLen != null && rp._rows
+                    // A click with a filter on: the paper its row shows (filter-shown.ts). Else the same coherence test the null path uses.
+                    const coherent = wvShownChosen(itemsView) || !(rp && rp._wvKeepRowsLen != null && rp._rows
                         && rp._rows.length !== rp._wvKeepRowsLen);
                     const count = itemsView.selection ? itemsView.selection.count : 0;
                     if (P && coherent && count > 0 && count <= CAP) {
@@ -14911,6 +14914,7 @@ class _FilterMixin {
         // since 2026-08-07 the untrusted path CLEARS the selection,
         // so it became a visible "my selection keeps vanishing" bug.
         delete rp._wvKeepRowsLen;
+        rp._wvFiltered = false;
         let cleared = false;
         if (rp._wvOrigGetRow) {
             // The translation off whole (layers, natives, count getter,
@@ -16032,6 +16036,7 @@ class _FilterMixin {
         // on every call; a view whose watermark disagrees with `_rows.length`
         // is stale and they pass through to the natives.
         rp._wvFilterView = { keep, keepRowsLen, ids: keep.map((i: number) => rp._rows[i]?.ref?.id) };
+        rp._wvFiltered = true;   // its numbers on or off for the moment (filter-shown.ts)
         // V9-COMPAT: the table's captured props and the windowed list's
         // count are rebound on every apply (robust to re-construction).
         if (isV9) this._wvFilterPatchV9Props(itemsView, rp);

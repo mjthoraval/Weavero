@@ -4783,19 +4783,14 @@ class WeaveroPlugin {
             this._uiThemeObserver = null;
         }
 
-        // Reader event listeners are cleaned up by Zotero's plugin-
-        // shutdown observer (`_unregisterEventListenerByPluginID`,
-        // wired in xpcom/reader.js), which fires on plugin disable /
-        // upgrade and filters listeners by pluginID. We DON'T call
-        // `unregisterEventListener(type, handler)` manually because
-        // Zotero's implementation is inverted — it does
-        // `filter(x => x.type === type && x.handler === handler)`,
-        // which KEEPS the matching listener and discards all others,
-        // i.e. it would wipe other plugins' listeners on any actual
-        // match (and our prior code passed a string where a handler
-        // was expected, so the predicate never matched and it merely
-        // wiped everything). Registering with the correct full plugin
-        // ID is enough — the shutdown observer handles teardown.
+        // The reader's handlers (init phase 2), by the call Zotero's own clean-up makes (reader.js, its
+        // observer of a plugin's shutdown). Not left to that observer: when bootstrap.js stops a version
+        // Zotero never stopped, it does not run: on Zotero 10 the menus, the toolbar and the sidebar had Weavero's
+        // entries twice until a restart (issue 106, 2026-12-31). Not unregisterEventListener(type, handler):
+        // on Zotero 9 it keeps the match and drops every other plugin's (right since Zotero 10).
+        // Guard: test/zz-reader-menu-once.spec.js.
+        try { (Zotero.Reader as unknown as { _unregisterEventListenerByPluginID(id: string): void })._unregisterEventListenerByPluginID("weavero@mjthoraval"); }
+        catch (e) { Zotero.logError(e as Error); }
         // Revert compact-title-bar across every main window AND every
         // standalone reader window so unloading the plugin doesn't leave
         // the DOM mutilated (buttonbox moved, icon hidden, menubar

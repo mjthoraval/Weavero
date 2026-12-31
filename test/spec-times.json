@@ -485,6 +485,7 @@
     "zz-group-fold-reload.spec.js": {"10":11556, "11":12105},
     "zz-info-rows-reenable.spec.js": {"10":5695, "11":5867},
     "zz-load-guard.spec.js": {"10":31488, "11":31482},
+    "zz-reader-menu-once.spec.js": {"10":1, "11":1},
     "zz-reader-window-wiring.spec.js": {"10":34198, "11":224},
     "zz-reload-hovercard.spec.js": {"10":5667, "11":1378},
     "zz-reload-listeners.spec.js": {"10":18153, "11":19045},

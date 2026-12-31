@@ -1090,6 +1090,19 @@ describe("Weavero — upstream fixes", function () {
         const buggy = () => { const proto = protoOf(win); return !!proto && SHAPE.test(nativeSrc(proto)) && !/\.closed\b/.test(nativeSrc(proto)); };
         const emptyLib = async () => !Zotero.Groups.getAll().length && !(await Zotero.Libraries.userLibrary.hasItems());
 
+        /** Zotero 10, a main window just opened: until its own first selection is over (its tree's load, then Weavero's clean
+         *  window lands on My Library, tabs.ts _wvInitDevMainWindow; its press listener goes with the last pass). A row
+         *  selected before is selected again under the case (the dev line's wvT.windowSettled, af14ee974). */
+        const settled = async (w) => {
+            if (wvT.nativeWindows()) return;
+            let loaded = false;
+            const done = () => { loaded = true; };
+            w.ZoteroPane.collectionsView.waitForLoad().then(done, done);
+            await wvT.waitFor(() => loaded || null, 20000);
+            const landing = () => wvT.lib().wvListenKeys(w).some((k) => k.key === "lazy:devInit:userSel:mousedown");
+            await wvT.waitFor(() => !landing() || null, 20000);
+        };
+
         it("is wired wherever Zotero's method has the bug's shape, Zotero 11 included (#79)", function () {
             const proto = protoOf(win);
             assert.isOk(proto, "the main window's items-list class");
@@ -1112,6 +1125,7 @@ describe("Weavero — upstream fixes", function () {
                 assert.isOk(w, "a second main window");
                 // `collectionsView` is false until the items tree is up (macOS, 2026-12-22: selectLibrary is not a function).
                 assert.isOk(await wvT.waitFor(() => wvT.paneViewsReady(w) || null, 20000), "its pane's views");
+                await settled(w);
                 // The new window restores the last view: put it on My Library, the one view whose
                 // intro takes the await.
                 await w.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
@@ -1154,6 +1168,7 @@ describe("Weavero — upstream fixes", function () {
             }
             assert.isOk(w, "a second main window");
             assert.isOk(await wvT.waitFor(() => wvT.paneViewsReady(w) || null, 20000), "its pane's views");
+            await settled(w);
             assert.isOk(await w.ZoteroPane.collectionsView.selectByID(id), "the row " + id + " selected");
             const iv = await wvT.waitFor(() => (w.ZoteroPane && w.ZoteroPane.itemsView) || null, 10000);
             await iv.waitForLoad();
@@ -1201,7 +1216,7 @@ describe("Weavero — upstream fixes", function () {
                 let waits = 0;
                 lib.hasItems = () => { waits++; return held; };
                 const run = iv._updateIntroText();
-                assert.equal(waits, 1, "the method waits, its window open");
+                assert.equal(waits, 1, "the method waits, its window open; the list: " + (iv.collectionTreeRows || []).map((x) => x && x.id).join(", ") + ", rows " + iv.rowCount + ", intro " + iv._introText);
                 assert.deepEqual(await askedOnceClosed(w, iv, () => { letGo(); return run; }), { asked: 0, err: null });
             }
             finally { letGo(); delete lib.hasItems; await wvT.closeMainWindowsBut(before); }

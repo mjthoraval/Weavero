@@ -6,6 +6,7 @@
 // Guards: test/filter-click-shown.spec.js, test/unit/filter-shown.unit.ts.
 
 import { wvListen, wvUnlisten } from "./listen";
+import { wvLivePlugin } from "./live";
 import { wvUnwrap, wvWrap } from "./wrap";
 
 type Hand = Pick<Event, "eventPhase" | "type" | "target"> & { detail?: number };
@@ -31,14 +32,16 @@ export interface WvShownView {
     _cachedSelection?: object[];
     selection?: { selected: Set<number>; focused: number; pivot: number } | null;
     tree?: { invalidate?(): void } | null;
-    forceUpdate?(): void;
+    forceUpdate?(done?: () => void): void;
 }
 
 const LAYER = "shown", HANDS = ["mousedown", "mouseup", "contextmenu", "keydown"];
 /** What each row on the screen shows. Zotero uses the same element again for another item. */
 const SHOWS: WeakMap<object, object | null> = new WeakMap();
-/** The list keeps the function it was last given for its rows (itemTree.jsx, `render`): it takes the one of now. */
-const again = (view: WvShownView) => { if (view.tree && view.forceUpdate) view.forceUpdate(); };
+/** The list keeps the function it was last given for its rows (itemTree.jsx, `render`): it takes the one of now.
+ *  When the columns changed since it was last drawn, Zotero makes them anew then, without the first one's minimum: given
+ *  again in the same update, by the plugin of now, if there is one (guard: test/items-header-contain.spec.js). */
+const again = (view: WvShownView) => { if (view.tree && view.forceUpdate) view.forceUpdate(() => { const P = wvLivePlugin(); if (P) P._wvPatchFirstColumnMinWidth(view); }); };
 
 /** A click or a key in the list, before Zotero hears of it. A press is read once, as it begins: Zotero 10 selects when the
  *  button goes down, may draw the row again, and selects once more when it is up. The second press of a double click means

@@ -136,6 +136,25 @@ describe("Weavero — items-list header contributes no intrinsic width", () => {
         }
     });
 
+    // The same, when the columns changed while the filter was off: switched on, the filter has the list drawn once more, and
+    // Zotero makes its columns anew then (2026-12-31).
+    it("the minimum is there when the filter is switched on after a column was moved, there and back", async function () {
+        const [a, b] = visible();
+        if (!b) this.skip();
+        const toFront = key => tree()._columns.setOrder(cols().findIndex(c => c.dataKey === key), visible()[0].ordinal);
+        await wvT.withPref("weavero.enableItemsTreeFilter", false, async () => {
+            await tick(60);
+            toFront(b.dataKey);
+            await tick(60);
+            toFront(a.dataKey);
+            await tick(60);
+        });
+        await tick(300);
+        assert.equal(visible()[0].dataKey, a.dataKey, "fixture: the order is the one of before");
+        assert.equal(visible()[0].minWidth, 50, "the model minimum is there");
+        assert.equal(cols().filter(c => c._wvMinWidthPatched).length, 1, "exactly one column carries it");
+    });
+
     // Named diagnostics: this guard read 0 px in three full runs after the
     // hidden-collections spec opened and closed a second main window
     // (2026-10-05..07): the first window's document was "hidden" (occluded

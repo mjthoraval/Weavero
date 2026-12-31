@@ -682,6 +682,10 @@
             // A collection context-menu action's highlight (set, then null):
             // gesture state, there only after an earlier spec used the menu.
             "_wvCollAfterglow",
+            // What the filter knows of the moment on a list's rows (lib/filter-shown.ts, all taken off by `wvShownUnwatch`): is a
+            // filter on, the last click and press. The first is there once an apply ran, with no filter too: on the first window
+            // before its picture is taken, or not, and never on a second one with no apply (Zotero 10, 2027-01-01).
+            "_wvFiltered", "_wvHand", "_wvPress",
             // The References module's 300-ms re-check timers on a reader
             // (refs.ts _wvRefsOnMutations): set when the reader made its
             // views again or Reading Mode flipped while the page observer

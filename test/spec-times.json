@@ -267,6 +267,7 @@
     "outline-undo.spec.js": {"10":410, "11":331},
     "outside-dismiss-leak.spec.js": {"10":593, "11":592},
     "outside-dismiss-scrollbar.spec.js": {"10":82, "11":78},
+    "page-containers.spec.js": {"10":1, "11":1},
     "pane-lock.spec.js": {"10":14776, "11":12961},
     "pane-scope.spec.js": {"10":6527, "11":6067},
     "panel-colour.spec.js": {"10":376, "11":362},

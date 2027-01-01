@@ -62,6 +62,7 @@ describe("Weavero — selecting in the items list after a disable, and after an 
         B = await wvT.openMainWindow();
         assert.isOk(B, "fixture: a second window");
         assert.isOk(await wvT.waitFor(() => (B.ZoteroPane.itemsView && B.ZoteroPane.collectionsView && B._wvFilterTreeObserver) || null, 20000), "fixture: its filter is wired");
+        assert.isOk(await wvT.waitFor(() => { const cv = B.ZoteroPane.collectionsView, i = (cv._rowMap || {})["L" + L()]; return (i !== undefined && cv.getRow(i)) || null; }, 20000, 20), "fixture: its list of collections has the library");   // else Zotero's own selectCollection fails on the empty list
         for (const w of [A, B]) { await w.ZoteroPane.collectionsView.selectCollection(coll.id); await w.ZoteroPane.itemsView.waitForLoad(); wire(w); }
         await wvT.sleep(3400);   // fixed-wait: every pass of the ladder is over
         for (const w of [A, B]) assert.isOk(w.ZoteroPane.itemsView._wvSelChangeWired, "fixture: Weavero hears the selection");

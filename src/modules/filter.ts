@@ -42,7 +42,7 @@ import { wvSetChosen, wvSetOwn, wvSetUnwatch, wvSetWatch } from "../lib/filter-s
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvTraceFilePush } from "../lib/trace-file";
 import { wvListen, wvUnlisten } from "../lib/listen";
-import { wvShownChosen, wvShownUnwatch, wvShownWatch } from "../lib/filter-shown";
+import { wvShownChosen, wvShownMoved, wvShownUnwatch, wvShownWatch } from "../lib/filter-shown";
 import { wvLibraryViews, wvMainWins, wvNativeWindows, wvViewEl, wvViewEls } from "../lib/windows";
 import { wvSvgEl } from "../lib/svg";
 import { wvDataColor } from "../lib/style";
@@ -1666,7 +1666,10 @@ class _FilterMixin {
         // through; same listener queue + sync reapply.
         const all = (orig: any) => function (this: any, ...args) {
             if (this[SELF]) return orig.apply(this, args);
-            return runQueued.call(this, orig, args, []);
+            // Zotero 9 puts the selection back in there, by the whole list's numbers: once more, by the rows shown.
+            const was = isV9 ? this.getSelectedObjects() : [], r = runQueued.call(this, orig, args, []);
+            if (was.length) this._restoreSelection(was, false, true);
+            return r;
         };
         if (rp._wvOrigExpandAllRows) wvWrap(rp, "expandAllRows", "filter", tag, all);
         if (rp._wvOrigCollapseAllRows) wvWrap(rp, "collapseAllRows", "filter", tag, all);
@@ -7610,16 +7613,9 @@ class _FilterMixin {
         if (typeof rp.expandToItem === "function" && itemsView.rowProvider) {
             for (const id of ids) if (rp._rowMap[id] === undefined) rp.expandToItem(id);
         }
-        let keep = live();
-        // Rows that only changed places (a title edited, and Zotero selects its paper again): their count is the same, so
-        // the view looks right while its numbers are the old order's. The paper asked for looked hidden, and
-        // the filter was taken off for it (2026-12-27). The same papers, where they are now.
-        const ids0 = rp._wvFilterView && rp._wvFilterView.ids;
-        if (keep && ids0 && keep.some((r, i) => rp._rows[r]?.ref?.id !== ids0[i])) {
-            const kept = new Set(ids0);
-            keep = rp._rows.flatMap((row, i) => (row && row.ref && kept.has(row.ref.id) ? [i] : []));
-            rp._wvFilterView = { keep, keepRowsLen: rp._rows.length, ids: keep.map((i) => rp._rows[i]!.ref.id) };
-        }
+        wvShownMoved(rp);
+        const keep = live();
+        // Zotero selects again a paper whose title was edited: it looked hidden, and the filter was taken off for it (2026-12-27).
         if (!keep || (!noRecurse && ids.some((id) => rp._rowMap[id] === undefined))) return null;
         const shown: Record<string, number> = {};
         for (let f = 0; f < keep.length; f++) {

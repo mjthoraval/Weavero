@@ -1,7 +1,7 @@
 // A click in a list a filter narrows selects the item its row shows (src/lib/filter-shown.ts; in Zotero:
 // test/filter-click-shown.spec.js)
 import { expect } from "chai";
-import { wvShownChosen, wvShownUnwatch, wvShownWatch } from "../../src/lib/filter-shown";
+import { wvShownChosen, wvShownMoved, wvShownUnwatch, wvShownWatch } from "../../src/lib/filter-shown";
 
 type Item = { name: string; treeViewID: string; parentItemID?: number };
 type Heard = { type: string; eventPhase: number; target: unknown; detail?: number };
@@ -138,7 +138,7 @@ describe("filter-shown — a click selects the item its row shows", () => {
         expect(l.names()).to.equal("b");
     });
 
-    it("given back: nothing listens, and Zotero draws its rows itself; with no row provider (Zotero 9) nothing is put", () => {
+    it("given back: nothing listens, and Zotero draws its rows itself; with no row provider (Zotero 9) nothing listens", () => {
         const l = list();
         expect([Object.keys(l.heard).sort(), l.count.updated]).to.deep.equal([["contextmenu", "keydown", "mousedown", "mouseup"], 1]);
         wvShownWatch(l.view, "unit");
@@ -148,5 +148,140 @@ describe("filter-shown — a click selects the item its row shows", () => {
         const old = { rowProvider: null, _renderItem: l.render, domEl: l.view.domEl };
         wvShownWatch(old, "unit");
         expect([Object.keys(l.heard), old._renderItem === l.render]).to.deep.equal([[], true]);
+    });
+});
+
+/** Zotero 9's list, which holds its rows itself: papers 1 to 4, of which the filter shows 2 and 4, and what itemTree.jsx 9.0.6 does with them. */
+type Nine = { id: number; treeViewID: number; parentItemID?: number };
+function nine(ids: number[] = [1, 2, 3, 4]) {
+    const row = (id: number): { ref: Nine } => ({ ref: { id, treeViewID: id } });
+    const t = {
+        rowProvider: null, did: [] as string[], open: [] as number[], fails: false, during: null as (() => Promise<void>) | null, _wvDeleting: undefined as number | undefined, _refreshPromise: null as Promise<void> | null,
+        _rows: ids.map(row),
+        _wvFilterView: { keep: [1, 3], keepRowsLen: 4, ids: [2, 4] } as { keep: number[]; keepRowsLen: number; ids: number[] } | null,
+        _wvFiltered: true, _wvFilterSelfCall: false, _wvKeepRowsLen: 4,
+        shown(): number[] | null { const v = t._wvFilterView; return !t._wvFilterSelfCall && v && v.keepRowsLen === t._rows.length ? v.keep : null; },
+        getRow(i: number): { ref: Nine } | undefined { const k = t.shown(); return t._rows[k ? k[i] as number : i]; },
+        getRowCount(): number { return (t.shown() || t._rows).length; },
+        isContainerOpen(i: number): boolean { return t.open.includes(t.getRow(i)?.ref.id as number); },
+        get _rowMap(): Record<string, number> { return Object.fromEntries(t._rows.map((r, i) => [r.ref.id, i])); },
+        selection: { selected: new Set<number>(), focused: 0, pivot: 0, clearSelection(): void { t.selection.selected = new Set(); } },
+        getSelectedObjects(): (Nine | undefined)[] { return Array.from(t.selection.selected, (i) => t.getRow(i)?.ref); },
+        /** The paper of what is in no row: selected in its place, or opened. */
+        _restoreSelection(was: Nine[], opens = true): void {
+            t.selection.clearSelection();
+            for (const o of was) {
+                const i = t._rowMap[o.treeViewID] ?? (o.parentItemID && !opens ? t._rowMap[o.parentItemID] : undefined);
+                if (i !== undefined) t.selection.selected.add(i); else if (opens && o.parentItemID) t.did.push("opens " + o.parentItemID);
+            }
+        },
+        deleteSelection(): Promise<void> {
+            t.did.push("deletes " + t.getSelectedObjects().map((o) => o?.id).join() + " by " + [...t.selection.selected].join());
+            return t.during ? t.during() : t.fails ? Promise.reject(new Error("refused")) : Promise.resolve();
+        },
+    };
+    return t;
+}
+
+describe("filter-shown — Zotero 9", () => {
+    const P = (id: number, parentItemID?: number): Nine => ({ id, treeViewID: id, parentItemID });
+    const over = (t: ReturnType<typeof nine>, how: string) => {
+        if (how === "off") t._wvFilterView = null;
+        if (how === "out of date") t._rows = t._rows.concat({ ref: P(5) });
+        if (how === "our own call") t._wvFilterSelfCall = true;
+    };
+    /** [the filter's numbers, the order of the list, what Zotero noted, `false` after it (a paper opened or closed), the numbers selected then] */
+    const BACK: [string, number[], Nine[], boolean, number[]][] = [
+        ["on", [1, 2, 3, 4], [P(4)], false, [1]], ["on", [1, 2, 3, 4], [P(2), P(4)], false, [0, 1]], ["on", [1, 2, 3, 4], [P(3)], false, []], ["on", [1, 2, 3, 4], [P(3), P(4)], true, [1]],
+        ["off", [1, 2, 3, 4], [P(4)], false, [3]], ["out of date", [1, 2, 3, 4], [P(4)], false, [3]], ["our own call", [1, 2, 3, 4], [P(4)], false, [3]],
+        ["on, sorted again", [4, 1, 2, 3], [P(4)], false, [0]], ["on, sorted again", [4, 1, 2, 3], [P(2)], false, [1]], ["on, sorted again", [2, 3, 4, 1], [P(1)], false, []],
+        ["on", [1, 2, 3, 4], [P(9, 4)], true, [1]], ["on", [1, 2, 3, 4], [P(9, 4)], false, []], ["on", [1, 2, 3, 4], [P(9, 3)], true, []], ["on", [1, 2, 3, 4], [P(4), P(9, 4)], true, [1]],
+    ];
+    for (const [how, order, noted, closed, want] of BACK) it("the selection put back, the filter's numbers " + how + ", the list " + order.join("") + ", noted " + noted.map((o) => o.id).join("+") + (closed ? ", a paper closed" : ""), () => {
+        const t = nine(order);
+        over(t, how);
+        wvShownWatch(t, "unit");
+        if (closed) t._restoreSelection(noted, false); else t._restoreSelection(noted);
+        expect([...t.selection.selected]).to.deep.equal(want);
+        expect(t.did, "no paper is opened for it").to.deep.equal([]);
+        wvShownUnwatch(t);
+        t._wvFilterView = null; t._wvFilterSelfCall = false;
+        t._restoreSelection([P(3)]);
+        expect([...t.selection.selected], "given back").to.deep.equal([order.indexOf(3)]);
+    });
+
+    it("what is selected is read by the rows shown, in our own call too; the numbers out of date: as they are", () => {
+        for (const [how, want] of [["on", 4], ["our own call", 4], ["out of date", 2], ["off", 2]] as [string, number][]) {
+            const t = nine();
+            over(t, how); wvShownWatch(t, "unit"); t.selection.selected = new Set([1]);
+            expect(t.getSelectedObjects().map((o) => o?.id), how).to.deep.equal([want]);
+            expect(t._wvFilterSelfCall, how + ": the call goes on").to.equal(how === "our own call");
+        }
+    });
+
+    it("rows that only changed places: the same papers, where they are now", () => {
+        const view = (ids: number[]) => { const t = nine(ids), was = t._wvFilterView; wvShownMoved(t); return [t._wvFilterView, t._wvFilterView === was]; };
+        expect(view([1, 2, 3, 4])).to.deep.equal([{ keep: [1, 3], keepRowsLen: 4, ids: [2, 4] }, true]);
+        expect(view([4, 1, 2, 3])).to.deep.equal([{ keep: [0, 2], keepRowsLen: 4, ids: [4, 2] }, false]);
+        expect(view([4, 1, 2])[1], "out of date: left").to.equal(true);
+    });
+
+    describe("Move to Trash", () => {
+        const G = globalThis as unknown as { Zotero?: unknown }, had = "Zotero" in G, zotero = G.Zotero, asked: string[] = [];
+        let held = 0;
+        beforeEach(() => {
+            asked.length = held = 0;
+            G.Zotero = { Weavero: { plugin: {
+                _wvWinOfRowProvider: () => ({}), _wvWithFilterWin: (_win: unknown, f: () => void) => f(), _wvScheduleReapplyAfterDataChange: () => { asked.push("the filter again, held " + held); },
+                set _suppressTreeObserverUntil(until: number) { held = until; },
+                _wvSelectionOffFilter: (rp: ReturnType<typeof nine>) => { rp.selection.selected = new Set([...rp.selection.selected].map((i) => (rp.shown() || [0, 1, 2, 3])[i] as number)); },
+            } } };
+        });
+        after(() => { if (had) G.Zotero = zotero; else delete G.Zotero; });
+        const ready = () => { const t = nine(); wvShownWatch(t, "unit"); t.selection.selected = new Set([1]); return t; };
+
+        it("by the whole list's numbers, the filter's put on again only after", async () => {
+            const t = ready(), run = t.deleteSelection();
+            expect([t.did, t._wvKeepRowsLen, t._wvFilterView, asked]).to.deep.equal([["deletes 4 by 3"], -1, { keep: [1, 3], keepRowsLen: -1, ids: [2, 4] }, []]);
+            expect(held, "the tree's observer waits").to.be.greaterThan(Date.now());
+            await run;
+            expect(asked).to.deep.equal(["the filter again, held 0"]);
+        });
+        it("Zotero throws: said as it is, and the filter comes back", async () => {
+            const t = ready();
+            t.fails = true;
+            let said = "";
+            try { await t.deleteSelection(); } catch (x) { said = (x as Error).message; }
+            expect([said, asked]).to.deep.equal(["refused", ["the filter again, held 0"]]);
+        });
+        it("an open paper: the refresh under way is waited for, and the one that began as it ended", async () => {
+            const t = ready(), over_: (() => void)[] = [];
+            t.open = [4];
+            t._refreshPromise = new Promise<void>((r) => { over_.push(r); }).then(() => { t.did.push("one"); t._refreshPromise = new Promise<void>((r) => { over_.push(r); }).then(() => { t.did.push("two"); }); });
+            const run = t.deleteSelection();
+            for (let i = 0; i < 2; i++) { await new Promise((r) => { setTimeout(r, 0); }); (over_[i] as () => void)(); }
+            await run;
+            expect(t.did).to.deep.equal(["one", "two", "deletes 4 by 3"]);
+        });
+        it("a second one before the first is over: the filter comes back once, after both", async () => {
+            const t = ready(), over_: (() => void)[] = [];
+            t.during = () => new Promise<void>((r) => { over_.push(r); });
+            const one = t.deleteSelection(), two = t.deleteSelection();
+            (over_[0] as () => void)(); await one;
+            expect([asked, t._wvDeleting, held > Date.now()], "the first is over").to.deep.equal([[], 1, true]);
+            (over_[1] as () => void)(); await two;
+            expect([asked, "_wvDeleting" in t && t._wvDeleting, t.did]).to.deep.equal([["the filter again, held 0"], false, ["deletes 4 by 3", "deletes 4 by 3"]]);
+        });
+        it("no filter, nothing selected, no plugin any more, or given back: Zotero's own", async () => {
+            for (const how of ["no filter", "nothing", "no plugin", "given back"]) {
+                const t = ready();
+                if (how === "no filter") { t._wvFiltered = false; t._wvFilterView = null; }
+                if (how === "nothing") t.selection.selected = new Set();
+                if (how === "no plugin") G.Zotero = {};
+                if (how === "given back") wvShownUnwatch(t);
+                await t.deleteSelection();
+                expect([t._wvKeepRowsLen, asked, t.did.length], how).to.deep.equal([4, [], 1]);
+            }
+        });
     });
 });

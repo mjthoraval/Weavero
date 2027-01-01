@@ -30,11 +30,15 @@ describe("Weavero — after a merge in Duplicate Items with a filter on, no hidd
         ["a set above is hidden, the next one is shown whole", [["Aa", [B, B]], ["Bb", [J, J]], ["Cc", [J, J]], ["Dd", [J, J]]]],
         ["a set above is hidden, one paper of the next one too", [["Aa", [B, B]], ["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]]],
     ]);
-    for (const [filtered, [what, sets, right]] of /** @type {[boolean, [string, [string, string[]][], string?]][]} */ ([...CASES.map((c) => [true, c]), [false, CASES[0]]])) it((filtered ? "a filter, " : "no filter, ") + what, async function () {
-        const made = [], name = new Map(), said = {};
+    // the last ones with Zotero's save held open: it waits for whoever listens to the merge's first announcement (notifier.js, `trigger`)
+    const HELD = 2500, ALL = /** @type {[boolean, [string, [string, string[]][], string?], number][]} */ ([...CASES.map((c) => [true, c, 0]), [false, CASES[0], 0], ...[0, 1, 2, 4, 5, 7].map((i) => [true, CASES[i], HELD]), [false, CASES[0], HELD]]);
+    for (const [filtered, [what, sets, right], held] of ALL) it((filtered ? "a filter, " : "no filter, ") + what + (held ? ", the save made slow" : ""), async function () {
+        const made = [], name = new Map(), said = {}, told = [];
+        const ear = Zotero.Notifier.registerObserver({ notify: (event, _type, ids) => { if (event === "trash") for (const id of ids) told.push(Number(id)); } }, ["item"], "wvnext", 1);   // before the list hears of it
+        const brake = held ? Zotero.Notifier.registerObserver({ notify: (/** @type {string} */ event) => (event === "removeDuplicatesMaster" ? wvT.sleep(held) : undefined) }, ["item"], "wvslow", 10000) : "";   // after it
         const now = () => {
             const pane = win.document.querySelector("duplicates-merge-pane"), b = button(), of = (x) => (name.get(x.id) || "another one") + (x.deleted ? " (IN THE TRASH)" : "") + (filtered && !x.getField("abstractNote") ? " (HIDDEN)" : "");
-            return { selected: ZP.getSelectedItems().map(of).sort().join(" + ") || "nothing", numbers: Array.from(iv().selection.selected), rows: count(), "filter on": !!rp()._wvFilterView,
+            return { selected: ZP.getSelectedItems().map(of).sort().join(" + ") || "nothing", numbers: Array.from(iv().selection.selected), rows: count(), "being saved": Zotero.DB.inTransaction(), "the Trash told": told.map((id) => name.get(id)).join(" + "), "the list still being told": !!rp()._wvGone, "filter on": !!rp()._wvFilterView,
                 button: b ? b.label || b.getAttribute("label") || b.textContent || "on screen" : "none", "it would merge": b && pane && pane._items ? pane._items.map(of).sort().join(" + ") : "" };
         };
         try {
@@ -56,17 +60,28 @@ describe("Weavero — after a merge in Duplicate Items with a filter on, no hidd
                 await wvT.sleep(600);   // fixed-wait: whatever it selects is selected
                 assert.deepEqual([now().selected, iv().duplicateMouseSelection], ["Bb1 + Bb2", true], "fixture: the set is still selected, and Zotero waits for a click's change");
             }
+            const stored = async () => (await Zotero.DB.columnQueryAsync("SELECT itemID FROM deletedItems WHERE itemID IN (" + two.map((x) => x.id).join(",") + ")")).map((id) => name.get(id)).join(" + ") || "neither";
+            // The looks begin at the click. Zotero tells the list of the paper it keeps, marks the other one "deleted", saves, and tells the list of the Trash
+            // at the end only: until then Zotero itself keeps that row selected, with no filter too.
+            // The save took 0.9 s and 2.4 s in two runs of 2027-01-01 on a busy disk. So the two looks below count from its end.
+            const t0 = Date.now(), looks = []; let last = "", early = null, saved = 0, gone = 0;
             button().click();
-            assert.isOk(await wvT.waitFor(() => two.filter((x) => x.deleted).length === 1 || null, 20000, 50), "the merge is done; " + JSON.stringify(said));
-            const t0 = Date.now(), looks = []; let last = "", early = null;   // every pass after the merge is over at the end
-            while (Date.now() - t0 < 5000) {
+            while (saved ? Date.now() - saved < 5000 : Date.now() - t0 < 60000) {   // every pass after the merge is over at the end
                 let x = null; try { x = now(); } catch (e) { x = { selected: "cannot be read: " + e, button: "", "it would merge": "" }; }
                 const s = x.selected + " | the button: " + (x.button === "none" ? "none" : x["it would merge"]);
-                if (s !== last) { looks.push((Date.now() - t0) + " ms: " + s); last = s; }
-                if (!early && Date.now() - t0 >= 600) early = x;
+                const how = s + " | " + (x["being saved"] ? "being saved" : "not being saved") + (x["the Trash told"] ? ", told" : ", not told") + (x["the list still being told"] ? ", the list busy with it" : "");
+                if (how !== last) { looks.push((Date.now() - t0) + " ms: " + how); last = how; }
+                if (!gone && two.some((p) => p.deleted)) gone = said["deleted after, ms"] = Date.now() - t0 || 1;
+                if (!saved && told.length && !Zotero.DB.inTransaction()) { saved = Date.now(); said["saved after, ms"] = saved - t0; }
+                if (saved && !early && Date.now() - saved >= 600) early = Object.assign({}, x, { "in the Trash in the database": await stored() });
                 await wvT.sleep(30);
             }
-            said.looks = looks; said["0.6 s after"] = early; said["5 s after"] = now();
+            said.looks = looks; said["0.6 s after"] = early; said["5 s after"] = Object.assign({}, now(), { "in the Trash in the database": await stored() });
+            /** @type {any} */ (globalThis).debug("[wv-test] AFTER MERGE " + (filtered ? "a filter, " : "no filter, ") + what + (held ? ", the save made slow" : "") + ": " + JSON.stringify(said));
+            assert.isOk(saved, "the merge is done, and saved within a minute; " + JSON.stringify(said));
+            if (held) assert.isAtLeast(said["saved after, ms"], held - 500, "fixture: the save was slow; " + JSON.stringify(said));
+            assert.equal(two.filter((x) => x.deleted).length, 1, "the two are merged; " + JSON.stringify(said));
+            assert.deepEqual(told, two.filter((x) => x.deleted).map((x) => x.id), "one paper went to the Trash, and no other; " + JSON.stringify(said));
             assert.deepEqual(looks.filter((x) => x.includes("HIDDEN")), [], "a hidden paper is selected, or would be merged; " + JSON.stringify(said));
             assert.equal(!!wv._wvWithFilterWin(win, () => wv._isFilterActive(wv._filterState)), filtered, "the filter stays as it was; " + JSON.stringify(said));
             for (const at of ["0.6 s after", "5 s after"]) {
@@ -79,6 +94,7 @@ describe("Weavero — after a merge in Duplicate Items with a filter on, no hidd
             }
         }
         finally {
+            Zotero.Notifier.unregisterObserver(ear); if (brake) Zotero.Notifier.unregisterObserver(brake);
             filter(null);
             try { if (sortBack) await sortBack(); await ZP.collectionsView.selectLibrary(LIB); } catch (e) { Zotero.logError(/** @type {Error} */ (e)); }
             wv._wvNdPaneWire(win);   // the merge pane, out of view now, gives its Not Duplicates button back: else the next file that wires the window again sees it go

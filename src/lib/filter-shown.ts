@@ -30,7 +30,8 @@ export interface WvShownView {
     domEl?: unknown;
     _renderItem?: unknown;
     _cachedSelection?: object[];
-    selection?: { selected: Set<number>; focused: number; pivot: number } | null;
+    _restoreSelection?: unknown;
+    selection?: { selected: Set<number>; focused: number; pivot: number; clearSelection?(): void } | null;
     tree?: { invalidate?(): void } | null;
     forceUpdate?(done?: () => void): void;
 }
@@ -56,9 +57,33 @@ function handSeen(rp: Rows, e: Hand): void {
     else if (e.type === "mousedown" || !was || was.row !== row) rp._wvPress = { row, n, item: SHOWS.get(row) };
 }
 
+interface Kept { treeViewID: number | string }
+/** Zotero puts the selection back by `_rowMap`, the whole list's numbers. With the filter's numbers on, another paper stands
+ *  there: the one clicked while a search was looked up was selected, then another one (2027-01-01). So `_rowMap` answers the
+ *  rows shown meanwhile, and what is not shown is not selected: nor the file of a closed paper, which a toggle gives to its
+ *  paper right after (filter.ts, `selRestore`). With the filter's numbers off: Zotero's own way. */
+function putBack(view: WvShownView, native: (was: Kept[] | null, ...rest: unknown[]) => unknown, was: Kept[] | null, rest: unknown[]): unknown {
+    const rp = view.rowProvider, v = rp && rp._wvFilterView, items = was || (view._cachedSelection || []) as Kept[];
+    if (!rp || !v || rp._wvFilterSelfCall || rp._rows.length !== v.keepRowsLen || !items.length) return native(was, ...rest);
+    const want = new Set(items.map((o) => o.treeViewID)), at: Record<string, number> = {};
+    for (let i = 0, n = rp.getRowCount(); i < n && want.size; i++) {
+        const o = rp.getRow(i)?.ref as Kept | undefined;
+        if (o && want.delete(o.treeViewID)) at[o.treeViewID] = i;
+    }
+    if (!was) view._cachedSelection = [];
+    const there = items.filter((o) => !want.has(o.treeViewID)), own = Object.getOwnPropertyDescriptor(view, "_rowMap");
+    if (!there.length) { if (view.selection && view.selection.clearSelection) view.selection.clearSelection(); return undefined; }
+    Object.defineProperty(view, "_rowMap", { configurable: true, enumerable: true, writable: true, value: at });
+    try { return native(there, ...rest); }   // Zotero's does not wait
+    finally { if (own) Object.defineProperty(view, "_rowMap", own); else delete (view as { _rowMap?: unknown })._rowMap; }
+}
+
 export function wvShownWatch(view: WvShownView, tag: string): void {
     if (!view.rowProvider || typeof view._renderItem !== "function") return;   // Zotero 9: as before
     for (const type of HANDS) wvListen(view.domEl, "filterShown:" + type, type, (e: Event) => { if (view.rowProvider) handSeen(view.rowProvider, e); }, true, tag);
+    if (typeof view._restoreSelection === "function") wvWrap(view, "_restoreSelection", LAYER, tag, (orig: (...args: unknown[]) => unknown) => function (this: unknown, was?: Kept[] | null, ...rest: unknown[]) {
+        return putBack(view, (...args) => orig.apply(this, args), was || null, rest);
+    });
     if (wvWrap(view, "_renderItem", LAYER, tag, (orig: (...args: unknown[]) => unknown) => function (this: unknown, ...args: unknown[]) {
         const row = orig.apply(this, args), r = row && view.rowProvider ? view.rowProvider.getRow(args[0] as number) : null;
         if (row) SHOWS.set(row as object, (r && r.ref) || null);
@@ -68,6 +93,7 @@ export function wvShownWatch(view: WvShownView, tag: string): void {
 
 export function wvShownUnwatch(view: WvShownView): void {
     for (const type of HANDS) wvUnlisten(view.domEl, "filterShown:" + type);
+    wvUnwrap(view, "_restoreSelection", LAYER);
     if (wvUnwrap(view, "_renderItem", LAYER)) again(view);
     const rp = view.rowProvider;
     if (rp) { delete rp._wvHand; delete rp._wvPress; delete rp._wvFiltered; }

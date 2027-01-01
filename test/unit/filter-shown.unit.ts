@@ -3,9 +3,9 @@
 import { expect } from "chai";
 import { wvShownChosen, wvShownUnwatch, wvShownWatch } from "../../src/lib/filter-shown";
 
-type Item = { name: string };
+type Item = { name: string; treeViewID: string; parentItemID?: number };
 type Heard = { type: string; eventPhase: number; target: unknown; detail?: number };
-const [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map((name) => ({ name })) as [Item, Item, Item, Item, Item];
+const [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map((name) => ({ name, treeViewID: name })) as [Item, Item, Item, Item, Item];
 
 /** A list as Zotero's, four items of which the filter shows b and d, both drawn. */
 function list() {
@@ -21,7 +21,13 @@ function list() {
     const render = (i: number, _selection?: unknown, old?: { id: string } | null) => { const row = old || { id: "" }; row.id = "item-tree-main-default-row-" + i; return row; };
     const view = {
         rowProvider: rp, _renderItem: render, _cachedSelection: [] as object[],
-        selection: { selected: new Set([0]), focused: 0, pivot: 0 },
+        /** Zotero's, by the whole list's numbers (itemTree.jsx). */
+        get _rowMap(): Record<string, number> { return Object.fromEntries(rp._rows.map((r, i) => [r.ref?.treeViewID, i])); },
+        _restoreSelection(was: Item[] | null = null): void {
+            if (!was) { was = view._cachedSelection as Item[]; view._cachedSelection = []; }
+            if (was.length) view.selection.selected = new Set(was.map((o) => view._rowMap[o.treeViewID]).filter((n): n is number => n !== undefined));
+        },
+        selection: { selected: new Set([0]), focused: 0, pivot: 0, clearSelection(): void { view.selection.selected = new Set(); } },
         domEl: { addEventListener: (type: string, f: (e: Heard) => void) => { heard[type] = f; }, removeEventListener: (type: string) => { delete heard[type]; } },
         tree: { invalidate: () => { count.redrawn++; } }, forceUpdate: () => { count.updated++; },
     };
@@ -46,6 +52,25 @@ describe("filter-shown — a click selects the item its row shows", () => {
         ["on, several", [0, 1], [0, 1], "b,d"], ["on, taken out", [0], [0], "b"], ["on, beside the rows", [0], [0], "b"], ["off, not the row clicked", [0], [0], "a"],
         ["off, our own call", [1], [1], "b"],
     ];
+    /** [the filter's numbers, what Zotero noted, the numbers selected then] */
+    const BACK: [string, Item[], number[]][] = [
+        ["on", [d], [1]], ["on, two", [b, d], [0, 1]], ["on, one of them hidden", [c, d], [1]], ["on, hidden", [c], []], ["on, nothing noted", [], [0]],
+        ["off", [d], [3]], ["out of date", [d], [3]], ["on, our own call", [d], [3]], ["on, a note in a closed paper", [{ ...c, parentItemID: 7 }], []], ["on, a paper and such a note", [d, { ...c, parentItemID: 7 }], [1]],
+    ];
+    for (const [how, noted, want] of BACK) for (const given of [false, true]) it("Zotero puts the selection back, the filter's numbers " + how + (given ? ", given" : ""), () => {
+        const l = list();
+        if (how === "off") l.rp._wvFilterView = null;
+        if (how === "out of date") l.rp._rows = l.rp._rows.concat({ ref: e });
+        if (how.includes("our own")) l.rp._wvFilterSelfCall = true;
+        if (given) l.view._restoreSelection(noted); else { l.view._cachedSelection = noted; l.view._restoreSelection(); }
+        expect([...l.view.selection.selected]).to.deep.equal(want);
+        if (!given) expect(l.view._cachedSelection, "used up").to.deep.equal([]);
+        expect(l.view._rowMap.d, "Zotero's own numbers again").to.equal(3);
+        wvShownUnwatch(l.view);
+        l.view._restoreSelection([d]);
+        expect([...l.view.selection.selected], "given back").to.deep.equal([3]);
+    });
+
     for (const [how, selected, want, names] of KINDS) it("the filter's numbers " + how, () => {
         const l = list(), row = how.includes("never") ? { id: l.rows[1].id } : how.includes("key") || how.includes("beside") ? null : l.rows[1];
         if (how.startsWith("off")) l.rp._wvFilterView = null;

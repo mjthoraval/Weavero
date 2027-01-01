@@ -181,7 +181,7 @@ describe("Weavero — per-main-window wiring, characterized", function () {
     const NOT_ON_SECOND = {
         // Installed by the first filter apply; the test library's second
         // window has no rows to apply to within the wait.
-        itemsView: ["_wvCacheStateWired", "_wvSelChangeWired", "_wvOrigResetColumns", "_wvResetColumnsWrapVer"],
+        itemsView: ["_wvCacheStateWired", "_wvSelChangeWired", "wrap handleKeyDown:filterSet", "_wvOrigResetColumns", "_wvResetColumnsWrapVer"],
         rowProvider: ["_wvNotifyForFilterPatched", "_wvOrigNotifyForFilter",
             "_wvOrigRefreshForChevronCompute", "_wvRefreshChevronComputePatched"],
         window: ["_wvLastLibraryID:number"],

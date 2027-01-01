@@ -279,8 +279,13 @@ describe("Weavero — split view: Close Tab in a side's menu", function () {
         // Under the name it had: other files ask for a window's first library tab by it ("zotero-pane"), and a new one has another
         // (Zotero 11's select throws on a tab that is not there: tab-onto-tab after this file, 2026-12-31).
         else if (!ZT._tabs.some((t) => t.id === lib.id)) {
+            // Zotero takes the closed tab's panel away a moment later, by its name (tabs.js close): a new tab there by then lost its own,
+            // and had no list for the files after this one (split-focus-back, 11.0.1, 2027-01-01).
+            await waitFor(() => !win.document.getElementById(lib.id), 10000, "the closed tab's panel gone");
             ZT.addLibraryTab({ ...win.ZoteroPane.getNewLibraryTabData(), id: lib.id });
             await waitFor(() => ZT._tabs.some((t) => t.id === lib.id), 10000, "the library tab again");
+            ZT.select(lib.id);
+            await waitFor(() => { const v = win.ZoteroPane.getLibraryView(lib.id); return v && v.loaded && v.itemsView; }, 20000, "its list");
         }
     });
 });

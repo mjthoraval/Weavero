@@ -939,7 +939,7 @@ describe("Weavero — the lists of a collection or of several items", function (
                 await until(() => p.getBoundingClientRect().width >= 555 && !under(), "numbers beside");
                 const wide = await fits("one-wide");
                 p.setAttribute("width", "320"); p.style.width = "320px"; p.style.minWidth = "";
-                await until(() => p.getBoundingClientRect().width < wide - 100, "the pane did get narrower");
+                assert.isOk(await wvT.waitFor(() => p.getBoundingClientRect().width < wide - 100 || null, 15000, 50), "the pane did get narrower: " + p.getBoundingClientRect().width + " px of " + wide + ", " + p.className);
                 await fits("one-narrow");
                 assert.strictEqual(under(), room() < 297, "at " + room() + " px");
                 // Zotero's pane goes no narrower than this: the line alone does.

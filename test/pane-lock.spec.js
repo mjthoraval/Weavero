@@ -33,6 +33,9 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
     /** The library's item pane (a library tab's own on a Zotero with library tabs). */
     const libDet = () => (ZP.itemPane && ZP.itemPane.querySelector && ZP.itemPane.querySelector("item-details")) || doc.querySelector("#zotero-item-pane item-details");
     const pp = (det) => det._paneParent;
+    /** For a message: each section, open or folded, its height; then what scrolls in what. */
+    const sizes = (det) => det.getEnabledPanes().map((p) => { const s = p.querySelector(":scope > collapsible-section"); return p.dataset.pane + (s ? (s.open ? " open " : " folded ") : " ") + Math.round(p.getBoundingClientRect().height); }).join(", ")
+        + "; " + pp(det).scrollHeight + " in " + pp(det).clientHeight;
     /** The locked sections, in their order in the scroller. */
     const lockedAll = (det) => Array.from(pp(det).querySelectorAll(":scope > .wv-panelock-locked"));
     const lockedOf = (det) => lockedAll(det)[0] || null;
@@ -1399,7 +1402,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
                 Services.prefs.setIntPref(OV, overlay);
                 Zotero.Prefs.set("weavero.paneLock.heights", JSON.stringify({ abstract: 120, info: 90, "libraries-collections": 150 }));
                 const det = await showLibraryItem(P), sc = pp(det), kind = overlay ? "drawn over" : "taking room";
-                assert.ok(await wvT.waitFor(() => (barOf(sc) > 0) === !overlay, 5000, 50), "the bars " + kind + ": " + barOf(sc));
+                assert.ok(await wvT.waitFor(() => (barOf(sc) > 0) === !overlay, 5000, 50), "the bars " + kind + ": " + barOf(sc) + "; " + sizes(det));
                 await frames(3);
                 const abs = det.getEnabledPane("abstract"), info = det.getEnabledPane("info"), lc = det.getEnabledPane("libraries-collections");
                 const all = view(det), edge = sc.getBoundingClientRect().right;
@@ -1491,7 +1494,7 @@ describe("Weavero — lock item-pane sections at the bottom", function () {
                     seen.add(sc.scrollHeight > sc.clientHeight);
                     assert.deepEqual(ls.map(rows), was, (overlay ? "drawn over, " : "taking room, ") + h + " px high, " + (sc.scrollHeight > sc.clientHeight ? "scrolls" : "nothing to scroll"));
                 }
-                assert.strictEqual(seen.size, 2, "fixture: both with and without something to scroll");
+                assert.strictEqual(seen.size, 2, "fixture: both with and without something to scroll: " + sizes(det));
             }
         }
         finally {

@@ -444,6 +444,42 @@ describe("Weavero — the Suggested tab", function () {
         await idle();
     });
 
+    it("a word typed whose rows are not worked out yet goes with the page to another window", async function () {
+        const mains = Zotero.getMainWindows(), word = WORKS[4][2], own = Object.getOwnPropertyDescriptor(wv, "_wvSlSteps"), real = wv._wvSlSteps;
+        await idle("fixture: at rest");
+        const all = rows().length;
+        assert.isAbove(all, 1, "fixture: several rows");
+        let free, other = null;
+        const go = (from, to) => assert.isOk(wv._wvPtMove(from, from.document.querySelector("#tabs-deck > [data-wv-suggested]").id, to), "moved");
+        const gate = new Promise((r) => { free = r; }), letGo = () => { if (own) Object.defineProperty(wv, "_wvSlSteps", own); else delete wv._wvSlSteps; free(); };
+        try {
+            other = await wvT.openMainWindow();
+            const there = (s) => Array.from(other.document.querySelectorAll("#tabs-deck > [data-wv-suggested] " + s));
+            // The slices in which the rows' words are read wait: a long list, or a busy computer.
+            wv._wvSlSteps = async function (...a) { await gate; return real.apply(wv, a); };
+            q(".wv-sg-search").value = word;
+            view().head.take();
+            assert.strictEqual(rows().length, all, "fixture: not found yet");
+            go(win, other);
+            letGo();
+            await until(() => { const v = wv._wvSgViewOf(other); return v && !v.busy && v.settled && there(".wv-sg-list .wv-sg-row").length > 0; }, "drawn there");
+            await wvT.waitFor(() => (there(".wv-sg-list .wv-sg-row").length === 1 ? true : null), 5000, 50);
+            assert.deepEqual([there(".wv-sg-search")[0].value, there(".wv-sg-list .wv-sg-row").length], [word, 1], "[the word in the field, the rows with it]");
+            assert.include(there(".wv-sg-list .wv-sg-row")[0].textContent, word);
+            go(other, win);
+            await idle("back");
+        }
+        finally {
+            letGo();
+            // Red: the page is still in the window that closes, and the cases after this one need it.
+            try { if (other && wv._wvSgViewOf(other)) { go(other, win); await idle("back after a red"); } }
+            finally { await wvT.closeMainWindowsBut(mains); await wvT.closedMainWindowsGone(); }
+            if (view()) { q(".wv-sg-search").value = ""; view().head.take(); }
+        }
+        await until(() => rows().length === all, "every row again");
+        await idle();
+    });
+
     it("Not Interested: Undo at once, a place to see them, kept for the library; no item changed", async function () {
         const was = await Zotero.DB.valueQueryAsync("SELECT COUNT(*) || '/' || MAX(clientDateModified) FROM items");
         press(rows()[0].querySelector(".wv-sg-no"));
@@ -789,6 +825,31 @@ describe("Weavero — the Suggested tab", function () {
         box().style.maxWidth = "";
         await until(() => q('[data-wv-sg="mode-both"]') && !q(".wv-sg-side").hidden, "wide again");
         press(q('[data-wv-sg="mode-both"]'));
+    });
+
+    it("the map alone, a dot chosen, Citing Papers switched off: said once, not drawn again without end", async function () {
+        wvT.method("_wvCbOn");
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvCbOn"), on = wv._wvCbOn, v = view();
+        press(q('[data-wv-sg="mode-map"]'));
+        v.pick(v.calc.rows[1].key, true);
+        await until(() => !q(".wv-sg-picked").hidden && q(".wv-sg-picked .wv-sg-row"), "the row under the map");
+        try {
+            wv._wvCbOn = () => false;
+            await v.count();
+            await until(() => v.wrong === "off" && q(".wv-sg-mapbox").hidden, "said");
+            await wvT.sleep(1500);   // fixed-wait: the drawings that belong to it end
+            const n = v.drawing;
+            await wvT.sleep(1500);   // fixed-wait: where nothing must be drawn there is nothing to wait for
+            assert.strictEqual(v.drawing - n, 0, "drawn again with nothing changed");
+        }
+        finally {
+            if (own) wv._wvCbOn = on; else delete wv._wvCbOn;
+            await v.count();
+            await idle("on again");
+        }
+        await until(() => !q(".wv-sg-picked").hidden && q(".wv-sg-picked .wv-sg-row"), "on again: the map, and the row under it");
+        press(q('[data-wv-sg="mode-both"]'));
+        await idle("both");
     });
 
     it("the map first, the list a column at the end, as in the Connections window; the line between them dragged, kept with the tab, put back by a double-click", async function () {
@@ -1503,8 +1564,13 @@ describe("Weavero — the Suggested tab", function () {
                 const sub = m.querySelector('menu[value="' + mine + '"] > menupopup');
                 assert.isOk(sub, "with its collections");
                 await until(() => m.state === "open", "open");
-                sub.openPopup(sub.parentNode, "end_before", 0, 0, false, false);
-                await until(() => sub.state === "open", "its collections open");
+                // macOS draws this menu itself on Zotero 11 (Firefox 153, ShowPopupAtAnchorAsNativeMenu), and opens no part of it for a script:
+                // its collections are told that they open, as Gecko tells them.
+                if (Zotero.isMac) sub.dispatchEvent(new win.Event("popupshowing", { bubbles: true, cancelable: true }));
+                else {
+                    sub.openPopup(sub.parentNode, "end_before", 0, 0, false, false);
+                    await until(() => sub.state === "open", "its collections open");
+                }
                 assert.isTrue(at(sub).some((x) => x.getAttribute("value") === coll.treeViewID), "Drops is there");
                 right(at(m), theme);
                 const icon = q(".wv-sg-base > i");

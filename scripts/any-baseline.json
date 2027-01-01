@@ -1,6 +1,6 @@
 {
   "_about": "Explicit `any` per file in src/, held by scripts/check-any.mjs (prebuild). Lower it with `node scripts/check-any.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's any, a counter change), in its own build: commit, never by hand.",
-  "total": 17005,
+  "total": 17003,
   "files": {
     "src/doc-layer-worker.ts": 8,
     "src/index.ts": 439,
@@ -96,7 +96,7 @@
     "src/modules/reader-toolbar-overflow.ts": 55,
     "src/modules/reader.ts": 1395,
     "src/modules/refs-cards.ts": 30,
-    "src/modules/refs.ts": 511,
+    "src/modules/refs.ts": 509,
     "src/modules/sdt-build.ts": 76,
     "src/modules/search-folders.ts": 153,
     "src/modules/sessions.ts": 276,

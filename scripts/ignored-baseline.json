@@ -1,6 +1,6 @@
 {
   "_about": "Errors ignored completely per file in src/, held by scripts/check-ignored.mjs (prebuild, CI). Lower it with `node scripts/check-ignored.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's, a change of the counter), in its own build: commit, never by hand.",
-  "total": 8615,
+  "total": 8613,
   "files": {
     "src/index.ts": 405,
     "src/lib/backup.ts": 2,
@@ -148,10 +148,10 @@
     "src/modules/refs-multi.ts": 9,
     "src/modules/refs-online.ts": 5,
     "src/modules/refs-report.ts": 5,
-    "src/modules/refs.ts": 313,
+    "src/modules/refs.ts": 312,
     "src/modules/relations.ts": 11,
     "src/modules/sdt-build.ts": 61,
-    "src/modules/search-folders.ts": 46,
+    "src/modules/search-folders.ts": 45,
     "src/modules/session-bookmarks.ts": 16,
     "src/modules/sessions.ts": 102,
     "src/modules/settings-migrate.ts": 8,

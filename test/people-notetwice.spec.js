@@ -835,6 +835,65 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         assert.match(saved(), /^First line\s*Reading note ours$/);
     });
 
+    // Review of noteclosed374, 2027-01-01: each try waits half a minute for a busy database, and the notice counted the tries.
+    it("ours left with a word that waits for a busy database: said after ten seconds, and the notice goes once it is written", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const toast = () => doc.getElementById("wv-note-unsaved-toast-" + note.id), h = holdDB();
+        try {
+            await keys(ours(), " ours");
+            await leave();
+            await new Promise((r) => setTimeout(r, 6000));   // fixed-wait: a save that takes less than ten seconds says nothing.
+            assert.isNotOk(toast(), "nothing said yet");
+            // By the clock, not `until`: a held database counts as a slow computer there, and after 90 s of it Zotero gives the save up,
+            // which is said by another way.
+            for (const e = Date.now() + 14000; !toast() && Date.now() < e;) await new Promise((r) => setTimeout(r, 100));   // fixed-wait: polls.
+            assert.isOk(toast(), "said, the database still busy");
+            assert.notInclude(await inDB(), "ours", "fixture: it waits still");
+            h.free(); await h.over;
+            await until(() => !toast(), "the notice is closed");
+            assert.match(await inDB(), /note ours/, "in the database");
+        }
+        finally { h.free(); }
+    });
+
+    // The master's question, 2027-01-01: our saves refused for good, the same note saved by somebody else.
+    it("a save of ours refused all along: the notice stays when somebody else saves the note without our word, and goes once they save it with it", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const it_ = /** @type {any} */ (note), save = it_.save, N = /** @type {any} */ (Zotero.Notes);
+        const toast = () => doc.getElementById("wv-note-unsaved-toast-" + note.id);
+        const fake = { instanceID: "wv-test-editor-5", _item: null, _readOnly: true };
+        let tries = 0;
+        it_.save = async function (o, ...a) {
+            if (!o || "skipDateModifiedUpdate" in o) return save.call(this, o, ...a);   // `outside`
+            tries++;
+            await this.reload(null, true);
+            this._clearChanged();
+            throw new Error("WV-TEST refused");
+        };
+        try {
+            await keys(ours(), " ours");
+            N.registerEditorInstance(fake);
+            await until(() => tries > 0, "fixture: refused", 5000);
+            inst(ours())._disableSaving = true;
+            await until(() => toast(), () => "said: " + tries, 30000);
+            await outside(note, "<p>Another line</p><p>" + START + "</p>");
+            const n = tries;
+            await until(() => tries > n + 1, "tried again after that", 30000);
+            assert.isOk(toast(), "our word is not saved: still said");
+            assert.notInclude(await inDB(), "ours", "fixture: not in the database");
+            await until(() => /Another line/.test(text(ours())) && /ours/.test(text(ours())), why(ours));
+            await outside(note, String(page(ours()).wrappedJSObject.getDataSync(false).html));
+            await until(() => !toast(), () => "the notice is closed, after " + tries + " tries; note " + body(), 30000);
+            assert.match(await inDB(), /note ours/, "in the database, by the other");
+            assert.strictEqual(body().split("ours").length, 2, "once: " + body());
+        }
+        finally { delete it_.save; await N.unregisterEditorInstance(fake); }
+    });
+
     // Review j7-notes, "a save that fails ten times", 2026-12-24: nothing tried again after that, and Zotero had put the
     // note back as it was.
     it("a save refused for longer than ten tries: said, tried again, and the words are written once it can be", async function () {
@@ -1339,6 +1398,49 @@ describe("Weavero — Researchers: a note open in another editor too", function 
             await there(t.ed, "<p>" + START + " ours" + (typed === "a word typed there" ? " theirs" : "") + "</p>");
         }
         finally { h.free(); no.end(); }
+    });
+
+    // 2027-01-01, a slow Mac at GitHub: the page of ours, closed, was there still when Zotero's editor started. Our word was put in
+    // the note as for a page that is open, our save then found it there and took it for saved: in the note and not in the database,
+    // gone with the next save refused, or with Zotero. Its page is kept here as it was, whatever the computer.
+    const KEPT = /** @type {Array<[string, string[], number, string]>} */ ([["nothing typed there", [" ours"], 0, ""], ["a word typed there", [" ours"], 0, " theirs"],
+        ["that save refused twice, nothing typed there", [" ours"], 2, ""], ["that save refused twice, a word typed there", [" ours"], 2, " theirs"],
+        ["two saves that wait, the first of them refused, a word typed there", [" one", " two"], 1, " theirs"],
+        ["a word typed there, then the editor of another note started", [" ours"], 0, " theirs"]]);
+    for (const how of ["another row", "the tab closed"]) for (const [what, mine, times, more] of KEPT) it("ours left by " + how + " with a word that waits, its page there a moment longer, the note opened in Zotero's own editor, " + what + ": every word is in the database", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const i = /** @type {any} */ (inst(ours())), sent = sends(), h = holdDB(), no = refuse(times), words = mine.join("") + more;
+        const N = /** @type {any} */ (Zotero.Notes), fake = { instanceID: "wv-test-editor-6", _item: null, _readOnly: true };
+        let shut = false;
+        const end = i.uninit;
+        i.uninit = function (...a) {
+            const w = i._iframeWindow, d = JSON.parse(JSON.stringify(w.wrappedJSObject.getDataSync(false))), r = end.apply(this, a);
+            i._iframeWindow = { wrappedJSObject: { _currentEditorInstance: { instanceID: i.instanceID, _editorCore: { readOnly: true, view: { state: {}, updateState() {} } } }, getDataSync: (changed) => (changed ? null : d) } };
+            shut = true;
+            return r;
+        };
+        try {
+            for (const k of mine) { const n = sent.n; await keys(ours(), k); if (k !== mine[mine.length - 1]) await until(() => sent.n > n, "sent: " + k); }
+            await leave(how);
+            await until(() => shut, "fixture: closed");
+            const t = await openTheirs(), real = t.inst._save;
+            // The saves refused are ours: Zotero asks once more for none of its own.
+            t.inst._save = async function (...a) { await until(() => no.tries >= times, "ours refused first"); return real.apply(this, a); };
+            if (more) await keys(t.ed, more);
+            // Ours was then written in our own name, with our page's text: Zotero drew its page anew, and the letters typed there went.
+            if (/another note/.test(what)) { N.registerEditorInstance(fake); await wvT.sleep(0); }   // fixed-wait: its note is asked for at the end of this turn.
+            h.free(); await h.over;
+            let db = "";
+            for (const b = wvT.budget(20000); !db.includes(START + words + "</p>") && !b.over();) { db = await inDB(); await wvT.sleep(50); }
+            assert.include(db, "<p>" + START + words + "</p>", "in the database, after " + no.tries + " refused; in the note: " + saved());
+            await there(t.ed, "<p>" + START + words + "</p>");
+            assert.strictEqual(no.tries, times, "fixture: refused");
+            assert.strictEqual(t.again, 0, "its page is not drawn anew under the caret");
+            assert.isTrue(saves.length > 0 && saves.every((x) => x === t.inst.instanceID), "all in its name: " + JSON.stringify(saves));
+        }
+        finally { h.free(); no.end(); await N.unregisterEditorInstance(fake); }
     });
 
     // Review of notedouble373, 2026-12-31: Zotero had put the note back, and the second one was written as a stranger's.

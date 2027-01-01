@@ -6,7 +6,7 @@
 
 describe("Weavero — a field typed in while the document opens keeps the focus", function () {
     this.timeout(120000);
-    let wv, att, reader, bm, ready;
+    let wv, att, reader, bm, ready, letGo = null;
 
     const doc = () => reader._iframeWindow.document;
     const row = () => doc().querySelector(".wv-bm-reader-row[data-wv-bm-id='" + bm.id + "']");
@@ -14,10 +14,12 @@ describe("Weavero — a field typed in while the document opens keeps the focus"
     const search = () => /** @type {any} */ (doc().querySelector(".wv-bm-search-input"));
     const name = () => wv._bmReaderList(att.libraryID, att.key).find((b) => b.id === bm.id).label;
     const key = (el, k) => el.dispatchEvent(new (doc().defaultView.KeyboardEvent)("keydown", { key: k, bubbles: true, cancelable: true }));
-    const isReady = () => wvT.waitFor(() => ready, 30000, 10);
+    const isReady = () => { if (letGo) letGo(); return wvT.waitFor(() => ready, 30000, 10); };
 
     /** Closes what `open` opened. */
     async function close() {
+        if (letGo) letGo();
+        letGo = null;
         if (reader) wvT.closeReaderTab(reader);
         if (att) {
             try { await wv._bmReaderRemove(att.libraryID, att.key, bm.id); wv._wvUndoClear(wv._wvBmUndoScope("rb:" + att.libraryID + ":" + att.key)); } catch (e) {}
@@ -25,18 +27,33 @@ describe("Weavero — a field typed in while the document opens keeps the focus"
         }
         reader = att = bm = null;
     }
+    /** The view of the PDF, as soon as there is one. Not by wvT.openReaderTab, which looks every 150 ms: a fast computer has the
+     *  page ready by then (GitHub's Mac, 2027-01-01, every time). */
+    async function viewOf(id) {
+        const find = () => /** @type {any[]} */ (Zotero.Reader._readers).find((r) => r.itemID === id && !r._isTabClosed && r._internalReader && r._iframeWindow);
+        void (async () => { try { await Zotero.Reader.open(id, null, { allowDuplicate: false }); } catch (e) { Zotero.logError(/** @type {Error} */ (e)); } })();
+        return wvT.waitFor(() => { reader = find() || null; return reader && Components.utils.waiveXrays(reader._internalReader)._primaryView; }, 30000, 1);
+    }
+    /** The view says that it is ready (pdf-view.js `_resolveInitializedPromise`) once `letGo` is called, by `isReady`: what is done
+     *  before is before, however fast the PDF comes. */
+    function hold(view) {
+        const say = view._resolveInitializedPromise;
+        if (typeof say !== "function") return;   // ready already
+        const gate = new Promise((done) => { letGo = () => done(null); });
+        view._resolveInitializedPromise = Components.utils.exportFunction((v) => { void gate.then(() => say.call(view, v)).catch(() => {}); }, reader._iframeWindow);
+    }
     /** A PDF opened, its Bookmarks tab in front, and `start` done before the page's view is ready: another one is opened when
-     *  the view was faster. */
+     *  the view was ready before it could be held. No `start`: ready or not. */
     async function open(start) {
         wv = wvT.plugin();
         for (let i = 0; i < 4; i++) {
             await close();
             att = await wvT.createTestPDFItem("wv-field-keep");
             bm = await wv._bmReaderAdd(att.libraryID, att.key, { type: "url", url: "https://example.org/wv-test-field-keep", label: "WV-TEST name" });
-            reader = await wvT.openReaderTab(att.id);
-            assert.isOk(reader, "fixture: the reader");
             ready = false;
-            const view = await wvT.waitFor(() => Components.utils.waiveXrays(reader._internalReader)._primaryView, 20000, 5);
+            const view = await viewOf(att.id);
+            assert.isOk(view, "fixture: the reader");
+            if (start) hold(view);
             void (async () => { await view.initializedPromise; ready = true; })();
             reader._internalReader.toggleSidebar(true);
             const tab = await wvT.waitFor(() => doc().querySelector(".wv-bm-reader-tab"), 20000, 5);
@@ -44,10 +61,11 @@ describe("Weavero — a field typed in while the document opens keeps the focus"
             assert.isOk(await wvT.waitFor(() => doc().querySelector(".wv-bm-reader-list"), 5000, 5), "fixture: the list");
             wv._wvReaderRenderBmList(reader, doc());
             assert.isOk(await wvT.waitFor(row, 5000, 5), "fixture: the row");
+            if (!start) return;
             start();
             if (!ready) return;
         }
-        assert.fail("fixture: the view was ready before the field four times");
+        assert.fail("fixture: the view was ready before it could be held, four times");
     }
     const rename = () => {
         wv._wvBmStartInlineRename(reader, doc(), row(), { att: { libraryID: att.libraryID, itemKey: att.key }, entry: wv._bmReaderList(att.libraryID, att.key).find((b) => b.id === bm.id) });
@@ -78,15 +96,11 @@ describe("Weavero — a field typed in while the document opens keeps the focus"
     });
 
     it("left by the user before the page is ready: closed and saved at once", async function () {
-        // The page can become ready between the leaving and the field's being told of it, one task later: the focus then goes back
-        // to the name, what was typed still in it (2 of 160 tries, 2026-12-31). Nothing is lost, and another document is opened.
-        for (let i = 0; i < 4; i++) {
-            await open(() => { rename(); search().closest(".wv-bm-search-row").style.display = "flex"; search().focus(); });
-            const end = await wvT.waitFor(() => (field() ? (ready && doc().activeElement === field() ? "back" : null) : (name() === "WV-TEST half ty" ? "saved" : null)), 5000, 10);
-            if (end === "saved") return;
-            assert.deepEqual([end, field() && field().value], ["back", "WV-TEST half ty"], "saved, or still in its field; the name saved: " + name());
-        }
-        assert.fail("the focus went back to the name four times: not saved when left");
+        // The page is held: one that becomes ready between the leaving and the field's being told of it, one task later, gives the
+        // focus back to the name, what was typed still in it (2 of 160 tries, 2026-12-31; nothing is lost).
+        await open(() => { rename(); search().closest(".wv-bm-search-row").style.display = "flex"; search().focus(); });
+        assert.isOk(await wvT.waitFor(() => !field() && name() === "WV-TEST half ty", 5000, 10), "saved: " + name());
+        assert.isFalse(ready, "fixture: before the page was ready");
     });
 
     it("the bookmarks' search, opened and still empty: it stays, with the focus", async function () {
@@ -101,7 +115,7 @@ describe("Weavero — a field typed in while the document opens keeps the focus"
     // Weavero gives the focus to the side pane a moment after an Escape in one of its fields (150 ms, 270 ms in the Outline):
     // a name begun in between closed, saved half typed.
     it("Escape in one name, the next one begun at once: it stays open", async function () {
-        await open(() => {});
+        await open(null);
         assert.isOk(await isReady());
         rename();
         key(field(), "Escape");
@@ -115,7 +129,7 @@ describe("Weavero — a field typed in while the document opens keeps the focus"
 
     for (const tab of ["Bookmarks", "Outline"]) {
         it("Escape in a field of the " + tab + " tab: the pane has the keys, unless another field was begun", async function () {
-            await open(() => {});
+            await open(null);
             assert.isOk(await isReady());
             if (tab === "Outline") {
                 doc().getElementById("viewOutline").click();
@@ -141,7 +155,7 @@ describe("Weavero — a field typed in while the document opens keeps the focus"
     }
 
     it("once the page is ready a field that loses the focus closes at once", async function () {
-        await open(() => {});
+        await open(null);
         assert.isOk(await isReady());
         await wvT.waitFor(() => doc().activeElement && doc().activeElement.localName === "iframe", 2000, 10);
         rename();

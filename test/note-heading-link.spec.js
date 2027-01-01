@@ -72,7 +72,7 @@ describe("Weavero — links to a note heading", function () {
     });
 
     after(async function () {
-        for (const it of [note, dup]) { if (it) { try { await it.eraseTx(); } catch (e) {} } }
+        await wvT.erase(note, dup);   // they are open in an editor
     });
 
     let link = "", id = "";

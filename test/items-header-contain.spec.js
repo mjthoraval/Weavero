@@ -114,6 +114,23 @@ describe("Weavero — items-list header contributes no intrinsic width", () => {
         assert.isNotOk(b._wvMinWidthPatched, "and left the other column");
     });
 
+    // A move leaves Zotero's columns to be built anew at the next drawing, whoever asks for it: Zotero does by itself.
+    it("the minimum is there after a column was moved and the list drawn again", async function () {
+        const [a, b] = visible(), iv = win.ZoteroPane.itemsView;
+        if (!b) this.skip();
+        for (const c of [b, a]) {
+            tree()._columns.setOrder(cols().findIndex(x => x.dataKey === c.dataKey), visible()[0].ordinal);
+            await tick(60);
+        }
+        const was = tree()._columns;
+        await new Promise(r => iv.forceUpdate(r));
+        await tick(60);
+        assert.notStrictEqual(tree()._columns, was, "fixture: Zotero built its columns anew");
+        assert.equal(visible()[0].dataKey, a.dataKey, "fixture: the order is the one of before");
+        assert.equal(visible()[0].minWidth, 50, "the model minimum is there");
+        assert.equal(cols().filter(c => c._wvMinWidthPatched).length, 1, "exactly one column carries it");
+    });
+
     // The pair outlives the filter being switched off and on: the CSS floor is
     // in the main stylesheet, on whatever the Filters switches say. Until
     // 1.3.0-beta.2 the filter's switch-off teardown took the model minimum

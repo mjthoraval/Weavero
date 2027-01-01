@@ -77,17 +77,19 @@ const printedOf = (it: Zotero.Item, text: string): string => {
 /** Why a DOI was not written: the item has got one since the look-up, it can no longer be edited, Zotero refused the save (which puts the item back). */
 type Unwritten = "has" | "rights" | "refused";
 const UNWRITTEN: Record<Unwritten, string> = { has: "weavero-conn-refs-doi-has", rights: "weavero-unsaved-rights", refused: "weavero-unsaved-setting" };
-/** `doi` written to `it`, in its field, or where its type has none in Extra, as Zotero writes it there; Zotero's Undo takes it back. The
- *  item is looked at again inside the save: "" once written, else why nothing was. */
-const wvConnDoiAdd = (it: Zotero.Item, doi: string): Promise<Unwritten | ""> => Zotero.DB.executeTransaction(async () => {
+/** `doi`, found by `text`, written to `it`, in its field, or where its type has none in Extra, as Zotero writes it there; Zotero's Undo takes
+ *  it back. The item is looked at again inside the save: "" once written, else why nothing was; "other": its title, first author or year says
+ *  another paper than the one the DOI was found for, and the offer goes with the next drawing (`answer`). */
+const wvConnDoiAdd = (it: Zotero.Item, doi: string, text: string): Promise<Unwritten | "other" | ""> => Zotero.DB.executeTransaction(async () => {
     if (taken(it)) return "has";
+    if (queryOf(it) !== text) return "other";
     if (!it.isEditable()) return "rights";
     const field = Zotero.ItemFields.getID("DOI"), own = !!field && Zotero.ItemFields.isValidForType(field, it.itemTypeID);
     if (own) it.setField("DOI", doi);
     else it.setField("extra", (Zotero.Utilities.Internal as unknown as { combineExtraFields(extra: string, fields: Map<string, string>): string }).combineExtraFields(String(it.getField("extra") || ""), new Map([["DOI", doi]])));
     await it.save({ undoAction: "undo-action-edit-field", undoActionArgs: { field: Zotero.ItemFields.getLocalizedString(own ? "DOI" : "extra"), count: 1 } } as object);   // zotero-types has not the two options yet
     return "";
-}).catch((e: unknown) => { Zotero.logError(e as Error); return "refused"; }) as Promise<Unwritten | "">;
+}).catch((e: unknown) => { Zotero.logError(e as Error); return "refused"; }) as Promise<Unwritten | "other" | "">;
 
 export class WvConnRefs extends WvConnLists {
     private open: Set<Group | "far"> = new Set();
@@ -150,7 +152,7 @@ export class WvConnRefs extends WvConnLists {
             for (const i of whole ? l : l.slice(0, FEW)) {
                 order.push(i);
                 const it = g === "found" ? this.own(R, i) : null, got = this.answer(it);
-                if (it && got) inserts.push({ at: order.length, key: it.id + got.doi + (got.doubt ? "?" : ""), draw: (into) => this.offer(into, it, got) });
+                if (it && got) inserts.push({ at: order.length, key: it.id + got.doi + (got.doubt ? "?" : "") + got.text, draw: (into) => this.offer(into, it, got) });
             }
             if (!whole) more(g, l.length - FEW);
         }
@@ -186,7 +188,7 @@ export class WvConnRefs extends WvConnLists {
             if ((e as MouseEvent).detail > 1) return;
             this.late = null;
             // Not saved: still offered, to be pressed again.
-            void wvConnDoiAdd(it, got.doi).then((why) => { if (!why || why === "has") this.found.delete(it.id); if (why && this.at) this.late = { item: this.at.R.item, why }; this.draw(); this.moved(); });   // ignored: it never rejects, a refusal is logged there
+            void wvConnDoiAdd(it, got.doi, got.text).then((why) => { if (!why || why === "has") this.found.delete(it.id); if (why && why !== "other" && this.at) this.late = { item: this.at.R.item, why }; this.draw(); this.moved(); });   // ignored: it never rejects, a refusal is logged there
         });
         const other = no || wvHtmlEl(doc, "button", "wv-conn-act", undefined, row);
         other.textContent = wvStr("weavero-conn-refs-doi-no", null, null);

@@ -16,7 +16,8 @@
 // sentence as Zotero's (ref-cites.ts wvRefCiteSentence). Zotero's own places leave a list only
 // where the matcher hides Zotero's citation in the reader AND reads its own there (cite-find.ts:
 // a false numbered one, an author-year one Weavero reads fuller and replaces, or a year alone sent to another author's work), or hides a bare
-// word (a name with no year, "Reynolds") -- never a hidden number with nothing in its place (citefp cut 3, MJT
+// word (a name with no year, "Reynolds") -- never a hidden number with nothing in its place, nor the "et al." of a
+// citation whose year stays and which fits one work alone (citefp cut 3, MJT
 // 2026-12-20 23:05: "the card must show what the reader shows"; this narrows DEC-18, which kept
 // every author-year citation of Zotero's), never by the accuracy rules below; the matcher's
 // strict rules (DEC-16) are its own, unchanged. An entry with no place keeps no `cites` (its menu then shows no
@@ -29,6 +30,7 @@ import type { WvRefEntry } from "./ref-list";
 import { wvRefLabelNum } from "./ref-dest";
 import { wvRefCiteSentence, WV_REF_CITES_MAX } from "./ref-cites";
 import type { WvRefCite } from "./ref-cites";
+import { wvCopiesOne } from "./cite-copies";
 
 /** A node of the structure data, as far as the rebuild reads it. */
 interface Node {
@@ -329,6 +331,11 @@ function firstUnder(chars: ReadonlyArray<Ch>, rects: ReadonlyArray<ArrayLike<num
     }
     return -1;
 }
+
+/** What only joins a citation's names and year: "et al.", "and", a bracket, a comma (spaces are not in the page's characters). */
+const JOINT = /^(?:et|al|and|und|[^\p{L}\d])*$/iu;
+/** A year, in such a text: not a part of a longer number, of a decimal or of a DOI. */
+const YEAR_UNDER = /(?<!\d|\d\.)(?:1[5-9]|20)\d\d(?!\d|\.\d)/;
 
 /** The characters whose centre is in one of `rects`, in reading order. */
 function textUnder(chars: ReadonlyArray<Ch>, rects: ReadonlyArray<ArrayLike<number>>): string {
@@ -681,11 +688,23 @@ function* foundSteps(s: unknown, entries: WvRefEntry[], res: { added: number; ch
         const n = wvRefAuthorCount(text.slice(0, y > 0 ? y : 160));
         return n === 1 || n === 2;
     };
+    // Is Zotero's place `z` plainly entry `i`'s: an "et al." no work of one or two authors, and no other work of that
+    // first author and year in the list (a copy of the same one is no other)? Zotero takes one of two by chance.
+    const plain = (i: number, z: WvRefCite): boolean => {
+        const p = doc.parsed[i], cite = String(z.cite || ""), etAl = /\bet\s?al\b/u.test(cite);
+        if (!p || !p.authors.length || !p.year || (etAl && notThreePlus(i))) return false;
+        return !doc.parsed.some((q, j) => j !== i && q.year === p.year && q.authors[0] === p.authors[0] && !(p.letter && p.letter !== q.letter && cite.includes(p.year + p.letter))
+            && !(etAl && notThreePlus(j)) && !wvCopiesOne(String(entries[i].text || ""), String(entries[j].text || "")));
+    };
     let added = 0;
     // The boxes of Zotero's citations the matcher hides on each page (the reader hides them too:
     // cite-zones.ts): their places leave the entries' lists below, so the card shows what the
     // reader shows (citefp cut 3, MJT 2026-12-20 23:05).
     const hiddenOn = new Map<number, number[][]>();
+    // Zotero cuts one citation in pieces ("Smith", "et al.", ", 2002"), and a hidden one that holds no word of its
+    // own (JOINT) is no reason: the place stays while the piece with its year is still shown. Not for a number: of the "(1)"
+    // whose brackets are hidden, most are an equation's (2027-01-01).
+    const bareOn = new Map<number, { boxes: number[][]; shown: number[][] }>();
     for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
         const chars = pages[pageIndex];
         if (!chars.length) continue;
@@ -698,15 +717,22 @@ function* foundSteps(s: unknown, entries: WvRefEntry[], res: { added: number; ch
         // pool2022's "66" of "Refs. 48, 66, and 69" (the reader reads the whole group there), its
         // raised "83" (citefp cut 3 gold, card score, 2026-12-20 23:30).
         const addRects = m.add.flatMap((a) => a.rects);
+        const boxesOf = (o: WvCfOverlay | undefined): number[][] => (!o || o.type !== "citation" || !Array.isArray(o.rects) ? []
+            : o.rects.filter((r) => r && r.length >= 4).map((r) => [Number(r[0]), Number(r[1]), Number(r[2]), Number(r[3])]));
+        const bare: number[][] = [];
         for (const h of m.hide) {
-            const o = overlays[pageIndex][h];
-            if (!o || o.type !== "citation" || !Array.isArray(o.rects)) continue;
-            const rs = o.rects.filter((r) => r && r.length >= 4).map((r) => [Number(r[0]), Number(r[1]), Number(r[2]), Number(r[3])]);
+            const rs = boxesOf(overlays[pageIndex][h]);
+            if (!rs.length) continue;
             const replaced = rs.some((r) => addRects.some((q) => crossing(r, q)));
             if (!replaced && /\d/.test(textUnder(chars, rs))) continue;
+            if (!replaced && JOINT.test(textUnder(chars, rs))) { bare.push(...rs); continue; }
             const hs = hiddenOn.get(pageIndex) || [];
             hs.push(...rs);
             hiddenOn.set(pageIndex, hs);
+        }
+        if (bare.length) {
+            const gone = new Set(m.hide);
+            bareOn.set(pageIndex, { boxes: bare, shown: overlays[pageIndex].flatMap((o, i) => (gone.has(i) ? [] : boxesOf(o).filter((r) => YEAR_UNDER.test(textUnder(chars, [r]))))) });
         }
         // The numbers under Zotero's matched links are places too (cite-find.ts `placed`).
         const placesHere = m.add.concat(m.placed);
@@ -732,16 +758,19 @@ function* foundSteps(s: unknown, entries: WvRefEntry[], res: { added: number; ch
     // Each entry's new list worked out first, in steps; all set together at the end.
     const next: Array<[number, WvRefCite[]]> = [];
     // A place of Zotero's under a citation the matcher hid: its boxes cross a hidden one's.
-    const hidden = (z: WvRefCite): boolean => {
-        const hs = hiddenOn.get(z.page);
-        if (!hs || (z as { found?: boolean }).found) return false;
-        return z.rects.some((zr) => (zr.length === 4 || zr[0] === z.page) && hs.some((h) => crossing(zr.length === 4 ? zr : zr.slice(1), h)));
+    const hidden = (z: WvRefCite, i: number): boolean => {
+        if ((z as { found?: boolean }).found) return false;
+        const at = z.rects.filter((zr) => zr.length === 4 || zr[0] === z.page).map((zr) => (zr.length === 4 ? zr : zr.slice(1)));
+        const on = (boxes: number[][]): boolean => at.some((zr) => boxes.some((h) => crossing(zr, h)));
+        if (on(hiddenOn.get(z.page) || [])) return true;
+        const b = bareOn.get(z.page);
+        return !!b && on(b.boxes) && !(on(b.shown) && plain(i, z));
     };
     for (let i = 0; i < entries.length; i++) {
         if (i % ENTRIES_PER_STEP === ENTRIES_PER_STEP - 1) yield;
         const e = entries[i];
         const own0 = Array.isArray(e.cites) ? e.cites : [];
-        const own = hiddenOn.size ? own0.filter((z) => !hidden(z)) : own0;
+        const own = hiddenOn.size || bareOn.size ? own0.filter((z) => !hidden(z, i)) : own0;
         const dropped = own0.length - own.length;
         if (!found[i].length && !dropped) continue;
         // Zotero's place, where the matcher found one over it too, is the one kept.

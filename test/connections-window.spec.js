@@ -183,11 +183,15 @@ describe("Weavero — the Connections window", function () {
         c = { log };
         // Not Zotero's own, of a main window closed while its items list still draws (Zotero 10: renderHasAttachmentCell, an image gone).
         const its = (e) => /NS_ERROR_NOT_INITIALIZED/.test(String(e)) && /renderHasAttachmentCell@chrome:\/\/zotero\/content\/itemTreeRow\.js/.test(String(e && e.stack));
-        // Zotero 10's own too: a paper's file looked for, then its row drawn again by its number in a list that became shorter. Only with
-        // Zotero's frames and no other, and said each time in the run's log.
+        // Zotero's own too, 10 and 11: a paper's file looked for, then its row drawn again by its number in a list that became shorter. Only with
+        // Zotero's frames and no other, and said each time in the run's log. The list's `_renderItem` is called through Weavero's wrap
+        // (filter-redraw.ts), which hands the row on as asked: these three frames, in this order, right above Zotero's own, are left out.
         const row = (e) => {
-            const frames = String((e && e.stack) || "").split("\n").filter(Boolean);
-            if (parseInt(Zotero.version, 10) !== 10 || !/^Attempting to get row data for a non-existant tree row \d+$/.test(String((e && e.message) || e))) return false;
+            const all = String((e && e.stack) || "").split("\n").filter(Boolean), ours = /^(wvWrapBase\d*\/<|wvRedrawWatch\d*\/<\/<|stub\d*)@.*\/index\.js:\d+:\d+$/;
+            const at0 = all.findIndex((l) => /^_renderItem@chrome:\/\/zotero\/content\/itemTree\.js:/.test(l)) + 1;
+            const through = at0 > 0 && all.slice(at0, at0 + 3).map((l) => (ours.exec(l) || ["", ""])[1].replace(/\d+/, "")).join() === "wvWrapBase/<,wvRedrawWatch/</<,stub";
+            const frames = through ? [...all.slice(0, at0), ...all.slice(at0 + 3)] : all;
+            if (!/^Attempting to get row data for a non-existant tree row \d+$/.test(String((e && e.message) || e))) return false;
             if (!frames.some((l) => /renderHasAttachmentCell/.test(l)) || !frames.every((l) => /@chrome:\/\/zotero\/content\//.test(l))) return false;
             globalThis.debug("[wv-test] connections-window: Zotero's own row error let pass in: " + at);
             return true;
@@ -787,21 +791,34 @@ describe("Weavero — the Connections window", function () {
 
     // MJT 2026-12-31, "Positioning and size feel strange": it stood at the map's edge, 600 px from its dot, where it hid no line.
     it("the box of each paper stands beside its dot, wherever that is on the map; farther only where the center is in the way", async function () {
-        const b = now().map.box, far = [];
+        const b = now().map.box, far = [], off = [], HUB = 19;   // the center's dot and 4 px around it (connections-round.ts beside)
+        /** How near to the dot `p` a box `w` wide and `h` high can be that covers neither the center, nor its name, nor the dot, nor the dot's name. */
+        const nearest = (key, p, w, h) => {
+            const hub = hubAt(), m = now().map.mid, free = [{ x: hub.x - HUB, y: hub.y - HUB, w: 2 * HUB, h: 2 * HUB }, m, { x: p.x - p.r - 2, y: p.y - p.r - 2, w: 2 * p.r + 4, h: 2 * p.r + 4 }];
+            let d = Infinity;
+            for (let x = 4; x <= b.clientWidth - w - 4; x += 4) for (let y = 4; y <= b.clientHeight - h - 4; y += 4) {
+                const at = Math.hypot(Math.max(x - p.x, 0, p.x - x - w), Math.max(y - p.y, 0, p.y - y - h)) - p.r;
+                if (at < d && !free.some((f) => f.x < x + w && f.x + f.w > x && f.y < y + h && f.y + f.h > y) && !now().map.byName.under(key, x, y, w, h)) d = at;
+            }
+            return d;
+        };
         try {
             for (const s of state().scene.spots.filter((p) => !p.off)) {
                 now().map.show(s.key);
                 const t = tip(), p = state().at.get(s.key), l = t.offsetLeft, o = t.offsetTop;
                 assert.isFalse(t.hidden, "fixture: its words");
                 far.push(Math.hypot(Math.max(l - p.x, 0, p.x - l - t.offsetWidth), Math.max(o - p.y, 0, p.y - o - t.offsetHeight)) - p.r);
+                const d = far[far.length - 1];
+                // In a small window the center and its name fill much of the map (GitHub's Windows, 2027-01-01: 193 px, where a limit of 160 was written here).
+                if (d > 18) { const n = nearest(s.key, p, t.offsetWidth, t.offsetHeight); off.push(Math.round(d) + " px, " + Math.round(n) + " at the nearest"); if (d > n + 24) off.push("TOO FAR: " + s.name); }
             }
         }
         finally { now().map.quiet(); }
         far.sort((x, y) => x - y);
-        await tell("box to dot, " + far.length + " papers on " + b.clientWidth + " x " + b.clientHeight + ": middle " + Math.round(far[far.length >> 1]) + ", farthest " + Math.round(far[far.length - 1]) + " px");
+        await tell("box to dot, " + far.length + " papers on " + b.clientWidth + " x " + b.clientHeight + ": middle " + Math.round(far[far.length >> 1]) + ", farthest " + Math.round(far[far.length - 1]) + " px; " + off.join("; "));
         assert.isAbove(far.length, 10, "fixture");
         assert.isAtLeast(far.filter((d) => d <= 18).length, far.length * 0.75, "beside its dot: " + far.map(Math.round).join());
-        assert.isBelow(far[far.length - 1], 160, "none at the other end of the map");
+        assert.deepEqual(off.filter((x) => x.startsWith("TOO FAR")), [], "farther only where the center is in the way: " + off.join("; "));
     });
 
     // MJT 2026-12-27: "One click brings both: fix the lines around that point and show the popup. So escape should discard both at once also."
@@ -3073,8 +3090,8 @@ describe("Weavero — the Connections window", function () {
         assert.deepEqual(errors, []);
     });
 
-    it("Zotero 10's own error of a row that is gone passes; with a frame of Weavero's, or without the look for a file, it does not", function () {
-        const Z = "chrome://zotero/content/", ten = parseInt(Zotero.version, 10) === 10;
+    it("Zotero's own error of a row that is gone passes; with a frame of Weavero's, or without the look for a file, it does not", function () {
+        const Z = "chrome://zotero/content/";
         const top = ["_getRowData@" + Z + "collectionViewItemTree.js:1287:13", "_renderItem@" + Z + "itemTree.js:2213:24", "invalidateRow@" + Z + "itemTree.js:980:57"], look = "renderHasAttachmentCell/</<@" + Z + "itemTreeRow.js:443:24";
         const kept = (frames, message = "Attempting to get row data for a non-existant tree row 1") => {
             errors.length = 0;
@@ -3083,7 +3100,13 @@ describe("Weavero — the Connections window", function () {
             Zotero.logError(e);
             return errors.splice(0).length;
         };
-        assert.strictEqual(kept([...top, look]), ten ? 0 : 1, "Zotero's own");
+        assert.strictEqual(kept([...top, look]), 0, "Zotero's own");
+        const W = "@jar:file:///p/weavero.xpi!/content/scripts/index.js:1:1", through = ["wvWrapBase/<" + W, "wvRedrawWatch/</<" + W, "stub2" + W], [a, b, ...rest] = top;
+        assert.strictEqual(kept([a, b, ...through, ...rest, look]), 0, "Zotero's own, the row asked for through Weavero's wrap");
+        assert.strictEqual(kept([a, b, ...through, ...rest]), 1, "the wrap, no look for a file");
+        assert.strictEqual(kept([a, b, ...through, ...rest, "wvRedrawUnlessDrawn/<" + W, look]), 1, "the wrap, and a redraw Weavero asked for");
+        assert.strictEqual(kept([a, ...through, b, ...rest, look]), 1, "the wrap's frames at another place");
+        assert.strictEqual(kept([a, b, ...through.slice(1), ...rest, look]), 1, "a part of the wrap's frames");
         assert.strictEqual(kept([...top, "_wvConnPass@jar:file:///p/weavero.xpi!/content/scripts/index.js:1:1", look]), 1, "a frame of Weavero's");
         assert.strictEqual(kept(top), 1, "no look for a file");
         assert.strictEqual(kept([...top, look], "another error"), 1, "another message");

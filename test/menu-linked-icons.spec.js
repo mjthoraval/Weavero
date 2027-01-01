@@ -78,7 +78,6 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
     });
 
     it("Zotero's collection menu: Open in New Tab / Window have one icon each, Zotero's or the stand-in's", async function () {
-        if (Zotero.isMac) this.skip();   // macOS hides these menus' icons (Zotero's macOS-hide-menu-icons)
         const doc = win.document;
         const menu = doc.getElementById("zotero-collectionmenu");
         if (!menu) wvT.absent("#zotero-collectionmenu");
@@ -132,8 +131,10 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
         for (const [id, file] of [["openInNewTab", "new-tab.svg"], ["openInNewWindow", "new-window.svg"]]) {
             const el = menu.querySelector(":scope > #" + id);
             if (!el) wvT.absent("#" + id);
-            const ours = rules.filter(r => r.icon.includes(file) && el.matches(r.sel) && r.media.every(m => win.matchMedia(m).matches));
+            const fits = rules.filter(r => r.icon.includes(file) && el.matches(r.sel)), ours = fits.filter(r => r.media.every(m => win.matchMedia(m).matches));
             const theirs = el.classList.contains("zotero-menuitem-" + file.replace(".svg", ""));
+            // A Mac's menus carry no icons (Zotero's macOS-hide-menu-icons): the stand-in is written for the same entries, and holds on none there.
+            if (Zotero.isMac) { assert.deepEqual([fits.length, ours.length], [theirs ? 0 : 1, 0], id + ": [the stand-in's rules for it, those that hold on a Mac]"); continue; }
             assert.strictEqual(ours.length + (theirs ? 1 : 0), 1, id + ": one icon, Zotero's (" + theirs + ") or ours ("
                 + rules.map(r => r.sel + " @" + r.media.join(",") + " -> " + r.icon).join(" | ") + ")");
             assert.isTrue(await loads("chrome://zotero/skin/16/universal/" + file), file + " exists");
@@ -141,9 +142,9 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
     });
 
     it("the menu drawn: a picture in the two entries, none and no broken one in Mark Feed as Read", async function () {
-        if (Zotero.isMac) this.skip();   // macOS hides these menus' icons
         const doc = win.document, menu = /** @type {any} */ (doc.getElementById("zotero-collectionmenu")), zp = /** @type {any} */ (win.ZoteroPane);
         if (typeof zp.openCollectionsInNewTab !== "function") return;   // Zotero 10: no such entries, and Gecko 140 draws no broken picture
+        if (Zotero.isMac) this.skip();   // macOS draws this menu itself, without icons: nothing of it to measure (the rules: the case before)
         await zp.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
         menu.openPopupAtScreen(win.mozInnerScreenX + 40, win.mozInnerScreenY + 40, true);
         try {
@@ -213,6 +214,6 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
         wv._wvUnwireMenuSquaresFix(win);
         assert.notOk(doc.getElementById("wv-menusq-fix"), "removed");
         wv._wvWireMenuSquaresFix(win);
-        if (!Zotero.isMac) assert.strictEqual(!!doc.getElementById("wv-menusq-fix"), !["new-tab", "new-window", "blank"].every((k) => lib.wvMenuSqZoteroHas(doc, k)), "back, where Zotero lacks one");
+        assert.strictEqual(!!doc.getElementById("wv-menusq-fix"), !["new-tab", "new-window", "blank"].every((k) => lib.wvMenuSqZoteroHas(doc, k)), "back, where Zotero lacks one");
     });
 });

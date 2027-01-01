@@ -45,6 +45,16 @@ describe("modules/filter-fresh -- the filter's view carried over a change", () =
         }
     });
 
+    it("the numbers put right here hold: the items known meanwhile are of before, and forgotten", () => {
+        const a = make([1, 2, 3], [0, 1], 2), rp = a.rp as { _wvOver?: unknown };
+        wins = [a]; front = a;
+        on[0]!("modify", "item", [1]);
+        rp._wvOver = [{ treeViewID: 1 }];
+        a.rp._rows.splice(0, 3, ...[2, 3, 1].map(row));
+        on[1]!("modify", "item", [1]);
+        assert.deepEqual([shown(a), rp._wvOver], [[2, 1], null]);
+    });
+
     it("the notice after the lists never came: what was noted then is not used later", () => {
         for (const [ms, ids] of [[3000, [2, 4, 1]], [11000, [2, 3, 5]]] as [number, number[]][]) {
             const a = make([1, 2, 3, 4, 5], [0, 1, 3], 2);

@@ -1,11 +1,13 @@
 // What the items filter shows of Zotero's rows, as numbers into them (filter.ts `_wvFilterPatchInstall`).
 
-interface Row { id?: number | string; ref?: unknown }
+interface Row { id?: number | string; ref?: unknown; isOpen?: boolean }
 /** `keep[i]` = the place in `rows` of the i-th row shown. */
 export interface WvFilterView { keep: number[]; keepRowsLen: number; rows: ArrayLike<unknown> }
-type Hand = Pick<Event, "eventPhase" | "type" | "target"> & { detail?: number };
+type Hand = Pick<Event, "eventPhase" | "type" | "target"> & { detail?: number; key?: string; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; shown?: unknown[] };
 /** The row pressed: its number, and what it showed as the button went down (undefined = drawn before anyone took note). */
 interface Press { row: object; n: number; item: WvKept | null | undefined }
+/** The filter's translation, put on the list and taken off it (filter.ts, `_wvFilterPatchInstall`); `back`: the arrow that closes a paper. */
+export interface WvLender { on(): void; off(): void; back: string }
 /** Zotero's row provider, with what the filter puts on it. */
 export interface WvViewHost {
     _rows: Row[];
@@ -18,6 +20,8 @@ export interface WvViewHost {
     _wvSelectionAnew?: (() => void) | null;
     /** While Zotero makes its rows anew: what was selected, the items themselves. */
     _wvHeld?: WvKept[] | null;
+    /** How many times that was done: the number of the newest (`wvHeldOver`). */
+    _wvHolds?: number;
     /** The last choice made in this list (`wvChose`), and how many there were. */
     _wvChoice?: { n: number; items: WvKept[]; hand: boolean } | null;
     /** How many choices there were when the change under way began (`wvNotifyWork`). */
@@ -25,6 +29,12 @@ export interface WvViewHost {
     /** The click or the key seen last, and the row it was on (`wvHandSeen`). */
     _wvHand?: Hand | null;
     _wvPress?: Press | null;
+    /** While the filter's numbers are off: those of before, and the items they named, which the screen still shows (`wvWasShown`). */
+    _wvWas?: { view: WvFilterView; items: unknown[] } | null;
+    /** The numbers given back for one key (`lend`). */
+    _wvLent?: WvFilterView | null;
+    /** There while the filter's translation is on the list. */
+    _wvOrigGetRow?: unknown;
     /** How many wait for a choice (`wvLastChoice`). */
     _wvWaits?: number;
     /** While the filter's numbers are off or out of date: the items selected, as last known by item (`wvHeldBack`). */
@@ -55,10 +65,12 @@ function selectedNow(rp: WvViewHost): WvKept[] | null {
     return Array.from(sel.selected, (i) => rp._rows[v.keep[i] as number]?.ref as WvKept | undefined).filter((o): o is WvKept => !!o);
 }
 
+const numbers = (rp: WvViewHost) => (rp._wvFilterView && !wvViewStale(rp) ? rp._wvFilterView : null);
+
 /** The item under a number, as the list is read now: among the rows shown, or, with the filter's numbers off or out of date,
  *  in the whole list. */
 function itemAt(rp: WvViewHost): (i: number) => WvKept | undefined {
-    const v = rp._wvFilterView && !wvViewStale(rp) ? rp._wvFilterView : null;
+    const v = numbers(rp);
     return (i) => rp._rows[v ? v.keep[i] as number : i]?.ref as WvKept | undefined;
 }
 
@@ -66,11 +78,19 @@ function itemAt(rp: WvViewHost): (i: number) => WvKept | undefined {
  *  change under a search: the file selected was then nothing, or its whole paper, which Move to Trash took (2026-12-31).
  *  So the items selected are held meanwhile, and whoever notes the selection takes them. `named` = what was selected, by
  *  item, when the numbers do not hold; null = nobody can say, and nothing is selected then, never another row.
- *  Gives back what is held; null with no filter on. */
+ *  Gives back what is held; null with no filter on. Each is counted in `_wvHolds`, first of all: whoever asked ends it by its number. */
 export function wvHold(rp: WvViewHost & { _wvOrigGetRow?: unknown }, named: () => WvKept[] | null): WvKept[] | null {
+    rp._wvHolds = (rp._wvHolds || 0) + 1;
     const held = rp._wvHeld = rp._wvOrigGetRow ? selectedNow(rp) || named() || [] : null, sel = rp.itemTree && rp.itemTree.selection;
     if (held && !held.length && sel && sel.selected.size && sel.clearSelection) sel.clearSelection();   // the old numbers would name other rows
     return held;
+}
+
+/** The rows are made: hold number `n` is over, unless a newer one has begun. Two changes close together: Zotero begins the
+ *  second one's rows before our work after the first one's, whose end wiped what the second held. Nobody knew the paper
+ *  clicked any more, and nothing was selected (2026-12-31; guard test/filter-edit-rows.spec.js). */
+export function wvHeldOver(rp: WvViewHost, n: number): void {
+    if (rp._wvHolds === n) rp._wvHeld = null;
 }
 
 /** The papers and files above those rows: open, since the rows were on screen. */
@@ -94,32 +114,148 @@ export function wvRowDrawn(rp: WvViewHost, row: object, i: number): void {
 }
 
 /** A click or a key in the list, before Zotero hears of it. A press is one gesture, read once, as it begins: Zotero 10 selects
- *  when the button goes down, draws the row again, and selects once more when it is up. The second press of a double click (`detail`)
- *  belongs to the first: the row may show another paper by then. */
-export function wvHandSeen(rp: WvViewHost, e: Hand): void {
+ *  when the button goes down, and draws the row again before it tells so; it selects once more when it is up. The second press of a double click (`detail`)
+ *  means the item of the first: with the window held between them, the list was made anew, and another row stood under the pointer
+ *  (675 ms and more; 2026-12-31). Its number is the one of now. */
+export function wvHandSeen(rp: WvViewHost, e: Hand, by?: WvLender): void {
     const at = e.target as { closest?(what: string): { id: string } | null } | null, row = e.type !== "keydown" && at && at.closest ? at.closest(".row") : null;
+    const was = rp._wvPress;
     rp._wvHand = e;
-    if (!row) rp._wvPress = null;
-    else if ((e.type === "mousedown" && !((e.detail || 0) > 1)) || !rp._wvPress || rp._wvPress.row !== row) rp._wvPress = { row, n: Number(row.id.replace(/^.*-row-/, "")), item: SHOWS.get(row) };
+    if (e.type === "keydown") keySeen(rp, e, by);
+    if (!row) { rp._wvPress = null; return; }
+    const n = Number(row.id.replace(/^.*-row-/, ""));
+    if (was && (e.detail || 0) > 1) rp._wvPress = { row, n, item: was.item };
+    else if (e.type === "mousedown" || !was || was.row !== row) rp._wvPress = { row, n, item: SHOWS.get(row) };
+}
+
+/** The filter's numbers are about to be taken off: what they show is kept, for the screen goes on showing it. */
+export function wvWasShown(rp: WvViewHost): void {
+    const v = rp._wvFilterView;
+    rp._wvWas = v && v.rows.length === v.keepRowsLen ? { view: v, items: v.keep.map((i) => (v.rows[i] as Row | undefined)?.ref) } : null;
+}
+
+/** With the filter's numbers off Zotero reads the whole list: a key stepped to a row the filter hides, a letter found one, and the
+ *  list, which had more rows than the screen, was drawn whole (2027-01-01). So the numbers of the screen are given back, by
+ *  item when Zotero has made other rows since, and the selection with them. The function given back takes them off again; where
+ *  nothing was chosen meanwhile, the selection is what it was. Null: they are on, or nobody knows what the screen shows. */
+function lend(rp: WvViewHost, by: WvLender): (() => void) | null {
+    const was = rp._wvWas, sel = rp.itemTree && rp.itemTree.selection, rows = rp._rows;
+    if (!was || !sel || !sel.selected || !rp._wvFiltered || rp._wvOrigGetRow || rp._wvFilterSelfCall) return null;
+    let keep = was.view.keep;
+    if (was.view.rows !== rows || was.view.keepRowsLen !== rows.length) {
+        const at = new Map<unknown, number>(rows.map((r, i) => [r.ref, i]));
+        keep = was.items.map((o) => (o === undefined ? undefined : at.get(o))).filter((i): i is number => i !== undefined);
+    }
+    if (!keep.length) return null;
+    const v = { keep, keepRowsLen: rows.length, rows }, place = new Map<number, number>(keep.map((r, i) => [r, i]));
+    const old = { selected: sel.selected, focused: sel.focused, pivot: sel.pivot };
+    by.on();
+    rp._wvFilterView = rp._wvLent = v;
+    rp._wvKeepRowsLen = rows.length;
+    const mine = sel.selected = new Set(Array.from(old.selected, (i) => place.get(i)).filter((i): i is number => i !== undefined));
+    const size = mine.size, focused = sel.focused = place.get(old.focused) ?? 0, pivot = sel.pivot = place.get(old.pivot) ?? focused;
+    return () => {
+        if (rp._wvLent !== v) return;
+        rp._wvLent = null;
+        if (rp._wvFilterView !== v) return;   // the filter has judged meanwhile: its own numbers, and they stay
+        const same = sel.selected === mine && mine.size === size && sel.focused === focused && sel.pivot === pivot;
+        const chosen = !same && wvViewStale(rp) ? new Set(Array.from(sel.selected, (i) => (rows[keep[i] as number] as Row | undefined)?.ref)) : null;
+        by.off();
+        if (same) Object.assign(sel, old);
+        else if (chosen) {   // Zotero has just put other rows in place
+            sel.selected = new Set(rp._rows.flatMap((r, i) => (r.ref !== undefined && chosen.has(r.ref) ? [i] : [])));
+            sel.focused = sel.pivot = Array.from(sel.selected)[0] ?? 0;
+        }
+    };
+}
+
+/** Does this key step, or choose rows? One that opens or closes a paper goes by the numbers of now: the filter judges again at once. */
+function steps(rp: WvViewHost, e: Hand, by: WvLender): boolean {
+    const key = e.key || "", sel = rp.itemTree && rp.itemTree.selection, v = numbers(rp);
+    if (!sel || !sel.selected) return false;
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+        const row = rp._rows[v ? v.keep[sel.focused] as number : sel.focused];
+        return sel.selected.size < 2 && !!row && !!row.isOpen === (key !== by.back);
+    }
+    return e.ctrlKey || e.metaKey ? key.length > 1 || key.toLowerCase() === "a" : key !== "+" && key !== "-";
+}
+
+/** Zotero reckons at once where a key leads, and goes there in the next frame of the screen, when the key's own event is over: it was
+ *  not counted as a choice, and the row of before came back (2026-12-31). A key that moves is handled during that frame too. Ours is
+ *  asked for before Zotero's, so it comes first. Both times Zotero has the numbers of the screen (`lend`), and no longer: up to the
+ *  window's own turn with the key, then up to what is asked for there, the frame's last. */
+function keySeen(rp: WvViewHost, e: Hand, by?: WvLender): void {
+    const at = e.target as { ownerDocument?: { defaultView: Pick<Window, "requestAnimationFrame" | "setTimeout" | "addEventListener" | "removeEventListener"> | null } } | null;
+    const win = at && at.ownerDocument && at.ownerDocument.defaultView;
+    if (!win || !/^(Arrow.*|Home|End|Page.*|.)$/.test(e.key || "")) return;
+    const lender = by && rp._wvFiltered && steps(rp, e, by) ? by : null;
+    let late: (() => void) | null = null, shown: unknown[] | undefined;
+    if (lender) {
+        const over = lend(rp, lender), v = numbers(rp);
+        let done = false;
+        const end = () => {
+            if (done) return;
+            done = true;
+            win.removeEventListener("keydown", end);
+            if (over) over();
+            win.requestAnimationFrame(() => { if (late) late(); });
+        };
+        if (v) shown = v.keep.map((i) => rp._rows[i]?.ref);
+        win.addEventListener("keydown", end);
+        win.setTimeout(end, 0);   // should the key not come as far as the window
+    }
+    win.requestAnimationFrame(() => {
+        const now = { type: "keydown", target: null, eventPhase: 1, shown };
+        rp._wvHand = now;
+        late = lender && lend(rp, lender);
+        win.setTimeout(() => { now.eventPhase = 0; if (late) late(); }, 0);
+    });
+}
+
+/** Page Down goes to the last row that FITS in the window (windowed-list.js, `getLastVisibleRow`): in a list shorter than that, past its
+ *  end. In a list a filter narrows that number is a row of the whole list: another paper, a hidden one too, was selected, no row
+ *  was lit, and Delete took it (1.3.16 and 1.4 beta 5, Zotero 10 and 11, 2027-01-01). For this one question the list ends with the
+ *  rows shown; Zotero goes on by itself. Guard: test/filter-page-down.spec.js. */
+export function wvPageShort(rp: WvViewHost, list: { getLastVisibleRow?: () => number } | null | undefined): void {
+    if (!list || typeof list.getLastVisibleRow !== "function" || !numbers(rp)) return;
+    const last = list.getLastVisibleRow, own = Object.getOwnPropertyDescriptor(list, "getLastVisibleRow");   // title-lines.ts may have its own on it
+    list.getLastVisibleRow = () => {
+        if (own) Object.defineProperty(list, "getLastVisibleRow", own);
+        else delete list.getLastVisibleRow;
+        const n = last.call(list), now = numbers(rp);
+        return now ? Math.max(0, Math.min(n, now.keep.length - 1)) : n;
+    };
 }
 
 /** What a click or a key has just selected. Under a filter the number clicked is compared with the row pressed: the same item, and
  *  the selection is Zotero's own, one row or several; another, and the item shown is selected in its place, or nothing when it is
- *  not in the list or several rows are selected. With the filter's numbers off or out of date, Zotero reads its own. */
+ *  not in the list or several rows are selected. With the filter's numbers off or out of date, Zotero reads its own.
+ *  A key names a row the same way, by its number on the screen as it was pressed (`keySeen`); a number past
+ *  the end names nothing: in an empty list a key selected the first row of the whole one. */
 function selectedByHand(rp: WvViewHost): WvKept[] {
-    const tree = rp.itemTree, sel = tree && tree.selection, press = rp._wvPress, v = rp._wvFilterView && !wvViewStale(rp) ? rp._wvFilterView : null;
+    const tree = rp.itemTree, sel = tree && tree.selection, v = numbers(rp), hand = rp._wvHand, shown = hand && hand.shown;
     if (!tree || !sel || !sel.selected) return [];
+    const press = shown ? { n: sel.focused, item: sel.focused < shown.length ? shown[sel.focused] as WvKept | undefined : null } : rp._wvPress;
+    if (hand && shown) hand.shown = undefined;   // told once more, it is the row reached
     const at = itemAt(rp), all = () => Array.from(sel.selected, at).filter((o): o is WvKept => !!o);
-    // Zotero moves the focus to the row clicked, also when Ctrl takes it out of the selection. Elsewhere: not this click's work.
-    if (!rp._wvFiltered || rp._wvFilterSelfCall || !press || sel.focused !== press.n || !sel.selected.size) return all();
+    // Zotero moves the focus to the row clicked, also when Ctrl takes it out of the selection. Neither there nor selected: not this click's work.
+    if (!rp._wvFiltered || rp._wvFilterSelfCall || !press || (sel.focused !== press.n && !sel.selected.has(press.n)) || !sel.selected.size) return all();
     const item = press.item, alone = sel.selected.size === 1 && sel.selected.has(press.n);
     if (item === undefined ? !!v : at(press.n) === item && (v || alone)) return all();
     if (!v) rp._wvSelectionAnew = null;   // the numbers of now, from here on
-    const shown: (Row | undefined)[] = v ? v.keep.map((i) => rp._rows[i]) : rp._rows, to = item && alone ? shown.findIndex((o) => !!o && o.ref === item) : -1;
+    const list: (Row | undefined)[] = v ? v.keep.map((i) => rp._rows[i]) : rp._rows, to = item && alone ? list.findIndex((o) => !!o && o.ref === item) : -1;
     sel.selected = new Set(to < 0 ? [] : [to]);
     if (to >= 0) sel.focused = sel.pivot = to;
     if (v && tree.tree && tree.tree.invalidate) tree.tree.invalidate();   // the screen was behind
     return item && to >= 0 ? [item] : [];
+}
+
+/** A double click on row number `i`: Zotero opens the item of that number now. Under a filter that may be another one than the row
+ *  showed as it was pressed: the item it showed, to be opened in its place, or null, and nothing is opened. undefined: Zotero's own. */
+export function wvOpens(rp: WvViewHost, type: string, i: number): WvKept | null | undefined {
+    const press = rp._wvPress;
+    if (type !== "dblclick" || !rp._wvFiltered || !press || press.item === undefined) return undefined;
+    return itemAt(rp)(i) === press.item ? undefined : press.item;
 }
 
 /** Something is chosen in the list. `items` = by item (Show in Library, a note just added); without them, what the click or
@@ -135,11 +271,11 @@ export function wvChose(rp: WvViewHost | null | undefined, items?: WvKept[], own
         if (!rp._wvHand || !rp._wvHand.eventPhase) return 0;   // 0 = its handling is over
         items = selectedByHand(rp);
     }
-    if (wvViewStale(rp)) rp._wvOver = items;
+    if (wvViewStale(rp) || rp._wvLent) rp._wvOver = items;
     // Zotero notes what is selected as a search or a change begins, and puts it back once its rows are made: over the row clicked
     // meanwhile, which the next search then took for the one selected (2026-12-31).
     const tree = rp.itemTree, noted = tree && tree._cachedSelection;
-    if (tree && noted && !own && rp._wvFiltered && (noted.length || rp._wvWaits)) tree._cachedSelection = items.slice();
+    if (tree && noted && rp._wvFiltered && (noted.length || (rp._wvWaits && !own))) tree._cachedSelection = items.slice();
     if (hand && !rp._wvWaits) return 0;   // set right, and nobody asks
     rp._wvChoice = { n: choices(rp) + 1, items, hand };
     if (rp._wvHeld) rp._wvHeld = items.slice();
@@ -180,6 +316,7 @@ export function wvHeldBack(tree: WvHeldTree | null | undefined): (same: boolean)
             // Zotero's own takes the paper of a file or a highlight that is not there.
             if (want && want.length && wvViewStale(rp) && !only(want)) tree.selection.clearSelection();
         }
+        if (!wvViewStale(rp)) rp._wvWas = null;
         rp._wvOver = !wvViewStale(rp) ? null : again || !known ? want : now().filter((o): o is WvKept => !!o);
     };
 }

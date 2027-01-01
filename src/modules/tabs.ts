@@ -45,7 +45,7 @@ import { wvStartRepairBegin, type WvStartRepair } from "../lib/start-repair";
 import { wvTabSessionHooksOn, wvRestoreBegin, wvRestoreEnd, wvZoteroSession, wvBootPaneStates, wvMissingSavedTabs, wvStoppedRestoreGap, wvTabSessionRestored, wvTabSessionListRan, wvTabSessionListWent, wvOtherPluginRestores, wvTabContentType, wvOnlyTabType, wvTabSessionErrText, wvMayBeFirstWindow, wvSavedTabGone, WvBootPaneState, WvSavedTab, WvRepairTabs } from "../lib/tab-session";
 import { wvAccel } from "../lib/keys";
 import { WV_BL_PLUGIN_ID } from "./backlinks";
-import { wvSvgEl } from "../lib/svg";
+import { wvMenuPic, wvMenuPicUri, WV_PIC_ARROW, WV_PIC_CLEAR, WV_PIC_PIN } from "../lib/menu-pic";
 import { wvIsWebURL } from "../lib/links";
 import { WV_GROUPLIB_BADGE_SVG } from "../lib/library-badge";
 import { wvTabsFileName, wvTabsMenuItemOf, wvTabsMenuUnloadedRow, wvTabsMenuItemless } from "../lib/tabs-rows";
@@ -198,7 +198,7 @@ interface WvItemSection extends HTMLElement {
 }
 
 // Single source of truth for the anchor-window marker (solid Material anchor,
-// 24-unit grid). Used BOTH as an inline <svg> in the List-all-tabs Window header
+// 24-unit grid). Used BOTH as a picture in the List-all-tabs Window header
 // and as a CSS mask on the anchor window's library tab — edit here only.
 const WV_ANCHOR_VIEWBOX = "0 0 24 24";
 const WV_ANCHOR_PATH = "M17 15l1.55 1.55c-.96 1.69-3.33 3.04-5.55 3.37V11h3V9h-3V7.82C14.16 7.4 15 6.3 15 5c0-1.65-1.35-3-3-3S9 3.35 9 5c0 1.3.84 2.4 2 2.82V9H8v2h3v8.92c-2.22-.33-4.59-1.68-5.55-3.37L7 15l-4-3v3c0 3.88 4.92 7 9 7s9-3.12 9-7v-3l-4 3zM12 4c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1z";
@@ -5036,10 +5036,8 @@ class _TabsMixin {
         // Anchor (primary) window: mark it on the RIGHT of the name with an anchor
         // glyph.
         if (iconType === "anchor") {
-            const svg = wvSvgEl(doc, "svg", { viewBox: WV_ANCHOR_VIEWBOX, class: "wv-anchor-mark" });
             // Shared solid Material anchor (see WV_ANCHOR_PATH); colour from CSS.
-            wvSvgEl(doc, "path", { fill: "currentColor", d: WV_ANCHOR_PATH }, svg);
-            header.appendChild(svg);
+            wvMenuPic(doc, wvMenuPicUri(24, '<path fill="context-fill" d="' + WV_ANCHOR_PATH + '"/>'), 15, header, "wv-anchor-mark");
         }
         const cnt = doc.createElement("span");
         cnt.className = "wv-tabs-menu-library-count";
@@ -15607,17 +15605,11 @@ class _TabsMixin {
         dot.className = "wv-tabs-menu-filetype-dot";
         btn.appendChild(dot);
         // Tiny chevron — matches the look of a XUL toolbarbutton
-        // dropmarker (8×8 ▾). Inline SVG so it inherits the same
-        // currentColor treatment as the icon. Built with createElementNS
-        // (wvSvgEl, lib/svg.ts), not innerHTML: the main window is XHTML, where an
-        // innerHTML svg needs its xmlns -- without it the chrome sanitizer
-        // flattens the elements and the icon vanishes -- and with it the
-        // sanitizer logs "Removed unsafe attribute" (CON-1, 2026-11-25;
-        // guard test/tabs-menu-icons.spec.js).
+        // dropmarker (8×8 ▾), a picture in the colour of the icon
+        // (lib/menu-pic.ts; guard test/tabs-menu-icons.spec.js).
         const chev = wvHtmlEl(doc, "span");
         chev.className = "wv-tabs-menu-filetype-chev";
-        const chevSvg = wvSvgEl(doc, "svg", { width: 8, height: 8, viewBox: "0 0 8 8", fill: "currentColor" }, chev);
-        wvSvgEl(doc, "path", { d: "M1 2.5h6L4 6z" }, chevSvg);
+        wvMenuPic(doc, WV_PIC_ARROW, 8, chev);
         btn.appendChild(chev);
         // Before Gecko's default action focuses the button (Windows, Linux):
         // did the open popup hold the focus? Its close puts it back in
@@ -15675,11 +15667,7 @@ class _TabsMixin {
         clearBtn.type = "button";
         clearBtn.title = wvStr("weavero-tabs-filter-clear");
         clearBtn.setAttribute("aria-label", clearBtn.title);
-        // DOM-built SVG (see the chevron above: CON-1).
-        const clearSvg = wvSvgEl(doc, "svg", { width: 14, height: 14, viewBox: "0 0 14 14" }, clearBtn);
-        wvSvgEl(doc, "circle", { cx: 7, cy: 7, r: 7, fill: "#808080" }, clearSvg);
-        wvSvgEl(doc, "line", { x1: 4, y1: 4, x2: 10, y2: 10, "stroke-width": 1.5, stroke: "#fff" }, clearSvg);
-        wvSvgEl(doc, "line", { x1: 10, y1: 4, x2: 4, y2: 10, "stroke-width": 1.5, stroke: "#fff" }, clearSvg);
+        wvMenuPic(doc, WV_PIC_CLEAR, 14, clearBtn);
         // Visibility + input-room reserved via a panel class (CSS in constants;
         // the row uses absolute-positioned buttons, not flex).
         const syncClear = () => { panel.classList.toggle("wv-tabs-filter-hastext", !!String(input.value || "")); };
@@ -16503,14 +16491,9 @@ class _TabsMixin {
             if (des instanceof Set) { if (!des.has(tabId)) return; }
             else if (!this._pinnedTabsHas(key.libraryID, key.itemKey)) return;
 
-            // Inline SVG pushpin — themed via currentColor so it adapts
-            // to light / dark mode. Built via createElementNS (SVG namespace)
-            // because innerHTML on an HTML span doesn't reliably create
-            // SVG-namespaced children in Gecko's chrome context.
+            // The pushpin, a picture in the colour of the row's words (lib/menu-pic.ts).
             const span = wvHtmlEl(doc, "span", "wv-tabs-menu-pin-icon");
-            const svg = wvSvgEl(doc, "svg", { viewBox: "0 0 16 16", width: "12", height: "12", fill: "currentColor" });
-            wvSvgEl(doc, "path", { d: "M9.5 0v4l2 2v2H8.7L8 14.5 7.3 8H4.5V6l2-2V0h3z" }, svg);
-            span.appendChild(svg);
+            wvMenuPic(doc, WV_PIC_PIN, 12, span);
             // Insert just BEFORE the row's close (×) button so the close
             // stays at the row's right edge on hover — Firefox-style:
             // [icon] [title] ........ [pin] [×]. If the row has no close

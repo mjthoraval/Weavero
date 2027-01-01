@@ -50,6 +50,7 @@ import { wvLibrariesToLoad, wvLoadLibraries } from "../lib/load-items";
 import { wvAccel } from "../lib/keys";
 import { wvCloneFor } from "../lib/xray";
 import { wvSvgEl } from "../lib/svg";
+import { wvMenuPic, WV_PIC_ARROW, WV_PIC_CLEAR } from "../lib/menu-pic";
 import { WV_LINK_MENU_ICON } from "../lib/link-glyph";
 import { wvStageNativeUndo } from "./undo";
 import { wvPrevHlLate } from "./preview-highlight";
@@ -4868,7 +4869,6 @@ class _ReaderMixin {
                 "  color: var(--fill-secondary);",
                 "}",
                 "#wv-wtl-list .row:is(.selected, [data-selected=\"true\"]) .wv-tabs-menu-pin-icon { color: inherit; }",
-                "#wv-wtl-list .row .wv-tabs-menu-pin-icon svg { width: 12px; height: 12px; }",
                 /* File-type filter popup + settings popup — HTML divs mounted
                    inside the wrapper. Mirror constants.ts #wv-tabs-menu-*-popup. */
                 "#wv-wtl-filetype-popup, #wv-wtl-settings-popup { scrollbar-width: thin; }",
@@ -6950,7 +6950,7 @@ class _ReaderMixin {
             wtlClear.type = "button";
             wtlClear.title = wvStr("weavero-common-clear-search");
             wtlClear.setAttribute("aria-label", wvStr("weavero-common-clear-search"));
-            wtlClear.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="7" fill="#808080"/><line x1="4" y1="4" x2="10" y2="10" stroke-width="1.5" stroke="#fff"/><line x1="10" y1="4" x2="4" y2="10" stroke-width="1.5" stroke="#fff"/></svg>';
+            wvMenuPic(doc, WV_PIC_CLEAR, 14, wtlClear);
             wtlClear.addEventListener("click", (e: any) => {
                 try {
                     e.stopPropagation(); e.preventDefault();
@@ -6982,11 +6982,7 @@ class _ReaderMixin {
             funnel.appendChild(dot);
             const chev: any = wvHtmlEl(doc, "span");
             chev.className = "wv-wtl-filetype-chev";
-            chev.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" "
-                + "width=\"8\" height=\"8\" viewBox=\"0 0 8 8\" "
-                + "fill=\"currentColor\">"
-                + "<path d=\"M1 2.5h6L4 6z\"/>"
-                + "</svg>";
+            wvMenuPic(doc, WV_PIC_ARROW, 8, chev);
             funnel.appendChild(chev);
             funnel.addEventListener("click", (e: any) => {
                 try { e.stopPropagation(); e.preventDefault(); } catch (er) {}

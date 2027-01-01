@@ -101,6 +101,28 @@ describe("Weavero — a bookmark's right-click menu: New Folder beside it, label
         assert.equal(r.siblings[r.index - 1], "wvgf-in", "right after the bookmark: " + JSON.stringify(r));
     });
 
+    it("Delete, a bookmark put before it while its menu is open: the one of the menu goes, the others stay", async function () {
+        const list = wv._bmDoc.bookmarks.find((b) => b.id === "wvgf-f").children, ids = () => wv._bmDoc.bookmarks.find((b) => b.id === "wvgf-f").children.map((b) => b.id);
+        const was = ids(), kept = list.slice();
+        list.splice(1, 0, node("wvgf-doomed"));
+        try {
+            const m = await openRowMenu(wv._bmFlatten().find((b) => b.id === "wvgf-doomed"));
+            list.splice(0, 0, node("wvgf-first"));
+            const label = wvT.lib().wvStr("weavero-menu-bm-delete");
+            const mi = [...m.querySelectorAll(":scope > menuitem")].find((x) => x.getAttribute("label") === label);
+            assert.ok(mi, "Delete on the menu");
+            command(mi);
+            closeMenu();
+            assert.ok(await wvT.waitFor(() => !ids().includes("wvgf-doomed"), 5000, 50), "the one of the menu is gone");
+            assert.deepEqual(ids(), ["wvgf-first", ...was], "and no other");
+        }
+        finally {
+            closeMenu();
+            wv._bmDoc.bookmarks.find((b) => b.id === "wvgf-f").children = kept;
+            await wv._bmPersistSilent();
+        }
+    });
+
     it("in a menu with icons, every entry's label starts in one column (a pin's menu, a bookmark's, a section's)", async function () {
         if (Zotero.isMac) this.skip();   // platform: macOS draws no menu icons (Zotero's macOS-hide-menu-icons)
         for (const id of ["wvgf-pin", "wvgf-root", "wvgf-sec"]) {

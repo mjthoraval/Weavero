@@ -58,6 +58,7 @@ import { wvSplitPickerFill, wvSplitPickerRenew } from "./tab-split-picker";
 import { wvMMRegister, wvMenuImage, wvMMUnregister } from "../lib/menu";
 import { wvPaneEdit, wvSplitHold } from "../lib/split-hold";
 import { WV_SPLIT_ICON, WV_SPLIT_SEPARATE_ICON, WV_SPLIT_REVERSE_ICON } from "../lib/split-glyph";
+import { wvAcrossBack, wvAcrossLeft } from "../lib/split-across";
 import { wvSplitFocusBack, wvSplitFocusLate, wvSplitFocusOut } from "../lib/split-focus";
 import { wvTabAtPlace, wvTabPlace } from "../lib/tab-place";
 import { refsActIconURI } from "./refs";
@@ -1072,6 +1073,7 @@ class _TabSplitMixin {
             for (const el of Array.from(deck.children) as any[]) {
                 if (want.has(el.id)) continue;
                 if (el.classList.contains("wv-tsplit-panel")) {
+                    wvAcrossLeft(el, Zotero.Reader.getByTabID(el.id));
                     el.classList.remove("wv-tsplit-panel", "wv-tsplit-active");
                     el.removeAttribute("data-wv-side");
                     el.style.removeProperty("flex");
@@ -1088,6 +1090,7 @@ class _TabSplitMixin {
             if (!s) {
                 const wasSplit = deck.hasAttribute("wv-tsplit");
                 if (wasSplit) deck.removeAttribute("wv-tsplit");
+                wvAcrossBack(doc.getElementById(sel), null);
                 if (layer) { layer.hidden = true; layer.textContent = ""; }
                 this._wvTabSplitObserve(win, false);
                 const pane = doc.getElementById("zotero-context-pane");
@@ -1144,7 +1147,7 @@ class _TabSplitMixin {
             this._wvTabSplitObserve(win, true);
             // The other side's reader keeps drawing (reader.ts wraps the activity).
             for (const id of [s.left, s.right]) {
-                try { const r = id && Zotero.Reader.getByTabID(id); if (r && typeof r._updateDocShellActivity === "function") r._updateDocShellActivity(); } catch (e) {}
+                try { const r = id && Zotero.Reader.getByTabID(id); if (r && typeof r._updateDocShellActivity === "function") r._updateDocShellActivity(); if (r) wvAcrossBack(doc.getElementById(id), r); } catch (e) {}
             }
             // A timer, not requestAnimationFrame: a hidden or covered window
             // suspends rAF, and the layer (splitter, footer, picker) would never draw.

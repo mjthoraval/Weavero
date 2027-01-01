@@ -1404,14 +1404,15 @@ describe("Weavero — backups of Weavero's own data", function () {
             finally { Zotero.File.getContents = orig; clearKeep(); }
         });
         it("the settings of before refused for good: said half done, and their file stays", async function () {
-            if (Zotero.isWin) this.skip();   // no such refusal by a file's permissions there
             try {
                 const { b1 } = await ended(true);
-                await IOUtils.setPermissions(BEFORE(), 0, false);
+                // Windows takes no reading away by a file's permissions: a folder of its name, which no reading gets through.
+                if (Zotero.isWin) { await IOUtils.remove(BEFORE()); await IOUtils.makeDirectory(BEFORE()); }
+                else await IOUtils.setPermissions(BEFORE(), 0, false);
                 assert.deepEqual((await failed(b1)).slice(0, 2), [false, true]);
                 assert.isTrue(await IOUtils.exists(BEFORE()), "kept");
             }
-            finally { await IOUtils.remove(BEFORE(), { ignoreAbsent: true }); clearKeep(); }
+            finally { await IOUtils.remove(BEFORE(), { ignoreAbsent: true, recursive: true }); clearKeep(); }
         });
         it("a text setting without a default that only the backup had: emptied when the settings are put back, so it can be saved again", async function () {
             const K = "wvTestBkBefore" + Date.now(), prefs = Services.prefs.getBranch("extensions.zotero.weavero.");

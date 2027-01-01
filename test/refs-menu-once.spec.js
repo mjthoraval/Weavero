@@ -305,7 +305,9 @@ describe("Weavero — references: the card's menu opens once, at its final size"
             win.moveTo(s.availLeft, s.availTop); win.resizeTo(s.availWidth, s.availHeight);
             await wvT.sleep(500);   // fixed-wait: the window takes its place
             (doc.body || doc.documentElement).appendChild(row);
-            const foot = s.availTop + s.availHeight - win.mozInnerScreenY;
+            // Windows lets a menu lie over the taskbar (nsMenuPopupFrame.cpp, GetConstraintRect): its room ends with the screen there
+            // (GitHub's, 2027-01-01: a menu whole at 761 px of 768, the taskbar from 720).
+            const foot = (Zotero.isWin ? s.top + s.height : s.availTop + s.availHeight) - win.mozInnerScreenY;
             row.style.top = "60px";
             const plain = await open(), high = plain.menu[3] - plain.menu[1];
             assert.isAtLeast(plain.menu[1], plain.line[1] - 6, "room enough: under its line " + JSON.stringify(plain));

@@ -42,7 +42,7 @@ describe("modules/connections-refs -- the DOI added to an item, and a press that
     /** The offer of FOUND for `it` drawn; `meanwhile`; then the press on Add DOI to Item. */
     const add = async (it: any, meanwhile: () => void = () => {}): Promise<string> => {
         const box = new El(doc), bar = new El(doc);
-        c.found.set(it.id, { doi: FOUND, said: "Hollis 1981, Rough plates" });
+        c.found.set(it.id, { text: "", doi: FOUND, said: "Hollis 1981, Rough plates" });   // no author, no year: no text to ask by
         c.panel(round([1]), []).bar(bar);
         c.offer(box, it, c.found.get(it.id));
         meanwhile();
@@ -172,6 +172,31 @@ describe("modules/connections-refs -- the DOI added to an item, and a press that
             expect(group()).to.equal("nodoi");
             its[7].f.date = "1981";
             expect(group()).to.equal("found");
+        });
+        it("nor is it written by a press on the offer still there: it is another paper's by now", async () => {
+            says = { doi: FOUND, error: false, said: "Hollis 1981, Rough plates" };
+            expect(await look()).to.equal("found");
+            const box = new El(doc);
+            c.panel(R(), [0]).inserts[1].draw(box);
+            const add = box.all().find((e) => e.on.length && e.textContent === wvStr("weavero-conn-refs-doi-add", null, null))!;
+            its[7].f.title = "Smooth plates at high pressure";
+            add.press();
+            await settle();
+            expect([its[7].f.DOI, saves]).to.deep.equal(["", 0]);
+            expect([group(), c.late]).to.deep.equal(["nodoi", null], "the offer goes, without a word");
+        });
+        it("the same DOI found again for a corrected title: a new offer, whose press writes it", async () => {
+            says = { doi: FOUND, error: false, said: "Hollis 1981, Rough plates" };
+            await look();
+            const old = c.panel(R(), [0]).inserts[1].key;
+            its[7].f.title = "Rough plates at low pressure";
+            expect(await look()).to.equal("found");
+            const now = c.panel(R(), [0]).inserts[1], box = new El(doc);
+            expect(now.key).to.not.equal(old, "or the list would keep the old one, whose press writes nothing");
+            now.draw(box);
+            box.all().find((e) => e.on.length && e.textContent === wvStr("weavero-conn-refs-doi-add", null, null))!.press();
+            await settle();
+            expect([its[7].f.DOI, saves]).to.deep.equal([FOUND, 1]);
         });
         it("one drawing of the list reads the DOI of each item once", async () => {
             let read = 0;

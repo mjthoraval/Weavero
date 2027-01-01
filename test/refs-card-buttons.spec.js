@@ -382,7 +382,7 @@ describe("Weavero — references: the card's button line, the library button and
             assert.deepEqual(entries.map(e => plain(e.getAttribute("label"))), [userLibName(), "wv-card-group", LONG], "every library, the name part's (the citing paper's) first");
             assert.match(String(entries[0].getAttribute("image")), /\/library\.svg$/, "My Library's icon");
             assert.match(String(entries[1].getAttribute("image")), /\/library-group\.svg$/, "a group's icon");
-            assert.isTrue(sub.hasAttribute("nonnative"), "Gecko draws it, never macOS (refsMenuNonNative)");
+            assert.isTrue(sub.hasAttribute("nonnative"), "Gecko draws it, never macOS (lib/menu.ts wvMenuNonNative)");
             entries[1].doCommand();
             assert.ok(await wvT.waitFor(() => calls.length || null, 3000, 20), "the entry shows its copy");
             assert.deepEqual(calls, [["library", threeG.id]], "the group's copy");

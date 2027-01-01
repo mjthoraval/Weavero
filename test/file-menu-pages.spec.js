@@ -146,7 +146,8 @@ describe("Weavero — its pages in Zotero's File menu: icons, lines, one column"
                 assert.isOk(await wvT.waitFor(() => Array.from(file().querySelectorAll(":scope > .menu-type-library")).every((e) => e.hidden), 8000, 50), "fixture: File is switched to " + what);
                 await told(file(), (menu) => {
                     const list = shown(menu), g = group(list);
-                    assert.deepEqual(g, { on: PAGES, above: g.above === "top" ? "top" : "sep", below: "sep" }, what + ": " + JSON.stringify(list));
+                    // A Mac has Quit in its own menu, so here nothing may come after ours: then no line either (`faults`).
+                    assert.deepEqual(g, { on: PAGES, above: g.above === "top" ? "top" : "sep", below: Zotero.isMac && g.below === "end" ? "end" : "sep" }, what + ": " + JSON.stringify(list));
                     assert.deepEqual(faults(list), [], what + ": " + JSON.stringify(list));
                     if (typed) assert.include(list, typed, "fixture: " + what);
                 });

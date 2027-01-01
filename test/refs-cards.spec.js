@@ -765,6 +765,34 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         await wvT.waitFor(() => (wv._wvRefsEntriesNow.get(id) || []).length === 5, 10000, 100);
     });
 
+    // The ring named its reference by its place in the list, looked up in the list of the moment: a list read again (a new
+    // version of the file synced) is there before its rings are drawn, while the library's index is awaited.
+    it("a ring in the reference list's margin opens its own reference, the list read again since it was drawn", function () {
+        const id = reader.itemID, was = wv._wvRefsEntriesNow.get(id), own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsWebMenu"), menu = wv._wvRefsWebMenu;
+        const ring = pv._iframeWindow.document.querySelector(".wv-refs-marks .wv-refs-bibmark[data-wv-refs-entry='1'][data-wv-refs-kind='web']");
+        assert.isOk(ring, "fixture: [2] has its grey ring");
+        const opened = [];
+        try {
+            wv._wvRefsWebMenu = (_r, entry) => { opened.push(entry && entry.text); };
+            const click = () => ring.dispatchEvent(new (Cu.waiveXrays(pv._iframeWindow).MouseEvent)("click", Cu.cloneInto({ bubbles: true, cancelable: true, button: 0 }, pv._iframeWindow)));
+            click();
+            assert.deepEqual(opened.splice(0), [was[1].text], "fixture: a click opens [2]'s card");
+            wv._wvRefsEntriesNow.set(id, was.slice(1).map((e) => ({ ...e })));   // the new version lists [1] no more
+            click();
+            assert.isTrue(opened.every((t) => t === was[1].text), "never another reference's card, whose button adds it: " + JSON.stringify(opened));
+            // What every mark's menu reads, a coloured one's too: the places cited, "which one is it".
+            assert.equal((wv._wvRefsEntryOfEl(reader, ring) || {}).text, was[1].text, "its entry is its own");
+            wv._wvRefsEntriesNow.set(id, [{ ...was[2] }, { ...was[1] }]);   // still listed, at another place, the ring not drawn again
+            opened.length = 0;
+            click();
+            assert.deepEqual(opened, [was[1].text], "listed elsewhere now: its own card");
+        }
+        finally {
+            if (own) wv._wvRefsWebMenu = menu; else delete wv._wvRefsWebMenu;
+            wv._wvRefsEntriesNow.set(id, was);
+        }
+    });
+
     it("steps aside where Zotero has its own card over the link", async function () {
         // A citation of Zotero's crossing [3], with a reference elsewhere than the
         // link's destination: R2 leaves the link alone (and WV-TEMP-134867, which

@@ -318,6 +318,7 @@
             /^Weavero — a disable leaves no Weavero code in Zotero Zotero 9\/10: /,
             /^Weavero — List all Tabs: the funnel's and the gear's popups are never cut by the menu a reader window's tab list/,
             /^Weavero — List all Tabs: the clear button of Search Tabs follows the field a reader window's list/,
+            /^Weavero — the small icons of List all Tabs are pictures a reader window's list/,
             /^Weavero — text and marks on the accent, outside the researcher pages, are readable whatever the accent a reader window's List all Tabs/,
             /^Weavero — a closed reader or window is not kept alive three reader windows/,
             // A document opened in a window is a main window's reader tab there
@@ -390,7 +391,7 @@
             return p[name];
         },
         /** A TRUSTED key in `w`, as a real one: the window's own default actions run (Tab moves the focus, Enter presses the
-         *  focused button), which no dispatched event does. `mods`: { shift, ctrl, alt }. */
+         *  focused button), which no dispatched event does. `mods`: { shift, ctrl, alt, meta } (meta: a Mac's Command key). */
         realKey(w, key, mods) {
             const C = /** @type {any} */ (Components);
             const t = C.classes["@mozilla.org/text-input-processor;1"].createInstance(C.interfaces.nsITextInputProcessor);
@@ -401,6 +402,7 @@
             if (mods && mods.shift) held.push(K("Shift", "ShiftLeft", 16));
             if (mods && mods.ctrl) held.push(K("Control", "ControlLeft", 17));
             if (mods && mods.alt) held.push(K("Alt", "AltLeft", 18));
+            if (mods && mods.meta) held.push(K("Meta", "MetaLeft", 91));
             for (const m of held) t.keydown(m);
             const letter = /^[a-z]$/i.test(key) ? key.toUpperCase() : "";   // Gecko refuses a `code` that names no key: "KeyX", not "x"
             const ev = letter ? K(key, "Key" + letter, letter.charCodeAt(0)) : K(key, key === " " ? "Space" : key, codes[key] || 0);
@@ -784,10 +786,12 @@
             });
             return !!(await wvT.waitFor(() => (closing() ? null : true), ms || 5000, 25));
         },
-        /** Erase items, ignoring ones already gone. */
+        /** Erase items, ignoring ones already gone. An editor that stays open on a note is told to save no more: its late save found
+         *  the note gone, and Zotero called crash() for the rest of the run (1.3.17's gate, 2027-01-01). */
         async erase(...items) {
             for (const it of items) {
                 try { if (it && it.id && it.isNote && it.isNote()) await wvT.noteEditorsClosed(it); } catch (e) {}
+                for (const i of (Zotero.Notes && Zotero.Notes._editorInstances) || []) { try { if (it && i._item && i._item.id === it.id) i._disableSaving = true; } catch (e) {} }
                 try { if (it) await it.eraseTx(); } catch (e) {}
             }
         },
@@ -940,7 +944,7 @@
             // `wvRedrawUnwatch`): is a filter on, the last click and press, who waits for a choice, what is over the
             // numbers, the last choice. The first is there once an apply ran, with no filter too: on the first window before its
             // picture is taken, or not, and never on a second one with no apply (Zotero 10, 2027-01-01).
-            "_wvFiltered", "_wvHand", "_wvPress", "_wvWaits", "_wvOver", "_wvChoice", "_wvFrom",
+            "_wvFiltered", "_wvHand", "_wvPress", "_wvWaits", "_wvOver", "_wvChoice", "_wvFrom", "_wvHolds", "_wvLent", "_wvWas",
         ]),
         /** A wiring recording made platform- and theme-neutral, for the
          *  characterizations recorded on Windows in dark mode: the 0.22.0
@@ -1166,6 +1170,7 @@
             { re: /^Weavero — its pages in Zotero's File menu: icons, lines, one column every label starts in one column while the three show$/, why: "platform: macOS, the menu bar is the system's, without boxes to measure (file-menu-pages.spec.js)" },
             { re: /^Weavero — a bookmark's right-click menu: New Folder beside it, labels in one column (in a menu with icons, every entry's label starts in one column|an entry without an icon draws nothing in the icon's room)/, why: "platform: macOS draws no menu icons, and its context menus are its own, without boxes to measure (bookmark-menu-guifix.spec.js)" },
             { re: /^Weavero — a dead reader in Zotero's list Alt while a reader's filter popup is open /, why: "platform: macOS keeps its menu bar in view, Alt shows nothing (reader-dead-in-list.spec.js)" },
+            { re: /^Weavero — no empty squares for linked PDFs and Zotero's collection menu the menu drawn: /, why: "platform: macOS draws the collection menu itself, without icons, and it has no boxes to measure (menu-linked-icons.spec.js; the case before it holds the rules there)" },
             { re: /^Weavero — menus and lists from the keyboard, with real keys Watch for Citations: /, why: "platform: macOS shows the item menu as its own: a key made by a test goes to Gecko's menus only, and the entries have no box (popups-real-keys.spec.js)" },
             { re: /^Weavero — split view: two tabs side by side 17\. every split entry has an icon/, why: "platform: macOS menus carry no icons" },
             // Maximize across monitors (maximize-span.spec.js, 2026-11-11).
@@ -1392,7 +1397,10 @@
      *  system keeps the window within the screen and the page would be measured at another width
      *  than the spec is written for: the whole of Zotero is drawn smaller there until the size
      *  fits, so every later `resizeTo` of the spec fits too. A borderline of one pixel stays one
-     *  pixel of the screen, a little more than 1 in the page's own.
+     *  pixel of the screen, a little more than 1 in the page's own. Asked again before it was put back, it
+     *  first takes its own scale away: a size that fits is then given at the screen's own (suggested.spec.js
+     *  and two more asked for the first size in that way, and every file after them on GitHub's Mac ran with
+     *  the window drawn smaller, 2027-01-01: a gap of 2 px read 1.28 in tab-group-editor.spec.js).
      *  @returns {Promise<() => Promise<void>>} */
     /** Animations on in `win`, whatever the system says: Windows with its animation effects off, as GitHub's, asks for reduced
      *  motion, and Weavero's maps then draw a change at once. Gives back what puts the system's own choice back. */
@@ -1406,10 +1414,19 @@
             await wvT.waitFor(() => (less() === was ? true : null), 4000, 25);
         };
     };
+    /** The scale `wvT.room` has given, and what the setting was before it. @type {{ at: string, was: string | null } | null} */
+    let roomScale = null;
     wvT.room = async (win, w, h) => {
         const PREF = "layout.css.devPixelsPerPx";
         const was = [win.outerWidth, win.outerHeight];
-        const had = Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getCharPref(PREF) : null;
+        const now_ = () => (Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getCharPref(PREF) : null), had = now_();
+        const put = async (/** @type {string | null} */ v) => {
+            const now = win.devicePixelRatio;
+            if (v === null) Services.prefs.clearUserPref(PREF); else Services.prefs.setCharPref(PREF, v);
+            await wvT.waitFor(() => (Math.abs(win.devicePixelRatio - now) > 0.005 ? true : null), 3000, 25);
+        };
+        const mine = roomScale && had === roomScale.at ? roomScale : null;
+        if (mine) { roomScale = null; await put(mine.was); }
         const fits = () => (win.outerWidth >= w - 4 && win.outerHeight >= h - 4 ? true : null);
         let scaled = false;
         win.resizeTo(w, h);
@@ -1418,6 +1435,7 @@
             const ratio = win.devicePixelRatio * by;
             if (by >= 0.3 && by < 1) {
                 scaled = true;
+                roomScale = { at: String(ratio), was: mine ? mine.was : had };
                 Services.prefs.setCharPref(PREF, String(ratio));
                 await wvT.waitFor(() => (Math.abs(win.devicePixelRatio - ratio) < 0.05 ? true : null), 3000, 25);
                 win.resizeTo(w, h);
@@ -1426,11 +1444,7 @@
             wvT.trace("ROOM asked " + w + "x" + h + ", the screen gave a part (" + by + "), now " + win.outerWidth + "x" + win.outerHeight + " at ratio " + win.devicePixelRatio);
         }
         return async () => {
-            if (scaled) {
-                const now = win.devicePixelRatio;
-                if (had === null) Services.prefs.clearUserPref(PREF); else Services.prefs.setCharPref(PREF, had);
-                await wvT.waitFor(() => (Math.abs(win.devicePixelRatio - now) > 0.005 ? true : null), 3000, 25);
-            }
+            if (now_() !== had && (scaled || mine)) { roomScale = mine; await put(had); }
             // Waited for: a size that comes late undoes the one the next file asks for (people-map-starts after people-gtable, 2026-12-28).
             win.resizeTo(was[0], was[1]);
             await wvT.waitFor(() => (Math.abs(win.outerWidth - was[0]) <= 40 && Math.abs(win.outerHeight - was[1]) <= 40 ? true : null), 3000, 25);
@@ -1802,11 +1816,18 @@
     async function sizeBack(where) {
         const w = Zotero.getMainWindow();
         if (!w || w.closed || w.windowState !== w.STATE_NORMAL) return;
-        const now = () => w.outerWidth + "x" + w.outerHeight, inner = () => " (inner " + w.innerWidth + "x" + w.innerHeight + ")";
+        const now = () => w.outerWidth + "x" + w.outerHeight, root = w.document.documentElement, inner = () => " (inner " + w.innerWidth + "x" + w.innerHeight + (root.classList.contains("stacked") ? ", stacked" : "") + ")";
         if (!firstSize) {
             firstSize = [w.outerWidth, w.outerHeight];
             sayLoad("[wv-test] window size: " + now() + inner() + " at the start, before " + where + ", screen " + w.screen.width + "x" + w.screen.height);
             return;
+        }
+        // Under 930 px Zotero stacks its panes, by a setting, and a page on screen keeps a wider window so (zoteroPane.js, its "resize"):
+        // the item pane is then as wide as the window, whatever its width says (set-lists.spec.js, Zotero 10.0.11, 2027-01-01).
+        if (root.classList.contains("stacked") && w.innerWidth >= 930) {
+            sayLoad("[wv-test] panes left stacked before " + where + " (layout " + Zotero.Prefs.get("layout") + ", for a narrow window " + !!Zotero.Prefs.get("tempStackedMode") + ")");
+            if (Zotero.Prefs.get("tempStackedMode")) w.ZoteroPane.updateLayoutConstraints();
+            if (Zotero.Prefs.get("layout") !== "stacked") w.ZoteroPane.updateLayout();
         }
         const want = firstSize.join("x"), was = now();
         if (was === want) { sayLoad("[wv-test] window size: " + was + inner() + " before " + where); return; }

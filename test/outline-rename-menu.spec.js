@@ -96,4 +96,37 @@ describe("Weavero — outline rename from the menu keeps the cursor", () => {
         }
         finally { unstub(); }
     });
+
+    // The cursor is the class wv-outline-active, which every key goes by (WV_KEYS_OUTLINE). After a delete the next row
+    // was blue without it: Down went to the first row, and Enter renamed that one.
+    for (const [what, run] of /** @type {Array<[string, (d: any, rd: any, rows: any[]) => Promise<void>]>} */ ([
+        ["one entry deleted", (d, rd, rows) => wv._wvOutlineDoDelete(rd, d, rows[1]._wvOl.entry, 1, true)],
+        ["the selected ones deleted", (d, rd, rows) => wv._wvOutlineDeleteSelected(rd, d, [rows[1]._wvOl])],
+    ])) it(what + ": the cursor is on the row that took its place, as the selection", async () => {
+        const { d, a, b } = fixture(), list = a.parentNode;
+        for (const id of ["C", "D"]) {
+            const row = b.cloneNode(true);
+            row.firstChild.textContent = id;
+            row._wvOl = { entry: { id, title: id }, curatedView: true };
+            list.appendChild(row);
+        }
+        const rows = [...list.children], at = (c) => [...list.querySelectorAll("." + c)].map((r) => r._wvOl.entry.id);
+        rows.forEach((r, i) => { r._wvOl.index = i; r.classList.toggle("wv-outline-active", r === b); r.classList.toggle("wv-outline-selected", r === b); });
+        const more = ["_wvOutlineResolveId", "_wvOutlineResolveItems", "_wvOutlineDeleteEntry"], own = more.map((k) => Object.getOwnPropertyDescriptor(wv, k)), ref = { att: { libraryID: 1, itemKey: "SPEC" }, id: "B" };
+        stub();
+        wv._wvOutlineResolveId = async () => ref;
+        wv._wvOutlineResolveItems = async () => [ref];
+        wv._wvOutlineDeleteEntry = async () => {};
+        wv._wvReaderRenderOutline = async () => { b.remove(); };
+        try {
+            await run(d, { _internalReader: {}, _wvOutlineSel: new Set(["B"]) }, rows);
+            assert.deepEqual([...list.children].map((r) => r._wvOl.entry.id), ["A", "C", "D"], "fixture: deleted");
+            assert.deepEqual(at("wv-outline-selected"), ["C"], "selected");
+            assert.deepEqual(at("wv-outline-active"), ["C"], "the cursor");
+        }
+        finally {
+            unstub();
+            more.forEach((k, i) => { const o = own[i]; if (o) Object.defineProperty(wv, k, o); else delete wv[k]; });
+        }
+    });
 });

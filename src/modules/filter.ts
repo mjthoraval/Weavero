@@ -56,7 +56,7 @@ import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLibraryViews, wvMainWins, wvNativeWindows, wvRowSearchText, wvViewEl, wvViewEls } from "../lib/windows";
 import { wvItemsViewOfRow } from "../lib/row-view";
 import type { WvKept } from "../lib/filter-view";
-import { wvAsked, wvChose, wvHeldAbove, wvHeldBack, wvHold, wvLastChoice, wvNotifyWork, wvRestoreShown, wvRowWork, wvSelectionAnew, wvShownAt, wvViewStale, wvWithRowMap } from "../lib/filter-view";
+import { wvAsked, wvChose, wvHeldAbove, wvHeldBack, wvHeldOver, wvHold, wvLastChoice, wvNotifyWork, wvRestoreShown, wvRowWork, wvSelectionAnew, wvShownAt, wvViewStale, wvWasShown, wvWithRowMap } from "../lib/filter-view";
 import type { WvFilterView, WvViewHost } from "../lib/filter-view";
 import { wvSvgEl } from "../lib/svg";
 import { wvDataColor, wvTagPaint } from "../lib/style";
@@ -1232,7 +1232,7 @@ class _FilterMixin {
             const itemsView = w && w.ZoteroPane && w.ZoteroPane.itemsView;
             const rp = itemsView && itemsView.rowProvider;
             if (!rp || !rp._wvOrigGetRow) return;
-            this._wvFilterPatchRemove(rp, itemsView);
+            wvWasShown(rp); this._wvFilterPatchRemove(rp, itemsView);
         } catch (e) {
             dbg("[Weavero][filter] _pauseFilterPatches err: " + e);
         }
@@ -2385,11 +2385,10 @@ class _FilterMixin {
      *  that stops being first is released at once. Both wraps are stamped
      *  own properties over prototype methods; destroy deletes them, with the
      *  minimum, on every view (_wvFilterUnwireView). The filter switched
-     *  off keeps them: the CSS floor stays, and the switch-off teardown that
-     *  took the minimum away left the first column with the floor alone
-     *  while Filters were off and after they came back on (its setup found
-     *  the view's other wraps in place and never got here; 2026-11-28,
-     *  guard test/items-header-contain.spec.js). Idempotent. */
+     *  off keeps them, as the CSS floor stays (2026-11-28). After a column
+     *  was moved, resized or sorted, any redraw builds the columns anew: seen
+     *  where Zotero's table does it, whoever asked for it (2027-01-01).
+     *  Guard test/items-header-contain.spec.js. Idempotent. */
     _wvPatchFirstColumnMinWidth(iv: any) {
         try {
             const tree = iv && iv.tree;
@@ -2436,6 +2435,7 @@ class _FilterMixin {
                     return r;
                 };
             }
+            wvWrap(tree, "componentDidUpdate", "firstColumnMin", tag, (orig: (...a: unknown[]) => unknown) => function (this: unknown, ...a: unknown[]) { const r = orig.apply(this, a); reapply(iv); return r; });
             // Column rebuild.
             if (typeof iv._resetColumns === "function" && iv._wvResetColumnsWrapVer !== tag) {
                 const proto = Object.getPrototypeOf(iv);
@@ -2469,8 +2469,8 @@ class _FilterMixin {
                 delete iv._wvOrigResetColumns;
                 delete iv._wvResetColumnsWrapVer;
             }
-            const tree = iv && iv.tree;
-            const colsObj = tree && tree._columns;
+            const tree = iv && iv.tree, colsObj = tree && tree._columns;
+            wvUnwrap(tree, "componentDidUpdate", "firstColumnMin");
             if (colsObj && colsObj._wvUpdateWrapVer) {
                 delete colsObj._updateVirtualizedTable;
                 delete colsObj._wvOrigUpdateVT;
@@ -2586,7 +2586,7 @@ class _FilterMixin {
                     // 2026-11-11): a search in one window cleared what the
                     // user had opened or revealed in every other window
                     // (guard per-window-apply-state.spec.js).
-                    let held: ReturnType<typeof wvHold> = null, last: ReturnType<typeof wvLastChoice> | null = null;
+                    let held: ReturnType<typeof wvHold> = null, last: ReturnType<typeof wvLastChoice> | null = null, mine = 0;
                     const noted = !!this.itemTree?._cachedSelection?.length;
                     try {
                         const plugin: any = (Zotero as any).Weavero
@@ -2614,7 +2614,7 @@ class _FilterMixin {
                             }
                             // Not the papers open above a row selected: the row stays shown (filter-view.ts, `wvHold`).
                             const own = plugin._wvWinOfRowProvider(this, hostWin);
-                            held = wvHold(this, () => { const ids = plugin._wvWithFilterWin(own, () => plugin._captureSelectedItemIDs()); return ids && (Zotero.Items.get(ids) as unknown as WvKept[]); });
+                            mine = (this._wvHolds || 0) + 1; held = wvHold(this, () => { const ids = plugin._wvWithFilterWin(own, () => plugin._captureSelectedItemIDs()); return ids && (Zotero.Items.get(ids) as unknown as WvKept[]); });
                             if (held) { last = wvLastChoice(this); vsR.userOpenedIDs = wvHeldAbove(held, (id) => Zotero.Items.get(id) as unknown as WvKept | false); this._wvHeldScope = vsR.revealScopeKey; }
                         }
                     } catch (e) {}
@@ -2658,7 +2658,7 @@ class _FilterMixin {
                     const anew = wvSelectionAnew(this);
                     let result;
                     try { result = await origRefresh.apply(this, args); }
-                    catch (e) { this._wvHeld = null; if (last) last(); throw e; }
+                    catch (e) { wvHeldOver(this, mine); if (last) last(); throw e; }
                     finally {
                         // Only this refresh's: a later one has put its own.
                         for (const ctrR of findRows) if (ctrR._wvRefreshFinds === finds) delete ctrR._wvRefreshFinds;
@@ -2871,7 +2871,7 @@ class _FilterMixin {
                     }
                     // Zotero puts back what it noted when the change came. The filter may have used that up: it opens
                     // papers whose notes match by Zotero's own `expandRows`, which notes the selection and puts it back.
-                    this._wvHeld = null; const chosen = last && last();   // what was chosen since then wins
+                    wvHeldOver(this, mine); const chosen = last && last();   // what was chosen since then wins
                     if (held && (noted || chosen) && this.itemTree) this.itemTree._cachedSelection = (chosen || held).slice();
                     return result;
                 };
@@ -15284,7 +15284,7 @@ class _FilterMixin {
         // per instance by _wvFilterPatchInstall, before the cascade) read it
         // on every call; a view whose watermark disagrees with `_rows.length`
         // is stale and they pass through to the natives.
-        rp._wvFilterView = { keep, keepRowsLen, rows: rp._rows }; rp._wvFiltered = true; rp._wvOver = null;
+        rp._wvFilterView = { keep, keepRowsLen, rows: rp._rows }; rp._wvFiltered = true; rp._wvOver = rp._wvWas = null;
 
         _mark("gatePatch");
         // Identical keep + already-patched view => nothing visible can

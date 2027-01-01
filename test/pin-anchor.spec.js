@@ -212,6 +212,8 @@ describe("Weavero — WV-TEMP-134569: the pinned section stays at the top while 
         it("the smooth scroll is there, Zotero still counts still frames: what grows then, or grew on the way, is right two frames later", async function () {
             const own = Object.prototype.hasOwnProperty.call(det, "_waitForScroll"), orig = det._waitForScroll;
             assert.isFunction(orig, "fixture: how Zotero waits for the end of its scroll");
+            // GitHub's Windows asks for less motion: the pane was at its place in one jump there, no step to see (2027-01-01).
+            const motionOff = await wvT.motion(win);
             const ends = [];   // each call held: Zotero can ask twice
             det._waitForScroll = async function (...a) { await orig.apply(this, a); await new Promise((r) => { ends.push(r); }); };
             const frame = () => new Promise((r) => win.requestAnimationFrame(() => win.setTimeout(r, 0)));
@@ -256,6 +258,7 @@ describe("Weavero — WV-TEMP-134569: the pinned section stays at the top while 
                 this.test.title += " [" + took + "; " + steps.slice(-9).join(", ") + "]";
             }
             finally {
+                await motionOff();
                 if (own) det._waitForScroll = orig; else delete det._waitForScroll;
                 letGo();
                 await wvT.waitFor(() => !det._wvPinAnchor.busy || null, 5000);

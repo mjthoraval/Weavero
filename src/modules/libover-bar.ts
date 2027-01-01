@@ -11,7 +11,7 @@ import { wvLo } from "../lib/libover-count";
 import type { WvLoCtx, WvLoPick } from "../lib/libover-types";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
-import { wvMenuItem } from "../lib/menu";
+import { wvMenuItem, wvMenuNonNative } from "../lib/menu";
 import { wvClearTimeout, wvTimeout } from "../lib/timers";
 import { wvChosenFit, wvChosenLine } from "./chosen-line";
 import type { WvChosen } from "./chosen-line";
@@ -178,6 +178,7 @@ export class WvLoBar {
         b.setAttribute("aria-haspopup", "menu");
         b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.click(); } });
         if (P) P._wvPeopleIpMenuBtn(win, b, MENU, (pop) => {
+            wvMenuNonNative(pop);   // it stays open, with its own ticks: never macOS's own
             for (const p of this.chosen) {
                 const row = wvMenuItem(doc, { label: wvStr("weavero-conn-filter-chip", { out: p.out ? "yes" : "no", name: p.name }, null), attrs: { type: "checkbox", autocheck: "false", closemenu: "none", [ROW]: idOf(p) } }, pop) as Element;
                 row.setAttribute("checked", "true");

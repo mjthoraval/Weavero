@@ -43,7 +43,7 @@ import { wvStr, wvL10n } from "../lib/l10n";
 import { wvMenuItem, wvMenuImage, wvMenuSeparator } from "../lib/menu";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { winOf } from "../lib/dom";
-import { wvTimeout } from "../lib/timers";
+import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvSfBuildTree, wvSfFlatFolders, wvSfChainOf, wvSfIsUnder, WvSfLibStore, WvSfNode, WvSfSearchIn } from "../lib/search-folders";
 import { wvCollMenuRefs, wvCollMenuRows } from "../lib/coll-menu";
 
@@ -88,6 +88,10 @@ interface WvSfTreeState {
     /** The reload under way, and whether another was asked for meanwhile. */
     reloading: Promise<void> | null;
     again: boolean;
+    /** How many reloads were started: one given up knows by it, at its late end, that another ran since. */
+    runs: number;
+    /** How many were given up in a row: each doubles the next one's wait, up to 8 times. */
+    late: number;
     /** The reload the next pass runs instead of _wvGfReloadKeep (the collections funnel's,
      *  coll-funnel.ts, which keeps a selection that left on its library). */
     run: ((cv: any) => Promise<void>) | null;
@@ -101,8 +105,20 @@ const WV_SF: WeakMap<any, WvSfTreeState> = new WeakMap();
 
 function sfState(cv: any): WvSfTreeState {
     let st = WV_SF.get(cv);
-    if (!st) { st = { trees: new Map(), press: 0, reloading: null, again: false, run: null, wired: false, adopted: false }; WV_SF.set(cv, st); }
+    if (!st) { st = { trees: new Map(), press: 0, reloading: null, again: false, runs: 0, late: 0, run: null, wired: false, adopted: false }; WV_SF.set(cv, st); }
     return st;
+}
+
+/** How long a tree's reload is waited for, by the next one and by a save of Zotero's (group-fold.ts GF_ZOP_HOLD_MS, the
+ *  age from which a reload counts as dead there). A reload waits for Zotero's own promises (the select event above all),
+ *  which nothing bounds. */
+const SF_RELOAD_MS = 10000;
+
+/** `job` ended within `ms`? */
+async function sfWithin(job: Promise<unknown>, ms: number): Promise<boolean> {
+    let t: unknown = null;
+    try { return await Promise.race([job.then(() => true), new Promise<boolean>((res) => { t = wvTimeout(() => res(false), ms); })]); }
+    finally { wvClearTimeout(t); }
 }
 
 /** A library's key in the store: stable across machines for a group. */
@@ -525,7 +541,11 @@ class _SearchFoldersMixin {
      *  another runs comes once more after it (two overlapping refreshes of one tree left
      *  neither's rows, paneorg.1 live 2026-11-27). Every caller that refreshes a pane tree
      *  goes through this queue; `run`, the reload to run instead of _wvGfReloadKeep (the
-     *  collections funnel's, coll-funnel.ts). */
+     *  collections funnel's, coll-funnel.ts). One that has not ended after SF_RELOAD_MS is given up:
+     *  the select events it held come back and the next one runs (2026-12-31: one that never ended
+     *  kept every later one waiting, and with them every save of a saved search). Should it end after
+     *  another ran, the two overlapped: drawn once more. Each one given up in a row doubles the wait: at
+     *  10 s each, rebuilds of 12 s overlapped one another without end (second reading, 2026-12-31). */
     _wvSfReload(cv: any, run?: (cv: any) => Promise<void>): Promise<void> {
         const st = sfState(cv);
         if (run) st.run = run;
@@ -537,7 +557,15 @@ class _SearchFoldersMixin {
                     st.again = false;
                     const r = st.run;
                     st.run = null;
-                    try { await (r ? r(cv) : P._wvGfReloadKeep(cv)); } catch (e) {}
+                    const n = ++st.runs;
+                    const job: Promise<void> = (async () => { try { await (r ? r(cv) : P._wvGfReloadKeep(cv)); } catch (e) { Zotero.logError(e as Error); } })();
+                    const ms = SF_RELOAD_MS * 2 ** Math.min(st.late, 3);
+                    if (await sfWithin(job, ms)) { st.late = 0; continue; }
+                    st.late++;
+                    // The events live: it waits for the select of a row it selected; held: for the rows themselves.
+                    Zotero.debug("[Weavero] search folders: a reload of the collections tree has not ended after " + ms + " ms: given up (select events " + (cv.selection && cv.selection.selectEventsSuppressed ? "held" : "live") + ", " + JSON.stringify(P._wvGfZopDiag(cv)) + ")");
+                    P._wvGfReleaseSelect(cv);
+                    void job.then(() => { if (st.runs !== n && !P._wvDestroyed) void P._wvSfReload(cv); });   // ignored: neither rejects, a reload's error is logged above
                 } while (st.again && !P._wvDestroyed);
             }
             finally { st.reloading = null; }
@@ -738,8 +766,11 @@ class _SearchFoldersMixin {
         const t = win._wvSfMenuTarget;
         let row: any = null;
         try {
-            if (t && t.cv && Date.now() - t.at < 3000) row = t.cv.getRow(t.index);
-            if (!row) row = wvCollMenuRows(win)[0] || null;   // a pinned row: no row of the tree under the pointer
+            // The row pressed, itself: its number is another row's once the list has changed. Only while this menu is for it:
+            // a pinned row's menu, opened just after, is for that one (no row of the tree under the pointer).
+            const rows = wvCollMenuRows(win);
+            if (t && t.row && Date.now() - t.at < 3000 && rows.some((r) => r.id === t.row.id)) row = t.row;
+            if (!row) row = rows[0] || null;
         } catch (e) {}
         if (!row || !this._wvGfIsPaneTree(row.view || (t && t.cv))) {
             // Zotero 10's rows hold no view: the recorded tree stands in.
@@ -931,13 +962,13 @@ class _SearchFoldersMixin {
                 return r;
             });
             // Zotero puts an added or renamed search at its library's level: the
-            // library redrawn instead, its selection kept.
+            // library redrawn instead, its selection kept. Zotero's save waits for this: at most SF_RELOAD_MS.
             wvWrap(proto, "notify", SF_LAYER, tag, (orig: any) => async function (this: any, action: any, type: any, ids: any) {
                 const r = await orig.apply(this, arguments);
                 try {
                     const p: any = wvLivePlugin();
                     if (p && type === "search" && (action === "add" || action === "modify" || action === "delete" || action === "trash" || action === "refresh")
-                        && Array.isArray(ids) && ids.length && p._wvSfOn() && p._wvGfIsPaneTree(this)) await p._wvSfReload(this);
+                        && Array.isArray(ids) && ids.length && p._wvSfOn() && p._wvGfIsPaneTree(this)) await sfWithin(p._wvSfReload(this), SF_RELOAD_MS);
                 } catch (e) {}
                 return r;
             });
@@ -997,7 +1028,7 @@ class _SearchFoldersMixin {
                     if (!p) return;
                     const i = rowAt(cv, e.target);
                     const w = winOf(el);
-                    if (w) w._wvSfMenuTarget = { cv, index: i, at: Date.now() };
+                    if (w) w._wvSfMenuTarget = { cv, row: i >= 0 ? cv.getRow(i) : null, at: Date.now() };
                     if (i >= 0 && p._wvSfIsFolderAt(cv, i) && p._wvSfOn()) {
                         e.preventDefault();
                         e.stopPropagation();

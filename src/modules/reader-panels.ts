@@ -7285,6 +7285,8 @@ class _ReaderPanelsMixin {
                 reader._wvOutlineSelAnchor = key;
                 for (const r of rows) r.classList.toggle("wv-outline-selected", r === row);
             }
+            // The cursor too: the keys go by it, and without one they begin at the first row.
+            for (const r of rows) r.classList.toggle("wv-outline-active", r === row);
             try { row.focus(); } catch (_) {}
         } catch (_) {}
     }

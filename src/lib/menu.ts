@@ -8,7 +8,7 @@
 import { wvL10n } from "./l10n";
 import { wvListen, wvUnlisten } from "./listen";
 import { wvLivePlugin } from "./live";
-import { winOf, wvIsHiddenOrCollapsed } from "./dom";
+import { winOf, wvIsHiddenOrCollapsed, wvSetBoolAttr } from "./dom";
 import { wvWinType } from "./windows";
 
 export interface WvMenuItemSpec {
@@ -124,6 +124,18 @@ export function wvMenuAlign(menu: Element) {
         if (Zotero.isMac) return;
         if (menu.querySelector(":scope > :is(.menuitem-iconic, .menu-iconic)")) menu.setAttribute("needsgutter", "always");
     }
+    catch (e) { Zotero.logError(e as Error); }
+}
+
+/** `pop`, one of Weavero's menus, and every submenu in it, drawn by Gecko on macOS too. Firefox 153 (Zotero 11) shows every
+ *  menupopup there as the system's own menu, one opened from a button included (nsXULPopupManager.cpp ShowPopupAtAnchorAsNativeMenu,
+ *  `widget.macos.native-anchored-menus`), unless it carries `nonnative`. The system's menu keeps plain entries alone. For a menu that
+ *  holds more: a card, rows of buttons, its own ticks, entries that leave it open (`closemenu="none"`). At each opening, before it;
+ *  nothing changes off macOS. Never on one of Zotero's. Guards: test/refs-menu-children.spec.js, people-scope-types.spec.js,
+ *  libover-view.spec.js. */
+export function wvMenuNonNative(pop: Element): void {
+    wvSetBoolAttr(pop, "nonnative", true);
+    try { for (const sub of pop.querySelectorAll("menupopup")) wvSetBoolAttr(sub, "nonnative", true); }
     catch (e) { Zotero.logError(e as Error); }
 }
 

@@ -2773,7 +2773,7 @@ export const PLUGIN_CSS = [
     "#zotero-tabs-menu-list .row .wv-tabs-menu-anncount-label {",
     "  line-height: 16px;",
     "}",
-    // Pin glyph for pinned rows — small inline SVG appended at the END of
+    // Pin glyph for pinned rows — small picture (lib/menu-pic.ts) appended at the END of
     // the row (right side, after the title). Themed via currentColor for
     // light/dark mode and slightly dimmed so the row's tab icon stays the
     // primary visual.
@@ -2787,10 +2787,6 @@ export const PLUGIN_CSS = [
     "  margin-left: 6px;",
     "  margin-right: 4px;",
     "  color: var(--fill-secondary);",
-    "}",
-    "#zotero-tabs-menu-list .row .wv-tabs-menu-pin-icon svg {",
-    "  width: 12px;",
-    "  height: 12px;",
     "}",
     // The List all Tabs search's "why" labels (issue #78, Q3 option 1): after
     // the tab text, muted; the tab text yields first, the labels keep up to

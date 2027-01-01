@@ -179,16 +179,10 @@ describe("Weavero — references: the card keeps its place when its abstract ope
         const m = await openAt(y, false);
         try {
             const p0 = place(m);
-            // Off macOS Gecko flips the menu over the lines above the mark. On macOS it never flips a
-            // menu opened at a screen point vertically (nsMenuPopupFrame.cpp, XP_MACOSX: tooltips
-            // only) and slides it up, its bottom on the screen's end (FlipOrResize, no flip): the
-            // 1.3.8 CI's macOS runner, {"top":558,"bottom":708} with the screen's end at 708. Either
-            // way the menu's top is above the point and it has little or no room under it.
-            if (Zotero.isMac) {
-                assert.isBelow(p0.top, y - 20, "fixture: the menu slid up from its point (" + JSON.stringify(p0) + ")");
-                assert.approximately(p0.bottom, screenEnd(), 1, "fixture: the menu at the screen's end (" + JSON.stringify(p0) + ")");
-            }
-            else assert.isAtMost(p0.bottom, screenEnd() - 20, "fixture: the menu above its mark (" + JSON.stringify(p0) + ")");
+            // It opens beside its mark's box (refs.ts, openPopupAtScreenRect), so Gecko turns it over the mark on a Mac too
+            // (GitHub's, 2027-01-01: bottom 668, the mark at 678, the screen's end at 708). Opened at a point, as until
+            // 30 December 2026, it slid up there to the screen's end.
+            assert.isAtMost(p0.bottom, screenEnd() - 20, "fixture: the menu above its mark (" + JSON.stringify(p0) + ")");
             const r = await upMore(m, p0);
             assert.isBelow(r.below, r.grow, "fixture: less room under the menu than the abstract takes (" + JSON.stringify(r) + ")");
         }
@@ -196,27 +190,23 @@ describe("Weavero — references: the card keeps its place when its abstract ope
     });
 
     it("opened above its mark with room enough under it: More opens the abstract there, the top and the button row stay", async function () {
-        // Off macOS: a mark just low enough for the menu to flip above it, so the room under the
-        // flipped menu is nearly its own height. On macOS the menu never flips (above): the case
-        // reads as the screen's end one.
+        // A mark just low enough for the menu to flip above it, so the room under the flipped menu is nearly its own height.
         // The first mark, 10 px lower at a time, where the menu flips: the room under it is nearly its height (134 px on
         // Zotero 11, 2026-12-20) -- more than the shorter abstract grows. Not computed from the screen's end: Windows lets a
         // menu cover the taskbar, 48 px under it, before it flips (GitHub's Windows, 2026-12-24).
         const s = await measure(false, item2);
         let y = screenEnd() - s.off - s.h + 30, m = await openAt(y, false, item2);
-        for (let i = 0; !Zotero.isMac && i < 8 && place(m).top >= y - 20; i++) {
+        for (let i = 0; i < 8 && place(m).top >= y - 20; i++) {
             await closeMenu(m);
             y += 10;
             m = await openAt(y, false, item2);
         }
         try {
             const p0 = place(m);
-            if (!Zotero.isMac) assert.isBelow(p0.top, y - 20, "fixture: the menu flipped above its mark (" + JSON.stringify([p0, s, y]) + ")");
+            assert.isBelow(p0.top, y - 20, "fixture: the menu flipped above its mark (" + JSON.stringify([p0, s, y]) + ")");
             const r = await upMore(m, p0);
-            if (!Zotero.isMac) {
-                assert.isAtLeast(r.below, r.grow, "fixture: room enough under the menu (" + JSON.stringify(r) + ")");
-                assert.approximately(r.rose, 0, 1, "the button row where it was (" + JSON.stringify(r) + ")");
-            }
+            assert.isAtLeast(r.below, r.grow, "fixture: room enough under the menu (" + JSON.stringify(r) + ")");
+            assert.approximately(r.rose, 0, 1, "the button row where it was (" + JSON.stringify(r) + ")");
         }
         finally { await closeMenu(m); }
     });

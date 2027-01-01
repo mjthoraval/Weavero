@@ -509,7 +509,8 @@ describe("Weavero — the item pane of the Library Overview", function () {
         const l = R(".wv-lo-papers").height, p = R(ip()).height;
         assert.isAtMost(p, l + 2, "the pane " + p + ", the list " + l);
         assert.isAtLeast(l, 80, "a paper in sight");
-        for (const b of ip().querySelectorAll("[data-wv-ip-nav]")) assert.approximately(R(b).height, 28, 0.5, b.title + ": not squashed");
+        // Zotero holds every button to 25 px on a Mac (scss/components/_button.scss): whole is as high as that lets it be.
+        for (const b of ip().querySelectorAll("[data-wv-ip-nav]")) assert.approximately(R(b).height, Math.min(28, parseFloat(win.getComputedStyle(b).maxHeight) || 28), 0.5, b.title + ": not squashed");
     });
 
     it("taken along to another window: the papers selected, the landmark that is not shown", async function () {

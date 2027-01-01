@@ -31,7 +31,9 @@ describe("Weavero — Researchers: the row of tabs of a page stands still", func
     const same = (a, b, what) => {
         const flat = (o) => [o.y, ...o.tabs.flat(), ...o.acts];
         const off = flat(a).map((v, i) => Math.abs(v - flat(b)[i]));
-        assert.isAtMost(Math.max(...off), 0.5, what + ": " + JSON.stringify([a, b]));
+        // On a screen too small for the page Zotero is drawn smaller (wvT.room; GitHub's Macs, 2027-01-01: 59 %): what is less than one of the screen's
+        // pixels there, 1.7 of the page's, is its rounding.
+        assert.isAtMost(Math.max(...off), win.devicePixelRatio < 1 ? 1 / win.devicePixelRatio : 0.5, what + ": " + JSON.stringify([a, b]));
     };
     /** The three tabs one after the other, as a user goes to them, and back: the row where it is on the first. */
     const still = async (what, scroll) => {

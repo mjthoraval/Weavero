@@ -26,6 +26,13 @@ describe("Weavero — the page of the Library Overview", function () {
         if (!w) return;
         assert.isOk(await wvT.waitFor(() => box().clientWidth === w && /** @type {any} */ (view()).drawn.box === w && Math.abs(/** @type {any} */ (view()).drawn.body - (h - 108)) < 8, 8000, 30), "a page of " + w + " x " + h + ": " + JSON.stringify([/** @type {any} */ (view()).drawn, box().clientHeight]));
     };
+    /** The page's letters a little larger, until the tiles of the list `l` are under its name: in a page of one width it is the computer's letters
+     *  that decide (GitHub's Windows, 2027-01-01: narrower, the tiles beside the name at 900 px). The size goes back after each case. */
+    const underName = (l) => {
+        const was = parseFloat(win.getComputedStyle(box()).fontSize), there = () => !!list(l).querySelector(".wv-lo-cap > .wv-lo-tiles");
+        for (let i = 1; i <= 12 && !there(); i++) { box().style.fontSize = was + i / 4 + "px"; view().relook({}); }
+        assert.isTrue(there(), "under the name of " + l + ", letters of " + was + " px made " + (box().style.fontSize || "no larger"));
+    };
     const chips = () => $$(".wv-lo-line [data-wv-said]").map((c) => c.querySelector(".wv-chip-value").textContent + (c.hasAttribute("data-excluded") ? " hidden" : ""));
     const shown = () => count().replace(/ papers?.*$/, ""), chip = (g, k) => $(g === "type" || g === "todo" ? '.wv-lo-kinds [data-wv-lo-group="' + g + '"] [data-wv-lo-key="' + k + '"]' : '.wv-lo-legend [data-wv-lo-g="' + g + '"][data-wv-lo-k="' + k + '"]'), clear = () => $(".wv-lo-line .wv-chosen-clear"), titles = () => $$(".wv-lo-pvt .row[data-wv-lo-paper]").map((r) => r.dataset.wvLoPaper);
     /** A tile of the head of a list (its mark), and what it shows of its state. */
@@ -236,7 +243,19 @@ describe("Weavero — the page of the Library Overview", function () {
             }
         }
         finally { T.remove(); }
-        const cut = [], seen = [], under = [], menu = [], idle = [], need = {};
+        const cut = [], seen = [], under = [], menu = [], idle = [], need = {}, tiles = new Map();
+        /** How wide the line under the name would be with the tiles that are in the menu, beside the longest order (libover-lists.ts roomUnder). */
+        const capWith = (l, of) => Math.max(...["by-n", "by-cited", "by-name"].map((o) => {
+            const out = win.document.createElement("div"), c = list(l).querySelector(".wv-lo-cap").cloneNode(true), pick = c.querySelector(".wv-lo-pick");
+            out.className = "wv-lo-list wv-lo-sized";
+            pick.querySelector(":scope > span").textContent = lib.wvStr("weavero-lo-" + o, null, null);
+            pick.closest(".wv-lo-main").after(tiles.get(of).cloneNode(true));
+            out.appendChild(c);
+            list(l).parentNode.appendChild(out);
+            const w = c.getBoundingClientRect().width;
+            out.remove();
+            return w;
+        }));
         /** How wide the head would be with the tiles that are under it: the same head, out of the flow, as wide as its words. */
         const headWith = (l) => {
             const out = win.document.createElement("div"), c = list(l).querySelector(".wv-lo-list-head").cloneNode(true);
@@ -266,7 +285,14 @@ describe("Weavero — the page of the Library Overview", function () {
                         const name = head().querySelector(".wv-lo-list-name"), h = head().getBoundingClientRect(), last = head().lastElementChild.getBoundingClientRect();
                         if (name.scrollWidth > name.clientWidth + 1 || head().scrollWidth > head().clientWidth + 1 || last.right > h.right + 0.5) cut.push(where);
                         const b = tile(at);
-                        if (!b) { assert.isOk(list(l).querySelector(".wv-lo-pick"), where + ": in the menu of the order"); menu.push(where); continue; }
+                        if (!b) { assert.isOk(list(l).querySelector(".wv-lo-pick"), where + ": in the menu of the order"); menu.push(where);
+                            // There only where that line has no room for them either, whatever the fonts are.
+                            assert.isTrue(tiles.has(loc + l), "fixture: seen in a wider window");
+                            const w = capWith(l, loc + l), has = cap().getBoundingClientRect().width;
+                            if (w <= has - 1) idle.push(where + ", in the menu: " + w.toFixed(1) + " in " + has.toFixed(1));
+                            continue;
+                        }
+                        if (!tiles.has(loc + l)) tiles.set(loc + l, b.closest(".wv-lo-tiles").cloneNode(true));
                         // In the head, or on the line under it.
                         const low = !!b.closest(".wv-lo-cap"), r = b.getBoundingClientRect(), t = (low ? cap() : head()).getBoundingClientRect(), order = cap().querySelector(".wv-lo-pick > span");
                         if (low && (cap().scrollWidth > cap().clientWidth + 1 || order.scrollWidth > order.clientWidth + 1)) cut.push(where + ": the line under the name");
@@ -284,14 +310,16 @@ describe("Weavero — the page of the Library Overview", function () {
         finally { lib.wvL10nStub(null); view().take({ ...view().carried(), now: { open: "", find: {}, sel: [] } }); }
         this.test.title += " [fr-FR 1280 right au: " + JSON.stringify(need) + "]";
         assert.deepEqual(cut, []);
-        assert.deepEqual(idle, [], "under the name with room in the head");
+        assert.deepEqual(idle, [], "under the name with room in the head, or in the menu with room under the name");
         // At 1280 px below, a list is 295 px wide: enough in four languages, for both; in Spanish and French some are under the name, as in every
         // language in the narrow lists; where even that line is too short, in the menu.
         for (const w of ["en-US 1909 above au", "de 1909 above tag", "fr-FR 1909 right tag", "en-US 1909 above tag opened", "de 1909 above au opened", ...["en-US", "de", "it-IT", "zh-CN"].flatMap((x) => [x + " 1280 above au", x + " 1280 above tag"])]) assert.include(seen, w, "the tiles are in the head: " + seen.join(", "));
         // The fonts of the systems differ: these are whole in each. The French authors at 1280 px are in the head or under it by a few px of
         // them (`need`, in the title): never in the menu.
         assert.include([...seen, ...under], "fr-FR 1280 right au", "in the menu: " + menu.join(", "));
-        for (const w of ["en-US 900 above au", "de 900 above au", "es-ES 1280 right au", "en-US 900 right tag"]) assert.include(under, w, "under the name: " + under.join(", ") + "; in the menu: " + menu.join(", "));
+        // The German authors at 900 px are under it or in the menu by a few px of the fonts (a Mac's, 2027-01-01: in the menu): never in the head.
+        assert.include([...under, ...menu], "de 900 above au", "in the head: " + seen.join(", "));
+        for (const w of ["en-US 900 above au", "es-ES 1280 right au", "en-US 900 right tag"]) assert.include(under, w, "under the name: " + under.join(", ") + "; in the menu: " + menu.join(", "));
     });
 
     it("the order of a list; Enter on a row, the arrows between them, the focus kept", async function () {
@@ -346,6 +374,7 @@ describe("Weavero — the page of the Library Overview", function () {
             // Without room in the head the tiles are on the line under the name; in Compact the menu of the order has them, and its button says which.
             Object.assign(has, { tag: 36012 });
             await roomy(900, 965);
+            underName("tag");
             assert.deepEqual([!!list("tag").querySelector(".wv-lo-cap > .wv-lo-tiles"), lit("tag"), list("tag").querySelector(".wv-lo-pick").textContent], [true, ["Manual false", "Automatic shown true"], "Papers"]);
             view().relook({ dense: true, third: "tag" });
             const pick = () => list("tag").querySelector(".wv-lo-pick").textContent, state = () => view().saved().look.tags;
@@ -497,9 +526,14 @@ describe("Weavero — the page of the Library Overview", function () {
         assert.isAtMost(there(), 5);
         assert.deepEqual([more.hidden, more.textContent, more.getAttribute("aria-label").replace(/[\u2068\u2069]/g, "")], [false, "+" + (7 - there()), 7 - there() + " more chosen"]);
         assert.isAtMost($(".wv-lo-line").scrollWidth, $(".wv-lo-line").clientWidth + 1, "nothing cut");
-        for (const t of ["pointerdown", "click"]) more.dispatchEvent(new win[t === "click" ? "MouseEvent" : "PointerEvent"](t, { bubbles: true, cancelable: true, button: 0 }));
+        const P = /** @type {any} */ (win).XULPopupElement.prototype, openPopup = P.openPopup, marks = [];
+        P.openPopup = function (...a) { if (this.id === "wv-lo-chosen-menu") marks.push(this.getAttribute("nonnative")); return openPopup.apply(this, a); };
+        try { for (const t of ["pointerdown", "click"]) more.dispatchEvent(new win[t === "click" ? "MouseEvent" : "PointerEvent"](t, { bubbles: true, cancelable: true, button: 0 })); }
+        finally { P.openPopup = openPopup; }
         const pop = /** @type {any} */ (await wvT.waitFor(() => { const p = /** @type {any} */ (win.document.getElementById("wv-lo-chosen-menu")); return p && p.state === "open" ? p : null; }, 10000, 50));
         assert.isOk(pop, "its menu");
+        // A Mac's own menu would draw no tick of ours and close at a choice (lib/menu.ts wvMenuNonNative). Firefox decides as it is opened.
+        assert.deepEqual(marks, ["true"], "marked when it is opened: Gecko draws it, never macOS");
         const entries = Array.from(pop.children);
         assert.lengthOf(entries, 7);
         entries[6].dispatchEvent(new win.Event("command", { bubbles: true, cancelable: true }));
@@ -1186,7 +1220,7 @@ describe("Weavero — the page of the Library Overview", function () {
         const has = wvT.lib().wvLoFilled(/** @type {any} */ (view()).ctx()), had = { ...has };
         Object.assign(has, { au: 36012, tag: 36012 });
         await roomy(900, 965);
-        assert.isOk(list("au").querySelector(".wv-lo-cap > .wv-lo-tiles"));
+        underName("au");
         view().relook({ dense: true });
         assert.isNull($(".wv-lo-tiles"));
         const m = await orderMenu("au"), pos = () => view().saved().st.pos, pick = () => list("au").querySelector(".wv-lo-pick").textContent;
@@ -1202,7 +1236,10 @@ describe("Weavero — the page of the Library Overview", function () {
         view().relook({ dense: false });
         assert.deepEqual([pick(), lit("au")], ["Papers", ["First hidden mixed", "Last hidden mixed"]], "the tiles say it where they are");
         for (const layout of ["right", "above", "left"]) {
+            // Each layout has its own room: the letters that put the tiles under the name in one may leave them beside it in the next.
+            if (layout === "left") box().style.fontSize = "";
             view().relook({ layout });
+            if (layout !== "left") underName("au");
             const b = list("au").querySelector(".wv-lo-pick").getBoundingClientRect(), m = list("au").querySelector(".wv-lo-cap > .wv-lo-main").getBoundingClientRect();
             assert.isAtMost(b.right, m.right + 0.5, layout + ": the button of the order is cut in its place");
             // At the left the list is wide enough for the tiles in its head.

@@ -67,6 +67,24 @@ const open = () => {
     const hid = wins[0] && p._wvHidState(wins[0]);
     return { mains: wins.map((w) => ids(w, () => true)), pins: wins.map((w) => ids(w, (t) => t.pinned || (w._wvPinnedTabIDs && w._wvPinnedTabIDs.has(t.id)))), hidden: (hid && hid.hidden) || {}, readers };
 };
+/** The most documents each main window had at once, for `ms`. */
+async function watch(ms) {
+    const most = new Map();
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) /* fixed-wait: how often it is looked at */ for (const w of Zotero.getMainWindows()) most.set(w, Math.max(most.get(w) || 0, w.Zotero_Tabs._tabs.filter((t) => t.data && t.data.itemID).length));
+    return [...most.values()];
+}
+/** The first main window's documents, and the places in its bar of the locked tab and of a split's two. */
+const sides = () => {
+    const w = Zotero.getMainWindows()[0], at = (id) => w.Zotero_Tabs._tabs.findIndex((t) => t.id === id), s = (w._wvTSplits || []).find((x) => !x.dock && x.right);
+    return { order: open().mains[0], lock: at(Zotero.Weavero.plugin._wvTabDockLib(w)), pair: s ? [at(s.left), at(s.right)] : null };
+};
+/** `n` made-up papers. */
+async function papers(n, pdf) {
+    const ids = [];
+    for (let i = 1; i <= n; i++) { const f = PathUtils.join(PathUtils.tempDir, "wvq-paper-" + i + ".pdf"); await IOUtils.writeUTF8(f, pdf); ids.push((await Zotero.Attachments.importFromFile({ file: Zotero.File.pathToFile(f) })).id); }
+    return ids;
+}
+const addTab = (w, id) => w.Zotero_Tabs.add({ type: "reader-unloaded", title: "wvq " + id, data: { itemID: id }, select: false }).id;
 const file = (name) => PathUtils.join(Zotero.DataDirectory.dir, "weavero", ...name.split("/"));
 const DOC = "WVQQDCAA";   // an invented document's key
 
@@ -157,6 +175,75 @@ const SESSIONS = {
         await quiet();
     },
 
+    /** `plan.first` documents in the main window, `plan.second` in a second one; the last paper of the first is in both. */
+    async tabs(plan, out) {
+        const p = Zotero.Weavero.plugin, main = Zotero.getMainWindow(), ids = await papers(plan.first + plan.second - 1, plan.pdf);
+        const one = ids.slice(0, plan.first), two = [...ids.slice(plan.first), one.at(-1)];
+        for (const id of one) addTab(main, id);
+        if (typeof Zotero.Prefs.setForWindow === "function") {   // Zotero 11 has its own windows
+            Zotero.openMainWindow({ readerTabState: { title: "wvq", itemID: two[0] } });
+            const w = await until("the second main window", () => Zotero.getMainWindows().find((x) => x !== main && x.Zotero_Tabs && x.Zotero_Tabs._tabs.some((t) => t.data && t.data.itemID === two[0])));
+            for (const id of two.slice(1)) addTab(w, id);
+        }
+        else {
+            const s = p._wvSpawnMainWindowStart({ tabs: [{ type: "library", title: "My Library", selected: true }, ...two.map((id) => ({ type: "reader", title: "wvq " + id, data: { itemID: id } }))] });
+            if (!await p._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 30000 })) throw new Error("no second main window");
+        }
+        await until("the tabs", () => String(open().mains.map((m) => m.length).sort((x, y) => x - y)) === String([plan.second, plan.first]));
+        await sleep(2500);   // fixed-wait: the saves of all this are issued
+        await quiet();
+        out.mains = open().mains;
+    },
+
+    /** From two windows with many tabs to a session with 3 and 2 of them, and back. */
+    async switched(plan, out) {
+        const p = Zotero.Weavero.plugin;
+        const settled = async () => {
+            await until("the end of the switch", () => !p._wvTabSessionSwitching && !p._wvDevWindowsPending() && !p._wvTabGroupRestoreGuard);
+            return watch(plan.watch);
+        };
+        await settled();
+        await p._wvTabSessionInit();
+        const big = (await p._wvTabSessionSaveAs("WVQ many")).id, rec = JSON.parse(JSON.stringify(p._wvTabSessionList().find((s) => s.id === big)));
+        let n = 0;
+        const few = { ...rec, id: "wvq-few", name: "WVQ few", tabGroups: [], windows: rec.windows.map((w) => ({ ...w, tabs: n++ ? w.tabs.slice(-2) : w.tabs.slice(0, 3) })) };
+        p._wvTabSessionDoc.sessions.push(few);
+        await p._wvTabSessionPersist();
+        out.wanted = few.windows.map((w) => w.tabs.map((t) => Zotero.Items.getIDFromLibraryAndKey(t.libraryID, t.itemKey)));
+        await p._wvTabSessionSwitch("wvq-few");
+        out.smallMost = await settled();
+        out.small = open().mains;
+        await p._wvTabSessionSwitch(big);
+        out.most = await settled();
+        Object.assign(out, open());
+        await quiet();
+    },
+
+    /** Two papers open twice each and a third once: the second copy of the first locked, the second of the other in a split with the third. */
+    async copies(plan, out) {
+        const p = Zotero.Weavero.plugin, w = Zotero.getMainWindow(), [a, b, c] = await papers(3, plan.pdf);
+        const t = [a, a, b, b, c].map((id) => addTab(w, id));
+        if (!p._wvTabDockSet(w, t[1], { side: "left" })) throw new Error("not locked");
+        await sleep(1500);   // fixed-wait: the tab beside it is shown
+        if (!p._wvTabSplitCreate(w, t[3], t[4], { select: "none" })) throw new Error("no split");
+        await sleep(3000);   // fixed-wait: the saves of all this are issued
+        await quiet();
+        out.sides = sides();
+    },
+
+    /** A window with its library tab alone, a name and a hidden collection. */
+    async settings(plan, out) {
+        const p = Zotero.Weavero.plugin, w = Zotero.getMainWindow(), c = new Zotero.Collection({ libraryID: Zotero.Libraries.userLibraryID, name: "WVQ hidden" });
+        await c.saveTx();
+        out.coll = c.key;
+        await p._wvHidHide([c], w);
+        p._wvWindowSetCustomTitle(w, "WVQ name");
+        await sleep(2500);   // fixed-wait: the saves of all this are issued
+        await quiet();
+        Object.assign(out, open());
+        out.names = Zotero.getMainWindows().map((x) => x._wvWindowTitle || "");
+    },
+
     /** Three documents open in the main window. */
     async docs(plan, out) {
         const ids = out.items = [];
@@ -176,6 +263,11 @@ const SESSIONS = {
     async back(plan, out) {
         await until("the end of the restore", () => !Zotero.Weavero.plugin._wvTabGroupRestoreGuard, 60000);
         await sleep(1000);   // fixed-wait: a window too many would come now
+        if (plan.watch) out.most = await watch(plan.watch);
+        // What comes a moment later: waited for, and what is there is told in the end.
+        if (plan.sides) { await until("the lock and the split", () => { const s = sides(); return s.lock >= 0 && s.pair; }, 40000).catch(() => {}); out.sides = sides(); }
+        if (plan.name) await until("the name", () => Zotero.getMainWindows().some((w) => w._wvWindowTitle === plan.name), 30000).catch(() => {});
+        out.names = Zotero.getMainWindows().map((w) => w._wvWindowTitle || "");
         Object.assign(out, open());
         const c = plan.close, main = Zotero.getMainWindow(), tab = (id) => main.Zotero_Tabs._tabs.find((t) => t.data && t.data.itemID === id);
         for (const id of plan.load || []) {

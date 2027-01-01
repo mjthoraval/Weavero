@@ -86,12 +86,13 @@ describe("Weavero — Researchers: a click in the left pane switches, Ctrl+click
         alt(value("country", "US")); await is("a", ["followed", "not US"], "but the United States");
         press(value("country", "US")); await is("b", ["US"], "a click: it alone");
     });
-    it("from the keyboard: Enter and Space switch, Ctrl+Enter adds; the focus stays", async function () {
+    it("from the keyboard: Enter and Space switch, Ctrl+Enter (a Mac's Cmd+Enter) adds; the focus stays", async function () {
+        const accel = Zotero.isMac ? { meta: true } : { ctrl: true };   // lib/keys.ts wvAccel
         value("country", "DE").focus(); wvT.realKey(win, "Enter"); await is("ac", ["DE"], "Enter");
         value("country", "US").focus(); wvT.realKey(win, " "); await is("b", ["US"], "Space");
-        value("country", "FR").focus(); wvT.realKey(win, "Enter", { ctrl: true }); await is("bd", ["FR", "US"], "Ctrl+Enter");
+        value("country", "FR").focus(); wvT.realKey(win, "Enter", accel); await is("bd", ["FR", "US"], "Ctrl+Enter");
         assert.strictEqual(win.document.activeElement, value("country", "FR"));
-        nav("followed").focus(); wvT.realKey(win, "Enter", { ctrl: true }); await is("b", ["followed", "FR", "US"], "on an entry");
+        nav("followed").focus(); wvT.realKey(win, "Enter", accel); await is("b", ["followed", "FR", "US"], "on an entry");
     });
     it("Alt+Enter and Alt+Space leave a value out beside what is chosen, as Alt+click, once a press", async function () {
         press(nav("followed")); await is("ab", ["followed"], "Followed");

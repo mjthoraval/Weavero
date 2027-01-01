@@ -603,6 +603,8 @@ describe("Weavero — popup infrastructure", () => {
             }
             finally {
                 Object.defineProperty(main, "innerWidth", own);
+                // Zotero stacks its panes under 930 px, and only a resize puts them back (set-lists, split-stacked: Zotero 10.0.11, 2027-01-01).
+                main.dispatchEvent(new main.Event("resize"));
                 if (panel) panel.hidePopup();
                 anchor.remove();
             }

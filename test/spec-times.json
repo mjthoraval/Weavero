@@ -700,7 +700,7 @@
     "sdt-build-stats.spec.js": {"10":2119, "11":2313},
     "sdt-build.spec.js": {"10":8751, "11":8768},
     "sdt-clean.spec.js": {"10":9948, "11":9079},
-    "search-folders.spec.js": {"10":3607, "11":3693},
+    "search-folders.spec.js": {"10":14300, "11":14400},
     "search-in.spec.js": {"10":1089, "11":1145},
     "search-stale-parents.spec.js": {"10":4597, "11":6288},
     "section-order.spec.js": {"10":1055, "11":1210},

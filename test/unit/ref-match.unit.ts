@@ -1487,6 +1487,13 @@ describe("lib/ref-match -- a title roughly alike, another number printed (refpop
         expect(hit(of({ DOI: AX }), text("https://doi.org/10.5555/roofs.2020.14")), "the record is the preprint").to.deep.equal([1, "approx"]);
         expect(hit(of({ DOI: "10.5555/roofs.2020.14" }), text("https://doi.org/" + AX)), "the entry is").to.deep.equal([1, "approx"]);
     });
+    it("another preprint server's DOI, or JSTOR's, beside the journal's: no contradiction, either way round (6d25ed3fd)", () => {
+        const J = "10.5555/roofs.2020.14";
+        for (const d of ["10.1101/2020.02.08.430000", "10.26434/chemrxiv-2020-abcde", "10.2307/1234567"]) {
+            expect(hit(of({ DOI: d }), text("https://doi.org/" + J)), "the record has " + d).to.deep.equal([1, "approx"]);
+            expect(hit(of({ DOI: J }), text("https://doi.org/" + d)), "the entry prints " + d).to.deep.equal([1, "approx"]);
+        }
+    });
     it("the same arXiv number beside another DOI: the same work", () => {
         const m = hit(of({ DOI: "10.5555/roofs.2020.14", url: "https://arxiv.org/abs/2010.08895" }), text("https://doi.org/10.5555/walls.2020.7, arXiv:2010.08895"));
         expect(m && m[0]).to.equal(1);

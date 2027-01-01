@@ -320,6 +320,22 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         for (const id of ["wv-pp-gmenu", "wv-pp-gcolmenu"]) if (menu(id)) menu(id).remove();
     });
 
+    it("Reject from a row's menu, another grant rejected while it is open: the grant of the menu", async function () {
+        await fresh(FEW);
+        const OTHER = "A network for the study of splashes on quite unlikely surfaces";
+        press(row("SILT-7").querySelector(".cell.by"));
+        await until(() => row("SILT-7").classList.contains("selected"), "selected");
+        const pop = wv._wvPpGtMenu(win, 200, 200), at = lines().indexOf("SILT-7");
+        try {
+            press(row(OTHER).querySelector("[data-wv-pp-do='reject']"));
+            await until(() => lines().indexOf("SILT-7") === at - 1, () => "fixture: its row moved: " + lines().join(" / "));
+            pop.querySelector("[data-wv-pp-gmenu='reject']").doCommand();
+            await until(() => !lines().includes("SILT-7"), () => "SILT-7 out: " + lines().join(" / "));
+            assert.include(lines(), "Bulles de thé", "the one in its place now stays");
+        }
+        finally { try { pop.hidePopup(); pop.remove(); } catch (e) {} }
+    });
+
     it("400 grants: few rows drawn, quick; the search and the funnel find in every group; none found is said", async function () {
         await fresh(MANY);
         await until(() => head("papers") && lines()[2] === "[papers 400 closed]", () => lines().slice(0, 4).join(" / "));

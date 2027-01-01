@@ -246,6 +246,54 @@ describe("lib/ref-cites-found -- the card shows what the reader shows (citefp cu
         assert.deepEqual(cites(entries, "Alder"), [["Alder et al. (2012)", true]]);
         assert.deepEqual(cites(entries, "Birch"), [["(Birch et al. 2013)", false], ["(Birch et al. 2013)", false]]);
     });
+    // Zotero cuts one citation in pieces, each a link of its own. The matcher hides the piece that holds no
+    // word of its own ("et al."): no reason to take the whole place off the list, its year still shown. Authors written
+    // so ("Alder H. M., Cedar S. R. & ...") are read as two, so Weavero reads no "et al." there itself.
+    type Part = string | [string, number[][]];
+    const pieces = (said: Part[], ...list: Array<[string, number[][]]>) => ({
+        content: [
+            para(...line(0, 300, ...said)),
+            { type: "heading", content: [run("References", 1, 400)] },
+            ...list.map(([text, backRefs], k) => ref(text, backRefs, 1, 380 - 20 * k)),
+        ],
+        catalog: { pages: [{ label: "1" }, { label: "2" }] },
+    });
+    const ALDER: [string, number[][]] = ["Alder H. M., Cedar S. R. & Dogwood R. P. Ridges in a slow wind. J. Tests 68 (2002) 1259-1273.", [[0, 1], [0, 2], [0, 3]]];
+    const SAID: Part[] = ["The ridge moves slowly (", ["Alder", [[2]]], ["et al.", [[2]]], [", 2002", [[2]]], ") in the wind."];
+    const BIRCH: [string, number[][]] = ["Birch B. Drops on water. J. Tests 3 (1990) 50-60.", []];
+    const both = (d: ReturnType<typeof pieces>, name: string) => {
+        const { entries } = wvRefList(d, { cites: true });
+        const before = cites(entries, name);
+        assert.lengthOf(before, 1, "before: one place, of three pieces");
+        wvRefCitesAddFound(d, entries);
+        return [before, cites(entries, name)];
+    };
+    it("author-year: a citation in pieces stays when only its \"et al.\" is hidden", () => {
+        const [before, after] = both(pieces(SAID, ALDER, BIRCH), "Alder");
+        assert.deepEqual(after, before);
+    });
+    it("the same work twice in the list (two chapters' lists): it stays too", () => {
+        const [before, after] = both(pieces(SAID, ALDER, BIRCH, [ALDER[0], []]), "Alder");
+        assert.deepEqual(after, before);
+    });
+    it("not where another work of that name and year fits as well: Zotero took one of two", () => {
+        assert.deepEqual(both(pieces(SAID, ALDER, BIRCH, ["Alder H. M., Fir K. & Hazel T. Dunes under the sea and their drift. J. Tests 70 (2002) 1-20.", []]), "Alder H. M., Cedar")[1], []);
+    });
+    it("nor an \"et al.\" on a work of two authors", () => {
+        assert.deepEqual(both(pieces(SAID, ["Alder, H. M. & Cedar, S. R. 2002. Ridges in a slow wind. J. Tests 68: 1259-1273", ALDER[1]], BIRCH,
+            ["Alder, H. M., Fir, K. & Hazel, T. 2002. Dunes under the sea and their drift. J. Tests 70: 1-20", []]), "Alder, H. M. & Cedar")[1], []);
+    });
+    it("nor a \"(1)\" whose brackets are hidden: most are an equation's number", () => {
+        const d = pieces(["The heights follow from ", ["(", [[2]]], ["1", [[2]]], [")", [[2]]], " at once."],
+            ["1. A. Alder, B. Birch, From bouncing to floating. J. Tests 94, 177801 (2005).", [[0, 1], [0, 2], [0, 3]]], ["2. C. Cedar, Walking on a bath. J. Tests 437, 208 (2006).", []]);
+        assert.deepEqual(both(d, "1. A. Alder")[1], []);
+    });
+    it("nor a bare name, the number on its line being another citation's", () => {
+        const d = pieces(["At a high ", ["Reynolds", [[2]]], " number ", ["(Birch 1990)", [[3]]], " the flow is unstable."],
+            ["Alder, M., Cedar, R. 2007. A scheme for flows at a low magnetic Reynolds number. J. Tests 227: 174-204", [[0, 1]]], ["Birch, B. 1990. Drops on water. J. Tests 3: 50-60", [[0, 3]]]);
+        assert.deepEqual(both(d, "Alder")[1], []);
+        assert.lengthOf(both(d, "Birch")[1], 1);
+    });
     it("a place on Zotero's own line and one below it are added, in reading order", () => {
         const d = {
             content: [

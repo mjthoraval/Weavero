@@ -296,6 +296,48 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         assert.isFalse(wv._wvRefsFoundWanted(reader.itemID, es), "not wanted outside an item pane, nor once the list is not the paper's");
     });
 
+    // Zotero gives each piece of "Alder et al., 2002" a link; the matcher hides the "et al." alone. Of
+    // authors written so Weavero reads two, so no "et al." itself: Zotero's place is the only one (lib/ref-cites-found.ts).
+    it("a citation Zotero cut in pieces stays in the menu's \"Cited on\" once Weavero's places are in", async function () {
+        for (const m of ["_wvRefsFoundWanted", "_wvRefsFoundInfo"]) wvT.method(m);
+        const at = (text, x0, to) => Object.assign(run(text, 0, 300, x0), to ? { refs: [[to]] } : {});
+        const item = (text, backRefs, y) => ({ type: "listitem", reference: true, content: [run(text, 1, y)], backRefs, anchor: { pageRects: [[1, 50, y, 500, y + 10]] } });
+        const paper = () => ({
+            content: [
+                para(at("The ridge moves slowly (", 0), at("Alder", 105, 2), at("et al.", 130, 2), at(", 2002", 155, 2), at(") in the wind.", 180)),
+                { type: "heading", content: [run("References", 1, 400)] },
+                item("Alder H. M., Cedar S. R. & Dogwood R. P. Ridges in a slow wind. J. Tests 68 (2002) 1259-1273.", [[0, 1], [0, 2], [0, 3]], 380),
+                item("Fir K., Hazel T. & Ivy L. Dunes under the sea. J. Tests 70 (2003) 1-20.", [], 360),
+                item("Birch B. Drops on water. J. Tests 3 (1990) 50-60.", [], 340),
+            ],
+            catalog: { pages: [{ label: "577" }, { label: "578" }] },
+        });
+        const es = wv._wvRefsWalk(paper());
+        assert.deepEqual(es.map(e => (e.cites || []).length), [1, 0, 0], "fixture: Zotero's one place, of three pieces");
+        const now = wv._wvRefsEntriesNow || (wv._wvRefsEntriesNow = new Map());
+        const had = now.get(reader.itemID);
+        wv._wvRefsFoundWanted = () => true;
+        wv._wvRefsFoundRead = async () => paper();
+        now.set(reader.itemID, es);
+        const pop = win.document.createXULElement("menupopup");
+        let body = null;
+        try {
+            body = sectionOf(es);
+            assert.ok(await wvT.waitFor(() => wv._wvRefsFoundInfo(es).done, 10000, 20), "fixture: the job done: " + JSON.stringify(wv._wvRefsFoundInfo(es)));
+            win.document.documentElement.appendChild(pop);
+            wv._wvRefsMenuCites(win.document, pop, reader, es[0]);
+            assert.deepEqual(Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-row > menuitem")).map(m => m.getAttribute("label")), ["577"], "the menu names the page");
+            assert.isFalse(wv._wvRefsMenuCites(win.document, pop, reader, es[1]), "a work not cited has no place");
+        }
+        finally {
+            pop.remove();
+            delete wv._wvRefsFoundWanted;
+            delete wv._wvRefsFoundRead;
+            if (had) now.set(reader.itemID, had); else now.delete(reader.itemID);
+            if (body) dropSection(body);
+        }
+    });
+
     // ---- R4 in Zotero's own item panes: the real section, the real checks -----------------
     // Review of r4cites (2026-12-17), findings 1, 2 and 5: the list must not jump when the found
     // places arrive, a stop lets the job and the structure go, and the stops are the real ones
@@ -1052,6 +1094,85 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
         const steps = await L.wvSdtMaterializeSteps(rd, async () => { pauses++; }, () => false, 0);
         assert.deepEqual(JSON.parse(JSON.stringify(steps)), JSON.parse(JSON.stringify(one)), "the same structure");
         assert.isAtLeast(pauses, 1, "a pause after each chunk at a 0-ms step");
+    });
+
+    // A PDF read by Zotero itself: "Alder et al. 2016, 2018", its "et al." in italics. Zotero 11 links the whole of it to
+    // both works, in three pieces; Weavero hides the "et al." alone, and the place stays in both works' "Cited on".
+    // Zotero 10 reads "Alder et al. 2016" and leaves 2018 out: there the case holds the first work's place alone.
+    it("a PDF's \"Alder et al. 2016, 2018\": its page stays in both works' \"Cited on\"; the links on the page as they were", async function () {
+        const LIST = ["ALDER, M., CEDAR, R. & DOGWOOD, S. 2016 Ridges formed by a slow wind over sand. J. Test Mech. 227, 174-204.",
+            "ALDER, M., CEDAR, R. & DOGWOOD, S. 2018 Dunes under the sea and their long drift. J. Test Mech. 284, 1-20.",
+            "BIRCH, B. & ELM, P. 1990 Spheres falling through water at low speed. J. Test Mech. 31, 50-60.",
+            "FIR, K., HAZEL, T. & IVY, L. 2004 Flat beds in a narrow channel. J. Test Mech. 130, 1-20.",
+            "FIR, K., HAZEL, T. & IVY, L. 2007 Steep beds in a wide channel. J. Test Mech. 155, 31-48.",
+            "JUNIPER, A. 1998 Oscillating flow above a rough plate. J. Test Mech. 110, 11-32.",
+            "LARCH, C., MAPLE, D. & OAK, E. 2010 Grains that jump and roll. J. Test Mech. 190, 5-25.",
+            "POPLAR, F. & ROWAN, G. 2012 Sorting by size in shaken layers. J. Test Mech. 201, 77-90."];
+        const TEXT = ["Ripples and ridges are found wherever a fluid moves over loose grains, and their", "height is still debated (Birch & Elm 1990; Juniper 1998). The first models took the",
+            ["bed as flat (Alder ", "et al.", " 2016, 2018) and left out the sorting of the grains by"], "size, which was added later (Poplar & Rowan 2012). In a narrow channel the walls",
+            ["slow the flow down (Fir ", "et al.", " 2004, 2007), so that the crests bend forward, and"], ["the grains jump higher (Larch ", "et al.", " 2010). We measure here how these effects add"],
+            "up when the channel is long, and compare the results with Birch & Elm (1990)."];
+        const esc = t => t.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)"), at = (n, x, y, t) => "BT /F1 " + n + " Tf " + x + " " + y + " Td (" + esc(t) + ") Tj ET\n";
+        let p1 = at(16, 72, 730, "On the height of ripples in a long channel") + at(12, 72, 690, "1. Introduction"), p2 = at(12, 72, 740, "REFERENCES"), y = 668;
+        for (const l of TEXT) {
+            const [u, i, v] = Array.isArray(l) ? l : [l, "", ""];
+            p1 += "BT /F1 11 Tf 72 " + y + " Td (" + esc(u) + ") Tj /F2 11 Tf (" + esc(i) + ") Tj /F1 11 Tf (" + esc(v) + ") Tj ET\n"; y -= 14;
+        }
+        LIST.forEach((t, i) => { p2 += at(9, 72, 715 - 14 * i, t); });
+        const page = c => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 8 0 R >> >> /Contents " + c + " 0 R >>";
+        const font = b => "<< /Type /Font /Subtype /Type1 /BaseFont /" + b + " /Encoding /WinAnsiEncoding >>", data = p => "<< /Length " + p.length + " >>\nstream\n" + p + "endstream";
+        let pdf = "%PDF-1.4\n";
+        const offs = [], objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>", page(6), page(7), font("Times-Roman"), data(p1), data(p2), font("Times-Italic")];
+        objs.forEach((o, i) => { offs.push(pdf.length); pdf += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; });
+        const xref = pdf.length;
+        pdf += "xref\n0 9\n0000000000 65535 f \n" + offs.map(o => String(o).padStart(10, "0") + " 00000 n \n").join("") + "trailer\n<< /Size 9 /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
+        const item = new Zotero.Item("journalArticle");
+        item.setField("title", "On the height of ripples in a long channel");
+        await item.saveTx();
+        made.push(item);
+        const path = PathUtils.join(PathUtils.tempDir, "wv-pieces-" + Date.now() + ".pdf");
+        await IOUtils.writeUTF8(path, pdf);
+        const att = await Zotero.Attachments.importFromFile({ file: Zotero.File.pathToFile(path), parentItemID: item.id });
+        try { await IOUtils.remove(path); } catch (e) {}
+        made.push(att);
+        const mine = reader, pop = win.document.createXULElement("menupopup"), ten = /^10\./.test(Zotero.version);
+        let r2 = null, body = null;
+        try {
+            r2 = await wvT.openReaderTab(att.id);
+            assert.isTrue(await wv._wvRefsPrepare(r2), "fixture: the list read");
+            const raw = wv._wvRefsWalk(await (await wvT.lib().wvSdtReader(att.id)).materialize()), es = wv._wvRefsEntriesNow.get(att.id) || [];
+            const of = (l, yr) => l.find(e => e.text.startsWith("ALDER") && e.text.includes(" " + yr + " ")), cited = l => l.map(e => e.text.slice(0, 6) + " " + (e.cites || []).map(c => c.cite).join("|"));
+            const links = () => {
+                const v = Components.utils.waiveXrays(wv._wvRefsViewOf(r2)), p = v._pdfPages && v._pdfPages[0];
+                return Array.from((p && p.overlays) || []).filter(o => o.type === "citation").map(o => JSON.stringify(Array.from(o.position.rects).map(q => Array.from(q).map(Math.round))) + ">" + Array.from(o.references || []).map(x => String(x.text || "").slice(0, 28)).join("+"));
+            };
+            await wvT.waitFor(() => links().length > 3, ten ? 3000 : 20000, 100);
+            let was = "", same = 0;
+            await wvT.waitFor(() => { const n = links().join(); same = n === was ? same + 1 : 0; was = n; return same >= 10; }, 10000, 100);
+            const before = links();
+            this.test.title += " -- zotero=" + Zotero.version + ", " + before.length + " links, Zotero's places " + JSON.stringify(cited(raw));
+            if (!ten) assert.isAbove(before.length, 3, "fixture: the page's links");
+            assert.match(((of(raw, 2016) || {}).cites || []).map(c => c.cite).join(), ten ? /^Alder\s?et al\.\s?2016(?:, 2018)?$/ : /^Alder\s?et al\.\s?2016, 2018$/, "fixture: Zotero's own place, whole");
+            wv._wvRefsFoundWanted = () => true;
+            reader = r2;
+            body = sectionOf(es);
+            assert.ok(await wvT.waitFor(() => wv._wvRefsFoundInfo(es).done, 15000, 50), "fixture: the job done");
+            win.document.documentElement.appendChild(pop);
+            for (const yr of ten ? [2016] : [2016, 2018]) {
+                while (pop.firstChild) pop.firstChild.remove();
+                wv._wvRefsMenuCites(win.document, pop, r2, of(es, yr));
+                assert.deepEqual(Array.from(pop.querySelectorAll("menugroup.wv-refs-cites-row > menuitem")).map(m => m.getAttribute("label")), ["1"], "the menu of " + yr + " names page 1");
+            }
+            assert.deepEqual(links(), before, "the links on the page as they were");
+        }
+        finally {
+            reader = mine;
+            pop.remove();
+            delete wv._wvRefsFoundWanted;
+            if (body) dropSection(body);
+            try { if (r2) wvT.closeReaderTab(r2); } catch (e) {}
+            win.Zotero_Tabs.select(reader.tabID);
+        }
     });
 
     it("backrefs probe: does this Zotero's pack carry backRefs for the fixture? (printed)", async function () {

@@ -501,6 +501,62 @@ describe("Weavero — Researchers as Google Contacts: left pane, search, row act
         assert.isOk(await wvT.waitFor(() => (v.checked.size === 0 && !bar() ? true : null), 4000, 30), "Escape clears");
     });
 
+    it("4b. Remove, somebody come in above while the row's menu is open: the one of the menu goes", async function () {
+        const was = rowIds(), prompt = Services.prompt, asked = [], mine = [];
+        const add = async (last) => { const r = await wv._wvPeopleCreate(last, "Test"); mine.push(r.id); wv._wvPeopleTabRender(win); return r; };
+        const settled = (n) => wvT.waitFor(() => (rowEls().length === n && rowIds().length === n ? true : null), 8000, 40);
+        try {
+            const doomed = await add("Mobrel");
+            assert.isOk(await settled(5), "fixture: a row more");
+            const i = rowIds().indexOf(doomed.id);
+            rowOf(doomed.id).querySelector(".wv-pp-tnametext").dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 200, screenY: 200 }));
+            const pop = await wvT.waitFor(() => doc.getElementById("wv-pp-rowmenu"), 3000, 30);
+            assert.isOk(pop, "the row's menu");
+            await add("Aabrel");
+            assert.isOk(await settled(6), "fixture: another row above");
+            assert.strictEqual(rowIds().indexOf(doomed.id), i + 1, "fixture: its row one further down");
+            // Yes for the one of the menu alone: a fault here removes nobody the next cases need.
+            Services.prompt = /** @type {any} */ ({ confirm: (_w, _t, text) => { asked.push(txt({ textContent: text })); return asked[0].includes("Mobrel"); } });
+            // The command comes a moment later: the question waited for, or the real one opens and holds the window.
+            pop.querySelector("[data-wv-pp-rmenu='remove']").doCommand();
+            assert.isOk(await wvT.waitFor(() => (asked.length ? true : null), 5000, 30), "the question is asked");
+            assert.isTrue(asked.length === 1 && asked[0].includes("Mobrel"), "asked by the name of the one of the menu: " + asked);
+            assert.isOk(await wvT.waitFor(() => (!wv._wvPeopleGetRec(doomed.id) ? true : null), 5000, 30), "it is removed");
+            assert.isOk(was.every((id) => wv._wvPeopleGetRec(id)) && wv._wvPeopleGetRec(mine[1]), "and no other");
+        }
+        finally {
+            Services.prompt = prompt;
+            const p = doc.getElementById("wv-pp-rowmenu"); if (p) { try { p.hidePopup(); } catch (e) {} }
+            for (const id of mine) { try { if (wv._wvPeopleGetRec(id)) await wv._wvPeopleRemove(id); } catch (e) {} }
+            wv._wvPeopleTabRender(win);
+            await settled(4);
+        }
+    });
+
+    it("4c. Merge, other rows checked while its menu is open: the two of the menu", async function () {
+        const v = wv._wvPeopleViewOf(win), asked = [], orig = wv._wvPeopleMergeAsk, own = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleMergeAsk");
+        const tick = (id) => click(rowOf(id).querySelector("input.wv-pp-rowcheck"));
+        const are = async (ids, why) => assert.isOk(await wvT.waitFor(() => (v.checked.size === ids.length && ids.every((id) => v.checked.has(id)) ? true : null), 4000, 30), "fixture: " + why);
+        wv._wvPeopleMergeAsk = (_w, keep, drop) => { asked.push([keep, drop]); };
+        try {
+            tick(R.Birrel.id); tick(R.Lostrel.id);
+            await are([R.Birrel.id, R.Lostrel.id], "two checked");
+            const pop = wv._wvPeopleBulkMerge(win, q("#wv-pp-tbl"));
+            assert.isOk(pop, "Merge's menu");
+            tick(R.Lostrel.id); tick(R.Thoranel.id);
+            await are([R.Birrel.id, R.Thoranel.id], "another two");
+            pop.querySelector("[data-wv-pp-keep='" + R.Birrel.id + "']").doCommand();
+            assert.isOk(await wvT.waitFor(() => (asked.length ? true : null), 5000, 30), "the merge is asked");
+            assert.deepEqual(asked, [[R.Birrel.id, R.Lostrel.id]]);
+        }
+        finally {
+            if (own) wv._wvPeopleMergeAsk = orig; else delete wv._wvPeopleMergeAsk;
+            const p = doc.getElementById("wv-pp-mergemenu"); if (p) { try { p.hidePopup(); } catch (e) {} }
+            for (const id of Array.from(v.checked)) tick(id);
+            await are([], "none left");
+        }
+    });
+
     it("5. columns: an empty one hidden (Country; In Your Libraries, My Library and Group Libraries, nobody being in the runner's library); the titles' right-click menu lists every column with a checkmark; shown and hidden by the user, kept; order and widths kept", async function () {
         assert.deepEqual(headKeys(), ["name", "institution", "phd"]);
         q(".wv-pp-table .virtualized-table-header").dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: 220, screenY: 220 }));

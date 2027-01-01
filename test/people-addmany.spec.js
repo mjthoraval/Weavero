@@ -282,6 +282,12 @@ describe("Weavero — Researchers: Add for several selected publications", funct
         const m = await wvT.menuOpen(win, () => menuOf(), () => { vt.focus(); vt.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true })); });
         assert.isOk(m, "the menu: " + wvT.menuSaid);
         assert.deepEqual(acts(m), ["show-lib", "|", "add"], "the same entries, none of the two being yours: " + JSON.stringify(probe().items));
+        // macOS draws a right-click menu itself (nsXULPopupManager.cpp, ShowPopupAsNativeMenu): a key made by a test goes to the table under
+        // it. The opening by the Menu key and the entries are held there; Add is then chosen as macOS does it, by its command.
+        if (Zotero.isMac) {
+            assert.match(await added(() => { m.querySelector("[data-wv-pp-wmenu='add']").doCommand(); m.hidePopup(); }), /^2 added$/);
+            return;
+        }
         const on = () => m.querySelector("[_moz-menuactive]");
         const act = (e) => (e ? e.getAttribute("data-wv-pp-wmenu") : "none"), seen = [];
         const now = () => act(on()) + " (menu " + m.state + (m.isConnected ? "" : ", gone") + ", row " + probe().sel + ", focus " + (win.document.activeElement && (win.document.activeElement.id || win.document.activeElement.className || win.document.activeElement.localName)) + ", in front " + (Services.focus.activeWindow === win) + ")";

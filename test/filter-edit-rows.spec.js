@@ -36,6 +36,14 @@ describe("Weavero — an edit under a filter leaves every other paper in the lis
         };
     };
     const FINE = { "not in the list": [], "in it by mistake": [], "gone from Zotero's rows": [], "twice there": [], "under another paper": [] };
+    /** `look` again and again from the start of an edit to 4.2 s after its end: with the time set before it, a save of more than that
+     *  left nothing looked at, and that read as nothing selected (2027-01-01). */
+    const watched = async (/** @type {() => Promise<void>} */ edit, /** @type {() => void} */ look) => {
+        let end = Infinity;
+        const done = edit().finally(() => { end = Date.now() + 4200; });   // fixed-wait: the last pass after an edit comes 3 s after it
+        while (Date.now() < end) { look(); await wvT.sleep(40); }
+        await done;
+    };
     /** `how` done to one paper after another; the state after each, and every row shown by mistake in between. */
     const edits = async (found, how, which) => {
         for (const n of which) {
@@ -128,9 +136,8 @@ describe("Weavero — an edit under a filter leaves every other paper in the lis
             for (const [how, chosen, edited] of /** @type {[(p: any) => Promise<void>, number, number][]} */ ([[tagged, 6, 0], [tagged, 24, 12], [tagged, 16, 16], [moved, 12, 0], [moved, 0, 12], [moved, 16, 16], [moved, 24, 6]])) {
                 iv.selection.select(place(papers[chosen])); await resting();
                 assert.deepEqual(picked(), [String(chosen)], "fixture: selected");
-                const seen = new Set(), end = Date.now() + 4200;   // fixed-wait: the last pass after an edit comes 3 s after it
-                await how(papers[edited]);
-                while (Date.now() < end) { for (const x of picked()) seen.add(x); await wvT.sleep(40); }
+                const seen = new Set();
+                await watched(() => how(papers[edited]), () => { for (const x of picked()) seen.add(x); });
                 assert.deepEqual([[...seen], picked()], [[String(chosen)], [String(chosen)]], (how === tagged ? "a tag: " : "a title: ") + "chosen " + chosen + ", edited " + edited);
             }
         });
@@ -165,9 +172,8 @@ describe("Weavero — an edit under a filter leaves every other paper in the lis
                     await resting();
                     const right = chosen.map(String).sort().join(), now = () => picked().sort().join();
                     assert.equal(now(), right, "fixture: selected");
-                    const seen = new Set(), end = Date.now() + 4200;   // fixed-wait: the last pass after an edit comes 3 s after it
-                    await how(papers[edited]);
-                    while (Date.now() < end) { seen.add(now()); await wvT.sleep(40); }
+                    const seen = new Set();
+                    await watched(() => how(papers[edited]), () => { seen.add(now()); });
                     assert.deepEqual([[...seen], now()], [[right], right], (how === tagged ? "a tag: " : "a title: ") + "chosen " + chosen + ", edited " + edited);
                 }
             }
@@ -384,15 +390,15 @@ describe("Weavero — an edit under a filter leaves every other paper in the lis
     }
     // Zotero alone puts the row of before back over the paper clicked, once its rows are made.
     const edit = (n) => { papers[n].addTag("wv edit anew " + Date.now()); return papers[n].saveTx(); };
-    for (const [what, ask, how, stays] of /** @type {[string, () => Promise<any>, (row: any, paper: any) => any, boolean | "or none"][]} */ ([
+    for (const [what, ask, how, stays] of /** @type {[string, () => Promise<any>, (row: any, paper: any) => any, boolean][]} */ ([
         ["clicked while Zotero makes its rows anew", () => edit(3), (row) => pressOn(row), true],
         ["clicked while the paper selected before is itself edited", () => edit(12), (row) => pressOn(row), true],
         ["selected by item while Zotero makes its rows anew", () => edit(3), (_row, paper) => ZP.selectItem(paper.id), true],
-        ["clicked during the first of two changes", () => edit(3), async (row) => { pressOn(row); await wvT.sleep(40); void edit(9); }, "or none"],
-        ["clicked during the second of two changes", async () => { void edit(3); await wvT.sleep(60); await edit(9); }, (row) => pressOn(row), "or none"],
+        ["clicked during the first of two changes", () => edit(3), async (row) => { pressOn(row); await wvT.sleep(40); void edit(9); }, true],
+        ["clicked during the second of two changes", async () => { void edit(3); await wvT.sleep(60); await edit(9); }, (row) => pressOn(row), true],
         ["clicked while Zotero makes its rows anew, and gone to the Trash from elsewhere", () => edit(3), async (row, paper) => { pressOn(row); await wvT.sleep(40); paper.deleted = true; void paper.saveTx(); }, false],
     ])) {
-        it("a paper " + what + (stays ? " stays the one selected" + (stays === true ? "" : ", or nothing is") : ": nothing is selected, not the paper of before"), async function () {
+        it("a paper " + what + (stays ? " stays the one selected" : ": nothing is selected, not the paper of before"), async function () {
             await withFiles(async () => {
                 const list = iv.collectionTreeRows[0], own = Object.getOwnPropertyDescriptor(list, "getItems"), get = list.getItems;
                 let paper = null;
@@ -405,10 +411,7 @@ describe("Weavero — an edit under a filter leaves every other paper in the lis
                     await how(last[0], paper);
                     assert.deepEqual(picked(), [name(paper.id)], "chosen");
                     await saved; await wvT.sleep(4600);   // fixed-wait: every pass after the edits is over
-                    // 'or none', two changes close together: the paper clicked or nothing, NEVER another. The strict form, `true`, the paper clicked
-                    // alone, waits for its repair: the end of the first change's `_refresh` (filter.ts) wipes what the second one holds.
-                    const end = picked();
-                    assert.deepEqual(end, stays === true || (stays && end.length) ? [name(paper.id)] : [], "and later");
+                    assert.deepEqual(picked(), stays ? [name(paper.id)] : [], "and later");
                 }
                 finally {
                     if (own) Object.defineProperty(list, "getItems", own); else delete list.getItems;
@@ -465,6 +468,110 @@ describe("Weavero — an edit under a filter leaves every other paper in the lis
                 if (own) Object.defineProperty(iv, "waitForSelect", own); else delete iv.waitForSelect;
             }
         });
+    });
+    it("a double click while a search is looked up opens the paper its row shows", async function () {
+        await withFiles(async () => {
+            const load = iv.waitForLoad, own = Object.prototype.hasOwnProperty.call(iv, "waitForLoad"), opened = [];
+            const openOwn = Object.getOwnPropertyDescriptor(ZP, "onItemTreeActivate");
+            try {
+                ZP.onItemTreeActivate = (_e, items) => { opened.push(items.map((x) => x.id)); };   // nothing is really opened
+                iv.waitForLoad = async function (...args) { await wvT.sleep(400); return load.apply(iv, args); };   // fixed-wait: a list slow to come
+                // The filter's numbers are off from the search asked to Zotero's rows made: a click after a set time met them on or off by
+                // the machine's speed, and was right without the repair when they were on (2027-01-01). Nothing waits up to the last event.
+                const done = iv.setFilter("search", WORD);
+                assert.isOk(await wvT.waitFor(() => !rp._wvOrigGetRow || null, 5000, 5), "fixture: the filter's numbers go off");
+                assert.isNotOk(rp._wvOrigGetRow, "fixture: they are off as the click comes");
+                const [row, number, paper] = papersDrawn().filter((x) => x[2] !== papers[12]).at(-1);
+                assert.notEqual(rp._rows[number].ref.id, paper.id, "fixture: Zotero's own row of that number is another one");
+                for (const [what, detail] of /** @type {[string, number][]} */ ([["mousedown", 1], ["mouseup", 1], ["click", 1], ["mousedown", 2], ["mouseup", 2], ["click", 2], ["dblclick", 2]])) {
+                    const at = win.document.getElementById(row.id) || row, b = at.getBoundingClientRect();
+                    at.dispatchEvent(new win.MouseEvent(what, { bubbles: true, cancelable: true, button: 0, detail, clientX: b.left + 60, clientY: b.top + b.height / 2, view: win }));
+                }
+                assert.isNotOk(rp._wvOrigGetRow, "fixture: and still off at its end");
+                assert.deepEqual(opened, [[paper.id]], "opened");
+                assert.deepEqual(picked(), [name(paper.id)], "and selected");
+                await done; await resting();
+            }
+            finally {
+                if (openOwn) Object.defineProperty(ZP, "onItemTreeActivate", openOwn); else delete ZP.onItemTreeActivate;
+                if (own) iv.waitForLoad = load; else delete iv.waitForLoad;
+            }
+        });
+    });
+    for (const [how, key, step] of /** @type {[string, string, number][]} */ ([["down", "ArrowDown", 1], ["up", "ArrowUp", -1]])) {
+        for (const looked of [true, false]) {
+            it("the row reached by the arrow " + how + " while " + (looked ? "a search is looked up" : "Zotero makes its rows anew") + " stays the one selected, the next one on the screen", async function () {
+                await withFiles(async () => {
+                    const host = looked ? iv : iv.collectionTreeRows[0], m = looked ? "waitForLoad" : "getItems", own = Object.getOwnPropertyDescriptor(host, m), native = host[m];
+                    const want = rp.getRow(place(papers[12]) + step).ref.id;
+                    try {
+                        host[m] = async function (...args) { await wvT.sleep(400); return native.apply(this, args); };   // fixed-wait: a list slow to come
+                        const done = looked ? iv.setFilter("search", WORD) : edit(3);
+                        await wvT.sleep(150);   // fixed-wait: the key comes in between
+                        iv.domEl.querySelector(".virtualized-table").dispatchEvent(new win.KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }));
+                        await wvT.sleep(80);   // fixed-wait: Zotero steps in the next frame
+                        assert.deepEqual(ZP.getSelectedItems().map((x) => x.id), [want], "reached");
+                        await done; await wvT.sleep(4600);   // fixed-wait: every pass after it is over
+                        assert.deepEqual(ZP.getSelectedItems().map((x) => x.id), [want], "and later");
+                    }
+                    finally { if (own) Object.defineProperty(host, m, own); else delete host[m]; }
+                });
+            });
+        }
+    }
+    // No search: Zotero puts the new row in by itself, and waits before it sorts.
+    it("a paper clicked while Zotero sorts in one added from elsewhere, a filter on and no search, is the one selected, or nothing is", async function () {
+        const own = Object.getOwnPropertyDescriptor(iv, "_ensureSortContextReady"), ready = iv._ensureSortContextReady;
+        let asked = 0, added = null;
+        try {
+            await filter(JOURNAL); iv.selection.select(place(papers[12])); iv.ensureRowIsVisible(0); await resting();
+            assert.deepEqual(picked(), ["12"], "fixture: selected");
+            iv._ensureSortContextReady = async function (...args) { asked++; await wvT.sleep(400); return ready.apply(this, args); };   // fixed-wait: a sort slow to come
+            added = new Zotero.Item("journalArticle"); added.libraryID = papers[0].libraryID; added.setField("title", "Aa invented"); added.addToCollection(coll.id);
+            const saved = added.saveTx({ skipSelect: true });
+            assert.isOk(await wvT.waitFor(() => asked || null, 8000, 10), "fixture: Zotero waits to sort");
+            await wvT.sleep(60);   // fixed-wait: the click comes in between
+            const [row, , paper] = papersDrawn().filter((x) => x[2] !== papers[12]).at(-1), right = [[], [name(paper.id)]].map((x) => x.join());
+            pressOn(row);
+            assert.include(right, picked().join(), "at once");
+            await saved; await wvT.sleep(4600);   // fixed-wait: every pass after what was added is over
+            assert.include(right, picked().join(), "and later");
+        }
+        finally {
+            if (own) Object.defineProperty(iv, "_ensureSortContextReady", own); else delete iv._ensureSortContextReady;
+            if (added && added.id) { await wvT.erase(added); await wvT.sleep(4200); }   // fixed-wait: every pass after the erased one is over
+        }
+    });
+    // The list of before stays on the screen until Zotero says that it loads.
+    it("a paper clicked in the list of before, another collection just chosen, a filter on: that paper is selected, or nothing is", async function () {
+        const other = new Zotero.Collection({ name: "Wv edit rows two", libraryID: Zotero.Libraries.userLibraryID });
+        let asked = 0, own, native = null;
+        try {
+            await other.saveTx({ skipSelect: true });   // Zotero chooses a new collection by itself: the one of before has to stay
+            await Zotero.DB.executeTransaction(async () => { await other.addItems([0, 2, 6, 12, 18, 24].map((n) => papers[n].id)); });
+            await wvT.sleep(4200);   // fixed-wait: every pass after that change is over
+            await filter(JOURNAL); iv.selection.select(place(papers[12])); iv.ensureRowIsVisible(0); await resting();
+            assert.deepEqual(picked(), ["12"], "fixture: selected");
+            assert.equal(ZP.getSelectedCollection().id, coll.id, "fixture: the collection of before is still the one chosen");
+            own = Object.getOwnPropertyDescriptor(iv, "setId"); native = iv.setId;
+            iv.setId = async function (...args) { asked++; await wvT.sleep(400); return native.apply(this, args); };   // fixed-wait: a list slow to come
+            const chosen = ZP.collectionsView.selectCollection(other.id);
+            assert.isOk(await wvT.waitFor(() => asked || null, 8000, 10), "fixture: the other collection is asked for");
+            await wvT.sleep(60);   // fixed-wait: the click comes in between
+            const drawn = papersDrawn().filter((x) => x[2] !== papers[12]);
+            assert.isAbove(drawn.length, 0, "fixture: the list of before is still there");
+            const [row, , paper] = drawn.at(-1), right = [[], [name(paper.id)]].map((x) => x.join());
+            pressOn(row);
+            assert.include(right, picked().join(), "at once");
+            await chosen; await iv.waitForLoad(); await resting(); await wvT.sleep(1000);   // fixed-wait: every pass after it is over
+            assert.include(right, picked().join(), "and later");
+        }
+        finally {
+            if (native) { if (own) Object.defineProperty(iv, "setId", own); else delete iv.setId; }
+            await ZP.collectionsView.selectCollection(coll.id);
+            iv = ZP.itemsView; rp = iv.rowProvider; await resting();
+            if (other.id) await other.eraseTx();
+        }
     });
     // What is added has not the word searched, or not the colour: hidden, it cannot be selected, and the paper was what Delete took.
     for (const [what, patch] of /** @type {[string, any][]} */ ([["a note, a filter on a colour", { annotationColor: [RED] }], ["a file, a filter on files", { attachmentFileType: ["attachmentPDF"] }]])) {

@@ -70,9 +70,9 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
     // Red before the fix (G-20261220-8): no icon, unlike every other entry of that menu.
     it("Zotero's collection menu: New Search Folder… on a library and Move to Folder on a saved search have an icon", async () => {
         const doc = win.document;
-        const menu = doc.createXULElement("menupopup");
+        const menu = doc.createXULElement("menupopup"), real = doc.getElementById("zotero-collectionmenu");
         doc.documentElement.appendChild(menu);
-        const at = (index) => { win._wvSfMenuTarget = { cv, index, at: Date.now() }; wv._wvSfColMenuShowing(win, menu); };
+        const at = (index) => { const row = cv.getRow(index); real._wvHidMenuRows = [row]; win._wvSfMenuTarget = { cv, row, at: Date.now() }; wv._wvSfColMenuShowing(win, menu); };
         try {
             at(cv.getRowIndexByID("L" + L));
             const nw = menu.querySelector("#wv-sf-colmenu-new");
@@ -85,7 +85,7 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
             assert.isOk(mv, "Move to Folder on a saved search");
             assert.isTrue(mv.classList.contains("menu-iconic") && !!mv.getAttribute("image"), "its icon");
         }
-        finally { win._wvSfMenuTarget = null; menu.remove(); }
+        finally { real._wvHidMenuRows = null; win._wvSfMenuTarget = null; menu.remove(); }
     });
 
     it("no folder: Zotero's flat list, untouched", () => {
@@ -201,7 +201,7 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
         doc.documentElement.appendChild(menu);
         const rows = () => rowsOf().filter(x => x.kind === "search" && [made[1], made[2]].includes(x.r.ref));
         /** The menu on the first of these rows, all of them selected (coll-menu.ts wvCollMenuRows). */
-        const open = (all) => { real._wvHidMenuRows = all; win._wvSfMenuTarget = { cv, index: rows()[0].i, at: Date.now() }; wv._wvSfColMenuShowing(win, menu); };
+        const open = (all) => { real._wvHidMenuRows = all; win._wvSfMenuTarget = { cv, row: rows()[0].r, at: Date.now() }; wv._wvSfColMenuShowing(win, menu); };
         const entries = () => {
             const pop = menu.querySelector("#wv-sf-colmenu-move > menupopup");
             pop.dispatchEvent(new win.Event("popupshowing"));
@@ -220,6 +220,47 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
             assert.isNull(menu.querySelector("#wv-sf-colmenu-move"), "a library among them: no entry");
         }
         finally { real._wvHidMenuRows = null; win._wvSfMenuTarget = null; menu.remove(); }
+    });
+
+    // The entry went by the NUMBER of the row pressed, read again as the menu opens, up to 3 s later.
+    for (const [what, between] of /** @type {Array<[string, (x: { at: any, real: any, other: any }) => Promise<void>]>} */ ([
+        ["a saved search comes in above it before the menu opens", async (x) => {
+            const come = await mkSearch(P + "Aaa");
+            x.at.gone = come;
+            await settle(() => shape().includes("S1:Aaa") && rowsOf().find((r) => r.r.ref === x.at.search).i !== x.at.i, "fixture: every row under it one further down");
+        }],
+        ["that menu closed, the next one opens at once for a pinned search", async (x) => { x.real._wvHidMenuRows = [x.other]; x.at.search = x.other.ref; }],
+    ])) it("Move to Folder files the saved search the menu is for: " + what, async () => {
+        const doc = win.document, real = doc.getElementById("zotero-collectionmenu"), menu = doc.createXULElement("menupopup");
+        doc.documentElement.appendChild(menu);
+        const row = (s) => rowsOf().find((x) => x.r.ref === s), filed = () => { const s = shape(), b = s.indexOf("F1:Beta"); return s.slice(b + 1).filter((x) => x.startsWith("S2:")).map((x) => x.slice(3)); };
+        const was = filed(), pressed = row(made[2]), at = { search: made[2], i: pressed.i, gone: null };
+        const el = doc.getElementById(cv.id + "-row-" + pressed.i), stop = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
+        try {
+            assert.isFalse(was.includes("Theta") || was.includes("Eta"), "fixture: neither is in Beta");
+            assert.isOk(el, "fixture: its row is drawn");
+            // A right-click: heard by the tree's own listeners, kept from Zotero, whose menu would open by itself.
+            el.addEventListener("contextmenu", stop, true);
+            el.dispatchEvent(new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
+            el.removeEventListener("contextmenu", stop, true);
+            real._wvHidMenuRows = [pressed.r];   // the row Zotero opens its menu for (lib/coll-menu.ts)
+            await between({ at, real, other: row(made[1]).r });
+            // The menu opens now, not later, on a slow computer too.
+            if (win._wvSfMenuTarget) win._wvSfMenuTarget.at = Date.now();
+            wv._wvSfColMenuShowing(win, menu);
+            const pop = menu.querySelector("#wv-sf-colmenu-move > menupopup");
+            assert.isOk(pop, "Move to Folder is there");
+            pop.dispatchEvent(new win.Event("popupshowing"));
+            Array.from(pop.querySelectorAll("menuitem")).find((x) => x.getAttribute("label") === P + "Beta").doCommand();
+            await settle(() => filed().length === was.length + 1, "one more in Beta");
+            assert.deepEqual(filed().filter((x) => !was.includes(x)), [String(at.search.name).replace(P, "")], "the one filed is the one the menu is for");
+        }
+        finally {
+            real._wvHidMenuRows = null; win._wvSfMenuTarget = null; menu.remove();
+            wv._wvSfAssign([made[1], made[2]], "@root");
+            if (at.gone) { made.splice(made.indexOf(at.gone), 1); await at.gone.eraseTx(); }
+            await settle(() => filed().join() === was.join() && !shape().some((x) => x.endsWith(":Aaa")) && shape().includes("S1:Eta") && shape().includes("S1:Theta"), "as before");
+        }
     });
 
     it("a drop of saved searches on a folder files them; on their library takes them out of folders; other drags are Zotero's", async () => {
@@ -242,6 +283,31 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
         assert.isFalse(wv._wvSfDrop(cv, fake([theta.id], libRow), libRow), "an unfiled search on its library: left to Zotero");
         const items = { dataTransfer: { types: ["zotero/item"], getData: () => "1" }, currentTarget: { classList: { contains: () => true } }, preventDefault() {} };
         assert.isFalse(wv._wvSfDragOver(cv, items, fi), "items over a folder: left to Zotero");
+    });
+
+    it("Delete Folder, a folder come in above it while its menu is open: the folder of the menu goes, the others stay", async () => {
+        const doc = win.document, names = () => shape().filter((x) => /^F\d+:/.test(x)).map((x) => x.replace(/^F\d+:/, ""));
+        const was = names(), kept = JSON.parse(JSON.stringify(wv._wvSfDoc));
+        let menu = null;
+        try {
+            wv._wvSfNewFolder(L, P + "Doomed", null);
+            await settle(() => names().includes("Doomed"), "fixture: a folder to delete");
+            const at = () => rowsOf().find((x) => x.kind === "folder" && x.name === P + "Doomed").i, i = at(), seen = new Set(doc.querySelectorAll("menupopup"));
+            wv._wvSfFolderMenu(cv, i, win.screenX + 40, win.screenY + 40);
+            menu = Array.from(doc.querySelectorAll("menupopup")).find((x) => !seen.has(x) && x.querySelector("[data-wv-sf-act='delete']"));
+            assert.isOk(menu, "its menu");
+            wv._wvSfNewFolder(L, P + "Aaa", null);
+            await settle(() => names().includes("Aaa") && at() === i + 1, "fixture: its row one further down");
+            menu.querySelector("[data-wv-sf-act='delete']").doCommand();
+            await settle(() => !names().includes("Doomed"), "the folder of the menu is gone");
+            assert.sameMembers(names(), [...was, "Aaa"], "and no other");
+        }
+        finally {
+            try { if (menu) { menu.hidePopup(); menu.remove(); } } catch (e) {}
+            wv._wvSfDoc = kept;
+            wv._wvSfChanged();
+            await settle(() => names().join() === was.join(), "as before");
+        }
     });
 
     it("selecting a search inside a closed folder opens the folder (a bookmark, a link); \"+\" opens every folder", async () => {
@@ -313,6 +379,39 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
             wv._wvSfLoading = loading;
             await wv._wvSfPersist();
             wv._wvSfRefreshAll();
+        }
+    });
+
+    // 2026-12-31: a saved search was in the pane and its save never came back (public 1.3.15, Zotero 10 and 11, eight
+    // Zoteros side by side on one computer): the save waits for the pane's rebuild, and one rebuild that never ended
+    // kept every later one, and every save of a search, waiting. Here one never ends on purpose.
+    it("a saved search is saved, and the list drawn, though a rebuild before it never ends", async () => {
+        const idle = () => !wv._wvSfRefreshPending && !wv._wvSfReloadDiag(cv).busy && !wv._wvGfReloadsRunning(cv);
+        await settle(idle, "fixture: no rebuild under way");
+        const own = Object.getOwnPropertyDescriptor(cv, "refresh"), orig = cv.refresh;
+        const back = () => { if (own) Object.defineProperty(cv, "refresh", own); else delete cv.refresh; };
+        const within = (p, ms) => Promise.race([p.then(() => true), wvT.sleep(ms).then(() => false)]);
+        let end = () => {}, held = false, saving = null;
+        cv.refresh = function (...a) { held = true; back(); return new Promise((ok) => { end = () => ok(orig.apply(cv, a)); }); };
+        try {
+            const first = wv._wvSfReload(cv);
+            assert.isTrue(held, "fixture: the rebuild under way is the one that never ends");
+            const t0 = Date.now();
+            saving = mkSearch(P + "Kept waiting");
+            assert.isTrue(await within(saving, 15000), "the save came back within 15 s; queue " + JSON.stringify(wv._wvSfReloadDiag(cv)));
+            Zotero.debug("[Weavero] spec: the save came back after " + (Date.now() - t0) + " ms");
+            assert.isTrue(await within(first, 10000), "who asked for the rebuild that never ends goes on too");
+            await settle(() => idle() && !cv.selection.selectEventsSuppressed, "the queue free, the tree hears a selection");
+            await settle(() => shape().some(x => x.endsWith(":Kept waiting")), "the new search in the list");
+            let again = 0;
+            cv.refresh = function (...a) { again++; return orig.apply(cv, a); };
+            end();   // it ends after all, over the one that ran since: drawn once more
+            await settle(() => again > 0 && idle() && !cv.selection.selectEventsSuppressed && shape().some(x => x.startsWith("F1:")) && shape().some(x => x.endsWith(":Kept waiting")), "right after the late end");
+        }
+        finally {
+            back();
+            end();
+            if (saving) await within(saving, 10000);
         }
     });
 

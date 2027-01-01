@@ -211,8 +211,10 @@ describe("Weavero \u2014 a PDF's figures are looked for once, in short steps", f
 
     it("a tab in the background: a short PDF's figures come at once, its sections ten seconds later at most", async function () {
         const s = book(3);
-        let reads = 0, reader = null;
-        plant("_wvOlvDrawn", () => false);   // as where no page is drawn
+        let reads = 0, looks = 0, reader = null;
+        // As where no page is drawn. It is looked for every 50 ms: the ten seconds are 200 looks, counted here, for each rest is longer on a
+        // busy computer (GitHub's Mac, 2027-01-01: no sections 13 s later, and nothing wrong).
+        plant("_wvOlvDrawn", (r) => { if (r && r.itemID === att.id) looks++; return false; });
         plant("_wvOlvRead", async (id) => { if (id === att.id) reads++; return s; });
         const front = Zotero.getMainWindow().Zotero_Tabs.selectedID;
         try {
@@ -222,10 +224,11 @@ describe("Weavero \u2014 a PDF's figures are looked for once, in short steps", f
             const t0 = Date.now(), objs = await wv._wvPrevFigObjs(reader);
             assert.lengthOf(objs.figures, 3);
             assert.isBelow(Date.now() - t0, 5000, "ms");
-            const b = wvT.budget(13000);
+            const b = wvT.budget(40000);
             let o = objs;
             while (!(o && o.sections) && !b.over()) { await wvT.sleep(50); o = await wv._wvPrevFigObjs(reader); }
-            assert.ok(o && o.sections, "the sections");
+            assert.ok(o && o.sections, "the sections, after " + looks + " looks");
+            assert.isAtMost(looks, 200, "looks for a page, 50 ms apart");
             assert.equal(reads, 1);
         }
         finally { back(); if (reader) wvT.closeReaderTab(reader); await wvT.sleep(500); }   // fixed-wait: the closed tab's reader lets go of its file

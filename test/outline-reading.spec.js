@@ -199,6 +199,28 @@ describe("Weavero \u2014 figures, tables and equations in Reading Mode, and wher
         finally { await ann.eraseTx(); }
     });
 
+    it("a highlight selected, then a click on the words under it: it is selected no more, so Delete does not take it", async function () {
+        const h = hit("equation"), wide = h.range.cloneRange();
+        wide.setEnd(wide.endContainer, Math.min(wide.endContainer.length, wide.endOffset + 16));
+        const position = JSON.parse(JSON.stringify(sdt().toSelector(wide))), key = /** @type {any} */ (Zotero).DataObjectUtilities.generateKey();
+        const ann = await Zotero.Annotations.saveFromJSON(att, /** @type {any} */ ({ key, type: "highlight", color: "#ffd400", text: String(wide), comment: "", pageLabel: "1", sortIndex: "00002|000000|00000", position, tags: [] }));
+        const selected = () => Array.from(ir._state.selectedAnnotationIDs).join();
+        try {
+            const at = () => { const [x, y] = put(h); return win().document.elementFromPoint(x, y); };
+            assert.ok(await wvT.waitFor(() => { const el = at(); return el && el.id === "annotation-overlay"; }, 10000), "fixture: the highlight's box over the words");
+            ir.setSelectedAnnotations(Cu.cloneInto([key], reader._iframeWindow));
+            assert.ok(await wvT.waitFor(() => selected() === key, 5000), "fixture: selected");
+            // As the pointer's arrival on the words does it (the case above says why the step is called).
+            const [x, y] = put(h);
+            wv._wvOlvRmThrough(st(), win().document.getElementById("annotation-overlay").shadowRoot.elementFromPoint(x, y));
+            fire("pointerdown", x, y, { buttons: 1 }); fire("pointerup", x, y); fire("click", x, y);
+            await wvT.waitFor(() => selected() === "", 5000);
+            assert.equal(selected(), "", "what is out of sight is not selected");
+            assert.isOk(Zotero.Items.getByLibraryAndKey(att.libraryID, key), "and it is there still");
+        }
+        finally { wv._wvOlvRmThrough(st(), null); await ann.eraseTx(); }
+    });
+
     it("the preview opens on the words; review: it goes when Reading Mode is left", async function () {
         const h = hit("equation");
         move(h);

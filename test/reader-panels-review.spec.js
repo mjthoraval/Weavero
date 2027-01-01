@@ -364,4 +364,36 @@ describe("Weavero — the reader's side panels, review of 31 Dec 2026", function
             });
         }
     });
+
+    // Last, and in a group of its own: a suite's own cases run before its groups, and this one closes a tab.
+    describe("the filter popup of a tab that is closed", function () {
+        it("a tab closed with its filter popup open: the main window has its keys back", async function () {
+            const win = Zotero.getMainWindow();
+            /** Whether the window's own Alt (its menu bar) is taken away. */
+            const taken = () => {
+                const e = new win.KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true, cancelable: true });
+                win.document.documentElement.dispatchEvent(e);
+                return e.defaultPrevented;
+            };
+            assert.isFalse(taken(), "fixture: nobody takes it");
+            const other = await wvT.createTestPDFItem("wv-panels-gone");
+            let r = null;
+            try {
+                r = await wvT.openReaderTab(other.id);
+                const d = r._iframeWindow.document;
+                wv._wvOpenReaderFilterPopup(r, d, d.querySelector(".toolbar") || d.body);
+                assert.isOk(await wvT.waitFor(() => d.getElementById("wv-reader-filter-popup-v2"), 5000, 20), "fixture: the popup");
+                assert.isTrue(taken(), "fixture: taken while the popup is open");
+                wvT.closeReaderTab(r);
+                r = null;
+                await wvT.waitFor(() => !taken(), 5000, 50);
+                assert.isFalse(taken(), "Alt is the window's again");
+            }
+            finally {
+                if (r) wvT.closeReaderTab(r);
+                await wvT.sleep(300);   // fixed-wait: the reader's own closing writes
+                await wvT.erase(other);
+            }
+        });
+    });
 });

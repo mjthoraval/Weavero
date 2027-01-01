@@ -148,8 +148,12 @@ describe("Weavero — a reader whose page comes late, or never, has one reader i
     });
 
     it("never: once Zotero has given it up, the tab gets a new reader in the place of the dead one", async function () {
+        // Zotero gives up after 1000 rests of 10 ms, each longer on a slow computer (GitHub's Mac, 2027-01-01: still waiting after 30 s).
+        const t0 = Date.now();
+        for (let i = 0; i < 50; i++) await Zotero.Promise.delay(10);
+        const rests = Math.min(100000, 1000 * (Date.now() - t0) / 50);
         const late = await selectLate();
-        await wvT.waitFor(() => { const s = state(); return s.type === "reader" && s.readers.includes("whole") ? true : null; }, 30000, 100);
+        await wvT.waitFor(() => { const s = state(); return s.type === "reader" && s.readers.includes("whole") ? true : null; }, Math.max(30000, Math.round(1.5 * rests) + 10000), 100);
         assert.deepEqual(state(), ONE);
         assert.notStrictEqual(readersOf(b)[0], late.reader, "a new one");
         assert.strictEqual(ZT.selectedID, tabOf(b).id, "and its tab is selected again");

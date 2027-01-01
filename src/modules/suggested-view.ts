@@ -825,7 +825,7 @@ export class WvSgTabView {
         if (!c) p.rows.replaceChildren();
         // Some rows at a time, then the map: each laid out by itself, not all in one block.
         else while (!this.rowsInto(P, c, p.rows, now, draw)) { await P._wvSlIdle(this.win); if (over()) return; }
-        if (this.apart && mode !== "map" && rows.some((r) => r.key === this.sel)) { this.pick(this.sel, true, false); if (over()) return; }
+        if (this.apart && !none && mode !== "map" && rows.some((r) => r.key === this.sel)) { this.pick(this.sel, true, false); if (over()) return; }
         p.more.hidden = rows.length <= now.length;
         p.more.textContent = p.more.hidden ? "" : wvStr("weavero-citedby-more", { count: Math.min(WV_CB_PAGE_ROWS, rows.length - now.length) }, null);
         if (mode === "map") await this.pickedDraw(P, draw, over);

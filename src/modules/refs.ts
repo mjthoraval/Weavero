@@ -83,7 +83,7 @@ import { wvPaperHeadBody, wvPaperSideBody, WV_HEAD_VIEWBOX, WV_PAPER_SIDE_VIEWBO
 import { WV_AMBER_LIGHT, WV_AMBER_DARK, wvAmberHalfIconUri } from "./constants";
 import { WV_READER_PANE_TAB } from "../lib/pane-reader";
 import { wvStr, wvL10n, wvZoteroText } from "../lib/l10n";
-import { wvMenuItem, wvMenuSeparator, wvMenuIconsEager, wvMenuImage } from "../lib/menu";
+import { wvMenuItem, wvMenuNonNative, wvMenuSeparator, wvMenuIconsEager, wvMenuImage } from "../lib/menu";
 import { WvRefAttKey, wvRefAttachmentOrder, wvRefRowsCap, wvRefSqlEqRank } from "../lib/ref-children";
 import { wvPopupHost, winOf, wvHtmlEl, wvSetBoolAttr, wvBoolAttrOn, wvPlaceOnPages, wvStayAmongPages, wvDismissTooltip, wvWithin, wvTitleInto, wvTitlePlain } from "../lib/dom";
 import { wvListen, wvUnlisten } from "../lib/listen";
@@ -126,6 +126,7 @@ import { WvRefWebTarget, wvRefWebOwnLink, wvRefWebPick, wvRefWebScholarUrl, wvRe
 import { wvRefPeople, wvRefTopic } from "../lib/ref-people";
 import type { WvFdRankRow } from "./feeds";
 import type { WvRoRef } from "../lib/ref-online";
+import { wvRefRowOf } from "../lib/ref-row";
 import { WV_JUMP_MARK_COLOR, WV_JUMP_MARK_LIGHT, WV_JUMP_MARK_DARK, WV_JUMP_MARK_MS, wvJumpMarkLook } from "./constants";
 import { refsCardsMethods } from "./refs-cards";
 import { markCardMethods } from "./mark-card";
@@ -315,8 +316,8 @@ interface RefsAsk { ix: WvRefIndex; att: number; i: number; h: string; hit: WvRe
  *  `keyAt`: when Enter or Space was last pressed (a menu's command does not say what ran it);
  *  `report`: the Report a Problem entry it ends with (_wvRefsMenu). */
 interface RefsMenuOf { reader: { itemID?: number; _window?: Window | null }; ids: number[]; view: string; btn: unknown; entry: WvRefsEntry | null; report?: "references" | "cited-by"; goAtt?: number; note?: string; tail?: (pop: Element) => void; made?: boolean; busy?: boolean; keyAt?: number }
-/** A References section row's own entry (_wvRefsSecRow), read first by _wvRefsEntryOfEl: its ⋯ and
- *  right-click menus get the row's entry whatever the list's state (WEAK: a row drawn again goes). */
+/** The own entry of a References section's row (_wvRefsSecRow) and of a mark in the margin, read first by _wvRefsEntryOfEl: its
+ *  menus get it whatever the list's state (WEAK: a row drawn again goes). Kept unwaived: a mark is drawn through the waived view, whose every read is another object than the one a click hands over. */
 const secRowEntry: WeakMap<Element, WvRefsEntry> = new WeakMap();
 /** The open reference menu's RefsMenuOf; taken off when it closes (refsMenuIdle). */
 const menuFor: WeakMap<Element, RefsMenuOf> = new WeakMap();
@@ -2265,12 +2266,8 @@ export function wvRefsDotInit(mark: Element, doc: () => Document | null, open: (
 // only its PDF, and no key reached the menu. Zotero opts its own menus out the same
 // way (zoteroSearch.js). Every menupopup of the menu carries it -- the menu's and
 // each submenu's, a submenu added later too -- set at each opening; harmless off
-// macOS. Firefox 140 (Zotero 10) has no such attribute: _wvRefsMenuOpen.
+// macOS (lib/menu.ts wvMenuNonNative). Firefox 140 (Zotero 10) has no such attribute: _wvRefsMenuOpen.
 // Guard: test/refs-menu-children.spec.js "Gecko draws the menu, never macOS".
-function refsMenuNonNative(pop: any) {
-    wvSetBoolAttr(pop, "nonnative", true);
-    try { for (const sub of pop.querySelectorAll("menupopup")) wvSetBoolAttr(sub, "nonnative", true); } catch (e) {}
-}
 
 // A wheel turned outside the reference menu closes it and goes on to what is under the
 // pointer (MJT 2026-12-06: "When the reference card is opened, I cannot scroll the tabs
@@ -5702,7 +5699,7 @@ class _RefsMixin {
 
     /** A page's mark pointed at says where the paper cites its entry: those places are read after the mark is drawn. */
     _wvRefsMarkSay(reader: unknown, m: Element): void {
-        const d = this._wvRefsDocRows(reader), row = d && d.rows.find((x) => String(x.i) === m.getAttribute("data-wv-refs-entry"));
+        const row = wvRefRowOf(this._wvRefsDocRows(reader)?.rows, secRowEntry.get(Cu().unwaiveXrays(m)));
         const tip = row && this._wvRefsMarkTip(reader, row.hit, row.entry, this._wvRefsSelfDOIs(reader));
         if (tip && m.getAttribute("title") !== tip) m.setAttribute("title", tip);
     }
@@ -6560,7 +6557,7 @@ class _RefsMixin {
         if (!this._wvRefsMenuFill(pop, menu, how)) { if (p.hidePopup) p.hidePopup(); return; }
         const card = pop.querySelector(".wv-refs-card");
         try { if (card) refsCardMoreAhead(pop, card); } catch (e) {}
-        refsMenuNonNative(pop);
+        wvMenuNonNative(pop);
         wvMenuIconsEager(pop);
         refsMenuUndoMacFade(pop);
         if (card) void this._wvRefsCardShown(pop, card);
@@ -6972,8 +6969,8 @@ class _RefsMixin {
             }
             try { refsMenuIdle(pop); } catch (er) {}
         });
-        // Gecko draws it and its submenus, never macOS (refsMenuNonNative).
-        refsMenuNonNative(pop);
+        // Gecko draws it and its submenus, never macOS (wvMenuNonNative).
+        wvMenuNonNative(pop);
         // Zotero's macOS fade never takes its pointer nor holds its submenus open (#88).
         refsMenuMacFadeWire(pop);
         // A wheel outside closes it and reaches the tab bar or the page (refsMenuWheelRollup).
@@ -8096,7 +8093,7 @@ class _RefsMixin {
             if (!pm.shown) pm.y = y;
             const set = (k: string, v: string) => { if (m.getAttribute(k) !== v) m.setAttribute(k, v); };
             set("data-wv-refs-ids", r.hit ? r.hit.ids.join(",") : "");
-            set("data-wv-refs-entry", String(r.i));
+            set("data-wv-refs-entry", String(r.i)); secRowEntry.set(Cu().unwaiveXrays(m), r.entry);
             markLow.set(m, [pageIndex, ...refsLowBox(r.entry.rects)]);
             // Its title tooltip (two lines), the grey ring's too: its click opens its card
             // now, and the link it opened at once until then has left its tooltip (MJT
@@ -8168,8 +8165,7 @@ class _RefsMixin {
                 // "Getting to the link should not be done immediately on the first click";
                 // until then the click opened the browser at once).
                 if (m.getAttribute("data-wv-refs-kind") === "web") {
-                    const d = lp._wvRefsDocRows(reader);
-                    const row = d && d.rows.find((x: any) => String(x.i) === m.getAttribute("data-wv-refs-entry"));
+                    const row = wvRefRowOf((lp as _RefsMixin)._wvRefsDocRows(reader)?.rows, secRowEntry.get(Cu().unwaiveXrays(m)));   // its own reference, or nothing
                     if (row) lp._wvRefsWebMenu(reader, row.entry, m);
                     return;
                 }
@@ -9292,7 +9288,7 @@ class _RefsMixin {
         try {
             const at = el && el.closest ? el.closest("[data-wv-refs-entry]") : null;
             if (!at) return null;
-            const own = secRowEntry.get(at);
+            const own = secRowEntry.get(Cu().unwaiveXrays(at));
             if (own) return own;
             const d = this._wvRefsDocRows(reader);
             const row = d && d.rows.find((x) => String(x.i) === String(at.getAttribute("data-wv-refs-entry")));

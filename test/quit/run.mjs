@@ -16,11 +16,18 @@
 //          both come back, once each, and a window closed while it still fills loses nothing;
 //   limit  the chains held 25 s: the quit goes on at the limit (10 s), each file whole, its name in the log.
 //
+// Three parts more, each alone, in a profile of its own (31 Dec 2026):
+//   --copies          documents open twice, the second copy locked, a split of another second copy: the same tabs after a restart;
+//   --move-from <z>   Zotero 10 <z> quits with a window that holds only its library tab, its name and a hidden collection; --zotero, an 11, has both;
+//   --tabs <n>        two main windows with 15 and 8 tabs, one paper in both: <n> starts on a quiet computer and <n> with every core
+//                     busy (--burn <processes>, default 3 a core), then a session switch and back: each window has its own tabs, none twice.
+//
 // usage: node test/quit/run.mjs [--xpi <xpi>] [--zotero <binary>]... [--idle <n>] [--skip-limit] [--closed-only]
 //   --closed-only: the "docs" part alone. --xpi default .scaffold/build/weavero.xpi; --zotero default ZOTERO_PLUGIN_ZOTERO_BIN_PATH. No window unless
 //   WV_TEST_HEADED=1. Exit 0 when all passed. NEVER point it at a real profile: it makes its own.
 import { spawn } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { noNet, ownHome, prefsJs } from "../upgrade/run.mjs";
@@ -48,8 +55,8 @@ let bad = 0;
 const check = (name, ok, detail) => { if (!ok) bad++; console.log("    " + (ok ? "ok    " : "FAIL  ") + name + (ok || detail === undefined ? "" : "  " + JSON.stringify(detail).slice(0, 500))); };
 
 /** @param {string} exe @param {string} xpi @param {number} proxyPort @param {boolean} [closedOnly] the "docs" part, in a profile of its own */
-async function zotero(exe, xpi, proxyPort, closedOnly = process.argv.includes("--closed-only")) {
-    const dir = path.join(repo, ".scaffold", "quit", path.basename(path.dirname(exe)).replace(/[^\w.-]/g, "_") + (closedOnly ? "-docs" : ""));
+async function zotero(exe, xpi, proxyPort, closedOnly = process.argv.includes("--closed-only"), part = "") {
+    const dir = path.join(repo, ".scaffold", "quit", path.basename(path.dirname(exe)).replace(/[^\w.-]/g, "_") + (closedOnly ? "-docs" : "") + (part ? "-" + part : ""));
     rmSync(dir, { recursive: true, force: true });
     const profile = path.join(dir, "profile"), data = path.join(dir, "data"), store = path.join(data, "weavero"), plan = path.join(dir, "plan.json");
     for (const d of [path.join(profile, "extensions"), data]) mkdirSync(d, { recursive: true });
@@ -63,7 +70,7 @@ async function zotero(exe, xpi, proxyPort, closedOnly = process.argv.includes("-
         writeFileSync(plan, JSON.stringify({ session, out, files: Object.keys(FILES), ...more }));
         appendFileSync(path.join(profile, "prefs.js"), "user_pref(\"extensions.zotero.debug.log\", true);\n");
         const chunks = /** @type {Buffer[]} */ ([]);
-        const p = spawn(exe, ["-profile", profile, "-no-remote", "--dataDir", data], {
+        const p = spawn(/** @type {any} */ (more || {}).exe || exe, ["-profile", profile, "-no-remote", "--dataDir", data], {
             env: { ...ownHome(dir), MOZ_CRASHREPORTER_DISABLE: "1", ...(process.env.WV_TEST_HEADED === "1" ? {} : { MOZ_HEADLESS: "1" }) }, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32",
         });
         const leave = () => { endAll(p.pid); };
@@ -197,6 +204,56 @@ async function zotero(exe, xpi, proxyPort, closedOnly = process.argv.includes("-
             check("closed by its X " + delay + " ms after it came (Weavero ready: " + cold.ready + "): nothing is lost", mains(r) === is(all), r.mains);
         }
     };
+    const sorted = (/** @type {any[]} */ l) => (l || []).slice().sort((x, y) => x - y);
+    /** Each window's documents, in no order, the windows in none either. @param {any} r */
+    const each = (r) => JSON.stringify((r.mains || []).map((/** @type {number[]} */ m) => sorted(m).join(" ")).sort());
+
+    const copies = async () => {
+        const a = await start("copies", { pdf: PDF, end: "menu" }), s = a.sides || {};
+        check("fixture: the second copy locked, the other second copy and a document side by side", s.order.length === 5 && s.lock === 2 && String(s.pair) === "4,5", s);
+        for (const i of [1, 2]) {
+            const b = await start("back", { sides: true, end: "menu" });
+            check("start " + i + ": the same tabs locked and side by side", JSON.stringify(b.sides) === JSON.stringify(s), [s, b.sides]);
+        }
+    };
+
+    const move = async (/** @type {string} */ from) => {
+        const a = await start("settings", { exe: from, end: "menu" });
+        check("fixture: a Zotero 10, one window, its library tab alone, a name, a hidden collection", /^10\./.test(a.zotero) && String(a.mains) === "" && a.mains.length === 1 && a.names[0] === "WVQ name" && JSON.stringify(a.hidden).includes("C" + a.coll), a);
+        for (const i of [1, 2]) {
+            const b = await start("back", { name: "WVQ name", end: "menu" });
+            check("Zotero " + b.zotero + ", start " + i + ": the name", b.names.length === 1 && b.names[0] === "WVQ name", b.names);
+            check("Zotero " + b.zotero + ", start " + i + ": the hidden collection", JSON.stringify(b.hidden).includes("C" + a.coll), [a.coll, b.hidden]);
+        }
+    };
+
+    const tabs = async (/** @type {number} */ times) => {
+        const a = await start("tabs", { pdf: PDF, first: 15, second: 8, end: "menu" }), want = each(a), counts = "8,15";
+        const n = (/** @type {any} */ r) => String(sorted((r.mains || []).map((/** @type {any[]} */ m) => m.length)));
+        check("fixture: two main windows, 15 and 8 tabs", n(a) === counts, a.mains);
+        /** @param {string} what @param {any} r */
+        const own = (what, r) => {
+            check(what + ": each window has its own tabs, none twice (" + n(r) + ")", each(r) === want, { want, got: each(r) });
+            check(what + ": never one more while it was looked at (" + sorted(r.most) + ")", String(sorted(r.most)) === counts, r.most);
+            if (each(r) === want && JSON.stringify(r.mains) !== JSON.stringify(a.mains)) console.log("    told, no failure: in another order: " + JSON.stringify([a.mains, r.mains]));
+        };
+        for (let i = 1; i <= times; i++) own("quiet, start " + i, await start("back", { watch: 8000, end: "menu" }));
+        const cores = availableParallelism(), burn = Number(args("--burn")[0] || cores * 3);
+        for (let i = 1; i <= times; i++) {
+            const fires = Array.from({ length: burn }, () => spawn(process.execPath, ["-e", "for(;;);"], { stdio: "ignore" })), out = () => { for (const f of fires) f.kill("SIGKILL"); };
+            process.once("exit", out);
+            const t = Date.now();
+            try { const r = await start("back", { watch: 8000, end: "menu" }); own("loaded (" + burn + " busy processes on " + cores + " cores, " + ((Date.now() - t) / 1000).toFixed(0) + " s), start " + i, r); }
+            finally { out(); process.off("exit", out); }
+        }
+        const s = await start("switched", { watch: 8000, end: "menu" });
+        check("a session of 3 and 2 tabs: those, in its two windows", JSON.stringify(sorted((s.small || []).map((/** @type {any[]} */ m) => m.length))) === "[2,3]" && each({ mains: s.small }) === each({ mains: s.wanted }) && String(sorted(s.smallMost)) === "2,3", [s.wanted, s.small, s.smallMost]);
+        own("back to the first session", s);
+        own("the start after the switches", await start("back", { watch: 8000, end: "menu" }));
+    };
+    if (part === "copies") { await copies(); return; }
+    if (part === "move") { await move(args("--move-from")[0]); return; }
+    if (part === "tabs") { await tabs(Number(args("--tabs")[0])); return; }
     if (closedOnly) { await lastX(); return; }
 
     const idle = [];
@@ -230,12 +287,23 @@ async function zotero(exe, xpi, proxyPort, closedOnly = process.argv.includes("-
     check("the quit went on at the limit, its log naming the files", ["tab-sessions.json", "bookmarks.json", "outlines.json", "people.json", h.ids.person + ".json"].every((f) => said.includes(f)), said);
 }
 
+// An option without what it needs would skip its starts, or run another part, and still say PASS.
+for (const [name, fits, wants] of /** @type {Array<[string, (v: string) => boolean, string]>} */ ([
+    ["--tabs", (v) => /^[1-9]\d*$/.test(v), "a number of starts, 1 or more"], ["--burn", (v) => /^[1-9]\d*$/.test(v), "a number of processes, 1 or more"],
+    ["--move-from", (v) => existsSync(v), "the binary of a Zotero 10"]])) {
+    if (process.argv.includes(name) && !(args(name).length && args(name).every(fits))) { console.error(name + " needs " + wants); process.exit(2); }
+}
 const zoteros = args("--zotero").length ? args("--zotero") : [process.env.ZOTERO_PLUGIN_ZOTERO_BIN_PATH || ""].filter(Boolean);
 const xpi = args("--xpi")[0] || path.join(repo, ".scaffold", "build", "weavero.xpi");
 if (!zoteros.length || !existsSync(xpi)) { console.error("Needs a Zotero (--zotero) and a build (" + xpi + ")"); process.exit(2); }
 process.once("SIGTERM", () => { process.exit(1); });   // stopped from outside: its Zotero is ended with it ("exit" above)
 const net = await noNet();
-for (const exe of zoteros) { console.log("== " + exe); await zotero(exe, xpi, net.port); }
+const parts = [process.argv.includes("--copies") && "copies", args("--move-from").length && "move", args("--tabs").length && "tabs"].filter(Boolean);
+for (const exe of zoteros) {
+    console.log("== " + exe);
+    if (!parts.length) await zotero(exe, xpi, net.port);
+    for (const part of parts) { console.log("  -- " + part); await zotero(exe, xpi, net.port, false, String(part)); }
+}
 net.close();
 console.log(bad ? "FAIL: " + bad + " check(s)" : "PASS");
 process.exit(bad ? 1 : 0);

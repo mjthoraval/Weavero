@@ -202,8 +202,9 @@ const GF_KEEP_LAYER = "grpfold-keep";
 const GF_KEEP_MEMBERS = ["select", "toggleSelect"];
 const GF_SEL_WATCH: WeakMap<object, Set<() => void>> = new WeakMap();
 // _wvGfReloadKeep: how many reloads run on a tree's selection now (the last one lets its select
-// events through again).
-const GF_RELOADS: WeakMap<object, number> = new WeakMap();
+// events through again), each with its start: one older than GF_ZOP_HOLD_MS counts as dead, else a
+// reload that never ends left every later one "not the last", and the events held for good.
+const GF_RELOADS: WeakMap<object, Set<WvGfZopOp>> = new WeakMap();
 /** The select waits after a release (_wvGfReleaseSelectWait), counted for _wvGfSelWaitStats. */
 const GF_SEL_WAIT = { waits: 0, capped: 0, maxMs: 0 };
 
@@ -898,7 +899,9 @@ class _GroupFoldMixin {
         // held by another one, and let that one let them go, left them held if it refreshed after
         // the other had ended -- the likely cause of "the last group leaving ... the tree hears
         // selections" (4 runs of 8 on 2704abb7, ★ Weavero 2's linux-a runs; not seen at the source).
-        GF_RELOADS.set(sel, (GF_RELOADS.get(sel) || 0) + 1);
+        const mine: WvGfZopOp = { t: Date.now() };
+        const running = GF_RELOADS.get(sel) || new Set<WvGfZopOp>();
+        GF_RELOADS.set(sel, running.add(mine));
         // Registered as a reload of Weavero's while it runs (gatefix123, review of 3c774b32, S3): a
         // release held for an earlier reload is not paid under it -- its own is the one given.
         const own = this._wvGfOwnSelect(cv);
@@ -938,14 +941,13 @@ class _GroupFoldMixin {
         // _wvGfReleaseSelectWait).
         let wait = false;
         try {
-            const n = (GF_RELOADS.get(sel) || 1) - 1;
-            if (n > 0) {
-                GF_RELOADS.set(sel, n);
+            running.delete(mine);
+            if (gfZopNewestLive(running, Date.now()) >= 0) {
                 // Not the last: no release, its token only goes (the last one's release is given).
                 try { const z = WV_GF_ZOP.get(cv); if (z && own) { z.own.delete(own); gfZopTidy(cv, z); } } catch (e) {}
             }
             else {
-                GF_RELOADS.delete(sel);
+                running.clear();
                 // The release goes through the hold: held while one of Zotero's own setFilter /
                 // notify runs on the tree, so that Zotero's release is the one that fires.
                 if (opts && opts.notify) wait = true;
@@ -973,7 +975,10 @@ class _GroupFoldMixin {
 
     /** How many of _wvGfReloadKeep's reloads run on tree `cv` now (the suite's messages). */
     _wvGfReloadsRunning(cv: { selection?: object } | null): number {
-        try { return (cv && cv.selection && GF_RELOADS.get(cv.selection)) || 0; } catch (e) { return 0; }
+        try {
+            const now = Date.now(), set = cv && cv.selection && GF_RELOADS.get(cv.selection);
+            return set ? Array.from(set).filter((op) => now - op.t < GF_ZOP_HOLD_MS).length : 0;
+        } catch (e) { return 0; }
     }
 
     /** A reload of Weavero's that will release tree `cv`'s select events at its end starts:

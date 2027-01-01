@@ -253,6 +253,39 @@ describe("Weavero — a reader window's tabs: the menus act on the tab shown, a 
         });
     });
 
+    // Zotero 10 gives a document's own window back when a new one is asked for: nothing new came, and the tab closed.
+    describe("Move to New Window with a new group, the document the window was opened with", () => {
+        /** The open reader windows that have `item`, each with how many of its tabs are in one group with `item`'s. */
+        const where = (item) => readerWins().filter((x) => tabOf(x, item)).map((x) => { const g = tabOf(x, item).wvGroupId; return g ? tabsOf(x).filter((t) => t.wvGroupId === g).length : 0; });
+
+        it("beside another tab: in a window of its own, grouped; the other tab stays", async () => {
+            const w = await openWin(pdf.A, pdf.B), known = new Set(readerWins());
+            await wv._wvMoveTabsToNewReaderWindow(w, [tabOf(w, pdf.A).id], true);
+            await wvT.waitFor(() => readerWins().some((x) => !known.has(x) && tabOf(x, pdf.A) && tabOf(x, pdf.A).wvGroupId), 20000);
+            assert.isFalse(w.closed, "the window it left stays");
+            assert.strictEqual(names(w), "B", "with the other tab");
+            assert.deepEqual(where(pdf.A), [1], "open once, in a group of its own");
+            assert.isTrue(readerWins().some((x) => !known.has(x) && tabOf(x, pdf.A)), "in a new window");
+        });
+
+        it("with the note beside it: both in one new window, in one group", async () => {
+            const w = await openWin(pdf.A, pdf.B, note), known = new Set(readerWins());
+            await wv._wvMoveTabsToNewReaderWindow(w, [pdf.A, note].map((i) => tabOf(w, i).id), true);
+            await wvT.waitFor(() => readerWins().some((x) => !known.has(x) && tabOf(x, pdf.A) && tabOf(x, pdf.A).wvGroupId), 20000);
+            assert.strictEqual(names(w), "B");
+            assert.deepEqual([where(pdf.A), where(note)], [[2], [2]]);
+        });
+
+        it("alone in its window: it has a window already, and is grouped there", async () => {
+            const w = await openWin(pdf.A);
+            await wv._wvMoveTabsToNewReaderWindow(w, [tabOf(w, pdf.A).id], true);
+            await wvT.waitFor(() => w.closed || tabOf(w, pdf.A).wvGroupId, 10000);
+            await wvT.sleep(500);   // fixed-wait: where nothing must close there is nothing to wait for
+            assert.isFalse(w.closed, "the window stays");
+            assert.deepEqual(where(pdf.A), [1]);
+        });
+    });
+
     /** `items` of `from` dropped on `to`'s strip, just inside the left edge of `before`'s tab. */
     function dropBefore(from, items, to, before) {
         const drag = tabOf(from, items[0]);

@@ -340,6 +340,20 @@ describe("Weavero — Researchers: the item types beside the choice of papers", 
         await fresh();
     });
 
+    // On a Mac with Zotero 11 a menu opened from a button is the system's, which draws no tick of ours and closes at a choice, unless
+    // it is marked (lib/menu.ts wvMenuNonNative; the reds of GitHub's Mac, 2026-12-30). The mark is there on every system.
+    it("Gecko draws the menu of +N, never macOS", async function () {
+        await fresh();
+        await roomFor(3);
+        // As it is opened: Firefox decides there, before popupshowing, and a mark that came later would change nothing.
+        const P = /** @type {any} */ (win).XULPopupElement.prototype, open = P.openPopup, seen = [];
+        P.openPopup = function (...a) { if (this.id === "wv-pp-types-menu") seen.push([this.getAttribute("nonnative"), this.childElementCount]); return open.apply(this, a); };
+        try { await openMenu(); } finally { P.openPopup = open; }
+        assert.deepEqual(seen, [["true", rows().length]], "[the mark, the entries] when it is opened");
+        await closeMenu();
+        await fresh();
+    });
+
     it("several types chosen in the menu, which stays open: a press shows only that one, Ctrl adds, Alt hides; the ticks, the list, its chip, the buttons and +N follow", async function () {
         await fresh();
         await roomFor(3);

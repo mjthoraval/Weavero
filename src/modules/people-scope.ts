@@ -29,7 +29,7 @@ import { wvTypeIconNamed } from "../lib/filter-tile";
 import { WV_FUNNEL_ARROW_URL } from "../lib/funnel";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
-import { wvMenuItem } from "../lib/menu";
+import { wvMenuItem, wvMenuNonNative } from "../lib/menu";
 import { wvStr } from "../lib/l10n";
 import { WvPpRecord, wvPpIds, wvPpNameForms, wvPpSplitName } from "../lib/people-record";
 import { WvPpWork, wvPpWorkAuthors, wvPpWorkAuthorsAll } from "../lib/people-sources";
@@ -476,8 +476,9 @@ class _PeopleScopeMixin {
         return b;
     }
 
-    /** The menu of "+N", `pop`, about to open. It stays open while types are chosen in it. */
+    /** The menu of "+N", `pop`, about to open. It stays open while types are chosen in it, with its own ticks: never macOS's own. */
     _wvPeopleScopeMenuFill(win: Window, pop: Element) {
+        wvMenuNonNative(pop);
         const more = moreOf.get(win);
         if (!more) return;
         const doc = win.document, tag = (this as unknown as ScLive)._wvWireTag(), CMD = "peopleTypesCommand", ALT = "peopleTypesAlt";

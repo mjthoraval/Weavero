@@ -343,7 +343,7 @@ describe("Weavero — the Connections window, the list of the papers whose refer
         it2.setField("extra", "A note of the user's own");
         await it2.saveTx({ skipSelect: true });
         made.push(it2);
-        now().lists.offer(box, it2, { doi: "10.5555/wv.2027.extra1", said: "Hollis 1981, Rims that open slowly" });
+        now().lists.offer(box, it2, { text: "", doi: "10.5555/wv.2027.extra1", said: "Hollis 1981, Rims that open slowly" });
         press(box.querySelector("button"));
         await until(() => (own ? it2.getField("DOI") : it2.getField("extra")).includes("10.5555/wv.2027.extra1"), "written");
         assert.include(it2.getField("extra"), "A note of the user's own");

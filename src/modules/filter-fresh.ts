@@ -57,6 +57,7 @@ interface FreshRows {
     _wvOrigGetRow?: unknown;
     _wvFilterView?: WvFilterView | null;
     _wvKeepRowsLen?: number;
+    _wvOver?: unknown;
 }
 /** What a window shows by this rule only: the item and the end of its time (0 = over). */
 interface FreshOf { scope: unknown; until: Map<number, number>; timer: unknown }
@@ -155,6 +156,7 @@ function carryView(P: WvFreshHost, win: Window, selecting = false): void {
     const picked = held && !selecting ? selectedIn(P, win) : null;
     rp._wvFilterView = { keep, keepRowsLen: rows.length, rows };
     rp._wvKeepRowsLen = rows.length;
+    rp._wvOver = null;   // the numbers hold: what was known by item meanwhile is of before
     P._wvWithFilterWin(win, () => { P._wvLastKeepHash = null; });
     const list = (win as unknown as { ZoteroPane?: { itemsView?: { selection?: FreshSelection; tree?: { invalidate(): void } } } }).ZoteroPane?.itemsView;
     if (selecting) SHOWN.set(rp, { view: rp._wvFilterView, ids: new Set(keep.map((i) => rows[i]!.ref!.id)), at: was.at });

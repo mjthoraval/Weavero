@@ -32,6 +32,7 @@ import { wvStr } from "../lib/l10n";
 import { winOf, wvHtmlEl } from "../lib/dom";
 import { wvClearTimeout, wvSleep, wvTimeout } from "../lib/timers";
 import { wvNoteHolds, wvNoteMerge } from "../lib/note-merge";
+import { wvNoteQuitDone, wvNoteQuitGoing, wvNoteQuitHold, wvNoteQuitOver, wvNoteQuitUnwire, wvNoteQuitWire } from "../lib/note-quit";
 import { wvNoticeClose } from "../lib/notice";
 import { wvMainWins } from "../lib/windows";
 import { wvUnwrap, wvWrap } from "../lib/wrap";
@@ -174,6 +175,8 @@ const POLL_MS = 700;
 /** The longest a hidden editor's save is waited for; then ours yields. */
 const SAVE_MS = 4000;
 const RETRY_MS = 5000;
+/** A word that is not saved after that long is said, whatever the number of tries. */
+const SAY_MS = 10000;
 /** An editor its element has let go of may still be saving; after that long it is one Zotero never unregistered. */
 const LEFT_MS = 15000;
 /** itemPane.js `mode`, but "note". */
@@ -320,15 +323,20 @@ function unsaved(p: Pane, inst: Inst): NoteData | null {
 
 /** The save `w` of our editor `inst`, followed to its end. */
 const saving = (p: Pane, inst: Inst, w: Promise<void>, what: Sent): Promise<void> => {
-    const g = what.gen;
+    const g = what.gen, it = what.html !== null ? inst._item : null;
+    // A try can wait half a minute for a busy database before it fails: said by the clock, not by the tries.
+    const late = it ? wvTimeout(() => tell(it, true), SAY_MS) : null;
     const seen = w.then(() => true, () => false).then((done) => {   // ignored: `w` goes back to the caller, its error with it
         p.saves.delete(seen);
         under.delete(seen);
+        wvNoteQuitDone(seen);
+        wvClearTimeout(late as Parameters<typeof wvClearTimeout>[0]);
+        if (done && it && !waiting(it.id).length) tell(it, false);
         // The merged text its page did not take is in the note: drawn from there.
         if (done && g.again && inst._item && g.over !== null && same(g.over, inst._item.note)) redraw(p, g, inst);
     });
     p.saves.set(seen, what);
-    if (what.html !== null && inst._item) under.set(seen, { id: inst._item.id, p, inst, what });
+    if (what.html !== null && inst._item) { under.set(seen, { id: inst._item.id, p, inst, what }); wvNoteQuitHold(seen); }
     return w;
 };
 function redraw(p: Pane, g: Gen, inst: Inst) {
@@ -491,7 +499,8 @@ async function keep(p: Pane, g: Gen, inst: Inst, d: NoteData, by: string, what: 
     const it = inst._item;
     if (!it || typeof d.html !== "string") return;
     /** Once so, for every try: what the other editor has been given does not change with ours refused. */
-    let other = false;
+    let other = false, told = false;
+    const since = Date.now(), say = () => { if (!told) { told = true; tell(it, true); } };
     for (let n = 1; ; n++) {
         const w = writer(p, g, inst, it, what);
         try {
@@ -510,7 +519,7 @@ async function keep(p: Pane, g: Gen, inst: Inst, d: NoteData, by: string, what: 
                 }, true);
             });
             g.gave = g.torn = null;
-            if (n > 10) tell(it, false);
+            if (told) tell(it, false);
             return;
         }
         catch (e) {
@@ -519,10 +528,10 @@ async function keep(p: Pane, g: Gen, inst: Inst, d: NoteData, by: string, what: 
             // the note is there and Weavero runs, more slowly after a while, and said then (review j7-notes, 2026-12-24).
             dbg("save err " + n, e);
             w.undone();
-            if (!Zotero.Items.get(it.id) || (n >= 10 && !live())) { tell(it, false); throw e; }
+            if (!Zotero.Items.get(it.id) || (!wvNoteQuitGoing() && (n >= 10 || wvNoteQuitOver()))) { tell(it, false); throw e; }
             // Its library cannot be written in any more: no end to it. The notice stays.
-            if (n >= 10 && it.isEditable && !it.isEditable()) { tell(it, true); throw e; }
-            if (n === 10) tell(it, true);
+            if (n >= 10 && it.isEditable && !it.isEditable()) { say(); throw e; }
+            if (n >= 10 || Date.now() - since > SAY_MS) say();
             await wvSleep(n < 10 ? 500 : RETRY_MS);
         }
     }
@@ -551,10 +560,15 @@ function saves(p: Pane, g: Gen, inst: Inst, it: NoteItem, cls: Inst, what: Sent,
         get: (t, k) => (k === "_item" ? item : Reflect.get(k === "_save" ? cls : t, k, t) as unknown),
         set: (t, k, v) => Reflect.set(t, k, v, t),
     });
-    return cls._save.call(as, { html: asked }, ...more).then(() => w.done(), (e: unknown) => {
+    return cls._save.call(as, { html: asked }, ...more).then(() => {
+        w.done();
+        // Put in the note for another editor, and taken for saved: whatever the reason, not without a look in the database.
+        if (g.gave !== null && !inst._disableSaving && wvNoteQuitGoing()) return keep(p, g, inst, { html: g.sent }, inst.instanceID, what);
+        return undefined;
+    }, (e: unknown) => {
         w.undone();
         // Refused or given up, its editor gone: nobody asks for these words again, and the note does not have them.
-        if ((what.left || shut.has(inst)) && live()) return keep(p, g, inst, { html: g.sent }, inst.instanceID, what);
+        if ((what.left || shut.has(inst)) && wvNoteQuitGoing()) return keep(p, g, inst, { html: g.sent }, inst.instanceID, what);
         throw e;
     });
 }
@@ -565,7 +579,8 @@ function hands(other: Inst) {
     for (const p of panes.values()) {
         try {
             const inst = p.ed.getCurrentInstance();
-            if (p.state !== "edit" || !inst || inst === other || inst._readOnly || inst._disableSaving || !inst._item || inst._item.id !== p.id) continue;
+            // One that is closed has asked for its last save: `handsLeft`, though its page can be there for a moment still.
+            if (p.state !== "edit" || !inst || inst === other || shut.has(inst) || inst._readOnly || inst._disableSaving || !inst._item || inst._item.id !== p.id) continue;
             const d = unsaved(p, inst) || (p.saves.size && coreOf(inst) ? dataOf(inst, false) : null);
             if (!d || typeof d.html !== "string") continue;
             // Changed elsewhere, the news not here yet: that change with them.
@@ -593,7 +608,7 @@ function handsLeft(other: Inst) {
         try {
             const { p, inst, what } = s, g = what.gen, it = inst._item;
             // One whose page is there is done above.
-            if (!it || it.id !== s.id || inst === other || inst._disableSaving || (p.state === "edit" && panes.get(p.ed) === p && p.ed.getCurrentInstance() === inst && coreOf(inst))) continue;
+            if (!it || it.id !== s.id || inst === other || inst._disableSaving || (!shut.has(inst) && p.state === "edit" && panes.get(p.ed) === p && p.ed.getCurrentInstance() === inst && coreOf(inst))) continue;
             if (!had.has(g)) {
                 const now = it.note;
                 rebase(p, g, now);
@@ -760,7 +775,11 @@ function tool(p: Pane, inst: Inst) {
         // Of that same text, and a copy: the page may be gone when it is written.
         try { const of = text === sent && d.state ? d : dataOf(inst, false); g.state = of && of.html === text && of.state ? JSON.parse(JSON.stringify(of.state)) as object : undefined; } catch (e) { g.state = undefined; }
         if (p.gen === g) p.last = text;
-        if (p.hand) { p.hand = null; return saving(p, inst, keep(p, g, inst, { html: text }, inst.instanceID, what), what); }
+        if (p.hand) {
+            const h = p.hand, by = !h.late && h.html === text && holderOf(p) ? h.by : inst.instanceID;
+            p.hand = null;
+            return saving(p, inst, keep(p, g, inst, { html: text, state: g.state }, by, what), what);
+        }
         // Without its state: Zotero hands that to the note's other editors when the news of the save gets there, over what
         // was typed in them since (the library's, opened on the note right after). Without it they take the note's own text,
         // and only when it is not the one they have (noteEditor.js notify).
@@ -1062,6 +1081,7 @@ class _PeopleNotetwiceMixin {
     /** Zotero's register of its note editors, watched. */
     _wvNtWire() {
         const N = Zotero.Notes, tag = this._wvWireTag();
+        wvNoteQuitWire();
         wvWrap(N, "registerEditorInstance", LAYER, tag, (orig: (i: Inst) => unknown) => function (this: unknown, inst: Inst, ...more: unknown[]) {
             const r = (orig as (...a: unknown[]) => unknown).apply(this, [inst, ...more]);
             if (live()) hands(inst);
@@ -1086,6 +1106,7 @@ class _PeopleNotetwiceMixin {
         poll = null;
         panes.clear();
         under.clear();
+        wvNoteQuitUnwire();
         for (const m of ["registerEditorInstance", "unregisterEditorInstance"]) { try { wvUnwrap(Zotero.Notes, m, LAYER); } catch (e) {} }
     }
 }

@@ -15,7 +15,12 @@ describe("Weavero — the pages behind the shown tab hold no size container", fu
     const select = async (id) => { ZT.select(id); assert.isOk(await wvT.waitFor(() => (ZT.selectedID === id ? true : null), 5000, 25), "selected"); await wvT.sleep(400); };   // fixed-wait: what the pages draw once shown.
     const libID = () => ZT._tabs.find((t) => String(t.type).startsWith("library")).id;
     /** Where all is in a page, and what is scrolled there. */
-    const place = (root) => Array.from(root.querySelectorAll("*")).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, e.scrollTop].map((x) => Math.round(x * 2) / 2).join(" "); });
+    const place = (root) => Array.from(root.querySelectorAll("*")).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, e.scrollTop]; });
+    /** The same places, to half a pixel; compared as numbers: two that are nearly one were rounded apart (926.5 and 927, a Mac, 2027-01-01). */
+    const sameAs = (now, was, what) => {
+        assert.strictEqual(now.length, was.length, what + ": as many elements");
+        assert.deepEqual(now.map((r, i) => (r.some((v, k) => Math.abs(v - was[i][k]) > 0.5) ? i + ": " + was[i].join(" ") + " -> " + r.join(" ") : "")).filter(Boolean), [], what);
+    };
 
     before(async function () {
         wv = wvT.plugin();
@@ -77,9 +82,9 @@ describe("Weavero — the pages behind the shown tab hold no size container", fu
             const was = place(box(attr));
             await select(reader);
             ZT.select(id);
-            assert.deepEqual(place(box(attr)), was, what + ", " + width + " px, " + n + " scrolled, at once");
+            sameAs(place(box(attr)), was, what + ", " + width + " px, " + n + " scrolled, at once");
             await wvT.sleep(800);   // fixed-wait: a late redraw would move it.
-            assert.deepEqual(place(box(attr)), was, what + ", " + width + " px, a moment later");
+            sameAs(place(box(attr)), was, what + ", " + width + " px, a moment later");
         }
         win.resizeTo(1280, 900);
     });

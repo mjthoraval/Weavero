@@ -41,7 +41,7 @@ import { wvFilePageIcons, wvFilePageLibOver, wvFilePagesOff, wvFilePagesOn, wvFi
 import { wvInjectStyle, wvRemoveStyle, wvViewIdsCss } from "../lib/style";
 import { WV_PANE_STUB_ATTR, WV_PANE_STUB_BTN_INSET, WV_PANE_STUB_GAP_AFTER, WV_PANE_STUB_MAIN_CSS, WV_PANE_STUB_STYLE_ID, WV_PANE_STUB_W } from "./pane-stub";
 import { wvNoticeBox, wvNoticeBody, wvNoticeUnstyle } from "../lib/notice";
-import { wvTimeout } from "../lib/timers";
+import { wvSleep, wvTimeout } from "../lib/timers";
 import { wvMenuItem, wvMMRegister, wvMenuImage, wvMMUnregister, wvMenuSepTidyArm, wvItemIconURL } from "../lib/menu";
 import { wvL10n, wvStr, wvAttr, wvDataLabel, wvZoteroLabel, wvZoteroText } from "../lib/l10n";
 import { wvItemsLock, wvItemsLockedTip } from "../lib/unsaved";
@@ -63,6 +63,7 @@ import { wvTagsAutoRedraw, wvTagsAutoSorts } from "../lib/tags-auto";
 import { wvStorePath, wvStoreWrite, wvStoreRead, wvStoreGate, wvStoreRetry } from "../lib/store";
 import { wvPinFit, wvPinKeep, wvPinLate, wvPinOutOfFlow, wvPinClamped, PinMark } from "../lib/pin-mark";
 import { wvPaneNodeGone } from "./pane-gone";
+import { wvMoveOpened } from "./open-state";
 import { WV_PL_LOCKED } from "./pane-lock";
 import { wvBmtIsBlockRow } from "./bm-layout-tree";
 
@@ -9968,6 +9969,25 @@ class _PaneMixin {
                 if (itemID != null) { openables.push({ id: itemID, kind: isNote ? "note" : "reader" }); closers.push(id); }
             }
             if (!openables.length) return;
+            // The document the window was opened with, no other to open the new window on: Zotero 10 gives its own window
+            // back for it. Closed here first, then opened, as without a group. Guard: test/reader-window-tab-moves.spec.js.
+            type Doc = { itemID: number; isNote: boolean };
+            type Tab = { id: string | number; itemID: number; native?: boolean };
+            const P = this as unknown as { _wvReaderWindowOwn(id: number): Window | null; _wvForgetTabGroupForItem(id: number): void; _wvOpenItemsInNewReaderWindow(d: Doc[]): Promise<(Window & { _wvWT?: { tabs?: Tab[] } }) | null>; _wvWTCloseTab(w: Window, id: string | number, o: { noHistory: boolean }): void; _wvTabGroupNewFromDeckTabs(w: Window, ids: Array<string | number>): void };
+            const docs: Doc[] = openables.map((o) => ({ itemID: o.id, isNote: o.kind === "note" })), here: Tab[] = (srcIsReader && srcWin._wvWT.tabs) || [];
+            if (here.some((t) => t.native && closers.some((id) => String(id) === String(t.id))) && docs.every((d) => d.isNote || P._wvReaderWindowOwn(d.itemID))) {
+                // All it has: that window is theirs already.
+                if (closers.length === here.length) { P._wvTabGroupNewFromDeckTabs(srcWin, closers); return; }
+                if (srcWin._wvSelWTabIDs) srcWin._wvSelWTabIDs.clear();
+                for (const d of docs) P._wvForgetTabGroupForItem(d.itemID);
+                for (const id of closers) P._wvWTCloseTab(srcWin, id, { noHistory: true });
+                await wvMoveOpened(this, srcWin, docs, async () => {
+                    const w = await P._wvOpenItemsInNewReaderWindow(docs), tabs = (): Tab[] => ((w && w._wvWT && w._wvWT.tabs) || []).filter((t) => docs.some((d) => d.itemID === t.itemID));
+                    for (let i = 0; w && !tabs().length && i < 50; i++) await wvSleep(100);   // one document: it does not wait for the strip
+                    if (w && tabs().length) P._wvTabGroupNewFromDeckTabs(w, tabs().map((t) => t.id));
+                });
+                return;
+            }
             const move = { opened: new Set<object>(), group: !!createNewGroup };
             const win: any = await (this as any)._wvOpenItemsInOneReaderWindow(openables, move);
             // Close the source tabs (the MOVE): those that are open there now.

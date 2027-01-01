@@ -131,7 +131,8 @@
 //     the count of Zotero's own redraws of a list (`redraw`, beside it, filter-redraw.ts;
 //     edited by hand, 2026-12-31). And with each row taken out once (`rowsOnce` on the row
 //     provider's _removeRows, lib/rows-once.ts; by hand, 2026-12-31). And with what
-//     each row on the screen shows (`redraw` on the items view's _renderItem, filter-redraw.ts; by hand, 2027-01-01). Set
+//     each row on the screen shows (`redraw` on the items view's _renderItem, filter-redraw.ts; by hand, 2027-01-01), and what a
+//     double click opens (`redraw` on its handleActivate; the same). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -487,7 +488,7 @@ const WIRING_EXPECTED = {
             "wrap _handleColumnSort:feeds",
             "wrap _renderItem:redraw", "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getCellText:typedLetter", "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:ownSelect+redraw", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap handleActivate:redraw", "wrap handleRowModelUpdate:ownSelect+redraw", "wrap handleRowModelUpdate:stuckDropRow",
             "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
@@ -675,7 +676,7 @@ const WIRING_EXPECTED = {
             "_wvSetFilterWrapped", "wrap _handleColumnSort:feeds",
             "wrap _renderItem:redraw", "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getCellText:typedLetter", "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:ownSelect+redraw", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap handleActivate:redraw", "wrap handleRowModelUpdate:ownSelect+redraw", "wrap handleRowModelUpdate:stuckDropRow",
             "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [

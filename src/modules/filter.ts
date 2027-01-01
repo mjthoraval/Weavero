@@ -14916,7 +14916,7 @@ class _FilterMixin {
         // since 2026-08-07 the untrusted path CLEARS the selection,
         // so it became a visible "my selection keeps vanishing" bug.
         delete rp._wvKeepRowsLen;
-        rp._wvFiltered = false;
+        rp._wvFiltered = false; delete rp._wvShownLast;
         let cleared = false;
         if (rp._wvOrigGetRow) {
             // The translation off whole (layers, natives, count getter,
@@ -16038,7 +16038,7 @@ class _FilterMixin {
         // on every call; a view whose watermark disagrees with `_rows.length`
         // is stale and they pass through to the natives.
         rp._wvFilterView = { keep, keepRowsLen, ids: keep.map((i: number) => rp._rows[i]?.ref?.id) };
-        rp._wvFiltered = true;   // its numbers on or off for the moment (filter-shown.ts)
+        rp._wvFiltered = true; rp._wvShownLast = rp._wvFilterView;   // its numbers on or off for the moment (filter-shown.ts, filter-set.ts)
         // V9-COMPAT: the table's captured props and the windowed list's
         // count are rebound on every apply (robust to re-construction).
         if (isV9) this._wvFilterPatchV9Props(itemsView, rp);

@@ -1,6 +1,6 @@
 // Duplicate Items with a filter on: what a click and an arrow key select (src/lib/filter-set.ts; in Zotero: test/filter-duplicates.spec.js)
 import { expect } from "chai";
-import { wvSetChosen, wvSetKey, wvSetOwn } from "../../src/lib/filter-set";
+import { wvSetChosen, wvSetKey, wvSetOwn, wvSetUnwatch, wvSetWatch } from "../../src/lib/filter-set";
 
 const SETS = [[1, 2], [3, 4], [5, 6, 7], [8, 9]];
 
@@ -82,5 +82,48 @@ describe("Duplicate Items with a filter on", () => {
         for (const mod of ["ctrlKey", "metaKey", "shiftKey"]) expect(key("ArrowDown", list([2, 3], 2), { [mod]: true })).to.deep.equal([null, []]);
         expect(key("ArrowDown", list([2, 3], 2, { filter: false }))).to.deep.equal([null, []]);
         expect(key("ArrowDown", list([2, 3], 2, { duplicates: false }))).to.deep.equal([null, []]);
+    });
+});
+
+describe("A paper deleted with a filter on, in any list", () => {
+    type Gone = ReturnType<typeof list> & { notify: (...args: unknown[]) => Promise<unknown> };
+    /** The rows `left` of nine, of which the filter showed 3 4 5 6 8 9; Zotero selects the row `next` as it is told. */
+    const told = async (action: string, left: number[], next: number[], over: object = {}, how: Parameters<typeof list>[2] = {}, given = false, then: object = {}) => {
+        const t = list([0], 0, { duplicates: false, ...how }) as Gone, rows: object = "rowProvider" in t ? t.rowProvider : t;
+        const all = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let now = all;
+        Object.assign(rows, { _rows: all, _wvFilterView: { ids: [3, 4, 5, 6, 8, 9], keepRowsLen: 9 }, _wvShownLast: { ids: [3, 4, 5, 6, 8, 9], keepRowsLen: 9 }, getRow: (i: number) => (i in now ? { ref: { id: now[i] } } : undefined), getRowCount: () => now.length }, over);
+        t.notify = async () => { await Promise.resolve(); now = left; Object.assign(rows, { _rows: left }, then); t.selection.selected = new Set(next); wvSetChosen(t); await Promise.resolve(); return "done"; };
+        const native = t.notify;
+        wvSetWatch(t, "unit");
+        if (given) { wvSetUnwatch(t); expect(t.notify === native, "given back").to.equal(true); }
+        const run = t.notify(action, "item", [4], {}), during = "_wvGone" in rows;
+        expect(await run, "Zotero's own answer").to.equal("done");
+        expect("_wvGone" in rows, "nothing is left of it").to.equal(false);
+        return [[...t.selection.selected], during];
+    };
+    for (const old of [false, true]) it("the next row of the whole list is not selected when the filter hides it" + (old ? " (Zotero 9)" : ""), async () => {
+        for (const action of ["trash", "delete", "remove", "removeDuplicatesMaster"]) expect(await told(action, [1, 2, 3, 4, 5, 7, 8, 9], [5], {}, { old }), action + ": 6 went, 7 is hidden").to.deep.equal([[], true]);
+        expect(await told("trash", [1, 2, 3, 5, 6, 7, 8, 9], [3], {}, { old }), "4 went, 5 is shown").to.deep.equal([[3], true]);
+        expect(await told("trash", [1, 2, 3, 4, 5, 7, 8, 9], [5], { _wvFilterView: { ids: [3, 4, 5, 6, 8, 9], keepRowsLen: -1 } }, { old }), "the numbers off for the deletion").to.deep.equal([[], true]);
+    });
+    it("what is made or asked for while Zotero tells of the removal is selected", async () => {
+        const left = [1, 2, 3, 4, 5, 7, 8, 9], G = globalThis as unknown as { Zotero?: unknown }, had = "Zotero" in G, was = G.Zotero;
+        try {
+            G.Zotero = { Weavero: { plugin: { _wvRecentlyAddedItemIDs: new Set([7]) } } };
+            expect(await told("trash", left, [5]), "7 was just made: shown whatever the filter").to.deep.equal([[5], true]);
+            G.Zotero = { Weavero: { plugin: { _wvRecentlyAddedItemIDs: new Set([8]) } } };
+            expect(await told("trash", left, [5]), "another one was").to.deep.equal([[], true]);
+        }
+        finally { if (had) G.Zotero = was; else delete G.Zotero; }
+        expect(await told("trash", left, [5], {}, {}, false, { _wvFilterView: null, _wvShownLast: null }), "a link leads to 7: the filter was taken off for it").to.deep.equal([[5], true]);
+    });
+    it("no filter, no removal, the numbers right again, or given back: as Zotero has it", async () => {
+        const left = [1, 2, 3, 4, 5, 7, 8, 9];
+        expect(await told("trash", left, [5], { _wvFilterView: null, _wvShownLast: null })).to.deep.equal([[5], false]);
+        expect(await told("add", left, [5])).to.deep.equal([[5], false]);
+        expect(await told("trash", left, [5], { _wvFilterView: null }), "a search is looked up, the filter's numbers off").to.deep.equal([[], true]);
+        expect(await told("trash", left, [5], { _wvFilterView: { ids: [3], keepRowsLen: 8 } })).to.deep.equal([[5], true]);
+        expect(await told("trash", left, [5], {}, {}, true)).to.deep.equal([[5], false]);
     });
 });

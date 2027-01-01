@@ -111,7 +111,7 @@
 //     run's received object, fo359a, 2026-12-28). And with what
 //     each row on the screen shows (`shown` on the items view's _renderItem, and on its _restoreSelection, lib/filter-shown.ts; by hand,
 //     2027-01-01). And with
-//     the arrow keys of Duplicate Items (`filterSet` on its handleKeyDown, lib/filter-set.ts; by hand, 2027-01-01). Set
+//     the arrow keys of Duplicate Items (`filterSet` on its handleKeyDown, and on its notify for a deletion, lib/filter-set.ts; by hand, 2027-01-01). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -180,8 +180,8 @@ describe("Weavero — per-main-window wiring, characterized", function () {
     // Marks only the FIRST window carries, by design.
     const NOT_ON_SECOND = {
         // Installed by the first filter apply; the test library's second
-        // window has no rows to apply to within the wait.
-        itemsView: ["_wvCacheStateWired", "_wvSelChangeWired", "wrap handleKeyDown:filterSet", "_wvOrigResetColumns", "_wvResetColumnsWrapVer"],
+        // window has no rows to apply to within the wait. One name for both layers of notify: the first of them is asked for by itself below.
+        itemsView: ["_wvCacheStateWired", "_wvSelChangeWired", "wrap handleKeyDown:filterSet", "wrap notify:scrollAnchor6023", "wrap notify:scrollAnchor6023+filterSet", "_wvOrigResetColumns", "_wvResetColumnsWrapVer"],
         rowProvider: ["_wvNotifyForFilterPatched", "_wvOrigNotifyForFilter",
             "_wvOrigRefreshForChevronCompute", "_wvRefreshChevronComputePatched"],
         window: ["_wvLastLibraryID:number"],
@@ -248,6 +248,7 @@ describe("Weavero — per-main-window wiring, characterized", function () {
             if (m.length) missing[k] = m;
         }
         assert.deepEqual(missing, {});
+        assert.equal(got.loaded.itemsView.filter((x) => x.startsWith("wrap notify:scrollAnchor6023")).length, 1, "the scroll anchor's layer of notify; " + got.loaded.itemsView.join(", "));
     });
 
     it("matches the recording: wired on load, held after close", async () => {
@@ -364,7 +365,7 @@ const WIRING_EXPECTED = {
             "wrap _renderItem:shown", "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _restoreSelection:shown", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
             "wrap handleKeyDown:filterSet", "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
-            "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
+            "wrap notify:scrollAnchor6023+filterSet", "wrap selectItems:filterParity",
         ],
         rowProvider: [
             "_wvExpandMatchParentsPatched", "_wvNotifyForFilterPatched", "_wvOrigNotifyForFilter",

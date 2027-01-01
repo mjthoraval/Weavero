@@ -1,0 +1,87 @@
+// Duplicate Items with a filter on: what a click or an arrow key selects. A click selects the whole set; Zotero finds the others
+// of the set by their numbers in the whole list (`_rowMap`), which name other papers among the rows shown: those were selected with
+// it, for Merge Items or Move to Trash to take. An arrow key, by the same numbers, left a set for the wrong row, and in Zotero 9
+// for the set of another row (2027-01-01). Here by the rows as they are shown; one that the filter hides is not selected.
+// `getRow` and the numbers selected always speak of the same rows, the filter's numbers on, off or out of date.
+// Guards: test/filter-duplicates.spec.js, test/unit/filter-set.unit.ts.
+
+import { wvUnwrap, wvWrap } from "./wrap";
+
+interface Rows { _wvFilterView?: object | null; getRow(i: number): { ref?: { id?: number } } | undefined; getRowCount(): number }
+interface Source { isDuplicates(): boolean; ref?: { getSetItemsByItemID?: (id: number) => number[] } | null }
+/** Zotero's list of items. In Zotero 9 it holds its rows itself, and one source. */
+export interface WvSetList {
+    rowProvider?: Rows | null;
+    collectionTreeRow?: Source | null;
+    collectionTreeRows?: Source[];
+    /** Zotero's own mark: the next change of the selection comes from a click. */
+    duplicateMouseSelection?: boolean;
+    selection?: { selected: Set<number>; focused: number; select(i: number): void } | null;
+    tree?: { invalidateRow(i: number): void; rowIsVisible(i: number): boolean } | null;
+    ensureRowIsVisible(i: number): void;
+    selectItems(ids: number[], noRecurse?: boolean, noScroll?: boolean): Promise<unknown>;
+}
+type Key = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">;
+const LAYER = "filterSet";
+
+/** The rows of a list of duplicates that a filter narrows; else null, and all is Zotero's own. */
+function narrowed(list: WvSetList): Rows | null {
+    const rp = list.rowProvider || list as unknown as Rows, source = (list.collectionTreeRows || [list.collectionTreeRow])[0];
+    return rp._wvFilterView && source && source.isDuplicates() ? rp : null;
+}
+
+/** The set the row `i` is of: each paper of it that is shown, and its row. */
+function setAt(list: WvSetList, rp: Rows, i: number): Map<number, number> {
+    const at = new Map<number, number>(), of = (list.collectionTreeRows || [list.collectionTreeRow])[0]?.ref, id = rp.getRow(i)?.ref?.id;
+    const ids = new Set(id !== undefined && of && of.getSetItemsByItemID ? of.getSetItemsByItemID(id) : []);
+    for (let k = 0, n = rp.getRowCount(); k < n && ids.size; k++) {
+        const one = rp.getRow(k)?.ref?.id;
+        if (one !== undefined && ids.delete(one)) at.set(one, k);
+    }
+    return at;
+}
+
+/** The selection has just changed, and Zotero does not know it yet: after a click, the others of the set are selected here. */
+export function wvSetChosen(list: WvSetList): void {
+    const rp = narrowed(list), sel = list.selection;
+    if (!rp || !sel || sel.selected.size !== 1 || !list.duplicateMouseSelection) return;
+    list.duplicateMouseSelection = false;   // done: Zotero adds no more
+    for (const i of setAt(list, rp, sel.focused).values()) {
+        sel.selected.add(i);
+        if (list.tree) list.tree.invalidateRow(i);
+    }
+}
+
+/** An arrow key: what Zotero's `handleKeyDown` is to answer (false: the key is done), or null when the key is Zotero's own to take. */
+export function wvSetKey(list: WvSetList, e: Key): boolean | null {
+    const rp = narrowed(list), sel = list.selection, step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    if (!rp || !sel || !step || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+    let to = sel.focused + step;
+    const old = !list.rowProvider;   // Zotero 9: each key goes to a whole set, but with Alt
+    if (old && e.altKey) return null;
+    if (!old && (sel.selected.size < 2 || !sel.selected.has(to))) return true;   // one row on, as in any list
+    while (sel.selected.has(to)) to += step;
+    if (to < 0 || to >= rp.getRowCount()) return !old;
+    if (old) {
+        sel.focused = to;
+        list.selectItems([...setAt(list, rp, to).keys()], false, true).then(() => { if (list.tree && !list.tree.rowIsVisible(to)) list.ensureRowIsVisible(to); })
+            .catch((err: unknown) => Zotero.logError(err as Error));
+    }
+    else {
+        sel.select(to);
+        list.ensureRowIsVisible(to);
+    }
+    return false;
+}
+
+/** The keys of this list. The list holds the function it was last drawn with: to be drawn once more after this. */
+export function wvSetWatch(list: WvSetList, tag: string): void {
+    wvWrap(list, "handleKeyDown", LAYER, tag, (orig: (e: Key) => unknown) => function (this: unknown, e: Key) {
+        const done = (Zotero as unknown as { locked?: boolean }).locked ? null : wvSetKey(list, e);
+        return done === null ? orig.call(this, e) : done;
+    });
+}
+
+export function wvSetUnwatch(list: WvSetList): void {
+    wvUnwrap(list, "handleKeyDown", LAYER);
+}

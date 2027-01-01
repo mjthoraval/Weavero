@@ -38,6 +38,7 @@ import { winOf, wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvWithin, wvHtmlEl
 import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
+import { wvSetChosen, wvSetUnwatch, wvSetWatch } from "../lib/filter-set";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvTraceFilePush } from "../lib/trace-file";
 import { wvListen, wvUnlisten } from "../lib/listen";
@@ -13654,6 +13655,7 @@ class _FilterMixin {
                     // A click with a filter on: the paper its row shows (filter-shown.ts). Else the same coherence test the null path uses.
                     const coherent = wvShownChosen(itemsView) || !(rp && rp._wvKeepRowsLen != null && rp._rows
                         && rp._rows.length !== rp._wvKeepRowsLen);
+                    wvSetChosen(itemsView);
                     const count = itemsView.selection ? itemsView.selection.count : 0;
                     if (P && coherent && count > 0 && count <= CAP) {
                         // THIS view's selection: the focused window's was read
@@ -13671,7 +13673,7 @@ class _FilterMixin {
             };
             wrapper._wvNative = native;
             itemsView._handleSelectionChange = wrapper;
-            itemsView._wvSelChangeWired = this._wvWireTag();
+            itemsView._wvSelChangeWired = this._wvWireTag(); wvSetWatch(itemsView, this._wvWireTag());
             // The list holds the handler it was last drawn with (itemTree.jsx, `render`): drawn once more, it takes this one.
             // Else, in a window not drawn again since, the filter put back a paper selected before (Zotero 10 and 11, 2026-12-28;
             // guard test/selection-heard.spec.js).
@@ -13693,7 +13695,7 @@ class _FilterMixin {
                 ? itemsView._handleSelectionChange : null;
             if (cur && typeof cur._wvNative === "function") itemsView._handleSelectionChange = cur._wvNative;
             else if (cur) delete itemsView._handleSelectionChange;
-            delete itemsView._wvSelChangeWired;
+            delete itemsView._wvSelChangeWired; wvSetUnwatch(itemsView);
         } catch (e) {
             Zotero.debug("[Weavero] _wvUnpatchSelectionChangeForCapture err: " + e);
         }

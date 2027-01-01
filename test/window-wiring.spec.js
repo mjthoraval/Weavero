@@ -110,7 +110,8 @@
 //     items view's handleRowModelUpdate, filter-own-select.ts; by hand from the Zotero 10
 //     run's received object, fo359a, 2026-12-28). And with what
 //     each row on the screen shows (`shown` on the items view's _renderItem, and on its _restoreSelection, lib/filter-shown.ts; by hand,
-//     2027-01-01). Set
+//     2027-01-01). And with
+//     the arrow keys of Duplicate Items (`filterSet` on its handleKeyDown, lib/filter-set.ts; by hand, 2027-01-01). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -362,7 +363,7 @@ const WIRING_EXPECTED = {
             "wrap _handleColumnSort:feeds",
             "wrap _renderItem:shown", "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _restoreSelection:shown", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
             "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap handleKeyDown:filterSet", "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
             "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [

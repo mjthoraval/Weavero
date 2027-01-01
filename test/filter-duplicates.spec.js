@@ -61,6 +61,7 @@ describe("Weavero — Duplicate Items with a filter on: a click and an arrow key
     });
     after(async function () {
         try { filter(null); if (sortBack) await sortBack(); await ZP.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID); } catch (e) { Zotero.logError(/** @type {Error} */ (e)); }
+        wv._wvNdPaneWire(win);   // the merge pane, out of view now, gives its Not Duplicates button back: else the next file that wires the window again sees it go
         await wvT.erase(...made);
         await wvT.sleep(3500);   // fixed-wait: every pass after the erased ones is over
     });

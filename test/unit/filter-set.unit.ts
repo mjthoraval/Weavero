@@ -34,6 +34,21 @@ describe("Duplicate Items with a filter on", () => {
         expect(clicked([2, 4], 2)).to.deep.equal([[2, 4], true]);
         expect(clicked([2], 2, { click: false })).to.deep.equal([[2], false]);
     });
+    for (const old of [false, true]) it("a set merged, the next one selected by Zotero: what the filter did not show is not selected" + (old ? " (Zotero 9)" : ""), () => {
+        const after = (selected: number[], left: number[], over = {}, click = false) => {   // the rows `left` of the whole list; the filter showed 3 4 5 6 8 9 of nine
+            const t = list(selected, selected[0] as number, { old, click }), rows = (old ? t : t.rowProvider) as Parameters<typeof wvSetChosen>[0] & Record<string, unknown>;
+            Object.assign(rows, { _rows: left, _wvFilterView: { ids: [3, 4, 5, 6, 8, 9], keepRowsLen: 9 }, getRow: (i: number) => (i in left ? { ref: { id: left[i] } } : undefined), getRowCount: () => left.length }, over);
+            wvSetChosen(t);
+            return [...t.selection.selected].sort();
+        };
+        expect(after([3, 4, 5], [1, 2, 3, 5, 6, 7, 8, 9]), "3 and 4 merged; 7 is hidden").to.deep.equal([3, 4]);
+        expect(after([0, 1], [1, 2, 5, 6, 7, 8, 9]), "the next set is hidden whole").to.deep.equal([]);
+        expect(after([6, 7], [1, 2, 3, 5, 6, 7, 8, 9]), "shown whole").to.deep.equal([6, 7]);
+        expect(after([3], [1, 2, 3, 5, 6, 7, 8, 9], {}, true), "the next set clicked at once").to.deep.equal([3, 4]);
+        const all = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        expect(after([4, 5, 6], all), "the numbers hold: left as it is").to.deep.equal([4, 5, 6]);
+        expect(after([3, 4, 5], [1, 2, 3, 5, 6, 7, 8, 9], { _wvFilterView: null }), "no filter").to.deep.equal([3, 4, 5]);
+    });
     it("an arrow key leaves the set for the row next to it", () => {
         expect(key("ArrowDown", list([2, 3], 2))).to.deep.equal([false, [["row", 4]]]);
         expect(key("ArrowUp", list([2, 3], 3))).to.deep.equal([false, [["row", 1]]]);

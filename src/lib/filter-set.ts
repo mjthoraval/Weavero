@@ -3,11 +3,12 @@
 // it, for Merge Items or Move to Trash to take. An arrow key, by the same numbers, left a set for the wrong row, and in Zotero 9
 // for the set of another row (2027-01-01). Here by the rows as they are shown; one that the filter hides is not selected.
 // `getRow` and the numbers selected always speak of the same rows, the filter's numbers on, off or out of date.
-// Guards: test/filter-duplicates.spec.js, test/unit/filter-set.unit.ts.
+// After a merge Zotero selects the next set of the whole list, hidden papers too: those are taken out (`hiddenOut`).
+// Guards: test/filter-duplicates.spec.js, test/filter-after-merge.spec.js, test/unit/filter-set.unit.ts.
 
 import { wvUnwrap, wvWrap } from "./wrap";
 
-interface Rows { _wvFilterView?: object | null; getRow(i: number): { ref?: { id?: number } } | undefined; getRowCount(): number }
+interface Rows { _rows?: ArrayLike<unknown>; _wvFilterView?: { ids?: (number | undefined)[]; keepRowsLen?: number } | null; getRow(i: number): { ref?: { id?: number } } | undefined; getRowCount(): number }
 interface Source { isDuplicates(): boolean; ref?: { getSetItemsByItemID?: (id: number) => number[] } | null }
 /** Zotero's list of items. In Zotero 9 it holds its rows itself, and one source. */
 export interface WvSetList {
@@ -41,15 +42,28 @@ function setAt(list: WvSetList, rp: Rows, i: number): Map<number, number> {
     return at;
 }
 
+/** The filter's numbers are out of date: a set was merged, and Zotero has selected the next one of the whole list, with
+ *  "Merge Items" ready for it, until the filter's next pass (0.35 s, or seconds in a big library). What the filter did not show is not
+ *  selected. */
+function hiddenOut(rp: Rows, selected: Set<number>): void {
+    const v = rp._wvFilterView, rows = rp._rows;
+    if (!v || !v.ids || !rows || rows.length === v.keepRowsLen) return;
+    const shown = new Set(v.ids);
+    for (const i of [...selected]) if (!shown.has(rp.getRow(i)?.ref?.id)) selected.delete(i);
+}
+
 /** The selection has just changed, and Zotero does not know it yet: after a click, the others of the set are selected here. */
 export function wvSetChosen(list: WvSetList): void {
     const rp = narrowed(list), sel = list.selection;
-    if (!rp || !sel || sel.selected.size !== 1 || !list.duplicateMouseSelection) return;
+    if (!rp || !sel) return;
+    if (!list.duplicateMouseSelection) { hiddenOut(rp, sel.selected); return; }
+    if (sel.selected.size !== 1) return;
     list.duplicateMouseSelection = false;   // done: Zotero adds no more
     for (const i of setAt(list, rp, sel.focused).values()) {
         sel.selected.add(i);
         if (list.tree) list.tree.invalidateRow(i);
     }
+    hiddenOut(rp, sel.selected);   // clicked just after a merge: the set was read in the whole list
 }
 
 /** An arrow key: what Zotero's `handleKeyDown` is to answer (false: the key is done), or null when the key is Zotero's own to take. */

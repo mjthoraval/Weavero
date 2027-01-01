@@ -23,6 +23,9 @@ describe("Weavero — after a merge in Duplicate Items with a filter on, no hidd
         ["one paper of the next set is hidden", [["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]]],
         ["one paper of the next set is hidden, a row of the first one right-clicked before", [["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]], "right click"],
         ["one paper of the next set is hidden, a row of the first one dragged before and let go", [["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]], "drag"],
+        ["one paper of two of the next set is hidden", [["Bb", [J, J]], ["Cc", [J, B]], ["Dd", [J, J]]]],
+        ["one paper of two of the next set is hidden, a row of the first one right-clicked before", [["Bb", [J, J]], ["Cc", [J, B]], ["Dd", [J, J]]], "right click"],
+        ["one paper of two of the next set is hidden, a row of the first one dragged before and let go", [["Bb", [J, J]], ["Cc", [J, B]], ["Dd", [J, J]]], "drag"],
         ["the next set is hidden whole", [["Bb", [J, J]], ["Cc", [B, B]], ["Dd", [J, J]]]],
         ["a set above is hidden, the next one is shown whole", [["Aa", [B, B]], ["Bb", [J, J]], ["Cc", [J, J]], ["Dd", [J, J]]]],
         ["a set above is hidden, one paper of the next one too", [["Aa", [B, B]], ["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]]],
@@ -30,7 +33,7 @@ describe("Weavero — after a merge in Duplicate Items with a filter on, no hidd
     for (const [filtered, [what, sets, right]] of /** @type {[boolean, [string, [string, string[]][], string?]][]} */ ([...CASES.map((c) => [true, c]), [false, CASES[0]]])) it((filtered ? "a filter, " : "no filter, ") + what, async function () {
         const made = [], name = new Map(), said = {};
         const now = () => {
-            const pane = win.document.querySelector("duplicates-merge-pane"), b = button(), of = (x) => (name.get(x.id) || "another one") + (filtered && !x.getField("abstractNote") ? " (HIDDEN)" : "");
+            const pane = win.document.querySelector("duplicates-merge-pane"), b = button(), of = (x) => (name.get(x.id) || "another one") + (x.deleted ? " (IN THE TRASH)" : "") + (filtered && !x.getField("abstractNote") ? " (HIDDEN)" : "");
             return { selected: ZP.getSelectedItems().map(of).sort().join(" + ") || "nothing", numbers: Array.from(iv().selection.selected), rows: count(), "filter on": !!rp()._wvFilterView,
                 button: b ? b.label || b.getAttribute("label") || b.textContent || "on screen" : "none", "it would merge": b && pane && pane._items ? pane._items.map(of).sort().join(" + ") : "" };
         };
@@ -70,6 +73,8 @@ describe("Weavero — after a merge in Duplicate Items with a filter on, no hidd
                 const names = said[at].selected === "nothing" ? [] : said[at].selected.split(" + ");
                 assert.deepEqual(names.filter((x) => x.includes("HIDDEN") || x === "another one"), [], at + ": a paper that is not shown is selected; " + JSON.stringify(said));
                 assert.isAtMost(new Set(names.map((x) => x.slice(0, 2))).size, 1, at + ": papers of two sets; " + JSON.stringify(said));
+                assert.notInclude(said[at].selected + said[at]["it would merge"], "IN THE TRASH", at + ": a paper in the Trash is selected, or would be merged; " + JSON.stringify(said));
+                if (names.length < 2) assert.equal(said[at].button, "none", at + ": one paper or none selected, and a merge offered; " + JSON.stringify(said));
                 if (said[at].button !== "none") assert.equal(said[at]["it would merge"], said[at].selected, at + ": the button merges what is selected; " + JSON.stringify(said));
             }
         }

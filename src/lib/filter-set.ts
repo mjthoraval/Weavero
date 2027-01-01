@@ -67,13 +67,13 @@ export function wvSetOwn(list: WvSetList): boolean {
 export function wvSetChosen(list: WvSetList): void {
     const rp = narrowed(list), sel = list.selection;
     if (!rp || !sel) return;
-    // A right click, or a drag, leaves the mark on and selects nothing: what is selected next may be Zotero's own, and several rows.
-    if (list.duplicateMouseSelection && sel.selected.size === 1) {
-        list.duplicateMouseSelection = false;   // done: Zotero adds no more
-        for (const i of setAt(list, rp, sel.focused).values()) {
-            sel.selected.add(i);
-            if (list.tree) list.tree.invalidateRow(i);
-        }
+    // A right click, or a drag, leaves the mark on and selects nothing: what is selected next may be Zotero's own, and several rows. The mark goes
+    // off in any case, as at the end of Zotero's own handler: of two rows with one taken out below, Zotero would add the set again.
+    const clicked = !!list.duplicateMouseSelection && sel.selected.size === 1;
+    list.duplicateMouseSelection = false;
+    if (clicked) for (const i of setAt(list, rp, sel.focused).values()) {
+        sel.selected.add(i);
+        if (list.tree) list.tree.invalidateRow(i);
     }
     hiddenOut(list, rp, sel.selected);   // by a click too: just after a merge its set was read in the whole list
 }

@@ -77,6 +77,8 @@ import { wvOnRealHover } from "../lib/hover";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
+import { wvBoxIcon } from "../lib/box-icon";
+import type { WvIconBox } from "../lib/box-icon";
 import { wvSvgEl } from "../lib/svg";
 import { wvLibBadgeEl, WV_LIB_BADGE_FILL, WV_LIB_BADGE_SHAPES } from "../lib/library-badge";
 import { wvPaperGlyphUri, wvPaperGlyphBody, WV_LINK_VIEWBOX } from "../lib/link-glyph";
@@ -326,12 +328,11 @@ const CITES_MENU_PAGES = 12;
 /** Places the card's column lists, at most, before its "N more…" (_wvRefsCardCites; MJT
  *  2026-12-02, "about 6 lines"; lib/ref-cites.ts wvRefCitesColumn). */
 const CITES_COL_LINES = 6;
-/** The column's header: Zotero's own 16-px cite drawing (chrome/skin/default/zotero/16/universal/
- *  cite.svg in zotero/zotero; its 20-px twin is Settings' Cite pane icon, xpcom/preferencePanes.js
- *  `chrome://zotero/skin/20/universal/cite.svg`), its path verbatim, drawn inline and filled with
- *  `currentColor` (the file's `context-fill`). Inline, not the file: see _wvRefsCardCites. The guard
+/** The column's header: Zotero's own 16-px cite drawing (chrome/skin/default/zotero/16/universal/cite.svg), by plain boxes: two
+ *  opening marks, three lines of text, two closing marks, each mark a square and its leaning tail. The guard
  *  (test/refs-cites.spec.js) compares it with the file Zotero ships. */
-const CITE_ICON_PATH = "M5 4V2H4L4.5 0.5H3.5L3 2V4H5ZM0 2V4H2V2H1L1.5 0.5H0.5L0 2ZM14 9H2V8H14V9ZM14 6H2V7H14V6ZM9 10H2V11H9V10ZM13 12H11V14H12L11.5 15.5H12.5L13 14V12ZM16 12H14V14H15L14.5 15.5H15.5L16 14V12Z";
+const CITE_ICON: readonly WvIconBox[] = [[3, 2, 2, 2], [3.5, 0.5, 1, 1.5, 0.5], [0, 2, 2, 2], [0.5, 0.5, 1, 1.5, 0.5], [2, 6, 12, 1], [2, 8, 12, 1], [2, 10, 7, 1],
+    [11, 12, 2, 2], [12, 14, 1, 1.5, 0.5], [14, 12, 2, 2], [15, 14, 1, 1.5, 0.5]];
 /** A place's sentence in the References section, at most this many characters before the
  *  citation and after it (wvRefCiteAround): with the 4-line clamp, the citation stays in view
  *  in the narrowest pane (~23 characters a line). The whole sentence is the place's tooltip. */
@@ -7218,18 +7219,11 @@ class _RefsMixin {
             col.setAttribute("aria-label", tip);
             const head = wvHtmlEl(doc, "div", "wv-refs-cites-head", undefined, col);
             head.setAttribute("title", tip);
-            // Its icon is Zotero's cite drawing INLINE (CITE_ICON_PATH), never the file as a picture:
-            // with a picture in it -- an html:img, or the same file as a CSS background, as Zotero's
-            // section heads draw theirs (_collapsibleSection.scss `.title::before`) -- the menu opened
-            // by a click with the pointer away from the mark closed again at once ('deactivate'
-            // 30-40 ms after the open): on an X display without a window manager (CI's xvfb) with
-            // either, under Openbox with the img. Inline it stayed open, without a window manager
-            // 3 of 3 and under Openbox 2 of 2; with no icon at all, 3 of 3 (runs c1x13-c1x20,
-            // 2026-12-08). Guards: test/refs.spec.js "card: ..." (fails with a picture there),
-            // test/refs-cites.spec.js (the drawing is Zotero's file's, no picture in the header).
-            const ic = wvSvgEl(doc, "svg", { width: 16, height: 16, viewBox: "0 0 16 16", class: "wv-refs-cites-icon", "aria-hidden": "true" }, head);
-            ic.style.stroke = "none";
-            wvSvgEl(doc, "path", { "fill-rule": "evenodd", "clip-rule": "evenodd", fill: "currentColor", d: CITE_ICON_PATH }, ic);
+            // Its icon is Zotero's cite drawing by plain boxes. No inline <svg>: on Zotero 10 it crashed Zotero (lib/box-icon.ts). Never the file as
+            // a picture: with an html:img or a CSS background in it, the menu opened by a click with the pointer away from the mark closed
+            // again at once ('deactivate' 30-40 ms after the open) on an X display without a window manager (CI's xvfb), under Openbox with the
+            // img (runs c1x13-c1x20, 2026-12-08). Guards: test/refs.spec.js "card: ...", test/refs-cites.spec.js.
+            head.appendChild(wvBoxIcon(doc, "wv-refs-cites-icon", CITE_ICON));
             // Its words and how many places, all of them ("Cited on · 7", MJT 2026-12-03).
             wvHtmlEl(doc, "span", "wv-refs-cites-title", wvStr("weavero-refs-cites-col-head", { count: cites.length }, null), head);
             const { lines, more } = wvRefCitesColumn(cites, CITES_COL_LINES);

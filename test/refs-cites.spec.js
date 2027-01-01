@@ -492,30 +492,38 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
             assert.isAtLeast(hr.width, head.scrollWidth - 0.5, "the header whole, not cut");
             assert.isAtMost(hr.right, rl.right + 0.5, "inside the column");
             assert.isBelow(pr.top - hr.bottom, 8, "the places right under it");
-            // The icon is Zotero's cite drawing INLINE (refs.ts CITE_ICON_PATH), never the file as a
-            // picture: with a picture in the open menu (an html:img, or the file as a CSS background)
-            // the menu closed at its open on an X display without a window manager, and under Openbox
-            // with the img (CI's xvfb; runs c1x13-c1x20, 2026-12-08).
+            // The icon is Zotero's cite drawing by plain boxes (src/lib/box-icon.ts): an inline <svg> in this menu, closed and opened
+            // again, crashed Zotero 10 (2027-01-01); with a picture in it (an html:img, or the file as a CSS background) the menu
+            // closed at its open on an X display without a window manager, and under Openbox with the img (runs c1x13-c1x20, 2026-12-08).
+            assert.isNull(menu.querySelector("svg"), "no inline <svg> in the open menu");
             assert.isNull(head.querySelector("img"), "no html:img in the open menu's header");
-            assert.equal(win.getComputedStyle(head, "::before").backgroundImage, "none", "no picture behind it either");
-            const ico = head.querySelector(":scope > svg.wv-refs-cites-icon");
-            assert.ok(ico, "the icon, inline");
+            for (const p of [null, "::before"]) { const c = win.getComputedStyle(head, p); assert.deepEqual([c.backgroundImage, c.maskImage], ["none", "none"], "no picture behind it either"); }
+            const ico = /** @type {HTMLElement} */ (head.querySelector(":scope > .wv-refs-cites-icon"));
+            assert.ok(ico, "the icon");
             assert.equal(head.firstElementChild, ico, "before the words");
-            assert.equal(ico.getAttribute("viewBox"), "0 0 16 16", "its viewBox its rendered size");
             const ir = ico.getBoundingClientRect();
             assert.approximately(ir.width, 16, 0.01, "at its own 16 px (width)");
             assert.approximately(ir.height, 16, 0.01, "at its own 16 px (height)");
-            // The drawing is the one Zotero ships (an icon is a claim: read the file).
+            // The drawing is the one Zotero ships (an icon is a claim: read the file): the same points inside, four to a px each way.
             const zFile = "chrome://zotero/skin/16/universal/cite.svg";
             const zRes = await win.fetch(zFile);
             assert.ok(zRes.ok, "Zotero's 16-px cite drawing exists: " + zFile);
             const zD = (/\sd="([^"]+)"/.exec(await zRes.text()) || [])[1];
-            const icoPath = ico.querySelector("path");
-            assert.ok(zD && icoPath, "a path on both sides");
-            assert.equal(icoPath.getAttribute("d"), zD, "Zotero's cite drawing, verbatim");
-            const pcs = win.getComputedStyle(icoPath);
-            assert.equal(pcs.fill, win.getComputedStyle(head).color, "in the header's colour (the file's context-fill)");
-            assert.equal(pcs.stroke, "none", "no outline: an inherited stroke would thicken it");
+            assert.ok(zD, "fixture: its path");
+            const boxes = Array.from(ico.children).map((b) => {
+                const c = win.getComputedStyle(b), n = (k) => parseFloat(c[k]);
+                assert.equal(c.borderLeftColor, win.getComputedStyle(head).color, "in the header's colour (the file's context-fill)");
+                return { x: n("left"), y: n("top"), w: n("borderLeftWidth") + n("width"), h: n("height"), lean: c.transform === "none" ? 0 : new win.DOMMatrix(c.transform).c };
+            });
+            const g = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d"), zP = new win.Path2D(zD), off = [];
+            let inside = 0;
+            for (let x = 0.11; x < 16; x += 0.25) for (let y = 0.13; y < 16; y += 0.25) {
+                const z = g.isPointInPath(zP, x, y, "evenodd"), b = boxes.some((q) => { const dy = y - q.y, dx = x - q.x - q.lean * dy; return dy >= 0 && dy < q.h && dx >= 0 && dx < q.w; });
+                if (z) inside++;
+                if (z !== b) off.push(x.toFixed(2) + " " + y.toFixed(2));
+            }
+            assert.isAbove(inside, 500, "fixture: the file's drawing has an inside");
+            assert.deepEqual(off.slice(0, 8), [], "Zotero's cite drawing: " + off.length + " points differ of " + inside);
             // One entry per place, the page's label.
             const pls = placeItems(menu);
             assert.deepEqual(pls.map(p => p.getAttribute("label")), ["p. 776", "p. 777", "p. 779"], "one line per place");

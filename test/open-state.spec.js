@@ -371,6 +371,44 @@ describe("Weavero — open state: where a document is open, and a click that goe
         }
     });
 
+    // Review of 1.4.0-trial369.8 (2026-12-31): the window one reads in was taken for another one, reached, and nothing opened.
+    it("Zotero 10: Open in New Window from the document's own reader window opens it elsewhere, that window left where it is; again: the same place", async function () {
+        wvT.method("_wvOutlineOpenInWindow");
+        await closeAll(pdf1);
+        wvT.purgeDeadReaders();
+        await Zotero.Reader.open(pdf1.id, null, { openInWindow: true });
+        const mine = () => Zotero.Reader._readers.filter((x) => x && x.itemID === pdf1.id && x._window && !x._window.closed);
+        const r = await wvT.waitFor(() => mine().find((x) => x.constructor.name === "ReaderWindow") || null, 20000, 100), rw = r && r._window;
+        assert.ok(rw, "fixture: a reader window of pdf1");
+        const went = [], real = r.navigate;
+        try {
+            assert.ok(await wvT.waitFor(() => { const v = r._internalReader && r._internalReader._primaryView; return v && v._iframeWindow ? true : null; }, 30000, 100), "fixture: its view");
+            r.navigate = function (l) { went.push(l); return real.apply(this, arguments); };
+            assert.deepEqual(wv._wvOpenPlaces(rw, pdf1.id).map((p) => [p.tabID, p.here]), [[null, true]], "the one place, in this very window");
+            const entry = { title: "A heading", position: { pageIndex: 0, rects: [[72, 600, 200, 612]] } };
+            await wv._wvOutlineOpenInWindow(r, entry);
+            const two = await wvT.waitFor(() => (mine().length > 1 ? mine() : null), 15000, 100);
+            assert.ok(two, "opened somewhere else; readers of it: " + mine().length);
+            const o = two.find((x) => x !== r);
+            assert.notStrictEqual(o._window, rw, "in another window");
+            assert.deepEqual(went, [], "the window one reads in was not moved");
+            assert.isTrue(await wvT.waitFor(() => (Services.wm.getMostRecentWindow(null) === o._window ? true : null), 10000, 50), "and it is in front");
+            await wv._wvOutlineOpenInWindow(r, entry);
+            await wvT.sleep(500);   // fixed-wait: that no third one comes.
+            assert.deepEqual(mine().map((x) => x === r || x === o), [true, true], "the second time that one is reached");
+        }
+        finally {
+            wv._wvOutlineOpenGen = (wv._wvOutlineOpenGen || 0) + 1;   // its placing loop ends
+            delete r.navigate;
+            await wvT.waitFor(() => { try { return rw.closed || rw.document.readyState === "complete" || null; } catch (e) { return null; } }, 20000, 100);
+            try { if (!rw.closed) rw.close(); } catch (e) {}
+            await wvT.waitFor(() => rw.closed || null, 10000, 100);
+            wvT.purgeDeadReaders();
+            await closeAll(pdf1);
+            win.focus();
+        }
+    });
+
     // Zotero 10 sends no tab event when a reader window opens or closes (reader.js 10.0.9:
     // Reader.open pushes the ReaderWindow into _readers, its onClose only splices it out), so
     // with the tab observer alone a Window button stayed as it was until some other tab event

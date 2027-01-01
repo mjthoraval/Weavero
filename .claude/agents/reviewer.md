@@ -51,10 +51,17 @@ plan you review against the commit messages and say so under Obstacles.
 3. Tests: `git diff <base>..<head> -- test/` for removed assertions,
    loosened expectations, new `.skip` / `.only`, lowered timeouts or
    counts. A test changed in the same diff as the code it guards is
-   suspect until the reason is clear.
+   suspect until the reason is clear. A new test that would pass on the
+   base commit proves nothing: say so.
 4. Missing guards: Zotero-version branches, null/dead-object access after
    a window or reader closes, listeners and wraps not undone on shutdown.
 5. Performance: work added to a per-row, per-render or per-keystroke path.
+6. A fix: name one path that breaks the same promise and that it missed, or
+   say none found.
+7. A change to tabs, sessions, stores, sync, undo or windows, or one that waits
+   on a timer: propose up to three specs you expect to FAIL (the order of two
+   events, two callers at once, a file that cannot be read, another plugin
+   writing). The caller runs them.
 
 Never assert Zotero or Firefox behaviour from memory: grep a local clone
 of zotero/zotero or zotero/reader when one is available, or label the
@@ -74,11 +81,17 @@ One block per finding, most severe first:
 At most 5 nits; drop the rest. Then:
 
 ```
+## Specs expected to fail
+<point 7: the spec's steps and why it should fail; or none>
+
 ## Obstacles
 <what you could not check, and why: no plan, a spec not run, no upstream
 clone, a behaviour only a human can see>
 
-VERDICT: <ready to merge | merge after the should-fix items | not ready (N blockers)>
+VERDICT: <ready to merge | merge after the should-fix items | merge <part A>, take <part B> out | not ready (N blockers)>
 ```
+
+Split the verdict when one part is proven and another is not: name the commits
+or files of each.
 
 The VERDICT line is the last line of the report.

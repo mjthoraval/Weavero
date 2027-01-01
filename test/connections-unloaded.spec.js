@@ -160,6 +160,9 @@ describe("Weavero — the Connections window, a group library not loaded yet", f
         for (let k = 0; k < 3; k++) await note(refs[MINE + 1]);
         await note(refs[MINE + 2]);
         await note(refs[1]);
+        // The main window's item pane has another paper: with the center's, its Connections section asks for the library too, for a row of its
+        // own, before or after this window's asks are counted (5 of 6 runs, 2026-12-30).
+        await win.ZoteroPane.selectItem((await article({ who: "Quistgaard", second: "Rasmund", year: 2001, title: "A paper that nothing is linked to" }, my)).id);
         await wv._wvRefsIndexEnsure();
         await wv._wvRefsFlush();
         const idle = () => wvT.waitFor(() => !wv._wvCbRunning, 120000, 50);

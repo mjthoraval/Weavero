@@ -24,9 +24,9 @@ function deckWhole(plugin: unknown, w: WvDeckWin): boolean {
 }
 
 /** Record a group about to close, for Ctrl+Shift+T and Recently Closed (tabs.ts _wvClosedPush). Returns the documents
- *  its reopening brings back ("libraryID/key"), one tab each; none when the record was not made. A reader window whose
+ *  its reopening brings back ("libraryID/key") and how many tabs of each; none when the record was not made. A reader window whose
  *  every tab is in the group closes with it: `ownWindow`, the group comes back in a window of its own. */
-export function wvRecordClosedGroup(plugin: unknown, g: { id: string; name: string; color: string; members?: WvItemKey[] }, homeWin: unknown): Set<string> {
+export function wvRecordClosedGroup(plugin: unknown, g: { id: string; name: string; color: string; members?: WvItemKey[] }, homeWin: unknown): Map<string, number> {
     const p = plugin as { _wvClosedPush(entry: unknown): void; _wvClosedStack?: unknown; _wvTabGroupStamp(tab: unknown): string | null };
     const members = (g.members || []).map((m) => ({ libraryID: m.libraryID, itemKey: m.itemKey }));
     const w = (homeWin || {}) as WvDeckWin;
@@ -35,22 +35,31 @@ export function wvRecordClosedGroup(plugin: unknown, g: { id: string; name: stri
         ...(own ? { ownWindow: { name: typeof w._wvWindowTitle === "string" ? w._wvWindowTitle : "" } } : {}) };
     try { p._wvClosedPush(entry); }
     catch (e) { Zotero.debug("[Weavero] closed group not recorded: " + errText(e)); }
-    if (!Array.isArray(p._wvClosedStack) || !p._wvClosedStack.includes(entry)) return new Set();
-    return new Set(members.map((m) => `${m.libraryID}/${m.itemKey}`));
+    if (!Array.isArray(p._wvClosedStack) || !p._wvClosedStack.includes(entry)) return new Map();
+    const kept = new Map<string, number>();
+    for (const m of members) { const k = `${m.libraryID}/${m.itemKey}`; kept.set(k, (kept.get(k) || 0) + 1); }
+    return kept;
 }
 
-/** Close the tabs `ids` of a group. A tab its record brings back (`kept`, one tab a document, taken off as it is used)
- *  stays off Zotero's list; every other one -- a library tab, a second copy, all of them when nothing was recorded --
+/** One tab of the document `key` that the record brings back, taken off `kept`; false: there is none left. */
+function takeKept(kept: Map<string, number>, key: string): boolean {
+    const n = kept.get(key) || 0;
+    if (n > 0) kept.set(key, n - 1);
+    return n > 0;
+}
+
+/** Close the tabs `ids` of a group. A tab its record brings back (`kept`, taken off as it is used)
+ *  stays off Zotero's list; every other one -- a library tab, a second copy the record does not hold, all of them when nothing was recorded --
  *  goes on it as ever. The selected tab closes last: closed before the others, it gave its place to the next tab of the
  *  group, whose item pane Zotero made once that one was closed too, and it stayed (contextPane.js _handleTabSelect).
  *  Guard: test/group-close-panes.spec.js. */
-export function wvCloseGroupTabs(Z: WvClosingTabs, ids: string[], kept: Set<string>): void {
+export function wvCloseGroupTabs(Z: WvClosingTabs, ids: string[], kept: Map<string, number>): void {
     const shown = Z._selectedID;
     for (const id of [...ids.filter((x) => x !== shown), ...ids.filter((x) => x === shown)]) {
         try {
             const tab = Z._tabs.find((t) => t && t.id === id);
             const ref = tab && !wvIsLibraryTabID(id) ? wvTabItemRef((tab.data as { itemID?: unknown } | undefined)?.itemID) : null;
-            if (!tab || !ref || !kept.delete(`${ref.libraryID}/${ref.key}`)) { Z.close(id); continue; }
+            if (!tab || !ref || !takeKept(kept, `${ref.libraryID}/${ref.key}`)) { Z.close(id); continue; }
             // Zotero 10 has no `skipHistory`: the entry this very close adds is taken out again.
             const hist = Array.isArray(Z._history) ? Z._history : [], had = hist.length, data = tab.data;
             Z.close(id, { skipHistory: true });
@@ -65,12 +74,12 @@ export function wvCloseGroupTabs(Z: WvClosingTabs, ids: string[], kept: Set<stri
 
 /** The same in a reader window (Zotero 10): `_wvWTClosed` is its list. Its last tab closes the window, which goes on the
  *  closed windows' list as ever, unless the group's record brings that tab back: until 1.4.0-dev.351 both had it. */
-export function wvCloseGroupDeckTabs(plugin: unknown, win: unknown, ids: string[], kept: Set<string>): void {
+export function wvCloseGroupDeckTabs(plugin: unknown, win: unknown, ids: string[], kept: Map<string, number>): void {
     const p = plugin as { _wvWTCloseTab(win: unknown, id: string, options?: { noHistory: boolean }): void };
     const w = win as WvDeckWin, tabs = () => w._wvWT?.tabs || [];
     for (const id of ids) {
         const ref = wvTabItemRef(tabs().find((t) => t.id === id)?.itemID);
-        const noHistory = !!ref && (tabs().length > 1 || deckWhole(p, w)) && kept.delete(`${ref.libraryID}/${ref.key}`);
+        const noHistory = !!ref && (tabs().length > 1 || deckWhole(p, w)) && takeKept(kept, `${ref.libraryID}/${ref.key}`);
         try { p._wvWTCloseTab(win, id, noHistory ? { noHistory } : undefined); }
         catch (e) { Zotero.debug("[Weavero] closing a tab of a group: " + errText(e)); }
     }

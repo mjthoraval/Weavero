@@ -1,7 +1,8 @@
 // The figure shown in the preview of a link to it: which one, and how large (modules/preview-figure.ts).
 import { wvPrevHlLate } from "../../src/modules/preview-highlight";
 import { assert } from "chai";
-import { wvPfEquationAt, wvPfFind, wvPfNamed, wvPfPlace, wvPfRoom, wvPfZoom } from "../../src/modules/preview-figure";
+import { wvPfEquationAt, wvPfFind, wvPfNamed, wvPfRoom, wvPfZoom } from "../../src/modules/preview-figure";
+import { wvPlPlaceClear, wvPlRectFor } from "../../src/lib/preview-live";
 import type { WvDocObject, WvDocObjects } from "../../src/lib/doc-objects";
 
 const o = (kind: "figure" | "table", num: string, page: number, pic = true): WvDocObject => ({
@@ -12,11 +13,12 @@ const paper: WvDocObjects = { figures: [o("figure", "1", 2), o("figure", "2", 4)
 describe("the figure in a link's preview", () => {
     it("a wide popup stands under or over the words, its arrow at them", () => {
         // The words end at the left of a view 1000 wide: centred, 800 px would cross its side.
-        assert.deepEqual(wvPfPlace([100, 200, 200, 220], 800, 100, 1000, 700), { rect: [360, 200, 460, 220], arrow: -260 });
-        assert.deepEqual(wvPfPlace([900, 200, 960, 220], 800, 100, 1000, 700), { rect: [560, 200, 620, 220], arrow: 340 });
-        assert.deepEqual(wvPfPlace([0, 200, 20, 220], 400, 100, 1000, 700), { rect: [200, 200, 220, 220], arrow: -184 }, "never off its corner");
-        assert.isNull(wvPfPlace([450, 200, 550, 220], 800, 100, 1000, 700), "fits as it is");
-        assert.isNull(wvPfPlace([100, 300, 200, 320], 800, 400, 1000, 700), "no room over nor under");
+        const at = (r: number[], w: number, h: number) => { const p = wvPlPlaceClear(r, w, h, 1000, 700, false), z = wvPlRectFor(p, r, 1000, 700); return [p.side, z[0], p.arrow, p.h]; };
+        assert.deepEqual(at([100, 200, 200, 220], 800, 100), ["bottom", 410, -260, 100]);
+        assert.deepEqual(at([900, 200, 960, 220], 800, 100), ["bottom", 590, 340, 100]);
+        assert.deepEqual(at([0, 200, 20, 220], 400, 100), ["bottom", 210, -184, 100], "never off its corner");
+        assert.deepEqual(at([450, 200, 550, 220], 800, 100), ["bottom", 500, 0, 100], "fits as it is");
+        assert.deepEqual(at([100, 300, 200, 320], 800, 400), ["bottom", 410, -260, 360], "no room over nor under: as high as the room");
     });
     it("the room round it stops at the page's header and at the next line", () => {
         const all: [number, number, number, number] = [50, 100, 400, 300];

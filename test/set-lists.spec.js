@@ -154,6 +154,7 @@ describe("Weavero — the lists of a collection or of several items", function (
     let fourBack = null;
     before(async function () { this.timeout(30000); fourBack = await wvT.fourSections(); });
     before(async function () {
+        this.timeout(300000);   // Above its own two waits for Cited By's pass, 120 s each.
         C.length = S.length = W.length = saved.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
@@ -330,13 +331,13 @@ describe("Weavero — the lists of a collection or of several items", function (
         await Zotero.DB.executeTransaction(async () => { await coll.removeItem(W[0].id); });
     });
 
+    const key = (el, k, more = {}) => el.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }));
+    const filing = async (menu) => until(() => { const m = win.document.getElementById(menu); return m && m.state === "open" && m.querySelector('[data-wv-sl-act="file"]'); }, "the menu has the entry");
+    const run = async (mi) => { const pop = mi.closest("menupopup"); mi.dispatchEvent(new win.Event("command", { bubbles: true })); if (pop.isConnected) pop.hidePopup(); await until(() => !pop.isConnected || pop.state === "closed", "the menu closed"); };
     async function byKeys() {
         await showCollection();
         await openOnly("common");
         await missing(true);
-        const key = (el, k, more = {}) => el.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }));
-        const filing = async (menu) => until(() => { const m = win.document.getElementById(menu); return m && m.state === "open" && m.querySelector('[data-wv-sl-act="file"]'); }, "the menu has the entry");
-        const run = async (mi) => { const pop = mi.closest("menupopup"); mi.dispatchEvent(new win.Event("command", { bubbles: true })); if (pop.isConnected) pop.hidePopup(); await until(() => !pop.isConnected || pop.state === "closed", "the menu closed"); };
         for (let i = 0; i < 30 && Services.focus.activeWindow !== win; i++) { win.focus(); await wvT.sleep(100); }   // fixed-wait: polled. A row has the focus only in the window in front.
         const stops = rows("common").filter((r) => r.getAttribute("tabindex") === "0");
         assert.isAbove(stops.length, 0, "Tab stops at the list");
@@ -350,22 +351,9 @@ describe("Weavero — the lists of a collection or of several items", function (
         key(win.document.activeElement, "F10", { shiftKey: true });
         let mi = await filing("wv-row-menu");
         assert.strictEqual(mi.getAttribute("label"), "Add to “Drops”");
-        // A known fault of Weavero, repaired after 1.4.0-beta.4: when the filing's end comes late, the list is drawn once without
-        // the paper's row, and the row comes back without the keys (GitHub's Mac, 28 Dec 2026). Allowed only when the row was seen to leave.
-        const paper = () => rows("common").some((r) => r.textContent.includes(W[1].getField("title")));
-        let left = false;
-        const watch = new win.MutationObserver(() => { if (!paper()) left = true; });
-        watch.observe(rows("common")[0].parentElement, { childList: true });
-        try {
-            await run(mi);
-            await until(() => coll.hasItem(W[1]) && countOf(rows("common")[2]).endsWith("of 12 · In This Collection"), "filed by the menu, counted again");
-        }
-        finally { watch.disconnect(); }
+        await run(mi);
+        await until(() => coll.hasItem(W[1]) && countOf(rows("common")[2]).endsWith("of 12 · In This Collection"), "filed by the menu, counted again");
         const there = () => win.document.activeElement === rows("common")[2], has = () => { const e = win.document.activeElement; return e ? e.localName + "#" + e.id + "." + e.className : "nothing"; };
-        if (left && !there()) {
-            globalThis.debug("[wv-test] the lists' keys: the known fault, the paper's row left the list while it was filed and came back without the focus (on " + has() + ")");
-            rows("common")[2].focus();
-        }
         assert.isTrue(there(), "the keys stay on the row, not on " + has());
         key(win.document.activeElement, "ContextMenu");
         mi = await filing("wv-row-menu");
@@ -398,6 +386,64 @@ describe("Weavero — the lists of a collection or of several items", function (
                 await wvT.waitFor(() => (host() && sec("common").getAttribute("label") === "9 Missing") || null, 15000, 50);
                 if (host() && rows("common")[0]) wv._wvRmSelectOne(rows("common")[0]);   // the row its keys were on, for the next try
             }
+        }
+    });
+
+    // The list is counted again as soon as the paper is in the collection, the filing not over yet: drawn without its row, then
+    // with it again, the keys nowhere (2026-12-28, 2026-12-29).
+    it("a filing slow to end, or one that fails: the paper's row stays or goes as it should, and the keys stay in the list", async function () {
+        const had = Object.prototype.hasOwnProperty.call(wv, "_wvDropItemsIntoCollections"), own = wv._wvDropItemsIntoCollections;
+        const label = () => sec("common").getAttribute("label"), title = W[1].getField("title");
+        const at = () => rows("common").findIndex((r) => r.textContent.includes(title)), keysAt = () => rows("common").indexOf(win.document.activeElement);
+        const file = async () => {
+            for (let i = 0; i < 30 && Services.focus.activeWindow !== win; i++) { win.focus(); await wvT.sleep(100); }   // fixed-wait: polled. A row has the focus only in the window in front.
+            wv._wvRmSelectOne(rows("common")[2]);   // as a click does: a row that never had the focus has no tabindex, focus() alone does nothing on it
+            assert.deepEqual([at(), keysAt()], [2, 2], "fixture: the keys are on the third row, the paper's");
+            key(win.document.activeElement, "F10", { shiftKey: true });
+            await run(await filing("wv-row-menu"));
+        };
+        const back = async () => {
+            if (coll.hasItem(W[1])) await Zotero.DB.executeTransaction(async () => { await coll.removeItems([W[1].id]); });
+            await until(() => label() === "9 Missing" && at() === 2, "as before");
+        };
+        await showCollection();
+        await openOnly("common");
+        await missing(true);
+        await until(() => label() === "9 Missing", "fixture: nine");
+        try {
+            let end;
+            const gate = new Promise((r) => { end = r; });
+            wv._wvDropItemsIntoCollections = async function (...a) { await own.apply(this, a); await gate; };
+            try {
+                await file();
+                await until(() => coll.hasItem(W[1]) && label() === "8 Missing", "in the collection, counted again, the filing not over");
+                assert.deepEqual([at(), keysAt()], [2, 2], "slow: its row stays, with the keys");
+            }
+            finally { end(); }
+            await until(() => rows("common")[2].querySelector('[data-wv-sl-file="out"]'), "over: its button takes it out again");
+            assert.deepEqual([at(), keysAt()], [2, 2], "over: the row and the keys where they were");
+            await back();
+
+            let failed = 0;
+            wv._wvDropItemsIntoCollections = async function () { failed++; throw new Error("WV-TEST not filed"); };
+            await file();
+            await until(() => failed, "tried");
+            await wvT.sleep(500);   // fixed-wait: the drawing after it
+            assert.isFalse(coll.hasItem(W[1]));
+            assert.deepEqual([at(), keysAt(), label()], [2, 2, "9 Missing"], "not filed: still missing, its row and the keys stay");
+            assert.isOk(rows("common")[2].querySelector('[data-wv-sl-file="in"]'), "and its button can be pressed again");
+
+            const after = rows("common")[3].textContent;
+            wv._wvDropItemsIntoCollections = async function (...a) { await own.apply(this, a); await until(() => label() === "8 Missing", "counted again"); failed++; throw new Error("WV-TEST filed, then failed"); };
+            await file();
+            await until(() => failed === 2 && at() === -1, "in the collection, and not known as filed from here: not missing any more");
+            assert.strictEqual(keysAt(), 2, "the keys are on the row that took its place");
+            assert.strictEqual(rows("common")[2].textContent.slice(0, 20), after.slice(0, 20), "the next paper's");
+            await back();
+        }
+        finally {
+            if (had) wv._wvDropItemsIntoCollections = own; else delete wv._wvDropItemsIntoCollections;
+            if (coll.hasItem(W[1])) await Zotero.DB.executeTransaction(async () => { await coll.removeItems([W[1].id]); });
         }
     });
 
@@ -478,8 +524,11 @@ describe("Weavero — the lists of a collection or of several items", function (
         try {
             press(act("citers", "ask"));
             await until(() => act("citers", "stop") && /^Asking OpenAlex: 1 of 4/.test(said("citers").textContent), "one answered", 30000);
+            assert.deepEqual(said("citers").title.replace(/[\u2066-\u2069]/g, "").split("\n").slice(0, 3), ["Asks which papers cite 4 of your papers.", "Sent: DOIs, OpenAlex’s own identifiers, and your OpenAlex key if you set one. Nothing else.", "Stop keeps the answers that have come."]);
             await shot("asking");
             press(act("citers", "stop"));
+            // Said at once, while the second answer is still waited for.
+            await until(() => said("citers").textContent === "Stopping…" && !act("citers", "stop"), "being stopped, was " + said("citers").textContent);
             open();
             await until(() => act("citers", "ask"), "stopped");
             const left = Number((/\d+/.exec(act("citers", "ask").textContent) || [1])[0]), n = calls.length;   // one left: "Ask for the Other One"
@@ -1217,9 +1266,11 @@ describe("Weavero — the lists of a collection or of several items", function (
         fold();
         await wvT.sleep(400);   // fixed-wait: a count under way ends.
         let open = () => {}, reads = 0;
+        /** @type {number[]} */ const asks = [];   // the looks begun when the index's side (a pass that ends) asked for one more
         const wait = new Promise((ok) => { open = () => ok(undefined); });
         touch();   // what is kept does not hold
         wv._wvSlRun = function (st) { runs.push(st); return proto._wvSlRun.call(this, st); };
+        wv._wvCbSecRefreshAll = function (...a) { asks.push(runs.length); return proto._wvCbSecRefreshAll.apply(this, a); };
         wv._wvSlEntries = async function (...a) { if (!reads++) await wait; return proto._wvSlEntries.apply(this, a); };
         try {
             sec("common").open = true;
@@ -1229,11 +1280,13 @@ describe("Weavero — the lists of a collection or of several items", function (
             assert.lengthOf(runs, 1, "one at a time");
             open();
             await until(() => runs.length > 1 && !runs[0].run && runs[0].calc && runs[0].calc.state && runs[0].calc.at === seqs(), "counted again, for the index as it is now", 12000);
-            const n = runs.length, at = seqs();
+            const n = runs.length, at = seqs(), counts = reads;
             await wvT.sleep(3600);   // fixed-wait: longer than the time between two counts (3 s), to see that there is no third.
-            if (seqs() === at) assert.lengthOf(runs, n, "and that is all");
+            // A pass that ends has the list looked at again, also when it changed nothing: looked at, not counted.
+            const look = asks.some((k) => k >= n);
+            if (seqs() === at) assert.deepEqual([reads - counts, look ? 0 : runs.length - n], [0, 0], "and that is all: counted no more, looked at only when asked");
         }
-        finally { open(); L.wvCbPut(wv._wvCbIx, att, rec); delete wv._wvSlRun; delete wv._wvSlEntries; fold(); }
+        finally { open(); L.wvCbPut(wv._wvCbIx, att, rec); delete wv._wvSlRun; delete wv._wvSlEntries; delete wv._wvCbSecRefreshAll; fold(); }
     });
 
     it("the menus open them; the setting takes them away; the library is as it was", async function () {

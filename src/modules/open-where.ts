@@ -35,9 +35,10 @@ import { wvOpenWhere, wvAccel, WvOpenWhere } from "../lib/keys";
 import { winOf, wvIsTextEntry } from "../lib/dom";
 import { wvLivePlugin } from "../lib/live";
 import { wvListen } from "../lib/listen";
-import { wvIsLibraryTabID, wvItemsTreeEls, wvMainWins, wvNativeWindows } from "../lib/windows";
+import { wvIsLibraryTabID, wvItemsTreeEls, wvLastMainWindow, wvMainWins, wvNativeWindows, wvSelectOneThatStays } from "../lib/windows";
 import { wvL10n } from "../lib/l10n";
 import { wvSleep } from "../lib/timers";
+import { wvOnlyTabType } from "../lib/tab-session";
 
 declare const Zotero: any;
 
@@ -76,6 +77,22 @@ const OPEN_SEVERAL_KINDS = ["pdf", "epub", "snapshot", "note"];
 /** The best file of an item, as pane.ts reads it once per opening of the items menu. */
 type BestOf = (it: Zotero.Item) => Zotero.Item | null;
 interface OwTab { id: string; type?: string; data?: { itemID?: number } }
+
+/** A tab of Zotero 11's bar, and what its move asks of the plugin (_wvTabsToNewWindow). */
+interface MovedTab { id: string; type: string; pinned?: boolean }
+type MainWin = Window & { Zotero_Tabs: { _tabs: MovedTab[]; selectedID: string; select(id: string): void;
+    close(ids: string[], o?: object): void; moveToWindow(id: string, w: Window): Promise<string | null> } };
+interface MoveHost {
+    _wvDestroyed?: boolean;
+    _wvOpenSeveralNewWindow(from: Window): Promise<MainWin | null>;
+    _wvPeopleTabFiltered(w: Window): boolean;
+    _wvReopeningGroups(): Set<string>;
+    _wvTabGroupStamp(t: MovedTab): string | null;
+    _wvTabGroupForEachOpenTab(fn: (t: MovedTab) => void): void;
+    _wvTabGroupSetStamp(t: MovedTab, g: string): void;
+    _wvTabGroupStampLeave(t: MovedTab, g: string): void;
+    _wvTabGroupApplyEverywhere(): void;
+}
 
 class _OpenWhereMixin {
     /** The open event `e` asks for (lib/keys.ts wvOpenWhere): "here", "beside",
@@ -334,7 +351,7 @@ class _OpenWhereMixin {
             if (st && st.data && st.data.itemID === spec.item.id) {
                 if (spec.kind === "reader" && spec.location) {
                     const rd: any = Zotero.Reader.getByTabID(src);
-                    if (rd && typeof P._wvCtrlNavigate === "function") { await P._wvCtrlNavigate(rd, true, spec.location); return true; }
+                    if (rd && typeof P._wvCtrlNavigate === "function") { await P._wvCtrlNavigate(rd, !P._wvHalf(rd).second, spec.location); return true; }
                 }
                 return spec.kind === "note";
             }
@@ -876,6 +893,48 @@ class _OpenWhereMixin {
             while (w && !ready(w) && Date.now() - t0 < 10000 && !P._wvDestroyed) await wvSleep(100);
             return ready(w) ? w : null;
         } catch (e) { Zotero.debug("[Weavero] _wvOpenSeveralNewWindow err: " + e); return null; }
+    }
+
+    /** Tabs `ids` of `from`, in that order, into one new window (Zotero 11, whose own "Move to New Window" takes one), each
+     *  by Zotero's own move: a loaded reader keeps its document. The window opens with a library tab, closed once they are
+     *  in. A group lives in one window: its tabs keep it when all of them go, and leave it when some stay behind. */
+    async _wvTabsToNewWindow(from: Window, ids: string[]): Promise<void> {
+        const P = this as unknown as MoveHost, Z = (from as MainWin).Zotero_Tabs, shown = Z.selectedID;
+        const w = await P._wvOpenSeveralNewWindow(from);
+        if (!w) return;
+        // As they are now: one closed or pinned while the window opened stays out.
+        const tabs = ids.map((id) => Z._tabs.find((t) => t.id === id)).filter((t): t is MovedTab => !!t && !t.pinned);
+        // A page of Weavero's waits until the window's tabs are kept out of Zotero's session (page-tabs.ts _wvPtToNewWindow).
+        if (tabs.some((t) => wvOnlyTabType(t.type))) for (let i = 0; i < 100 && !w.closed && !P._wvPeopleTabFiltered(w); i++) await wvSleep(50);
+        const own = w.Zotero_Tabs._tabs.filter((t) => isLibTab(t)).map((t) => t.id), there = new Map<string, string>();
+        const stays = new Set<string>(), reopening = P._wvReopeningGroups();
+        P._wvTabGroupForEachOpenTab((t) => { const g = P._wvTabGroupStamp(t); if (g && !tabs.includes(t)) stays.add(g); });
+        // Between two moves a group can be without a tab: not deleted for that.
+        const held = [...new Set(tabs.map((t) => P._wvTabGroupStamp(t)))].filter((g): g is string => !!g && !stays.has(g) && !reopening.has(g));
+        for (const g of held) reopening.add(g);
+        try {
+            wvSelectOneThatStays(from, tabs.map((t) => t.id));
+            for (const t of tabs) {
+                if (P._wvDestroyed || w.closed) break;
+                const g = P._wvTabGroupStamp(t), id = await Z.moveToWindow(t.id, w), moved = id && w.Zotero_Tabs._tabs.find((x) => x.id === id);
+                if (!moved) continue;
+                there.set(t.id, moved.id);
+                if (g && stays.has(g)) P._wvTabGroupStampLeave(moved, g);
+                else if (g) P._wvTabGroupSetStamp(moved, g);
+            }
+            if (w.closed) return;
+            if (!there.size) {
+                // Not where it is the last one: the person has closed the other meanwhile, and Zotero would quit.
+                if (!wvLastMainWindow(w)) w.close();
+                return;
+            }
+            w.Zotero_Tabs.select(there.get(shown) || [...there.values()][0]);
+            w.Zotero_Tabs.close(own, { skipHistory: true });
+        }
+        finally {
+            for (const g of held) reopening.delete(g);
+            P._wvTabGroupApplyEverywhere();
+        }
     }
 
     /** A note as a tab of `w`, through ZoteroPane.openNote with openInWindow

@@ -308,13 +308,15 @@ describe("check:atlas pages, coverage and grade", () => {
 // (review of atlasguard, 2026-12-14).
 describe("check:atlas reviewed facts stay as reviewed", () => {
     const known = JSON.parse(readFileSync(new URL("../../scripts/atlas-known.json", import.meta.url), "utf8"));
-    it("the hosts recorded as unknown to the Atlas are exactly the reviewed fourteen", () => {
+    it("the hosts recorded as unknown to the Atlas are exactly the reviewed eighteen", () => {
         const unknown = Object.keys(known.hosts).filter((h) => known.hosts[h].category === "unknown").sort();
         // Links to a researcher's profile, never requested (scholarmate, scopus, webofscience, xueshu): MJT
         // 2026-12-22 12:03. The two APS meeting sites, read on Look Up What Is Missing only: MJT 2026-12-22 13:18.
         // zbMATH Open, asked on a look-up the user clicked, and its pages: MJT 2026-12-22 18:02 and 18:08.
+        // anr.fr, help.inspirehep.net, opendatacommons.org and tabular-api.data.gouv.fr were recorded as scholarly services, which
+        // the Atlas's table (2026.12.17) does not list: the check could not say B for the link to anr.fr (1.4.0-beta.4 and beta.5).
         expect(unknown).to.deep.equal([
-            "academictree.org", "api.zbmath.org", "meetings-archive.aps.org", "meetings.aps.org", "prosemirror.net", "qlever.dev", "theses.fr", "www.idref.fr", "www.openstreetmap.org",
+            "academictree.org", "anr.fr", "api.zbmath.org", "help.inspirehep.net", "meetings-archive.aps.org", "meetings.aps.org", "opendatacommons.org", "prosemirror.net", "qlever.dev", "tabular-api.data.gouv.fr", "theses.fr", "www.idref.fr", "www.openstreetmap.org",
             "www.scholarmate.com", "www.scopus.com", "www.webofscience.com", "xueshu.baidu.com", "zbmath.org",
         ]);
     });

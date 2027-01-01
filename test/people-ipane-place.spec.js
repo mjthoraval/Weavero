@@ -140,8 +140,8 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
         assert.isTrue(seen(toggle(S)));
     });
 
-    it("Google Scholar's and Semantic Scholar's figures: at the left after OpenAlex's, the numbers beside their names, the source and its date; the tooltip, a click and Enter as before", function () {
-        const info = sec().querySelector(".wv-pp-winfo"), groups = Array.from(info.querySelectorAll(".wv-pp-stats"));
+    it("Google Scholar's and Semantic Scholar's figures: on their rows of the identifiers, as OpenAlex's; the tooltip, a click and Enter as before", function () {
+        const info = sec().closest(".wv-pp-main").querySelector("[data-wv-pp-sec='ids']"), groups = Array.from(info.querySelectorAll(".wv-pp-idfig"));
         assert.lengthOf(groups, 3);
         const [oa, a, b] = groups, gs = [a, b].find((x) => x.hasAttribute("data-wv-pp-gs")), s2 = [a, b].find((x) => x.hasAttribute("data-wv-pp-s2"));
         assert.isOk(gs && s2, "OpenAlex's first");
@@ -149,14 +149,12 @@ describe("Weavero — Researchers: the item pane up to the line, its icons and t
         assert.deepEqual(nums(oa), ["38", "84", "7,204"]);
         assert.deepEqual(nums(gs), ["41", "97", "8,120"]);
         assert.deepEqual(nums(s2), ["36", "6,900"], "it gives no i10-index");
-        assert.match(plain(gs.querySelector(".wv-pp-stat-src").textContent), /Google Scholar ?· ?2026-12-21$/);
-        assert.match(plain(s2.querySelector(".wv-pp-stat-src").textContent), /Semantic Scholar ?· ?2026-12-20$/);
+        assert.include(plain(gs.title), "2026-12-21");
+        assert.include(plain(s2.title), "2026-12-20");
         for (const g of [gs, s2]) {
             assert.strictEqual(win.getComputedStyle(g.querySelector(".wv-pp-stat-v")).fontSize, win.getComputedStyle(oa.querySelector(".wv-pp-stat-v")).fontSize, "the same form");
-            assert.isAtMost(R(g).right, R(ip()).left, "in the list's column");
-            assert.isTrue(seen(g), "shown, whatever the room: with the others or on the thin line under the tabs");
-            const first = g.querySelector(".wv-pp-stat-v");
-            assert.isTrue(R(first).top < R(first.nextElementSibling).bottom && R(first.nextElementSibling).top < R(first).bottom, "a number beside its name, on one line (taboneline150)");
+            assert.isTrue(seen(g), "shown");
+            for (const k of ["h", "cites"]) assert.closeTo(R(g.querySelector("[data-wv-pp-stat='" + k + "']")).right, R(oa.querySelector("[data-wv-pp-stat='" + k + "']")).right, 1, k + " in its column");
             assert.strictEqual(g.getAttribute("role"), "link");
             assert.isOk(g.getAttribute("title"));
             assert.match(plain(g.getAttribute("aria-label")), /\d/);

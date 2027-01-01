@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT */
+/* global describe, it, before, after, assert, Zotero, Services, wvT */
 import twins from "../test/upstream-twins.json";   // from here and from the targeted runs' folder alike
 
 // Zotero comes to do what Weavero did, and Weavero's part must then stand down (2026-12-26: the right-click on a collection
@@ -29,6 +29,8 @@ describe("Weavero — what Zotero does itself, Weavero leaves to it", function (
         return f;
     };
     const present = (p) => {
+        if (p.selector) return !!win.document.querySelector(p.selector);
+        if (p.menuIcon) return lib.wvMenuSqZoteroHas(win.document, p.menuIcon);
         const { host, last } = hostOf(p.path);
         const f = nativeOf(host, last);
         return f !== undefined && f !== null && (!p.source || String(f).includes(p.source));
@@ -62,7 +64,13 @@ describe("Weavero — what Zotero does itself, Weavero leaves to it", function (
             strip.dispatchEvent(new win.DragEvent("dragleave", { bubbles: true }));
             return !reached;
         },
+        menuIconsGiven: () => /#openInNew(?:Tab|Window)/.test(menuSheet()),
+        menuBoxHidden: () => menuSheet().includes("#markReadFeed"),
     };
+    /** Weavero's own icons for the collection menu (upstream-fixes.ts _wvWireMenuSquaresFix); "" for none. */
+    const menuSheet = () => { const el = win.document.getElementById("wv-menusq-fix"); return el ? String(el.textContent) : ""; };
+    /** How a line says what it looks for, for a message. */
+    const lookedFor = (p) => p.path || p.selector || "the menu icon \"" + p.menuIcon + "\"";
 
     before(async () => {
         wv = wvT.plugin(); lib = wvT.lib();
@@ -92,10 +100,12 @@ describe("Weavero — what Zotero does itself, Weavero leaves to it", function (
     for (const t of twins.twins) {
         it((t.commit ? t.commit + ": " : "") + t.what, async function () {
             if (!present(t.present)) {
-                assert.isFalse(wvT.nativeWindows(), "Zotero 11 has it: " + t.present.path + " moved, or the line is wrong");
+                // `from`: the first Zotero with it, when not 11.0.
+                const wanted = t.from ? Services.vc.compare(Zotero.version, t.from) >= 0 : wvT.nativeWindows();
+                assert.isFalse(wanted, "Zotero " + (t.from || "11") + " has it: " + lookedFor(t.present) + " moved, or the line is wrong");
                 return;   // this Zotero does not do it: Weavero's part is wanted
             }
-            assert.isFalse(await STILL[t.still](), "Zotero does this itself (" + (t.commit || t.present.path) + "), and Weavero's "
+            assert.isFalse(await STILL[t.still](), "Zotero does this itself (" + (t.commit || lookedFor(t.present)) + "), and Weavero's "
                 + (t.weavero ? "\"" + t.weavero + "\"" : "part") + " still acts: stand it down there");
         });
     }

@@ -140,6 +140,51 @@ describe("Weavero — a library bookmark dragged in the reader's Bookmarks pane"
         assert.strictEqual(library(), "F[B] C A", "both lists shown, the empty part");
     });
 
+    // The same review, 12271824-1 M7: the landing line was shown and the drop did nothing.
+    it("one of the document's own let go on a row of the library: moved there, Ctrl: copied; a sorted list takes it at its end", async function () {
+        const mine = async (name) => (await wv._bmReaderAdd(att.libraryID, att.key, { type: "url", url: "https://example.org/wv-test-" + name, label: "WV-TEST " + name }, { allowDuplicate: true })).id;
+        const drop = async (id, to, ctrl) => {
+            const b = to.getBoundingClientRect(), dataTransfer = new iwin.DataTransfer(), from = $(".wv-bm-reader-row[data-wv-bm-id='" + id + "']");
+            const send = (type, el) => { const e = new iwin.DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer, ctrlKey: ctrl, clientX: b.left + 30, clientY: b.top + b.height * 0.25 }); el.dispatchEvent(e); return e.defaultPrevented; };
+            send("dragstart", from);
+            try { if (send("dragover", to)) send("drop", to); }
+            finally { send("dragend", from); }
+        };
+        const seen = {};
+        for (const [what, field, ctrl, want] of /** @type {[string, string, boolean, string][]} */ ([["moved", "manual", false, "F[B A] D C"], ["copied", "manual", true, "F[B A] D C"], ["sorted", "alpha", false, "F[B A] C D"]])) {
+            const id = await mine("D");
+            await show("both", field);
+            await drop(id, row("C"), ctrl);
+            await wvT.waitFor(() => library() === want, 3000, 20);
+            await wvT.waitFor(() => !ofDocument().global.some((b) => b.id === id), ctrl ? 200 : 3000, 20);
+            seen[what] = [library(), ofDocument().global.some((b) => b.id === id)];
+            if (seen[what][1]) await wv._bmReaderRemove(att.libraryID, att.key, id);
+        }
+        assert.deepEqual(seen, { moved: ["F[B A] D C", false], copied: ["F[B A] D C", true], sorted: ["F[B A] C D", false] });
+    });
+
+    it("a drag whose end never comes, its row drawn again: over at the drop, nothing left for the next one", async function () {
+        const seen = {};
+        for (const [what, from, to] of /** @type {[string, () => any, () => any][]} */ ([
+            ["on a library row", () => $(".wv-bm-grp-global .wv-bm-reader-row"), () => row("C")],
+            ["on the Library button", () => $(".wv-bm-grp-global .wv-bm-reader-row"), () => button("library")],
+            ["a library row, on the This Document button", () => row("A"), () => button("document")],
+        ])) {
+            await show("both", "manual");
+            const before = ofDocument().global.map((b) => b.id), el = from(), at = to(), b = at.getBoundingClientRect(), dataTransfer = new iwin.DataTransfer();
+            const send = (type, on) => on.dispatchEvent(new iwin.DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer, ctrlKey: true, clientX: b.left + 5, clientY: b.top + b.height * 0.25 }));
+            const held = () => !!(wv._wvBmRowDrag || wv._wvLibRowDrag);
+            send("dragstart", el);
+            const during = held();
+            send("dragover", at); send("drop", at);
+            seen[what] = [during, held()];
+            wv._wvBmRowDrag = wv._wvLibRowDrag = null;
+            await wvT.waitFor(() => library() !== START || ofDocument().global.length > before.length, 5000, 20);
+            for (const n of [...ofDocument().global]) if (!before.includes(n.id)) await wv._bmReaderRemove(att.libraryID, att.key, n.id);
+        }
+        assert.deepEqual(seen, { "on a library row": [true, false], "on the Library button": [true, false], "a library row, on the This Document button": [true, false] });
+    });
+
     for (const field of ["manual", "alpha"]) {
         it("on the This Document button, the list " + (field === "manual" ? "in Manual order" : "sorted") + ": moved to the document, Ctrl: copied", async function () {
             await show("library", field);

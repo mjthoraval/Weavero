@@ -113,6 +113,28 @@ export function wvG5OwnPlan(read: (key: string) => unknown): string[] {
     return Object.keys(WV_G5_OWN_SWITCHES).filter(off).flatMap((k) => WV_G5_OWN_SWITCHES[k]).filter((k) => !off(k));
 }
 
+/** Set once Literature's two newer switches were looked at (wvLitTwoPlan): this profile's, in no backup (/Migrated$/). */
+export const WV_LIT_TWO_PREF = "literatureTwoMigrated";
+/** Literature's switches before the Connections window and the Suggested tab were on by default, and these two. */
+export const WV_LIT_OLDER: readonly string[] = ["enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy", "enableFeeds", "enablePeople"];
+export const WV_LIT_TWO: readonly string[] = ["connectionsWindow", "suggestedTab"];
+
+/** At the first start with the two on by default: who has all the older ones off wants nothing of Literature, and the two start off with
+ *  them. `off`: those to write off, never one with a value of the user's own. `mem`: what Settings' boxes remember (prefs/index.ts
+ *  wvAggSwitch), with the two added where Literature's box was unticked, or ticking it would leave them off; null: as it is. */
+export function wvLitTwoPlan(read: (key: string) => unknown): { off: string[]; mem: string | null } {
+    const isOff = (k: string) => { const v = read(k); return v !== undefined && v !== null && (!v || v === "false"); };
+    const off = WV_LIT_OLDER.every(isOff) ? WV_LIT_TWO.filter((k) => read(k) === undefined) : [];
+    const kept = read("_g5AggOn");
+    if (!off.length || typeof kept !== "string") return { off, mem: null };
+    try {
+        const m = JSON.parse(kept) as Record<string, unknown>, was = m["g5-literature"];
+        return { off, mem: Array.isArray(was) ? JSON.stringify({ ...m, "g5-literature": [...was, ...off], "g11-connections": off }) : null };
+    }
+    // Unreadable: the box has no memory then, and ticks on what is on by default, the two among them.
+    catch (e) { return { off, mem: null }; }
+}
+
 /** Whether restored settings `saved` (a copy's or a backup's prefs, branch-relative
  *  keys) are from before the G5 Settings: neither the mark nor, in a Settings copy
  *  saved by 1.4.0-setg5.1, the flag. Such settings hold the 1.3.x section switches as

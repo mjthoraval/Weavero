@@ -265,4 +265,22 @@ describe("Weavero — split view: Close Tab in a side's menu", function () {
         wv._wvTabSplitSeparate(win, s.id);
         await sleep(300);
     });
+
+    // ChatGPT review 07-05A 2, 2026-12-31: Zotero 10 refuses the whole call when its library tab is in it.
+    it("Close Both Tabs on My Library and a PDF: the PDF closes; the library tab stays where Zotero keeps one", async function () {
+        const [t1] = await fresh();
+        const lib = libTab(), fixed = typeof ZT.canClose !== "function";
+        wv._wvTabSplitCreate(win, lib.id, t1.id, { select: "right" });
+        const s = await waitFor(() => pairs()[0], 5000, "the split");
+        wv._wvTabSplitCloseBoth(win, s.id);
+        assert.isOk(await wvT.waitFor(() => !ZT._tabs.some((t) => t.id === t1.id), 5000, 50), "the PDF is closed");
+        assert.lengthOf(pairs(), 0, "no split left");
+        if (fixed) assert.isOk(libTab(), "the library tab is there");
+        // Under the name it had: other files ask for a window's first library tab by it ("zotero-pane"), and a new one has another
+        // (Zotero 11's select throws on a tab that is not there: tab-onto-tab after this file, 2026-12-31).
+        else if (!ZT._tabs.some((t) => t.id === lib.id)) {
+            ZT.addLibraryTab({ ...win.ZoteroPane.getNewLibraryTabData(), id: lib.id });
+            await waitFor(() => ZT._tabs.some((t) => t.id === lib.id), 10000, "the library tab again");
+        }
+    });
 });

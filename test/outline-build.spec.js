@@ -2,7 +2,7 @@
 
 // Weavero's extracted outline (outline2 P2, first cut, 1.3.0-outline2.4): what
 // needs the plugin. The builder's own tests (lib/outline-build.ts through
-// `_wvOutlineBuild`: IH8CQQBV's bylines, Part I restored, positions...) run in
+// `_wvOutlineBuild`: a scan's bylines, Part I restored, positions...) run in
 // the Node unit tier since 2026-12-20, test/unit/outline-build.unit.ts and the
 // other test/unit/outline-build-*.unit.ts (outline6 P2, outlinefix140 A4).
 // Here: the plugin's forward to the lib, the default source and the chip's

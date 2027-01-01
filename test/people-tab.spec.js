@@ -376,7 +376,10 @@ describe("Weavero — People tab: one per window, split view, kept by Weavero", 
         try {
             const el = popup.querySelector(':scope > [data-wv-menubar="people"]');
             assert.ok(el && !el.hidden, "shown");
-            const prev = el.previousElementSibling;
+            // The line above Weavero's pages stands between them (file-pages.ts, MJT 2026-12-30 23:13).
+            const line = el.previousElementSibling;
+            assert.ok(line && line.dataset.wvMenubar === "pagesep" && !line.hidden, "under a line: " + (line && (line.dataset.wvMenubar || line.id)));
+            const prev = line.previousElementSibling;
             assert.ok(prev && (prev.dataset.wvMenubar === "newmainwin" || prev.id === "menu_newWindow"), "right after the window entries: " + (prev && (prev.dataset.wvMenubar || prev.id)));
             entry.onCommand(null, { menuElem: el });
             assert.ok(await wvT.waitFor(() => ppTab() && ZT.selectedID === ppTab().id, 5000, 50), "opened and selected");

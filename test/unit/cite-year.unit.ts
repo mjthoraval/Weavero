@@ -54,6 +54,17 @@ describe("cite-year: a year Zotero links alone, to a work the names before it ar
         expect(shown("as seen by Orbel et al. (2015) in a tray", [["2015", 1]])).to.deep.equal([["Orbel et al. (2015)", [0]]]);
         expect(shown("as Fenwick et al. (2015) saw", [["2015", 0]])).to.deep.equal([["Fenwick et al. (2015)", [1]]]);
     });
+    it("the entry's first author named in the citation before, after a semicolon, does not count (authorcard361)", function () {
+        const entry = { text: "Fenwick, D., Marlo, E. & Yates, F. 2015 Trays of beads.", authors: ["fenwick", "marlo", "yates"], sure: true, etAl: false }, keys = ["marlo", "yates"];
+        expect(wvYearOfAnother(entry, { keys, etAl: false, before: "as seen (Fenwick et al. 2015; " })).to.equal(true);
+        expect(wvYearOfAnother(entry, { keys, etAl: false, before: "as seen (Fenwick, " })).to.equal(false);
+    });
+    it("only a year ends the citation before: the co-authors of one may be parted by a semicolon (authorcard361)", function () {
+        const entry = { text: "SILVEL, A.; SOUZEL, B. 2010 Trays of beads.", authors: ["silvel", "souzel"], sure: true, etAl: false };
+        const other = (before: string) => wvYearOfAnother(entry, { keys: ["souzel"], etAl: false, before });
+        for (const one of ["as seen (SILVEL; ", "as seen by Silvel/", "(Marlo 2004; SILVEL; "]) expect(other(one), one).to.equal(false);
+        for (const two of ["as Silvel (2004, 2010), ", "as Silvel (2010a) and ", "(Silvel 2010; ", "as Silvel [2010], "]) expect(other(two), two).to.equal(true);
+    });
     it("\"et al.\" sent to the same author's work alone", function () {
         expect(shown("as seen by Orbel et al. 2015 in a tray", [["2015", 2]])).to.deep.equal([["Orbel et al. 2015", [0]]]);
         expect(shown("as Li et al. (2020) saw", [["2020", 8]])).to.deep.equal([["Li et al. (2020)", [7]]]);
@@ -76,9 +87,10 @@ describe("cite-year: a year Zotero links alone, to a work the names before it ar
         expect(shown("as seen by Pellworth et al. 2015 in a tray", [["2015", 1]])).to.deep.equal([["Z 2015", [1]]]);
         expect(shown("as seen in 2015 in a tray", [["2015", 1]])).to.deep.equal([["Z 2015", [1]]]);
     });
-    it("a co-author's name read alone, the first author's just before it (\"Marlo et Orbel\", \"Marlo/Orbel\"): Zotero's stays", function () {
-        for (const s of ["as Marlo et Orbel (2012) saw", "as Marlo/Orbel (2012) saw", "as Marlo–Orbel (2012) saw"])
+    it("a co-author's name read alone, the first author's just before it (\"Marlo et Orbel\"): Zotero's stays; \"Marlo/Orbel\" is read whole", function () {
+        for (const s of ["as Marlo et Orbel (2012) saw", "as Marlo–Orbel (2012) saw"])
             expect(shown(s, [["2012", 3]]), s).to.deep.equal([["Z 2012", [3]]]);
+        expect(shown("as Marlo/Orbel (2012) saw", [["2012", 3]])).to.deep.equal([["Marlo/Orbel (2012)", [3]]]);
         // With nothing of Marlo before it, the text names Orbel alone.
         expect(shown("as Orbel (2012) saw", [["2012", 3]])).to.deep.equal([["Orbel (2012)", [4]]]);
     });
@@ -180,5 +192,23 @@ describe("cite-year: wvYearOfAnother", function () {
         expect(wvYearOfAnother(e("", [], false), names([]))).to.equal(false);
         expect(wvYearOfAnother(e("Orbel, A. 2015 Trays.", ["orbel"]), names([]))).to.equal(false);
         expect(wvYearOfAnother(e("Orbel, A. 2015 Trays.", ["orbel"]), names([""]))).to.equal(false);
+    });
+    it("\"et al.\" is never a work of two authors, whose given name is the one cited (wrongwork364)", function () {
+        const texts = [
+            "Rowan Fenwick and Orbel Tamsin. 2015. Beads that talk. In Trays of 2015, pages 1–9.",
+            "Quill Orbel, Bela Marlo, and Dora Wessel. 2015. Beads that listen. In Trays of 2015, pages 10–19.",
+            "Ada Yates, Bela Marlo, and Dora Wessel. 2016. Wet beads. In Trays of 2016, pages 1–9.",
+        ];
+        const own: WvCfEntry[] = texts.map((text, k) => ({ text, rects: [[9, 50, 700 - 30 * k, 500, 710 - 30 * k]] }));
+        const chars = line("as in one tray (Orbel et al., 2015) here");
+        const r = wvCfMatchPage({ pageIndex: 1, chars }, wvCfPrepare(own, wvCfStyle(own)), [{ type: "citation", source: "sdt", rects: [box(chars, "2015")], refTexts: [texts[0]] }]);
+        expect([r.hide, r.add.map((a) => [a.text, a.entryIndexes])]).to.deep.equal([[0], [["Orbel et al., 2015", [1]]]]);
+        const names = { keys: ["orbel"], etAl: true, before: "" }, entry = { text: texts[0], authors: ["fenwick", "tamsin"], sure: true, etAl: false };
+        expect(wvYearOfAnother(entry, names)).to.equal(true);
+        expect(wvYearOfAnother({ ...entry, sure: false }, names), "its authors are not sure").to.equal(false);
+        expect(wvYearOfAnother({ ...entry, authors: ["fenwick", "traycollaboration"] }, names), "one stands for more").to.equal(false);
+        expect(wvYearOfAnother({ ...entry, authors: ["fenwick", "marlo", "tamsin"] }, names), "three: a doubt").to.equal(false);
+        expect(wvYearOfAnother({ ...entry, authors: ["fenwick", "orbeltamsin"] }, names), "a name read with another").to.equal(false);
+        expect(wvYearOfAnother(entry, { ...names, etAl: false }), "no \"et al.\"").to.equal(false);
     });
 });

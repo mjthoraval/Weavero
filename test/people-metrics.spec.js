@@ -85,7 +85,7 @@ describe("Weavero — Researchers: citation counts and h-index", function () {
             assert.isOk(await wvT.waitFor(() => q(".wv-pp-metrics"), 10000), "the figures");
         });
 
-        it("the figures in the Publications title, their source and date in the tooltip", function () {
+        it("the figures on OpenAlex's row of the identifiers, their source and date in the tooltip", function () {
             const m = q(".wv-pp-metrics");
             assert.strictEqual(m.getAttribute("data-wv-pp-metrics"), "openalex");
             assert.strictEqual(m.getAttribute("data-h"), "3");
@@ -98,12 +98,10 @@ describe("Weavero — Researchers: citation counts and h-index", function () {
             assert.deepEqual(tiles.map((t) => t.querySelector(".wv-pp-stat-l").textContent), ["h-index", "i10-index", "Citations"]);
             assert.include(tiles[0].getAttribute("aria-description"), "cited at least 3 times");
             assert.include(tiles[1].getAttribute("aria-description"), "10 times");
-            const src = m.querySelector(".wv-pp-stat-src");
-            assert.include(src.textContent, "OpenAlex");
-            assert.include(src.textContent, "2026-11-26");
-            assert.include(src.getAttribute("title"), "OpenAlex");
-            assert.strictEqual(src.getAttribute("role"), "link");
-            assert.match(src.getAttribute("data-wv-pp-href"), /^https:\/\/openalex\.org\/A/);
+            assert.include(tiles[0].getAttribute("aria-description"), "OpenAlex");
+            assert.include(tiles[0].getAttribute("aria-description"), "2026-11-26");
+            assert.strictEqual(m.getAttribute("role"), "link");
+            assert.match(m.getAttribute("data-wv-pp-href"), /^https:\/\/openalex\.org\/A/);
             const fw = parseFloat(win.getComputedStyle(tiles[0].querySelector(".wv-pp-stat-v")).fontWeight);
             assert.isAtLeast(fw, 600, "the value semibold");
         });

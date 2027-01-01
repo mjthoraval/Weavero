@@ -29,7 +29,7 @@ describe("Weavero — Researchers: Browse by, the filters on", function () {
     const group = (k) => q(".wv-pp-side [data-wv-pp-browse='" + k + "']");
     const value = (k, v) => q(".wv-pp-side .wv-pp-bval[data-wv-pp-fkey='" + k + "'][data-wv-pp-fval='" + v + "']");
     const pill = (k, v) => q(".wv-pp-factive .wv-pp-fpill[data-wv-pp-fkey='" + k + "']" + (v == null ? ":not([data-wv-pp-fval])" : "[data-wv-pp-fval='" + v + "']"));
-    const click = (el, alt) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, altKey: !!alt }));
+    const click = (el, alt, ctrl) => el.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, altKey: !!alt, ctrlKey: !!ctrl }));
     const prefFilters = () => JSON.parse(String(Zotero.Prefs.get("weavero.people.filters") || "{}"));
     const ALL = ["p-ppl-r1", "p-ppl-r2", "p-ppl-r3", "p-ppl-r4"];
 
@@ -81,7 +81,7 @@ describe("Weavero — Researchers: Browse by, the filters on", function () {
             if (!lib || typeof lib[f] !== "function") wvT.absent("Zotero.Weavero.lib." + f);
         }
         for (const m of ["_wvPeopleTabOpen", "_wvPeopleLoad", "_wvPeopleSetFilter", "_wvPeopleClearFilters", "_wvPeopleFilterClick", "_wvPeopleBrowseToggle",
-            "_wvPeopleBrowseClick", "_wvPeopleTableIds"]) wvT.method(m);
+            "_wvPeopleTableIds"]) wvT.method(m);
         win = Zotero.getMainWindow();
         clearPrefs();
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
@@ -134,7 +134,7 @@ describe("Weavero — Researchers: Browse by, the filters on", function () {
         assert.deepEqual(vals("position"), ["Professor:Professor:2", ":Unknown:2"]);
         await openGroup("institution");
         assert.deepEqual(vals("institution"), ["Alpha Institute:Alpha Institute:1", "Beta Lab:Beta Lab:1", "University of Somewhere:University of Somewhere:1", ":Unknown:1"]);
-        assert.match(String(value("country", "DE").getAttribute("title")).replace(/[⁨⁩]/g, ""), /Germany \(1\).*Alt\+click to exclude/, "the value's tooltip");
+        assert.match(String(value("country", "DE").getAttribute("title")).replace(/[⁨⁩]/g, ""), /^Germany \(1\)\nClick: only this\. .*: add\. Alt\+click: exclude\.$/, "the value's tooltip");
         group("institution").click();
         assert.ok(await wvT.waitFor(() => group("institution").getAttribute("aria-expanded") === "false" && !q("[data-wv-pp-bvals='institution']"), 3000, 30), "closed again");
     });
@@ -149,10 +149,10 @@ describe("Weavero — Researchers: Browse by, the filters on", function () {
         assert.deepEqual(prefFilters(), { country: ["DE"] }, "saved");
         assert.ok(pill("country", "DE"), "the filter on, above the table");
         assert.equal(txt(pill("country", "DE").querySelector(".wv-pp-fpill-lab")), "Country: Germany");
-        click(value("country", "US"));
+        click(value("country", "US"), false, true);   // Ctrl+click adds (people-leftpick.spec.js)
         assert.ok(await wvT.waitFor(() => shown(["p-ppl-r1", "p-ppl-r3"]), 3000, 30), "either country: " + ids());
-        click(value("country", "DE"));
-        assert.ok(await wvT.waitFor(() => shown(["p-ppl-r1"]), 3000, 30), "clicked again: off");
+        click(value("country", "DE"), false, true);
+        assert.ok(await wvT.waitFor(() => shown(["p-ppl-r1"]), 3000, 30), "with Ctrl again: off");
         assert.notOk(value("country", "DE").getAttribute("data-state"));
         // Alt+click: exclude.
         click(value("country", "US"), true);
@@ -160,7 +160,7 @@ describe("Weavero — Researchers: Browse by, the filters on", function () {
         assert.equal(value("country", "US").getAttribute("data-state"), "out", "marked excluded");
         assert.equal(pill("country", "US").getAttribute("data-state"), "out");
         assert.equal(txt(pill("country", "US").querySelector(".wv-pp-fpill-lab")), "Country: not United States");
-        click(value("position", "Professor"));
+        click(value("position", "Professor"), false, true);
         assert.ok(await wvT.waitFor(() => shown(["p-ppl-r4"]), 3000, 30), "and a Professor: " + ids());
         assert.deepEqual(prefFilters(), { position: ["Professor"], not: { country: ["US"] } }, "saved, exclusions included");
         // A pill's x takes its filter off.

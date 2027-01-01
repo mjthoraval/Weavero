@@ -688,8 +688,11 @@ export class WvConnMap {
             const el = this.word(a);
             el.setAttribute("data-apart", "lane");
             wvSvgEl(doc, "rect", { class: "wv-conn-apart", x: 0, y: 0, width: w, height: a.wide - 2 }, back);
-            el.style.left = "6px";
-            el.style.top = Math.round(a.wide / 2 - 9) + "px";
+            // Its place is taken, as those of the other rows' names: no paper's name on it. With its padding; 18 px high, 260 wide at most (connections-round-css.ts).
+            const at = { x: 6, y: Math.round(a.wide / 2 - 9), w: Math.min(260, Math.ceil(this.wide(a.text, 11, true) / this.k) + 6), h: 18 };
+            el.style.left = at.x + "px";
+            el.style.top = at.y + "px";
+            this.boxes.push(at);
             return;
         }
         const half = (by: number): string => { const X = S.X + by * k, Y = S.Y + by * k; return `M${n1(hub.x - X)},${n1(hub.y)}a${n1(X)},${n1(Y)} 0 1 0 ${n1(2 * X)},0a${n1(X)},${n1(Y)} 0 1 0 ${n1(-2 * X)},0Z`; };
@@ -902,9 +905,9 @@ export class WvConnMap {
         if (!c || !p || !win || win.closed) return;
         this.quiet();
         const b = this.box.getBoundingClientRect(), { w, h } = this.size;
-        // Over the map, not over what the panel at the right says of the paper; down to the window's foot.
+        // Over the map, not over what the panel at the right says of the paper; down to the window's foot. Over its title and search last of all.
         const right = b.width >= w + 60 ? b.width : win.innerWidth - b.left;
-        const [x, y] = this.beside(c.key, this.acts.about(c.key, true), w, h, { left: 0, top: -b.top, right, bottom: win.innerHeight - b.top });
+        const [x, y] = this.beside(c.key, this.acts.about(c.key, true), w, h, { left: 0, top: -b.top, right, bottom: win.innerHeight - b.top }, 0);
         this.acts.card!(c.key, [Math.round(win.mozInnerScreenX + b.left + x), Math.round(win.mozInnerScreenY + b.top + y)]);
     }
     /** The card's size as it was seen: the next one is about as large. */
@@ -945,9 +948,9 @@ export class WvConnMap {
         this.tip.style.left = n1(x) + "px";
         this.tip.style.top = n1(y) + "px";
     }
-    /** Where a box `tw` wide and `th` high goes beside the dot `key`, inside `in_`: where it covers the fewest of the lines and dots that are lit. Third: when it covers a paper in the
+    /** Where a box `tw` wide and `th` high goes beside the dot `key`, inside `in_`: of the places there, where it covers the fewest of the lines and dots that are lit. Third: when it covers a paper in the
      *  center or its name there too, how wide the room beside them all is; else 0. */
-    private beside(key: string, f: WvConnAbout | null, tw: number, th: number, in_: { left: number; top: number; right: number; bottom: number }): [number, number, number] {
+    private beside(key: string, f: WvConnAbout | null, tw: number, th: number, in_: { left: number; top: number; right: number; bottom: number }, head?: number): [number, number, number] {
         const S = this.state.scene!, spot = this.state.at.get(key), sq = this.state.squares.get(key);
         // Only the groups have words of their own. Compared, not put into a selector: a key can hold a quote.
         const el = key.startsWith("grp:") ? Array.from(this.over.querySelectorAll<HTMLElement>(".wv-conn-word")).find((x) => x.dataset.key === key) : undefined;
@@ -961,7 +964,7 @@ export class WvConnMap {
         for (const k of f ? f.lit : []) { const a = at(k); if (a && k !== key) points.push([a.x, a.y]); }
         // The names of those that are there for this paper alone are what it is about.
         if (f && (f.way || guest) && this.state.guests) for (const b of this.state.guests.boxes) for (let i = 0; i <= 4; i++) points.push([b.x + b.w * i / 4, b.y + b.h / 2]);
-        return wvConnBeside({ p, w: tw, h: th, in_, free, points, card: this.acts.cardAt?.() || null, over: (x, y) => this.byName.under(key, x, y, tw, th) });
+        return wvConnBeside({ p, w: tw, h: th, in_, head, free, points, card: this.acts.cardAt?.() || null, over: (x, y) => this.byName.under(key, x, y, tw, th) });
     }
 
     /** The papers one looks at, selected or pointed at, while they are drawn around the center `of`. */

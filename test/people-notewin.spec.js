@@ -28,7 +28,7 @@ describe("Weavero — Researchers: the note in a window of its own", function ()
     const nw = (id = "p-nw-1") => wv._wvPpNotewinOf(id);
     /** The editor of the window `w` (a note's), or of the page of the main window. */
     const edOf = (w) => { if (w !== win) return w.document.querySelector("#wv-pp-notewin-root > note-editor"); const t = wv._wvPeopleTabOf(win); return t && win.document.getElementById(t.id).querySelector(":scope > .wv-pp-notehost > note-editor"); };
-    const frame = (w) => { const e = edOf(w); return e && e.querySelector("iframe"); };
+    const frame = (w) => { const e = edOf(w); return e && e.querySelector("iframe#editor-view"); };
     const page = (code, w) => wvT.pageEval(frame(w).contentWindow, "(function () { const ed = window._currentEditorInstance, v = ed._editorCore.view; " + code + " })()");
     const text = (w) => JSON.parse(String(page("const a = []; v.state.doc.forEach((n) => a.push(n.textContent.replace(/\\u00a0/g, ' '))); return JSON.stringify(a);", w))).join("\n");
     const type = (s, w) => page("v.dispatch(v.state.tr.insertText(" + JSON.stringify(s) + ", v.state.doc.content.size - 1));", w);

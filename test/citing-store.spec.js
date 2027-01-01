@@ -76,6 +76,33 @@ describe("Weavero — Citing my work: the store", function () {
         }
     });
 
+    // Found in review, 2026-12-29: read again into memory after the removal, and a pass still under way wrote the file anew.
+    it("a researcher removed while their store is read: not back in memory, and what still wants to write it makes no file", async function () {
+        const rec = await wv._wvPeopleCreate("Removedtest", "Wv"), p = wv._wvCitingStorePath(rec.id), t = new Date().toISOString();
+        const doc = { v: 1, base: t, cited: [5], diffs: [], citers: { "L1/ABCD2345": { first: t, seen: true, dois: [] } } };
+        assert.isTrue(await wv._wvCitingStoreWrite(rec.id, doc), "fixture: written");
+        const real = Zotero.File.getContentsAsync;
+        let free = () => {}, asked = false;
+        const held = new Promise((r) => { free = () => r(undefined); });
+        /** @type {any} */ (Zotero.File).getContentsAsync = async function (path, ...a) { if (String(path) !== p) return real.call(this, path, ...a); const text = await real.call(this, path, ...a); asked = true; await held; return text; };
+        try {
+            wv._wvCitingMem = null;
+            const read = wv._wvCitingStoreRead(rec.id);
+            assert.isOk(await wvT.waitFor(() => (asked ? true : null), 8000), "fixture: being read");
+            const gone = wv._wvPeopleRemove(rec.id);
+            assert.isOk(await wvT.waitFor(() => (wv._wvPeopleGetRec(rec.id) ? null : true), 8000), "fixture: removed");
+            await wvT.sleep(300);   // fixed-wait: the removal goes on to the store, unless it waits for the read.
+            free();
+            await read;
+            assert.isTrue(await gone);
+            assert.isFalse(wv._wvCitingMemMap().has(rec.id), "not in memory");
+            assert.isFalse(await wv._wvCitingStoreWrite(rec.id, doc), "not written");
+            assert.isFalse(await IOUtils.exists(p), "no file");
+            assert.isFalse(wv._wvCitingMemMap().has(rec.id), "nor in memory by it");
+        }
+        finally { free(); Zotero.File.getContentsAsync = real; await wv._wvPeopleRemove(rec.id); }
+    });
+
     it("changed from outside while Zotero runs: copied aside before a mark goes over it, once", async function () {
         const p = wv._wvCitingStorePath(you.id), text = await IOUtils.readUTF8(p);
         const made = async () => (await IOUtils.getChildren(citingDir())).filter((x) => x.startsWith(p + ".replaced-"));

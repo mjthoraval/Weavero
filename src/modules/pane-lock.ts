@@ -85,6 +85,8 @@
 // render, is a gesture (the side navigation's menu or double-click, the
 // header's menu).
 //
+// The PILL on a divider folds its section and brings it back: pane-lock-pill.ts.
+//
 // A section the item does not have (hidden: Why relevant on a library item)
 // locks nothing for that item; the view's choice stays for the next item that
 // has it. A collapsed locked section shows its header alone at the bottom.
@@ -111,6 +113,7 @@ import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvLockFit, wvLockPlace } from "../lib/lock-fit";
 import { WV_BL_PLUGIN_ID } from "./backlinks";
+import { PL_PILL_SLOP, plIsPill, plPillCss, plPillEnsure, plPillRemove, type PlSection } from "./pane-lock-pill";
 import { WV_LOCK_ICON_DARK, WV_LOCK_ICON_LIGHT } from "./tab-split-dock";
 
 declare const Zotero: any;
@@ -246,17 +249,18 @@ const PL_CSS = [
         + " flex: none; display: flex; flex-direction: column; box-sizing: border-box; height: var(--wv-panelock-h, " + PL_DEF_H + "px); min-height: 0;"
         + " padding-inline: 8px calc(8px + var(" + PL_BAR + ", 0px)); background-color: var(--material-sidepane);"
         // The divider: an edge resizes (the cursor on the section's own edge
-        // alone: its children keep theirs), a short grip drawn in it.
-        + " cursor: ns-resize; background-image: linear-gradient(var(--fill-tertiary), var(--fill-tertiary)); background-repeat: no-repeat; background-size: 24px 2px; }",
+        // alone: its children keep theirs), the pill on it.
+        + " cursor: ns-resize; }",
     // At the bottom: the divider its top edge.
     ".zotero-view-item > ." + WV_PL_LOCKED + ":not(." + PL_TOP + "):not([hidden]) { bottom: var(--wv-panelock-bottom, 0px); padding-block: 4px 0;"
-        + " border-top: 1px solid var(--color-panedivider, var(--fill-quinary)); background-position: center 1px; }",
+        + " border-top: 1px solid var(--color-panedivider, var(--fill-quinary)); }",
     // At the top, under the pane's header: the divider its bottom edge.
     ".zotero-view-item > ." + WV_PL_LOCKED + "." + PL_TOP + ":not([hidden]) { top: calc(var(" + PL_HEAD + ", 0px) + var(--wv-panelock-top, 0px)); padding-block: 0 4px;"
-        + " border-bottom: 1px solid var(--color-panedivider, var(--fill-quinary)); background-position: center calc(100% - 1px); }",
+        + " border-bottom: 1px solid var(--color-panedivider, var(--fill-quinary)); }",
     ".zotero-view-item > ." + WV_PL_LOCKED + " > * { cursor: auto; }",
-    // Collapsed (or empty): its header alone, nothing to resize.
-    ".zotero-view-item > ." + WV_PL_LOCKED + "." + PL_CLOSED + ":not([hidden]) { height: auto; cursor: auto; background-image: none; }",
+    ...plPillCss(".zotero-view-item > ." + WV_PL_LOCKED, "." + PL_TOP),
+    // Collapsed (or empty): its header alone, nothing to resize; never higher than open while Zotero folds it (from its whole text's height).
+    ".zotero-view-item > ." + WV_PL_LOCKED + "." + PL_CLOSED + ":not([hidden]) { height: auto; max-height: max(var(--wv-panelock-h, " + PL_DEF_H + "px), " + PL_MIN_H + "px); cursor: auto; }",
     // The section fills its height; its body scrolls inside it. Zotero's
     // separator under a section that is not the scroller's last child goes:
     // each locked one has its divider above it.
@@ -312,8 +316,11 @@ interface PlDet {
     /** `pinnedPane` as last seen: a change since is a pin to judge. */
     pin: string;
     /** A divider drag in progress: the section, where it started, its height
-     *  then, and whether its divider is its bottom edge (locked at the top). */
-    drag: { pane: any; y0: number; h0: number; top: boolean } | null;
+     *  then, whether its divider is its bottom edge (locked at the top), and
+     *  whether it moved (from the edge at once, from the pill past PL_PILL_SLOP). */
+    drag: { pane: any; y0: number; h0: number; top: boolean; moved: boolean } | null;
+    /** The last press on a pill was a drag: the click that ends it folds nothing. */
+    pillDragged: boolean;
     /** The height the drag asks for (px), 0 outside a drag. */
     dragH: number;
 }
@@ -600,7 +607,7 @@ class _PaneLockMixin {
             if (st && st.tag === tag) { this._wvPaneLockApplyDet(det, ""); return; }
             if (st) this._wvPaneLockUnwireDet(det);
             wvInjectStyle(win.document, PL_STYLE_ID, PL_CSS);
-            st = { tag, mo: null, ro: null, observed: new Set(), panes: [], tops: new Set(), pin: String(det.pinnedPane || ""), drag: null, dragH: 0 };
+            st = { tag, mo: null, ro: null, observed: new Set(), panes: [], tops: new Set(), pin: String(det.pinnedPane || ""), drag: null, pillDragged: false, dragH: 0 };
             PL_DETS.set(det, st);
             st.mo = new win.MutationObserver((muts: any[]) => {
                 const lp: any = wvLivePlugin();
@@ -779,6 +786,7 @@ class _PaneLockMixin {
         }
         const closed = !!sec && !plOpen(sec);
         if (p.classList.contains(PL_CLOSED) !== closed) p.classList.toggle(PL_CLOSED, closed);
+        plPillEnsure(p, sec, PL_OWNED, st.tag);
         if (!st.observed.has(p)) {
             try { st.ro.observe(p); } catch (e) {}
             st.observed.add(p);
@@ -794,7 +802,7 @@ class _PaneLockMixin {
             p.classList.remove(WV_PL_LOCKED, PL_CLOSED, PL_TOP);
             for (const v of PL_VARS) p.style.removeProperty(v);
         } catch (e) {}
-        try { wvUnlisten(p, "paneLock:press"); } catch (e) {}
+        try { wvUnlisten(p, "paneLock:press"); plPillRemove(p); } catch (e) {}
         const st = PL_DETS.get(det);
         if (st && st.observed.has(p)) {
             try { st.ro.unobserve(p); } catch (e) {}
@@ -1103,23 +1111,27 @@ class _PaneLockMixin {
 
     /** A press on a locked section's divider starts a drag of its height: the
      *  top edge of one locked at the bottom (up: taller), the bottom edge of
-     *  one locked at the top (down: taller). Anywhere else the press is the
-     *  section's own. */
+     *  one locked at the top (down: taller); or its pill, once it moves.
+     *  Anywhere else the press is the section's own. */
     _wvPaneLockPress(p: any, ev: any) {
         try {
-            if (!ev || ev.button !== 0 || ev.target !== p || !p.classList.contains(WV_PL_LOCKED) || p.classList.contains(PL_CLOSED)) return;
-            const r = p.getBoundingClientRect();
-            const top = p.classList.contains(PL_TOP);
-            if ((top ? r.bottom - ev.clientY : ev.clientY - r.top) > PL_BAND + 1) return;
+            if (!ev || ev.button !== 0 || !p.classList.contains(WV_PL_LOCKED)) return;
+            const pill = plIsPill(ev.target);
+            if (ev.target !== p && !pill) return;
             const det = p.closest("item-details");
             const st = det && PL_DETS.get(det);
+            if (st) st.pillDragged = false;
+            if (pill) ev.preventDefault();   // the focus stays where it is, as with Zotero's section heads
+            if (p.classList.contains(PL_CLOSED)) return;
+            const r = p.getBoundingClientRect();
+            const top = p.classList.contains(PL_TOP);
+            if (!pill && (top ? r.bottom - ev.clientY : ev.clientY - r.top) > PL_BAND + 1) return;
             const win = winOf(p);
             if (!st || !st.panes.includes(p) || !win) return;
             ev.preventDefault();
             ev.stopPropagation();
-            st.drag = { pane: p, y0: ev.clientY, h0: r.height, top };
-            st.dragH = r.height;
-            try { det._paneParent.classList.add(PL_DRAGGING); } catch (e) {}
+            st.drag = { pane: p, y0: ev.clientY, h0: r.height, top, moved: false };
+            if (!pill) this._wvPaneLockDragMoves(det, st);
             const tag = (this as any)._wvWireTag();
             wvUnlisten(win, "paneLock:dragMove");
             wvUnlisten(win, "paneLock:dragUp");
@@ -1139,9 +1151,33 @@ class _PaneLockMixin {
         } catch (e) { Zotero.debug("[Weavero] pane lock press err: " + e); }
     }
 
+    /** The press of `st.drag` is a drag now: drawn as one. */
+    _wvPaneLockDragMoves(det: Element & { _paneParent?: Element }, st: PlDet) {
+        if (!st.drag) return;
+        st.drag.moved = true;
+        st.dragH = st.drag.h0;
+        if (det._paneParent) det._paneParent.classList.add(PL_DRAGGING);
+    }
+
+    /** A click on locked section `p`'s pill: Zotero's own fold, as its twisty's. */
+    _wvPaneLockPillClick(p: Element, ev: MouseEvent) {
+        if (ev.button !== 0) return;
+        ev.stopPropagation();
+        const det = p.closest("item-details"), st = det && PL_DETS.get(det);
+        const dragged = !!st && st.pillDragged;
+        if (st) st.pillDragged = false;
+        const sec = p.querySelector<PlSection>(":scope > collapsible-section");
+        if (sec && !dragged) sec.open = !sec.open;
+    }
+
     _wvPaneLockDragTo(det: any, y: number) {
         const st = PL_DETS.get(det);
         if (!st || !st.drag || typeof y !== "number") return;
+        if (!st.drag.moved) {
+            if (Math.abs(y - st.drag.y0) < PL_PILL_SLOP) return;
+            this._wvPaneLockDragMoves(det, st);
+            st.pillDragged = true;
+        }
         st.dragH = Math.max(1, st.drag.h0 + (st.drag.top ? y - st.drag.y0 : st.drag.y0 - y));
         this._wvPaneLockPlace(det);
     }
@@ -1155,9 +1191,10 @@ class _PaneLockMixin {
         try { if (win) { wvUnlisten(win, "paneLock:dragMove"); wvUnlisten(win, "paneLock:dragUp"); } } catch (e) {}
         try { det._paneParent.classList.remove(PL_DRAGGING); } catch (e) {}
         if (!st || !st.drag) return;
-        const dragged = st.drag.pane;
+        const dragged = st.drag.pane, moved = st.drag.moved;
         st.drag = null;
         st.dragH = 0;
+        if (!moved) return;   // a click on the pill: no height to keep
         try {
             const keep: Array<[string, number]> = [];
             for (const p of st.panes) {
@@ -1224,6 +1261,7 @@ class _PaneLockMixin {
                         p.classList.remove(WV_PL_LOCKED, PL_CLOSED, PL_TOP);
                         for (const v of PL_VARS) p.style.removeProperty(v);
                         wvUnlisten(p, "paneLock:press");
+                        plPillRemove(p);
                     } catch (e) {}
                 }
                 for (const el of Array.from(doc.querySelectorAll("." + PL_DRAGGING + ", ." + PL_SN + ", ." + PL_SN_TOP)) as any[]) { try { el.classList.remove(PL_DRAGGING, PL_SN, PL_SN_TOP); } catch (e) {} }

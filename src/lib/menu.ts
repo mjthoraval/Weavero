@@ -6,7 +6,7 @@
 // caller's handler; what every item shares is here.
 
 import { wvL10n } from "./l10n";
-import { wvListen } from "./listen";
+import { wvListen, wvUnlisten } from "./listen";
 import { wvLivePlugin } from "./live";
 import { winOf, wvIsHiddenOrCollapsed } from "./dom";
 import { wvWinType } from "./windows";
@@ -125,6 +125,17 @@ export function wvMenuAlign(menu: Element) {
         if (menu.querySelector(":scope > :is(.menuitem-iconic, .menu-iconic)")) menu.setAttribute("needsgutter", "always");
     }
     catch (e) { Zotero.logError(e as Error); }
+}
+
+/** The same column in one of ZOTERO'S menus, while an entry of Weavero's with an icon shows in it (File: MJT 2026-12-30
+ *  23:13): `on` false gives the menu back to Gecko, which works the attribute out anew at the next opening. Gecko makes no
+ *  room for an icon by itself, on Windows nor on Linux: only for a tick entry (menupopup.js ITEM_NEEDS_GUTTER_SELECTOR,
+ *  Firefox 140 and 153; its comment says "icon" for Linux, its selector does not). Zotero sets "always" nowhere, so one
+ *  found here is Weavero's, an older build's included. Guard: test/file-menu-pages.spec.js. */
+export function wvMenuGutter(menu: Element | null | undefined, on: boolean): void {
+    if (!menu || Zotero.isMac) return;
+    if (on) { if (menu.getAttribute("needsgutter") !== "always") menu.setAttribute("needsgutter", "always"); }
+    else if (menu.getAttribute("needsgutter") === "always") menu.removeAttribute("needsgutter");
 }
 
 /** THE way Weavero gives a XUL `menu` / `menuitem` its `image` icon (the
@@ -276,6 +287,8 @@ type WvMMCommand = (ev: Event, ctx: unknown) => unknown;
 const wvMMShowings = new WeakMap<Element, Array<{ ctx: unknown; at: number }>>();
 /** Weavero's own command listener of a MenuManager entry. */
 const wvMMOwn = new WeakMap<Element, (ev: Event) => void>();
+/** What is to be done a second after a menu's close, for each entry shown in it (wvMMKeepCommand). */
+const wvMMAtClose = new WeakMap<Element, Array<() => void>>();
 
 /** The context `ev` was chosen in: the last opening before the user's own command, which Zotero's copy
  *  carries as its source (customElements.js). `ctx`, the listener's, when no opening is known. */
@@ -311,13 +324,17 @@ function wvMMOnce(fn: WvMMCommand): WvMMCommand {
  *  after `popuphidden` (menuManager.js _updateMenuEvents). Idle first, and the command ran nothing:
  *  "Lock Tab", 30 of 80 tests on a loaded Zotero 10.0.11 (2026-12-23). This one goes by a later timeout
  *  of the same window, so never before the command. An event runs once (wvMMOnce).
- *  Guard: test/menu-command-resend.spec.js. */
+ *  The close is heard by ONE keyed listener a menu, taken off with the instance's others: a plain one an
+ *  entry and opening stayed on Zotero's menu when Weavero was updated with the menu up (2026-12-31).
+ *  Stopped with the menu up, the entries' own command listeners go with the entries (wvMMUnregister).
+ *  Guards: test/menu-command-resend.spec.js, test/zz-reload-listeners.spec.js. */
 function wvMMKeepCommand(ctx: { menuElem?: Element | null } | null | undefined, run: WvMMCommand): void {
     try {
         const el = ctx && ctx.menuElem;
         const popup = el && el.closest("menupopup");
         const win = el && el.ownerDocument.defaultView;
-        if (!el || !popup || !win) return;
+        const p = wvLivePlugin();
+        if (!el || !popup || !win || !p) return;
         const showing = { ctx, at: win.performance.now() };
         const list = wvMMShowings.get(el);
         if (list) list.push(showing);
@@ -327,19 +344,24 @@ function wvMMKeepCommand(ctx: { menuElem?: Element | null } | null | undefined, 
             wvMMOwn.set(el, on);
             el.addEventListener("command", on);
         }
-        const hidden = (ev: Event) => {
-            if (ev.target !== popup) return;
-            popup.removeEventListener("popuphidden", hidden);
-            win.setTimeout(() => {
-                const left = (wvMMShowings.get(el) || []).filter((s) => s !== showing);
-                if (left.length) { wvMMShowings.set(el, left); return; }
-                wvMMShowings.delete(el);
-                const on = wvMMOwn.get(el);
-                if (on) el.removeEventListener("command", on);
-                wvMMOwn.delete(el);
-            }, 1000);
+        const over = () => {
+            const left = (wvMMShowings.get(el) || []).filter((s) => s !== showing);
+            if (left.length) { wvMMShowings.set(el, left); return; }
+            wvMMShowings.delete(el);
+            const on = wvMMOwn.get(el);
+            if (on) el.removeEventListener("command", on);
+            wvMMOwn.delete(el);
         };
-        popup.addEventListener("popuphidden", hidden);
+        const owed = wvMMAtClose.get(popup);
+        if (owed) owed.push(over);
+        else wvMMAtClose.set(popup, [over]);
+        wvListen(popup, "lazy:mmKeep", "popuphidden", (ev: Event) => {
+            if (ev.target !== popup) return;
+            wvUnlisten(popup, "lazy:mmKeep");
+            const all = wvMMAtClose.get(popup) || [];
+            wvMMAtClose.delete(popup);
+            win.setTimeout(() => { for (const f of all) f(); }, 1000);
+        }, false, p._wvWireTag());
     }
     catch (e) { Zotero.debug("[Weavero] menu command err: " + (e as Error).message); }
 }

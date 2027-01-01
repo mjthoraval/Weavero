@@ -19,6 +19,7 @@
 // changes the number of lines. A head whose list is not there yet, or empty, is as high as the others (min-height).
 
 import { wvHtmlEl, wvSetBoolAttr } from "./dom";
+import { wvFit } from "./fit-once";
 import { wvSvgEl } from "./svg";
 
 /** On `.head`: a head of this code, and its shape, "1" or "2" lines. */
@@ -82,7 +83,7 @@ collapsible-section > .head[${WV_SH_TIGHT}] > .${SORT} { margin-inline: 1px 0; }
 .head[${WV_SH_TIGHT}] > .${SORT} > .${DROP}.${DROP}.${DROP} { padding-inline: 3px; }
 .head[${WV_SH_TIGHT}] > .${SORT} > .${DROP}.${DROP}.${DROP}:has(+ .${DIR}:not([hidden])) { padding-inline-end: 2px; }
 .head[${WV_SH_TIGHT}] > .${SORT} > .${DIR} { padding-inline: 2px 3px; }
-.head[${WV_SH_TIGHT}] > .${TILES} > .wv-scope-kinds { gap: 0; }
+.head[${WV_SH_TIGHT}] > .${TILES} > .wv-scope-kinds { gap: 1px; }
 collapsible-section > .head[${WV_SH_TIGHT}] > .title-box { gap: 2px; }
 .head[${WV_SH_TIGHT}] > .${TILES} .wv-scope-count.wv-scope-count { padding-inline: 1px; }
 collapsible-section > .head[${WV_SH_TIGHT}] > toolbarbutton.${FIND} { width: 18px; padding-inline: 1px; }
@@ -276,7 +277,8 @@ export function wvShFit(body: Element): void {
         const mine = headOf(body), win = body.ownerDocument.defaultView;
         if (!mine || !win) return;
         const room = (h: Element): number => { const cs = win.getComputedStyle(h); return h.clientWidth - num(cs.paddingInlineStart) - num(cs.paddingInlineEnd); };
-        if (!mine.hasAttribute(WV_SH_ATTR)) lessFit(mine, room(mine) - needOf(mine, win, 1).now[0]);
+        // A line of the Connections section: its way back alone is fitted here, and the pane's heads have nothing to do with it.
+        if (!mine.hasAttribute(WV_SH_ATTR)) { if (mine.querySelector(":scope > ." + LESS)) lessFit(mine, room(mine) - needOf(mine, win, 1).now[0]); return; }
         const pane = paneOf(mine);
         const heads = Array.from(pane.querySelectorAll<HTMLElement>(".head[" + WV_SH_ATTR + "]")).filter((h) => h.clientWidth > 0);
         if (!heads.length) return;
@@ -302,16 +304,25 @@ export function wvShFit(body: Element): void {
     } catch (e) {}
 }
 
+/** The sort's icon in place of its word, with the room on its two sides (connections-sort.ts WV_CONN_SORT_CSS). */
+const SORT_ICON_PX = 10 + 3 + 3;
 /** The sort of a line of the Connections section (list-filter.ts): what of it gives way so that the line's title, count and
  *  note are whole: its word (an icon in its place), then its arrow. */
 export function wvShSortFit(head: Element): void {
-    const box = head.querySelector(":scope > ." + SORT);
-    if (!box || !head.clientWidth) return;
-    const cut = (): boolean => Array.from(head.querySelectorAll(":scope > .title-box > .wv-conn-count, :scope > .title-box > .wv-conn-note")).some((el) => el.scrollWidth > el.clientWidth);
-    for (const s of ["", "word", "arrow"]) {
-        if (s) box.setAttribute("data-wv-short", s); else box.removeAttribute("data-wv-short");
-        if (!cut()) return;
-    }
+    const box = head.querySelector(":scope > ." + SORT), shorts = ["", "word", "arrow"];
+    if (!box) return;
+    const said = (): Element[] => Array.from(head.querySelectorAll(":scope > .title-box > .wv-conn-count, :scope > .title-box > .wv-conn-note")), cut = (): boolean => said().some((el) => el.scrollWidth > el.clientWidth);
+    const put = (i: number): void => { if (shorts[i]) box.setAttribute("data-wv-short", shorts[i]); else if (box.hasAttribute("data-wv-short")) box.removeAttribute("data-wv-short"); };
+    // What the word's icon, then the arrow gone, give the title's side: read off the whole control, so that one layout tells the shape.
+    const to = (s: number): number => {
+        const drop = box.querySelector(":scope > ." + DROP), dir = box.querySelector(":scope > ." + DIR);
+        if (s || !drop) return s;
+        const lack = said().reduce((n, el) => n + el.scrollWidth - el.clientWidth, 0), st = head.ownerDocument.defaultView!.getComputedStyle(drop);
+        const free = drop.getBoundingClientRect().width - (parseFloat(st.borderInlineStartWidth) + parseFloat(st.borderInlineEndWidth) + SORT_ICON_PX) - lack;
+        // The widths read are whole px, one more or less for each part: nearer than that, it is measured.
+        return Math.abs(free) <= 3 ? s : free > 0 ? 1 : dir ? 2 : s;
+    };
+    wvFit(head, { steps: shorts.length, can: () => head.clientWidth > 0, put, over: cut, to });
 }
 
 /** "Show Less" in `head`: its words where they fit in the `free` px that its icon leaves on its line, else the icon. */

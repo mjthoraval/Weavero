@@ -9,7 +9,7 @@
 
 describe("Weavero — the Connections window, zoomed and moved", function () {
     this.timeout(240000);
-    const DARK = "ui.systemUsesDarkTheme", AUTO = "weavero.citedByOnlineAuto", auto = Zotero.Prefs.get(AUTO), BASE = 1640000000, ATT = 1740000000, EACH = 40, READ = 3 * EACH, APART = 24, LINKED = READ + APART, MORE = 200, was = {}, written = [], items = [];
+    const DARK = "ui.systemUsesDarkTheme", AUTO = "weavero.citedByOnlineAuto", auto = Zotero.Prefs.get(AUTO), BASE = 1640000000, ATT = 1740000000, EACH = 40, READ = 3 * EACH, APART = 24, LINKED = READ + APART, MORE = 200, was = {}, written = [], items = [], held = [];
     const NAMES = ["Aldermoor", "Brissac", "Dunmore", "Eskelund", "Gildenhart", "Hollis", "Iverley", "Jorvik", "Lindqvist", "Okafor", "Quennell", "Sandoval", "Tamsin", "Ulverton", "Wendt", "Yarrow"];
     const WHAT = ["Falling drops", "Foam edges", "Slow jets"], HOW = ["on a curved wall", "at small speed", "with surfactant", "near rupture", "over a heated surface", "in a narrow gap", "without gravity", "under an electric field"];
     let wv, L, win, hub, fan, lib, rix, ix, ids = 0;
@@ -77,7 +77,7 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         L = wvT.lib();
-        for (const m of ["_wvConnOpen", "_wvConnNow", "_wvConnForget", "_wvCbEntWrite", "_wvCbFlush", "_wvPeopleGet"]) wvT.method(m);
+        for (const m of ["_wvConnOpen", "_wvConnNow", "_wvConnForget", "_wvCbEntWrite", "_wvCbFlush", "_wvCbPass", "_wvPeopleGet"]) wvT.method(m);
         win = Zotero.getMainWindow();
         try { L.wvClearTimeout(wv._wvCbPassT); wv._wvCbPassT = null; } catch (e) {}
         Zotero.Prefs.set(AUTO, false);
@@ -111,6 +111,10 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
         await wv._wvRefsFlush();
         Object.assign(was, { ix: wv._wvCbIx, rix: wv._wvRefsIx });
         wv._wvCbFlush = async () => {};
+        // The pass over the citing PDFs, due a minute or so after these papers were added, would take away the PDFs made up here; and its
+        // end has the map drawn again, which places every group's words anew: in the middle of a drag, three more had jumped (2026-12-31).
+        // Kept for after this file.
+        wv._wvCbPass = async (...a) => { held.push(a); };
         rix = L.wvRefIndexNew();
         ix = L.wvCbIndexNew();
         for (let i = 0; i <= LINKED; i++) known(i);
@@ -129,13 +133,14 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
         try { if (now()) now().win.close(); } catch (e) {}
         Zotero.Prefs.set(AUTO, auto);
         Zotero.Prefs.clear("weavero.connectionsView");
-        for (const k of ["_wvCbFlush", "_wvPeopleGet"]) delete wv[k];
+        for (const k of ["_wvCbFlush", "_wvCbPass", "_wvPeopleGet"]) delete wv[k];
         if (Object.hasOwn(was, "ix")) { wv._wvCbIx = was.ix; wv._wvRefsIx = was.rix; }
         wv._wvCbWorksCache = null;
         wv._wvConnForget();
         for (const a of written) wv._wvCbEntRemove(a);
         for (const it of [hub, fan]) if (it) await wvT.erase(it);
         if (items.length) await Zotero.Items.erase(items.map((it) => it.id));
+        for (const a of held.splice(0)) await wv._wvCbPass(...a);
     });
 
 
@@ -634,6 +639,7 @@ describe("Weavero — the Connections window, zoomed and moved", function () {
         await tell(`groups' words, dragged in small steps: ${jumps.length} of ${all} placed anew`);
         assert.isAbove(all, 30, "fixture: groups' words in sight");
         assert.isBelow(jumps.length, all / 10, jumps.join("; "));
+        this.test.title += ` [${jumps.length} of ${all} placed anew]`;
         await fit(); await view("time");
     });
     it("Through Time: the hand reaches the paper in the center, also where it is newer than all the others", async function () {

@@ -56,6 +56,28 @@ describe("Weavero — annotation card dates (#49)", () => {
         });
     });
 
+    // Eight passes while a PDF opens, and each wrote the dates of every annotation anew (opening374, 2026-12-31).
+    it("pass after pass over the sidebar, a date is written once; an annotation edited has its new one", () => {
+        const stamp = Date.now() % 50, anns = Array.from({ length: 5 }, (_x, i) => ({ key: "KEY" + i, dateAdded: "2001-02-03 04:0" + i + ":" + (10 + stamp % 40), dateModified: "2002-02-03 04:0" + i + ":" + (10 + stamp % 40) }));
+        const at = wv._wvReaderAtt, own = Object.hasOwn(wv, "_wvReaderAtt"), D = Zotero.Date, sql = D.sqlToDate;
+        let read = 0;
+        wv._wvReaderAtt = () => ({ libraryID: 1, itemKey: "SPECDATES3", att: { getAnnotations: () => anns } });
+        D.sqlToDate = (text, utc) => { read++; return sql.call(D, text, utc); };
+        try {
+            const first = wv._wvAnnDateMap(rd("SPECDATES3")), whole = read;
+            assert.isAtMost(whole, 10, "five annotations, two dates each");
+            const d = /** @type {Date} */ (sql.call(D, anns[3].dateAdded, true));
+            assert.equal(first.KEY3.a.f, d.toLocaleDateString() + " " + d.toLocaleTimeString());
+            for (let i = 0; i < 7; i++) assert.deepEqual(wv._wvAnnDateMap(rd("SPECDATES3")), first);
+            assert.equal(read, whole, "seven passes more: nothing is written again");
+            anns[2].dateModified = "2003-02-03 04:05:06";
+            const now = wv._wvAnnDateMap(rd("SPECDATES3")), e = /** @type {Date} */ (sql.call(D, anns[2].dateModified, true));
+            assert.equal(now.KEY2.m.f, e.toLocaleDateString() + " " + e.toLocaleTimeString());
+            assert.deepEqual([now.KEY2.a, now.KEY1], [first.KEY2.a, first.KEY1]);
+        }
+        finally { D.sqlToDate = sql; if (own) wv._wvReaderAtt = at; else delete wv._wvReaderAtt; }
+    });
+
     it("cards show the ticked dates; a date sort shows both, sorted first; tooltips carry both", async () => {
         const doc = Zotero.getMainWindow().document.implementation.createHTMLDocument("wv-ann-dates");
         const list = doc.createElement("div");

@@ -156,7 +156,7 @@ describe("Weavero — References / Cited by: several rows selected at once on th
         doc.documentElement.appendChild(body);
         built.push(body);
         stubOwn("_wvRefsFoundSoon", () => {});
-        const data = (who) => ({ total: 3, rows: [1, 2, 3].map((i) => ({ i, shown: true, hit: null, entry: { text: who + " A. 20" + (10 + i) + ". WV-TEST paper " + i + " of " + who + ". J. Test " + i, label: "" } })) });
+        const data = (who) => ({ total: 3, rows: [1, 2, 3].map((i) => ({ i, shown: true, hit: null, entry: { text: who + " A. 20" + (10 + i) + ". WV-TEST paper " + i + " of " + who + ". J. Test " + i, label: "", rects: [] } })) });
         const texts = () => Array.from(body.querySelectorAll(".wv-refs-sec-list .wv-refs-sec-text")).map((e) => e.textContent);
         wv._wvRefsSecBuild(body, doc, libCtx(A.id), data("Aldous"));
         assert.lengthOf(texts(), 3, "the first paper's");
@@ -261,7 +261,7 @@ describe("Weavero — References / Cited by: several rows selected at once on th
         stubOwn("_wvRefsFoundSoon", () => {});
         const N = 300;
         const draw = async (who) => {
-            wv._wvRefsSecBuild(body, doc, libCtx(A.id), { total: N, rows: Array.from({ length: N }, (_x, i) => ({ i: i + 1, shown: true, hit: null, entry: { text: who + " A. 2001. WV-TEST paper " + (i + 1), label: "" } })) });
+            wv._wvRefsSecBuild(body, doc, libCtx(A.id), { total: N, rows: Array.from({ length: N }, (_x, i) => ({ i: i + 1, shown: true, hit: null, entry: { text: who + " A. 2001. WV-TEST paper " + (i + 1), label: "", rects: [] } })) });
             assert.ok(await wvT.waitFor(() => rowsOf().length === N, 8000, 20), "all drawn: " + rowsOf().length);
             await wvT.sleep(50); // fixed-wait: the last batch's own end
             return rowsOf();

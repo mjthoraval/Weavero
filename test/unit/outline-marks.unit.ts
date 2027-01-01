@@ -1,6 +1,7 @@
 // Node-tier unit tests for the pure parts of src/modules/outline-marks.ts (the marks beside the figures in the page).
 import { expect } from "chai";
 import { wvOlvDrawnWith, wvOlvDarkPage, wvOlvGiven, wvOlvJoined, wvOlvLinked, wvOlvMarkAt, wvOlvMentionAt, wvOlvNumberLine, wvOlvRegions, wvOlvWords } from "../../src/modules/outline-marks";
+import { WV_OBJ_PAGE } from "../../src/modules/constants";
 import type { WvDocObject } from "../../src/lib/doc-objects";
 
 const obj = (label: string, boxes: number[][][]) => ({ label, refs: boxes.map((b) => ({ boxes: b })) }) as unknown as WvDocObject;
@@ -17,6 +18,33 @@ describe("outline-marks", () => {
     it("an equation's words get their own colour on a dark page, the others none", () => {
         expect(["#6a2fb5", "#b5305f", "#33691e"].map((c) => wvOlvGiven(c, true))).to.deep.equal(["#4a3ac6", "#b5305f", "#33691e"]);
         expect(wvOlvGiven("#6a2fb5", false)).to.equal("#6a2fb5");
+    });
+    it("each kind's words have a colour the reader takes: 4.5:1 or more on white", () => {
+        const light = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+        for (const [kind, [c]] of Object.entries(WV_OBJ_PAGE)) expect(1.05 / (light(c) + 0.05), kind).to.be.at.least(4.5);
+        expect(wvOlvRegions([{ kind: "section", refs: [{ boxes: [[2, 100, 50, 150, 60]] }] } as unknown as WvDocObject]).get(2)).to.deep.equal([{ rect: [99.5, 49, 150.5, 61], color: "#ad4a00" }]);
+    });
+    it("a section's words on Zotero's light pages: 4.5:1 or more on each, and told from a figure's", () => {
+        const lin = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        const light = (c: string) => lin(c).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0), section = WV_OBJ_PAGE.section[0];
+        for (const [page, c] of [["white", "#ffffff"], ["Sepia", "#f4ecd8"], ["Snow", "#eceff4"]]) expect((light(c) + 0.05) / (light(section) + 0.05), page).to.be.at.least(4.5);
+        // CIEDE2000, checked on two pairs of its published test table.
+        const lab = (c: string): number[] => {
+            const [r, g, b] = lin(c), f = (t: number) => (t > 216 / 24389 ? Math.cbrt(t) : (t * 24389 / 27 + 16) / 116);
+            const x = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047), y = f(0.2126729 * r + 0.7151522 * g + 0.072175 * b), z = f((0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883);
+            return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+        };
+        const apart = ([L1, a1, b1]: number[], [L2, a2, b2]: number[]): number => {
+            const rad = Math.PI / 180, p7 = (v: number) => Math.sqrt(v ** 7 / (v ** 7 + 25 ** 7)), g = 1.5 - 0.5 * p7((Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2);
+            const c1 = Math.hypot(a1 * g, b1), c2 = Math.hypot(a2 * g, b2), h1 = (Math.atan2(b1, a1 * g) / rad + 360) % 360, h2 = (Math.atan2(b2, a2 * g) / rad + 360) % 360;
+            const dh = ((h2 - h1 + 540) % 360) - 180, h = h1 + dh / 2, L = (L1 + L2) / 2, c = (c1 + c2) / 2, cos = (k: number, o: number) => Math.cos((k * h + o) * rad);
+            const t = 1 - 0.17 * cos(1, -30) + 0.24 * cos(2, 0) + 0.32 * cos(3, 6) - 0.2 * cos(4, -63), far = (L - 50) ** 2;
+            const l = (L2 - L1) / (1 + 0.015 * far / Math.sqrt(20 + far)), k = (c2 - c1) / (1 + 0.045 * c), s = 2 * Math.sqrt(c1 * c2) * Math.sin(dh / 2 * rad) / (1 + 0.015 * c * t);
+            return Math.sqrt(l * l + k * k + s * s - Math.sin(60 * Math.exp(-(((((h + 360) % 360) - 275) / 25) ** 2)) * rad) * 2 * p7(c) * k * s);
+        };
+        expect(apart([50, 2.6772, -79.7751], [50, 0, -82.7485])).to.be.closeTo(2.0425, 0.0001);
+        expect(apart([50, 2.5, 0], [73, 25, -18])).to.be.closeTo(27.1492, 0.0001);
+        expect(apart(lab(section), lab(WV_OBJ_PAGE.figure[0])), "from a figure's").to.be.at.least(25);
     });
     it("the mention pressed: by its own words, on its page", () => {
         const a = obj("Figure 1", [[[0, 100, 500, 140, 510]], [[2, 100, 500, 140, 510], [2, 50, 488, 60, 498]]]), b = obj("Figure 2", [[[0, 150, 500, 190, 510]]]);
@@ -49,6 +77,7 @@ describe("outline-marks", () => {
         expect(wvOlvMarkAt("figure", [72, 100, 300, 140], 600)).to.deep.equal([63.5, 106]);
         expect(wvOlvMarkAt("table", [72, 100, 300, 110], 600)).to.deep.equal([63.5, 105]);
         expect(wvOlvMarkAt("figure", [3, 100, 300, 110], 600)).to.deep.equal([5.5, 105]);
+        expect(wvOlvMarkAt("section", [72, 100, 300, 114], 600), "a heading").to.deep.equal([63.5, 107]);
         expect(wvOlvMarkAt("equation", [200, 100, 530, 120], 600)).to.deep.equal([538.5, 110]);
         expect(wvOlvMarkAt("equation", [200, 100, 598, 120], 600)).to.deep.equal([594.5, 110]);
     });

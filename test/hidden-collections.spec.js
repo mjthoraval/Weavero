@@ -1052,12 +1052,14 @@ describe("Weavero — hidden collections (per window)", () => {
             assert.equal(L.selection.selected.size, 2, "a right-click inside the selection keeps it");
             assert.equal(pop3.querySelector(".wv-hid-mgr-hideshow").getAttribute("label"), "Hide 2 →");
             try { pop3.hidePopup(); } catch (_) {}
-            // A fixed row: nothing movable selected, the item is disabled.
-            L.selection.clearSelection();
-            const pop4 = await ctx("left", L.getRowIndexByID("L" + LIB()));
-            assert.isOk(pop4, "the menu opened on My Library");
-            assert.equal(pop4.querySelector(".wv-hid-mgr-hideshow").getAttribute("disabled"), "true", "nothing movable: disabled");
-            try { pop4.hidePopup(); } catch (_) {}
+            // A fixed row (the last library shown) cannot be selected: no menu, whatever is selected. Until 2026-12-31 one came: its
+            // only entry disabled with nothing selected, and about the row selected before otherwise (hid-mgr-delete-filter.spec.js).
+            for (const before of [[], [A]]) {
+                L.selection.clearSelection();
+                for (const c of before) L.selection.toggleSelect(idxOf(L, c));
+                assert.isNull(await ctx("left", L.getRowIndexByID("L" + LIB())), "no menu on My Library, selected before: " + before.length);
+                assert.equal(L.selection.selected.size, before.length, "the selection stays");
+            }
         } finally {
             await closeMgr(mw);
             await wv._wvHidShow(win, LIB(), null, []);
@@ -1206,6 +1208,41 @@ describe("Weavero — hidden collections (per window)", () => {
         } finally {
             await closeMgr(mw);
             for (const c of [copy, untitled, D1, D]) { try { if (c) { const o = Zotero.Collections.get(c.id); if (o) await o.eraseTx(); } } catch (_) {} }
+            await wv._wvHidShow(win, LIB(), null, []);
+            await wv._wvHidHide([A, S], win);   // the running state: A and S hidden, B shown
+        }
+    });
+
+    // Found by reading (31 Dec 2026): Hide and Show of the menu read the selection again as they were pressed. A tree loaded
+    // again meanwhile (a deletion, a sync) keeps the selected row's number, not the row: another collection was hidden.
+    it("the manager's menu: Hide and Show act on the row it was opened on, whatever is selected since", async function () {
+        this.timeout(60000);
+        await wv._wvHidShow(win, LIB(), null, []);
+        const mw = await openMgr(), hidden = (o) => !!wv._wvHidIsHidden(o, win);
+        try {
+            const { left: L, right: R } = mw._wvHidMgrTrees;
+            /** The menu opened on `on` in `side`, `then` selected by code, Hide / Show pressed. */
+            const press = async (side, t, on, then) => {
+                assert.isTrue(await wvT.waitFor(() => idxOf(t, on) !== false && idxOf(t, then) !== false && !!rowEl(mw, side, idxOf(t, on)), 8000), "fixture: both on the " + side);
+                rowEl(mw, side, idxOf(t, on)).dispatchEvent(new mw.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, screenX: mw.mozInnerScreenX + 80, screenY: mw.mozInnerScreenY + 80 }));
+                const p = await wvT.waitFor(() => { const m = mw.document.getElementById("wv-hid-mgr-menu"); return m && m.state !== "closed" ? m : null; }, 3000);
+                assert.isOk(p, "fixture: the menu");
+                assert.isTrue(t.selection.isSelected(idxOf(t, on)), "fixture: opened on that row");
+                t.selection.select(idxOf(t, then));
+                assert.isTrue(t.selection.isSelected(idxOf(t, then)) && !t.selection.isSelected(idxOf(t, on)), "fixture: another row selected");
+                p.querySelector(".wv-hid-mgr-hideshow").dispatchEvent(new mw.Event("command", { bubbles: true }));
+                try { p.hidePopup(); } catch (_) {}
+                await wvT.waitFor(() => !p.isConnected, 2000);
+            };
+            await press("left", L, A, B);
+            await wvT.waitFor(() => hidden(A) || hidden(B), 8000);
+            assert.deepEqual([hidden(A), hidden(B)], [true, false], "[A, B] hidden: the one the menu was opened on");
+            await wv._wvHidHide([B], win);
+            await press("right", R, A, B);
+            await wvT.waitFor(() => !hidden(A) || !hidden(B), 8000);
+            assert.deepEqual([hidden(A), hidden(B)], [false, true], "[A, B] hidden: Show gave back the one the menu was opened on");
+        } finally {
+            await closeMgr(mw);
             await wv._wvHidShow(win, LIB(), null, []);
             await wv._wvHidHide([A, S], win);   // the running state: A and S hidden, B shown
         }

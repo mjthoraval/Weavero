@@ -43,3 +43,29 @@ describe("modules/add-like -- the older item without a DOI", () => {
         for (const [v, tail] of [["II", ", vol. 2."], ["II", ", vol. II."], ["2", ", vol. 2."]]) expect(own(v, tail), v + tail).to.equal(true);
     });
 });
+
+describe("modules/add-like -- the older item of the target library, another library having the paper with its DOI", () => {
+    let find: typeof import("../../src/modules/add-like").wvAmFindLike, rm: typeof import("../../src/lib/ref-match");
+    before(async () => {
+        Object.defineProperty(G, "Zotero", { value: { locale: "en-US", ItemTypes: { getName: () => "journalArticle" }, Prefs: { get: () => undefined }, debug() {}, logError(e: unknown) { throw e; } }, configurable: true, writable: true });
+        find = (await import("../../src/modules/add-like")).wvAmFindLike;
+        rm = await import("../../src/lib/ref-match");
+    });
+    after(() => { if (had) Object.defineProperty(G, "Zotero", had); else delete G.Zotero; });
+
+    it("the DOI printed once, twice, or more, in any case: the older item is found each time (rolling review M3)", async () => {
+        const base = { title: "Rain on invented roads and flat roofs", first: "Alder", date: "2012", volume: "12", pages: "101-110", publicationTitle: "Journal of Drops", itemType: "journalArticle" };
+        const ix = rm.wvRefIndexNew(), D = "10.5555/drops.2012.5";
+        rm.wvRefIndexPut(ix, { id: 1, lib: 1, ...base } as never);
+        rm.wvRefIndexPut(ix, { id: 2, lib: 2, ...base, title: "Rain on invented roads", DOI: D } as never);
+        const load = async (id: number) => ({ id, deleted: false, isRegularItem: () => true, getField: () => "", getDisplayTitle: () => base.title, getCreators: () => [] });
+        const T = "Alder, A. (2012). Rain on invented roads and flat roofs. Journal of Drops 12, 101-110. ";
+        for (const end of ["", "doi:" + D, "doi:" + D + " https://doi.org/" + D, "doi:" + D.toUpperCase().replace("DROPS", "Drops") + ". https://doi.org/" + D + " (" + D + ")"]) {
+            const got = await find(Promise.resolve(ix), load as never, 1, T + end, [D]);
+            expect(got && got.id, end || "none").to.equal(1);
+        }
+        expect(await find(Promise.resolve(ix), load as never, 1, T, [""]), "an empty DOI").to.include({ id: 1 });
+        // A letter that is two in small letters, before the DOI: the search ends, and the DOI goes.
+        expect(await find(Promise.resolve(ix), load as never, 1, T + "\u0130".repeat(20) + " " + D, [D]), "dotted capital I").to.include({ id: 1 });
+    });
+});

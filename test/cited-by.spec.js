@@ -342,7 +342,7 @@ describe("Weavero — Cited by", function () {
 
     it("a numbered list's entries run together: each next number cuts, whatever follows it", function () {
         // AIP: most labels glued to an initial and a space ("1D. Liu"), some to a hyphenated
-        // initial, a title, a bare surname (EN3LJQ96, E7GR9W3T in the survey).
+        // initial, a title, a bare surname (two papers of the survey).
         const aipEntries = ["D. Liu and T. Tran, “Emergence of two lamellas,” Appl. Phys. Lett. 112, 203702 (2018).",
             "G. Riboux and J. M. Gordillo, “Experiments of drops impacting a smooth solid surface,” Phys. Rev. Lett. 113, 024507 (2014).",
             "E. Villermaux and B. Bossa, “Drop fragmentation on impact,” J. Fluid Mech. 668, 412 (2011).",

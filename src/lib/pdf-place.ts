@@ -5,7 +5,8 @@
 // zoom at page width is worked out again, and pdf.js scrolls to the place it had noted: a link from the library
 // selected its annotation and left the PDF where it was (issue #60's symptom again, found 2026-12-26).
 // Upstream: pdf.js web/pdf_viewer.js, update() -> _updateLocation(), #setScaleUpdatePages().
-// Guard: test/annotation-link-navigate.spec.js "the tab coming up narrower".
+// Guards: test/annotation-link-navigate.spec.js "the tab coming up narrower"; test/reader-land-hidden.spec.js for Weavero's
+// own scroll (_wvOutlineScrollToRect).
 
 export type PdfPlaceView = { _iframeWindow?: { document?: { hidden?: boolean }; PDFViewerApplication?: { pdfViewer?: { update?: () => void } } } } | null | undefined;
 

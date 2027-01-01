@@ -1,4 +1,4 @@
-/* global describe, it, before, after, afterEach, assert, Zotero, Components, wvT */
+/* global describe, it, before, after, afterEach, assert, Zotero, Services, Components, wvT */
 
 // The right-click menu of a folder and of a bookmark in the reader's Bookmarks pane: found by hand 2026-12-25 on
 // 1.4.0-dev.27, Escape left it open once a row was selected (repaired since: "a menu open over the list has the keys", in
@@ -169,6 +169,44 @@ describe("Weavero — the right-click menu of a row of the reader's Bookmarks", 
                 if (own) wv._bmPromptName = ask; else delete wv._bmPromptName;
                 for (const f of wv._bmReaderDoc(att.libraryID, att.key).local.filter((n) => String(n.name).startsWith("WV-TEST made"))) await wv._bmReaderRemove(att.libraryID, att.key, f.id);
             }
+        });
+
+        // The same review, 12271831-1 M1 and M2.
+        it("a web link has Open and no Show in Library, in the library's list and under Elsewhere", async function () {
+            const link = await wv._bmReaderAdd(att.libraryID, att.key, { type: "url", url: "https://example.org/wv-test-row-menu-else", label: "WV-TEST else link" }, { allowDuplicate: true });
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvNavigateReaderBookmark"), go = wv._wvNavigateReaderBookmark, opened = [];
+            wv._wvNavigateReaderBookmark = (_r, b) => { opened.push(b.url); };
+            try {
+                await show("both");
+                assert.isOk(await wvT.waitFor(() => row(link.id), 5000, 20), "fixture: the link's row");
+                const seen = [await menuOf(row(LIBB.id)), await menuOf(row(link.id))].map((all) => ["Open", "Show in Library"].map((l) => all.filter((x) => x === l).length));
+                assert.deepEqual(seen, [[1, 0], [1, 0]]);
+                await rightClick(row(link.id));
+                wvT.realClick(iwin, Array.from(list().querySelectorAll(":scope > .wv-ctx-item")).find((m) => m.textContent.trim() === "Open"));
+                assert.deepEqual(opened, [link.url]);
+            }
+            finally {
+                if (own) wv._wvNavigateReaderBookmark = go; else delete wv._wvNavigateReaderBookmark;
+                await wv._bmReaderRemove(att.libraryID, att.key, link.id);
+            }
+        });
+
+        it("Delete Folder in the document counts what is in its subfolders", async function () {
+            const id = await wv._bmReaderAddFolder(att.libraryID, att.key, "local", "WV-TEST outer");
+            const outer = wv._bmReaderDoc(att.libraryID, att.key).local.find((n) => n.id === id);
+            outer.children = [{ id: "wv-TestRmI", type: "folder", name: "WV-TEST deep", children: ["1", "2", "3"].map((n) => ({ id: "wv-TestRmI" + n, type: "url", url: "https://example.org/" + n, label: n })) }];
+            const want = wv._bmCountDescendants(outer), was = Services.prompt, asked = [];
+            assert.isAbove(want, 1, "fixture");
+            try {
+                await show("both");
+                await rightClick(row(id));
+                Services.prompt = /** @type {any} */ ({ confirm: (_w, _t, text) => { asked.push(text); return false; } });
+                wvT.realClick(iwin, Array.from(list().querySelectorAll(":scope > .wv-ctx-item")).find((m) => m.textContent.trim().startsWith("Delete Folder")));
+            }
+            finally { Services.prompt = was; }
+            await wv._bmReaderRemove(att.libraryID, att.key, id);
+            assert.lengthOf(asked, 1, "asked");
+            assert.match(asked[0], new RegExp("\\b" + want + "\\b"));
         });
 
         it("the document's own rows keep the document's menu", async function () {

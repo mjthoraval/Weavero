@@ -38,6 +38,7 @@ import { WV_OBJ_THEMED } from "./constants";
 import type { OlvEntry, OlvReader, OlvRow, OlvState } from "./outline-objects";
 import type { OutlinePicturesMixin } from "./outline-pictures";
 import type { OutlineRowsMixin } from "./outline-rows";
+import { olvCount, olvCountAt } from "./outline-sections";
 
 /* 16-px drawings of Weavero's own (Zotero has none for these), on whole pixels. The first is
    Zotero's Outline icon (reader res/icons/20/outline.svg) redrawn for 16 px. */
@@ -88,7 +89,7 @@ export const WV_OLV_LINE_CSS = [
 ];
 
 /** A figure, a table or an equation on one line, in `row`: its icon, its label, the start of its
- *  caption, its page. */
+ *  caption, how many places name it, its page. */
 export function olvOne(row: HTMLElement, o: WvDocObject, page: string | null): void {
     const idoc = row.ownerDocument, caption = wvOlvCaption(o);
     const ic: HTMLElement = wvHtmlEl(idoc, "span", "wv-olv-one-ic", undefined, row);
@@ -97,6 +98,8 @@ export function olvOne(row: HTMLElement, o: WvDocObject, page: string | null): v
     const text: HTMLElement = wvHtmlEl(idoc, "span", "wv-olv-one-text", undefined, row);
     wvHtmlEl(idoc, "span", "wv-olv-one-label", o.label, text);
     if (caption) text.append(" " + caption);
+    const count = olvCount(idoc, o);
+    if (count) row.append(count);
     if (page !== null) wvHtmlEl(idoc, "span", "wv-outline-page", page, row);
     // While its picture shows, the tooltip is set aside (cite-preview.ts); it stays for want of one.
     if (caption) row.setAttribute("title", o.caption);
@@ -238,7 +241,7 @@ export class OutlineLinesMixin {
         // Capture: before the row's own click, which is the outline's.
         wvListen(tree, "lazy:olv-lines-click", "click", (e: MouseEvent) => {
             const line = lineOf(e), t = e.target as Element;
-            if (!live()) return;
+            if (!live() || olvCountAt(e)) return;
             if (!line) { if (t.closest(".wv-outline-row") && !t.closest(".wv-outline-twisty")) this._wvOlvLineOff(st, tree); return; }
             e.stopPropagation();
             const where = this._wvOpenWhere(e);

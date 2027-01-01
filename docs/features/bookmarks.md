@@ -24,7 +24,9 @@ Every Bookmarks icon is Weavero's ribbon, its lower half amber like the filter f
 
 ## Library bookmarks
 
-The **Bookmarks** dropdown keeps **items, collections, saved searches, whole libraries and web addresses**. Right-click a collection or a library in the tree for **Bookmark Collection** / **Bookmark Library**.
+The **Bookmarks** dropdown keeps **items, collections, saved searches, whole libraries and web addresses**. Right-click a collection or a library in the tree for **Bookmark Collection** / **Bookmark Library**; with several selected, each gets its bookmark.
+
+On Zotero 11, a bookmark clicked in a document opens in the library tab that already shows its library, as Zotero's own links do (the one used last, if several do), and your other library tabs keep their place. With no such tab, it opens in the library tab used last. In a library tab's own Bookmarks, a collection, a saved search or a library opens in that tab.
 
 ## Document bookmarks
 
@@ -36,9 +38,9 @@ The reader's Bookmarks panel can also show your library bookmarks (optional): a 
 
 ## Organizing bookmarks
 
-- **Folders and drag and drop**: sort either list into folders and subfolders; reorder, nest (folders spring open on hover), and drag annotations, text selections, or items, collections, searches and libraries straight in.
+- **Folders and drag and drop**: sort either list into folders and subfolders; reorder, nest (folders spring open on hover), and drag annotations, text selections, or items, collections and saved searches straight in (libraries too on Zotero 10; on Zotero 11 right-click one → *Bookmark Library*).
 - **Search and filter**: each list has a search field and a **funnel** that filters by annotation type, color, tags and author.
-- **Rename, edit and reset**: rename a bookmark without touching what it points at; *Reset to Default Name* gives back the live name. Edit its comment too: a bookmark of an annotation shows the annotation's own comment, so editing it changes that comment in Zotero (*Edit → Undo* in the main window reverts it); any other bookmark keeps its comment in Weavero's data.
+- **Rename, edit and reset**: rename a bookmark without touching what it points at; *Reset to Default Name* gives back the live name. Edit its comment too: a bookmark of an annotation shows the annotation's own comment, so editing it changes that comment in Zotero (this has no undo step: *Undo* takes back the change made before it); any other bookmark keeps its comment in Weavero's data.
 - **Missing targets**: a bookmark whose target was deleted shows dimmed and struck through, with a ⚠ badge.
 - **Hover card**: rest the pointer on a row for a card with its kind, color, page label, text, comment, tags, source document and date created.
 - **Hidden while empty** (optional, for each list): the collections-pane button or the reader tab stays hidden until you add the first bookmark.
@@ -49,7 +51,7 @@ What you do to bookmarks can be undone, with <kbd>Ctrl/Cmd</kbd>+<kbd>Z</kbd>: s
 
 ## The collections pane's funnel
 
-A **funnel** in the collections pane's toolbar chooses what the pane shows, in each window: only some kinds of rows (collections, saved searches, feeds, the special rows such as Duplicate Items and Trash) and only some libraries. Click to show only one, Alt+click to hide it. Type in the *Group Libraries* field to find a group; right-click a group for **Pin Library**, which keeps it as a tile beside My Library (**Unpin Library** takes it off).
+A **funnel** in the collections pane's toolbar chooses what the pane shows, in each window: only some kinds of rows (collections, saved searches, feeds, the special rows such as Duplicate Items and Trash) and only some libraries. Click to show only one, Alt+click to hide it; a click on a hidden one brings it back. Type in the *Group Libraries* field to find a group; right-click a group for **Pin Library**, which keeps it as a tile beside My Library (**Unpin Library** takes it off).
 
 It is at the end of Zotero's “Filter Collections” field, which the magnifier opens, or next to the magnifier, where it stays, with a dot, while a filter is on. Each window's filter is saved with its session.
 

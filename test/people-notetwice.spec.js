@@ -23,7 +23,7 @@ describe("Weavero — Researchers: a note open in another editor too", function 
     const lib = () => doc.getElementById("zotero-note-editor");
     const line = () => { const b = box(), l = b && b.querySelector(".wv-pp-twice"); return l && !l.hidden && l.getClientRects().length ? l : null; };
     const inst = (ed) => (ed ? ed.getCurrentInstance() : null);
-    const page = (ed) => ed.querySelector("iframe").contentWindow;
+    const page = (ed) => ed.querySelector("iframe#editor-view").contentWindow;
     const core = (i) => { const p = i._iframeWindow.wrappedJSObject._currentEditorInstance; return p && p.instanceID === i.instanceID ? p._editorCore : null; };
     const text = (ed) => { const i = inst(ed), c = i && core(i); return c && c.view ? String(c.view.state.doc.textContent) : ""; };
     const saved = () => String(note.getNote()).replace(/<[^>]*>/g, "").trim();
@@ -43,7 +43,7 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         for (let kept = 0, n = 0; kept < 4 && n < 60; n++) {
             const c = w.browsingContext.topChromeWindow, there = d.activeElement === pm && !!c.document.activeElement && c.document.activeElement.closest("note-editor") === ed;
             kept = there ? kept + 1 : 0;
-            if (!there) { c.focus(); ed.querySelector("iframe").focus(); w.focus(); pm.focus(); }
+            if (!there) { c.focus(); ed.querySelector("iframe#editor-view").focus(); w.focus(); pm.focus(); }
             await wvT.sleep(50);   // fixed-wait: the focus is to stay for a while.
         }
         d.getSelection().selectAllChildren(pm.lastElementChild); d.getSelection().collapseToEnd();
@@ -1165,7 +1165,266 @@ describe("Weavero — Researchers: a note open in another editor too", function 
         assert.isAbove(slow, 0, "fixture: slowed");
         assert.isAbove(c.refused, 0, "the old page takes no key once its words are saved");
         await allIn(c);
-        for (const k of c.seen) assert.strictEqual(body().split(k).length, 2, k + " once");
+        for (const k of c.seen) assert.strictEqual(body().split(k).length, 2, k + " once, of " + c.seen.length + ", in " + body());
+    });
+
+    // notedouble373, 2026-12-31: the last words of the editor let go of still waited for the database when the next one was
+    // drawn, from the note without them. Written then, they were taken for a change made elsewhere: the line typed in was there
+    // twice, once as each editor had it. Seen when the database was held for longer than the 500 ms of the case above. Made again by
+    // itself, it waits for that save in Zotero already: that case keeps it so.
+    for (const how of ["asked for again", "made again by itself"]) it("ours " + how + " while its last word waits for the database: the line typed in is there once, with every word", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        await keys(ours(), " one");
+        let db = "";
+        for (const b = wvT.budget(20000); !/note one</.test(db) && !b.over();) { db = await inDB(); await wvT.sleep(50); }
+        assert.match(db, /<p>Reading note one<\/p>/, "fixture: the first word is in the database");
+        const first = inst(ours()), old = core(first);
+        let free = () => {}, again = null, early = false;
+        const held = new Promise((r) => { free = () => r(undefined); });
+        const long = Zotero.DB.executeTransaction(async () => { await held; });
+        try {
+            await keys(ours(), " two");
+            again = how === "asked for again" ? ours().initEditor() : first.reinit();
+            // Drawn at once from the note without the word, it takes the next one; or it waits for the note to have it.
+            early = !!await wvT.waitFor(() => { const i = inst(ours()), c = i && core(i); return c && c !== old && c.view && !c.readOnly ? true : null; }, 2000, 30);
+            if (early) await keys(ours(), " three");
+            assert.notInclude(await inDB(), "two", "fixture: the word waits still");
+        }
+        finally { free(); }
+        await long;
+        await again;
+        await writable(ours, /Reading/);
+        if (!early) await keys(ours(), " three");
+        await both(/<p>Reading note one two three<\/p>/, START + " one two three");
+    });
+
+    // notedouble373, 2026-12-31: the same moment, the next editor being Zotero's own. It was drawn without the word, and its page
+    // was put back to our text once that was written: what had been typed in it was gone.
+    /** The database held until `free()`; `then`: what is done in that transaction last. */
+    function holdDB(then = async () => {}) {
+        let free = () => {};
+        const held = new Promise((r) => { free = () => r(undefined); });
+        const over = Zotero.DB.executeTransaction(async () => { await held; await then(); });
+        return { free, over };
+    }
+    async function leave(how = "the tab closed") {
+        const i = inst(ours());
+        if (how === "another row") hit(row(W1)); else wv._wvPeopleTabClose(win);
+        await until(() => !ours() || inst(ours()) !== i, "left");
+    }
+    /** The note opened in a tab of Zotero's: its editor, drawn, and the times it was given the note's text again. */
+    async function openTheirs() {
+        const had = new Set(editors());
+        win.ZoteroPane.openNote(note.id, { openInWindow: false });
+        let theirs = null;
+        await until(() => { theirs = editors().find((x) => !had.has(x) && !x._readOnly && core(x) && core(x).view); return !!theirs; }, "Zotero's editor", 40000);
+        const t = /** @type {any} */ ({ inst: theirs, ed: theirs._iframeWindow.browsingContext.embedderElement.closest("note-editor"), again: 0 }), real = theirs.applyIncrementalUpdate;
+        theirs.applyIncrementalUpdate = function (...a) { t.again++; return real.apply(this, a); };
+        return t;
+    }
+    /** `html` in the note, in the database and on the page of `ed`, and nothing written after. */
+    async function there(ed, html) {
+        const words = html.replace(/<[^>]*>/g, "");
+        await until(() => body().includes(html) && text(ed) === words, () => "note: " + body() + " | page: " + text(ed), 20000);
+        await wvT.sleep(1500);   // fixed-wait: an echo would come a second after.
+        assert.include(body(), html);
+        assert.strictEqual(text(ed), words, "on its page");
+        assert.include(await inDB(), html, "in the database");
+        assert.strictEqual(saved().replace(/\n/g, ""), words, "and nothing else");
+    }
+    for (const how of ["another row", "the tab closed"]) it("ours left by " + how + " while its last word waits for the database, then the note opened in Zotero's own editor: that word and those typed there are in it", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const h = holdDB(), N = /** @type {any} */ (Zotero.Notes), fake = { instanceID: "wv-test-editor-4", _item: null, _readOnly: true };
+        try {
+            await keys(ours(), " ours");
+            await leave(how);
+            const t = await openTheirs();
+            await keys(t.ed, " theirs");
+            // An editor of another note starts in between: it changes nothing here.
+            N.registerEditorInstance(fake);
+            await wvT.sleep(0);   // fixed-wait: its note is asked for at the end of this turn.
+            h.free(); await h.over;
+            await there(t.ed, "<p>" + START + " ours theirs</p>");
+            assert.strictEqual(t.again, 0, "its page is not drawn anew under the caret");
+            assert.deepEqual(saves, [t.inst.instanceID, t.inst.instanceID], "our word written once, then theirs");
+        }
+        finally { h.free(); await N.unregisterEditorInstance(fake); }
+    });
+
+    // 2026-12-31: Zotero's editor has the note's text from before our word was put in it. Any news of the note then, its text not
+    // said, drew its page anew: what had just been typed there was gone, from the note too. News sent while a transaction is
+    // open comes at its end.
+    for (const left of [true, false]) it("our last word waits for the database, " + (left ? "ours left" : "ours still there") + ", the note opened and typed in in Zotero's own editor, then news of the note that does not say its text: every word stays", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const h = holdDB();
+        try {
+            await keys(ours(), " ours");
+            if (left) await leave();
+            const t = await openTheirs();
+            await keys(t.ed, " theirs");
+            await Zotero.Notifier.trigger("refresh", "item", [note.id]);
+            h.free(); await h.over;
+            await there(t.ed, "<p>" + START + " ours theirs</p>");
+            assert.strictEqual(t.again, 0, "its page is not drawn anew under the caret");
+        }
+        finally { h.free(); }
+    });
+
+    for (const when of ["being written when that one opens", "put in the note by a plugin after that one has opened"]) it("ours left with a word that waits, the note opened in Zotero's own editor, a change made elsewhere " + when + ": both are in it", async function () {
+        await twoLines();
+        const before = when.startsWith("being"), h = before ? await heldOutside(LONGER) : holdDB();
+        try {
+            await leave();
+            const t = await openTheirs();
+            if (!before) note.setNote(LONGER);
+            h.free(); await h.over;
+            await there(t.ed, "<p>First line, longer</p><p>" + START + " ours</p>");
+            await keys(t.ed, " on");
+            await there(t.ed, "<p>First line, longer</p><p>" + START + " ours on</p>");
+        }
+        finally { h.free(); }
+    });
+
+    it("ours left with a word that waits, the note opened in Zotero's own editor, then erased: no error, and it does not come back", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const Z = /** @type {any} */ (Zotero), crash = Z.crash, id = note.id, h = holdDB(async () => { await note.erase(); });
+        let crashed = 0;
+        Z.crash = () => { crashed++; };
+        try {
+            await keys(ours(), " ours");
+            await leave();
+            await openTheirs();
+            h.free(); await h.over;
+            await wvT.sleep(1500);   // fixed-wait: ours would be written, or refused, in that time.
+            assert.strictEqual(crashed, 0, "Zotero says nothing of an error");
+            assert.isNotOk(Zotero.Items.get(id), "gone");
+            assert.isNotOk(await Zotero.DB.valueQueryAsync("SELECT note FROM itemNotes WHERE itemID=?", [id]), "in the database too");
+        }
+        finally { h.free(); Z.crash = crash; }
+    });
+
+    /** The next `n` saves of the note refused, as Zotero does it: the note read again from the database. */
+    function refuse(n) {
+        const it_ = /** @type {any} */ (note), save = it_.save, Z = /** @type {any} */ (Zotero), crash = Z.crash, c = { tries: 0, most: n, end: () => { delete it_.save; Z.crash = crash; } };
+        Z.crash = () => {};   // said of a refused save, and stays set for the session
+        it_.save = async function (...a) {
+            if (c.tries >= c.most) return save.apply(this, a);
+            c.tries++;
+            await this.reload(null, true);
+            this._clearChanged();
+            throw new Error("WV-TEST refused");
+        };
+        return c;
+    }
+    for (const typed of ["nothing typed there", "a word typed there"]) it("ours left with a word that waits, the note opened in Zotero's own editor, that save refused twice, " + typed + ": every word is written", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const h = holdDB(), no = refuse(2);
+        try {
+            await keys(ours(), " ours");
+            await leave();
+            const t = await openTheirs();
+            h.free(); await h.over;
+            await until(() => no.tries === 2, "fixture: refused twice");
+            if (typed === "a word typed there") await keys(t.ed, " theirs");
+            await there(t.ed, "<p>" + START + " ours" + (typed === "a word typed there" ? " theirs" : "") + "</p>");
+        }
+        finally { h.free(); no.end(); }
+    });
+
+    // Review of notedouble373, 2026-12-31: Zotero had put the note back, and the second one was written as a stranger's.
+    it("ours left with two saves that wait, the note opened and typed in in Zotero's own editor, the first of them refused: every word is written, and that page stays", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const sent = sends(), h = holdDB(), no = refuse(1);
+        try {
+            await keys(ours(), " one");
+            await until(() => sent.n > 0, "the first is sent");
+            await keys(ours(), " two");
+            await leave();
+            const t = await openTheirs();
+            await keys(t.ed, " theirs");
+            h.free(); await h.over;
+            await there(t.ed, "<p>" + START + " one two theirs</p>");
+            assert.strictEqual(no.tries, 1, "fixture: refused");
+            assert.strictEqual(t.again, 0, "its page is not drawn anew under the caret");
+        }
+        finally { h.free(); no.end(); }
+    });
+
+    it("ours left with a word whose save is refused, the note opened and typed in in Zotero's own editor before the next try: every word is written, and that page stays", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const h = holdDB(), no = refuse(Infinity);
+        let go = () => {};
+        try {
+            await keys(ours(), " ours");
+            await leave();
+            h.free(); await h.over;
+            await until(() => no.tries > 1, "fixture: refused, and tried again");
+            const t = await openTheirs(), real = t.inst._save, allowed = new Promise((r) => { go = () => r(undefined); });
+            // Its own save is not to be refused: it waits until none is.
+            t.inst._save = async function (...a) { await allowed; return real.apply(this, a); };
+            await keys(t.ed, " theirs");
+            assert.notInclude(await inDB(), "ours", "fixture: not written yet");
+            no.most = 0;
+            await until(() => saves.length > 0, "ours is written");
+            go();
+            await there(t.ed, "<p>" + START + " ours theirs</p>");
+            assert.strictEqual(t.again, 0, "its page is not drawn anew under the caret");
+        }
+        finally { h.free(); go(); no.end(); }
+    });
+
+    it("ours left with a word whose save is refused, the note open nowhere: it is written all the same, and there when the note is opened again", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const h = holdDB(), no = refuse(1);
+        try {
+            await keys(ours(), " ours");
+            await leave();
+            h.free(); await h.over;
+            let db = "";
+            for (const b = wvT.budget(20000); !/note ours/.test(db) && !b.over();) { db = await inDB(); await wvT.sleep(50); }
+            assert.strictEqual(no.tries, 1, "fixture: refused");
+            assert.include(db, "<p>" + START + " ours</p>", "in the database");
+            await onPage();
+            await writable(ours, /Reading note ours$/);
+        }
+        finally { h.free(); no.end(); }
+    });
+
+    it("ours asked for again while its last word waits, that save refused: every word is written", async function () {
+        await newNote();
+        await onPage();
+        await writable(ours, /Reading/);
+        const first = inst(ours()), old = core(first), h = holdDB(), no = refuse(1);
+        try {
+            await keys(ours(), " two");
+            const again = ours().initEditor();
+            await until(() => { const i = inst(ours()), c = i && core(i); return c && c !== old && c.view && !c.readOnly; }, "the next one is drawn");
+            await keys(ours(), " three");
+            h.free(); await h.over; await again;
+            await until(() => no.tries === 1, "fixture: refused");
+            let db = "";
+            for (const b = wvT.budget(20000); !/two three/.test(db) && !b.over();) { db = await inDB(); await wvT.sleep(50); }
+            await wvT.sleep(1500);   // fixed-wait: what comes after it would take a word out.
+            assert.include(await inDB(), START + " two three", "in the database");
+            assert.include(text(ours()), START + " two three", "on the page");
+        }
+        finally { h.free(); no.end(); }
     });
 
     // The start of the first came after ours was drawn: the page went over to it, for good once nobody looked any more.

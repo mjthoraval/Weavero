@@ -768,7 +768,7 @@ describe("lib/ref-cites -- wvRefCites()", () => {
     });
     it("a paper of \"[N]\": values in a round bracket are none, whichever number Zotero linked; words in it, or a \"[N]\" beside it, keep it", () => {
         expect(amongSquares(40, [["is centered at (250, ", "50", ") in the domain."], ["Re = (9, ", "17", ", 33, 65) here."], ["Bond numbers ", "(22, 24)", " are."]], ["50", "17", "22"])).to.deep.equal([[], [], []]);
-        // A6E66LZE, JE6VXSCV
+        // Two other papers.
         expect(amongSquares(40, [["Example 10.1.27 (", "36", ", Proposition 3.11) Consider"], ["described using an expression ", "(8) [8]", ", in which"], ["as proved before ", "(24, Section 2)", " here"], ["as proved before ", "(5, Section 2)", " here"]], ["36", "8", "24", "5"]))
             .to.deep.equal([["36"], ["(8) [8]"], ["(24, Section 2)"], ["(5, Section 2)"]]);
     });

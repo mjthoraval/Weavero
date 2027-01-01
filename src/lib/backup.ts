@@ -26,7 +26,8 @@
 //                             its previous generation (tab-groups.ts; the .bak
 //                             is the only copy of a group a write lost, so it
 //                             is kept)
-//     outline-eval.json       developer outline verdicts (outline-eval.ts)
+//     outline-eval.json       outline verdicts of a developer tool removed in 1.4.0; nothing
+//                             reads or writes the file any more, a backup still keeps it
 //     feeds/settings.json     names, followed authors, alerts, watched papers,
 //                             citation alerts (feeds.ts)
 //     feeds/alerts.json       the alerts file export, which keeps what
@@ -51,6 +52,7 @@
 //                             (pane.ts, migrated once)
 //     people-tabs.json        the People tab of each window (people.ts)
 //     suggested-tabs.json     the Suggested tab of each window (suggested.ts)
+//     libover-tabs.json       the Library Overview tab of each window (libover.ts)
 //     people-map-places.json  where the people of the map of all stand (people-map-net.ts)
 //     recently-closed.json    the windows and groups closed last, their
 //                             documents by this computer's item numbers
@@ -135,6 +137,7 @@ const FILES: Record<string, WvBkClass> = {
     "hidden-collections.json": "session",
     "people-tabs.json": "session",
     "suggested-tabs.json": "session",
+    "libover-tabs.json": "session",
     "people-map-places.json": "session",
     "recently-closed.json": "session",
     "feeds/scores.json": "cache",
@@ -232,6 +235,15 @@ export function wvBkParseName(name: string): { day: string; n: number; reason: s
     return { day: m[1] + "-" + m[2] + "-" + m[3], n: m[7] ? +m[7] : 0, reason: m[8], at };
 }
 
+/** Whether state.json's `state` says that the restore staged at `stagedAt` is over: done or cancelled (`pendingDone`, its own
+ *  time), or called off by a start that could neither read nor remove its file (`pendingOffBefore`: all those staged up to then). */
+export function wvBkPendingOver(state: { pendingDone?: unknown; pendingOffBefore?: unknown } | null | undefined, stagedAt: unknown): boolean {
+    if (!state) return false;
+    if (stagedAt && state.pendingDone === stagedAt) return true;
+    const off = state.pendingOffBefore;
+    return Number.isSafeInteger(off) && (off as number) > 0 && !(typeof stagedAt === "number" && stagedAt > (off as number));
+}
+
 /** The local calendar day of `ms` ("YYYY-MM-DD"): a daily backup is one per day. */
 export function wvBkLocalDay(ms: number): string {
     const d = new Date(ms);
@@ -306,13 +318,15 @@ export const WV_BK_KEY_PREFS: readonly string[] = ["openalexApiKey", "semanticSc
  *  backup, never restored -- a migration's done-marker (restored unset, the
  *  migration would run again), the window-id counter (only grows; windows.json
  *  is not restored), the Zotero 11 window-transfer stamp (keyed to
- *  windows.json's time), and the "_" ones (the Settings pane's folds, a
- *  reopen request). Also WV_BK_KEY_PREFS. */
+ *  windows.json's time), the lists of the app links whose question Weavero itself
+ *  turned off (lib/app-link-prompts.ts: from another state they would name a choice
+ *  of the user's, taken back at the next stop), and the "_" ones (the Settings
+ *  pane's folds, a reopen request). Also WV_BK_KEY_PREFS. */
 export function wvBkPrefExcluded(key: string): boolean {
     const k = String(key || "");
     if (!k || k.startsWith("_")) return true;
     if (/Migrated$/.test(k)) return true;
-    return k === "nextWindowId" || k === "windowsTransferred" || k === "defaultChildLegacyPending" || WV_BK_KEY_PREFS.includes(k);
+    return k === "nextWindowId" || k === "windowsTransferred" || k === "defaultChildLegacyPending" || k === "appLinkPromptsSkipped" || k === "appLinkHandlersSkipped" || WV_BK_KEY_PREFS.includes(k);
 }
 
 // ---- records and diffs ------------------------------------------------------

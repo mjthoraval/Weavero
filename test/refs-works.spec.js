@@ -142,11 +142,13 @@ describe("Weavero — references: several works under one number", function () {
         const rwin = reader._iframeWindow, b = list[1].rects[0];
         const position = { pageIndex: b[0], rects: list[1].rects.map((r) => r.slice(1)) };
         // Zotero's own citation: the entry whole, one reference.
-        const popup = Cu.waiveXrays(Cu.cloneInto({ type: "citation", position: { pageIndex: 0, rects: [[80, 690, 90, 700]] }, rect: [300, 200, 320, 212], references: [{ position, text: WHOLE, chars: Array.from(WHOLE).map((c) => ({ c })) }] }, rwin));
+        const popup = Cu.waiveXrays(Cu.cloneInto({ type: "citation", position: { pageIndex: 0, rects: [[80, 690, 90, 700]] }, rect: [300, 200, 320, 212], references: [{ sourceKey: "3.1", position, text: WHOLE, chars: Array.from(WHOLE).map((c) => ({ c })) }] }, rwin));
         pv._onSetOverlayPopup(popup);
         const rows = await wvT.waitFor(() => { const r = Array.from(rwin.document.querySelectorAll(".citation-popup .reference-row")); return r.length === 2 && r[1].querySelector(".wv-refs-row-mark") ? r : null; }, 15000, 50);
         assert.ok(rows, "two rows, decorated: " + rwin.document.querySelectorAll(".citation-popup .reference-row").length);
         assert.include(rows[0].textContent, "352, 318"); assert.include(rows[1].textContent, "69, 3839");
+        const keys = Array.from(popup.references, (r) => String(r.sourceKey));
+        assert.isTrue(keys.every((k) => k.startsWith("wv:")) && keys[0] !== keys[1], "a key each: " + keys);
         const kind = (r) => { const m = r.querySelector(".wv-refs-row-mark"); return m && m.getAttribute("data-wv-refs-kind"); };
         assert.equal(kind(rows[1]), "nopdf", "the second is in the library");
         assert.notEqual(kind(rows[0]), "nopdf", "the first is not");

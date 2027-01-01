@@ -8,10 +8,10 @@ import { assert, wvT, Zotero } from "./outline-spec-shim";
 // 2" joined with its title line, printed pages mapped through the page labels
 // (else a constant offset), kept only where the page shows the title, used
 // only when >= 60 % of them land -- and replaces Extracted when it finds more
-// of the book's chapters than Extracted does. Fixtures after EHBJ246M (Dalili,
-// thesis: chapter titles split over two heading lines), K7IKEXJK / 9SDPZZV3
-// (Extracted already has every chapter: unchanged), M23V7W4X (Schlichting:
-// the Contents does not land, gate failed).
+// of the book's chapters than Extracted does. Fixtures after a thesis
+// (chapter titles split over two heading lines), two books
+// (Extracted already has every chapter: unchanged) and a third
+// (the Contents does not land, gate failed).
 
 describe("Weavero — outline2.12: chapters from a book's Contents page", function () {
     let lib;
@@ -128,7 +128,7 @@ describe("Weavero — outline2.12: chapters from a book's Contents page", functi
         assert.deepEqual(flat(d.extracted), flat(h.extracted), "the outline a heading title gives");
     });
 
-    // W65XGWST (an edited volume): unnumbered chapters, each with its sections 1.1, 1.2 ..., then
+    // An edited volume: unnumbered chapters, each with its sections 1.1, 1.2 ..., then
     // Appendix A and B. Before: the two appendices alone were "the numbered chapters" (2 of 2, both
     // in Extracted: the Contents not used), and a section under an unnumbered chapter was an
     // orphan, one level up.
@@ -152,7 +152,7 @@ describe("Weavero — outline2.12: chapters from a book's Contents page", functi
         assert.deepEqual(shapeOf(a), CHAPTERS.concat([[0, "APPENDIX A DERIVATION OF THE FILM EQUATIONS"], [0, "APPENDIX B EXPERIMENTAL DATA"]]), JSON.stringify(shapeOf(a)));
     });
 
-    // 8A6JDUIL / IZTMRPH2: Zotero's own outline nests a chapter's title under a bare "CHAPTER 3";
+    // Two books: Zotero's own outline nests a chapter's title under a bare "CHAPTER 3";
     // and a "CHAPTER 3 <title>" the Contents lists at a wrong page. Before: neither was Extracted's
     // chapter, so the Contents replaced an Extracted that had every chapter (and, in the second
     // book, lost chapter 3).

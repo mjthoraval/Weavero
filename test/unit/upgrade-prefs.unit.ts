@@ -61,6 +61,19 @@ describe("test/upgrade/run.mjs -- the prefs of the Zoteros it starts", () => {
         }
     });
 
+    it("each Zotero has a temporary folder of its own, on every system", () => {
+        const dir = mkdtempSync(join(tmpdir(), "wv-tmp-")), was = process.env.TMPDIR;
+        try {
+            for (const system of ["linux", "win32", "darwin"]) {
+                const own = join(dir, system), env = ownHome(own, system);
+                for (const k of ["TMPDIR", "TMP", "TEMP"]) expect(env[k], system + " " + k).to.equal(join(own, "tmp"));
+                expect(existsSync(join(own, "tmp")), "made before the start").to.equal(true);
+            }
+            expect(process.env.TMPDIR, "this process keeps its own").to.equal(was);
+        }
+        finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+
     it("WV_UPG_PREFS changes a pref for one run", () => {
         process.env.WV_UPG_PREFS = JSON.stringify({ "media.webspeech.synth.test": false });
         const p = read(prefsJs("plan.json", "data"));

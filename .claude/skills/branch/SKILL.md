@@ -120,7 +120,9 @@ issues in flight at once:
      against the branch's plan and its decisions, once the branch is
      feature-complete, beside its test run (it found two faults a
      commit-by-commit reading missed, 2026-12-16). Blockers are fixed on the branch first;
-     the review's verdict goes in the merge report. A branch an agent
+     the review's verdict goes in the merge report, with the
+     result of each spec it expected to fail, run before the merge (a red one is
+     a finding). A split verdict: only the proven part merges. A branch an agent
      wrote: the reviewer (read-only, a fresh one) also gets the brief and
      the agent's report, treats the report as unverified claims, and
      returns what is missing, extra or misunderstood against the brief,
@@ -133,6 +135,12 @@ issues in flight at once:
      each row: moved, intended, or restored. A release tag merged back
      into `devline` too: git brought a deleted assertion with no conflict
      (2026-12-18).
+   - `npm run check:fixes -- <base>..<name>`: a `fix:` commit that changes
+     code has a test in it, or a `Guard:` line (an exemption gives its
+     reason). A row is answered in the merge report or by a commit that adds
+     the guard, never by rewriting history others already have. A test: commit
+     it lists as close by is opened: does it guard this fix? Older rows do not
+     block.
    - `npm run build` on the branch tip: its prebuild runs typecheck,
      `check:features`, `check:any`, `check:ignored`, `check:lint`, which targeted runs and
      unit tests skip (new `any` got through twice, 2026-12-07 and 11). A

@@ -28,10 +28,11 @@ import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSleep, wvTimeout } from "../lib/timers";
 import { wvFrontBack, wvFrontNow } from "../lib/front-back";
 import { wvLivePlugin } from "../lib/live";
+import { wvHoldWholeGroups } from "../lib/group-one-window";
 import { wvMenuItem, wvMMRegister, wvMenuImage, wvMMUnregister } from "../lib/menu";
 import { wvStoreWrite } from "../lib/store";
 import { wvUnsavedPref } from "../lib/unsaved";
-import { WvWindowStoreHold, wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvWindowLeaving, wvWinType, wvZoteroPinsTabs } from "../lib/windows";
+import { WvWindowStoreHold, wvFirstDocTab, wvFirstMovableIndex, wvIsFixedLibraryTab, wvIsLibraryTabID, wvLibraryTabPinned, wvMainWins, wvNativeWindows, wvWindowLeaving, wvWinType, wvZoteroPinsTabs, wvSelectOneThatStays } from "../lib/windows";
 import { wvAccelAny } from "../lib/keys";
 import { WV_NOVA_RING_GRADIENT, WV_NOVA_TAB_SELECTED_LIGHT, WV_NOVA_TAB_SELECTED_DARK, WV_NOVA_PILL_RADIUS } from "./constants";
 import { wvL10n, wvStr, wvDataLabel } from "../lib/l10n";
@@ -2329,8 +2330,7 @@ class _TabGroupsMixin {
                                 if (from >= 0) {
                                     const [m] = st.tabs.splice(from, 1);
                                     // Adjust for the removal when inserting later in the array.
-                                    let to = Math.min(target.index, st.tabs.length);
-                                    if (from < target.index) to = Math.max(0, to - 1);
+                                    const to = Math.min(from < target.index ? target.index - 1 : target.index, st.tabs.length);
                                     st.tabs.splice(to, 0, m);
                                     try { (this as any)._wvWTStabilizePinned(st); } catch (e) {}
                                     try { (this as any)._wvWTRenderStrip(tgtWin); } catch (e) {}
@@ -2417,16 +2417,18 @@ class _TabGroupsMixin {
      *  docshell swap finishes first. Until issue #91 (2026-12-17) the next move
      *  started after a fixed 500 ms: a move into a reader window stamps and
      *  places its tab only once that tab's reader is up, and a first tab that
-     *  loaded slowly landed after the second. */
+     *  loaded slowly landed after the second. A tab group that goes whole is held
+     *  until the last has arrived, and stays a group (lib/group-one-window.ts). */
     _wvMoveTabsInSequence(srcWin: WvMoveWin, ids: Array<string | number>, target: unknown) {
         let i = 0;
+        const release = wvHoldWholeGroups(this as never, srcWin as never, ids, target);
         const step = () => {
-            if (i >= ids.length || wvLivePlugin() !== this) return;
+            if (i >= ids.length || wvLivePlugin() !== this) { release(); return; }
             let p: unknown = null;
             try { p = this._wvMoveTabToTarget(srcWin, ids[i++], target); } catch (e) {}
-            if (i >= ids.length) return;
+            const last = i >= ids.length;
             let next = false;
-            const go = () => { if (next) return; next = true; wvTimeout(step, 500); };
+            const go = () => { if (next) return; next = true; if (last) release(); else wvTimeout(step, 500); };
             Promise.resolve(p).then(go, go);
             wvTimeout(go, 15000);
         };
@@ -2993,13 +2995,11 @@ class _TabGroupsMixin {
             // StampJoin also moves the dragged tab out of any prior group.
             this._wvTabGroupStampJoin(tt, g.id);
             this._wvTabGroupStampJoin(dt, g.id);
-            // Dragged tab sits right after the target.
+            // Dragged tab sits right after the target: the place asked for is the one before the move, Zotero counts the
+            // dragged tab out by itself (tabs.js move). Counted out here too, a tab from the left landed before the target.
             try {
                 const ti = Z._tabs.indexOf(tt);
-                const di = Z._tabs.indexOf(dt);
-                let pos = ti + 1;
-                if (di >= 0 && di < pos) pos--;
-                if (typeof Z.move === "function") Z.move(draggedID, pos);
+                if (ti >= 0 && typeof Z.move === "function") Z.move(draggedID, ti + 1);
             } catch (e) {}
             this._wvTabGroupApplyEverywhere();
             this._wvTGDbg("group-create from drop: " + targetID + " + " + draggedID);
@@ -3279,7 +3279,18 @@ class _TabGroupsMixin {
             try {
                 const cont = win.document.getElementById("tab-bar-container");
                 const cr = cont && cont.getBoundingClientRect();
-                if (e && typeof e.clientX === "number" && cr
+                // Let go outside the window and taken by nothing, it has left the
+                // bar, whatever place is still kept (a quick drag up, over the
+                // window's edge). Asked of the screen, as Zotero 11's bar does
+                // (tabBar.jsx handleDragEnd): the page's own point is negative
+                // on a title bar the system draws, and may be (0,0) off the window.
+                const sx = e && e.screenX, sy = e && e.screenY;
+                const left = !!(e && e.dataTransfer && e.dataTransfer.dropEffect === "none"
+                    && typeof sx === "number" && typeof sy === "number"
+                    && (sx <= win.screenX || sx >= win.screenX + win.outerWidth
+                        || sy <= win.screenY || sy >= win.screenY + win.outerHeight));
+                if (left) dropX = null;
+                else if (e && typeof e.clientX === "number" && cr
                         && e.clientX >= cr.left && e.clientX <= cr.right
                         && e.clientY >= cr.top && e.clientY <= cr.bottom) {
                     dropX = e.clientX;
@@ -3317,8 +3328,14 @@ class _TabGroupsMixin {
             if (multi && multi.length) {
                 // After the membership pass (80ms): cluster the rest of the
                 // selection behind the dragged tab and copy its group outcome.
+                // Released off the bar there is no outcome to copy: a Zotero with
+                // its own windows takes the dragged tab alone, and a loaded reader
+                // only once the new window is open (tabs.js moveToNewWindow). Still
+                // here at 150 ms, it took the others out of their group. They are
+                // only shown again.
+                const offBar = !createTarget && dropX === null;
                 win.setTimeout(() => {
-                    try { this._wvMultiDragSettle(win, tabID, multi); } catch (e2) {}
+                    try { if (offBar) this._wvMultiDragUnstow(win); else this._wvMultiDragSettle(win, tabID, multi); } catch (e2) {}
                 }, 150);
             }
         } catch (er) { this._wvTGDbg("dragend ERR=" + er); }
@@ -4448,21 +4465,18 @@ class _TabGroupsMixin {
     }
 
     /** Collect the {libraryID,itemKey} of every currently-open tab (across all
-     *  main + reader windows) stamped with `groupID`, de-duplicated. Used to
-     *  refresh a group's persistent member snapshot at save/park time so a
+     *  main + reader windows) stamped with `groupID`, one entry a TAB: two tabs
+     *  of one document are two members, and this list is all that is left of
+     *  them once they are closed. Used to refresh a group's persistent member snapshot at save/park time so a
      *  parked group remembers how many tabs it holds — the count shown in the
      *  tabs-menu Sessions/Groups list. `g.members` alone can be stale. */
     _wvTabGroupLiveMemberKeys(groupID: any) {
-        const seen = new Set<string>();
         const keys: any[] = [];
         try {
             this._wvTabGroupForEachOpenTab((t: any) => {
                 if (this._wvTabGroupStamp(t) !== groupID) return;
                 const k = this._wvTabGroupDeckKey(t);
                 if (!k || k.libraryID == null || !k.itemKey) return;
-                const dk = k.libraryID + ":" + k.itemKey;
-                if (seen.has(dk)) return;
-                seen.add(dk);
                 keys.push({ libraryID: k.libraryID, itemKey: k.itemKey });
             });
         } catch (e) {}
@@ -4636,17 +4650,14 @@ class _TabGroupsMixin {
                 if (this._wvReopeningGroups().has(g.id)) continue;
                 if (ids.has(g.id) && !elsewhere.has(g.id) && !(g as any).saved) {
                     // Snapshot members from THIS closing window's stamped tabs so
-                    // the parked group keeps its tab count for the menu list.
+                    // the parked group keeps its tab count for the menu list, and
+                    // each of two tabs of one document (_wvTabGroupLiveMemberKeys).
                     try {
-                        const seen = new Set<string>();
                         const keys: any[] = [];
                         for (const t of st.tabs) {
                             if (this._wvTabGroupStamp(t) !== g.id) continue;
                             const k = this._wvTabGroupDeckKey(t);
                             if (!k || k.libraryID == null || !k.itemKey) continue;
-                            const dk = k.libraryID + ":" + k.itemKey;
-                            if (seen.has(dk)) continue;
-                            seen.add(dk);
                             keys.push({ libraryID: k.libraryID, itemKey: k.itemKey });
                         }
                         if (keys.length) g.members = keys;
@@ -5091,6 +5102,7 @@ class _TabGroupsMixin {
             if (!tabs.length) return;
             reopenSet.add(groupID);
             const front = opts && opts.noFocus ? wvFrontNow(srcWin) : null;
+            for (const w of new Set(tabs.map((t) => t.w))) wvSelectOneThatStays(w, tabs.filter((t) => t.w === w).map((t) => t.id));
             for (const { w, id } of tabs) {
                 const newID = await w.Zotero_Tabs.moveToWindow(id, tgtWin);
                 const t = newID && tgtWin.Zotero_Tabs._tabs.find((x: any) => x.id === newID);
@@ -5153,6 +5165,8 @@ class _TabGroupsMixin {
             if (Z._tabs.every((t: any) => this._wvTabGroupStamp(t) === groupID)) return;
             const itemID = first.data && first.data.itemID;
             reopenSet.add(groupID);
+            // Before the first one goes, which the new window does itself.
+            wvSelectOneThatStays(home, (Z._tabs as Array<{ id: string }>).filter((t) => this._wvTabGroupStamp(t) === groupID).map((t) => t.id));
             const newWin: any = Zotero.openMainWindow({ movedTab: { windowID: Z.windowID, tabID: first.id } });
             let moved: any = null;
             for (let i = 0; i < 60 && !moved && !newWin.closed; i++) {
@@ -5185,7 +5199,7 @@ class _TabGroupsMixin {
             // Collect open members (STAMPED with this group, per-tab) in SOURCE
             // display order — a duplicate of a member's item that isn't itself in
             // the group is correctly left behind.
-            const entries: Array<{ itemID: number; isNote: boolean; srcTabID: any; fromWin: any; fromReader: boolean; skipReopen?: boolean }> = [];
+            const entries: Array<{ itemID: number; isNote: boolean; srcTabID: any; fromWin: any; fromReader: boolean; skipReopen?: boolean; copy?: boolean }> = [];
             const collectFrom = (w: any) => {
                 if (this._wvTabGroupIsReaderWin(w)) {
                     const st = w._wvWT;
@@ -5220,11 +5234,13 @@ class _TabGroupsMixin {
             } catch (e) {}
             // The same ITEM can be stamped in two windows (the split-dupe
             // case): close every copy, but reopen it in the target only once.
+            // Two in ONE window are two members, made by Duplicate Tab: both go.
             try {
-                const seenItems = new Set<any>();
+                const firstIn = new Map<number, unknown>();
                 for (const en0 of entries) {
-                    if (seenItems.has(en0.itemID)) en0.skipReopen = true;
-                    else seenItems.add(en0.itemID);
+                    if (!firstIn.has(en0.itemID)) firstIn.set(en0.itemID, en0.fromWin);
+                    else if (firstIn.get(en0.itemID) === en0.fromWin) en0.copy = true;
+                    else en0.skipReopen = true;
                 }
             } catch (e) {}
             if (!entries.length) return;
@@ -5300,7 +5316,7 @@ class _TabGroupsMixin {
                                 // load left the tab rendered at the END for
                                 // seconds. Reposition immediately; content
                                 // loads in place.
-                                this._wvWTMountTab(tgtWin, en2.itemID, { allowDuplicate: false, select: false });
+                                this._wvWTMountTab(tgtWin, en2.itemID, { allowDuplicate: !!en2.copy, select: false });
                                 const st2 = tgtWin._wvWT;
                                 if (st2 && st2.tabs) {
                                     // Stamp the arrival DIRECTLY (newest unstamped
@@ -5620,9 +5636,11 @@ class _TabGroupsMixin {
                         // open for this item stays a SEPARATE, ungrouped tab — flag
                         // it excluded so the grouping (which keys off the item) won't
                         // pull it in — then open a FRESH copy as the group's own tab.
+                        // A tab in a live group stays in it: another group's, or the
+                        // copy of this very document just opened for this one.
                         for (const t of Z._tabs) {
                             const k = (this as any)._tabPinKey(t);
-                            if (k && k.libraryID === m.libraryID && k.itemKey === m.itemKey) {
+                            if (!this._wvTabGroupLiveStamp(t) && k && k.libraryID === m.libraryID && k.itemKey === m.itemKey) {
                                 try { (t as any)._wvGroupExcluded = true; } catch (e) {}
                             }
                         }
@@ -5708,7 +5726,7 @@ class _TabGroupsMixin {
                     // a FRESH copy as the group's tab.
                     for (const t of (win._wvWT.tabs || [])) {
                         const k = this._wvTabGroupDeckKey(t);
-                        if (k && k.libraryID === m.libraryID && k.itemKey === m.itemKey) {
+                        if (!this._wvTabGroupLiveStamp(t) && k && k.libraryID === m.libraryID && k.itemKey === m.itemKey) {
                             try { (t as any)._wvGroupExcluded = true; } catch (e) {}
                         }
                     }
@@ -5854,7 +5872,11 @@ class _TabGroupsMixin {
             // Open them together in ONE new reader window (membership preserved →
             // they regroup there). _wvOpenItemsInNewReaderWindow focuses it.
             Zotero.debug("[Weavero][move-group] opening " + entries.length + " entr(ies) in a new reader window: " + JSON.stringify(entries));
-            try { await (this as any)._wvOpenItemsInNewReaderWindow(entries); }
+            try {
+                await (this as any)._wvOpenItemsInNewReaderWindow(entries);
+                // A parked group: no longer to come back with the window it was closed with.
+                if (!open.length && this._wvTabGroupOpenCount(groupID)) (this as unknown as { _wvClosedForgetGroup(id: string): void })._wvClosedForgetGroup(groupID);
+            }
             catch (e) { Zotero.debug("[Weavero][move-group] _wvOpenItemsInNewReaderWindow THREW: " + e); }
         } catch (e) { Zotero.debug("[Weavero] _wvTabGroupMoveToNewWindow err: " + e); }
         finally {
@@ -6545,7 +6567,7 @@ class _TabGroupsMixin {
                         ev.stopPropagation();
                         const p: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
                         if (!p) return;
-                        if (isReader) p._wvWTSwitch(win, en.id);
+                        if (isReader) p._wvWTSwitch(win, en.id, { fetch: true });
                         else if (win.Zotero_Tabs) win.Zotero_Tabs.select(en.id);
                         p._wvTabGroupHideHoverPreview(win);
                     } catch (er) {}
@@ -6765,7 +6787,7 @@ class _TabGroupsMixin {
                 mvPop.addEventListener("mouseover", () => { try { cancelFlyClose(); } catch (er) {} }, true);
                 panel.addEventListener("popuphidden", () => { try { cancelFlyClose(); mvPop.hidePopup(); } catch (er) {} }, { once: true });
             } catch (e) {}
-            // "Copy N links in group" — zotero://open links for every member
+            // "Copy N links in group" — zotero://open links for every member that has one
             // (Weavero's copy-link feature), like Firefox's copy-links entry.
             if ((this as any)._getEnableCopyItemLink && (this as any)._getEnableCopyItemLink()) {
                 const memberItems: any[] = [];
@@ -6775,9 +6797,12 @@ class _TabGroupsMixin {
                         if (it) memberItems.push(it);
                     } catch (e) {}
                 }
-                if (memberItems.length) {
-                    mkItem(wvStr("weavero-menu-groupeditor-copy-links", { count: memberItems.length }),
-                        () => { try { (this as any)._copyItemLinks(memberItems, "open"); } catch (e) {} });
+                // The links, not the members: one without a file has none to copy.
+                const self = this as any;
+                const count = self._wvItemLinks(memberItems, "open").length;
+                if (count) {
+                    mkItem(wvStr("weavero-menu-groupeditor-copy-links", { count }),
+                        () => { try { self._copyItemLinks(memberItems, "open"); } catch (e) {} });
                 }
             }
             mkItem(wvStr("weavero-menu-groupeditor-save-close"),

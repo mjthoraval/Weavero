@@ -220,27 +220,33 @@ describe("Weavero — native windows (zotero#6035)", () => {
         try {
             await withNative(async () => {
                 const isPeople = (m) => m.l10nID === "weavero-menu-file-people";
-                // File -> Citing My Work (pane.ts citingEntry, branch citing): no window
-                // entry either; it follows Researchers' switch as Researchers does.
-                const isCiting = (m) => m.l10nID === "weavero-menu-file-citing";
                 // File -> Suggested Papers (pane.ts suggestedEntry): a tab too, with its own switch.
                 const isSuggested = (m) => m.l10nID === "weavero-menu-file-suggested";
+                // File -> Library Overview (pane.ts libOverEntry): the same.
+                const isLibOver = (m) => m.l10nID === "weavero-lo-file";
+                // The line above these pages (file-pages.ts wvFilePagesTop), the separator listed after them: shown with them.
+                const all = wv._wvMenubarMenus.file, isPagesLine = (m) => m.menuType === "separator" && all.indexOf(m) > all.findIndex(isPeople);
+                assert.lengthOf(all.filter(isPagesLine), 1, "the line above the pages");
+                assert.isTrue(show(all.find(isPagesLine)), "the line above the pages shows with them");
                 // New Tab, New Reader Window, New Main Window and their separator.
-                const windowEntries = wv._wvMenubarMenus.file.filter((m) => !isPeople(m) && !isCiting(m) && !isSuggested(m));
+                const windowEntries = wv._wvMenubarMenus.file.filter((m) => !isPeople(m) && !isSuggested(m) && !isLibOver(m) && !isPagesLine(m));
                 assert.isAtLeast(windowEntries.length, 4, "the window entries");
                 for (const m of windowEntries) assert.isFalse(show(m), "File entry shown: " + (m.l10nID || m.menuType));
                 const suggested = wv._wvMenubarMenus.file.find(isSuggested);
                 assert.ok(suggested, "File -> Suggested Papers");
                 for (const on of [true, false]) await wvT.withPref("weavero.suggestedTab", on, async () => { assert.strictEqual(show(suggested), on, "Suggested Papers follows its switch"); });
+                const libOver = wv._wvMenubarMenus.file.find(isLibOver);
+                assert.ok(libOver, "File -> Library Overview");
+                for (const on of [true, false]) await wvT.withPref("weavero.libraryOverview", on, async () => { assert.strictEqual(show(libOver), on, "Library Overview follows its switch"); });
                 const people = wv._wvMenubarMenus.file.find(isPeople);
                 assert.ok(people, "File -> Researchers");
-                const citing = wv._wvMenubarMenus.file.find(isCiting);
-                assert.ok(citing, "File -> Citing My Work");
+                // Only the pages: no entry for the papers citing the user's own, on their record's page (MJT 2026-12-31).
+                assert.deepEqual(all.slice(all.indexOf(people)).map((m) => m.l10nID || m.menuType),
+                    ["weavero-menu-file-people", "weavero-menu-file-suggested", "weavero-lo-file", "separator"]);
                 for (const on of [true, false]) {
                     await wvT.withPref("weavero.enablePeople", on, async () => {
                         assert.strictEqual(!!wv._wvPeopleOn(), on, "People " + (on ? "on" : "off"));
                         assert.strictEqual(show(people), on, "Researchers " + (on ? "shown with People on" : "hidden with People off"));
-                        assert.strictEqual(show(citing), on, "Citing My Work " + (on ? "shown with People on" : "hidden with People off"));
                     });
                 }
                 if (!anchor) return;
@@ -634,9 +640,15 @@ describe("Weavero — native windows (zotero#6035)", () => {
                 view.getElement(view.collectionsView.id).focus();
                 assert.isTrue(pane.contains(d.activeElement), "fixture: the focus in the collections pane");
                 const e = { key: "f", ctrlKey: !Zotero.isMac, metaKey: !!Zotero.isMac, shiftKey: false, altKey: false, prevented: 0, preventDefault() { this.prevented++; }, stopPropagation() {} };
-                d._wvCollSearchKeyHandler(e);
-                assert.strictEqual(e.prevented, 1, "Weavero's");
-                assert.ok(await wvT.waitFor(() => field.classList.contains("visible") && sbtn.getAttribute("open") === "true", 3000), "the box opens, the magnifier pressed");
+                // An empty box closes when something else of its window takes the focus: a red here says what did, and from where.
+                const t0 = Date.now(), trail = [], hear = (ev) => trail.push([Date.now() - t0, ev.type, (ev.target && (ev.target.id || ev.target.localName)) || "?", field.classList.contains("visible"), d.hasFocus(), String(new Error().stack).split("\n").slice(1, 6).map((x) => x.replace(/^.*\//, "")).join(" < ")].join(" "));
+                for (const k of ["focusin", "focusout"]) w.addEventListener(k, hear, true);
+                try {
+                    d._wvCollSearchKeyHandler(e);
+                    assert.strictEqual(e.prevented, 1, "Weavero's");
+                    assert.ok(await wvT.waitFor(() => field.classList.contains("visible") && sbtn.getAttribute("open") === "true", 3000), "the box opens, the magnifier pressed: " + trail.join(" | "));
+                }
+                finally { for (const k of ["focusin", "focusout"]) w.removeEventListener(k, hear, true); }
                 await wvT.sleep(400);   // fixed-wait: Zotero enables and focuses the box 250 ms after it opens
                 sbtn.click();
                 assert.ok(await wvT.waitFor(() => !field.classList.contains("visible"), 3000), "a second click closes it");

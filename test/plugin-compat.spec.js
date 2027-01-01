@@ -760,7 +760,7 @@ describe("Weavero — plugin compat: Better Notes (real XPI)", function () {
 
     function editorDoc() {
         for (const ne of doc.querySelectorAll("note-editor")) {
-            const f = ne.querySelector("iframe");
+            const f = ne.querySelector("iframe#editor-view");
             const d = f && f.contentDocument;
             if (d && d.querySelector(".ProseMirror")
                 && (d.body.textContent || "").includes(NEEDLE)) {
@@ -882,7 +882,7 @@ describe("Weavero — plugin compat: Better Notes (real XPI)", function () {
                     const ed = await waitFor(() => {
                         try { wv._processNoteEditors(); } catch (e) {}
                         for (const ne of doc.querySelectorAll("note-editor")) {
-                            const f = ne.querySelector("iframe");
+                            const f = ne.querySelector("iframe#editor-view");
                             const d = f && f.contentDocument;
                             if (!d || !ne.item || ne.item.id !== n.id || !d.querySelector(".ProseMirror")) continue;
                             if (!d.querySelector(".wv-fold-toggle")) continue;

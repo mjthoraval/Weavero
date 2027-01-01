@@ -257,6 +257,39 @@ describe("Weavero — open a collection in a new window; right-click keeps the s
         await cv.selectLibrary(Zotero.Libraries.userLibraryID);
     });
 
+    // The right button held long, or Zotero busy: more than 3 s from the press to the menu (review of 1.4.0, 2026-12-31). The
+    // press was forgotten: the pane showed My Library, while New Item and Delete Collection were about the row right-clicked.
+    it("a menu that comes long after the right press: dismissed, the row shown as selected is the one selected", async function () {
+        if (zoteroKeeps()) return;   // Zotero 11: collection-menu-row.spec.js
+        this.timeout(20000);
+        const g = doc._wvCollTreeGestures, menu = doc.getElementById("zotero-collectionmenu");
+        const LIB = "L" + Zotero.Libraries.userLibraryID, C = "C" + coll.id;
+        const shown = () => Array.from(doc.querySelectorAll("#collection-tree .row.selected")).map((r) => cv.getRow(parseInt(r.id.replace("collection-tree-row-", ""), 10)).id).join();
+        g.onRightDown(evt("mousedown", { button: 2, target: rowElFor(C) }));
+        assert.isOk(doc._wvCollCtx, "fixture: the press is known");
+        doc._wvCollCtx.t -= 4000;
+        g.onShowing({ target: menu });
+        assert.strictEqual(selectedID(), C, "the menu's entries are about the row right-clicked");
+        g.onHidden({ target: menu });
+        await wvT.waitFor(() => selectedID() === LIB, 2000, 40);
+        assert.deepEqual({ shown: shown(), selected: selectedID() }, { shown: LIB, selected: LIB });
+        assert.isFalse(rowElFor(C).classList.contains("wv-ctx-row"), "its outline gone");
+    });
+
+    it("a press forgotten by then: another row selected meanwhile stays selected", async function () {
+        if (zoteroKeeps()) return;
+        this.timeout(20000);
+        const g = doc._wvCollTreeGestures, menu = doc.getElementById("zotero-collectionmenu"), C2 = "C" + coll2.id;
+        g.onRightDown(evt("mousedown", { button: 2, target: rowElFor("C" + coll.id) }));
+        doc._wvCollCtx.t -= 4000;
+        await cv.selectByID(C2);
+        await wvT.waitFor(() => selectedID() === C2, 3000, 40);
+        g.onShowing({ target: menu });
+        g.onHidden({ target: menu });
+        await wvT.sleep(400);   // fixed-wait: nothing must happen; the verdict on a closed menu comes after 250 ms
+        assert.strictEqual(selectedID(), C2);
+    });
+
     it("middle-click on a row opens it in a new window; Shift+click and Ctrl+click stay Zotero's selection gestures", async () => {
         const g = doc._wvCollTreeGestures, rowEl = rowElFor("C" + coll.id), LIB = "L" + Zotero.Libraries.userLibraryID;
         await withStub(async (calls) => {

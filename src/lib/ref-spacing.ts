@@ -85,7 +85,7 @@ function glyphsOf(blocks: readonly unknown[]): Glyph[] {
             // refaccent with lspace, 2026-12-11; Baumeister 1973 entry 9).
             const a = wvSdtRunAligned(r);
             const text = wvRefPuaRead(a.text);
-            const chars = Array.from(text).filter((ch) => !/\s/.test(ch)).length;
+            const chars = text.replace(/\s+/g, "").length;
             // A map that does not match its run's text says nothing of it.
             const gl = a.glyphs && a.glyphs.length === chars ? a.glyphs : null;
             let k = 0;
@@ -95,7 +95,8 @@ function glyphsOf(blocks: readonly unknown[]): Glyph[] {
                     continue;
                 }
                 const x = gl ? gl[k] : null;
-                k++;
+                // The map counts UTF-16 units (sdt-run-text.ts): a rare Chinese character is two.
+                k += ch.length;
                 out.push({ ch, gap: x ? x.gap : null, sp, line: x ? bi + ":" + ri + ":" + x.line : "" });
                 sp = false;
             }
@@ -120,12 +121,16 @@ function spacesOf(toks: string[], blocks: readonly unknown[]): SpaceAt[] | null 
         pos = flat.indexOf(want.slice(skip));
     }
     if (pos < 0) return null;
+    // One glyph a character; a rare one is two units of the text.
+    const len = (t: string) => Array.from(t).length;
+    pos = len(flat.slice(0, pos));
+    if (skip) skip = len(toks[0]);
     const out: SpaceAt[] = [];
-    let at = toks[0].length;
+    let at = len(toks[0]);
     for (let i = 1; i < toks.length; i++) {
         const g = at >= skip ? gs[pos + at - skip] : undefined;
         out.push(g ? { gap: g.sp ? g.gap : null, line: g.line, own: !g.sp } : { gap: null, line: "", own: true });
-        at += toks[i].length;
+        at += len(toks[i]);
     }
     return out;
 }
@@ -149,6 +154,11 @@ function digitLetter(a: string, b: string): boolean {
     return (DIGIT.test(a) && LETTER.test(b)) || (LETTER.test(a) && DIGIT.test(b));
 }
 
+/** A Latin letter beside a Chinese or Japanese character: a word of its own ("ビタミン A と"). */
+function latinCj(a: string, b: string): boolean {
+    return (CJ.test(a) && LETTER.test(b) && !CJ.test(b)) || (CJ.test(b) && LETTER.test(a) && !CJ.test(a));
+}
+
 /** Is the space between `a` (one character) and `b` (one character) a new word
  *  by case alone: a capital after a lower-case letter or a comma, semicolon or
  *  colon ("a n d N e a r", "M e r t e , H .")? */
@@ -156,10 +166,76 @@ function caseBreak(a: string, b: string): boolean {
     return UPPER.test(b) && (LOWER.test(a) || /^[,;:]$/.test(a));
 }
 
+// Chinese and Japanese (jprefs359, 2026-12-27). Their words have no space between them; an old scan's
+// text has one between every two characters ("国 民 食 事 の 現 状"), a sign or a number glued to some of
+// them ("状, 昭 和55年"). A kana's voicing mark can be a character of its own (U+3099), and so can the
+// sign that asks for a rare form of a character: one piece with it. Korean writes with spaces: a text with Korean letters keeps its own.
+const CJ_SPACE = /(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・ｰ･、。][\p{M}ﾞﾟ]*) (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・ｰ･、。])/gu;
+const CJ_TIGHT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ーｰ][\p{M}ﾞﾟ]*(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ーｰ])/gu;
+const CJ = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー・ｰ･、。]/u;
+const HAN = /^\p{Script=Han}/u;
+/** A mark between two words or names: no character of either. */
+const CJ_MARK = /^[・･、。]/u;
+const HANGUL = /\p{Script=Hangul}/u, ASIAN = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/** `text` without its spaces between two characters of Chinese or Japanese writing, all of them: for a search.
+ *  A space beside anything else stays. */
+export function wvCjUnspace(text: string): string {
+    return text.replace(CJ_SPACE, "");
+}
+
+/** An entry's spaces between two such characters closed where the scan put them:
+ *  - three characters or more standing alone one after the other ("試 験 学 会");
+ *  - when most of the entry is so, two of them as well ("成 績"), and with kana a piece of two
+ *    ("カー ド"), which a scan leaves together here and there.
+ *  Any other space separates two names ("甲乙 丙") or two fields, and stays; so does one much wider than
+ *  the others where the glyphs' places are known. The spaces closed: k, the one after the text's k-th
+ *  token; `sp` (spacesOf) gives the glyphs' places. */
+function cjClosed(text: string, sp: SpaceAt[] | null): Set<number> {
+    const spaces = Array.from(text.matchAll(CJ_SPACE), (m) => m.index), close = new Set<number>();
+    if (spaces.length < 2 || HANGUL.test(text)) return close;
+    const toks = text.split(" ").map((t) => t.match(/.[\p{M}ﾞﾟ]*/gsu) || []), at = new Map<number, number>();
+    for (let k = 0, i = 0; k < toks.length; k++) { i += toks[k].join("").length; at.set(i, k); i++; }
+    // The pieces on both sides of the space after toks[k]: how many such characters, up to three. A mark is a piece of its own.
+    const piece = (c: (n: number) => string | undefined): number => {
+        let n = 1;
+        if (!CJ_MARK.test(c(0) || "")) for (let x = c(n); n < 3 && x && CJ.test(x) && !CJ_MARK.test(x); x = c(n)) n++;
+        return n;
+    };
+    const before = (k: number) => piece((n) => toks[k][toks[k].length - 1 - n]), after = (k: number) => piece((n) => toks[k + 1][n]);
+    const ks = spaces.map((i) => at.get(i) as number);
+    const alone = new Set(ks.filter((k) => before(k) === 1 && after(k) === 1));
+    for (const k of alone) if (alone.has(k + 1) && toks[k + 1].length === 1 && ![k, k + 1, k + 2].some((i) => CJ_MARK.test(toks[i][i === k ? toks[i].length - 1 : 0]))) close.add(k).add(k + 1);
+    if (!close.size) return close;
+    if (ks.length > (text.match(CJ_TIGHT) || []).length) {
+        for (const k of ks) {
+            const a = before(k), b = after(k), t = toks[k];
+            if (alone.has(k) || (a + b === 3 && !(HAN.test(t[t.length - 1]) && HAN.test(toks[k + 1][0])))) close.add(k);
+        }
+    }
+    if (sp) {
+        const lines = new Map<string, number[]>(), all: number[] = [];
+        for (const k of close) {
+            const { gap, line } = sp[k];
+            if (gap === null || !line) continue;
+            (lines.get(line) || lines.set(line, []).get(line) as number[]).push(gap);
+            all.push(gap);
+        }
+        for (const k of Array.from(close)) {
+            const { gap, line } = sp[k], own = lines.get(line) || [];
+            const usual = own.length >= 3 ? median(own) : all.length >= 3 ? median(all) : null;
+            if (gap !== null && usual !== null && usual > 0 && gap >= 1.8 * usual && !CJ_MARK.test(toks[k][toks[k].length - 1])) close.delete(k);
+        }
+    }
+    return close;
+}
+
 /** `text` (spaces collapsed, as ref-list hands it out) with its letter-spaced
  *  runs closed up; `blocks` the entry's blocks, for the glyph positions. */
 export function wvRefUnspace(text: string, blocks?: readonly unknown[] | null): string {
-    const toks = String(text || "").split(" ");
+    text = String(text || "");
+    const korean = HANGUL.test(text);
+    const toks = text.split(" ");
     const one = toks.map((t) => Array.from(t).length === 1);
     // Runs of one-character tokens, two letters or more: [first, last] token.
     const runs: Array<[number, number]> = [];
@@ -173,7 +249,11 @@ export function wvRefUnspace(text: string, blocks?: readonly unknown[] | null): 
         if (j > i && toks.slice(i, j + 1).filter((t) => LETTER.test(t)).length >= 2) runs.push([i, j]);
         i = j + 1;
     }
-    if (!runs.length) return text;
+    // The spaces between Chinese or Japanese characters, read from the same text: what either closes is closed. So a
+    // label ("3 . 東 山") reads as it did before those were: the item a user chose for the reference is found by the
+    // text without its label (ref-choices.ts wvRcHash).
+    const cjk = text.search(CJ_SPACE) >= 0;
+    if (!runs.length && !cjk) return text;
     // sp[k]: the space before toks[k + 1].
     const sp = blocks && blocks.length ? spacesOf(toks, blocks) : null;
     const inRun = new Set<number>();
@@ -197,13 +277,13 @@ export function wvRefUnspace(text: string, blocks?: readonly unknown[] | null): 
         const a = letterGaps.get(line) || [];
         return a.length >= 3 ? median(a) : allL !== null ? allL : median(a);
     };
-    const close = new Set<number>();
+    const cj = cjk ? cjClosed(text, sp) : new Set<number>(), close = new Set<number>(cj);
     for (const [i, j] of runs) {
         for (let k = i; k < j; k++) {
             const a = toks[k], b = toks[k + 1];
             const s = sp ? sp[k] : null;
             if (s && s.own) continue;
-            if (digitLetter(a, b)) continue;
+            if (digitLetter(a, b) || latinCj(a, b) || (korean && ASIAN.test(a) && ASIAN.test(b))) continue;
             const L = s && s.gap !== null && s.line ? letterOf(s.line) : null;
             if (s && s.gap !== null && L !== null && L > 0) {
                 // Spacing no tighter than the line's own word gaps is no letter spacing.
@@ -233,5 +313,7 @@ export function wvRefUnspace(text: string, blocks?: readonly unknown[] | null): 
     if (!close.size) return text;
     let out = toks[0];
     for (let k = 0; k + 1 < toks.length; k++) out += (close.has(k) ? "" : " ") + toks[k + 1];
+    // Such an entry's full-width signs have their own room ("（ 1980 ） ："), and a bracket spaced inside was spaced as the rest.
+    if (cj.size) out = out.replace(/ ?([（）：，；「」『』【】〔〕]) ?/g, "$1").replace(/([([]) ?([^()[\]]*?) ?([)\]])/g, "$1$2$3");
     return out;
 }

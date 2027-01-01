@@ -378,6 +378,155 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         assert.ok(await wvT.waitFor(() => libRows().length === 3 && note() && note().getAttribute("title") === MARK, 15000, 100), "the readable PDF's list (rows " + libRows().length + ", note " + (note() && note().textContent) + ")");
     });
 
+    // twopdf360 (2026-12-30): the PDF opened once keeps Zotero's structure cache, and the library's look took the first PDF that has
+    // one without asking whether it gives a list (the case above removes the cache, so it never met this).
+    it("two PDFs, the first opened before and its text cannot be read: the other's list is shown; the line only while none can be read", async function () {
+        if (!sdtThere()) this.skip(); // version: needs Zotero's structure data (Zotero.SDT)
+        ZT.select("zotero-pane");
+        const D = await article({ title: "WV-TEST a paper with two PDFs, one of signs", date: "2022", _first: "Tester" });
+        made.push(D);
+        const add = async (name, bytes) => {
+            const att = await importPDF(name, bytes, D.id);
+            made.push(att);
+            await Zotero.Fulltext.indexItems([att.id], { complete: true });
+            await settled(att);
+            await passFor(att);
+            return att;
+        };
+        const again = async () => {
+            const p = wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(D.id); if (p) p.at = 0;
+            await win.ZoteroPane.selectItem(X.id);
+            await win.ZoteroPane.selectItem(D.id);
+        };
+        const said = () => { const n = note(); return libSec() && !libSec().hidden && n && n.textContent === NO_TEXT && !libRows().length; };
+        const look = () => { const p = wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(D.id); return "rows " + libRows().length + ", note " + (note() && note().textContent) + ", look " + JSON.stringify(p || null); };
+        const openOnce = async (att) => {
+            const r = await wvT.openReaderTab(att.id);
+            assert.ok(r, "the PDF opened");
+            assert.ok(await until(() => IOUtils.exists(cacheOf(att, ".zotero-sdt-cache")), 30000), "fixture: Zotero wrote its structure cache");
+            wvT.closeReaderTab(r);
+            assert.ok(await wvT.waitFor(() => ZT.selectedID === "zotero-pane" || String(ZT.selectedType).startsWith("library"), 5000, 50), "back on the library");
+        };
+        const signs = await add("wv-rft-two-a", fixturePDF("", [], true));
+        await openOnce(signs);
+        await again();
+        assert.ok(await wvT.waitFor(said, 15000, 100), "one PDF, of signs: the line (" + look() + ")");
+        // A supplement that can be read and has no reference: opened too, it is no better an answer.
+        const supplement = await add("wv-rft-two-s", fixturePDF("WV-TEST supplementary figures, with no reference", []));
+        await openOnce(supplement);
+        await again();
+        // fixed-wait: the look's end is not told apart from the line already there.
+        await wvT.sleep(1000);
+        assert.ok(await wvT.waitFor(said, 15000, 100), "beside a supplement with no reference, opened: the line still (" + look() + ")");
+        await add("wv-rft-two-b", fixturePDF("", [], true));
+        await again();
+        // fixed-wait: the look's end is not told apart from the line already there.
+        await wvT.sleep(1000);
+        assert.ok(await wvT.waitFor(said, 15000, 100), "two PDFs, both of signs: the line (" + look() + ")");
+        const good = await add("wv-rft-two-c", fixturePDF("WV-TEST a paper with two PDFs, one of signs", [X_ENTRY, Y_ENTRY, W_ENTRY]));
+        assert.isTrue(await IOUtils.exists(cacheOf(signs, ".zotero-sdt-cache")), "fixture: the structure cache of the PDF of signs still there");
+        assert.isFalse(await IOUtils.exists(cacheOf(good, ".zotero-sdt-cache")), "fixture: none for the readable one, never opened");
+        await again();
+        assert.ok(await wvT.waitFor(() => libRows().length === 3 && note() && note().getAttribute("title") === MARK, 15000, 100), "the readable PDF's list (" + look() + ")");
+        // The cache of the PDF of signs no longer usable: its stored full text still says that it cannot be read.
+        await IOUtils.writeUTF8(cacheOf(signs, ".zotero-sdt-cache"), "WV-TEST not a structure");
+        await again();
+        // fixed-wait: the look's end is not told apart from the list already there.
+        await wvT.sleep(1000);
+        assert.ok(await wvT.waitFor(() => libRows().length === 3 && note() && note().getAttribute("title") === MARK, 15000, 100), "the other's list still, that cache unusable (" + look() + ")");
+        // Opened in its turn, its precise list: the PDF of signs, first of the item still, is passed over again.
+        await intoView();
+        const r2 = await readPrecisely(D, good);
+        wvT.closeReaderTab(r2);
+        assert.ok(await wvT.waitFor(() => ZT.selectedID === "zotero-pane" || String(ZT.selectedType).startsWith("library"), 5000, 50), "back on the library");
+        await preciseIn("the readable PDF opened", good);
+        await again();
+        assert.ok(await wvT.waitFor(() => libRows().length === 3 && !note(), 15000, 100), "and after another look (" + look() + ")");
+    });
+
+    /** A paper and what the cases of a rotated PDF ask of it (twopdf361). */
+    async function rotCase(title) {
+        ZT.select("zotero-pane");
+        const R = await article({ title, date: "2021", _first: "Tester" });
+        made.push(R);
+        const probe = () => (wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(R.id)) || null;
+        const look = () => "rows " + libRows().length + ", hidden " + (libSec() && libSec().hidden) + ", look " + JSON.stringify(probe());
+        const again = async () => {
+            const p = probe(); if (p) p.at = 0;
+            await win.ZoteroPane.selectItem(X.id);
+            await win.ZoteroPane.selectItem(R.id);
+            assert.ok(await wvT.waitFor(() => { const q = probe(); return q && q.at && !q.busy; }, 15000, 50), "the look over: " + look());
+        };
+        const opened = async (name, entries) => {
+            const att = await importPDF(name, fixturePDF(title, entries), R.id);
+            made.push(att);
+            const r = await wvT.openReaderTab(att.id);
+            assert.ok(r, "the PDF opened");
+            assert.ok(await until(() => IOUtils.exists(cacheOf(att, ".zotero-sdt-cache")), 30000), "fixture: Zotero wrote its structure cache");
+            wvT.closeReaderTab(r);
+            assert.ok(await wvT.waitFor(() => ZT.selectedID === "zotero-pane" || String(ZT.selectedType).startsWith("library"), 5000, 50), "back on the library");
+            return att;
+        };
+        /** A page of `att` rotated, as Zotero's reader does it (reader.js onRotatePages). */
+        const rotate = (att) => Zotero.PDFWorker.rotatePages(att.id, [0], 90, true);
+        /** Its structure cache is there and gives nothing, nor does a stored full text (once its list has left the memory). */
+        const useless = async (att) => {
+            assert.isTrue(await IOUtils.exists(cacheOf(att, ".zotero-sdt-cache")), "fixture: its structure cache still there");
+            assert.isNull(await wv._wvRefsCachedEntries(att.id), "fixture: which can be used no more");
+            assert.isNull(await wv._wvRefsStoredEntries(att.id), "fixture: and no list of its full text stored");
+        };
+        const rows = (n) => wvT.waitFor(() => libRows().length === n && !libSec().hidden && !note(), 15000, 100);
+        // Hidden is what the user sees: the rows drawn last stay in the hidden section.
+        const none = () => wvT.waitFor(() => { const x = libSec(); return !x || x.hidden; }, 15000, 100);
+        return { probe, look, again, opened, rotate, useless, rows, none };
+    }
+
+    // twopdf361 (2026-12-30): a page rotated in the first PDF since Zotero read it. Its structure cache is another file's, no
+    // list comes of it, and the library had no References section at all, whatever the item's other PDF holds.
+    it("two PDFs, both opened before, a page of the first rotated since: the other's list is shown; both rotated: no section, as for one", async function () {
+        if (!sdtThere()) this.skip(); // version: needs Zotero's structure data (Zotero.SDT)
+        const c = await rotCase("WV-TEST a paper with two PDFs, one rotated");
+        // Rotated, then Zotero started again: the list read before is in the memory no more.
+        const rotated = async (att) => { await c.rotate(att); wv._wvRefsForget(att.id); await c.useless(att); };
+        const first = await c.opened("wv-rft-rot-a", [X_ENTRY, Y_ENTRY]);
+        await c.again();
+        assert.ok(await c.rows(2), "one PDF: its list (" + c.look() + ")");
+        await rotated(first);
+        await c.again();
+        assert.ok(await c.none(), "alone and rotated: no section, as before (" + c.look() + ")");
+        const other = await c.opened("wv-rft-rot-b", [X_ENTRY, Y_ENTRY, W_ENTRY]);
+        await c.again();
+        assert.deepEqual(c.probe().atts, [first.id, other.id], "fixture: the rotated one is the item's first PDF");
+        assert.ok(await c.rows(3), "the other PDF's list (" + c.look() + ")");
+        assert.equal(c.probe().att, other.id);
+        await rotated(other);
+        await c.again();
+        assert.ok(await c.none(), "both rotated: no section (" + c.look() + ")");
+        assert.equal(c.probe().att, first.id, "the first PDF is the answer, as before");
+    });
+
+    // The second reading's T1: the library had shown the first PDF's list, then the file changed and its cache did not.
+    it("two PDFs that both have a list, the first one's file changed while Zotero runs: the other's list takes its place by itself", async function () {
+        if (!sdtThere()) this.skip(); // version: needs Zotero's structure data (Zotero.SDT)
+        const c = await rotCase("WV-TEST a paper with two PDFs, one changed later");
+        const first = await c.opened("wv-rft-chg-a", [X_ENTRY, Y_ENTRY]);
+        const other = await c.opened("wv-rft-chg-b", [X_ENTRY, Y_ENTRY, W_ENTRY]);
+        await c.again();
+        assert.deepEqual(c.probe().atts, [first.id, other.id], "fixture: their order");
+        assert.ok(await c.rows(2), "the first PDF's list (" + c.look() + ")");
+        await c.rotate(first);
+        await c.again();
+        assert.ok(await c.rows(3), "the other PDF's list (" + c.look() + ")");
+        assert.equal(c.probe().att, other.id);
+        await c.useless(first);
+        // It stays so, and the pane does not look again and again.
+        const at = c.probe().at;
+        // fixed-wait: that nothing more is asked.
+        await wvT.sleep(1500);
+        assert.equal(c.probe().at, at, "one look, no round of them");
+        assert.ok(await c.rows(3), "the list still (" + c.look() + ")");
+    });
+
     // The master's decision of 2026-12-22 23:53: the same line for a scan, Latin ones too, once its pages have been read.
     it("a scan with no text at all: the same line beside the open PDF and then in the library; nothing is said before it has been read", async function () {
         if (!sdtThere()) wvT.absent("Zotero's structured document text");
@@ -406,5 +555,50 @@ describe("Weavero — References from the full text (a PDF never opened)", funct
         await win.ZoteroPane.selectItem(X.id);
         await win.ZoteroPane.selectItem(S.id);
         assert.ok(await wvT.waitFor(said, 15000, 100), "the line, in the library (section " + !!libSec() + ", hidden " + (libSec() && libSec().hidden) + ", note " + (note() && note().textContent) + ")");
+    });
+
+    // Review of beta 5, 2026-12-31: a list read from the full text has no places, and for a reference you do not have the PDF
+    // opened where it was last read, without a word.
+    it("Go to the Reference on one you do not have, the PDF never opened: its entry, found by its text; one that is not there: said", async function () {
+        if (!sdtThere()) this.skip(); // version: needs Zotero's structure data (Zotero.SDT)
+        ZT.select("zotero-pane");
+        const G = await article({ title: "WV-TEST a paper to go to a reference of", date: "2021", _first: "Tester" });
+        made.push(G);
+        const att = await importPDF("wv-rft-goto", fixturePDF("WV-TEST a paper to go to a reference of", [X_ENTRY, Y_ENTRY, W_ENTRY]), G.id);
+        made.push(att);
+        await Zotero.Fulltext.indexItems([att.id], { complete: true });
+        await settled(att);
+        await passFor(att);
+        const p = wv._wvRefsLibProbes && wv._wvRefsLibProbes.get(G.id); if (p) p.at = 0;
+        await win.ZoteroPane.selectItem(X.id);
+        await win.ZoteroPane.selectItem(G.id);
+        assert.ok(await wvT.waitFor(() => libRows().length === 3 && note() && note().getAttribute("title") === MARK, 15000, 100), "fixture: its three references, from the full text (rows " + libRows().length + ")");
+        const said = [], toast = Object.getOwnPropertyDescriptor(wv, "_wvToast"), was = wv._wvToast;
+        wv._wvToast = function (title, text, o) { said.push(text); return was.call(this, title, text, o); };
+        let r = null;
+        const marked = () => {
+            // The mark is a layer over all the pages, a box at the top of its page.
+            const d = r._internalReader._primaryView._iframeWindow.document, box = d.querySelector(".wv-refs-entryhl > .wv-refs-entryhl-page");
+            return box ? Array.from(d.querySelectorAll(".pdfViewer .page")).findIndex((p) => p.offsetTop + "px" === box.style.top) + 1 : 0;
+        };
+        try {
+            libRows()[2].querySelector(".wv-refs-mark").dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+            const menu = await wvT.waitFor(() => { const m = win.document.getElementById("wv-refs-menu"); return m && m.state === "open" ? m : null; }, 5000, 20);
+            assert.isOk(menu, "the menu of the third reference, not in the library");
+            menu.querySelector(':scope > menuitem[data-wv-refs-act="goto"]').doCommand();
+            try { menu.hidePopup(); } catch (e) {}
+            r = await wvT.waitFor(() => (Zotero.Reader._readers || []).find((x) => x.itemID === att.id && x._internalReader && x._internalReader._primaryView) || null, 20000, 100);
+            assert.isOk(r, "the PDF opened");
+            assert.isOk(await wvT.waitFor(() => { try { return marked() === 2 || null; } catch (e) { return null; } }, 40000, 100), "its entry marked, on page 2");
+            assert.deepEqual(said, [], "nothing to say");
+            const ctx = { wvLib: true, itemID: att.id, _window: win, tabID: null, type: "pdf" };
+            assert.isTrue(await wv._wvCbOpenAt(ctx, att.id, 0, { text: "[9] Zoller, V. 1999 Quiet gravel on a sleeping river bed. J. Test Soil 3, 7-9.", label: "[9]" }), "the PDF in front all the same");
+            assert.deepEqual(said, ["This reference could not be found in the PDF."]);
+        }
+        finally {
+            if (toast) Object.defineProperty(wv, "_wvToast", toast); else delete wv._wvToast;
+            if (r) wvT.closeReaderTab(r);
+            await wvT.waitFor(() => ZT.selectedID === "zotero-pane" || String(ZT.selectedType).startsWith("library"), 5000, 50);
+        }
     });
 });

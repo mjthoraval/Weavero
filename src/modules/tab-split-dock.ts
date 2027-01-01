@@ -219,7 +219,7 @@ export const WV_TAB_DOCK_CSS = `
  *  other side, or the one shown there last; `lastDesc`: that tab by what it shows, from
  *  a record, until it is found; `mru`: the tabs selected in this window, the latest
  *  first; `collapsed`: the locked side off the screen, the lock kept. */
-export type WvTabDock = { lib: string; side: "left" | "right"; split: any; last: string | null; lastDesc?: string | null; mru: string[]; sel?: string | null; sig?: string; collapsed?: boolean };
+export type WvTabDock = { lib: string; side: "left" | "right"; split: any; last: string | null; lastDesc?: string | null; lastPlace?: number; mru: string[]; sel?: string | null; sig?: string; collapsed?: boolean };
 
 const live = () => wvLivePlugin();
 
@@ -290,7 +290,7 @@ class _TabSplitDockMixin {
      *  or -- the locked tab being the selected one -- the tab viewed before it, which is
      *  selected (MJT 2026-11-17: "the last viewed tab on its right - the active tab").
      *  False when the split view is off or `tabID` is not a tab of `win`. */
-    _wvTabDockSet(win: any, tabID: any, opts: { side?: string; ratio?: number; panes?: any; lastDesc?: string | null; collapsed?: boolean; restoring?: boolean } = {}): boolean {
+    _wvTabDockSet(win: any, tabID: any, opts: { side?: string; ratio?: number; panes?: any; lastDesc?: string | null; lastPlace?: number; collapsed?: boolean; restoring?: boolean } = {}): boolean {
         try {
             const P: any = this;
             if (!win || !win.Zotero_Tabs) return false;
@@ -306,7 +306,7 @@ class _TabSplitDockMixin {
             const ratio = typeof opts.ratio === "number" && opts.ratio > 0 && opts.ratio < 1 ? opts.ratio : 0.5;
             const split: any = { id: "tsplit-dock-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), left: tabID, right: null, ratio, dock: true };
             if (opts.panes && typeof opts.panes === "object") split.panes = opts.panes;
-            const d: WvTabDock = { lib: tabID, side: opts.side === "right" ? "right" : "left", split, last: null, lastDesc: opts.lastDesc || null,
+            const d: WvTabDock = { lib: tabID, side: opts.side === "right" ? "right" : "left", split, last: null, lastDesc: opts.lastDesc || null, lastPlace: opts.lastPlace,
                 mru: seenOf(win).filter((id) => id !== tabID) };
             if (opts.collapsed) d.collapsed = true;
             win._wvTDock = d;
@@ -445,7 +445,8 @@ class _TabSplitDockMixin {
                     else {
                         // After a restart: the tab that was there, by what it shows.
                         if (d.lastDesc) {
-                            const t = Z._tabs.find((x: any) => x && free(x.id) && P._wvTabSplitDescOf(x) === d.lastDesc);
+                            const at = P._wvTabSplitAtPlace(win, d.lastDesc, d.lastPlace);
+                            const t = at && free(at.id) ? at : Z._tabs.find((x: any) => x && free(x.id) && P._wvTabSplitDescOf(x) === d.lastDesc);
                             if (t) right = t.id;
                         }
                         if (!right) right = this._wvTabDockFallback(win, d, free);
@@ -463,7 +464,7 @@ class _TabSplitDockMixin {
             }
             const changed = !shown || d.last !== right;
             d.last = right;
-            d.lastDesc = null;
+            d.lastDesc = null; d.lastPlace = undefined;
             const L = d.side === "right" ? right : d.lib, R = d.side === "right" ? d.lib : right;
             if (s.left !== L) s.left = L;
             if (s.right !== R) s.right = R;
@@ -625,10 +626,14 @@ class _TabSplitDockMixin {
                 const o = d.split.left === lock ? d.split.right : (d.split.right === lock ? d.split.left : null);
                 beside = o || null;
             }
+            // Searched from the tab bar, never from the document: a LIST of selectors takes no
+            // shortcut by id in Gecko (dom_apis.rs, query_selector_fast), so the whole window
+            // was walked at each pass, lock or not (guard tabbar-searches.spec.js).
+            const bar = doc.getElementById("tab-bar-container");
             const sel = lock
-                ? "#tab-bar-container .tab[data-id], #tab-bar-container .wv-pinned-mirror[data-tab-id]"
-                : "#tab-bar-container [data-wv-tdock], #tab-bar-container [data-wv-tdock-beside]";
-            for (const el of doc.querySelectorAll(sel)) {
+                ? ".tab[data-id], .wv-pinned-mirror[data-tab-id]"
+                : "[data-wv-tdock], [data-wv-tdock-beside]";
+            for (const el of bar ? bar.querySelectorAll(sel) : []) {
                 const id = el.getAttribute("data-id") || el.getAttribute("data-tab-id");
                 const by = !!beside && id === beside;
                 if (by !== el.hasAttribute("data-wv-tdock-beside")) {
@@ -645,10 +650,7 @@ class _TabSplitDockMixin {
             // wired, and a reload (which wires them only for a lock) then counted them
             // as lost (zz-reload-listeners, citedby picked set, 2026-11-20).
             if (lock) this._wvTabDockWireStrip(win);
-            else {
-                const cont = doc.getElementById("tab-bar-container");
-                if (cont) for (const k of STRIP_KEYS) wvUnlisten(cont, k);
-            }
+            else if (bar) for (const k of STRIP_KEYS) wvUnlisten(bar, k);
         } catch (e) {}
     }
 
@@ -855,8 +857,9 @@ class _TabSplitDockMixin {
      *  marked `dock`; the locked tab by what it shows (`l`, the split view's
      *  description: "lib" for a library tab, else its kind and item) and a library tab
      *  by its place among the window's library tabs (`k`; a library tab has no item to
-     *  name it by); its side, the left side's share, the tab shown beside it by what it
-     *  shows (`c`), each side's own panes, and the window's tabs (`fp`). `r` is empty:
+     *  name it by), any other by its place among the copies of its document, where there
+     *  are several; its side, the left side's share, the tab shown beside it by what it
+     *  shows (`c`) and its place likewise (`ck`), each side's own panes, and the window's tabs (`fp`). `r` is empty:
      *  a build without this module finds no tab for it and lets the record go. */
     _wvTabDockRecord(win: any, fp: () => string[]): any {
         try {
@@ -870,10 +873,13 @@ class _TabSplitDockMixin {
             if (!l) return null;
             const rec: any = { dock: 1, l, r: "", side: d.side, ratio: Math.round(d.split.ratio * 1000) / 1000, w: fp() };
             if (lib) rec.k = Math.max(0, Z._tabs.filter((x: any) => isLibTab(x)).map((x: any) => x.id).indexOf(d.lib));
+            else { const k = P._wvTabSplitPlaceOf(win, d.lib); if (k !== undefined) rec.k = k; }
             if (d.collapsed) rec.col = 1;
             const lt = d.last ? tabIn(win, d.last) : null;
             const c = lt ? P._wvTabSplitDescOf(lt) : (d.lastDesc || null);
             if (c) rec.c = c;
+            const ck = lt ? P._wvTabSplitPlaceOf(win, lt.id) : d.lastPlace;
+            if (c && ck !== undefined) rec.ck = ck;
             const p = this._wvTabDockPanesNow(win, d);
             if (p) rec.p = p;
             return rec;
@@ -903,8 +909,8 @@ class _TabSplitDockMixin {
     /** A recorded lock goes back on `win`, the window its record names (tab-split.ts
      *  _wvTabSplitRestore, which checked the window's tabs and then records and draws):
      *  a library tab by its place among the window's library tabs (a record of
-     *  1.1.1-libdock.3 and before names no other), any other tab by what it shows -- one
-     *  in no pair first. True when the record is answered: the lock is on, or was
+     *  1.1.1-libdock.3 and before names no other), any other tab by what it shows, at its
+     *  place among the copies -- a record without one (1.3.16 and before): one in no pair first. True when the record is answered: the lock is on, or was
      *  already (a reload keeps it on the window). */
     _wvTabDockAdopt(win: any, rec: any): boolean {
         try {
@@ -920,10 +926,11 @@ class _TabSplitDockMixin {
             }
             else {
                 const alike = Z._tabs.filter((t: any) => t && P._wvTabSplitDescOf(t) === rec.l);
-                T = alike.find((t: any) => !P._wvTabSplitOf(win, t.id)) || alike[0] || null;
+                const at = P._wvTabSplitAtPlace(win, rec.l, rec.k);
+                T = at && !P._wvTabSplitOf(win, at.id) ? at : alike.find((t: any) => !P._wvTabSplitOf(win, t.id)) || alike[0] || null;
             }
             if (!T || P._wvTabSplitOf(win, T.id)) return false;
-            if (!this._wvTabDockSet(win, T.id, { side: rec.side, ratio: Number(rec.ratio), panes: P._wvTabSplitPanesOf(rec), lastDesc: typeof rec.c === "string" ? rec.c : null,
+            if (!this._wvTabDockSet(win, T.id, { side: rec.side, ratio: Number(rec.ratio), panes: P._wvTabSplitPanesOf(rec), lastDesc: typeof rec.c === "string" ? rec.c : null, lastPlace: typeof rec.ck === "number" ? rec.ck : undefined,
                 collapsed: !!rec.col, restoring: true })) return false;
             // Once the caller has drawn it: the item pane beside a selected locked tab.
             this._wvTabDockAfterSwap(win);

@@ -21,6 +21,7 @@ import { WV_CS_MOST, wvCsAdd, wvCsAsk, wvCsDrop, wvCsHistGone, wvCsIds, wvCsKey,
 import { WV_CONN_SEEDS_CSS, WvConnTop, wvConnDataOf, wvConnHoleOf, wvConnHub, wvConnLeast, wvConnSeedDot, wvConnSeedLit, wvConnSeedSpots, wvConnSeedTies, wvConnSeedToSay, wvConnSeedWays, wvConnSeedWhom, wvConnSeedsFull, wvConnSeedsN, wvConnSeedsSay, wvConnSimilarTo } from "./connections-seeds";
 import { wvSvgEl } from "../lib/svg";
 import { wvCoUrl } from "../lib/cited-online";
+import { wvCaFrom, wvCaSay, wvCaSoon, type WvCaCtx } from "./cited-ads";
 import { wvCwNameOf, wvCwWho } from "../lib/conn-way";
 import type { WvCbIndex, WvCbSteps, WvCbWork } from "../lib/ref-citedby";
 import type { WvRefIndex } from "../lib/ref-match";
@@ -149,11 +150,12 @@ const simFacts: WeakMap<WvConnSimRow, WvCfFact> = new WeakMap();
 
 type Host = WvConnPapersHost & ConstructorParameters<typeof WvConnTotals>[0] & ConstructorParameters<typeof WvConnRefs>[0] & {
     _wvWireTag(): string; _wvPref(k: string): unknown; _wvConnSecRefresh(): void; _wvSlIdle(win: Window | null): Promise<void>;
-    _wvConnData(item: Zotero.Item, at?: WvConnAt): WvConnData; _wvConnAsk(item: Zotero.Item): boolean;
+    _wvConnData(item: Zotero.Item, at?: WvConnAt): WvConnData; _wvConnAsk(item: Zotero.Item, alone?: boolean): boolean;
     _wvConnOn(fn: WvConnHeard, shows?: (() => number[] | null) | null): () => void;
     _wvCbIx?: WvCbIndex | null; _wvRefsIx?: WvRefIndex | null; _wvConnMenus?: string[];
     _wvCbOpenAt(ctx: unknown, att: number, cited: number): Promise<boolean>;
     _wvCbOnlineOf(item: Zotero.Item): { started: boolean; next: string | null } | undefined; _wvCbOnlineLine(item: Zotero.Item, st: unknown): CbLine; _wvCbOnlineGo(id: number, again?: boolean): void;
+    _wvCbAds(item: Zotero.Item): WvCaCtx;
     _wvCbKeptLine(m: unknown, st: unknown): string; _wvCbModel(item: Zotero.Item, works: WvCbWork[]): unknown; _wvCbWorksOf(item: Zotero.Item): WvCbWork[] | null;
     _wvRefsOnlineDraw(host: Element, ctx: unknown): void; _wvRefsOnlineLine(ctx: unknown): { end?: boolean };
     _wvRefsLibCtx(item: Zotero.Item, win: Window): Ctx | null;
@@ -253,7 +255,7 @@ class _ConnectionsWindowMixin {
                 turned: Date.now(), hold: "", holdT: null, listT: null, card: null,
                 facts: new WvConnFacts(P, w, () => !c.run && !c.reads && !c.hold && c.timer === null && !!c.map && !c.map.moving && !c.papers.busy && Date.now() - c.turned > WV_CONN_BEHIND_MS,
                     () => { const l = c.sims ? [...c.sims.others, ...c.sims.mine] : []; return { of: l.map((r) => r.key).join(), facts: () => l.map((r) => simFacts.get(r)).filter((f): f is WvCfFact => !!f) }; },
-                    () => { if (conn !== c || w.closed) return; if (wvCfActive({ ...c.filter, kinds: { inc: [], exc: [] } }) || (c.line && c.line.popped)) this._wvConnDraw(); else this._wvConnLook(c); }),
+                    () => { if (conn !== c || w.closed) return; if (c.choice.pos === "collection" || wvCfActive({ ...c.filter, kinds: { inc: [], exc: [] } }) || (c.line && c.line.popped)) this._wvConnDraw(); else this._wvConnLook(c); }),
                 totals: new WvConnTotals(P, () => { if (conn === c) this._wvConnSoon(); }), lists: new WvConnRefs(P, () => { if (conn === c) this._wvConnSoon(); }),
             };
             c.sort = SORT_OF[c.choice.view as string] || "near";
@@ -489,11 +491,11 @@ class _ConnectionsWindowMixin {
         c.links = wvConnLinked(c.seeds);
         const sim = wvConnSimilarTo(its.map((x) => P._wvConnSimilarOf(x)), c.sims && c.sims.of);
         if (!sim) c.sims = null;
-        else if (!c.sims || c.sims.round !== round || c.sims.of.state !== sim.state || c.sims.of.known !== sim.known || c.sims.of.works !== sim.works || c.sims.of.hits !== sim.hits) c.sims = new WvConnSims(sim, round);
+        else if (!c.sims || c.sims.round !== round || c.sims.of.state !== sim.state || c.sims.of.known !== sim.known || c.sims.of.lack !== sim.lack || c.sims.of.works !== sim.works || c.sims.of.hits !== sim.hits) c.sims = new WvConnSims(sim, round);
         if (c.ask) this._wvConnAsked(c);
         // OpenAlex, as the section asks it: once, by itself only if the setting says so; not before the answer kept on disk was
-        // looked for, whose end draws again.
-        this._wvConnHold(c, c.seeds.filter((s, k) => !!s.data.citing && s.data.citing.offer && P._wvConnAsk(its[k])).length > 0);
+        // looked for, whose end draws again. NASA ADS after it, for one paper in the center: with several, nobody asks it.
+        this._wvConnHold(c, c.seeds.filter((s, k) => !!s.data.citing && (its.length === 1 || s.data.citing.offer) && P._wvConnAsk(its[k], its.length === 1)).length > 0);
         this._wvConnPass(c, this._wvConnCenter(c));
         this._wvConnPlaces(c);
         this._wvConnLook(c);
@@ -583,9 +585,12 @@ class _ConnectionsWindowMixin {
         c.alike = S ? { others: S.others.filter(like), mine: S.mine.filter(like) } : NO_SIMS;
         if (c.sel && S && S.find(c.sel) && ![...c.alike.others, ...c.alike.mine].some((r) => r.key === c.sel)) this._wvConnUnselect(c);
         const on = asks || tiled || c.apartOff || kinds.inc.length + kinds.exc.length > 0, papers = wvConnShown(kinds, "references") || wvConnShown(kinds, "citing");
-        // What was asked, once it is answered: a paper selected that does not pass is let go then.
+        // What was asked, once it is answered: a paper selected that does not pass is let go then, or a link none of whose kinds is shown.
         const sig = waits && asks ? c.pass.sig : (R ? R.sig : "") + "|" + wvCfSig({ ...c.filter, kinds }) + "|" + JSON.stringify([chips, c.apartOff]);
-        if (c.pass.sig !== sig && c.sel && R) { const i = R.find(c.sel); if (i >= 0 && !order.includes(i) && !apart.includes(i)) this._wvConnUnselect(c); }
+        if (c.pass.sig !== sig && c.sel) {
+            const link = c.links.find((l) => l.key === c.sel), i = R && !link ? R.find(c.sel) : -1;
+            if (link ? !link.kinds.some((k) => wvConnShown(kinds, k)) : i >= 0 && !order.includes(i) && !apart.includes(i)) this._wvConnUnselect(c);
+        }
         // While papers are still being looked at, those found stay where they were.
         if (!(waits && asks) || !c.pass.order.length) c.pass = { sig, order, apart, waits: waits && asks }; else c.pass = { ...c.pass, order: c.pass.order.filter((i) => !!R && i < R.g.n), waits: true };
         // As the cursor and the list count: in "What I Am Missing" the works in no library. Said again when that view comes or goes (`choose`).
@@ -627,7 +632,7 @@ class _ConnectionsWindowMixin {
     _wvConnToPlace(c: Conn, R: WvConnRound): number[] { return wvConnPlacedSub(R, c.choice.view === "missing"); }
 
     /** How the papers are placed for the choice `ch`, on the map as it is. */
-    _wvConnJob(c: Conn, R: WvConnRound, ch: WvCvChoice): WvConnJob { return c.places.job(R, ch, c.map!.box, this._wvConnEdge(R, ch), (size, i, inside) => this._wvConnValue(c, size, R, i, inside), String(c.totals.rev), many(c) ? wvConnHoleOf(c.map!, R.mids.map((i) => this._wvConnShort(R, i, true))) : null); }
+    _wvConnJob(c: Conn, R: WvConnRound, ch: WvCvChoice): WvConnJob { return c.places.job(R, ch, c.map!.box, this._wvConnEdge(R, ch), (size, i, inside) => this._wvConnValue(c, size, R, i, inside), String(c.totals.rev), many(c) ? wvConnHoleOf(c.map!, R.mids.map((i) => this._wvConnShort(R, i, true))) : null, c.facts.colls); }
 
     /** The places of the papers to show, worked out when they are not known yet, then everything drawn. The places are found once,
      *  for the most papers the map holds: the cursor and the filters move nobody. */
@@ -810,7 +815,7 @@ class _ConnectionsWindowMixin {
         if (!on.length && !c.pass.apart.length) return null;
         // The places are given to all that come first: neither the cursor nor a filter moves one. Then to those a filter lets in after them.
         const first = Array.from(R.band.keys()).slice(0, WV_CA_MOST), own = new Set(first), all = [...first, ...on.filter((i) => !own.has(i))];
-        const at = room ? wvCaLane(all.map((i) => { const y = R.year(i); return y ? wvCpYearX(y, room) : 24; }), edge - 2)
+        const at = room ? wvCaLane(all.map((i) => { const y = R.year(i); return y ? wvCpYearX(y, room) : 24; }), edge - 2, room.w)
             : wvCaRound(wvCaTurns(R.g, all, (i) => { const k = L.at.get(i); return k === undefined ? null : Math.atan2(L.y[k] / L.Y, L.x[k] / L.X) / (2 * Math.PI); }), L.X, L.Y, first.length).map(([x, y]): [number, number] => [hub.x + x, hub.y + y]);
         const place = new Map(all.map((i, k) => [i, at[k]]));
         const spots = on.map((i): WvConnSpot => {
@@ -883,7 +888,9 @@ class _ConnectionsWindowMixin {
     _wvConnSimSaid(c: Conn): { text: string; press: string } {
         const S = c.sims, { others, mine } = c.alike, st = S ? S.of.state : "none";
         const state = st !== "ready" ? st : others.length + mine.length ? "" : S!.others.length + S!.mine.length ? "filter" : "cited";
-        return { text: state === "reading" ? wvStr("weavero-conn-state", { state: "reading", kind: "similar" }, null) : state && state !== "offer" ? wvStr("weavero-conn-similar-state", { state }, null) : "", press: st === "offer" || st === "failed" ? wvStr("weavero-conn-similar-show", null, null) : "" };
+        const lack = S && S.of.lack, text = state === "reading" ? wvStr("weavero-conn-state", { state: "reading", kind: "similar" }, null) : state && state !== "offer" ? wvStr("weavero-conn-similar-state", { state }, null) : "";
+        // Not got for one of several papers in the center: beside the list of the others', by its name.
+        return { text: [text, lack ? this._wvConnName(wvConnItem(c.seeds[lack.seat].id)!) + " – " + (lack.state === "failed" ? wvStr("weavero-conn-similar-state", { state: "failed" }, null) : "") : ""].filter((t) => !!t).join(" ").trim(), press: st === "offer" || st === "failed" || lack ? wvStr("weavero-conn-similar-show", null, null) : "" };
     }
 
     _wvConnLineOf(c: Conn, R: WvConnRound, i: number): WvConnLine {
@@ -902,7 +909,7 @@ class _ConnectionsWindowMixin {
      *  papers in the center: of one that has something to say, by its name. `own`: a filter leaves only papers of the libraries where the
      *  others are listed: that first. */
     _wvConnStates(c: Conn, one: WvConnKind | null, same: boolean, own: boolean): void {
-        const P = this as unknown as Host, box = c.list!.states, doc = box.ownerDocument, { id, data } = wvConnSeedToSay(c.seeds), it = wvConnItem(id)!, who = (t: string): string => (many(c) && t ? this._wvConnName(it) + " – " + t : t), refs = data.references, by = data.citing;
+        const P = this as unknown as Host, box = c.list!.states, doc = box.ownerDocument, { id, data } = wvConnSeedToSay(c.seeds, one), it = wvConnItem(id)!, who = (t: string): string => (many(c) && t ? this._wvConnName(it) + " – " + t : t), refs = data.references, by = data.citing;
         const place = (kind: string): HTMLElement => { let el = box.querySelector<HTMLElement>(`:scope > [data-kind="${kind}"]`); if (!el) { el = wvHtmlEl(doc, "div", "", undefined, box) as HTMLElement; el.dataset.kind = kind; } return el; };
         const said = (l: WvConnList): string => (one === l.kind ? stateText(l) : wvStr("weavero-conn-list-state", { kind: wvStr("weavero-conn-kind", { kind: l.kind }, null), text: stateText(l) }, null));
         const o = place("own"), osig = own ? c.pass.sig : "";
@@ -924,16 +931,18 @@ class _ConnectionsWindowMixin {
         if (online && (one || !P._wvRefsOnlineLine(online).end)) { if (r.dataset.text) { r.replaceChildren(); r.dataset.text = ""; } P._wvRefsOnlineDraw(r, online); r.hidden = false; }
         else { if (r.dataset.text !== text || r.querySelector(".wv-refs-online")) { r.textContent = text; r.dataset.text = text; } r.hidden = !text; }
 
-        const b = place("citing"), parts: string[] = [], presses: Array<{ text: string; again: boolean; busy: boolean }> = [];
+        const b = place("citing"), parts: string[] = [], presses: Array<{ text: string; again: boolean; busy: boolean; ads: boolean }> = [];
         if (by && !same && (!one || one === "citing") && it.isRegularItem()) {
-            const st = P._wvCbOnlineOf(it), line = P._wvCbOnlineLine(it, st);
+            const st = P._wvCbOnlineOf(it), oa = P._wvCbOnlineLine(it, st), ads = many(c) ? { line: oa, text: "", more: false } : wvCaSay(P, it, oa), line = ads.line;
             if (by.state !== "ready" && (by.state !== "none" || !line.act)) parts.push(said(by));
             else if (by.part && line.act === "next") parts.push(wvStr("weavero-citedby-part", { count: by.count, listed: by.rows.length }, null));
             if (by.sourceOff) parts.push(wvStr("weavero-conn-source-off-tip", null, null));
             if (line.note) parts.push(line.note);
             if (one) { const kept = P._wvCbKeptLine(P._wvCbModel(it, P._wvCbWorksOf(it) || []), st); if (kept) parts.push(kept); }
-            if (line.act) presses.push({ text: line.text, again: false, busy: line.act === "busy" });
-            else if (one && st && st.started) presses.push({ text: wvStr("weavero-citedby-again", null, null), again: true, busy: false });
+            // How many are ADS's, with the day, where OpenAlex's is; that it is asked, or why it gave nothing, in every list.
+            if (ads.text && (one || !ads.more)) parts.push(ads.text);
+            if (line.act) presses.push({ text: line.text, again: false, busy: line.act === "busy", ads: line.act === "ads" });
+            else if (one && st && st.started) presses.push({ text: wvStr("weavero-citedby-again", null, null), again: true, busy: false, ads: !many(c) });
         }
         const sig = JSON.stringify([parts, presses, it.id]);
         if (b.dataset.sig !== sig) {
@@ -943,7 +952,7 @@ class _ConnectionsWindowMixin {
             for (const p of presses) {
                 const go = wvHtmlEl(doc, "button", "wv-conn-press", p.text, b) as HTMLButtonElement;
                 go.disabled = p.busy;
-                go.addEventListener("click", () => { const lp = wvLivePlugin() as Host | null; if (conn && lp) { wvRefsIndexPressed(); if (!p.again) lp._wvConnSimilarPress(it); lp._wvCbOnlineGo(it.id, p.again); this._wvConnSoon(); } });
+                go.addEventListener("click", () => { const lp = wvLivePlugin() as Host | null; if (conn && lp) { wvRefsIndexPressed(); if (p.again || !p.ads) { if (!p.again) lp._wvConnSimilarPress(it); lp._wvCbOnlineGo(it.id, p.again); } if (p.ads) wvCaSoon(it, p.again); this._wvConnSoon(); } });
                 if (had) go.focus();
             }
         }
@@ -1014,6 +1023,7 @@ class _ConnectionsWindowMixin {
         const why = wvConnLack(this._wvConnKnow(c, R), R, i);
         if (why && (!R.apart.has(i) || why !== wvStr("weavero-conn-norefs", null, null))) out.push({ text: why });
         if (n.unsure) out.push({ text: wvStr("weavero-conn-tip-unsure", { kind: n.kind }, null) });
+        out.push(...wvCaFrom(n.raw).map((text) => ({ text })));
         return out;
     }
 
@@ -1071,6 +1081,7 @@ class _ConnectionsWindowMixin {
             parts.push({ kind: "citing", rows: lines(two.citing, "references"), why: "", here: two.citing.filter((k) => on.has(k)).length });
         }
         if (r.unsure && r.kind !== "similar") notes.push(wvStr("weavero-conn-tip-unsure", { kind: r.kind }, null));
+        if (r.kind === "citing") notes.push(...wvCaFrom(r.raw));
         if (full && acts.some((a) => a.off)) notes.push(wvConnSeedsFull());
         // A reference that shows no title: as the paper prints it.
         return { key: c.sel, title: r.title || r.tip || r.cite, tip: r.tip, who: r.title ? [who, r.year ? String(r.year) : ""].filter((s) => !!s).join(" · ") : "", where: r.title ? r.where : WV_CONN_NOWHERE, notes, acts, parts, ways: R && i >= 0 ? wvConnWayLines(R, i, (k) => this._wvConnShort(R, k, true)) : [], ...(r.kind === "similar" && r.raw.co.abs ? { text: { text: r.raw.co.abs, tip: wvStr("weavero-conn-similar-abstract-tip", null, null) } } : {}) };

@@ -9,6 +9,7 @@
 //   - Baidu Scholar: the known form of its address; robots.txt bars programs.
 // None was tried with a query. A person gets only a site whose own page searches by author.
 
+import { wvCjUnspace } from "./ref-spacing";
 import { wvRefWebBare } from "./ref-web";
 import { wvTrimTrailing } from "./text";
 
@@ -45,18 +46,31 @@ const TYPE_MARK = /[[［]\s*(?:[JMCDNRPSGAZ]|DB|CP|EB|DS)(?:\s*\/\s*[A-Z]{2})?\s
 /** `s` when it is a Chinese title, its spaces between two Chinese characters (a line's end in a
  *  PDF) out; "" otherwise. */
 function chineseTitle(s: string): string {
-    const t = wvTrimTrailing(s.replace(/\s+/g, " ").replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "").trim(), " .．。,，;；:：");
+    const t = wvTrimTrailing(wvCjUnspace(s.replace(/\s+/g, " ")).trim(), " .．。,，;；:：");
     if (NOT_CHINESE.test(t) || (t.match(HAN) || []).length < TITLE_MIN) return "";
     return Array.from(t).slice(0, TITLE_MAX).join("");
 }
 
-/** The title of a reference printed in Chinese; "" for any other reference. It stands between the
+/** Is this list of references a Japanese one: kana in a third or more of its entries that have Chinese
+ *  characters, two of them at least (or half)? One Japanese work in a Chinese list says nothing of the others. */
+function japaneseList(list: ReadonlyArray<{ text?: string }>): boolean {
+    let han = 0, kana = 0;
+    for (const e of list) {
+        const t = String((e && e.text) || ""), k = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(t);
+        if (k) kana++;
+        if (k || /\p{Script=Han}/u.test(t)) han++;
+    }
+    return kana > 0 && kana * (kana > 1 ? 3 : 2) >= han;
+}
+
+/** The title of a reference printed in Chinese; "" for any other reference, and for one in a Japanese
+ *  list (`list`: the entries it stands among), where a title may have no kana. It stands between the
  *  authors' full stop and the type mark ("[J]"), or the next full stop, or the year. */
-export function wvSearchInTitle(entry: string): string {
+export function wvSearchInTitle(entry: string, list?: ReadonlyArray<{ text?: string }> | null): string {
     // "infor鄄 mation": a hyphen at a line's end, as some journals' fonts give it.
     // "要要要": the same fonts' long dash.
     const t = wvRefWebBare(entry).replace(/(?<=\p{Script=Latin})鄄/gu, "").replace(/要(?:\s*要)+/gu, "——");
-    if (!t || NOT_CHINESE.test(t)) return "";
+    if (!t || NOT_CHINESE.test(t) || (/\p{Script=Han}/u.test(t) && list && japaneseList(list))) return "";
     const mark = TYPE_MARK.exec(t);
     const head = mark ? t.slice(0, mark.index) : t;
     const stop = STOP.exec(head);

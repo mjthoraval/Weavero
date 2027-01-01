@@ -2,7 +2,7 @@
 // libs, no Zotero (outline6 P2, outlinefix140 A4, 2026-12-20).
 import { assert, wvT, Zotero } from "./outline-spec-shim";
 
-// outline2.14, rule 21 (MJT 2026-11-24, case 28: 9UZMEV2M, Akao et al. 1980,
+// outline2.14, rule 21 (MJT 2026-11-24, case 28:
 // an OCR'd scan: "III. R esult s and Discussion", "2. H eat-transmitting
 // Surface Areas Integrated over the R esidence T ime rrJ'cR 2dt and
 // rrJ'cR2dt , 0 0•"): a space inside a word is closed when the document's own

@@ -186,6 +186,17 @@ describe("outline rule 19: good bookmarks as Extracted's skeleton", function () 
         const blocks = tenPages([["Introduction", 0], ["2", 2, 720], ["Fluid statics", 2, 690], ["Fluid dynamics", 5], ["Waves", 8]]);
         assert.deepEqual(titles(wvOutlineBuild(items, blocks, pagesOf(10), {})), ["Introduction", "2 Fluid statics", "Fluid dynamics", "Waves"]);
     });
+    // A scan's text layer loses spaces and letters, and the bookmarks were read from it apart: each section was there twice.
+    it("a bookmark and its heading that lost their spaces at other places are one entry", function () {
+        const items = [bm("1.1. Colours of mil lwater", 0), bm("1.2. Weights ofthe largest stones", 2), bm("1.3. Divisio Innto equal parts", 4), bm("1. 4. Results of the tests", 6), bm("1.5. Summary", 8), bm("1. 5.1 Weirs", 9)];
+        const heads: Array<[string, number]> = [["1.1. Coloursof mill water", 0], ["1.2. Weightsof the largeststones", 2], ["1.3. Division Into equal parts", 4], ["1.4. Results of the tests", 6], ["1.5. Summary", 8], ["1.5.1 Weirs", 9]];
+        assert.deepEqual(flat(wvOutlineBuild(items, tenPages(heads), pagesOf(10), {})).map((e) => e[0]), items.map((i) => i.title));
+    });
+    it("a heading alike but with another number, or with no number and other letters, is a section of its own", function () {
+        const items = [bm("1.1. Impact of drops", 0), bm("1.2. Films", 3), bm("1.3. Results", 6), bm("1.4. Summary", 8)];
+        const heads: Array<[string, number, number?]> = [["1.1. Impact of drops", 0], ["1.1.1. Impact of drop", 0, 500], ["1.2. Films", 3], ["Thin flat films", 3, 500], ["Thin fast films", 3, 400], ["1.3. Results", 6], ["1.4. Summary", 8]];
+        assert.deepEqual(titles(wvOutlineBuild(items, tenPages(heads), pagesOf(10), {})), ["1.1. Impact of drops", "1.1.1. Impact of drop", "1.2. Films", "Thin flat films", "Thin fast films", "1.3. Results", "1.4. Summary"]);
+    });
     it("a web link among the bookmarks is left out", function () {
         const items: any[] = SECTIONS.map(([t, p]) => bm(t, p));
         items.push({ title: "Journal home page", source: "native", target: { url: "https://example.org/" }, children: [] });

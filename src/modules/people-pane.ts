@@ -46,6 +46,7 @@
 // Mixed onto WeaveroPlugin.prototype after people.ts (index.ts).
 
 import { wvLivePlugin } from "../lib/live";
+import { WV_ACCENT_FILL, WV_ACCENT_INK } from "../lib/on-accent";
 import { wvMainWins } from "../lib/windows";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl } from "../lib/dom";
@@ -71,7 +72,8 @@ import { wvRtInto } from "./retraction";
 import { wvOpenHow, wvOpenTip } from "../lib/open-how";
 import { wvPpCacheOf } from "../lib/people-asked";
 import { WvPpCut } from "../lib/people-rest";
-import { wvPpCutSay } from "./people-rest";
+import { wvPpCutSay } from "../lib/people-cut-say";
+import { wvPpFigsHold, wvPpFigsPlace } from "./people-figures";
 import { wvPpChartHold, wvPpWorksChartDraw, WV_WORKS_CHART_CSS } from "./works-chart";
 import { wvPpPopOf } from "./people-popwin";
 import { wvPpFromTipFor, wvPpFromTipMe, wvPpFromTipOa, wvPpSubLine, wvPpTipStop } from "./people-srctip";
@@ -367,7 +369,7 @@ ${WV_WORKS_CHART_CSS}
 /* Selected by a click or the keys, the Publications rows' look (people-ipane.ts), 4 px past the text on both sides:
    a shadow, which takes no room (nothing past the section's edge, no sideways scroll). */
 .wv-pp-wklatest[aria-selected="true"] { --wv-lt-sel: var(--color-quarternary-on-sidepane, var(--fill-quarternary, rgba(127,127,127,.25))); background: var(--wv-lt-sel); box-shadow: -4px 0 0 var(--wv-lt-sel), 4px 0 0 var(--wv-lt-sel); }
-.wv-pp-wkblock:focus-within > .wv-pp-wklatest[aria-selected="true"] { --wv-lt-sel: var(--color-accent, #4072e5); color: var(--color-accent-text, #fff); }
+.wv-pp-wkblock:focus-within > .wv-pp-wklatest[aria-selected="true"] { --wv-lt-sel: ${WV_ACCENT_FILL}; color: ${WV_ACCENT_INK}; }
 .wv-pp-wkblock:focus-within > .wv-pp-wklatest[aria-selected="true"] :is(.wv-ref-title, .wv-ref-where, .wv-pp-wkadd) { color: inherit; }
 .wv-pp-wkblock:focus-within > .wv-pp-wklatest[aria-selected="true"] .wv-ref-what { -webkit-text-fill-color: currentcolor; }
 .wv-pp-wkmain { flex: 1 1 auto; min-width: 0; }
@@ -1115,8 +1117,10 @@ class _PeoplePaneMixin {
         const tc: { paneRO?: { disconnect(): void } | null; paneDraw?: (() => void) | null } = pv.tabChart || (pv.tabChart = {});
         try { if (tc.paneRO) tc.paneRO.disconnect(); } catch (e) {}
         tc.paneRO = tc.paneDraw = null;
+        const keys = wvPpFigsHold(win);
         lib.textContent = "";
         this._wvPeoplePaneWorksFill(win, lib, rec, tc, WV_PW_TAB_CAPS);
+        keys();
         // The page is in place: measured at once (as people.ts draws it after the page's first fill).
         const draw = tc.paneDraw as (() => void) | null;
         if (draw) draw();
@@ -1209,6 +1213,8 @@ class _PeoplePaneMixin {
             u.setAttribute("data-wv-pp-part", "unread");
             u.setAttribute("title", wvPpCutSay(cut as WvPpCut));
         }
+        // The person's figures and what the whole list says of itself (people-figures.ts).
+        wvPpFigsPlace(win, lib, rec.id);
         if (sum.years.length) this._wvPeoplePaneChart(win, lib, sum, v, true, cut);
         this._wvPeoplePaneWkLists(win, lib, rec, sum, caps);
     }

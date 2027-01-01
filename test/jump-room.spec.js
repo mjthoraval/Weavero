@@ -65,6 +65,8 @@ describe("Weavero — a jump's row at the top of the collections pane, with room
     const toFeeds = async () => {
         command(jump("feeds"));
         await settle(() => Math.abs(at()) <= 1 && cv.getRow(cv.selection.focused).id === "F1", "the Feeds row at the top of the pane");
+        // The row is selected at the click, under a still copy of both panes until the feeds' items are there (lib/list-hold.ts).
+        await settle(() => !cv.domEl.querySelector(":scope > .wv-list-held"), "the still copy gone");
         await track(() => {});
     };
     const mkFeed = async (name) => {

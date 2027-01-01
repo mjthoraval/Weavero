@@ -46,10 +46,13 @@ export function wvCkFile(doi: string): string {
     return hash(String(doi || "").toLowerCase()) + ".jsonlz4";
 }
 
+/** Until when the answer is kept (ms). */
+export function wvCkUntil(a: { at: number; unknown: boolean; count: number }): number { return a.at + (a.unknown || !a.count ? WV_CK_NONE_DAYS : WV_CK_DAYS) * DAY; }
+
 /** Is the answer of `at` still to be used at `now`? One of the future (the computer's clock was wrong) is not. */
 export function wvCkFresh(a: { at: number; unknown: boolean; count: number }, now: number): boolean {
     if (!(a.at > 0) || a.at > now + DAY) return false;
-    return now - a.at < (a.unknown || !a.count ? WV_CK_NONE_DAYS : WV_CK_DAYS) * DAY;
+    return now < wvCkUntil(a);
 }
 
 /** Authors kept of a work: a row names three, the relevance looks for all of them among yours (relsort141; four until

@@ -123,29 +123,29 @@ describe("Weavero — survey fixes, round D", () => {
     });
 
     it("#23 the Reading-Mode select-text arm carries the per-reader generation guard", () => {
-        const s = wvT.src("_wvOutlineAddWithSelectionRm");
-        assert.match(s, wvT.code("reader._wvSelArmGen"));
-        assert.match(s, wvT.code("armStale()"));
         // Two arms on one reader: the second supersedes the first on the
         // SAME counter the base-view arm uses, so they can never stack.
+        // (Both go through _wvArmBegin since 2026-12-27, the pin too.)
         const sdoc = win.document.implementation.createHTMLDocument("wv-rm");
-        const view = { _iframeWindow: { document: sdoc }, toSelector: () => null };
-        const own = (k) => Object.prototype.hasOwnProperty.call(wv, k);
-        const saved = { rm: [own("_wvOutlineRmView"), wv._wvOutlineRmView], note: [own("_wvReaderPanelNote"), wv._wvReaderPanelNote] };
-        wv._wvOutlineRmView = () => view;
+        const swin = { document: sdoc, getSelection: () => null };
+        const view = { _iframeWindow: swin, toSelector: () => null };
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvReaderPanelNote"), was = wv._wvReaderPanelNote;
         wv._wvReaderPanelNote = () => {};
-        const fake = {};
+        const fake = { _internalReader: { _primaryView: { _iframeWindow: swin }, _primarySDTView: view, _state: { primaryReadingModeEnabled: true } } };
         try {
             wv._wvOutlineAddWithSelectionRm(fake, sdoc);
             const g1 = fake._wvSelArmGen;
             assert.isNumber(g1, "the arm stamps a generation");
             wv._wvOutlineAddWithSelectionRm(fake, sdoc);
             assert.strictEqual(fake._wvSelArmGen, g1 + 1, "a second arm supersedes the first");
-            wv._wvOutlineArmSelectRegion({ _internalReader: { _primaryView: { _iframeWindow: { document: sdoc } } }, _wvSelArmGen: fake._wvSelArmGen }, sdoc, () => {});
+            fake._internalReader._state.primaryReadingModeEnabled = false;
+            wv._wvOutlineArmSelectRegion(fake, sdoc, () => {});
+            assert.strictEqual(fake._wvSelArmGen, g1 + 2, "the base view's arm counts on the same one");
+            assert.lengthOf(sdoc.querySelectorAll("#wv-outline-sel-suppress"), 1, "one mask, not one per arm");
         }
         finally {
-            if (saved.rm[0]) wv._wvOutlineRmView = saved.rm[1]; else delete wv._wvOutlineRmView;
-            if (saved.note[0]) wv._wvReaderPanelNote = saved.note[1]; else delete wv._wvReaderPanelNote;
+            try { fake._wvArmEnd(); } catch (e) {}
+            if (own) wv._wvReaderPanelNote = was; else delete wv._wvReaderPanelNote;
         }
     });
 });

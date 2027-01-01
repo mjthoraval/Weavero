@@ -2,9 +2,9 @@
 // libs, no Zotero (outline6 P2, outlinefix140 A4, 2026-12-20). The tests that need the plugin's UI stay in test/outline-build-213.spec.js.
 import { assert, wvT, Zotero } from "./outline-spec-shim";
 
-// outline2.13 (MJT 2026-11-24 on YX7EPSV9, Barenblatt: "the Extracted outline
+// outline2.13 (MJT 2026-11-24 on a book: "the Extracted outline
 // is worse than the Embedded one. Is it possible to prevent this from
-// happening?"; QCTQJ9ZR, Burke et al.: "The extracted outline looks quite bad
+// happening?"; on another: "The extracted outline looks quite bad
 // on this one"). Rule 19: GOOD bookmarks (in page order, covering the
 // document, not all one label) are Extracted's skeleton at their own
 // destinations; a file-name label takes the heading at its destination that
@@ -37,7 +37,7 @@ describe("Weavero — outline2.13: good bookmarks are Extracted's skeleton", fun
         if (!lib || typeof lib.wvOutlineFromSdt !== "function") wvT.absent("Zotero.Weavero.lib.wvOutlineFromSdt");
     });
 
-    // YX7EPSV9 (Barenblatt): the publisher's file-name bookmarks and the book's headings.
+    // The first book: the publisher's file-name bookmarks and the book's headings.
     const yx7Own = () => [bm("_Cover", 0), bm("01.0_pp_i_iv_Frontmatter", 1), bm("06.0_pp_1_27_Introduction", 10),
         bm("07.0_pp_28_63_Dimensions_dimensional_analysis_and_similarity", 30), bm("21.0_pp_383_386_Index", 70)];
     const yx7Blocks = () => book({
@@ -129,6 +129,98 @@ describe("Weavero — outline2.13: good bookmarks are Extracted's skeleton", fun
         const own = [bm("Introduction", 0), bm("Methods", 3), bm("Results", 5), bm("References", 9)];
         const d = await lib.wvOutlineFromSdt(reader(own, book({}).filter((b) => b.anchor.pageRects[0][0] < 10), pagesOf(10)), {});
         assert.ok(lib.wvOlSameTree(d.extracted, d.embedded), JSON.stringify([d.extracted, d.embedded]));
+    });
+
+    // Review of 1.4.0-trial369.8 (2026-12-31): "Part Two" was missing, its chapters under the last one of Part One.
+    for (const [rule, n] of [["the skeleton (rule 19)", 10], ["the list where the PDF has no heading (rule 15)", 40]] as const) it("a bookmark that only groups others, without a place: kept at its first one's, " + rule, async function () {
+        const group = (title, ...children) => ({ title, source: "native", children });
+        const own = [bm("Overview", 0), group("Part One", bm("Rims", 1), bm("Sheets", 3)), group("Part Two", group("Slow", bm("Threads", 5)), bm("Drops", 9)), group("Nowhere", { title: "Lost", source: "native" }), group("Bare")];
+        const d = await lib.wvOutlineFromSdt(reader(own, book({}).filter((b) => b.anchor.pageRects[0][0] < n), pagesOf(n)), {});
+        assert.deepEqual(flat(d.extracted).map((e) => [e.level, e.title, e.position && e.position.pageIndex]), [
+            [0, "Overview", 0], [0, "Part One", 1], [1, "Rims", 1], [1, "Sheets", 3], [0, "Part Two", 5], [1, "Slow", 5], [2, "Threads", 5], [1, "Drops", 9]]);
+    });
+
+    // A page with the part's title alone, a blank one, then its first chapter: the title stands once, at its own page.
+    for (const title of ["Part Two", "Part Two: Falling sheets", "Falling sheets"]) it("a grouping bookmark whose title has a page of its own before its first chapter: " + title, async function () {
+        const group = (t, ...children) => ({ title: t, source: "native", children });
+        const own = [bm("Overview", 0), group("Part One", bm("Rims", 1), bm("Drops", 3)), group(title, bm("Threads", 7), bm("Waves", 9))];
+        const heads = { 0: [[600, "Overview"]], 1: [[600, "Rims"]], 3: [[600, "Drops"]], 5: [[400, title]], 7: [[600, "Threads"]], 9: [[600, "Waves"]] };
+        const d = await lib.wvOutlineFromSdt(reader(own, book(heads).filter((b) => b.anchor.pageRects[0][0] < 10), pagesOf(10)), {});
+        assert.deepEqual(flat(d.extracted).map((e) => [e.level, e.title, e.position && e.position.pageIndex]), [
+            [0, "Overview", 0], [0, "Part One", 1], [1, "Rims", 1], [1, "Drops", 3], [0, title, 5], [1, "Threads", 7], [1, "Waves", 9]]);
+    });
+
+    // The title page reads "Part Two / Falling sheets", the bookmark one of the two: its page all the same, and once.
+    for (const title of ["Falling sheets", "Part Two"]) it("a grouping bookmark whose title page says more than it: " + title, async function () {
+        const group = (t, ...children) => ({ title: t, source: "native", children });
+        const own = [bm("Overview", 0), group("Part One", bm("Rims", 1), bm("Drops", 3)), group(title, bm("Threads", 7), bm("Waves", 9))];
+        const heads = { 0: [[600, "Overview"]], 1: [[600, "Rims"]], 3: [[600, "Drops"]], 5: [[400, "Part Two: Falling sheets"]], 7: [[600, "Threads"]], 9: [[600, "Waves"]] };
+        const d = await lib.wvOutlineFromSdt(reader(own, book(heads).filter((b) => b.anchor.pageRects[0][0] < 10), pagesOf(10)), {});
+        assert.deepEqual(flat(d.extracted).map((e) => [e.level, e.title, e.position && e.position.pageIndex]), [
+            [0, "Overview", 0], [0, "Part One", 1], [1, "Rims", 1], [1, "Drops", 3], [0, title, 5], [1, "Threads", 7], [1, "Waves", 9]]);
+    });
+
+    // Never the heading of the bookmark before it, nor one above that on the same page.
+    for (const [what, page3] of [["the bookmark before it has the same title", [[600, "Results"]]], ["the title stands above the bookmark before it", [[700, "Results"], [500, "Drops"]]]]) it("a grouping bookmark, " + what + ": it goes to its first chapter", async function () {
+        const group = (t, ...children) => ({ title: t, source: "native", children });
+        const before = page3.length > 1 ? bm("Drops", 3) : bm("Results", 3);
+        const own = [bm("Overview", 0), before, group("Results", bm("Threads", 5), bm("Waves", 9))];
+        const heads = { 0: [[600, "Overview"]], 3: page3, 5: [[600, "Threads"]], 9: [[600, "Waves"]] };
+        const d = await lib.wvOutlineFromSdt(reader(own, book(heads).filter((b) => b.anchor.pageRects[0][0] < 10), pagesOf(10)), {});
+        const got = flat(d.extracted).map((e) => [e.level, e.title, e.position && e.position.pageIndex]);
+        assert.deepEqual(got.slice(-4).map((e) => e[1] + " " + e[2]).filter((e) => e !== "Overview 0").slice(-3), ["Results 5", "Threads 5", "Waves 9"]);
+        assert.deepEqual(got.filter((e) => e[0] === 0).map((e) => e[1] + " " + e[2]), ["Overview 0", page3.length > 1 ? "Drops 3" : "Results 3", "Results 5"]);
+    });
+
+    // Of the set of papers (2026-12-31): the title with its number on the page, the bookmark without it.
+    it("a grouping bookmark without the number its heading has: once, with the number, at the heading's page", async function () {
+        const group = (t, ...children) => ({ title: t, source: "native", children });
+        const own = [bm("1. Overview", 0), bm("2. Rims", 3), group("Falling sheets", bm("3.1 Threads", 7), bm("3.2 Waves", 9))];
+        const heads = { 0: [[600, "1. Overview"]], 3: [[600, "2. Rims"]], 5: [[600, "3. Falling sheets"]], 7: [[600, "3.1 Threads"]], 9: [[600, "3.2 Waves"]] };
+        const d = await lib.wvOutlineFromSdt(reader(own, book(heads).filter((b) => b.anchor.pageRects[0][0] < 10), pagesOf(10)), {});
+        assert.deepEqual(flat(d.extracted).map((e) => [e.level, e.title, e.position && e.position.pageIndex]), [
+            [0, "1. Overview", 0], [0, "2. Rims", 3], [0, "3. Falling sheets", 5], [1, "3.1 Threads", 7], [1, "3.2 Waves", 9]]);
+    });
+
+    it("a grouping bookmark over chapters named by a number alone stays", async function () {
+        const own = [bm("Overview", 0), { title: "Falling sheets", source: "native", children: [bm("I", 4), bm("II", 7)] }];
+        const heads = { 0: [[600, "Overview"]], 4: [[600, "Rims"]], 7: [[600, "Drops"]] };
+        const d = await lib.wvOutlineFromSdt(reader(own, book(heads).filter((b) => b.anchor.pageRects[0][0] < 10), pagesOf(10)), {});
+        assert.deepEqual(flat(d.extracted).filter((e) => e.level === 0).map((e) => [e.title, e.position && e.position.pageIndex]), [["Overview", 0], ["Falling sheets", 4]]);
+    });
+
+    // Of the set of papers (2026-12-31): the chapter's title stands in two headings, its first section has no destination either.
+    for (const two of [true, false]) it("grouping bookmarks one in another, the chapter's title " + (two ? "in two headings" : "nowhere") + ": each at its own page", async function () {
+        const group = (t, ...children) => ({ title: t, source: "native", children });
+        const own = [bm("1 Overview", 0), bm("2 Rims", 2), group("3 Drops at late times: loss of similarity", group("3.2 A model of late times", bm("3.2.3 Waves", 8)))];
+        const heads = { 0: [[600, "1 Overview"]], 2: [[600, "2 Rims"]], 5: two ? [[640, "Drops at late times:"], [600, "loss of similarity"]] : [], 6: [[600, "3.2 A model of late times"]], 8: [[600, "3.2.3 Waves"]] };
+        const d = await lib.wvOutlineFromSdt(reader(own, book(heads).filter((b) => b.anchor.pageRects[0][0] < 10), pagesOf(10)), {});
+        assert.deepEqual(flat(d.extracted).map((e) => [e.level, e.title, e.position && e.position.pageIndex]), [
+            [0, "1 Overview", 0], [0, "2 Rims", 2], [0, "3 Drops at late times: loss of similarity", two ? 5 : 6], [1, "3.2 A model of late times", 6], [2, "3.2.3 Waves", 8]]);
+    });
+
+    // The contents page prints the part's title too, as a heading; its chapters as headings or as plain lines (second reader, 2026-12-31).
+    for (const mark of [true, false]) for (const own2 of [true, false]) for (const lines of ["headings", "plain lines"]) it("a part's title on the contents page, " + (mark ? "with" : "without") + " a Contents bookmark, " + (own2 ? "a page of its own" : "no page of its own") + ", the chapters there as " + lines + ": never the contents page", async function () {
+        const group = (t, ...children) => ({ title: t, source: "native", children });
+        const own = [bm("Cover", 0), ...(mark ? [bm("Contents", 1)] : []), group("Part One Foundations", bm("Rims of sheets", 4), bm("Drops of glass", 6)), bm("Waves at last", 8)];
+        const heads = { 0: [[600, "Cover"]], 1: [[700, "Contents"], [660, "Part One Foundations"], ...(lines === "headings" ? [[640, "Rims of sheets"], [620, "Drops of glass"]] : [])], ...(own2 ? { 3: [[400, "Part One Foundations"]] } : {}),
+            4: [[600, "Rims of sheets"]], 6: [[600, "Drops of glass"]], 8: [[600, "Waves at last"]] };
+        const blocks = book(heads).filter((b) => b.anchor.pageRects[0][0] < 10);
+        if (lines !== "headings") blocks.splice(blocks.findIndex((b) => b.anchor.pageRects[0][0] === 2), 0, { type: "paragraph", anchor: { pageRects: [[1, 72, 600, 400, 612]] }, content: [{ text: "Rims of sheets ..... 5 Drops of glass ..... 7" }] });
+        const d = await lib.wvOutlineFromSdt(reader(own, blocks, pagesOf(10)), {});
+        const got = flat(d.extracted), parts = got.filter((e) => e.title === "Part One Foundations" && e.level === 0);
+        assert.deepEqual(parts.map((e) => e.position && e.position.pageIndex), [own2 ? 3 : 4], JSON.stringify(got.map((e) => [e.level, e.title, e.position && e.position.pageIndex])));
+    });
+
+    const FORMS: Array<[string, (i: number) => string]> = [["p. 23", (i) => "p. " + (23 + i)], ["p.433, [unnumbered]", (i) => (i < 3 ? "p." + (433 + i) : "[unnumbered]")],
+        ["p. [31]", (i) => "p. [" + (31 + i) + "]"], ["2310", (i) => String(2310 + i)], ["2310, two of them on the first page", (i) => String(2310 + i)]];
+    for (const [form, name] of FORMS) it("a line of the file's supplier over the names of the pages stays left out: " + form, async function () {
+        const secs = ["Rims", "Drops", "Waves", "Threads", "Sheets", "Films", "Jets", "Rings"];
+        const own = [{ title: "Article Contents", source: "native", children: Array.from({ length: 10 }, (_x, i) => bm(name(i), form.includes("two of them") ? Math.max(0, i - 1) : i)) }, ...secs.map((t, i) => bm(t, i + 1))];
+        const heads = Object.fromEntries(secs.map((t, i) => [i + 1, [[600, t]]]));
+        const d = await lib.wvOutlineFromSdt(reader(own, book(heads).filter((b) => b.anchor.pageRects[0][0] < 10), pagesOf(10)), {});
+        assert.ok(d.notes.some((n) => n.includes("as the skeleton")), "fixture: the bookmarks count " + JSON.stringify(d.notes));
+        assert.notInclude(flat(d.extracted).map((e) => e.title), "Article Contents");
     });
 
     // Review of 2026-12-23: on a page in two columns a heading at the top of the right one is higher than a bookmark

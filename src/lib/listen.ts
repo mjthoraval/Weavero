@@ -58,8 +58,8 @@ const wired: WvWired[] = [];
 const hooks: Map<number, { fn: any; ref: any }> = new Map();
 let pruneAt = 256;
 
-/** The inner-window id of the window `target` lives in (0 if none). */
-function widOf(target: any): number {
+/** The inner-window id of the window `target` lives in (0 if none): names a window without keeping it. */
+export function wvWindowId(target: any): number {
     try {
         let w: any = winOf(target) || target;
         try { w = (Components as any).utils.unwaiveXrays(w); } catch (e) {}
@@ -279,7 +279,7 @@ export function wvListen(target: any, key: string, type: string, fn: any,
         pruneAt = Math.max(256, wired.length + 256);
     }
     try {
-        const wid = widOf(target);
+        const wid = wvWindowId(target);
         wired.push({ ref: new WeakRef(target), key, tag, tableRef: new WeakRef(T), recRef: new WeakRef(rec), wid });
         hookUnload(target, wid);
     }

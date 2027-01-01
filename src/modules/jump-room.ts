@@ -26,15 +26,24 @@
 // selected and its section put at the top in the same task (_wvJrGo), never after the select's promise, which
 // Zotero keeps until the items list has loaded (collectionTree.jsx selectWait, libraryTree.js _onSelectionChange).
 // What is folded above the row is opened first (_wvJrReach): Zotero draws an opening at its end, and what follows
-// it here runs before the next paint. Of two jumps on one tree the last asked wins (_wvJrSay). The items list
-// needs far longer than a frame: the old one stays on show until the new one is drawn (lib/list-hold.ts).
+// it here runs before the next paint. Of two jumps on one tree the last asked wins (_wvJrSay).
+//
+// The items list needs longer than a frame, and the two panes never say two places at once (MJT 2026-12-29 09:39: "There
+// is a time delay between the time the focus moves in the collections pane ... to the time the center pane is updated.
+// Make this faster and less confusing"): a still copy of both stays over them from the click (lib/list-hold.ts) while the
+// row is selected and its items load (made shorter in lib/row-items.ts), and is taken away when they are drawn. A row that
+// takes longer than JR_STILL_MS is shown in both, the list with Zotero's "Loading items…"; after two quick clicks not
+// before Zotero is at the last one's (wvJrApart, WvJrTwo): it loads and draws the first one's list on the way. Never the items
+// first and the select after: what the user does meanwhile (a row pressed, a quick search, an Advanced Search open) is
+// then done to the place they are leaving. Rows opened on the way are held too (_wvJrStill); a press on the tree's copy
+// is a press on the row seen there (_wvJrPress).
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
-// Guard: test/jump-room.spec.js, test/jump-one-step.spec.js, test/unit/jump-room.unit.ts.
+// Guard: test/jump-room.spec.js, test/jump-one-step.spec.js, test/jump-same-place.spec.js, test/unit/jump-room.unit.ts.
 
-import { wvJrNeed, wvJrMelt, wvJrAgain } from "../lib/jump-room";
+import { wvJrNeed, wvJrMelt, wvJrAgain, WvJrTwo } from "../lib/jump-room";
 import { WvLastWord } from "../lib/last-word";
-import { wvHoldList, wvListHeld } from "../lib/list-hold";
+import { wvHoldEnd, wvHoldViews, wvListHeld, wvListSays } from "../lib/list-hold";
 import { wvTabSessionErrText } from "../lib/tab-session";
 import { ftItemsSettled, ftViewOwnerOf } from "./feeds-tab";
 
@@ -56,16 +65,18 @@ export interface WvJrTree {
     isContainerOpen?(i: number): boolean;
     getRow?(i: number): { id?: string } | null | undefined;
     rowCount?: number;
+    domEl?: Element | null;
     tree?: { _jsWindow?: WvJrList | null } | null;
     _rows?: unknown;
     selectWait?(i: number): Promise<unknown>;
     expandToCollection?(id: number): Promise<unknown>;
     expandLibrary?(libraryID: number): Promise<unknown>;
     /** The items view this tree fills (set by its changeCollectionTreeRows). */
-    itemTreeView?: { domEl?: HTMLElement | null; collectionTreeRows?: { id?: string }[] } | null;
+    itemTreeView?: { domEl?: HTMLElement | null; collectionTreeRows?: { id?: string }[]; _loadingDeferredResolved?: boolean; _itemTreeLoadingDeferred?: object } | null;
+    selection?: { focused?: number } | null;
 }
 
-interface WvJrWin { closed?: boolean; setTimeout?(f: () => void, ms: number): unknown }
+interface WvJrWin { closed?: boolean; setTimeout?(f: () => void, ms: number): unknown; requestAnimationFrame?(f: () => void): unknown }
 
 /** What the other modules call here. */
 export interface WvJrCalls {
@@ -73,6 +84,7 @@ export interface WvJrCalls {
     _wvJrRelease(jw: WvJrList | null | undefined): void;
     _wvJrSay(cv: object, what?: "jump" | "folds"): () => boolean;
     _wvJrReach(cv: WvJrTree, rowID: string, libraryID: number | null): Promise<boolean>;
+    _wvJrStill(cv: WvJrTree, headID?: string): () => void;
     _wvJrGo(cv: WvJrTree, rowID: string, topID: string, win: WvJrWin | null | undefined, newest: () => boolean): Promise<boolean>;
 }
 
@@ -94,18 +106,27 @@ interface WvJrState {
 
 /** The plugin, as this module calls it. */
 interface WvJrHost {
+    _wvDestroyed?: boolean;
     _wvRowPos(jw: unknown, i: number): number;
     _wvGfHeaderIndex?(cv: unknown): number;
     _wvGfBlockEnd?(cv: unknown, h: number): number;
     _wvGfRevealFor?(cv: unknown, kind: string, arg: unknown): Promise<void>;
     _wvGfOpenFeedsFor?(cv: unknown, libraryID: unknown): Promise<void>;
     _bmPlaceRowTop(cv: WvJrTree, rowID: string, win: WvJrWin | null | undefined): void;
+    _bmPlaceEnd(cv: WvJrTree): void;
+    _wvJrSay(cv: object): () => boolean;
+    _wvJrStill(cv: WvJrTree, headID?: string): () => void;
+    _wvJrPress(cv: WvJrTree, ev: MouseEvent, id: string, y: number): void;
+    _wvJrPlace(cv: WvJrTree, rowID: string, i: number, target: number): boolean;
     _wvJrOpen(cv: WvJrTree, id: string, i: number): boolean;
     _wvJrSettle(jw: WvJrList, render: boolean): void;
     _wvJrScrolled(jw: WvJrList): void;
     _wvJrAttach(jw: WvJrList, cv: WvJrTree, id: string): WvJrState;
     _wvJrRelease(jw: WvJrList | null | undefined): void;
 }
+
+/** How long, from the click, the two panes may stay as they were while the new place loads. */
+const JR_STILL_MS = 400;
 
 const JR: WeakMap<object, WvJrState> = new WeakMap();
 /** The jumps asked on each tree. */
@@ -125,6 +146,16 @@ function wvJrRow(cv: WvJrTree, id: string): number {
     if (is(at)) return at as number;
     for (let i = 0; i < (cv.rowCount || 0); i++) if (is(i)) return i;
     return -1;
+}
+
+/** The items list is of another place than the tree's selected row, and does not say that it waits: Zotero is still at a
+ *  place selected before. A message over a list already loaded is the wait for the new place's own data (libraryView.js
+ *  onCollectionSelected: a group's items, read at its first visit). */
+function wvJrApart(cv: WvJrTree): boolean {
+    const iv = cv.itemTreeView, rows = iv && iv.collectionTreeRows, at = cv.selection && cv.selection.focused;
+    const id = cv.getRow && typeof at === "number" ? (cv.getRow(at) || {}).id : undefined;
+    if (!iv || !rows || rows.length !== 1 || !id || rows[0].id === id) return false;
+    return !(iv._loadingDeferredResolved && wvListSays(iv.domEl));
 }
 
 function wvJrPut(jw: WvJrList, st: WvJrState, room: number, top?: number) {
@@ -154,30 +185,83 @@ class _JumpRoomMixin {
     /** `rowID`'s row in the tree, what is folded above it opened (`libraryID`: its library). False when this tree
      *  does not have it even so -- hidden, left out, on another tab, gone: the caller asks Zotero's own select. */
     async _wvJrReach(this: WvJrHost, cv: WvJrTree, rowID: string, libraryID: number | null): Promise<boolean> {
+        if (wvJrRow(cv, rowID) >= 0) return true;
+        if (libraryID === null) return false;
+        const release = this._wvJrStill(cv);
         try {
-            if (wvJrRow(cv, rowID) >= 0) return true;
-            if (libraryID === null) return false;
             if (this._wvGfRevealFor) await this._wvGfRevealFor(cv, "library", libraryID);
             if (this._wvGfOpenFeedsFor) await this._wvGfOpenFeedsFor(cv, libraryID);
             // Its library is not in this tree: Zotero's expand would toggle a row that is not there.
-            if (wvJrRow(cv, "L" + libraryID) < 0) return false;
-            if (rowID[0] === "C") { if (cv.expandToCollection) await cv.expandToCollection(parseInt(rowID.slice(1), 10)); }
-            else if (rowID[0] !== "L" && cv.expandLibrary) await cv.expandLibrary(libraryID);
+            if (wvJrRow(cv, "L" + libraryID) >= 0) {
+                if (rowID[0] === "C") { if (cv.expandToCollection) await cv.expandToCollection(parseInt(rowID.slice(1), 10)); }
+                else if (rowID[0] !== "L" && cv.expandLibrary) await cv.expandLibrary(libraryID);
+            }
         } catch (e) { Zotero.debug("[Weavero] jump room: reach err: " + wvTabSessionErrText(e)); }
-        return wvJrRow(cv, rowID) >= 0;
+        const there = wvJrRow(cv, rowID) >= 0;
+        if (!there) release();
+        return there;
     }
 
-    /** `rowID`'s row (in the tree already) selected and `topID`'s at the top, both before the next paint; then the
-     *  items list waited for. False when there is no such row. The tree rebuilt meanwhile: the top row put back. */
+    /** Both panes held as they look now, before a jump changes them (`headID`: a section to open, nothing held when it is
+     *  open already): the tree seen open and not yet selected would move twice. The jump takes the hold over and ends it
+     *  (_wvJrGo); the cap does when no jump follows. */
+    _wvJrStill(this: WvJrHost, cv: WvJrTree, headID?: string): () => void {
+        if (headID !== undefined) {
+            const i = wvJrRow(cv, headID);
+            if (i < 0 || this._wvJrOpen(cv, headID, i)) return () => {};
+        }
+        const two = new WvJrTwo();
+        return wvHoldViews([cv.itemTreeView && cv.itemTreeView.domEl, cv.domEl], {
+            idOf: (i) => (cv.getRow && (cv.getRow(i) || {}).id) || null,
+            press: (ev, id, y) => this._wvJrPress(cv, ev, id, y),
+        }, () => {
+            try {
+                const iv = cv.itemTreeView;
+                return two.stay({ apart: wvJrApart(cv), load: iv && iv._itemTreeLoadingDeferred, loading: !!iv && iv._loadingDeferredResolved === false, says: wvListSays(iv && iv.domEl) });
+            } catch (e) { return false; }
+        });
+    }
+
+    /** A mouse press on the tree's still copy, on `id`'s row seen `y` px under the top of the list: the user's last word.
+     *  Both panes are shown as they are now, that row brought under the pointer, and the press given to it: the release,
+     *  a menu, an arrow are then Zotero's own. A row folded away meanwhile: nothing to press. */
+    _wvJrPress(this: WvJrHost, cv: WvJrTree, ev: MouseEvent, id: string, y: number) {
+        ev.preventDefault();   // the focus is the row's to take
+        ev.stopPropagation();
+        this._wvJrSay(cv);
+        this._bmPlaceEnd(cv);
+        wvHoldEnd([cv.itemTreeView && cv.itemTreeView.domEl, cv.domEl]);
+        const i = wvJrRow(cv, id), jw = cv.tree ? cv.tree._jsWindow : null, tree = cv.domEl, win = tree ? tree.ownerDocument.defaultView : null;
+        if (i < 0 || !jw || !win || !tree) return;
+        const to = Math.max(0, this._wvRowPos(jw, i) - y);
+        if (!this._wvJrPlace(cv, id, i, to) && jw.scrollTo) jw.scrollTo(to);
+        // The pinned parents (pane.ts) are drawn again a frame later: the row itself, under one of them now.
+        const el = tree.ownerDocument.elementsFromPoint(ev.clientX, ev.clientY).find((x) => tree.contains(x) && !x.closest(".wv-coll-sticky"));
+        if (el) el.dispatchEvent(new win.MouseEvent("mousedown", ev as MouseEventInit));
+    }
+
+    /** `rowID`'s row (in the tree already) selected and `topID`'s at the top, both at once and under a still copy of the
+     *  two panes; then the items list waited for: the two change in the same frame. False when there is no such row. The
+     *  tree rebuilt meanwhile: the top row put back. */
     async _wvJrGo(this: WvJrHost, cv: WvJrTree, rowID: string, topID: string, win: WvJrWin | null | undefined, newest: () => boolean): Promise<boolean> {
+        if (this._wvDestroyed) return true;
         const i = wvJrRow(cv, rowID);
         if (i < 0 || typeof cv.selectWait !== "function") return false;
-        const iv = cv.itemTreeView;
+        const t0 = Date.now(), iv = cv.itemTreeView, list = iv && iv.domEl;
         const shows = () => { const r = iv && iv.collectionTreeRows; return !iv || !r || (r.length === 1 && r[0].id === rowID); };
         // Held already: a jump before this one is still loading, its list comes and goes under the copy.
-        const release = shows() && !wvListHeld(iv && iv.domEl) ? () => {} : wvHoldList(iv && iv.domEl);
+        const release = shows() && !wvListHeld(list) ? () => {} : this._wvJrStill(cv);
         const loaded = cv.selectWait(i);   // selects now, answers when the items are there
         this._bmPlaceRowTop(cv, topID, win);
+        let over = false;
+        // Too long to stand still: the new row and Zotero's message, together. The message of its own load: after two quick
+        // clicks the first one's comes before, and that one's list after it; the same when a link or a key selects another row.
+        const look = () => {
+            if (over || !win || win.closed || !win.requestAnimationFrame || !wvListHeld(list)) return;   // no copy left: nothing to end
+            if (Date.now() - t0 >= JR_STILL_MS && shows() && !wvJrApart(cv) && wvListSays(list)) release();
+            else win.requestAnimationFrame(look);
+        };
+        look();
         const box = () => { const jw = cv.tree ? cv.tree._jsWindow : null; return jw ? jw.targetElement : null; };
         const top = () => { const el = box(); return el ? el.scrollTop : 0; };
         const rows = cv._rows, at = wvJrRow(cv, topID), y = top();
@@ -187,9 +271,9 @@ class _JumpRoomMixin {
             // quick clicks it is the first one's, and during a rebuild there is none. So behind the one in flight.
             const own = newest() && win ? ftViewOwnerOf(win, cv) : null;
             if (own) await ftItemsSettled(own);
+            if (newest() && wvJrAgain({ rebuilt: cv._rows !== rows, from: at, to: wvJrRow(cv, topID), scrolled: Math.abs(top() - y) > 1 })) this._bmPlaceRowTop(cv, topID, win);
         }
-        finally { release(); }
-        if (newest() && wvJrAgain({ rebuilt: cv._rows !== rows, from: at, to: wvJrRow(cv, topID), scrolled: Math.abs(top() - y) > 1 })) this._bmPlaceRowTop(cv, topID, win);
+        finally { over = true; release(); }
         return true;
     }
 

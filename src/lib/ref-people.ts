@@ -1,9 +1,10 @@
 // The authors a printed reference names, as names the relevance looks for among yours (relsort141; lib/feed-score.ts
 // wvFdNameParse reads "Last, F. M."). Pure. It reads them one after the other from the start and stops at the first
 // thing that is no name: a name left out only makes the reference a little less relevant, a wrong one would say that you
-// know its author. So: names with initials only, in the three styles journals print ("Smith, J. A.", "J. A. Smith",
-// "Smith JA"), and Chinese ones. And what the reference is about, where its style hides its title from ref-web.ts.
+// know its author. Its reader is ref-authors.ts's (authorcard361), which reads first names in full too. And what the
+// reference is about, where its style hides its title from ref-web.ts.
 
+import { wvRefAuthors } from "./ref-authors";
 import { wvRefWebBare } from "./ref-web";
 
 /** Names read of one reference. */
@@ -19,10 +20,11 @@ const VANCOUVER = new RegExp("^(" + SUR + ")\\s(\\p{Lu}{1,3})(?=\\s*(?:$|[,.;:(]
 const HAN = /^(\p{Script=Han}{2,4})(?=\s*(?:$|[,，、;；.。．]|等))/u;
 const SEP = /^[\s,，、;；&]*(?:(?:and|und|et(?!\s+al)|y|e)\s+)?/u;
 
-/** The authors `text` (one entry of a reference list) names, each "Last, F. M." or a Chinese name; none when it starts
- *  with anything else. */
+/** The authors `text` (one entry of a reference list) names, each "Last, F. M.", "Last, First" or a Chinese name; none when it
+ *  starts with anything else. A last name alone is left out: nothing says whose it is. */
 export function wvRefPeople(text: string): string[] {
-    return read(text).out;
+    return wvRefAuthors(text).names.filter((n) => n.first || /^\p{Script=Han}/u.test(n.last))
+        .map((n) => (n.first ? n.last + ", " + (/^[\p{Lu}\p{M}\s-]+$/u.test(n.first) ? n.first.match(/\p{Lu}\p{M}*/gu)!.join(". ") + "." : n.first) : n.last));
 }
 
 /** "Smith J A", "Smith JA" and the year: the Institute of Physics' style. */

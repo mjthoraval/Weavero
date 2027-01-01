@@ -929,16 +929,17 @@ describe("Weavero — Researchers: the Connections tab, a map of people", functi
         }
     });
 
-    // MJT 2026-12-27 23:42, "Yes": the tab on for the testers of a beta, not in a release.
-    it("a beta shows it to who never touched the setting, a release does not; switched off by hand it stays off, switched on in a release it stays on", async function () {
+    // On in every build since 1.4.0 (MJT 2026-12-31 06:32); in its betas alone before (MJT 2026-12-27 23:42).
+    it("a release and a beta show it to who never touched the setting; switched off by hand it stays off, switched on again it stays on", async function () {
         const as = (v) => wv._wvRegisterTableDefaults(v), there = (what) => until(() => tabOf("map"), what), gone = (what) => until(() => q(".wv-pp-bpane .wv-pp-ptab") && !tabOf("map"), what);
         Zotero.Prefs.clear(PREF);
         await page(ME);
         wv._wvPeoplePtabSet(win, "works");   // the cases before chose the map
         try {
             as("1.4.0");
-            await gone("a release: no tab");
+            await there("a release: the tab");
             as("1.4.0-beta.4");
+            assert.isTrue(wv._wvPpMapOn(), "on in a beta");
             await there("a beta: the tab");
             assert.notStrictEqual(shown(), "map", "it does not put itself in front");
             Zotero.Prefs.set(PREF, false);
@@ -946,8 +947,10 @@ describe("Weavero — Researchers: the Connections tab, a map of people", functi
             as("1.4.0-beta.5");
             assert.isFalse(wv._wvPpMapOn(), "still off in the next beta");
             as("1.4.0");
+            assert.isFalse(wv._wvPpMapOn(), "still off in the release");
+            await gone("no tab in the release");
             Zotero.Prefs.set(PREF, true);
-            await there("switched on in a release");
+            await there("switched on again in a release");
             as("1.4.1");
             assert.isTrue(wv._wvPpMapOn(), "still on in the next one");
         }

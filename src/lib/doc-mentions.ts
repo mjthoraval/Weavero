@@ -17,7 +17,7 @@
 // The items of a list are walked by cite-find.ts wvCfItemsAt, the sentences cut by ref-cites.ts
 // endAfter: the reader's links and the "Cited on" places read alike.
 import { HAN_EQ, HAN_ITEM, HAN_SEP, HAN_WORD, UNIT_AFTER, wvCfItemsAt } from "./cite-find";
-import { boxesOf, inRefList, isObj, kids, lettersAt, linesAt, linesOf, nodesAt, textOf } from "./doc-nodes";
+import { boxesOf, inRefListSteps, isObj, kids, lettersAt, linesAt, linesOf, nodesAt, textOf } from "./doc-nodes";
 import type { SdtNode, WvDoPlace } from "./doc-nodes";
 import { endAfter, STOPS } from "./ref-cites";
 import { wvObjSeriesBefore } from "./ref-dest";
@@ -102,10 +102,10 @@ const OTHER_BEFORE = /(?:\([^()]{0,120}(?:1[89]|20)\d\d[a-z]?\s?[:,]|\[\d[\d\s,�
 const OWNED = /\p{Lu}\p{Ll}+['’]s?\s+$/u;
 
 /** What stands between two mentions said of the same work, and before others already joined so. */
-const JOINED = /^\s*,?\s*(?:and|or|&)\s*$/u, LISTED = /^\s*,\s*$/u;
+export const JOINED = /^\s*,?\s*(?:and|or|&)\s*$/u, LISTED = /^\s*,\s*$/u;
 
 /** Is the mention at [a, b) of `t` another paper's? `lead`: the text before `t` where a page cut it. */
-function isOther(kind: Kind, t: string, a: number, b: number, lead: string): boolean {
+export function wvDmIsOther(kind: Kind | "section", t: string, a: number, b: number, lead: string): boolean {
     const before = (a < 140 ? lead : "") + t.slice(Math.max(0, a - 140), a), then = t.slice(b, b + 130);
     if (OTHER_BEFORE.test(before) || (kind !== "equation" && OWNED.test(before.slice(-40))) || OTHER_AFTER.test(then) || NAMED_AFTER.test(then)) return true;
     // "Fig. 2) also showed": it closes a bracket opened where nobody knows.
@@ -189,7 +189,7 @@ function between(a: string, z: string): string[] {
 interface Found { kind: Kind; a: number; ia: number; ib: number; os: WvDoNamed[]; other: boolean }
 
 /** Every place `t` names an entry of `ix` by its number. `bare`: "(2.3)" with no word before it is
- *  read too; `cites`: does the paper cite by "(n)", asked only for a whole number; `lead`: see isOther. */
+ *  read too; `cites`: does the paper cite by "(n)", asked only for a whole number; `lead`: see wvDmIsOther. */
 function namesIn(t: string, ix: Index, bare: boolean, cites: (at: number) => boolean, lead: string): Found[] {
     const out: Found[] = [];
     const said: Array<{ kind: Kind; a: number; b: number; all: Found[] }> = [];
@@ -199,7 +199,7 @@ function namesIn(t: string, ix: Index, bare: boolean, cites: (at: number) => boo
         const end = items[items.length - 1], own = kind === "equation" && /^\(([A-Z]{1,2})[.\s]?\d+\)$/.exec(t.slice(end.a, end.b));
         const to = own && /^(\s*(?:to|[–−-])\s*)([A-Z]{1,2})[.\s]?\d{1,3}(?![\p{L}\p{N}]|\.\d)/u.exec(t.slice(end.b, end.b + 16));
         if (own && to && to[2] === own[1]) items.push({ a: end.b + to[1].length, b: end.b + to[0].length, num: to[0].slice(to[1].length), sep: to[1] });
-        const b = items[items.length - 1].b, other = isOther(kind, t, a, b, lead), all: Found[] = [];
+        const b = items[items.length - 1].b, other = wvDmIsOther(kind, t, a, b, lead), all: Found[] = [];
         said.push({ kind, a, b, all });
         let last = "", tail = "";
         items.forEach((it, i) => {
@@ -301,7 +301,7 @@ function namesIn(t: string, ix: Index, bare: boolean, cites: (at: number) => boo
 // ---------------------------------------------------------------- the text
 
 /** A paragraph in all its parts (Zotero cuts one at a page's or a column's end), as one text. */
-interface Para {
+export interface WvDmPara {
     parts: Array<{ node: SdtNode; from: number; path: number[] }>;
     text: string;
     /** "(2.3)" is read, words only ("Fig. 2"), or Zotero's links alone. */
@@ -315,8 +315,8 @@ interface Para {
 }
 
 /** A node's runs of text, where each starts in its text (doc-nodes.ts textOf), and its path from the node. */
-function runsOf(n: SdtNode): Array<{ n: SdtNode; at: number; t: string; path: number[] }> {
-    const out: ReturnType<typeof runsOf> = [];
+export function wvDmRuns(n: SdtNode): Array<{ n: SdtNode; at: number; t: string; path: number[] }> {
+    const out: ReturnType<typeof wvDmRuns> = [];
     const walk = (x: unknown, at: number, path: number[]): number => {
         if (!isObj(x)) return at;
         if (typeof x.text === "string") { out.push({ n: x, at, t: x.text, path }); return at + x.text.length; }
@@ -331,10 +331,10 @@ function runsOf(n: SdtNode): Array<{ n: SdtNode; at: number; t: string; path: nu
 const letters = (s: string) => s.replace(/\s/g, "").length;
 
 /** The line the character at `i` of `p` stands on. */
-function lineAt(p: Para, i: number): WvDoPlace | null {
+function lineAt(p: WvDmPara, i: number): WvDoPlace | null {
     let k = p.parts.length - 1;
     while (k > 0 && p.parts[k].from > i) k--;
-    const { node, from } = p.parts[k], runs = runsOf(node);
+    const { node, from } = p.parts[k], runs = wvDmRuns(node);
     let r = runs.length - 1;
     while (r > 0 && runs[r].at > i - from) r--;
     for (let first = true; r < runs.length; r++, first = false) {
@@ -347,12 +347,12 @@ function lineAt(p: Para, i: number): WvDoPlace | null {
 }
 
 /** The boxes of the letters [a, b) of `p`; its `line`'s where the structure does not place them, none without one. */
-function boxesAt(p: Para, a: number, b: number, line: WvDoPlace | null): number[][] {
+function boxesAt(p: WvDmPara, a: number, b: number, line: WvDoPlace | null): number[][] {
     const out: number[][] = [];
     p.parts.forEach(({ node, from }, k) => {
         const end = Math.min(b, k + 1 < p.parts.length ? p.parts[k + 1].from : b);
         if (from >= end) return;
-        for (const r of runsOf(node)) {
+        for (const r of wvDmRuns(node)) {
             const s = Math.max(0, a - from - r.at), e = Math.min(r.t.length, end - from - r.at);
             if (s >= e) continue;
             const n = letters(r.t.slice(0, s));
@@ -363,12 +363,12 @@ function boxesAt(p: Para, a: number, b: number, line: WvDoPlace | null): number[
 }
 
 /** The letters [a, b) of `p` by their place in the structure, one span per run. */
-function spansAt(p: Para, a: number, b: number): WvDoSpan[] {
+function spansAt(p: WvDmPara, a: number, b: number): WvDoSpan[] {
     const out: WvDoSpan[] = [];
     p.parts.forEach(({ node, from, path }, k) => {
         const end = Math.min(b, k + 1 < p.parts.length ? p.parts[k + 1].from : b);
         if (from >= end) return;
-        for (const r of runsOf(node)) {
+        for (const r of wvDmRuns(node)) {
             const s = Math.max(0, a - from - r.at), e = Math.min(r.t.length, end - from - r.at);
             if (s < e && r.t.slice(s, e).trim()) out.push({ path: [...path, ...r.path.slice(0, -1)].join("."), run: r.path[r.path.length - 1], from: s, to: e });
         }
@@ -410,14 +410,18 @@ function quote(t: string, s: number, e: number, a: number, b: number): { text: s
     return { text: pre + what + post, at: [pre.length, pre.length + what.length] };
 }
 
-/** Fills the `refs` of `objs` from the structure's blocks `root`: one mention per sentence, in the
- *  document's order. `own`: the entries' own blocks. */
-export function wvDocMentions(root: unknown[], own: ReadonlyArray<WvDoOwn>, objs: ReadonlyArray<WvDoNamed>): void {
-    if (!objs.length) return;
-    const ix = new Index(objs), mine = new Map(own.map((x) => [x.node, x]));
-    const paras: Para[] = [], paraOf = new Map<SdtNode, Para>();
-    const listed = inRefList(root);
-    let last: Para | null = null;
+/** The paragraphs of the structure's blocks `root` that the mentions are read in, those of each node, and which blocks are the
+ *  reference list's. `own`: the entries' own blocks. */
+export function wvDmParas(root: unknown[], own: ReadonlyArray<WvDoOwn>): WvDmParas { return wvDmWhole(wvDmParasSteps(root, own)); }
+export interface WvDmParas { paras: WvDmPara[]; paraOf: Map<SdtNode, WvDmPara>; listed: (i: number) => boolean }
+/** All the steps of `g` at once. */
+export function wvDmWhole<T>(g: Generator<void, T>): T {
+    for (;;) { const r = g.next(); if (r.done) return r.value; }
+}
+/** The same, a block at a time. */
+export function* wvDmParasSteps(root: unknown[], own: ReadonlyArray<WvDoOwn>): Generator<void, WvDmParas> {
+    const mine = new Map(own.map((x) => [x.node, x])), paras: WvDmPara[] = [], paraOf = new Map<SdtNode, WvDmPara>(), listed = yield* inRefListSteps(root);
+    let last: WvDmPara | null = null;
     const walk = (n: unknown, path: number[]): void => {
         if (!isObj(n) || n.flowClass === "excluded") return;
         if (n.type === "list") { kids(n).forEach((k, i) => walk(k, [...path, i])); return; }
@@ -433,34 +437,78 @@ export function wvDocMentions(root: unknown[], own: ReadonlyArray<WvDoOwn>, objs
             if (runs) last = p;
             return;
         }
-        const q: Para = { parts: [{ node: n, from: 0, path }], text: t, read: n.type === "math" ? "words" : "all", own: mine.get(n), item: n.type === "listitem", order: paras.length,
+        const q: WvDmPara = { parts: [{ node: n, from: 0, path }], text: t, read: n.type === "math" ? "words" : "all", own: mine.get(n), item: n.type === "listitem", order: paras.length,
             lead: runs && n.type === "paragraph" && last && !/[.!?。]["”’)\]]*\s*$/u.test(last.text) ? last.text.slice(-140) + " " : "" };
         paras.push(q);
         if (runs || n.type === "heading") last = runs ? q : null;
         paraOf.set(n, q);
     };
-    root.forEach((b, i) => { if (!listed(i)) walk(b, [i]); });
+    for (let i = 0; i < root.length; i++) { if (!listed(i)) walk(root[i], [i]); yield; }
+    return { paras, paraOf, listed };
+}
 
-    const hits = new Map<WvDoNamed, Array<{ p: Para; a: number; b: number }>>(objs.map((o) => [o, []]));
-    const add = (o: WvDoNamed, p: Para, a: number, b: number) => { const l = hits.get(o); if (l && !(p.own && p.own.o === o)) l.push({ p, a, b }); };
+/** The places `l` where one thing is named, as its mentions: one per sentence, in the document's order. */
+export function wvDmMentions(l: Array<{ p: WvDmPara; a: number; b: number }>): WvDoMention[] { return wvDmWhole(wvDmMentionsSteps(l)); }
+/** The same, a place at a time: a heading may be named thousands of times. */
+export function* wvDmMentionsSteps(l: Array<{ p: WvDmPara; a: number; b: number }>): Generator<void, WvDoMention[]> {
+    const seen = new Map<string, { m: WvDoMention | null; to: number }>(), got: Array<{ m: WvDoMention; order: number }> = [];
+    l.sort((x, y) => x.p.order - y.p.order || x.a - y.a);
+    for (const { p, a, b } of l) {
+        yield;
+        const ends = p.ends || (p.ends = sentenceEnds(p.text));
+        let s = 0, e = p.text.length;
+        for (const x of ends) { if (x <= a) s = x; else if (x >= b) { e = x; break; } }
+        const key = p.order + ":" + s;
+        const had = seen.get(key);
+        if (had) {
+            // Named again in the sentence ("-see figure 1- whereas ... -see figure 1-", MJT 2026-12-27 16:29, "Why different color
+            // here?"): one entry of the list, each place's words coloured.
+            const from = Math.max(a, had.to), boxes = had.m && from < b ? boxesAt(p, from, b, null) : [];
+            if (had.m && boxes.length) { (had.m.more = had.m.more || []).push(boxes); (had.m.moreSpans = had.m.moreSpans || []).push(spansAt(p, from, b)); }
+            had.to = Math.max(had.to, b);
+            continue;
+        }
+        const at = lineAt(p, a), m: WvDoMention | null = at && { ...at, ...quote(p.text, s, e, a, b), boxes: boxesAt(p, a, b, at), spans: spansAt(p, a, b) };
+        seen.set(key, { m, to: b });
+        if (m) got.push({ m, order: got.length });
+    }
+    return got.sort((x, y) => x.m.page - y.m.page || x.order - y.order).map((x) => x.m);
+}
+
+/** Fills the `refs` of `objs` from the structure's blocks `root`: one mention per sentence, in the
+ *  document's order. `own`: the entries' own blocks. */
+export function wvDocMentions(root: unknown[], own: ReadonlyArray<WvDoOwn>, objs: ReadonlyArray<WvDoNamed>): void { wvDmWhole(wvDocMentionsSteps(root, own, objs)); }
+/** The same, a paragraph or a place at a time. Its answer: which blocks are the reference list's; null when there is nothing to name. */
+export function* wvDocMentionsSteps(root: unknown[], own: ReadonlyArray<WvDoOwn>, objs: ReadonlyArray<WvDoNamed>): Generator<void, WvDmParas["listed"] | null> {
+    if (!objs.length) return null;
+    const ix = new Index(objs), { paras, paraOf, listed } = yield* wvDmParasSteps(root, own);
+
+    const hits = new Map<WvDoNamed, Array<{ p: WvDmPara; a: number; b: number }>>(objs.map((o) => [o, []]));
+    const add = (o: WvDoNamed, p: WvDmPara, a: number, b: number) => { const l = hits.get(o); if (l && !(p.own && p.own.o === o)) l.push({ p, a, b }); };
     /** Is the run at `i` of `p` linked to the reference list, or does the paper cite by "(n)"? */
-    let byNumber: boolean | null = null, bySquare = false;
+    let byNumber: boolean | null = null, bySquare = false, asked = false;
     const isRef = (r: SdtNode) => Array.isArray(r.refs) && r.refs.some((x) => Array.isArray(x) && listed(Number(x[0])));
-    const cites = (p: Para) => (i: number): boolean => {
-        if (byNumber === null) {
-            let round = 0, square = 0;
-            for (const q of paras) if (/[([]\d/.test(q.text)) for (const x of q.parts) for (const r of runsOf(x.node)) {
+    /** How the paper cites: every paragraph is looked at, once, and only where a mention asks (below). */
+    const citing = function* (): Generator<void, void> {
+        let round = 0, square = 0;
+        for (const q of paras) {
+            yield;
+            if (/[([]\d/.test(q.text)) for (const x of q.parts) for (const r of wvDmRuns(x.node)) {
                 const m = /^\s*([([])\d{1,3}/.exec(r.t);
                 if (m && isRef(r.n)) { if (m[1] === "(") round++; else square++; }
             }
-            byNumber = round > 2 && round > square;
-            // Zotero links some "(13)" of a paper of "[N]" to reference 13 (Phys. Rev. Lett. 134, 104003).
-            bySquare = square > 2 && square > round;
         }
-        return byNumber || !bySquare && p.parts.some((x) => runsOf(x.node).some((r) => x.from + r.at <= i + 1 && x.from + r.at + r.t.length > i + 1 && isRef(r.n)));
+        byNumber = round > 2 && round > square;
+        // Zotero links some "(13)" of a paper of "[N]" to reference 13 (Phys. Rev. Lett. 134, 104003).
+        bySquare = square > 2 && square > round;
     };
-    const read = new Map<Para, Found[]>();
-    const foundIn = (p: Para): Found[] => {
+    const cites = (p: WvDmPara) => (i: number): boolean => {
+        // Not known yet: the answer is thrown away, and the paragraph read again once it is.
+        if (byNumber === null) { asked = true; return false; }
+        return byNumber || !bySquare && p.parts.some((x) => wvDmRuns(x.node).some((r) => x.from + r.at <= i + 1 && x.from + r.at + r.t.length > i + 1 && isRef(r.n)));
+    };
+    const read = new Map<WvDmPara, Found[]>();
+    const foundIn = (p: WvDmPara): Found[] => {
         let l = read.get(p);
         if (!l) {
             l = /\d|[IVXL]/.test(p.text) ? namesIn(p.text, ix, p.read === "all", cites(p), p.lead) : [];
@@ -471,15 +519,21 @@ export function wvDocMentions(root: unknown[], own: ReadonlyArray<WvDoOwn>, objs
         }
         return l;
     };
-    for (const p of paras) for (const f of foundIn(p)) if (!f.other) for (const o of f.os) add(o, p, f.a, f.ib);
+    for (const p of paras) {
+        yield;
+        let l = foundIn(p);
+        if (asked && byNumber === null) { yield* citing(); read.delete(p); l = foundIn(p); }
+        for (const f of l) if (!f.other) for (const o of f.os) add(o, p, f.a, f.ib);
+    }
 
     // Zotero's links: those the reading above missed, unless it reads them otherwise.
-    const linked = (o: WvDoNamed, node: SdtNode) => {
+    const linked = function* (o: WvDoNamed, node: SdtNode): Generator<void, void> {
         for (const path of Array.isArray(node.backRefs) ? node.backRefs : []) {
+            yield;
             const chain = nodesAt(root, path), end = chain[chain.length - 1], block = chain.find((n) => paraOf.has(n));
             const p = block && paraOf.get(block);
             if (!p || end === node || typeof end.text !== "string") continue;
-            const part = p.parts.find((x) => x.node === block), run = part && runsOf(part.node).find((r) => r.n === end);
+            const part = p.parts.find((x) => x.node === block), run = part && wvDmRuns(part.node).find((r) => r.n === end);
             if (!part || !run) continue;
             const raw = /^[\s,;:.]*(.*?)[\s,;:.]*$/su.exec(end.text), t = p.text;
             if (!raw || !raw[1]) continue;
@@ -488,7 +542,7 @@ export function wvDocMentions(root: unknown[], own: ReadonlyArray<WvDoOwn>, objs
             if (p.own && a < p.own.len) continue;
             if (over) { if (!over.other && !over.os.length && !p.own && numberIs(o, t.slice(over.ia, over.ib))) add(o, p, over.a, over.ib); continue; }
             if (!numberIs(o, raw[1])) continue;
-            if (isOther(o.kind, t, a, b, p.lead)) continue;
+            if (wvDmIsOther(o.kind, t, a, b, p.lead)) continue;
             if (o.kind === "equation") {
                 if (/\(\s?$/.test(t.slice(0, a)) && !raw[1].startsWith("(")) a = t.lastIndexOf("(", a);
                 const z = /^\s?\)/.exec(t.slice(b, b + 2));
@@ -503,31 +557,10 @@ export function wvDocMentions(root: unknown[], own: ReadonlyArray<WvDoOwn>, objs
             add(o, p, a, b);
         }
     };
-    for (const x of own) if (x.o) linked(x.o, x.node);
+    for (const x of own) { yield; if (x.o) yield* linked(x.o, x.node); }
 
-    for (const [o, l] of hits) {
-        const seen = new Map<string, { m: WvDoMention | null; to: number }>(), got: Array<{ m: WvDoMention; order: number }> = [];
-        l.sort((x, y) => x.p.order - y.p.order || x.a - y.a);
-        for (const { p, a, b } of l) {
-            const ends = p.ends || (p.ends = sentenceEnds(p.text));
-            let s = 0, e = p.text.length;
-            for (const x of ends) { if (x <= a) s = x; else if (x >= b) { e = x; break; } }
-            const key = p.order + ":" + s;
-            const had = seen.get(key);
-            if (had) {
-                // Named again in the sentence ("-see figure 1- whereas ... -see figure 1-", MJT 2026-12-27 16:29, "Why different color
-                // here?"): one entry of the list, each place's words coloured.
-                const from = Math.max(a, had.to), boxes = had.m && from < b ? boxesAt(p, from, b, null) : [];
-                if (had.m && boxes.length) { (had.m.more = had.m.more || []).push(boxes); (had.m.moreSpans = had.m.moreSpans || []).push(spansAt(p, from, b)); }
-                had.to = Math.max(had.to, b);
-                continue;
-            }
-            const at = lineAt(p, a), m: WvDoMention | null = at && { ...at, ...quote(p.text, s, e, a, b), boxes: boxesAt(p, a, b, at), spans: spansAt(p, a, b) };
-            seen.set(key, { m, to: b });
-            if (m) got.push({ m, order: got.length });
-        }
-        o.refs = got.sort((x, y) => x.m.page - y.m.page || x.order - y.order).map((x) => x.m);
-    }
+    for (const [o, l] of hits) o.refs = yield* wvDmMentionsSteps(l);
+    return listed;
 }
 
 /** Does the text of a link of Zotero's hold the number of `o`? */

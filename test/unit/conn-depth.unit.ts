@@ -45,6 +45,17 @@ describe("lib/conn-depth -- what the lists of the paper in the middle add", () =
         expect(all(g)).to.deep.equal(was);
         expect(g.at.has(900)).to.equal(false);
     });
+    it("a work in no library that has two nodes, printed in two ways that share no key: one, with the links of both", () => {
+        const doi = row("d:one", [], [1, 2, 3]), title = row("t:one", [], [4, 5, 6]), h = graph(7, [[1, 0]], [doi, title]);
+        expect([h.outAt.get(doi), h.outAt.get(title)], "fixture").to.deep.equal([7, 8]);
+        const w = wvCbRun(wvCdWithSteps(h, 100, [cites([], [doi, title])]));
+        expect(w.nodes).to.deep.equal([7]);
+        expect(all(w.g)[7].map((l) => l[0])).to.deep.equal([0, 1, 2, 3, 4, 5, 6]);
+        expect(all(w.g)[8]).to.deep.equal([]);
+        expect(w.g.outAt.get(title)).to.equal(7);
+        // Each named by a row of its own: two.
+        expect(wvCbRun(wvCdWithSteps(h, 100, [cites([], [title]), cites([], [doi, title])])).nodes).to.deep.equal([8, 7]);
+    });
     it("a work in no library: the one the graph has; one that two papers cite comes in with both; one that none does, alone", () => {
         const w = wvCbRun(wvCdWithSteps(g, 100, [cites([], [three]), cites([], [two]), cites([])]));
         expect(w.nodes).to.deep.equal([4, 5, 6]);

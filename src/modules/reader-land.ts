@@ -4,6 +4,7 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { wvPdfNotePlace } from "../lib/pdf-place";
 import { wvOpenedInstance } from "../lib/compat";
 import { wvMainWins } from "../lib/windows";
 import { wvSleep } from "../lib/timers";
@@ -16,17 +17,22 @@ export interface WvLandTo { pageIndex: number; rect: number[] }
 interface LandWindow extends Window { PDFViewerApplication: { pdfViewer: { _pages: ArrayLike<unknown>; pagesPromise?: unknown; currentPageNumber?: number; currentScale?: number } } }
 interface LandView { _iframeWindow: LandWindow; initializedPromise?: unknown; _lastNavigationTime?: number; _location?: unknown }
 interface LandReader {
+    _internalReader?: unknown; navigate?: (location: unknown) => Promise<void>;
     itemID?: number; _isTabClosed?: boolean; _iframeWindow?: LandWindow | null;
     /** The `<browser>` the reader is in, and Zotero's promise of its end of start (reader.js). */
     _iframe?: Element | null; _initPromise?: Promise<void>;
 }
+/** A tab of a reader window's strip (reader.ts, win._wvWT); `lazy`: nobody loads its document. */
+interface LandTab { reader?: LandReader | null; lazy?: boolean }
 /** The last landing asked for, per reader: a newer one ends the one before (_wvReaderLand). */
 const landSeq: WeakMap<object, number> = new WeakMap();
 /** Who waits for the reader of a restored tab past _wvLandMs, per item (_wvReaderOpened): the last one asked for. */
-const lateReaders: Map<number, (r: LandReader | null) => void> = new Map();
+const lateReaders: Map<number, { end: (r: LandReader | null) => void; tab?: LandTab }> = new Map();
 /** The last opening asked for, per item, while it is looked for (_wvReaderOpened). */
 const lastAsked: Map<number, number> = new Map();
 let asks = 0;
+/** The place wanted last in a document of a reader window's strip, per item (_wvReaderPlace). */
+const placeOf: Map<number, unknown> = new Map();
 
 /** Put a PDF view at `top`, and across where `box` ([left, right] on the page, pixels; absent: only the page is known) is in
  *  the window: moved sideways only when it is not (lib/land-across.ts). Horizontal Scrolling, or zoomed in on a column. */
@@ -41,6 +47,17 @@ const wvItemTab = (itemID: number): boolean => wvMainWins().some((w) => {
     const tabs = (w as unknown as { Zotero_Tabs?: { _tabs?: { data?: { itemID?: number } }[] } }).Zotero_Tabs;
     return !!tabs && (tabs._tabs || []).some((t) => !!t.data && t.data.itemID === itemID);
 });
+
+/** Whether a reader window still has the tab `tab`, with its document there or coming. */
+function wvStripLoads(tab: LandTab): boolean {
+    if (tab.lazy) return false;
+    const en = Services.wm.getEnumerator("zotero:reader");
+    while (en.hasMoreElements()) {
+        const st = (en.getNext() as unknown as { _wvWT?: { tabs?: LandTab[] } })._wvWT;
+        if (st && st.tabs && st.tabs.includes(tab)) return true;
+    }
+    return false;
+}
 
 /** The char box (PDF units) of the text line a PDF pin point sits on: the
  *  nearest one, the distance ACROSS the lines weighted double so a point
@@ -73,42 +90,63 @@ class _ReaderLandMixin {
      *  tab restored but not loaded it selects the tab and gives nothing (reader.js `open`:
      *  Zotero_Tabs.select, then undefined). Looked for during _wvLandMs; after that nothing runs:
      *  the reader's own toolbar tells it is there (_wvReadersLate). Null when the tab closes
-     *  first, the plugin stops, or the same item is opened again. */
-    async _wvReaderOpened(opened: unknown, itemID: number): Promise<LandReader | null> {
+     *  first, the plugin stops, or the same item is opened again. `tab`: a reader window's tab, whose
+     *  reader it must be (the item may be open elsewhere too). */
+    async _wvReaderOpened(opened: unknown, itemID: number, tab?: LandTab): Promise<LandReader | null> {
         const before = lateReaders.get(itemID);
-        if (before) before(null);
+        if (before) before.end(null);
         const mine = ++asks;
         lastAsked.set(itemID, mine);
-        try { return await this._wvReaderLooked(opened, itemID, () => lastAsked.get(itemID) === mine); }
+        try { return await this._wvReaderLooked(opened, itemID, () => lastAsked.get(itemID) === mine, tab); }
         finally { if (lastAsked.get(itemID) === mine) lastAsked.delete(itemID); }
     }
 
     /** _wvReaderOpened's look; `last`: nobody asked for this item since. */
-    async _wvReaderLooked(opened: unknown, itemID: number, last: () => boolean): Promise<LandReader | null> {
+    async _wvReaderLooked(opened: unknown, itemID: number, last: () => boolean, tab?: LandTab): Promise<LandReader | null> {
         const given = wvOpenedInstance(opened) as LandReader | null;
         if (given) return given;
         for (const end = Date.now() + this._wvLandMs; Date.now() < end && !(this as { _wvDestroyed?: boolean })._wvDestroyed; await wvSleep(100)) {
             if (!last()) return null;   // each looks at its own rhythm: the older one could come second, and win
-            const r = ((Zotero.Reader as unknown as { _readers?: LandReader[] })._readers || []).find((x) => x && x.itemID === itemID && !x._isTabClosed);
+            if (tab && !wvStripLoads(tab)) return null;
+            const r = ((Zotero.Reader as unknown as { _readers?: LandReader[] })._readers || []).find((x) => x && x.itemID === itemID && !x._isTabClosed && (!tab || tab.reader === x));
             if (r) return r;
         }
-        if ((this as { _wvDestroyed?: boolean })._wvDestroyed || !last() || !wvItemTab(itemID)) return null;
+        if ((this as { _wvDestroyed?: boolean })._wvDestroyed || !last() || !(tab ? wvStripLoads(tab) : wvItemTab(itemID))) return null;
         return new Promise((resolve) => {
             const older = lateReaders.get(itemID);
-            if (older) older(null);
-            const end = (r: LandReader | null) => { if (lateReaders.get(itemID) === end) lateReaders.delete(itemID); resolve(r); };
-            lateReaders.set(itemID, end);
+            if (older) older.end(null);
+            const me = { tab, end: (r: LandReader | null) => { if (lateReaders.get(itemID) === me) lateReaders.delete(itemID); resolve(r); } };
+            lateReaders.set(itemID, me);
         });
     }
 
+    /** A place in the document of a reader window's tab, `location` as Zotero's own opening takes it: at once, or when the
+     *  document is there, however long that takes. Zotero's navigate() waits for the view (reader.js) but not for the reader, and
+     *  one try after 200 ms was lost on a document slower than that (review 12272053-1, I1). The last one asked for wins; the
+     *  tab closed meanwhile, or its document not opened: nothing. Guard: test/reader-window-link-place.spec.js. */
+    async _wvReaderPlace(tab: LandTab, itemID: number, location: unknown): Promise<void> {
+        placeOf.set(itemID, location);
+        try {
+            const r = tab.reader && tab.reader._internalReader ? tab.reader : await this._wvReaderOpened(null, itemID, tab);
+            if (!r) return;
+            // The window's first document is in Zotero's list before its reader is made.
+            if (!r._internalReader) await r._initPromise;
+            if (placeOf.get(itemID) === location && !r._isTabClosed && r.navigate) await r.navigate(location);
+        } catch (e) { Zotero.debug("[Weavero] reader place err: " + (e instanceof Error ? e.message : "?")); }
+        finally { if (placeOf.get(itemID) === location) placeOf.delete(itemID); }
+    }
+    /** A place with its mark comes for this item (url.ts _wvHighlightAfterOpen), which has its own wait: the plain one goes. */
+    _wvReaderPlaceOff(itemID: number): void { placeOf.delete(itemID); }
+
     /** Those waiting past _wvLandMs: `reader` has come (its toolbar is drawn, index.ts
-     *  `_toolbarHandler`; a preview has one too, and is not in Zotero's list). Without one: a tab
-     *  has closed, or the plugin stops; who has nothing left to wait for is let go. */
+     *  `_toolbarHandler`; a preview has one too, and is not in Zotero's list; a further tab of a reader
+     *  window is put there once it is open, reader.ts _wvWTRealizeReaderTab). Without one: a tab has
+     *  closed, or the plugin stops; who has nothing left to wait for is let go. */
     _wvReadersLate(reader?: LandReader | null): void {
-        for (const [id, end] of Array.from(lateReaders)) {
+        for (const [id, { end, tab }] of Array.from(lateReaders)) {
             if ((this as { _wvDestroyed?: boolean })._wvDestroyed) end(null);
-            else if (!reader) { if (!wvItemTab(id)) end(null); }
-            else if (reader.itemID === id && ((Zotero.Reader as unknown as { _readers?: LandReader[] })._readers || []).includes(reader)) end(reader);
+            else if (!reader) { if (!(tab ? wvStripLoads(tab) : wvItemTab(id))) end(null); }
+            else if (reader.itemID === id && (!tab || tab.reader === reader) && ((Zotero.Reader as unknown as { _readers?: LandReader[] })._readers || []).includes(reader)) end(reader);
         }
     }
 
@@ -265,6 +303,7 @@ class _ReaderLandMixin {
                 // deliberately neither native's top-align (`block: 'start'`, outline
                 // sidebar) nor its centre (`block: 'center'`, search/annotations).
                 wvLandAt(container, pageView.div, headingTopDocY - (container.clientHeight / 4), across);
+                wvPdfNotePlace(pv);   // its tab still coming up: pdf.js told the place now (lib/pdf-place.ts)
                 return [container.scrollTop, container.scrollLeft];
             };
             const setAt = place(isPoint ? lineCache.get(cacheKey) : undefined);

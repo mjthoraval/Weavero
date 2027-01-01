@@ -26,7 +26,7 @@ describe("Weavero — note outline", function () {
 
     function editorFor(item, pred) {
         for (const ne of doc.querySelectorAll("note-editor")) {
-            const f = ne.querySelector("iframe");
+            const f = ne.querySelector("iframe#editor-view");
             const d = f && f.contentDocument;
             if (d && ne.item && ne.item.id === item.id && d.querySelector(".ProseMirror") && (!pred || pred(ne))) {
                 return { ne, f, d };
@@ -390,7 +390,7 @@ describe("Weavero — note outline", function () {
                     picked: ZP.getSelectedItems().map((i) => i.id), bare: bare.id,
                     itemPane: (doc.getElementById("zotero-item-pane") || {}).collapsed,
                     editors: [...doc.querySelectorAll("note-editor")].map((ne) => {
-                        const d = ne.querySelector("iframe") && ne.querySelector("iframe").contentDocument;
+                        const d = ne.querySelector("iframe#editor-view") && ne.querySelector("iframe#editor-view").contentDocument;
                         return [ne.item && ne.item.id, ne.classList.contains("note-tab"), !!(d && d.querySelector(".ProseMirror")), d ? d.querySelectorAll(".wv-note-linkified").length : -1];
                     }),
                 });

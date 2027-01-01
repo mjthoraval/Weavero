@@ -247,6 +247,25 @@ describe("lib/ref-web -- wvRefWebOwnLink()", () => {
     ];
     for (const [name, t, pdf, self, want, prev] of refweb) it("refweb: " + name, () => expect(wvRefWebOwnLink(t, pdf, self, prev)).to.deep.equal(want));
 
+    // 2026-12-31: the PDF's link lies over words of two references next to each other (78 references in 10 of 2,562 papers).
+    describe("a link the entry does not print and one beside it does is the neighbour's", () => {
+        const at = (doi: string) => "https://doi.org/" + doi, pdf = (doi: string): WvRefWebTarget => ({ url: at(doi), how: "pdf" });
+        const A = "7. Alder A. A first study of rivers. Invented J. 5, 68 (2006). doi:10.5555/rivers.7", B = "8. Birch B. Rain on leaves. Invented J. 6, 1 (2009).";
+        const C = "9. Cole C. Snow on stones. Invented J. 7, 2 (2010). doi:10.5555/snow.9", bare = "7. Alder A. A first study of rivers. Invented J. 5, 68 (2006).";
+        const own = (text: string, doi: string, ...near: string[]) => wvRefWebOwnLink(text, at(doi), [], near);
+        it("the one before prints it: none", () => expect(own(B, "10.5555/rivers.7", A)).to.equal(null));
+        it("... two before", () => expect(own(B, "10.5555/rivers.7", "7a. Aspen A. Ice. Invented J. 5, 70 (2006).", A)).to.equal(null));
+        it("the one after prints it", () => expect(own(B, "10.5555/snow.9", A, "", C)).to.equal(null));
+        it("the entry prints its own: that one", () => expect(own(C, "10.5555/rivers.7", B, A)).to.deep.equal({ url: at("10.5555/snow.9"), how: "doi" }));
+        it("neither prints it: kept", () => expect(own(B, "10.5555/rivers.7", bare, "", C)).to.deep.equal(pdf("10.5555/rivers.7")));
+        it("both print it: kept", () => expect(own(B + " doi:10.5555/rivers.7", "10.5555/rivers.7", A)).to.deep.equal(pdf("10.5555/rivers.7")));
+        it("the next is an address alone, the rest of this reference: kept", () => expect(own(bare, "10.5555/rivers.7", "", "", "https://doi.org/10.5555/rivers.7.", B)).to.deep.equal(pdf("10.5555/rivers.7")));
+        it("the neighbour's with this entry's first word glued on", () => expect(own("Birch-Valença, B. (2009). Rain on leaves.", "10.5555/rivers.7Birch-Valen", A)).to.equal(null));
+        it("the entry's own with the next one's first word glued on: its own", () =>
+            expect(own(A, "10.5555/rivers.7Birch", "", "", "Birch, B. (2009). Rain on leaves.")).to.deep.equal({ url: at("10.5555/rivers.7"), how: "doi" }));
+        it("a link that ends like the entry's first word, printed nowhere without it: kept", () => expect(own("Birch, B. (2009). Rain on leaves.", "10.5555/birch", A)).to.deep.equal(pdf("10.5555/birch")));
+    });
+
     it("wvRefDoiUrl escapes each part of a DOI", () => {
         expect(wvRefDoiUrl("10.1175/1520-0493(1999)127<1374:CODAUA>2.0.CO;2")).to.equal("https://doi.org/10.1175/1520-0493(1999)127%3C1374%3ACODAUA%3E2.0.CO%3B2");
         expect(wvRefDoiUrl("10.1000/a#b")).to.equal("https://doi.org/10.1000/a%23b");

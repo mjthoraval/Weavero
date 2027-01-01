@@ -1,7 +1,7 @@
 // A printed reference in the form of a paper of the library: src/lib/ref-form.ts. Invented names and papers.
 
 import { assert } from "chai";
-import { wvRefAfterNames, wvRefTitleAfterYear, wvRefFormOf, wvRefPartsOf, wvRefRead } from "../../src/lib/ref-form";
+import { wvRefAfterNames, wvRefTitleAfterYear, wvRefFormOf, wvRefPartsOf, wvRefRead, wvRefYearOf } from "../../src/lib/ref-form";
 
 const said = (text: string): string => { const f = wvRefFormOf(text); return f ? [f.names.join("+"), f.year, f.title, f.where.pub + "|" + f.where.nums].join(" / ") : ""; };
 
@@ -105,6 +105,16 @@ describe("a printed reference read whole", () => {
         assert.deepEqual(said("[7] Quill, O., Weather Group, Drops on a soft film, Invented Press, 2008."), ["Quill 2008", true, "", "", "Quill, O., Weather Group, Drops on a soft film, Invented Press, 2008."], "the authors not all sure: whole, without its number");
         assert.deepEqual(said("See the report of the Invented Group, parts 2 and 3."), ["", false, "", "", "See the report of the Invented Group, parts 2 and 3."], "printed alone");
         assert.strictEqual(wvRefRead("O. Quill, Films, 1959."), wvRefRead("O. Quill, Films, 1959."), "read once");
+    });
+    it("the year alone, without the rest being read, is the year of what a row says", () => {
+        for (const [t, want] of [
+            ["[3] O. Quill, Z. Bee, P. Onn, Drops on a soft film. J. Fluid Mech. 12, 45-67 (2008).", 2008], ["Quill, O. & Bee, Z. (2008b). Drops on a soft film. Invented University Press.", 2008],
+            ["O. Quill, Cell 134 (2009b).", 2009], ["See the report of the Invented Group, parts 2 and 3.", 0], ["O. Quill, Z. Bee, Drops on a soft film.", 0], ["Langmuir, 12, 45 (1990).", 0], ["Nature 1990, 12, 45.", 1990],
+            ["3M Company 2004. Films.", 0], ["Quill, O. (2003a,b). Rain. J. Fluid Mech. 12, 45.", 2003], ["Drops on a soft film, J. Fluid Mech. 12, 45 (1998).", 1998], ["", 0],
+        ] as Array<[string, number]>) {
+            assert.strictEqual(wvRefYearOf(t), parseInt(wvRefRead(t).year, 10) || 0, "as read whole: " + t);
+            assert.strictEqual(wvRefYearOf(t), want, t);
+        }
     });
     it("the printed text stays whole where an author could be left in it, or taken for one", () => {
         for (const t of [

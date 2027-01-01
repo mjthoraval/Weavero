@@ -1,7 +1,7 @@
 // Node-tier unit tests for src/lib/ref-dest.ts: which entry a PDF link lands on in an author-year
 // list, and whether its text says so (linkentry144, MJT 2026-12-26). Invented works.
 import { expect } from "chai";
-import { wvRefsCardResolve, wvRefsLinkNames, wvRefsLinkSure, wvObjRefAt, wvRefEntryPosition, wvRefsCardEntryFor, wvRefsCardGroupEntries, wvRefsCardNumbers } from "../../src/lib/ref-dest";
+import { wvRefsCardResolve, wvRefsLinkNames, wvRefsLinkSure, wvObjRefAt, wvRefEntryPosition, wvRefShown, wvRefsCardEntryFor, wvRefsCardGroupEntries, wvRefsCardNumbers } from "../../src/lib/ref-dest";
 
 describe("lib/ref-dest -- a particle is no name of its own", () => {
     it("\"van Brand (2013)\" does not name van Alder's paper", () => {
@@ -73,6 +73,45 @@ describe("ref-dest: a link into an author-year list of two columns", function ()
         expect(wvRefEntryPosition(L1)).to.deep.equal({ pageIndex: 17, rects: [[40, 440, 286, 470]] });
         expect(wvObjRefAt("see Fig. 3", ")")).to.equal(null);
     });
+    it("an entry as the reader's popup reads a reference: its place, its text, a key of its own that stays", function () {
+        const shown = wvRefShown(L1)!, keys = ES.map((e) => wvRefShown(e)!.sourceKey);
+        expect(shown.position).to.deep.equal(wvRefEntryPosition(L1));
+        expect([shown.text, shown.chars.map((c) => c.c).join("")]).to.deep.equal([L1.text, L1.text]);
+        expect(new Set(keys).size, "a key each").to.equal(ES.length);
+        expect(wvRefShown({ ...L1, rects: L1.rects.map((r) => r.map((v, i) => i ? v + 0.2 : v)) })!.sourceKey, "read again, a hair off").to.equal(shown.sourceKey);
+        // Two works of one entry: one place, two keys.
+        const second: WvRefEntry = { ...L1, text: "Alder, K., Brand, T., J. Test Mech. 7, 90 (2012).", part: true };
+        expect(wvRefShown(second)!.sourceKey).to.not.equal(shown.sourceKey);
+        // Zotero's own keys are paths of numbers; the pull request takes 1 to 256 characters.
+        const long = wvRefShown({ ...L1, text: "Alder, K. ".repeat(500) })!.sourceKey;
+        for (const k of [...keys, long]) { expect(k).to.match(/^wv:/); expect(k.length).to.be.below(200); }
+        expect(wvRefShown({ text: "Alder, K., 2011.", rects: [] }), "no place, no card").to.equal(null);
+    });
+});
+
+describe("ref-dest: a group's numbers are those of the list its link lands in", function () {
+    // 2026-12-31: a book with a list after each chapter; "[1, 29]" of the second showed the first one's 29.
+    const list = (chapter: string, ...ns: number[]): WvRefEntry[] => ns.map((n) => ({ label: "[" + n + "]", text: "[" + n + "] Alder, A. " + chapter + ", work " + n + ".", rects: [] }));
+    const one = list("Rivers", 1, 2, 3, 4, 5), two = list("Leaves", 1, 2, 3, 4), three = list("Stones", 1, 2, 3), book = [...one, ...two, ...three];
+    const group = (es: WvRefEntry[], e: WvRefEntry, t: string) => wvRefsCardGroupEntries(es, e, t).map((x) => x.text.slice(4));
+    const works = (chapter: string, ...ns: number[]) => ns.map((n) => "Alder, A. " + chapter + ", work " + n + ".");
+    it("the second chapter's, and the third's", () => {
+        expect(group(book, two[0], "[1, 3]")).to.deep.equal(works("Leaves", 1, 3));
+        expect(group(book, three[2], "[1\u20133]")).to.deep.equal(works("Stones", 1, 2, 3));
+    });
+    it("a number that chapter's list does not have: none, not another chapter's", () => expect(group(book, two[0], "[1, 5]")).to.deep.equal(works("Leaves", 1)));
+    it("the first chapter's, as before", () => expect(group(book, one[3], "[2, 4, 5]")).to.deep.equal(works("Rivers", 2, 4, 5)));
+    it("a list that begins at 2, its first entry not read", () => {
+        const late = list("Leaves", 2, 3, 4);
+        expect(group([...one, ...late], late[2], "[2, 4]")).to.deep.equal(works("Leaves", 2, 4));
+    });
+    it("one list with a number misread, printed twice, or left out: whole, as before", () => {
+        const misread = list("Rivers", 1, 2, 3, 1, 5, 6), twice = list("Rivers", 1, 2, 3, 3, 4), gap = list("Rivers", 1, 2, 5, 6);
+        expect(group(misread, misread[4], "[2, 5]")).to.deep.equal(works("Rivers", 2, 5));
+        expect(group(twice, twice[4], "[1, 4]")).to.deep.equal(works("Rivers", 1, 4));
+        expect(group(gap, gap[3], "[1, 6]")).to.deep.equal(works("Rivers", 1, 6));
+    });
+    it("the last number of a long list, the next list after it: its own", () => expect(group(book, one[4], "[1, 5]")).to.deep.equal(works("Rivers", 1, 5)));
 });
 
 describe("ref-dest: is the entry a link lands on the one its text names", function () {

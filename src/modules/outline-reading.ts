@@ -14,7 +14,8 @@
 
 import { wvDoMeant, wvDoSaidIn } from "../lib/doc-mentions";
 import type { WvDoSpan } from "../lib/doc-mentions";
-import type { WvDocObject, WvDocObjects, WvDoPlace } from "../lib/doc-objects";
+import { wvDoAll } from "../lib/doc-objects";
+import type { WvDocObjects, WvDoMarked, WvDoPlace } from "../lib/doc-objects";
 import { wvHtmlEl } from "../lib/dom";
 import type { WvOpenWhere } from "../lib/keys";
 import { wvStr } from "../lib/l10n";
@@ -34,7 +35,7 @@ import type { ReaderLooksMixin } from "./reader-looks";
 
 const STYLE_ID = "wv-olv-reading-style", LAYER = "wv-olv-reading", HERE = "data-wv-olv-here", OVER = "data-wv-olv-over", UNDER = "wv-olv-under-", LINK = "data-wv-olv-link";
 const MOVE = "olvReading:move", LEAVE = "olvReading:leave", CLICK = "olvReading:click", PRESS = "olvReading:press";
-const KINDS = ["figure", "table", "equation"] as const;
+const KINDS = ["figure", "table", "equation", "section"] as const;
 /** A mark's side and its room to the text, in the article's px. */
 const SIZE = 14, GAP = 8;
 const CSS = WV_OLV_MARK_CSS + `
@@ -67,15 +68,15 @@ export interface WvSdtView {
 }
 interface Internal { _primarySDTView?: WvSdtView | null; _secondarySDTView?: WvSdtView | null; _primaryView?: OlvPdfView; _secondaryView?: OlvPdfView; _lastView?: unknown; _state?: { tool?: { type?: string } } }
 /** `k`: which of the places where the mention's sentence names it (wvDoSaidIn); `size`: the letters of that place, in all its runs. */
-interface Hit { o: WvDocObject; n: number; k: number; size: number; range: Range }
-interface MarkEl extends HTMLElement { _wvOlvO?: WvDocObject }
+interface Hit { o: WvDoMarked; n: number; k: number; size: number; range: Range }
+interface MarkEl extends HTMLElement { _wvOlvO?: WvDoMarked }
 interface State { reader: OlvReader; view: WvSdtView; objs: WvDocObjects; colors: boolean; blocks: Map<string, Element>; hits: Map<Element, Hit[]>; marks: MarkEl[]; over: Hit | null; press: Hit | null; box: HTMLElement | null; turn: number; soon: boolean; lit: unknown; stop: () => void }
 interface Layer extends HTMLElement { _wvOlvR?: State }
 
 /** What closes each preview this module opened: by reader, then by the view it is over (each half of a split has its own). */
 const opened: WeakMap<object, Map<WvSdtView, () => void>> = new WeakMap();
 
-const named = (objs: WvDocObjects): WvDocObject[] => [...objs.figures, ...objs.tables, ...objs.equations].filter((o) => o.refs.length > 0);
+const named = (objs: WvDocObjects): WvDoMarked[] => wvDoAll(objs).filter((o) => o.refs.length > 0);
 /** The box of an annotation an event happened on: it lies over the words, in the shadow of the reader's layer (annotation-overlay.tsx). */
 const boxOf = (e: Event): HTMLElement | null => { const t = Components.utils.waiveXrays((e as Event & { originalTarget: object }).originalTarget) as HTMLElement | null; return t && t.classList && t.classList.contains("annotation-div") ? t : null; };
 /** What an event happened on, as the elements kept here are: the event brings another view of it (an Xray), never equal to them. */
@@ -83,7 +84,7 @@ const targetOf = (e: Event): Element | null => { const t = Components.utils.waiv
 const seen = (el: Element | undefined): el is Element => !!el && el.getClientRects().length > 0;
 
 /** The elements that show `o`, its picture (table, equation) first. */
-export function wvOlvRmEls(o: Pick<WvDocObject, "path" | "body">, blocks: ReadonlyMap<string, Element>): Element[] {
+export function wvOlvRmEls(o: Pick<WvDoMarked, "path" | "body">, blocks: ReadonlyMap<string, Element>): Element[] {
     return [...new Set([...o.body, o.path])].map((p) => blocks.get(p)).filter(seen);
 }
 
@@ -100,7 +101,8 @@ export class OutlineReadingMixin {
     declare _wvOlvMarksCame: OutlineMarksMixin["_wvOlvMarksCame"];
     declare _wvOlvFrom: OutlineMarksMixin["_wvOlvFrom"];
     declare _wvOlvJump: OutlineRowsMixin["_wvOlvJump"];
-    declare _wvPrevFigDraw: PreviewFigureMixin["_wvPrevFigDraw"];
+    // A section too: what it draws is `pic`, whatever the kind.
+    declare _wvPrevFigDraw: (pv: OlvPdfView, o: WvDoMarked, room: Window) => ReturnType<PreviewFigureMixin["_wvPrevFigDraw"]>;
     declare _wvPrevFigPlace: PreviewFigureMixin["_wvPrevFigPlace"];
     declare _wvOlvMarksOn: OutlineMarksMixin["_wvOlvMarksOn"];
     declare _wvLooksColors: ReaderLooksMixin["_wvLooksColors"];
@@ -194,7 +196,7 @@ export class OutlineReadingMixin {
         const host = art.getBoundingClientRect(), z = host.width && art.offsetWidth ? host.width / art.offsetWidth : 1, wide = win.document.documentElement.clientWidth;
         // All that is read, then all that is written.
         const at = st.marks.map((m) => {
-            const o = m._wvOlvO as WvDocObject, eq = o.kind === "equation", els = wvOlvRmEls(o, st.blocks), own = st.blocks.get(o.path);
+            const o = m._wvOlvO as WvDoMarked, eq = o.kind === "equation", els = wvOlvRmEls(o, st.blocks), own = st.blocks.get(o.path);
             const el = eq || !seen(own) ? els[0] : own;
             if (!el) return null;
             const crops = el.querySelectorAll(".sdt-source-crop-page"), box = eq && crops.length ? crops[crops.length - 1] : el, r = box.getBoundingClientRect();
@@ -372,7 +374,7 @@ export class OutlineReadingMixin {
                 return true;
             }
         }
-        else if (to.path !== undefined) {
+        else if (to.path) {
             const els = wvOlvRmEls({ path: to.path, body: to.body || [] }, blocks), rs = els.map((e) => e.getBoundingClientRect());
             if (els.length) {
                 go(Math.min(...rs.map((r) => r.top)), Math.max(...rs.map((r) => r.bottom)));

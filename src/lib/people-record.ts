@@ -1268,7 +1268,8 @@ export function wvPpShown(rec: WvPpRecord, fact: string): WvPpShown[] {
     const groups = wvPpGroups(rec, fact).filter((g) => g.some((l) => l.status !== "rejected"));
     const rank = (l: WvPpLine) => {
         const s = l.status === "chosen" ? 0 : l.status === "confirmed" ? 1 : l.status === "suggested" ? 2 : 3;
-        return s * 100 + Math.max(0, d.prefer.indexOf(l.source));
+        // A linked person's name as the user wrote it, before a source's kept with it.
+        return s * 100 + (d.link && !s && l.source === "me" ? -1 : Math.max(0, d.prefer.indexOf(l.source)));
     };
     const anyNew = ls.some((l) => l.isNew);
     const chosen = ls.some((l) => l.status === "chosen");
@@ -1724,6 +1725,8 @@ export function wvPpEdit(rec: WvPpRecord, fact: string, value: string, date: str
         && rec.lines.some((l) => l.fact === fact && l.source !== "me" && !!l.years && l.status !== "rejected" && sameLine(fact, l, v, o.ref));
     if (mine) {
         mine.status = "chosen";
+        // The same person by the ids, written better: the name typed was dropped (2026-12-31).
+        if (d.link && o.replace != null) mine.value = v;
         if (o.years) { mine.years = o.years; delete mine.noYears; }
         else if (o.years === "" && o.replace != null) { delete mine.years; if (off) mine.noYears = true; }
     }

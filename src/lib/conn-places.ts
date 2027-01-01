@@ -438,7 +438,7 @@ export function wvCpTitleWords(title: string): Map<string, string> {
  *  capitals; a first letter's only in a title that leaves other words small ("Thin Films in Coating" says nothing), and not that of
  *  the title's first word. */
 export function wvCpWritten(text: string, titles: readonly string[]): string {
-    const seen = titles.map((t) => t.replace(/<[^>]*>/g, " ").normalize("NFC")).filter((t) => /\p{Ll}/u.test(t))
+    const seen = titles.map((t) => t.replace(/<\/?su[bp]\b[^>]*>/gi, "").replace(/<[^>]*>/g, " ").normalize("NFC")).filter((t) => /\p{Ll}/u.test(t))
         .map((t) => ({ t, small: (t.match(/[\p{L}\p{N}-]+/gu) || []).slice(1).some((w) => w.length > 3 && w === w.toLowerCase() && !SMALL.has(w)), at: t.search(/[\p{L}\p{N}]/u) }));
     return text.split(" ").map((word, i) => {
         const n: Map<string, number> = new Map(), re = new RegExp("(?<![\\p{L}\\p{N}-])" + word + "(?![\\p{L}\\p{N}-])", "giu");

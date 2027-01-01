@@ -44,7 +44,7 @@ describe("Weavero — citations after all links: every kind of block of a note",
         ed = await wvT.waitFor(() => {
             try { wv._processNoteEditors(); } catch (e) {}
             for (const ne of doc.querySelectorAll("note-editor")) {
-                const f = ne.querySelector("iframe"), d = f && f.contentDocument, wj = f && f.contentWindow && f.contentWindow.wrappedJSObject;
+                const f = ne.querySelector("iframe#editor-view"), d = f && f.contentDocument, wj = f && f.contentWindow && f.contentWindow.wrappedJSObject;
                 if (d && ne.item && ne.item.id === note.id && d.querySelector(".ProseMirror") && (d.body.textContent || "").includes(NEEDLE)
                     && wj && typeof wj.__wvZoteroLinks === "function") return { ne, f, d };
             }

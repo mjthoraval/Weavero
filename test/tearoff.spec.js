@@ -291,17 +291,41 @@ describe("Weavero — reader tear-off / merge-back lifecycle", function () {
         // LIVE entries: earlier specs leave entries whose items they erased,
         // and the peek below prunes those from the top by design (4 -> 1 in
         // the full suite, 2026-10-17). What must hold is that no live entry
-        // is lost and the close adds one.
-        const live = () => (p._wvClosedStack || []).filter(e => p._wvClosedEntryLive(e)).length;
-        const stackBefore = live();
-        tornWin.reader.close();
-        const recorded = await wvT.waitFor(() => {
-            const top = p._wvClosedPeek && p._wvClosedPeek();
-            return top && top.kind === "readerWindow"
-                && (top.tabs || []).some(x => x.itemID === itemB.id) ? top : null;
-        }, 5000);
-        expect(recorded, "close was not pushed onto the closed-window stack").to.exist;
-        expect(live()).to.equal(stackBefore + 1);
+        // is lost and the close adds one -- but the list holds 25 (tabs.ts
+        // _wvClosedPush): full, it drops its oldest, live or not. The full
+        // suite filled it (Zotero 10, 2026-12-30: 4 live ones before and
+        // after), so the entries are compared, not counted, and the list is
+        // full here whatever ran before.
+        const LIST_MAX = 25;
+        const live = (list) => list.filter(e => p._wvClosedEntryLive(e));
+        const filler = [];
+        const stack = (p._wvClosedStack = p._wvClosedStack || []);
+        // Dead entries last in the list, as an earlier file can leave them (one is put there here), go at the
+        // next look at it, the wait's below included: with one there, the list was not full at the close, and
+        // its oldest stayed (10.0.11, 2026-12-31: 19 against 18). So that look comes first.
+        stack.push({ kind: "readerWindow", tabs: [{ itemID: 2 ** 31 - 2, isNote: false, id: null, grp: null }], groupIds: [], name: "" });
+        expect(live(stack.slice(-1)), "fixture: the last entry is dead").to.have.length(0);
+        p._wvClosedPeek();
+        while (stack.length < LIST_MAX) {
+            const e = { kind: "readerWindow", tabs: [{ itemID: itemA.id, isNote: false, id: null, grp: null }], groupIds: [], name: "" };
+            filler.push(e);
+            stack.unshift(e);
+        }
+        const before = stack.slice();
+        let recorded;
+        try {
+            tornWin.reader.close();
+            recorded = await wvT.waitFor(() => {
+                const top = p._wvClosedPeek && p._wvClosedPeek();
+                return top && !before.includes(top) && top.kind === "readerWindow"
+                    && (top.tabs || []).some(x => x.itemID === itemB.id) ? top : null;
+            }, 5000);
+            expect(recorded, "close was not pushed onto the closed-window stack").to.exist;
+            const kept = live(before.slice(1)), now = live(p._wvClosedStack);
+            expect(now.length, "one entry more than those the list keeps").to.equal(kept.length + 1);
+            expect(kept.filter(e => !now.includes(e)).length, "a live entry lost").to.equal(0);
+        }
+        finally { p._wvClosedStack = (p._wvClosedStack || []).filter(e => !filler.includes(e)); }
         // …and reopening restores it as a live reader window.
         const ok = p._wvClosedReopenLast(win);
         expect(ok).to.equal(true);

@@ -233,6 +233,11 @@ describe("Weavero — a plugin reload leaves no listener of the previous instanc
             // it (trial1202 gate, only with menu-bubble-guard in the same part).
             const itemMenu = main.document.getElementById("zotero-itemmenu");
             if (itemMenu) {
+                // Built by Zotero first, so its MenuManager has Weavero's entries wait for this showing: each one's
+                // handler for the close stayed after the reload, seen only when an earlier file had built the menu
+                // (items-menu-one-read.spec.js: 30 of them, 2026-12-31).
+                await main.ZoteroPane.buildItemContextMenu();
+                assert.isOk(itemMenu.querySelector('.zotero-custom-menu-item[data-l10n-id^="weavero-"]'), "fixture: Weavero's entries in the items menu");
                 const ev = main.document.createEvent("Event");
                 ev.initEvent("popupshowing", true, true);
                 itemMenu.dispatchEvent(ev);

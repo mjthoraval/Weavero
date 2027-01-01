@@ -11,6 +11,7 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { wvCaAsk, wvCaBusy, type WvCaHost } from "./cited-ads";
 import { wvConnTheirs } from "../lib/conn-own";
 import { wvRefsLibraryFailed } from "./refs-reading";
 import { WvRefWhere, WvRefWords, wvRefWhereText, wvRefWorkWhere } from "../lib/ref-line";
@@ -18,6 +19,7 @@ import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvNetOn } from "../lib/net-gate";
 import { wvLoadLibraries } from "../lib/load-items";
+import { wvRefYearOf } from "../lib/ref-form";
 import { wvRefOfText, wvRefWho } from "./ref-line";
 import { wvRefIndexGet } from "../lib/ref-match";
 import type { WvRefIndex } from "../lib/ref-match";
@@ -244,8 +246,17 @@ export function wvConnEntryWords(text: string): WvConnWords {
 class Row implements WvConnRow {
     private w: WvConnWordsOf;
     constructor(public kind: WvConnKind, public key: string, public dot: WvConnDot | null, public ids: number[], public raw: WvConnRaw,
-        make: () => WvConnWords, public unsure = false, public internal = false) { this.w = new WvConnWordsOf(make); }
-    get year(): number { return this.w.now.year; }
+        make: () => WvConnWords, public unsure = false, public internal = false, private when: (() => number) | null = null) { this.w = new WvConnWordsOf(make); }
+    private y = -1;
+    /** Of a printed reference `when` gives it, the same as its words': a list is put in order by it, and few of its rows are drawn. */
+    get year(): number {
+        if (!this.when) return this.w.now.year;
+        if (this.y < 0) {
+            try { this.y = this.when(); }
+            catch (e) { Zotero.logError(e as Error); this.y = 0; }
+        }
+        return this.y;
+    }
     get cite(): string { return this.w.now.cite; }
     get title(): string { return this.w.now.title; }
     get tip(): string { return this.w.now.tip; }
@@ -307,7 +318,8 @@ class _ConnectionsApiMixin {
             if (r.wvLib) P._wvRefsPrepare(r).catch((e) => Zotero.logError(e as Error));
             return wvRefsLibraryFailed(r.itemID) ? list(kind, "failed") : list(kind, "reading", { busy: true });
         }
-        const offer = !!r.wvOnline && !data.total;
+        // Asked now: the rows are kept with `data`, their words are made when they are drawn, and a reader closed by then throws.
+        const online = !!r.wvOnline, offer = online && !data.total;
         if (!data.total) return list(kind, !offer && (data.noText || P._wvRefsReadFailed(r)) ? "failed" : "none", { offer });
         const shown = data.rows.filter((x) => x.shown);
         const tiles = { green: 0, blue: 0, ring: 0 };
@@ -315,11 +327,11 @@ class _ConnectionsApiMixin {
         return list(kind, "ready", { count: data.total, tiles }, data, () => shown.map((x) => {
             // A chapter of a book you have is a paper of its own here, not the book.
             const hit = x.hit && !x.hit.book ? x.hit : null;
+            const one = hit && !hit.amb ? hit.ids[0] : 0, text = () => (online ? P._wvRefsOnlineText(x.entry, x.hit) : x.entry.text);
             return new Row(kind, "r" + x.i, dotOf(hit), hit ? hit.ids : [], x, () => {
-                const it = hit && !hit.amb ? wvConnItem(hit.ids[0]) : null;
-                const text = r.wvOnline ? P._wvRefsOnlineText(x.entry, x.hit) : x.entry.text;
-                return it ? { ...itemWords(P, it), tip: text } : wvConnEntryWords(text);
-            }, !!(hit && hit.amb));
+                const it = one ? wvConnItem(one) : null;
+                return it ? { ...itemWords(P, it), tip: text() } : wvConnEntryWords(text());
+            }, !!(hit && hit.amb), false, one ? null : () => wvRefYearOf(text()));
         }));
     }
 
@@ -346,8 +358,8 @@ class _ConnectionsApiMixin {
         const c = m.counts;
         const tiles = c ? { green: c.pdf, blue: c.nopdf, ring: c.web } : NO_TILES;
         if (!m.rows.length) {
-            const state = asking ? "reading" : st && (st.failed || st.limited) && !st.unknown ? "failed" : "none";
-            return list(kind, state, { count, part, busy, offer, sourceOff });
+            const ads = wvCaBusy(P._wvCbOnlineDoi(item)), state = asking || ads ? "reading" : st && (st.failed || st.limited) && !st.unknown ? "failed" : "none";
+            return list(kind, state, { count, part, busy: busy || ads, offer, sourceOff });
         }
         return list(kind, "ready", { count, part, busy, offer, sourceOff, tiles }, m, () => m.rows.map((x) => {
             const hit = P._wvCbRowHit(x, item);
@@ -399,10 +411,11 @@ class _ConnectionsApiMixin {
     }
 
     /** The citing papers of `item` came into view: OpenAlex is asked as the Citing Papers section asks it when IT comes into
-     *  view -- the same request, once, under the same setting, never while an answer is kept. True: it is asked now. */
-    _wvConnAsk(item: Zotero.Item): boolean {
+     *  view -- the same request, once, under the same setting, never while an answer is kept. Then NASA ADS, as there too: `alone`, the one
+     *  paper that is shown. True: one of them is asked now. */
+    _wvConnAsk(item: Zotero.Item, alone = true): boolean {
         const P = this as unknown as ConnPlugin;
-        try { return P._wvCbOn() && item.isRegularItem() && P._wvCbOnlineAsk(item); } catch (e) { Zotero.logError(e as Error); return false; }
+        try { return P._wvCbOn() && item.isRegularItem() && (P._wvCbOnlineAsk(item) || (alone && wvCaAsk(this as unknown as WvCaHost, item))); } catch (e) { Zotero.logError(e as Error); return false; }
     }
 
     /** Hear of a kind whose data moved. `shows`: the item the caller shows now -- a citing list of thousands is worked out

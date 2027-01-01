@@ -14,6 +14,7 @@
 //     every item (one map lookup per position of the reference);
 //   - a volume + first-page key with the first author's surname in the
 //     entry's first characters, for entries that carry no title (APS style);
+//   - a place alone, no title: journal, volume, first page and year all the item's (wvPlaceAlone);
 //   - an approximate title (at most 10% of its characters wrong, Sellers'
 //     edit distance) only when the first author and the year agree (the idea and the 10% from zotero#5191, Martynas Bagdonas);
 //   - a self-match guard: never the citing paper, nor any item that shares
@@ -30,9 +31,8 @@
 // the same first author; since refkeys.1 the same arXiv identifier on two
 // preprint records) the caller may choose from.
 
-import { wvJournalAbbreviates, wvJournalNamed, wvJournalWords, wvRefOtherWork } from "./ref-other-work";
+import { wvJournalAbbreviates, wvJournalNamed, wvJournalWords, wvPlaceAlone, wvRefOtherWork, wvSecondDoi } from "./ref-other-work";
 import { wvSwOther, wvSwPart, wvSwTwoScripts } from "./same-work";
-import { wvTrimTrailing } from "./text";
 import { wvTitleNotice } from "./title-differs";
 
 /** One regular item, as the index takes it. */
@@ -62,6 +62,8 @@ export interface WvRefItem {
     journalAbbreviation?: string;
     /** The Issue field (1.4.0-tworefs). */
     issue?: string;
+    /** Its PubMed numbers (lib/pmid.ts, read by refs.ts _wvRefsRead). */
+    pmids?: string[];
 }
 
 interface WvRefRec {
@@ -124,6 +126,8 @@ interface WvRefRec {
     cb: string;
     /** The web address, compact and without its scheme; "" for none, a home page, a DOI's. */
     ua: string;
+    /** Its PubMed numbers. */
+    pms: string[];
 }
 
 /** A journal name shorter than this (compact) is never looked for in an entry: "Small",
@@ -209,6 +213,9 @@ export interface WvRefIndex {
     byYearOther: Map<string, Set<number>>;
     /** An arXiv identifier (canonical) -> the items that carry it (1.3.0-refkeys.1). */
     byArxiv: Map<string, Set<number>>;
+    /** A PubMed number -> the items that say it. For a researcher's publications alone (people.ts _wvPeopleWorksInLib): no
+     *  reference is matched by it. */
+    byPmid: Map<string, Set<number>>;
     /** Bumped on every change: a cache of results keys on it. */
     seq: number;
 }
@@ -376,6 +383,16 @@ const BACKREF_RX = /(?:\(\s*(?:cit(?:ed|\.)?\s+on\s+)?pp?\.?\s*\d{1,5}(?:\s*[,�
  *  (1.3.0-refyear.1): its year may be the version's, years before the journal's. */
 const EARLIER_VERSION_RX = /\b(?:submitted|preprint|arxiv|in press|to appear|accepted for publication|under review|forthcoming)\b/i;
 
+/** The DOI that `s` keeps as an address writes it, its "/" as "%2F" ("10.1017%2Fjfm.2014.1"), its escapes undone; "" when
+ *  none. One that has its "/" is not read here: its "%" may be its own. */
+export function wvDoiEscaped(s: string): string {
+    const m = /\b10\.\d{4,9}%2f[^\s"<>&?#]+/i.exec(s);
+    return m ? m[0].replace(/(?:%[0-7][0-9a-f])+/gi, (x) => decodeURIComponent(x)) : "";
+}
+
+/** `s` with each DOI that is written so ("https://doi.org/10.1017%2Fjfm.2014.1") as the DOI it is. */
+export const wvDoiSlashed = (s: string): string => (/%2f/i.test(s) ? s.replace(/\b10\.\d{4,9}%2f[^\s"<>&?#]+/gi, wvDoiEscaped) : s);
+
 /** The first DOI in `s`, lower case, trailing punctuation off; "" when none
  *  (Reference Checker's `cleanDOI`). A closing ")" or ">" goes only when the DOI
  *  holds more of them than of their openers (refs-read-4, code review 2026-12-02):
@@ -383,18 +400,19 @@ const EARLIER_VERSION_RX = /\b(?:submitted|preprint|arxiv|in press|to appear|acc
  *  doi.org knows no "...127:2(105". */
 export function wvRefCleanDOI(s: any): string {
     if (!s) return "";
-    const m = String(s).match(DOI_ONE_RX);
+    const m = String(s).match(DOI_ONE_RX) || wvDoiEscaped(String(s)).match(DOI_ONE_RX);
     if (!m) return "";
-    let d = m[0];
-    const count = (t: string, ch: string) => t.split(ch).length - 1;
-    for (;;) {
-        d = wvTrimTrailing(d, ".,;:]}");
-        const last = d[d.length - 1];
-        const open = last === ")" ? "(" : last === ">" ? "<" : "";
-        if (!open || count(d, open) >= count(d, last)) break;
-        d = d.slice(0, -1);
+    const d = m[0];
+    // The closers more than their openers, counted once: 50,000 ")" took over 20 s counted again at each.
+    let round = 0, angle = 0, end = d.length;
+    for (const ch of d) { if (ch === ")") round++; else if (ch === "(") round--; else if (ch === ">") angle++; else if (ch === "<") angle--; }
+    for (; end > 0; end--) {
+        const last = d[end - 1];
+        if (last === ")") { if (round-- <= 0) break; }
+        else if (last === ">") { if (angle-- <= 0) break; }
+        else if (!".,;:]}".includes(last)) break;
     }
-    return d.toLowerCase();
+    return d.slice(0, end).toLowerCase();
 }
 
 /** Every DOI written in `s`, cleaned, without repeats. */
@@ -879,7 +897,7 @@ function compactMap(raw: string, c: string): number[] | null {
 
 /** An empty index. */
 export function wvRefIndexNew(): WvRefIndex {
-    return { items: new Map(), byDOI: new Map(), byTitle: new Map(), byHead: new Map(), byVolPage: new Map(), byYear: new Map(), byAltHead: new Map(), byShortYear: new Map(), byYearForm: new Map(), byYearOther: new Map(), byArxiv: new Map(), seq: 0 };
+    return { items: new Map(), byDOI: new Map(), byTitle: new Map(), byHead: new Map(), byVolPage: new Map(), byYear: new Map(), byAltHead: new Map(), byShortYear: new Map(), byYearForm: new Map(), byYearOther: new Map(), byArxiv: new Map(), byPmid: new Map(), seq: 0 };
 }
 
 function add(m: Map<string, Set<number>>, k: string, id: number) {
@@ -1017,6 +1035,7 @@ function recOf(it: WvRefItem): WvRefRec {
         jns: [it.publicationTitle, it.journalAbbreviation].map(wvRefCompact).filter((j, k, a) => j.length >= JOURNAL_MIN && a.indexOf(j) === k),
         jraw: [it.publicationTitle, it.journalAbbreviation].filter((j): j is string => !!j),
         cb: unbracketed(title), ua: addressOf(it.url),
+        pms: it.pmids || [],
     };
 }
 
@@ -1098,7 +1117,8 @@ function surnameForms(raw: any, first: string): string[] {
     const out: string[] = [];
     const put = (f: string) => { if (f.length >= 3 && f !== first && out.indexOf(f) < 0) out.push(f); };
     if (ws.length >= 2) {
-        if (PARTICLES.has(ws[0])) put(ws.slice(1).join(""));
+        // "van der", "de la": one after the other, a word always left.
+        for (let k = 1; k < ws.length && k < 4 && PARTICLES.has(ws[k - 1]); k++) put(ws.slice(k).join(""));
         if (ws[ws.length - 1].length === 1) put(ws.slice(0, -1).join(""));
         // A collaboration the record names with its article ("The ATLAS Collaboration"), cited
         // without it; a record whose surname holds the whole name ("Alexander Bais" for F. A. Bais,
@@ -1178,6 +1198,7 @@ function keysOf(r: WvRefRec): Array<[keyof WvRefIndex, string]> {
         else if (!r.first && r.ct.length >= LONG_ALONE && !isSeriesPart(r.title)) k.push(["byYearOther", y]);
     }
     for (const a of r.axs) k.push(["byArxiv", a]);
+    for (const p of r.pms) k.push(["byPmid", p]);
     return k;
 }
 
@@ -1281,29 +1302,33 @@ export function wvRefSelfOf(ix: WvRefIndex, ids: number[]): WvRefSelf {
 }
 
 /** Edit distance of `p` to its best-matching substring of `t` (Sellers), or
- *  `max + 1` when it is more than `max`. */
+ *  `max + 1` when it is more than `max`. Down a column only the distances that can still come under
+ *  the best found are worked out (Ukkonen's cut-off): the same number (511 ms in one recording, 2026-12-30). */
 export function wvRefApproxDistance(p: string, t: string, max: number): number {
     const m = p.length, n = t.length;
     if (!m) return 0;
     if (m - max > n) return max + 1;
     // Column by column over the text: col[i] = the distance of p[0..i) to the
     // best substring of t ending at j (a substring may start anywhere: row 0 is 0).
-    let prev = new Array(m + 1);
-    let cur = new Array(m + 1);
-    for (let i = 0; i <= m; i++) prev[i] = i;
-    let best = prev[m];
-    for (let j = 1; j <= n; j++) {
-        cur[0] = 0;
-        const tc = t.charCodeAt(j - 1);
-        for (let i = 1; i <= m; i++) {
-            const sub = prev[i - 1] + (p.charCodeAt(i - 1) === tc ? 0 : 1);
-            const ins = prev[i] + 1;
-            const dl = cur[i - 1] + 1;
-            cur[i] = sub < ins ? (sub < dl ? sub : dl) : (ins < dl ? ins : dl);
+    // `last`: the lowest row whose distance is within `keep`; the rows under it hold more than `keep`, whatever they say.
+    const col = new Array<number>(m + 1);
+    for (let i = 0; i <= m; i++) col[i] = i;
+    let best = m, keep = Math.min(max, m - 1), last = Math.max(0, Math.min(keep, m));
+    for (let j = 0; j < n; j++) {
+        const tc = t.charCodeAt(j), end = last < m ? last + 1 : m;
+        let diag = 0, up = 0;
+        for (let i = 1; i <= end; i++) {
+            const old = col[i], sub = diag + (p.charCodeAt(i - 1) === tc ? 0 : 1), least = old < up ? old + 1 : up + 1;
+            col[i] = up = sub < least ? sub : least;
+            diag = old;
         }
-        if (cur[m] < best) best = cur[m];
-        if (best === 0) return 0;
-        const sw = prev; prev = cur; cur = sw;
+        last = end;
+        if (end === m && col[m] < best) {
+            best = col[m];
+            if (best === 0) return 0;
+            if (best <= keep) keep = best - 1;
+        }
+        while (last > 0 && col[last] > keep) last--;
     }
     return best <= max ? best : max + 1;
 }
@@ -1435,7 +1460,7 @@ function otherWorkSaid(ix: WvRefIndex, text: string, m: WvRefMatch): boolean {
     const raw = dePUA(text), c = wvRefCompact(raw), ct = !r.cb || c.indexOf(r.ct) >= 0 || wvTitleNotice(r.title) ? r.ct : r.cb, at = ct ? c.indexOf(ct) : -1, pos = at < 0 ? null : compactMap(raw, c);
     const vps = wvRefVolPages(raw.replace(BACKREF_RX, " "));
     return !!wvRefOtherWork(raw, {
-        how: m.how, book: !!m.book, title: r.title, journals: r.jraw, printed: wvRefDOIs(raw), placed: r.vps.some((k) => vps.indexOf(k) >= 0),
+        how: m.how, book: !!m.book, title: r.title, journals: r.jraw, printed: wvRefDOIs(raw), placed: r.vps.some((k) => vps.indexOf(k) >= 0), signed: m.how === "volpage" && yearIn(wvRefYears(raw).map(Number), r) && firstAuthorIs(raw, r.first, r.forms),
         dois: m.ids.flatMap((id) => { const o = ix.items.get(id); return o ? o.dois : []; }),
         around: pos && { before: raw.slice(0, pos[at]), printed: raw.slice(pos[at], pos[at + ct.length - 1] + 1), after: raw.slice(pos[at + ct.length - 1] + 1) },
     });
@@ -1456,7 +1481,7 @@ function excludedOf(self?: WvRefSelf): (r: WvRefRec) => boolean {
 const AFTER_TITLE = /^\s+(?:(?:(?:ph\.?\s?d\.?|doctoral|master['’]?s?|bachelor['’]?s?|diploma)\s+)?(?:thesis|dissertation)|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|new)\s+ed(?:n|ition)?|arxiv|preprint|(?:working|discussion)\s+paper|tech(?:nical|\.)?\s+rep(?:ort)?|forthcoming|unpublished|submitted\s+(?:to|for)|to\s+appear|available\s+(?:at|from|online)|accessed|retrieved|https?)(?!\p{L})/iu;
 
 function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | null {
-    const raw = dePUA(text);
+    const raw = wvDoiSlashed(dePUA(text));
     const c = wvRefCompact(raw);
     if (c.length < MIN_TITLE) return null;
     const excluded = excludedOf(self);
@@ -1473,11 +1498,11 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
     // a first author nor a year is taken on its DOI alone.
     // Since 1.3.0-refkeys.1 the arXiv identifiers out too: "arXiv:2001.01234" (January
     // 2020) would read as the year 2001.
-    let plain: { ws: string[]; years: number[] } | null = null;
-    const plainOf = (): { ws: string[]; years: number[] } => {
+    let plain: { ws: string[]; years: number[]; said: boolean } | null = null;
+    const plainOf = (): { ws: string[]; years: number[]; said: boolean } => {
         if (!plain) {
             const t = raw.replace(/\bhttps?:\/\/\S+/gi, " ").replace(DOI_RX, " ").replace(AX_RX, " ");
-            plain = { ws: wordsOf(t), years: wvRefYears(t).map(Number) };
+            plain = { ws: wordsOf(t), years: wvRefYears(t).map(Number), said: /\p{L}{2}|\d{4}/u.test(t.replace(/\bdoi\b/gi, " ")) };
         }
         return plain;
     };
@@ -1485,7 +1510,8 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         if (!r.first || !r.years.length) return true;
         const p = plainOf();
         if (hasSurname(p.ws, r.first, r.forms)) return true;
-        return yearNear(p.years, r);
+        // Nothing but the DOI ("[3] https://doi.org/10...."): no other work is named.
+        return !p.years.length && !p.said || yearNear(p.years, r);
     };
     // The evidence that tells candidates of one step apart (1.3.0-refkeys.1), in whole
     // points: the entry's first author the item's (2); the item's year in the entry (2),
@@ -1863,7 +1889,7 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         };
         const judge = (r: WvRefRec, i: number): "refuse" | "book" | number => {
             if (pos === undefined) pos = compactMap(raw, c);
-            let inside = false, startsLonger = false;
+            let inside = false, startsLonger = false, joined = false;
             if (pos) {
                 const start = pos[i], end = pos[i + r.ct.length - 1] + 1;
                 const after = raw.slice(end, end + 30);
@@ -1875,6 +1901,7 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
                 const before = raw.slice(start >= lead ? Math.max(lead, start - 30) : Math.max(0, start - 30), start);
                 // An item with no creator: a colon into a series or a publisher is no subtitle (R37).
                 // Nor before a page ("American Lubricants: p. 214; 1918", refslearn147).
+                joined = /\p{L}[-\u2010\u2011]\s?$/u.test(before);
                 const sub = /^[”"’'»]?\s*(?:[:–—]|\s-)\s*[\p{L}\d]/u.test(after) && !(!r.first && VENUE_AFTER_COLON.test(after)) && !/^[”"’'»]?\s*:\s*(?:[Pp]p?|S)\.\s*\d/.test(after);
                 startsLonger = r.cw < SHORT_TITLE && /^\s+(?!(?:in|ed|eds|edn|edited|vol|volume|by|trans|translated|pp?|no|nos|part|dans|vols?|bd|hrsg|von|par|por|em|en|aufl|auflage|rev|revised|with|and|et|und|e|y)(?!\p{L}))\p{Ll}{2,}/u.test(after) && !AFTER_TITLE.test(after);
                 inside = sub || /^[\p{L}\d]|^\s+\p{Ll}/u.test(after) || /\p{L}\s*$/u.test(before);
@@ -1905,6 +1932,9 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
                 const lead = (raw.slice(0, pos[i]).match(/[^.,:;“”"„»«()\d]*$/) || [""])[0].trim().split(/\s+/);
                 if (lead.length >= 3 && lead.some((w) => /^\p{Ll}{2,}$/u.test(w) && !/^(?:and|und|et|y|e|van|von|vom|zu|zur|der|den|de|del|della|di|da|do|dos|du|des|la|le|ten|ter|al|el|bin|ibn)$/.test(w))) return "refuse";
             }
+            // A word joined to the title's first one makes another title ("Non-simultaneous rain on roofs" is not
+            // "Simultaneous rain on roofs"), unless the year, or the volume and page, are the record's (refpopup359).
+            if (joined && r.years.length && entryYears.length && !yearIn(entryYears, r) && vpFit(r) < 1) return "refuse";
             // The entry names another part of the same series (1.2.1-refs.8).
             const numeral = !!pos && SERIES_AFTER.test(raw.slice(pos[i + r.ct.length - 1] + 1, pos[i + r.ct.length - 1] + 31));
             if (inside && numeral) return "refuse";
@@ -2186,6 +2216,15 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         return won.length > 1 ? { ids, how: "volpage", ambiguous: won.slice(0, AMBIG_MAX).map((x) => x.id) } : { ids, how: "volpage" };
     }
 
+    // 3b. No title, only a place (wvPlaceAlone, refnear369b): journal, volume, first page and year all the item's, and one
+    //     work alone that has them.
+    const placed = [...new Set(vpKeys.flatMap((k) => [...(ix.byVolPage.get(k) || [])]))].map(rec).filter((r): r is WvRefRec => !!r && !excluded(r)
+        && wvPlaceAlone(raw, { journals: r.jraw, vol: r.vol, page: r.page, last: r.last, years: r.years }, (names) => firstAuthorIs(names.replace(/^(?:\p{Ll}[\p{Ll}.]*\s+)+/u, ""), r.first, r.forms)));
+    if (placed.length) {
+        const ids = copiesOf(ix, placed[0], excluded);
+        if (placed.every((r) => ids.indexOf(r.id) >= 0)) return { ids, how: "volpage" };
+    }
+
     // 4. An approximate title, the first author and the year agreeing.
     //    The lead's words joined 1 to 4 at a time, once per entry: hasSurname1's
     //    candidates as a set, asked for every item of the year -- the same answer
@@ -2212,6 +2251,16 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
     const numbersIn = (r: WvRefRec): boolean => {
         const ys = r.title.match(/(?<!\d)(?:1[6-9]|20)\d\d(?!\d)/g);
         return !ys || ys.every((y) => entryYears.indexOf(Number(y)) >= 0);
+    };
+    // The entry prints an arXiv number, or a DOI, and the record has another one: another work, however near its title
+    // (refpopup359). A DOI cut short, or gone on with what follows it, is no other one, nor one a work has beside its journal's.
+    let printed: { ax: string[]; doi: string[] } | null = null;
+    const otherId = (r: WvRefRec): boolean => {
+        const own = (ds: string[]) => ds.filter((d) => !wvSecondDoi(d));
+        if (!printed) printed = { ax: wvRefArxivIds(raw.replace(/(\/(?:abs|pdf)\/)\s+/gi, "$1")), doi: own(wvRefDOIs(raw)) };
+        const { ax, doi } = printed, his = own(r.dois);
+        if (ax.some((a) => r.axs.indexOf(a) >= 0) || doi.some((d) => his.some((x) => x.startsWith(d) || d.startsWith(x)))) return false;
+        return (ax.length > 0 && r.axs.length > 0) || (doi.length > 0 && his.length > 0);
     };
     let bestA: WvRefRec | null = null;
     // A page inside the article, not its first ("I. M. Rapp, Physical Review, 2, p. 369; 1913" for pages 363-382): the
@@ -2270,7 +2319,7 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
             const max = Math.floor(r.ct.length * APPROX_ERR);
             const d = wvRefApproxDistance(r.ct, c, max);
             if (d > max) continue;
-            if (!numbersIn(r)) continue;
+            if (!numbersIn(r) || otherId(r)) continue;
             const err = d / r.ct.length;
             approx.push({ r, err });
             if (!bestA || err < bestErr || (err === bestErr && r.ct.length > bestA.ct.length)) { bestA = r; bestErr = err; }

@@ -29,7 +29,7 @@ import { wvStr } from "./l10n";
 import { wvMenuTip } from "./menu";
 import { wvNoticeClose } from "./notice";
 import { wvSetBoolAttr } from "./dom";
-import { wvMainWins, wvWinType } from "./windows";
+import { wvWinType } from "./windows";
 
 /** Why a change is not on disk: "" it is; "read", the file could not be read at start,
  *  so it is kept as it is and never written over this session; "write", the write failed
@@ -61,12 +61,13 @@ interface UnsavedHost {
 
 /** Say, once a session for `store` (a short name, also the toast's id), what the string
  *  `l10nID` says; the toast stays until clicked. True when it is shown now.
- *  `titleID`: its title, for a sentence that does not name the store. */
-export function wvUnsavedNotice(plugin: unknown, store: string, l10nID: string, titleID = ""): boolean {
+ *  `titleID`: its title, for a sentence that does not name the store. `win`: the window the change was made in, for a PDF
+ *  in a window of its own (it stood over the library's, perhaps on another screen: 2026-12-31). */
+export function wvUnsavedNotice(plugin: unknown, store: string, l10nID: string, titleID = "", win = wvCommandWin()): boolean {
     const p = plugin as UnsavedHost;
     const told = p._wvUnsavedTold || (p._wvUnsavedTold = new Set());
     if (told.has(store) || p._wvDestroyed || typeof p._wvToast !== "function") return false;
-    if (!p._wvToast(titleID ? wvStr(titleID) : "", [wvStr(l10nID)], { id: "wv-" + store + "-unsaved-toast" })) return false;
+    if (!p._wvToast(titleID ? wvStr(titleID) : "", [wvStr(l10nID)], { id: "wv-" + store + "-unsaved-toast", win: win && !win.closed ? win : null })) return false;
     told.add(store);
     return true;
 }
@@ -83,11 +84,7 @@ export function wvUnsavedRefused(plugin: unknown, store: string, titleID: string
  *  failure is said anew. */
 export function wvUnsavedOver(plugin: unknown, store: string): void {
     const told = (plugin as UnsavedHost)._wvUnsavedTold;
-    if (!told || !told.delete(store)) return;
-    for (const win of wvMainWins()) {
-        const box = win.document.getElementById("wv-" + store + "-unsaved-toast");
-        if (box) wvNoticeClose(box);
-    }
+    if (told && told.delete(store)) wvItemsSaved(store);
 }
 
 /** Set the setting `pref`, which holds the user's data of `store`. Gecko refuses one at times (a name that was
@@ -192,6 +189,7 @@ export async function wvItemsSave(plugin: unknown, o: WvItemsCommand, work: () =
 /** What became of `write`, a write of `store`: a failure is said once, until a write succeeds.
  *  `silent`: not the user's own change, nothing to say. Resolves after it; never rejects. */
 export async function wvUnsavedAfter(plugin: unknown, store: string, titleID: string, silent: boolean, write: Promise<WvStoreWriteOutcome>): Promise<void> {
+    const win = wvCommandWin();   // now: another can be in front once the file is written
     if ((await write).ok) wvUnsavedOver(plugin, store);
-    else if (!silent) wvUnsavedNotice(plugin, store, "weavero-unsaved-write", titleID);
+    else if (!silent) wvUnsavedNotice(plugin, store, "weavero-unsaved-write", titleID, win);
 }

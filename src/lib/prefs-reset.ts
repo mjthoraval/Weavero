@@ -51,6 +51,7 @@ export const WV_PR_KEEP_STATE: Record<string, string> = {
     "readerItemPaneWidth": "the reader window item pane's width",
     "readerBmTabs": "the Bookmarks tab's scope per tab",
     "itemTypeFilterMRU": "the item types picked last in the filter popup",
+    "filterItemHasOpen": "the Item Has line of the filter popup, open or closed",
     "groupLibrariesCollapsed": "the group libraries' fold in the collections tree",
     "paneLock.heights": "the locked item-pane sections' heights",
     "people.pane": "the Researchers tab's pane widths and folds",
@@ -60,6 +61,7 @@ export const WV_PR_KEEP_STATE: Record<string, string> = {
     "people.mapWindow": "the window's size and place of a researcher's Connections",
     "people.noteWindow": "a researcher's note window's size and place",
     "appLinkHandlersSkipped": "the app-link handlers Weavero changed, so only those are given back",
+    "appLinkPromptsSkipped": "the app-link prompts Weavero turned off, so only those are given back",
     "defaultChildLegacyChoice": "the answer to the PikaPei import question",
     // lib/settings-g5.ts WV_G5_MARK_PREF: never changed by a reset or a restore; a restore
     // reads it in the copy to know whether the migration runs on the copy's settings.
@@ -74,9 +76,9 @@ export type WvPrType = "bool" | "int" | "string";
 /** Why a reset keeps `key`: "state", "record", or null (a setting: it is reset). */
 export function wvPrKeep(key: string): WvPrKeep | null {
     const k = String(key || "");
-    if (wvBkPrefExcluded(k)) return "record";
+    // First: the two app-link lists are state here, though a backup leaves them out as it does the records.
     if (Object.prototype.hasOwnProperty.call(WV_PR_KEEP_STATE, k)) return "state";
-    return null;
+    return wvBkPrefExcluded(k) ? "record" : null;
 }
 
 /** What a reset does with the user-set keys `userKeys`: sorted, each in one list. */

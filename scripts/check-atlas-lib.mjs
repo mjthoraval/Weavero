@@ -9,7 +9,11 @@
 // No code of it was installed or run. A few short patterns follow its own (the capability names and
 // strings, the preference names, the obfuscator signatures); each cites its place there as "analyze.ts:N"
 // or "preview.ts:N" at that commit. Where the Atlas walks a syntax tree, this file reads tokens: the
-// differences are listed where they matter, and they lean to reporting MORE than the Atlas would.
+// differences are listed where they matter, and they lean to reporting MORE than the Atlas would. The one
+// step read from a syntax tree here too: which fixed addresses it takes for requests
+// (scripts/check-atlas-requests-lib.mjs).
+
+import { requestsTraced } from "./check-atlas-requests-lib.mjs";
 
 export const ATLAS_PIN = {
     repo: "https://github.com/iliasbeshimov/zoteroplugins.org",
@@ -878,9 +882,11 @@ export function addressesIn(lx) {
  * One finding per host named in the code (comments do not count). The Atlas counts a named host when
  * its table classes it as a service (scholarly, Zotero, AI, translation, integration: low, DS-NAMED),
  * developer server, cloud function or telemetry (medium, even untraced), a public bare IP (medium),
- * and any host once it traces a request to it (unknown: medium). It cannot be told here which requests
- * it traces, so a host it does not know is medium until scripts/atlas-known.json records it, with the
- * Atlas's category at the pinned host table and the reason it is shipped.
+ * and any host once it traces a request to it (unknown: medium). Its main ways of tracing are followed
+ * here (`requested` of an address: why it is taken for a request, requestsTraced): a host recorded as
+ * unknown is then medium, requested in fact or not. Not all of them are, so a host it does not know is
+ * medium until scripts/atlas-known.json records it, with the Atlas's category at the pinned host table and
+ * the reason it is shipped.
  */
 export function hostFindings(addresses, known) {
     const ignore = new Set((known.ignore || []).map((h) => h.toLowerCase()));
@@ -916,6 +922,12 @@ export function hostFindings(addresses, known) {
         const cat = entry.category;
         if (cat === "developer-server" || cat === "cloud-function" || cat === "telemetry")
             out.push({ ...base, concern: "medium", why: cat + ": counted at the Atlas even when only named (preview.ts:228-238): DS-DEVELOPER / DS-TELEMETRY, grade B." });
+        else if (cat === "unknown" && list.some((x) => x.requested)) {
+            const r = list.find((x) => x.requested);
+            out.push({ ...base, file: r.file, offset: r.offset, evidence: r.url.slice(0, 160), concern: "medium",
+                why: "Unknown to the Atlas's host table, and it would take this address for a request (DS-UNKNOWN, grade B), sent or not: " + r.requested + "." +
+                    (/ through |built on a base/.test(r.requested) ? " It finds a function's callers by the bare name in the whole file: for a link that is never requested, give the function that passes the address on a name no other function of the bundle has." : "") });
+        }
         else if (cat === "unknown")
             out.push({ ...base, concern: "low", why: "Unknown to the Atlas's host table, untraced today (" + (entry.note || "recorded") + "). Medium (grade B) once a request to it can be traced: keep it behind the helper, or get it into hosts.yaml." });
         else out.push({ ...base, concern: ["code-hosting", "cdn", "documentation"].includes(cat) ? "none" : "low", why: cat + " (Atlas host table " + ATLAS_PIN.hostTable + ")" });
@@ -973,7 +985,10 @@ export function scanUnits(units, known) {
         for (const h of hiddenCharacters(unit.text, lx.regexes, lx.strings.map((s) => s.quoted)))
             findings.push(finding(unit, "hidden-characters", "high", h.offset, "U+" + h.cp.toString(16).toUpperCase().padStart(4, "0") + " (" + h.kind + ")",
                 "Trojan-Source characters: high at the Atlas (ST-UNICODE), grade C. Write them as \\u escapes."));
+        const traced = requestsTraced(unit.text);
+        if (!traced.read) findings.push(finding(unit, "coverage", "low", 0, "did not parse", "Its requests are not followed: the file does not parse here."));
         for (const a of addressesIn(lx)) {
+            if (traced.requested.has(a.at)) a.requested = traced.requested.get(a.at);
             const lineStart = unit.text.lastIndexOf("\n", a.at) + 1;
             const lineEnd = unit.text.indexOf("\n", a.at);
             addresses.push({ ...a, file: unit.file, offset: (unit.base || 0) + a.at, line: unit.text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd) });

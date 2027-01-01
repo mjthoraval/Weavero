@@ -63,6 +63,21 @@ export function wvVtScrollSync(tree: WvVTable | null | undefined): boolean {
     catch (e) { return false; }
 }
 
+/** The list told where its body is scrolled NOW, before it is drawn again or its box is put elsewhere in the page. It hears
+ *  of a scroll at the next frame only (its `scroll` listener), and a redraw that writes `scrollOffset` back to the body, for
+ *  a box that lost its scroll, took a scroll of that very frame away (found by reading, 31 Dec 2026). A body at 0 is left
+ *  alone: a box hidden or put in again reads 0 too, and nothing tells it from one scrolled to its top.
+ *  Guards: people-works-scroll, people-gtable, people-table-scroll and libover-papers (specs). */
+export function wvVtScrollTake(tree: WvVTable | null | undefined): void {
+    try {
+        const jw = tree ? tree._jsWindow : null, body = jw && jw.targetElement;
+        if (!jw || typeof jw.scrollTo !== "function" || !wvLaidOut(body)) return;
+        const at = body.scrollTop;
+        if (at > 0 && Math.abs(at - (Number(jw.scrollOffset) || 0)) > 0.5) jw.scrollTo(at);
+    }
+    catch (e) {}   // ignored: a list being taken down; the redraw goes on
+}
+
 /** Each kept box's last scrollTop while it was laid out. */
 const WV_SCROLL_KEPT: WeakMap<Element, number> = new WeakMap();
 /** The boxes whose scroll listener is on (a listener on a box Weavero built: it goes with it). */

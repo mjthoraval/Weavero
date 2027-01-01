@@ -13,7 +13,7 @@ describe("Weavero — a note being typed when Weavero ends", function () {
     const storePath = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people.json");
     const until = (fn, what) => wvT.waitFor(() => { try { return fn() ? true : null; } catch (e) { return null; } }, 15000, 50).then((v) => assert.isOk(v, what));
     const q = (s) => { const r = wv()._wvPeopleRootOf(win); return r ? r.querySelector(s) : null; };
-    const pageOf = (ed) => ed.querySelector("iframe").contentWindow;
+    const pageOf = (ed) => ed.querySelector("iframe#editor-view").contentWindow;
     const typeIn = (ed, text) => wvT.pageEval(pageOf(ed), "(function () { const v = window._currentEditorInstance._editorCore.view; v.dispatch(v.state.tr.insertText(" + JSON.stringify(text) + ", v.state.doc.content.size - 1)); })()");
     const ready = (ed) => !!ed && !!pageOf(ed).wrappedJSObject._currentEditorInstance && !!pageOf(ed).document.querySelector(".ProseMirror");
     /** The note's editor on the page, read once (what is typed before is not its user's). */
@@ -94,7 +94,7 @@ describe("Weavero — a note being typed when Weavero ends", function () {
             + " const C = Object.getPrototypeOf(v.state.selection.constructor); v.dispatch(v.state.tr.setSelection(C.fromJSON(v.state.doc, { type: 'text', anchor: at, head: at })).scrollIntoView()); })()");
         // The page can be behind another window here: its own focus, then its frame's.
         view().dom.focus();
-        own().querySelector("iframe").focus();
+        own().querySelector("iframe#editor-view").focus();
         await until(() => view().hasFocus(), "the keys in the note");
         // Run alone, the editor did not scroll to the caret by itself (27 Dec): the place is what counts here, not how it came.
         // In company of other files it does, a moment later (900, then 1579): the place is read once it stays for half a second.

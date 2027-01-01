@@ -79,6 +79,32 @@ export function wvLastMainWindow(w: unknown): boolean {
     return !wvMainWins().some((x) => x !== w && !x.closed && !wvWindowLeaving(x));
 }
 
+/** Before tabs `ids` of `win` leave for another window: with the tab on screen among them, one that stays is selected, the
+ *  nearest loaded one first. Else Zotero selects the next tab as the first one goes, and where that one leaves in its turn,
+ *  not loaded yet, its load never ends here: the window stays under "Loading…" (tabs.js close, select; Zotero 11). */
+export function wvSelectOneThatStays(win: unknown, ids: readonly string[]): void {
+    type Tab = { id: string; type: string };
+    const Z = (win as { Zotero_Tabs: { _tabs: Tab[]; selectedID: string; select(id: string, again: boolean, o: object): void } }).Zotero_Tabs;
+    if (!ids.includes(Z.selectedID)) return;
+    const at = Z._tabs.findIndex((t) => t.id === Z.selectedID), far = (t: Tab) => Math.abs(Z._tabs.indexOf(t) - at);
+    const stay = Z._tabs.filter((t) => !ids.includes(t.id)).sort((a, b) => far(a) - far(b));
+    const one = stay.find((t) => !/-(unloaded|loading)$/.test(t.type)) || stay[0];
+    if (one) Z.select(one.id, false, { skipFocus: true });
+}
+
+/** Closing tabs `ids` of main window `win` would quit Zotero: Zotero 11 closes a window with its last tab, and outside
+ *  macOS the application with its last window. Its own Close leaves that tab open (tabs.js _isClosable). */
+export function wvCloseQuits(win: unknown, ids: readonly string[]): boolean {
+    const tabs = (win as { Zotero_Tabs: { _tabs: Array<{ id: string }> } }).Zotero_Tabs._tabs;
+    return wvNativeWindows() && !Zotero.isMac && wvLastMainWindow(win) && tabs.every((t) => ids.includes(t.id));
+}
+
+/** What Close N Tabs closes of `ids`: a library tab among them stays where Zotero would quit. */
+export function wvCloseLeaves(win: unknown, ids: readonly string[]): string[] {
+    const stays = wvCloseQuits(win, ids) ? ids.find((id) => wvIsLibraryTabID(id)) : null;
+    return ids.filter((id) => id !== stays);
+}
+
 /** The documents in window `w`'s tabs, main or reader: item ids (a tab's own id where it has no item). */
 export function wvWindowDocs(w: unknown): Set<unknown> {
     type Tab = { id?: unknown; type?: string; itemID?: unknown; data?: { itemID?: unknown } };
@@ -251,6 +277,15 @@ export function wvTransferItemIDs(doc: any): number[] {
     return [...ids];
 }
 
+/** Does the store hold anything to move: a window, or a setting of the first one, whose entry is left out when it
+ *  held only its library tab (tabs.ts _wvWindowStoreCaptureAnchor)? Its place alone is nothing to move. */
+export function wvStoreHasTransfer(doc: { [field: string]: unknown } | null | undefined): boolean {
+    if (!doc) return false;
+    return !!(Array.isArray(doc.windows) && doc.windows.length) || typeof doc.anchorTagsAuto === "boolean"
+        || [doc.anchorHidden, doc.anchorTitle, doc.anchorPaneSizes, doc.anchorCollFunnel, doc.anchorSfOpen, doc.anchorBmPane]
+            .some((v) => !!v && (typeof v !== "object" || Object.keys(v).length > 0));
+}
+
 /** What windows.json holds, as Zotero's own: the tabs for the window already
  *  open, and a saved window (the form of `ZoteroPane.getState`) for each other.
  *
@@ -360,7 +395,8 @@ export function wvPlanWindowTransfer(doc: any, open: Map<number, number>, kindOf
                 tabs.push(flagged(rec, t.selected));
             }
             else if ((base === "reader" || base === "note") && t.data && t.data.itemID != null && toOpen(t.data.itemID)) {
-                tabs.push(flagged({ type: base, title: t.title || "", data: t.data }, t.selected));
+                // Zotero's own pin too, as a library tab's above.
+                tabs.push(flagged({ type: base, title: t.title || "", data: t.data, ...(t.pinned ? { pinned: true } : {}) }, t.selected));
             }
         }
         return tabs;
@@ -516,6 +552,14 @@ export function wvViewEl(doc: any, id: string): any {
     catch (e) { return null; }
 }
 
+/** The text Zotero's quick search last gave the items list `iv`, to ask for the same rows again; not the search box's `box`, but for
+ *  a list that does not say. Zotero 11 leaves a condition without its value yet ("word tag:") out of it and passes a whole one as an
+ *  advanced search (then ""), and neither version searches while a quote is open: the box's words sent instead found nothing. */
+export function wvRowSearchText(iv: { rowProvider?: { collectionTreeRows?: Array<{ searchText?: unknown }> } } | null | undefined, box: string): string {
+    const text = iv?.rowProvider?.collectionTreeRows?.[0]?.searchText;
+    return typeof text === "string" ? text : box;
+}
+
 /** The items tree element of the library view on screen. ItemTree's own `id`:
  *  "item-tree-main-default" on 11.0-beta.3 and older, "item-tree-main" plus the
  *  tab's suffix on a Zotero with its own windows (itemTree.jsx `get id`), where a
@@ -646,13 +690,40 @@ export function wvSelectLibraryTab(win: any) {
     else Z.select("zotero-pane");
 }
 
-/** Show `win`'s library and wait for its view. A library tab makes its view when
+/** Close tab `id` of `win`, a page of Weavero's, and leave the window. Zotero 11 closes a window whose last tab goes
+ *  (tabs.js close), and the application with the last one: there a library tab is opened first, by Zotero's own call. */
+export function wvClosePageTab(win: unknown, id: string): void {
+    const Z = (win as { Zotero_Tabs: { _tabs: Array<{ id: string }>; close(id: string, o: object): void } }).Zotero_Tabs;
+    if (wvNativeWindows() && !wvWindowLeaving(win) && Z._tabs.every((t) => t.id === id)) {
+        try { wvSelectLibraryTab(win); } catch (e) { Zotero.logError(e as Error); }
+    }
+    Z.close(id, { skipHistory: true, skipWindowClose: true });
+}
+
+/** What shows a library: a library tab's view, or the only one of an older Zotero (its ZoteroPane). */
+export interface WvLibView {
+    tabID?: string;
+    collectionsView: { selectCollection?(id: number): Promise<unknown>; selectSearch?(id: number): Promise<unknown>; selectTrash?(lib: number): Promise<unknown>; selectByID?(id: string): Promise<unknown> } | null;
+}
+
+/** Show `win`'s library and wait for its view, given back. A library tab makes its view when
  *  first shown, so until then `ZoteroPane.collectionsView` is null: after a restart
- *  with a reader tab selected, every window can be in that state. */
-export async function wvOpenLibraryView(win: any) {
-    wvSelectLibraryTab(win);
+ *  with a reader tab selected, every window can be in that state.
+ *  `libraryID`: the tab that already shows that library comes forward, as with Zotero's own select links
+ *  (ZoteroProtocolHandler.mjs), so that another one keeps its place; with none, the tab used last.
+ *  Guard: test/link-library-tab.spec.js. */
+export async function wvOpenLibraryView(win: any, libraryID?: number | null): Promise<WvLibView | null> {
     const zp = win && win.ZoteroPane, Z = win && win.Zotero_Tabs;
-    if (zp && Z && typeof zp.waitForLibraryView === "function") await zp.waitForLibraryView(Z.selectedID);
+    if (libraryID && zp && Z && typeof zp.openLibraryViewForLibrary === "function") {
+        const view: WvLibView | null = await zp.openLibraryViewForLibrary(libraryID);
+        if (view) {
+            if (Z.selectedID !== view.tabID) Z.select(view.tabID);
+            return view;
+        }
+    }
+    wvSelectLibraryTab(win);
+    const view = zp && Z && typeof zp.waitForLibraryView === "function" ? await zp.waitForLibraryView(Z.selectedID) : null;
+    return view || zp || null;
 }
 
 /** The items open in the main windows' tabs. */

@@ -28,6 +28,32 @@ describe("where a box of words goes beside a dot of the round map", () => {
         expect(wvConnBeside(ask({ free: [{ x: 100, y: 0, w: 300, h: 400 }] }))[2]).to.equal(0);
         expect(wvConnBeside(ask({ w: 250, free: [{ x: 100, y: 0, w: 300, h: 400 }] }))[2]).to.equal(190);
     });
+    // MJT 2026-12-31, "Positioning and size feel strange": a box stood 600 px from its dot, at the map's edge, where it hid no line at all.
+    const gap = (a: WvConnBesideAsk, [x, y]: number[]): number => Math.hypot(Math.max(x - a.p.x, 0, a.p.x - x - a.w), Math.max(y - a.p.y, 0, a.p.y - y - a.h)) - a.p.r;
+    it("beside its dot, also where every place there hides a line and the map's edge hides none", () => {
+        const around: Array<[number, number]> = Array.from({ length: 24 }, (_x, i) => [500 + 50 * Math.cos(i * Math.PI / 12), 300 + 50 * Math.sin(i * Math.PI / 12)]);
+        const a = ask({ p: { x: 500, y: 300, r: 6 }, w: 300, h: 160, in_: { left: 0, top: 0, right: 1200, bottom: 700 }, free: [{ x: 640, y: 420, w: 60, h: 60 }], points: around });
+        // At a corner of the box: 16 px each way from the dot's middle, 16.6 from its edge.
+        expect(gap(a, wvConnBeside(a))).to.be.within(0, 17);
+    });
+    it("past the papers in the center when it must, and then the place nearest to its dot", () => {
+        // In the middle of a wide center: every place beside the dot lies on it.
+        const a = ask({ p: { x: 500, y: 300, r: 6 }, w: 200, h: 100, in_: { left: 0, top: 0, right: 1200, bottom: 700 }, free: [{ x: 330, y: 170, w: 420, h: 260 }] }), [x, y] = wvConnBeside(a);
+        expect(x + 200 <= 330 || x >= 750 || y + 100 <= 170 || y >= 430).to.equal(true);
+        expect(gap(a, [x, y])).to.be.below(140);
+    });
+    it("the card: on the map, off the title and the search over it; over them only to leave the center or its dot in sight", () => {
+        const map = { left: 0, top: -90, right: 1130, bottom: 760 }, center = [{ x: 548, y: 346, w: 34, h: 34 }, { x: 529, y: 381, w: 72, h: 16 }], over = Array.from({ length: 9 }, (_x, i): [number, number] => [610 + 15 * i, 320 - 25 * i]);
+        const a = ask({ p: { x: 678, y: 261, r: 8 }, w: 400, h: 340, in_: map, head: 0, free: center, points: over }), [, y] = wvConnBeside(a);
+        expect(y).to.be.at.least(0);
+        expect(gap(a, wvConnBeside(a))).to.be.within(0, 18);
+        // As wide as today's: nowhere under the title is it off the center.
+        const wide = wvConnBeside({ ...a, w: 560, h: 372 });
+        expect(wide[2]).to.equal(0);
+        expect(wide[1]).to.be.within(-86, -1);
+        // Higher than the map: it has the window.
+        expect(wvConnBeside(ask({ p: { x: 300, y: 200, r: 6 }, w: 120, h: 440, in_: { left: 0, top: -90, right: 600, bottom: 400 }, head: 0 }))[1]).to.be.within(-86, -44);
+    });
     it("not over the name the pointer is on", () => {
         expect(wvConnBeside(ask({ over: (_x, y) => y > 200 }))[1]).to.be.below(200);
     });

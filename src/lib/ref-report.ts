@@ -161,11 +161,11 @@ export function wvRefReportUrl(repo: string, fields: WvRefReportFields, max: num
 			if (!cuttable(k) || f[k].length <= floor) continue;
 			// An encoded character takes 1 to 9 characters of the address: cut by the measured excess,
 			// then step down until it fits or the floor is reached.
-			let n = Math.max(floor, f[k].length - (url.length - max));
-			const whole = f[k];
+			const whole = f[k], each = Math.max(1, new URLSearchParams({ k: whole }).toString().length / whole.length);
+			let n = Math.max(floor, whole.length - Math.ceil((url.length - max) / each));
 			f[k] = wvRefReportCut(whole, n);
 			while (query(repo, f).length > max && n > floor) {
-				n = Math.max(floor, n - Math.max(8, Math.ceil((query(repo, f).length - max) / 3)));
+				n = Math.max(floor, n - Math.max(8, Math.ceil((query(repo, f).length - max) / Math.max(3, each))));
 				f[k] = wvRefReportCut(whole, n);
 			}
 		}

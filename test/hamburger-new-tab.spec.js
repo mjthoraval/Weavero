@@ -78,4 +78,33 @@ describe("Weavero — the hamburger's New Tab does what Ctrl+T does", () => {
 		assert.match(label("weavero-menu-file-new-reader-window"), /…$/, "the dialog's label");
 		assert.notMatch(label("weavero-menu-hamburger-new-tab"), /…$/, "Zotero's New Tab opens no dialog");
 	});
+
+	// MJT 2026-12-31. Red before on Zotero 11: New Window was in File alone, New Tab stood by itself at the top.
+	it("New Window is right after New Tab where Zotero has its own windows, with Zotero's command, words and shortcut; Weavero's New Main Window on Zotero 10", async function () {
+		const hp = doc.getElementById("wv-hamburger-popup");
+		if (!hp && Zotero.isMac) this.skip();   // platform: macOS has no hamburger
+		const native = Zotero.Weavero.lib.wvNativeWindows() && !!doc.getElementById("cmd_zotero_newWindow");
+		const on = native ? win.ZoteroPane : wv, name = native ? "newWindow" : "_wvOpenEmptyMainWindow";
+		const own = Object.prototype.hasOwnProperty.call(on, name), orig = on[name], calls = [];
+		on[name] = function () { calls.push(1); };
+		try {
+			hp.openPopup(doc.querySelector(".wv-hamburger-btn"), "after_start", 0, 0, false, false);
+			assert.ok(await wvT.waitFor(() => hp.state === "open", 3000, 50), "the menu opened");
+			const all = Array.from(hp.children), top = all.slice(0, all.findIndex((el) => el.localName === "menuseparator")).filter((el) => !el.hidden);
+			assert.deepEqual(top.map((el) => el.getAttribute("data-l10n-id")), native
+				? ["weavero-menu-hamburger-new-tab", "menu-new-window"]
+				: ["weavero-menu-file-new-tab", "weavero-menu-file-new-reader-window", "weavero-menu-file-new-main-window"]);
+			const entry = top[top.length - 1];
+			if (native) assert.strictEqual(entry.getAttribute("label"), doc.getElementById("menu_newWindow").getAttribute("label"), "File's own words");
+			assert.match(entry.getAttribute("acceltext"), /N$/);
+			entry.doCommand();
+			await wvT.waitFor(() => calls.length > 0, 3000, 50);
+			assert.strictEqual(calls.length, 1, name + " ran once");
+		}
+		finally {
+			if (own) on[name] = orig;
+			else delete on[name];
+			try { hp.hidePopup(); } catch (e) {}
+		}
+	});
 });

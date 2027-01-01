@@ -37,6 +37,22 @@ describe("modules/connections-window -- what the line counts and what an empty m
     const scene = (x: any, links: any[] = []): any => W._wvConnScene.call(Object.create(W, { _wvConnCenter: { value: () => "Norwood 2014" } }), x.c, links).of;
     const link = { key: "l1", internal: false, kinds: ["links"], rows: [{ title: "A note", cite: "" }], of: [7] };
 
+    it("the filter line's kinds: an item link selected is let go of when no kind of it is shown", () => {
+        const both = { ...link, key: "l2", kinds: ["links", "backlinks"] };
+        const after = (sel: string, kinds: any): string => {
+            const x = windowOn(["green", "ring"]), c = x.c;
+            c.links = [link, both]; c.sel = sel; c.map.select = () => {};
+            c.filter = { ...c.filter, kinds };
+            W._wvConnPass(c, "Norwood 2014");
+            return c.sel;
+        };
+        expect(after("l1", { inc: ["references"], exc: [] }), "References pressed").to.equal("");
+        expect(after("l1", { inc: [], exc: ["links"] }), "Item Links left out").to.equal("");
+        expect(after("l1", { inc: ["links"], exc: [] }), "Item Links pressed").to.equal("l1");
+        expect(after("l1", { inc: [], exc: ["citing"] })).to.equal("l1");
+        expect(after("l2", { inc: ["backlinks"], exc: [] }), "one of its two kinds").to.equal("l2");
+        expect(after("l2", { inc: [], exc: ["links", "backlinks"] })).to.equal("");
+    });
     it("What I Am Missing: the line counts the works in no library, as the cursor and the list; a tile keeps its number", () => {
         const dots = ["green", "ring", "blue", "ring", "green"], says = (x: any): any => [x.said.line.shown, x.said.line.of ?? x.said.line.total];
         const other = windowOn(dots, { tiles: ["pdf"] });

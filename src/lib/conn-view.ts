@@ -74,8 +74,11 @@ export function wvCvAround(g: WvCdGraph, i: number): number[] { return Array.fro
 
 /** Of the papers linked directly to the middle (`of`, `i` too when it is one), how many are less strongly connected than `i`.
  *  "first": it is one of them and before all others; "all": it is none of them and before them all. */
-export function wvCvCloserThan(g: WvCdGraph, mid: number, s: Float64Array, i: number): { n: number; of: number; place: "first" | "all" | "some" } {
-    const near = wvCvAround(g, mid), others = near.filter((k) => k !== i), n = others.filter((k) => s[k] < s[i]).length;
+export function wvCvCloserThan(g: WvCdGraph, mid: number, s: Float64Array, i: number): WvCvCloser { return wvCvCloserOf(wvCvAround(g, mid), s, i); }
+export interface WvCvCloser { n: number; of: number; place: "first" | "all" | "some" }
+/** The same, of the papers `near`. */
+export function wvCvCloserOf(near: number[], s: Float64Array, i: number): WvCvCloser {
+    const others = near.filter((k) => k !== i), n = others.filter((k) => s[k] < s[i]).length;
     return { n, of: near.length, place: n < others.length ? "some" : others.length < near.length ? "first" : "all" };
 }
 

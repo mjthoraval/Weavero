@@ -274,6 +274,9 @@ describe("Weavero — selector handle (issue #58): reader selector and library T
             sp = doc.getElementById("zotero-tags-splitter");
             ct = doc.getElementById("zotero-tag-selector-container");
             assert.ok(sp && ct, "Zotero's splitter and container");
+            // Zotero 10 opens the selector by writing collapsed="false" (Zotero 11 takes the attribute off). After a file that hid and
+            // showed it, this one read "shut", and shut it at its end for the files after it (2026-12-31).
+            if (ct.getAttribute("collapsed") === "false") ct.removeAttribute("collapsed");
             savedCollapsed = ct.hasAttribute("collapsed");
             Zotero.Prefs.set("weavero.enableVisualExtras", true);
             Zotero.Prefs.set("weavero.tagSelectorHandle", true);
@@ -440,6 +443,22 @@ describe("Weavero — selector handle (issue #58): reader selector and library T
             await waitFor(() => ct.hasAttribute("collapsed"), 3000, "the pill collapses");
             click(pill());
             await waitFor(() => !ct.hasAttribute("collapsed") && ZP.tagSelectorShown(), 5000, "and expands");
+        });
+
+        // View → Layout: Zotero 10 writes collapsed="false" where it shows the selector, Zotero 11 takes the attribute off. Open, both.
+        it("hidden and shown by View → Layout: the pill says it is open, and one click shuts it", async function () {
+            const click = () => pill().dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            const tip = () => pill().getAttribute("title"), open = tip();
+            assert.isTrue(!!open && ZP.tagSelectorShown(), "fixture: open going in");
+            await bounded("Zotero's toggleTagSelector (hide)", ZP.toggleTagSelector());
+            await waitFor(() => tip() !== open, 5000, "hidden: the tooltip says so");
+            await bounded("Zotero's toggleTagSelector (show)", ZP.toggleTagSelector());
+            assert.isTrue(ZP.tagSelectorShown(), "shown again");
+            const said = await wvT.waitFor(() => (tip() === open ? true : null), 3000, 50);
+            click();
+            const shut = await wvT.waitFor(() => (!ZP.tagSelectorShown() ? true : null), 3000, 50);
+            if (shut) { click(); await waitFor(() => ZP.tagSelector && ZP.tagSelectorShown(), 5000, "the next click opens it"); }
+            assert.deepEqual([!!said, !!shut], [true, true], "the tooltip of an open selector; one click shuts it (collapsed: " + ct.getAttribute("collapsed") + ")");
         });
 
         it("its setting; the old Extras switch is not read (G5)", async function () {

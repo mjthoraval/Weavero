@@ -189,8 +189,8 @@ export function wvRefIsProse(t: string): boolean {
 }
 
 /** A block of a document in reading order: its text, whether it is a heading, whether Zotero left it out of the text (a page's
- *  running head), whether it is a references heading. */
-export interface WvAfterLine { t: string; at: number; head: boolean; side: boolean; title: boolean }
+ *  running head), whether it is a references heading. `lists`: a running head by Zotero that proved to be a list's heading. */
+export interface WvAfterLine { t: string; at: number; head: boolean; side: boolean; title: boolean; lists?: boolean }
 
 /** The head of the appendix a list stands in is met again within so many blocks. */
 const HEAD_AGAIN = 60;
@@ -198,20 +198,87 @@ const HEAD_AGAIN = 60;
 const LIST_WORD = /referen|r[ée]f[ée]ren|riferiment|bibliogra|literatur|\b(?:works?|sources?|fontes|fuentes|quellen|cited|citées?|consulted|consultées?|further\s+reading|читат|литератур)\b|参考|參考|文献|文獻/iu;
 /** Does heading `t` say so, an appendix's name before it aside? */
 const ownHead = (t: string): boolean => { const u = noPage(t), m = LINE.exec(u); return OWN_WORKS_HEAD.test(u) || (!!m && OWN_WORKS_HEAD.test(u.slice(m[0].length))); };
+/** Is `t` the title of a page of the references, the page's number beside it: "792 Liste des ouvrages de référence", "REFERENCES 36"? */
+export const wvRefPageTitle = (t: string): boolean => t.length <= 80 && noPage(t) !== t.normalize("NFC").trim() && LIST_WORD.test(noPage(t)) && /^(?:bibliogra|referen|r[ée]f[ée]ren|riferiment|literatur(?:verzeichnis)?$|list[ea]?\s|works\s+cited)/iu.test(noPage(t)) && !/[\d.,;:]/.test(noPage(t));
+/** The words of a running head that may be a references list's heading: such a word in the plural or a bibliography, never only
+ *  "works" or "source" ("Published works", "Source code", "Reference values"). */
+const SIDE_WORD = /\br[eé]f[eé]ren(?:ces|zen|cias|ze)\b|\brefer[eê]ncias\b|riferimenti|bibliogra|literatur(?!e)|\b(?:cited|citées?|citad[ao]s|citat[ei]|zitierte)\b|литератур|参考|參考|文献|文獻/iu;
+/** ... nor the author's own: "Bibliographie personnelle", "Own references". */
+const SIDE_OWN = /\b(?:own|my|authors?|personal|personnelles?|auteure?|eigene|persönliche|personale?|propi[ao]s?|autore?s?)\b/iu;
+/** A list starts so many blocks after its heading at most (the list, its first item, a page's number), and has so many entries. */
+const RIGHT_UNDER = 3, LIST_MIN = 10;
+const lettersOf = (t: string): string => t.replace(/[^\p{L}]+/gu, " ").trim().toLowerCase();
+/** May running head `l` be a list's heading: no page's number ("REFERENCES 36" is the title of the page, wherever the list
+ *  starts), no appendix's name, no sentence? */
+function sideHead(l: WvAfterLine): boolean {
+    const t = l.t.replace(/^\s*\d{1,2}\.\s+/, "");
+    return t.length <= 60 && SIDE_WORD.test(t.normalize("NFC")) && !SIDE_OWN.test(t.normalize("NFC")) && /^[\p{Lu}\p{Lo}]/u.test(t) && !/[\d,;:]/.test(t) && !wvRefAppendixLine(l.t);
+}
+/** Do the entries `ts` start a list again: 1, 2, 3, or by the alphabet from one author to others? */
+function startsAgain(ts: string[]): boolean {
+    const n = ts.slice(0, 3).map((t) => { const m = /^\s*(?:\[\s?(\d{1,4})\s?\]|\((\d{1,4})\)|(\d{1,4})[.)](?=\s))/.exec(t); return m ? Number(m[1] || m[2] || m[3]) : 0; });
+    if (n[0]) return n.every((x, k) => x === k + 1);
+    const first = ts.map((t) => (/\p{L}/u.exec(t.normalize("NFD")) || [""])[0].toLowerCase()).filter(Boolean);
+    return first.length >= LIST_MIN && new Set(first).size > 3 && first.filter((c, k) => !k || c >= first[k - 1]).length >= 0.9 * first.length;
+}
+/** The texts of the list items between two places that Zotero did not flag as references, from `order`, the blocks and their places. */
+export const wvRefUnflagged = <N extends { type?: unknown; reference?: unknown }>(order: Iterable<[N, number]>, text: (n: N) => string) => (from: number, to: number): string[] =>
+    [...order].filter(([n, at]) => n.type === "listitem" && !n.reference && at > from && at < to).map(([n]) => text(n));
+/** Is `lines[k]`, a page's running head by Zotero, the heading of the references, after a part that starts at `from` (a thesis
+ *  whose 86 references were lost after its author's publications, 2026-12-31)? A running head stands on every page, among the
+ *  author's own works too: only one printed once since the last list's heading (`list`), with a list right under it, longer than
+ *  the part's own, dated, that starts again and is not written as the part's works are. A document is read in several passes:
+ *  what one has proved stays, for the part's entries are gone in the next. `places`: where each line's words stand; `items`: the
+ *  part's list items that Zotero did not flag, works too. */
+function headsList<E extends { at: number; text: string }>(lines: WvAfterLine[], k: number, places: Map<string, number[]>, es: E[], list: number, from: number, own: boolean, goesOn: (before: E[], after: E[], own: boolean) => boolean, items: (from: number, to: number) => string[]): boolean {
+    const l = lines[k];
+    if (l.lists) return true;
+    if (!sideHead(l) || places.get(lettersOf(l.t))!.some((at) => at !== l.at && at >= list)) return false;
+    const next = es.findIndex((e) => e.at > l.at);
+    if (next < 1 || es[next].at - l.at > RIGHT_UNDER) return false;
+    let b = k + 1;
+    while (b < lines.length && lines[b].side) b++;
+    const end = b < lines.length ? lines[b].at : Infinity, under: E[] = [];
+    for (let i = next; i < es.length && es[i].at < end; i++) under.push(es[i]);
+    let start = next;
+    while (start > 0 && es[start - 1].at > from) start--;
+    if (under.length < LIST_MIN || under.length <= next - start || under.filter((e) => YEAR.test(e.text)).length < 0.6 * under.length || !startsAgain(under.map((e) => e.text))) return false;
+    // A part that goes on from the list before it is kept as it is.
+    if (start < 1 || goesOn(es.slice(Math.max(0, start - 40), start), es.slice(start, start + 3), own)) return false;
+    const piece = (t: string): WvStylePiece => ({ t, end: t.trimEnd() }), part = es.slice(start, next).map((e) => e.text).concat(items(from, l.at)).map(piece);
+    // One work of the part written so is enough.
+    return !wvRefSameStyle(part.concat(part), under.slice(0, 3).map((e) => piece(e.text)));
+}
 /** `es` without what stands in the appendices after the list, or in a list of the author's own publications (a thesis: 145
  *  numbered lines of a program and the publications of its author, which Zotero flagged; a report: 62 of its institute's own):
- *  from such a heading, or a running head that says so, to the next references heading. Only after a references heading and
+ *  from such a heading, or a running head that says so, to the next references heading (one that Zotero took for a running head
+ *  too: headsList; what stands under it is read up to the next appendix or own publications). Only after a references heading and
  *  three entries under it, and not at the head of the appendix the list stands in. A list that goes on after it (`goesOn`, its entries before and after) is one list. */
-export function wvRefBeforeAppendix<E extends { at: number }>(lines: WvAfterLine[], es: E[], goesOn: (before: E[], after: E[], own: boolean) => boolean): E[] {
+export function wvRefBeforeAppendix<E extends { at: number; text: string }>(lines: WvAfterLine[], es: E[], goesOn: (before: E[], after: E[], own: boolean) => boolean, items: (from: number, to: number) => string[] = () => []): E[] {
     const gone: Array<{ from: number; to: number; own: boolean }> = [];
-    let list = -1, from = -1, own = false, under = 0, last: { at: number; name: string } | null = null, within: { at: number; name: string } | null = null;
-    for (const l of lines) {
+    let list = -1, from = -1, own = false, under = 0, held = false, last: { at: number; name: string } | null = null, within: { at: number; name: string } | null = null;
+    // Made when a running head may be such a heading: few documents have one.
+    let places: Map<string, number[]> | null = null;
+    const placesOf = (): Map<string, number[]> => {
+        if (places) return places;
+        places = new Map();
+        for (const l of lines) { const n = lettersOf(l.t), at = places.get(n); if (at) at.push(l.at); else places.set(n, [l.at]); }
+        return places;
+    };
+    for (const [k, l] of lines.entries()) {
         if (!l.side && l.title) {
             if (from >= 0) gone.push({ from, to: l.at, own });
-            list = l.at; from = -1; under = 0; within = last;
-        } else if (l.head && from >= 0 && LIST_WORD.test(l.t)) {
+            list = l.at; from = -1; under = 0; within = last; held = false;
+        } else if (l.side && from >= 0 && (l.lists || SIDE_WORD.test(l.t.normalize("NFC"))) && headsList(lines, k, placesOf(), es, list, from, own, goesOn, items)) {
             gone.push({ from, to: l.at, own });
+            l.lists = held = true;
             from = -1;
+        } else if (l.head && (from >= 0 || held) && LIST_WORD.test(l.t)) {
+            if (from >= 0) gone.push({ from, to: l.at, own });
+            from = -1; held = false;
+        } else if (held && ((l.head ? wvRefAppendixHead(l.t) : wvRefAppendixLine(l.t) && !(last && wvRefAppendixName(l.t) === last.name)) || (l.head && ownHead(l.t)))) {
+            // The part goes on there; not at its appendix's running head, printed again over the list.
+            from = l.at; own = ownHead(l.t); held = false;
         } else if (from < 0 && list >= 0 && ((l.head ? wvRefAppendixHead(l.t) : wvRefAppendixLine(l.t)) && !(within && list - within.at < HEAD_AGAIN && wvRefAppendixName(l.t) === within.name)
             || (l.head && !under && OWN_WORKS_HEAD.test(l.t)))) {
             const start = list;

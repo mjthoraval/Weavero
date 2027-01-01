@@ -417,6 +417,33 @@ describe("Weavero — similar papers in the Connections window", function () {
         finally { fail = ""; Zotero.Prefs.set(AUTO, true); }
     });
 
+    // Rolling review of 2026-12-27 (847-3, I3): the list was drawn as if it were of both.
+    it("two papers in the center, and OpenAlex does not answer for one: said by its name under the other's, with the button", async function () {
+        now().win.close();
+        await until(() => !now(), "closed");
+        delete wv._wvCbOnlineState(old.id).sim;
+        fail = "ids.openalex";
+        try {
+            assert.isOk(wv._wvConnOpen(win, [hub, old]), "a window");
+            await until(() => now().seeds.length === 2 && now().map, "both");
+            await still();
+            await openTab("similar");
+            const all = await until(() => rowsOf().length && rowsOf(), "the first one's");
+            await until(() => said() === "Eastlake 2001 – OpenAlex did not answer Show Similar Papers", "said of the second").catch((e) => { throw new Error(e.message + ", not: " + said()); });
+            const n = calls.length;
+            wv._wvConnDraw();
+            await still();
+            assert.lengthOf(calls, n, "not asked again by itself");
+            fail = "";
+            press($$(".wv-conn-press").find((b) => bare(b.textContent) === "Show Similar Papers" && b.clientHeight));
+            await until(() => !/OpenAlex|Show Similar/.test(said()), "nothing is missing");
+            await still();
+            assert.includeMembers(rowsOf(), all);
+            assert.lengthOf(calls.slice(n).filter((u) => /wv-sim-hub/.test(decodeURIComponent(u))), 0, "the first one is not asked for again");
+        }
+        finally { fail = ""; }
+    });
+
     it("closed: no error was logged", async function () {
         now().win.close();
         await until(() => !now(), "gone");

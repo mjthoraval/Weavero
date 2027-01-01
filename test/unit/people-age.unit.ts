@@ -68,10 +68,11 @@ describe("lib/citing -- wvCtMerged()", () => {
     it("the baseline of the record merged; seen in either is seen", () => {
         const t = "2026-01-02T03:04:05.000Z";
         const from = wvCtStoreNorm({ v: 1, base: t, cited: [5], diffs: [], citers: { "L1/ABCD2345": { first: t, seen: false }, "L1/ABCD2346": { first: t, seen: false } } });
-        const to = wvCtStoreNorm({ v: 1, base: t, cited: [6], diffs: [], citers: { "L1/ABCD2345": { first: t, seen: true }, "L1/ABCD2347": { first: t, seen: true } } });
+        const to = wvCtStoreNorm({ v: 1, base: t, cited: [6], diffs: [], citers: { "L1/ABCD2345": { first: t, seen: true }, "L1/ABCD2347": { first: t, seen: true }, "L1/ABCD2348": { first: t, seen: false } } });
         const m = wvCtMerged(from, to);
         expect(m.cited).to.deep.equal([5]);
-        expect(Object.keys(m.citers)).to.deep.equal(["L1/ABCD2345", "L1/ABCD2346"]);
+        expect(Object.keys(m.citers), "one that only the kept record had, seen, does not come back as new").to.deep.equal(["L1/ABCD2345", "L1/ABCD2346", "L1/ABCD2347"]);
+        expect(m.citers["L1/ABCD2347"].seen).to.equal(true);
         expect([m.citers["L1/ABCD2345"].seen, m.citers["L1/ABCD2346"].seen]).to.deep.equal([true, false]);
         expect(from.citers["L1/ABCD2345"].seen).to.equal(false);
     });

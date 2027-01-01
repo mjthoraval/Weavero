@@ -109,6 +109,8 @@ export interface WvRefCite {
     /** How its number is drawn: in square brackets, round ones, raised, plain; "" for a name
      *  or a year (lib/cite-find.ts wvCfZoteroForms tells a superscript paper from them). */
     readonly form?: "" | "square" | "round" | "raised" | "plain";
+    /** Does "Ref." or its entry's author stand right before it? */
+    readonly named?: boolean;
 }
 
 /** More places than this for one entry: a misflagged block, not a reference. */
@@ -693,11 +695,11 @@ function cmpPath(a: number[], b: number[]): number {
 
 /** Each entry's places: `refs[i]` the paths its blocks' `backRefs` hold (lib/ref-list.ts
  *  gathers them), `labels[i]` its number as printed ("[12]") when its list is numbered,
- *  `entryTexts[i]` its text (the years an author-year entry's places must name). In document
- *  order; [] for an entry with none. */
+ *  `entryTexts[i]` its text (the years an author-year entry's places must name), `apart[i]` whether it was cut out of a block
+ *  that held another one (lib/ref-set-apart.ts). In document order; [] for an entry with none. */
 export const wvRefCites = (...a: Parameters<typeof wvRefCitesSteps>): WvRefCite[][] => wvStepsNow(wvRefCitesSteps(...a));
 /** wvRefCites, ten entries at a step. */
-export function* wvRefCitesSteps(s: unknown, refs: Array<number[][] | undefined>, labels?: Array<string | undefined>, entryTexts?: Array<string | undefined>): WvSteps<WvRefCite[][]> {
+export function* wvRefCitesSteps(s: unknown, refs: Array<number[][] | undefined>, labels?: Array<string | undefined>, entryTexts?: Array<string | undefined>, apart?: Array<true | undefined>): WvSteps<WvRefCite[][]> {
     const doc = (s && typeof s === "object" ? s : {}) as SdtDoc;
     const out: Place[][] = refs.map(() => []);
     if (!Array.isArray(doc.content)) return out;
@@ -769,6 +771,15 @@ export function* wvRefCitesSteps(s: unknown, refs: Array<number[][] | undefined>
         const ys = yearsOf(cite), hit = ys.size ? who.filter((i) => Array.from(yearsOf((entryTexts && entryTexts[i]) || "")).some((y) => ys.has(y))) : [];
         return hit.length ? hit : [who[0]];
     };
+    /** Those of `who`, cut out of one block, that a citation names and dates ("Alder", or as much of it as is linked: "Ald"). A year alone does
+     *  when the names are in none of them; names that only another piece begins with are that one's, whatever the year. */
+    const ofName = (who: number[], cite: string) => {
+        const names = cite.normalize("NFC").match(/\p{Lu}[\p{L}\p{M}]+/gu) || [], ys = yearsOf(cite), text = (i: number) => (entryTexts && entryTexts[i]) || "";
+        const has = (i: number, end?: number) => text(i).slice(0, end).normalize("NFC").split(/[^\p{L}\p{M}]/u).some((w) => names.some((n) => w.startsWith(n)));
+        const named = who.filter((i) => has(i, 60)), dated = who.filter((i) => Array.from(yearsOf(text(i))).some((y) => ys.has(y)));
+        const both = dated.filter((i) => named.includes(i)), far = both.length ? both : dated.filter((i) => has(i));
+        return far.length ? far : named.length ? [named[0]] : dated.length ? dated : [who[0]];
+    };
     for (const { path, who } of owners.values()) {
         let to = who;
         // Named by several: "[3,4]" linked to [3] and to [4] is both's; "[2]" in a block cut
@@ -779,7 +790,7 @@ export function* wvRefCitesSteps(s: unknown, refs: Array<number[][] | undefined>
             const cite = r ? flatOf(r.block).text.slice(r.start, r.end) : "";
             const ns = numbersIn(cite);
             const hit = who.filter((i) => ns.has(labelNum(i)));
-            to = hit.length ? hit : who.some((i) => Number.isFinite(labelNum(i))) ? ofYear(who, cite) : who;
+            to = hit.length ? hit : who.some((i) => Number.isFinite(labelNum(i))) ? ofYear(who, cite) : apart && who.every((i) => apart[i]) ? ofName(who, cite) : who;
         }
         for (const i of to) mine[i].push(path);
         if (to !== who) for (const i of who) if (!to.includes(i)) left.push({ path, i });
@@ -975,7 +986,7 @@ export function* wvRefCitesSteps(s: unknown, refs: Array<number[][] | undefined>
     const dropTags = dropRound || (most > 0 && bracketed >= STYLE_MIN && bracketed > tags);
     // "(22,11)" in a paper of "[N]" is a mode, a point, equations (Primkulov 2025: 130 "[N]", 4 such
     // places): its round brackets are STYLE_FAR times rarer, and none follows its author's name or
-    // "Ref." -- an OCR book's "[298,339]" read as "(298,339)" stays (8IML9L76). The low ones do not
+    // "Ref." -- an OCR book's "[298,339]" read as "(298,339)" stays. The low ones do not
     // count: dropRound drops them already (the same paper's 41 "(2,1)" hid its "(22,11)").
     const dropTuples = dropRound && count.square === most && !refdRound && most >= STYLE_FAR * rounds;
     const forms = ["square", "round", "raised", "plain"] as const;
@@ -1120,6 +1131,9 @@ class Place implements WvRefCite {
     }
     get form(): How["form"] {
         return this.how.form;
+    }
+    get named(): boolean {
+        return this.how.refd;
     }
     /** The paragraph's last letters and digits before the citation and its first ones after it,
      *  COPY_SIDE at most on each side. Asked for before the sentence, which lets the text go. */

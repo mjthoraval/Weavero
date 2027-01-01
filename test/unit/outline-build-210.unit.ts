@@ -4,14 +4,14 @@ import { assert, wvT, Zotero } from "./outline-spec-shim";
 
 // outline2.10 (MJT's decisions, 2026-11-24 ~13:10), on plain-data packs:
 // - rule 16: a reference list with no title before it gets a top-level
-//   "References" entry (the UI's language) at its first entry -- 5XHMXMSG,
-//   whose scan lost the REFERENCES heading: the list's first entry is the tail
+//   "References" entry (the UI's language) at its first entry -- a scan
+//   that lost the REFERENCES heading: the list's first entry is the tail
 //   of [2] taken for a heading, then a list block [3]...[6];
 // - rule 17: the spaces the text layer lost come back in Extracted titles,
-//   from the glyph gaps -- ZHRASH52's "RAINFALLRATESAND DROPSIZE", 5XHMXMSG's
+//   from the glyph gaps -- one scan's "RAINFALLRATESAND DROPSIZE", another's
 //   "DISCUSSIONOF"; a kerned born-digital line ("observ|-1ation") stays whole;
 // - "Name from headings": the PDF's own bookmarks all labelled alike take the
-//   headings at their destinations (S426KUSL: every destination the page's
+//   headings at their destinations (one paper: every destination the page's
 //   top, so each page's headings in reading order); when that is not possible
 //   for the whole outline, Embedded is not offered.
 
@@ -85,7 +85,7 @@ describe("Weavero — outline2.10: References placeholder, lost spaces, bookmark
         assert.notInclude(flat((await lib.wvOutlineFromSdt(reader(cat, blocks, pagesOf(10)), {})).extracted).map(e => e[0]), "References");
     });
 
-    // S426KUSL: nine bookmarks, each titled with the paper, every destination the page's top-left corner.
+    // Nine bookmarks, each titled with the paper, every destination the page's top-left corner.
     const T = "Microscopic structure influencing macroscopic splash at high Weber number";
     const nat = (p, children?) => ({ title: T, source: "native", target: { position: { pageIndex: p, rect: [0, 779.528, 0, 779.528] } }, children: children || [] });
     const S426 = [nat(0, [nat(0), nat(1), nat(1, [nat(1), nat(4), nat(6)]), nat(7), nat(7)])];
@@ -107,7 +107,7 @@ describe("Weavero — outline2.10: References placeholder, lost spaces, bookmark
     });
 
     it("Name from headings: not possible for the whole outline -> Embedded is not offered; a file's own labels stay exactly as they are", async function () {
-        // Seven bookmarks on one page that has two headings (HZ5ZRXZW's shape).
+        // Seven bookmarks on one page that has two headings.
         const seven = [0, 1, 2, 3, 4, 5, 6].map(() => nat(4));
         const blocks = headsOf([[0, 600, 44, "1. Introduction"], [4, 500, 44, "3. Results"], [4, 300, 44, "4. Conclusions"]]);
         assert.deepEqual((await lib.wvOutlineFromSdt(reader(seven, blocks, pagesOf(8)), {})).embedded, []);

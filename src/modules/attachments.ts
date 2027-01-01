@@ -11,10 +11,9 @@
 //   • CHILD NOTES
 //
 // STORAGE — a DELIBERATE, DOCUMENTED EXCEPTION to Weavero's usual rule.
-// Weavero's other stores (bookmarks.json, outlines.json, outline-eval.json)
-// are Weavero-owned JSON files that write NOTHING to the user's library
-// (see the HARD RULE atop outline-eval.ts). This feature is different on
-// purpose: the choice is only useful if it FOLLOWS THE USER ACROSS DEVICES,
+// Weavero's other stores (bookmarks.json, outlines.json) are Weavero-owned
+// JSON files that write NOTHING to the user's library. This feature is
+// different on purpose: the choice is only useful if it FOLLOWS THE USER ACROSS DEVICES,
 // and those JSON stores are local and unsynced. So it lives in the library:
 //
 //     an AUTOMATIC (type 1) tag on the CHOSEN CHILD, led by an emoji that
@@ -65,6 +64,7 @@
 // automatic tag; Zotero opens its usual best attachment. Nothing to repair.
 
 import { wvMainWins } from "../lib/windows";
+import { wvStageNativeUndo } from "./undo";
 import { wvL10n, wvStr, wvAttr } from "../lib/l10n";
 import { wvItemsRefused, wvItemsSaved } from "../lib/unsaved";
 import { wvHtmlEl, wvPopupHost } from "../lib/dom";
@@ -222,12 +222,25 @@ const MARKER_SAVE_OPTS = { skipDateModifiedUpdate: true };
  *  then calls methods that may have been renamed, throws, and silently
  *  degrades to upstream behaviour. Cost me a debugging round on
  *  2026-08-03; a version stamp forces a clean unwire+rewire instead. */
-const WIRE_VERSION = 12;  // 12: the hoists keep another plugin's patch; 11: getNotes hoist + the menu entry shared with the item pane; 10: menu bubble-up guard (#8); 9: hoist + ▷ marker; 8: reparent guard
+const WIRE_VERSION = 13;  // 13: the reparent guard clears what Zotero kept of the paper's file; 12: the hoists keep another plugin's patch; 11: getNotes hoist + the menu entry shared with the item pane; 10: menu bubble-up guard (#8); 9: hoist + ▷ marker; 8: reparent guard
 
 // Reentrancy latch for the getAttachments hoist: the automatic-winner
 // computation itself calls getAttachments, and the wrap must serve THAT
 // call raw (sync, single-threaded, so a module flag suffices).
 let _wvHoistBusy = false;
+
+/** The states where the order of `ids` is right whatever the three settings say, so that none is read: neither the
+ *  user's default nor the automatic winner is there to move -- there is none, it is not in `ids` (a file in the trash,
+ *  a note), or it is first already. Asked with the pair kept for the paper (`_wvDefattDerived`), which goes at a change
+ *  of the paper, of its children or of a setting; with none kept yet, the settings are read as before. The list asks
+ *  for every paper's children several times a search: ~200 ms on 18,000 papers, mostly settings (2026-12-31). */
+function wvDefattInPlace(ids: number[], paper: { id: number }, lp: { _wvDerivedDefatt?: Map<number, unknown> | null,
+    _wvDefattDerived(paper: { id: number }): { pickID: number | null, autoID: number | null } }): boolean {
+    if (!lp._wvDerivedDefatt?.has(paper.id)) return false;
+    const kept = lp._wvDefattDerived(paper);
+    const stays = (id: number | null) => id == null || ids[0] === id || !ids.includes(id);
+    return stays(kept.pickID) && stays(kept.autoID);
+}
 
 /** A function of Weavero's, marked with the one it was put over. */
 interface WvDefattFn { (this: unknown, ...args: unknown[]): unknown; _wvDefattOrig?: WvDefattFn }
@@ -467,10 +480,11 @@ class _AttachmentsMixin {
      *  Uniqueness is enforced on WRITE rather than READ because the tag is
      *  user-visible and user-editable: someone can copy it onto a second
      *  child by hand. Reads stay tolerant (first wins) while every write we
-     *  control leaves exactly one marked sibling. Siblings are cleared FIRST
-     *  so an interrupted run can never leave two marked — worst case none,
-     *  which is a safe fallback. */
-    async _wvSetDefaultChild(child: any): Promise<boolean> {
+     *  control leaves exactly one marked sibling. One transaction: all of
+     *  it is written or none, and it is one step of Edit > Undo, with Zotero's
+     *  name for a tag. `step` false (an import of many): no step. */
+    async _wvSetDefaultChild(child: any, step = true): Promise<boolean> {
+        const changed: Zotero.Item[] = [];
         try {
             if (!child) return false;
             const isAtt = typeof child.isAttachment === "function" && child.isAttachment();
@@ -489,32 +503,37 @@ class _AttachmentsMixin {
                 return false;
             }
             const parent = Zotero.Items.get(child.parentID);
-            if (parent) {
-                // Sweep INCLUDING trashed siblings. `_wvOpenableChildren`
-                // skips the trash, so a marked attachment sitting in the
-                // trash survived the sweep and came back marked when
-                // restored -- two marked siblings, with the winner decided by
-                // `getAttachments()` order, which itself flips with the
-                // sortAttachmentsChronologically pref. The user's newest
-                // deliberate pick could lose to a resurrected one.
-                const sibIds = ([] as any[])
-                    .concat(parent.getAttachments ? (parent.getAttachments(true) || []) : [])
-                    .concat(parent.getNotes ? (parent.getNotes(true) || []) : []);
-                for (const sid of sibIds) {
-                    if (sid === child.id) continue;
-                    const sib = Zotero.Items.get(sid);
-                    if (!sib) continue;
-                    if (this._wvIsDefaultChild(sib)) {
-                        sib.removeTag(OPEN_BY_DEFAULT_TAG);
-                        await sib.saveTx(MARKER_SAVE_OPTS);
+            await Zotero.DB.executeTransaction(async () => {
+                if (parent) {
+                    // Sweep INCLUDING trashed siblings. `_wvOpenableChildren`
+                    // skips the trash, so a marked attachment sitting in the
+                    // trash survived the sweep and came back marked when
+                    // restored -- two marked siblings, with the winner decided by
+                    // `getAttachments()` order, which itself flips with the
+                    // sortAttachmentsChronologically pref. The user's newest
+                    // deliberate pick could lose to a resurrected one.
+                    const sibIds = ([] as any[])
+                        .concat(parent.getAttachments ? (parent.getAttachments(true) || []) : [])
+                        .concat(parent.getNotes ? (parent.getNotes(true) || []) : []);
+                    for (const sid of sibIds) {
+                        if (sid === child.id) continue;
+                        const sib = Zotero.Items.get(sid);
+                        if (!sib) continue;
+                        if (this._wvIsDefaultChild(sib)) {
+                            changed.push(sib);
+                            sib.removeTag(OPEN_BY_DEFAULT_TAG);
+                            await sib.save(MARKER_SAVE_OPTS);
+                        }
                     }
                 }
-            }
 
-            if (!this._wvIsDefaultChild(child)) {
-                child.addTag(OPEN_BY_DEFAULT_TAG, TAG_TYPE_AUTOMATIC);
-                await child.saveTx(MARKER_SAVE_OPTS);
-            }
+                if (!this._wvIsDefaultChild(child)) {
+                    changed.push(child);
+                    child.addTag(OPEN_BY_DEFAULT_TAG, TAG_TYPE_AUTOMATIC);
+                    await child.save(MARKER_SAVE_OPTS);
+                }
+                if (step) wvStageNativeUndo("undo-action-add-tag", { count: 1 });
+            });
             // Zotero caches the parent's best-attachment state and only
             // clears it on child add/remove/file change -- a tags-only save
             // reaches none of those paths. Without this the items-tree
@@ -530,17 +549,20 @@ class _AttachmentsMixin {
             return true;
         } catch (e) {
             this._wvDefAttTrace("set:err", { key: child && child.key, e: String(e) });
+            // Nothing was written: what was changed in memory is read again.
+            for (const it of changed) { try { await it.reload(["tags"], true); } catch (er) { Zotero.logError(er as Error); } }
             Zotero.debug("[Weavero] _wvSetDefaultChild err: " + e);
             return false;
         }
     }
 
-    /** Remove the marker from `child` (no-op if not marked). */
-    async _wvClearDefaultChild(child: any): Promise<boolean> {
+    /** Remove the marker from `child` (no-op if not marked). A step of Edit > Undo, but for the guard below (`step` false):
+     *  it would lie on top of the user's own move of the file, and Undo right after the move would first give the mark back. */
+    async _wvClearDefaultChild(child: any, step = true): Promise<boolean> {
         try {
             if (!child || !this._wvIsDefaultChild(child)) return false;
             child.removeTag(OPEN_BY_DEFAULT_TAG);
-            await child.saveTx(MARKER_SAVE_OPTS);
+            await child.saveTx(step ? { ...MARKER_SAVE_OPTS, undoAction: "undo-action-remove-tag", undoActionArgs: { count: 1 } } : MARKER_SAVE_OPTS);
             // Same stale-cache reason as in the setter.
             try {
                 const parent = child.parentID ? Zotero.Items.get(child.parentID) : null;
@@ -741,7 +763,8 @@ class _AttachmentsMixin {
                     try {
                         if (!acts() || _wvHoistBusy || !Array.isArray(ids) || ids.length < 2) return ids;
                         const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                        if (!lp || lp._wvDestroyed || !lp._wvDefaultChildEnabled()) return ids;
+                        if (!lp || lp._wvDestroyed || wvDefattInPlace(ids, this, lp)
+                            || !lp._wvDefaultChildEnabled()) return ids;
                         if (!this.isRegularItem || !this.isRegularItem()) return ids;
                         _wvHoistBusy = true;
                         let hoistID: any = null;
@@ -783,7 +806,8 @@ class _AttachmentsMixin {
                     try {
                         if (!acts() || _wvHoistBusy || !Array.isArray(ids) || ids.length < 2) return ids;
                         const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                        if (!lp || lp._wvDestroyed || !lp._wvDefaultChildEnabled()) return ids;
+                        if (!lp || lp._wvDestroyed || wvDefattInPlace(ids, this, lp)
+                            || !lp._wvDefaultChildEnabled()) return ids;
                         if (Zotero.Prefs.get("weavero.defattSortFirstDefault") === false) return ids;
                         if (!this.isRegularItem || !this.isRegularItem()) return ids;
                         _wvHoistBusy = true;
@@ -1228,6 +1252,12 @@ class _AttachmentsMixin {
                                 const isChildish = (typeof it.isAttachment === "function" && it.isAttachment())
                                     || (typeof it.isNote === "function" && it.isNote());
                                 if (!isChildish) continue;
+                                // The mark came or went by another way than the menu (Edit > Undo, the Tags box, a sync):
+                                // what Zotero kept of the paper's file is asked again, as the menu does.
+                                if (cache.has(id) !== !!lp._wvIsDefaultChild(it)) {
+                                    const p = it.parentItemID && Zotero.Items.get(it.parentItemID);
+                                    if (p && p.clearBestAttachmentState) p.clearBestAttachmentState();
+                                }
                                 if (!lp._wvIsDefaultChild(it)) { cache.delete(id); continue; }
                                 const cur = it.parentItemID || null;
                                 const prev = cache.has(id) ? cache.get(id) : undefined;
@@ -1236,7 +1266,7 @@ class _AttachmentsMixin {
                                     cache.delete(id);
                                     lp._wvDefAttTrace && lp._wvDefAttTrace("reparent:clear",
                                         { id, prevParent: prev, newParent: cur });
-                                    Promise.resolve(lp._wvClearDefaultChild(it)).catch(() => {});
+                                    Promise.resolve(lp._wvClearDefaultChild(it, false)).catch(() => {});
                                 }
                             } catch (e) {}
                         }
@@ -2043,7 +2073,8 @@ class _AttachmentsMixin {
                 // error) must not be reported to the user as an imported
                 // pick, and must not let the run-once guard be spent on a
                 // migration that imported nothing.
-                if (await this._wvSetDefaultChild(att)) {
+                // No step each: they would push the user's own out of Zotero's history (100 steps).
+                if (await this._wvSetDefaultChild(att, false)) {
                     out.migrated++;
                 }
                 else {

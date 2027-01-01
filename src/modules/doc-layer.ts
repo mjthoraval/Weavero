@@ -44,10 +44,12 @@ import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvStoreRead, wvStoreWrite, wvStoreDir, wvStoreChain, wvStoreRetry, wvStoreSettled } from "../lib/store";
 import { wvSdtModule, wvSdtMeta, wvSdtOpen } from "../lib/sdt";
 import { wvLivePlugin } from "../lib/live";
+import { wvFileMd5 } from "../lib/file-md5";
 import {
     WvDlComp, WvDlDoc, WvDlNow, WvDlComputed, WvDlComputeInput, WV_DL_STORED,
     wvDlChainFps, wvDlMetaSig, wvDlStale, wvDlComputeParts, wvDlAssemble, wvDlOutlineSdt, wvDlGone,
 } from "../lib/doc-layer";
+import type { WvOlSdt } from "../lib/outline-sdt";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -188,7 +190,7 @@ class _DocLayerMixin {
         const want = wvDlStale(prev, st.now);
         if (!want.length) return { doc: prev, from: "file", saved: true };
         let hash = "";
-        try { hash = String((await att.attachmentHash) || ""); } catch (e) {}
+        try { hash = await wvFileMd5(att); } catch (e) { Zotero.logError(e); }
         if (!hash || P._wvDestroyed) return null;
         const input: WvDlComputeInput = { want, meta: JSON.parse(JSON.stringify(st.meta || {})), hash, format: st.now.format };
         const c = await this._wvDlCompute(st.packPath, input, o.bytes || null, !!o.allowMain);
@@ -255,6 +257,14 @@ class _DocLayerMixin {
     async _wvDlOutline(att: any): Promise<any> {
         const r = await this._wvDlGet(att, { trigger: "open", allowMain: true });
         return r && r.doc && r.doc.outline ? wvDlOutlineSdt(r.doc.outline) : null;
+    }
+
+    /** The same from the saved file alone, when it is still the document's: nothing is computed, no worker starts, nothing is written. */
+    async _wvDlOutlineSaved(att: { libraryID: number; key: string }): Promise<WvOlSdt | null> {
+        const st = await this._wvDlState(att), seg = this._wvDlLibSeg(att.libraryID);
+        if (!st || !seg || this._wvDlSkipped(att.libraryID)) return null;
+        const r = await wvStoreRead(this._wvDlPath(seg, att.key), { decompress: true, onParseError: "keep" }), doc = r.status === "ok" ? (r.doc as WvDlDoc) : null;
+        return doc && doc.outline && !wvDlStale(doc, st.now).includes("ol") ? wvDlOutlineSdt(doc.outline) : null;
     }
 
     /** Trigger 1: Weavero's build has just written attachment `id`'s pack

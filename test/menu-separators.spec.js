@@ -5,7 +5,7 @@
 //   "Add Related…";
 // - B-09 (linux-b): the Trash's menu ended on a separator under "Empty Trash" (none without Weavero);
 // - A5 (linux-a): File, opened while the Researchers tab is selected, showed two separators in a row
-//   between "Citing My Work" and "Quit".
+//   between Weavero's pages and "Quit".
 // The check reads the menu as shown: its children laid out (display not none, a box), and fails
 // listing them, so the message is the map a fix needs.
 describe("Weavero — menus show no doubled or dangling separators", function () {

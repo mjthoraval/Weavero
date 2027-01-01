@@ -26,6 +26,8 @@ The baseline (`scripts/any-baseline.json`) only goes down, with `node scripts/ch
 ## No new ignored error
 
 An error may not be ignored without a word: an empty `catch`, `.catch(() => {})`, `void f()` on a promise. `npm run check:ignored` (prebuild, CI) holds the count per file (`node scripts/check-ignored.mjs --list <file>` shows the places); the forms and the commands are in the script's header.
+
+No new import inside a circle of files: one of them then loads before what it needs is there. `npm run check:circles` (prebuild, CI) holds the count per file; what both files need goes to a file that imports neither (`src/lib/`).
 Handle it instead: around the user's data (a save, the database, a file, a preference that holds data) the user is told once, in plain words (`lib/unsaved.ts`), and keeps what they typed for another try; what they cannot act on goes to Zotero's error log (`Zotero.logError(e)`). One that must be ignored says why on its line or the one above: `// ignored: <why, in a few words>`.
 The baseline (`scripts/ignored-baseline.json`) follows the `any` rules above, plus `--update --allow-move` when code moved between files.
 

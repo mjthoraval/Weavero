@@ -47,7 +47,7 @@ describe("lib/people-srcfilter", () => {
         expect(wvSfClick(b, "orcid", false)).to.deep.equal(only("openalex"));
         expect(wvSfClick(b, "orcid", true)).to.deep.equal({ inc: ["openalex"], exc: ["orcid"] });
         expect(wvSfClick(hide("orcid"), "orcid", true)).to.deep.equal(only());
-        expect(wvSfClick(hide("orcid"), "orcid", false)).to.deep.equal(only("orcid"));
+        expect(wvSfClick(hide("orcid"), "orcid", false), "a click on a hidden one: back").to.deep.equal(only());
         expect(a).to.deep.equal(only("orcid"));
     });
 

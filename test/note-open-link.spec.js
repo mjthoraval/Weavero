@@ -97,7 +97,7 @@ describe("Weavero — open links to a note", function () {
         assert.isOk(await opened(note), "the note's tab");
         const lit = await wvT.waitFor(() => {
             for (const ne of win.document.querySelectorAll("note-editor")) {
-                const f = ne.querySelector("iframe");
+                const f = ne.querySelector("iframe#editor-view");
                 const d = f && f.contentDocument;
                 if (!d || !ne.item || ne.item.id !== note.id || !ne.getClientRects().length) continue;
                 const el = d.querySelector(".ProseMirror .wv-nn-flash");
@@ -113,7 +113,7 @@ describe("Weavero — open links to a note", function () {
     // one found took the flash: an open link lit up the item pane, unseen.
     const litIn = () => wvT.waitFor(() => {
         for (const ne of win.document.querySelectorAll("note-editor")) {
-            const f = ne.querySelector("iframe");
+            const f = ne.querySelector("iframe#editor-view");
             const d = f && f.contentDocument;
             if (d && ne.item && ne.item.id === note.id && d.querySelector(".ProseMirror .wv-nn-flash")) return ne.viewMode;
         }

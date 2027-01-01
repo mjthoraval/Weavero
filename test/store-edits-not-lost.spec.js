@@ -280,6 +280,9 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
                 assert.match(first[0], /\.corrupt-\d{13}$/, "with the time in its name");
                 assert.strictEqual(await IOUtils.readUTF8(first[0]), text, "the file as it was");
                 assert.deepEqual(s.kept(), s.want, "the rest of the file is kept");
+                await wvT.lib().wvStoreChain(s.path());
+                s.reset(); await s.load();
+                assert.lengthOf((await aside(s.path())).filter(p => !asideBefore.includes(p)), 1, "the next start makes no other copy");
                 await s.edit();
                 assert.isNull(toast(), "a normal, saved edit");
                 assert.deepEqual(s.kept(), s.want);
@@ -432,6 +435,8 @@ describe("Weavero — bookmarks and outlines: an edit that is not saved says so,
             assert.lengthOf(copies, 1, "one copy");
             assert.strictEqual(await IOUtils.readUTF8(copies[0]), odd);
             assert.isArray(JSON.parse(await IOUtils.readUTF8(path)).people, "and a usable file in its place");
+            wv._wvPeopleDB = null; await wv._wvPeopleLoad(); await wvT.lib().wvStoreChain(path);
+            assert.lengthOf((await aside(path)).filter(p => !before.includes(p)), 1, "the next start makes no other copy");
         }
         finally {
             for (const p of await aside(path)) if (!before.includes(p)) await IOUtils.remove(p);

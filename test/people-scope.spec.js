@@ -134,7 +134,7 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
         assert.include(plain(chip("lib").title), "In your libraries: " + N.lib);
         assert.deepEqual(chip("oa").title.split("\n").slice(0, 2).map(plain), ["Only online: " + N.oa, "From OpenAlex"], "where they come from is in the tooltip");
         const info = q("[data-wv-pp-sec='works'] .wv-pp-wtools");
-        assert.isNotOk(info && info.querySelector(".wv-pp-winfo .wv-pp-muted:not([data-wv-pp-counted], [data-wv-pp-nooa])"), "no counts sentence in the toolbar");
+        assert.isNotOk(info && info.querySelector(".wv-pp-muted"), "no counts sentence in the toolbar");
         assert.notInclude(txt(info), "in your libraries");
         const line = txt(q(LIB + " .wv-pp-wkheadrow"));
         assert.include(line, N.all + " publications");
@@ -148,8 +148,8 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
         assert.deepEqual(says.slice(0, 4), ["The publications listed, each counted once", ...sum]);
         assert.match(says[4], /in My Library · \d+ in group libraries$/, "which of your libraries: here");
         assert.deepEqual(plain(chip("all").title).split("\n").slice(1, 5), ["The publications listed, each counted once", ...sum]);
-        // The one number over the list is the rest of the total.
-        const others = q("[data-wv-pp-sec='works'] .wv-pp-muted[data-wv-pp-nooa]");
+        // The rest of the total, beside it.
+        const others = q(LIB + " .wv-pp-wkhead .wv-pp-muted[data-wv-pp-nooa]");
         assert.strictEqual(plain(txt(others)), "+ 2 not in OpenAlex");
         assert.include(plain(others.title), "Only in your libraries: 2");
         // "All" is seen as the current one, with a neutral fill; a part chosen has the accent instead.
@@ -294,8 +294,8 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
             for (let px = 900; px >= 200; px -= 20) {
                 row.style.width = px + "px";
                 const lg = q(LIB + " .wv-pp-wklegend").getBoundingClientRect(), box = q(LIB + " .wv-pp-wkheadclip").getBoundingClientRect();
-                const parts = [...row.querySelectorAll(".wv-pp-wkhead > span")].map((e) => e.getBoundingClientRect());
-                assert.lengthOf(parts, 4, "the number, the years, OpenAlex, your libraries");
+                const parts = [...row.querySelectorAll(".wv-pp-wkhead > span:not(.wv-pp-wcounts), .wv-pp-wkhead > .wv-pp-wcounts > span")].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect());
+                assert.lengthOf([...row.querySelectorAll(".wv-pp-wkhead > span:not(.wv-pp-wcounts)")], 4, "the number, the years, OpenAlex, your libraries");
                 for (const b of parts) {
                     assert.isTrue(b.height > 0 && b.top >= box.top - 0.5 && b.bottom <= box.bottom + 0.5, px + ": a part is in sight, whole");
                     assert.isTrue(b.right <= lg.left + 0.5 || b.bottom <= lg.top + 0.5, px + ": not under the legend");
@@ -380,6 +380,11 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
         assert.deepEqual(kinds(), [[], ["web"]]);
         assert.strictEqual(chip("oa").dataset.excluded, "true");
         assert.strictEqual(says(), "Library is not Only Online");
+        await mouse(chip("oa"));
+        await drawnFor(N.all, "a click on the hidden one brings it back");
+        assert.deepEqual(kinds(), [[], []]);
+        await mouse(chip("oa"), { altKey: true });
+        await drawnFor(N.lib, "hidden again");
         await mouse(chip("all"));
         await drawnFor(N.all, "All");
         assert.deepEqual(kinds(), [[], []]);
@@ -402,13 +407,13 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
         await mouse(chip("all"));
     });
 
-    it("the whole career's figures say so while a part is chosen; the Notes tab hides the chips, the list's own chip says the choice", async function () {
+    it("the figures stay while a part is chosen; the Notes tab hides the chips, the list's own chip says the choice", async function () {
         await fresh();
         assert.isFalse(main().hasAttribute("data-wv-pp-scoped"));
         await mouse(chip("lib"));
         await drawnFor(N.lib, "In Your Libraries");
         assert.isTrue(main().hasAttribute("data-wv-pp-scoped"));
-        for (const e of qa(".wv-pp-stats > .wv-pp-stat-career")) assert.isTrue(seen(e), "Whole career");
+        assert.isTrue(seen(q(".wv-pp-idfig")), "the figures, of all the works (their tooltip says so: people-idfigs.spec.js)");
         wv._wvPeopleUtabSet(win, "notes");
         await until(() => !seen(chip("lib")), "no chips over the notes");
         assert.strictEqual(listed().length, N.lib, "the list keeps the choice");

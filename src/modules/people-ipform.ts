@@ -29,7 +29,7 @@ import { wvAccelAny } from "../lib/keys";
 import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvDoiUrl } from "../lib/text";
 import { wvPpEpmcPage } from "../lib/people-epmc";
-import { WV_PP_MARK, wvPpMark, wvPpMarkCSS } from "../lib/people-mark";
+import { wvPpMark } from "../lib/people-mark";
 import { WV_PP_SOURCES, WvPpRecord, wvPpDisplayName, wvPpIds, wvPpLastKey, wvPpNameForms, wvPpNameMatch, wvPpSplitName } from "../lib/people-record";
 import { WvPpWork, wvPpWorkAuthors } from "../lib/people-sources";
 import { wvScLastShared } from "../lib/people-scope";
@@ -38,10 +38,13 @@ import { wvMainWins } from "../lib/windows";
 import type { WvAtTarget } from "../lib/add-target";
 import type { WvFdWhyPaper, WvFdWorkData } from "./feeds";
 import { WV_PP_SRC_LINE } from "./people-pane";
-import { WV_IP_HEAD_CSS, wvIpHeadDraw } from "./people-iphead";
+import { WV_IP_FORM_CSS } from "./people-ipcss";
+import { wvIpHeadDraw } from "./people-iphead";
+import { WV_PP_IPSHUT_PREF, wvIpHostOf, wvPpIpHost } from "./people-iphost";
+import type { WvIpCtx } from "./people-iphost";
 import { wvPpPopOf } from "./people-popwin";
 import { wvPpFromTip } from "./people-srctip";
-import { WV_REFS_ABS_LINES, refsCardActIcon, refsCardActs, refsLibs, wvRefsAbsCSS, wvRefsAbsMoreWord, wvRefsBtnOff, wvRefsExternal, wvRefsMarkExternal, wvRefsMarkMissing } from "./refs";
+import { WV_REFS_ABS_LINES, refsCardActIcon, refsCardActs, refsLibs, wvRefsAbsMoreWord, wvRefsBtnOff, wvRefsExternal, wvRefsMarkExternal, wvRefsMarkMissing } from "./refs";
 import { WV_PP_BESIDE, WvPpWorkRowLike, WvZItem, wvPpMatchHow, wvPpRtOf } from "./people-ipane";
 import { wvRtCardLine } from "./retraction";
 
@@ -51,8 +54,6 @@ const WV_PP_IPFOLDS_PREF = "weavero.people.ipaneFolds";
 const ABS_WHOLE = "abstract-whole";
 /** The section every paper opens at, "" for the top (Zotero's Pin Section, of this pane alone). */
 const WV_PP_IPPIN_PREF = "weavero.people.ipanePin";
-/** The pane collapsed to its side navigation. */
-const WV_PP_IPSHUT_PREF = "weavero.people.ipaneShut";
 /** The score waits for the selection to rest, so that the arrow keys run through the list free of it. */
 const WHY_REST_MS = 150;
 /** One kept from before only has to be drawn: past the next key of a held arrow. */
@@ -79,7 +80,7 @@ const SECS: ReadonlyArray<{ key: SecKey; pane: string; open: boolean }> = [
 
 interface IpAuthor { name: string; last: string; first: string; id: string; role: string; self: boolean; rec: WvPpRecord | null; maybe: boolean }
 interface IpZSection extends Element { _saveOpenState?: () => void; _restoreOpenState?: () => void }
-interface IpCtx { wvLib: boolean; itemID: number; _window: Window; tabID: string | null; type: string }
+type IpCtx = WvIpCtx;
 interface IpState { win: Window; r: WvPpWorkRowLike; item: WvZItem | null; unread: boolean; ro: ResizeObserver | null; timer: number; gaTimer: number; bodies: Map<SecKey, HTMLElement>; main: HTMLElement; body: HTMLElement; nav: HTMLElement; authors: IpAuthor[]; width: number; gone: boolean; to: Element | null; at: number }
 /** The plugin's methods this module calls. */
 interface IpHost {
@@ -90,9 +91,9 @@ interface IpHost {
     _wvOpenHostWin?(win: Window): Window | null;
     _wvPeopleAllSync(): WvPpRecord[];
     _wvPeopleGetRec(id: string): WvPpRecord | null;
+    _wvPeopleOn(): boolean;
     _wvPeopleTableOpen(win: Window, id: string, edit: boolean): void;
     _wvPeopleMenuAt(win: Window, id: string, anchor: Element | null, x: number, y: number, fill: (pop: Element) => void): Element | null;
-    _wvPeopleIpCtx(win: Window): IpCtx;
     _wvPeopleIpAbsText(win: Window, box: HTMLElement, text: string): HTMLElement;
     _wvPeopleIpAbsWeb(win: Window, box: HTMLElement, w: WvPpWork): void;
     _wvPeopleIpChildren(win: Window, box: HTMLElement, ctx: IpCtx, children: WvZItem[]): void;
@@ -147,61 +148,11 @@ const live = (): (IpHost & _PeopleIpFormMixin) | null => wvLivePlugin() as (IpHo
 const quiet = (fn: () => void) => { try { fn(); } catch (e) {} };
 const errOf = (e: unknown) => (e instanceof Error ? e.message : "?");
 
-/** The pane as a feed item's: the values of item-pane-header, .zotero-view-item, item-pane-sidenav and info-box
- *  (scss/elements/), whose rules are written on Zotero's own element names. */
+/** The form of the pane as it stands beside the Publications (its look: people-ipcss.ts): as high as the part it is in, its icons alone under a narrow page, collapsed. */
 export const WV_PP_IPF_CSS = `
-.wv-pp-ip { padding: 0; gap: 0; overflow: hidden; flex-direction: row; container: wvip / inline-size; height: 0; min-height: max(100%, 18em); }
+.wv-pp-ip { height: 0; min-height: max(100%, 18em); }
 :is(.wv-pp-main[data-wv-pp-psplit], .wv-pp-popwin) .wv-pp-ip { height: auto; min-height: 0; }
-.wv-pp-ip:is([data-wv-pp-ip="none"], [data-wv-pp-ip="multi"]) > .wv-pp-ip-main { justify-content: center; }
-.wv-pp-ip-main { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.wv-pp-ip-head { flex: none; display: flex; flex-direction: column; padding: 8px; border-bottom: 1px solid var(--fill-quinary); line-height: 1.3333; }
-.wv-pp-ip-aumore { cursor: pointer; }
-.wv-pp-ip-aumore:hover { text-decoration: underline; }
-/* An author who has a page: the library's mark (lib/people-mark.ts), 4 px before the name, at the end of the labels'
-   column and out of the text, so that the names stay under one another and a label is where it is on every other row; the
-   first author's label ends before the mark. */
-${wvPpMarkCSS(".wv-pp-ip-val ." + WV_PP_MARK)}
-.wv-pp-ip-val > div:has(> .${WV_PP_MARK}) { position: relative; }
-.wv-pp-ip-val .${WV_PP_MARK} { position: absolute; inset-inline-end: calc(100% + 4px); top: calc((1lh - 18px) / 2); user-select: none; }
-.wv-pp-ip-row:has(> .wv-pp-ip-val > div:first-child > .${WV_PP_MARK}) > .wv-pp-ip-lab { padding-inline-end: 18px; }
-.wv-pp-ip-au[data-wv-self] { font-weight: 600; }
-/* What the head says, whole, as in Zotero's item pane header (scss/elements/_itemPaneHeader.scss): no room kept for what a
-   paper does not have, nothing cut; past a quarter of the pane's height (_wvPpIfFit) it scrolls. Zotero's buttons scroll
-   with it, ours stay. */
-.wv-pp-ip-words { min-height: 0; max-height: var(--wv-ip-words, none); overflow: hidden auto; scrollbar-color: var(--color-scrollbar) var(--color-scrollbar-background); }
-${WV_IP_HEAD_CSS}
-.wv-pp-ip-main[data-wv-low] { flex-direction: row; }
-.wv-pp-ip-main[data-wv-low] > .wv-pp-ip-head { flex: 0 0 42%; box-sizing: border-box; min-width: 0; border-bottom: 0; border-inline-end: 1px solid var(--fill-quinary); }
-.wv-pp-ip-main[data-wv-low] > .wv-pp-ip-body { min-width: 0; }
-/* The least pane, under a table in a low window (_wvPpIfFit): the buttons whole, and more of what is over them. */
-.wv-pp-ip-main[data-wv-least] > .wv-pp-ip-head { padding-block: 4px; }
-.wv-pp-ip-main[data-wv-least] > .wv-pp-ip-head > .wv-pp-ip-acts { margin-top: 4px; }
-.wv-pp-ip-acts { display: flex; gap: 8px; margin-top: 8px; }
-.wv-pp-ip-acts > button { flex: 1 1 0; min-width: 0; margin: 0; height: 26px; padding: 0 8px; font: inherit; color: var(--fill-primary); -moz-context-properties: fill, fill-opacity; }
-.wv-pp-ip-acts > button:not(.split-menu-button) { display: flex; align-items: center; justify-content: center; }
-.wv-pp-ip-btxt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wv-pp-ip-acts > button > img { display: none; flex: none; width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity; fill: currentColor; }
-/* Equal while their words fit; then each as wide as its words need; then short words, and the way to open the paper by its
-   icon alone: no word is ever cut before that (_wvPpIfBtnFit). */
-.wv-pp-ip-acts:is([data-wv-fit="words"], [data-wv-fit="icon"]) > button { flex: 1 1 auto; }
-.wv-pp-ip-acts:is([data-wv-fit="words"], [data-wv-fit="icon"]) > .split-menu-button > [anonid="button-image-and-text-box"] { width: auto; min-width: 0; }
-.wv-pp-ip-acts[data-wv-fit="icon"] > button:not(.split-menu-button) { flex: 0 0 34px; }
-.wv-pp-ip-acts[data-wv-fit="icon"] > button:not(.split-menu-button) > img { display: block; }
-.wv-pp-ip-acts[data-wv-fit="icon"] > button:is([data-wv-pp-ip-act="web"], [data-wv-pp-ip-act="online"], [data-wv-pp-ip-act="open"]) .wv-pp-ip-btxt { display: none; }
-.wv-pp-ip-acts[data-wv-fit="icon"] > .split-menu-button[data-wv-pp-ip-act="open"] { flex: 0 0 auto; }
-/* Zotero's 4 px after a split button's icon separate it from the words: with none, they put the icon 2 px off. */
-.wv-pp-ip-acts[data-wv-fit="icon"] > .split-menu-button[data-wv-pp-ip-act="open"] [anonid="button-image"] { margin-inline-end: 0; }
-.wv-pp-ip-acts > button[aria-disabled="true"] { opacity: .5; }
-.wv-pp-ip-acts > .split-menu-button { --split-button-icon-color: var(--accent-blue); }
-.wv-pp-ip-body { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 1px; }
-.wv-pp-ip-body > collapsible-section { flex: none; min-width: 0; }
-.wv-pp-ip-body > collapsible-section > .head, .wv-pp-ip-body > collapsible-section > .head > .title { min-width: 0; overflow: hidden; }
-.wv-pp-ip-body > collapsible-section[data-wv-ip-icon] > .head .title::before { content: ""; width: 16px; height: 16px; background: var(--wv-ip-icon) center / 16px no-repeat; }
-@media (prefers-color-scheme: dark) { .wv-pp-ip-body > collapsible-section[data-wv-ip-icon] > .head .title::before { background-image: var(--wv-ip-icon-dark); } }
-.wv-pp-ip-sec { min-width: 0; contain: inline-size; }
-.wv-pp-ip-nav { flex: none; box-sizing: border-box; width: 37px; border-inline-start: var(--material-panedivider); padding: 6px 4px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.wv-pp-ip-nav > .wv-pp-ip-navline { flex: none; width: 20px; border-bottom: 1px solid var(--fill-quinary); }
-/* The page measured, by its name: the pane is a container too. Under the list the pane is not collapsed, as Zotero's stacked pane has no toggle here; with icons that lead nowhere, what it holds alone. */
+${WV_IP_FORM_CSS}/* The page measured, by its name: the pane is a container too. Under the list the pane is not collapsed, as Zotero's stacked pane has no toggle here; with icons that lead nowhere, what it holds alone. */
 @container wvpage (max-width: 760px) { .wv-pp-ip-nav > :is([data-wv-pp-ip-act="toggle-pane"], .wv-pp-ip-navline), .wv-pp-ip-nav[data-wv-idle] { display: none; } }
 /* Collapsed: the icons are left, and the list takes the rest. */
 @container wvpage (min-width: 760.02px) {
@@ -209,37 +160,6 @@ ${WV_IP_HEAD_CSS}
   [data-wv-pp-ipshut] > .wv-pp-wgrid > .wv-split, [data-wv-pp-ipshut] > .wv-pp-wgrid > .wv-pp-ip > .wv-pp-ip-main { display: none; }
   [data-wv-pp-ipshut] > .wv-pp-wgrid > .wv-pp-ip > .wv-pp-ip-nav { width: 36px; border-inline-start: none; padding-inline-start: 3px; }
 }
-.wv-pp-ip-navb { width: 28px; height: 28px; margin: 0; padding: 4px; box-sizing: border-box; border: 0; border-radius: 5px; background: transparent center / 20px no-repeat; appearance: none;
-  -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; background-image: var(--wv-ip-nav); fill: var(--wv-ip-color, var(--fill-secondary)); stroke: var(--wv-ip-color, var(--fill-secondary)); }
-@media (prefers-color-scheme: dark) { .wv-pp-ip-navb[data-wv-ip-icon] { background-image: var(--wv-ip-nav-dark); } }
-.wv-pp-ip-navb[disabled] { opacity: .6; pointer-events: none; }
-.wv-pp-ip-navb[hidden] { display: none; }
-.wv-pp-ip-navb[data-wv-pp-ip-act="toggle-pane"] { --wv-ip-nav: url("chrome://zotero/skin/20/universal/sidebar.svg"); }
-.wv-pp-ip-navb[data-wv-pp-ip-act="toggle-pane"]:-moz-locale-dir(ltr) { transform: scaleX(-1); }
-/* A pinned section, as Zotero marks it. */
-.wv-pp-ip-navb[data-wv-pinned] { position: relative; }
-.wv-pp-ip-navb[data-wv-pinned]::after { content: ""; position: absolute; top: 1px; inset-inline-end: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent-blue) url("chrome://zotero/skin/8/universal/pin.svg") center / 8px no-repeat; -moz-context-properties: fill; fill: #fff; }
-.wv-pp-ip-navb:hover { background-color: var(--fill-quinary); }
-.wv-pp-ip-navb:active { background-color: var(--fill-quarternary); }
-:is(.wv-pp-ip-navb, .wv-pp-ip-val .${WV_PP_MARK}, .wv-pp-ip-aumore, .wv-pp-ip-sec .wv-refs-card-more):focus-visible { outline: 2px solid var(--color-focus-border, Highlight); outline-offset: -1px; border-radius: 3px; }
-/* The abstract: the card's rule (refs.ts), and whole in the pane, whose sections scroll. */
-${wvRefsAbsCSS(".wv-pp-ip-sec")}
-.wv-pp-ip-sec .wv-pp-ip-abstext[data-wv-whole] { display: block; -webkit-line-clamp: none; }
-.wv-pp-ip-abstext { line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; user-select: text; cursor: text; }
-/* info-box's rows. */
-.wv-pp-ip-meta { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); column-gap: 8px; row-gap: 2px; line-height: 1.3333; }
-.wv-pp-ip-row { display: contents; }
-.wv-pp-ip-row > .wv-pp-ip-lab { color: var(--fill-secondary); text-align: end; padding-block: 2px; overflow-wrap: anywhere; max-width: 9em; }
-.wv-pp-ip-row > .wv-pp-ip-val { padding-block: 2px; min-width: 0; overflow-wrap: anywhere; user-select: text; cursor: text; }
-/* Very large text in a narrow pane: a field's name over its value. */
-@container wvip (max-width: 14em) { .wv-pp-ip-meta { grid-template-columns: minmax(0, 1fr); } .wv-pp-ip-row > .wv-pp-ip-lab { text-align: start; max-width: none; padding-bottom: 0; }
-  /* No column before the names: they all leave the marks their room. */
-  .wv-pp-ip-row:has(.${WV_PP_MARK}) > .wv-pp-ip-lab { padding-inline-end: 0; }
-  .wv-pp-ip-val:has(.${WV_PP_MARK}) > div { padding-inline-start: 22px; }
-  .wv-pp-ip-val .${WV_PP_MARK} { inset-inline: 0 auto; } }
-.wv-pp-ip-row[data-wv-wide] > .wv-pp-ip-val { grid-column: 1 / -1; color: var(--fill-secondary); }
-.wv-pp-ip-val > div { width: fit-content; max-width: 100%; }
-.wv-pp-ip-sec .wv-refs-card-ga img { max-width: 100%; }
 `;
 
 class _PeopleIpFormMixin {
@@ -264,7 +184,7 @@ class _PeopleIpFormMixin {
      *  of the web, or with `unread` one whose copies are in a library Zotero has not loaded: never offered to be added). */
     _wvPpIfDraw(win: Window, ip: HTMLElement, r: WvPpWorkRowLike, items: WvZItem[], unread = false) {
         const doc = win.document;
-        const P = this as unknown as IpHost;
+        const P = this as unknown as IpHost, H = wvIpHostOf(ip);
         const item = items[0] || null;
         ip.setAttribute("data-wv-pp-ip", item || unread ? "lib" : "web");
         const main: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-ip-main", undefined, ip);
@@ -273,9 +193,10 @@ class _PeopleIpFormMixin {
         const nav = this._wvPpIfNav(win, ip);
         const st: IpState = { win, r, item, unread, ro: null, timer: 0, gaTimer: 0, bodies: new Map(), main, body, nav, authors: this._wvPpIfAuthors(ip, r, item), width: -1, gone: false, to: null, at: 0 };
         states.set(ip, st);
+        if (H.over) H.over(head);
         wvHtmlEl(doc, "div", "wv-pp-ip-words", undefined, head);
         this._wvPpIfHead(st);
-        const ctx = P._wvPeopleIpCtx(win);
+        const ctx = H.ctx(win);
         const kids = item ? P._wvRefsChildren(item) : null;
         const acts: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-ip-acts", undefined, head);
         acts.setAttribute("data-wv-pp-ip", "buttons");
@@ -294,7 +215,7 @@ class _PeopleIpFormMixin {
                 press(more, () => { const lp = live(); if (lp) lp._wvPpIfAbsTurn(st); });
             }
         }
-        if (P._wvFdOn()) this._wvPpIfWhy(st, ctx, abs);
+        if (H.why && P._wvFdOn()) this._wvPpIfWhy(st, ctx, abs);
         this._wvPpIfInfo(this._wvPpIfSec(st, "info"), ip, st);
         const children = kids ? kids.atts.concat(kids.notes) : [];
         if (children.length) P._wvPeopleIpChildren(win, this._wvPpIfSec(st, "files"), ctx, children);
@@ -373,7 +294,7 @@ class _PeopleIpFormMixin {
         }
         const byLast = new Map<string, WvPpRecord[]>(), byOa = new Map<string, WvPpRecord>();
         let recs: WvPpRecord[] = [];
-        try { recs = P._wvPeopleDB ? P._wvPeopleAllSync() : []; } catch (e) {}
+        try { recs = P._wvPeopleDB && P._wvPeopleOn() ? P._wvPeopleAllSync() : []; } catch (e) {}
         const want = new Set(list.map((a) => wvPpLastKey(a.last, a.first)));
         for (const rec of recs) {
             for (const id of wvPpIds(rec, "openalex")) byOa.set(id, rec);
@@ -418,11 +339,13 @@ class _PeopleIpFormMixin {
         const pane = st.main.parentElement;
         if (pane && pane.clientHeight) {
             const h = pane.clientHeight, em = parseFloat(st.win.getComputedStyle(pane).fontSize) || 13;
-            const words = WORDS_PX + WORDS_EM * em, least = h < HEAD_PX + words, low = least || h <= LOW_MAX && pane.clientWidth >= LOW_WIDE;
+            // What the host says over them, with the 6 px under it.
+            const said = st.main.querySelector<HTMLElement>(".wv-pp-ip-head > :first-child:not(.wv-pp-ip-words)"), over = said ? said.offsetHeight + 6 : 0;
+            const words = WORDS_PX + WORDS_EM * em, least = h < HEAD_PX + over + words, low = least || h <= LOW_MAX && pane.clientWidth >= LOW_WIDE;
             wvSetBoolAttr(st.main, "data-wv-least", least);
             wvSetBoolAttr(st.main, "data-wv-low", low);
             // Beside the sections: all the height there is. Over them: a quarter of it, as Zotero's.
-            const most = low ? h - (least ? HEAD_LEAST_PX : HEAD_PX) : Math.max(h / 4 - HEAD_PX, words);
+            const most = low ? h - over - (least ? HEAD_LEAST_PX : HEAD_PX) : Math.max(h / 4 - HEAD_PX, words);
             st.main.style.setProperty("--wv-ip-words", Math.floor(most) + "px");
         }
         if (!width || width === st.width) return;
@@ -439,10 +362,7 @@ class _PeopleIpFormMixin {
             const m = wvPpMark(doc, rec, a.maybe ? "initials" : "exact");
             m.setAttribute("tabindex", "0");
             box.appendChild(m);
-            press(m as HTMLElement, () => {
-                const lp = live();
-                if (lp) lp._wvPeopleTableOpen((lp._wvOpenHostWin && lp._wvOpenHostWin(st.win)) || st.win, rec.id, false);
-            });
+            press(m as HTMLElement, () => wvIpHostOf(st.main.parentElement).person(st.win, rec.id));
         }
         const el: HTMLElement = wvHtmlEl(doc, "span", "wv-pp-ip-au", text, box);
         el.setAttribute("title", a.name);
@@ -617,16 +537,18 @@ class _PeopleIpFormMixin {
         const words = wvZoteroMenuText("toggle-item-pane", "tooltiptext");
         b.setAttribute("title", words);
         b.setAttribute("aria-label", words);
-        b.addEventListener("click", (e: MouseEvent) => { const lp = live(); if (e.button === 0 && lp) lp._wvPpIfShut(win, !shutOf()); });
+        b.addEventListener("click", (e: MouseEvent) => { if (e.button !== 0) return; const H = wvIpHostOf(ip); H.setShut(win, !H.shut()); });
         wvHtmlEl(doc, "div", "wv-pp-ip-navline", undefined, nav);
         if (idle) for (const def of SECS) if (def.pane) { const n = navButton(doc, def); n.setAttribute("disabled", "true"); nav.appendChild(n); }
-        // Its arrows, as Zotero's: up and down go from one to the next.
+        // Its arrows, as Zotero's: up and down go from one to the next; in a row (folded under a list) left and right do too, its toggle last there.
         nav.addEventListener("keydown", (e: KeyboardEvent) => {
-            const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+            const css = win.getComputedStyle(nav), row = css.flexDirection === "row", on = css.direction === "rtl" ? "ArrowLeft" : "ArrowRight", back = on === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+            const step = e.key === "ArrowDown" || row && e.key === on ? 1 : e.key === "ArrowUp" || row && e.key === back ? -1 : 0;
             if (e.altKey || e.shiftKey || wvAccelAny(e) || !step && e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
             e.preventDefault();
             e.stopPropagation();
             const all = Array.from(nav.querySelectorAll<HTMLElement>("button:not([disabled])"));
+            if (row) all.push(...all.splice(all.indexOf(b), 1));
             const to = all[all.indexOf(e.target as HTMLElement) + step];
             if (to) to.focus();
         });
@@ -651,7 +573,7 @@ class _PeopleIpFormMixin {
                 nb.addEventListener("click", (e: MouseEvent) => {
                     const lp = live();
                     if (e.button !== 0 || !lp) return;
-                    if (shutIn(main)) lp._wvPpIfShut(win, false);
+                    if (shutIn(main)) wvIpHostOf(ip).setShut(win, false);
                     main.style.paddingBottom = "";
                     const off = () => el.getBoundingClientRect().top - main.getBoundingClientRect().top;
                     main.scrollTop += off();
@@ -666,20 +588,20 @@ class _PeopleIpFormMixin {
         }
     }
 
-    /** The pane collapsed to its icons, or back, in every window (one setting: a pane left open elsewhere would take a
+    /** The Researchers' pane collapsed to its icons, or back, in every window (one setting: a pane left open elsewhere would take a
      *  click for nothing); kept for the next page too, the library's pane apart. */
     _wvPpIfShut(win: Window, on: boolean) {
         quiet(() => Zotero.Prefs.set(WV_PP_IPSHUT_PREF, on ? 1 : 0));
         for (const w of new Set([win, ...pageWins()])) {
-            for (const ip of Array.from(w.document.querySelectorAll(".wv-pp-ip"))) this._wvPpIfShutDraw(ip);
+            for (const ip of Array.from(w.document.querySelectorAll(".wv-pp-ip"))) if (wvIpHostOf(ip) === wvPpIpHost) this._wvPpIfShutDraw(ip);
             // A note in it is looked at only while it is seen (people-notetwice.ts).
             if (!on) (this as unknown as IpHost)._wvNtShown(w);
         }
     }
 
     _wvPpIfShutDraw(ip: Element) {
-        const sec = ip.closest("[data-wv-pp-sec]"), b = ip.querySelector("[data-wv-pp-ip-act='toggle-pane']"), on = shutOf();
-        if (sec) wvSetBoolAttr(sec, "data-wv-pp-ipshut", on);
+        const H = wvIpHostOf(ip), b = ip.querySelector("[data-wv-pp-ip-act='toggle-pane']"), on = H.shut();
+        H.mark(ip, on);
         if (b) b.setAttribute("aria-expanded", on ? "false" : "true");
     }
 
@@ -716,7 +638,7 @@ class _PeopleIpFormMixin {
         nb.addEventListener("click", (e: MouseEvent) => {
             const lp = live();
             if (e.button !== 0 || !lp) return;
-            if (shutIn(st.main)) lp._wvPpIfShut(st.win, false);
+            if (shutIn(st.main)) wvIpHostOf(st.main.parentElement).setShut(st.win, false);
             if (e.detail === 2) lp._wvPpIfPin(st, pinOf() === key ? "" : key);
             else lp._wvPpIfGo(st, key);
         });
@@ -743,7 +665,8 @@ class _PeopleIpFormMixin {
     /** Pin the section `key`: every paper opens at it; "" unpins. */
     _wvPpIfPin(st: IpState, key: SecKey | "") {
         quiet(() => Zotero.Prefs.set(WV_PP_IPPIN_PREF, key));
-        for (const b of Array.from(st.nav.children)) wvSetBoolAttr(b, "data-wv-pinned", !!key && b.getAttribute("data-wv-ip-nav") === key);
+        // One choice for every pane: also in the ones drawn already; greyed icons have no pin.
+        for (const w of new Set([st.win, ...pageWins()])) for (const b of Array.from(w.document.querySelectorAll(".wv-pp-ip-nav:not([data-wv-idle]) > [data-wv-ip-nav]"))) wvSetBoolAttr(b, "data-wv-pinned", !!key && b.getAttribute("data-wv-ip-nav") === key);
         if (key) this._wvPpIfGo(st, key);
     }
 
@@ -954,7 +877,7 @@ class _PeopleIpFormMixin {
             this._wvPpIfGrew(st);
             return;
         }
-        const doi = String(st.r.w.doi || "");
+        const doi = String(st.r.w.doi || (st.item ? fieldOf(st.item, "DOI") : ""));
         if (!doi || !P._wvFdOn()) return;
         // Once the selection rests, as the score: a paper left before never asks (_wvPpIfDrop).
         await new Promise<void>((res) => { st.gaTimer = st.win.setTimeout(res, WHY_REST_MS); });
@@ -1032,12 +955,11 @@ function foldsRead(): Map<string, boolean> {
     quiet(() => { s = String(Zotero.Prefs.get(WV_PP_IPFOLDS_PREF) || ""); });
     return new Map(s.split(",").filter((x) => x.includes(":")).map((x) => [x.split(":")[0], x.split(":")[1] === "1"]));
 }
-/** Every window that can hold a researcher's page: the main ones, and their Publications windows. */
+/** Every window that can hold a pane: the main ones, and their Publications windows. */
 function pageWins(): Window[] { return (wvMainWins() as Window[]).flatMap((w) => [w, wvPpPopOf(w)]).filter((w): w is Window => !!w && !w.closed); }
 /** The pane is collapsed where `main`, its part beside the icons, is. Under the list it is shown whole whatever the setting,
  *  and an icon pressed there does not undo it for the other windows (review j7-notes 3, 2026-12-24). */
-const shutIn = (main: Element): boolean => shutOf() && !main.getClientRects().length;
-function shutOf(): boolean { return Zotero.Prefs.get(WV_PP_IPSHUT_PREF) === 1; }
+const shutIn = (main: Element): boolean => wvIpHostOf(main.parentElement).shut() && !main.getClientRects().length;
 function pinOf(): SecKey | "" { const v = String(Zotero.Prefs.get(WV_PP_IPPIN_PREF) || ""); return SECS.some((x) => x.key === v) ? v as SecKey : ""; }
 function foldOf(key: SecKey | typeof ABS_WHOLE, def: boolean): boolean {
     const v = foldsRead().get(key);

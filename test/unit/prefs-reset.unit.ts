@@ -8,7 +8,7 @@ import {
     WV_PR_BRANCH, WV_PR_KEEP_STATE, wvPrKeep, wvPrPlan, wvPrTypeOf, wvPrValidKey, wvPrFileName, wvPrDoc, wvPrSamePrefs,
     wvPrParse, wvPrRestorePlan, wvPrErrText,
 } from "../../src/lib/prefs-reset";
-import { WV_BK_SETTINGS_FORMAT, WV_BK_SCHEMA } from "../../src/lib/backup";
+import { WV_BK_SETTINGS_FORMAT, WV_BK_SCHEMA, wvBkSettingsRecords } from "../../src/lib/backup";
 
 describe("lib/prefs-reset -- what a reset clears and keeps", () => {
     it("a setting is reset: a table pref, a family member, a key the table does not declare", () => {
@@ -17,13 +17,25 @@ describe("lib/prefs-reset -- what a reset clears and keeps", () => {
         }
     });
     it("the window, tab and pane state is kept", () => {
-        for (const k of ["tabGroups", "tabSplits", "pinnedTabs", "pinnedTabNames", "windowState", "windowTitles", "advSearchWindowSize", "readerItemPaneWidth", "paneLock.heights", "people.pane", "people.columns", "groupLibrariesCollapsed", "appLinkHandlersSkipped"]) {
+        for (const k of ["tabGroups", "tabSplits", "pinnedTabs", "pinnedTabNames", "windowState", "windowTitles", "advSearchWindowSize", "readerItemPaneWidth", "paneLock.heights", "people.pane", "people.columns", "groupLibrariesCollapsed", "appLinkHandlersSkipped", "appLinkPromptsSkipped"]) {
             expect(wvPrKeep(k), k).to.equal("state");
         }
     });
     it("the installation's records are kept (the keys a backup leaves out)", () => {
         for (const k of ["_prefsCollapsed", "_reopenOnInit", "windowTitlesMigrated", "defaultChildMigrated", "nextWindowId", "windowsTransferred", "defaultChildLegacyPending"]) {
             expect(wvPrKeep(k), k).to.equal("record");
+        }
+    });
+    it("the app links Weavero itself changed: a reset keeps the list, a restore leaves the one there is, a backup has none", () => {
+        for (const k of ["appLinkHandlersSkipped", "appLinkPromptsSkipped"]) {
+            expect(wvPrPlan([k, "debug"]), k).to.deep.equal({ reset: ["debug"], state: [k], record: [] });
+            // It says what is set in Zotero now: a copy's older one would name other links.
+            for (const own of [true, false]) {
+                expect(wvPrRestorePlan({ [k]: "older", debug: true }, { [k]: "now" }, own), k + ", there is one").to.deep.equal({ set: { debug: true }, clear: [] });
+                expect(wvPrRestorePlan({ [k]: "older" }, {}, own), k + ", there is none").to.deep.equal({ set: {}, clear: [] });
+                expect(wvPrRestorePlan({}, { [k]: "now" }, own), k + ", none in the copy").to.deep.equal({ set: {}, clear: [] });
+            }
+            expect([...wvBkSettingsRecords({ [k]: "x", debug: true }).settings.keys()], k + ", in a backup").to.deep.equal(["debug"]);
         }
     });
     it("a near name is not kept: the match is exact", () => {

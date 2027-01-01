@@ -22,7 +22,7 @@ Drag a tab into the pinned region (or *Pin Tab* in the tab's right-click menu) f
 
 Named, color-coded groups on the tab bar: click to collapse or expand, hover to preview, right-click to rename, recolor, ungroup or close. Right-click a tab → *Group Tab* to start a group, or drag a tab onto another one, hold it there until that one is highlighted, and drop it: the two make a new group (the other tabs slide aside as you drag; stay on the one you want). Add other tabs by dragging them, or with the *Move Tab* submenu, which lists the groups of each window (in a reader window, *Add Tab to Group ▸* does it too); saved groups can be reopened from the "List all tabs" dropdown.
 
-**Groups move between windows as a whole**: drag the group's chip onto any other main or reader window (released anywhere on it) and every member travels with it; drag it onto the desktop to pop the group into a new window of its own.
+**Groups move between windows as a whole**: drag the group's chip onto any other main or reader window (released anywhere on it) and every member travels with it; drag it onto the desktop to pop the group into a new window of its own. One tab moved to another window alone leaves its group, which stays where it is.
 
 ## Split view
 
@@ -100,7 +100,7 @@ Good to know:
 
 ## Moving tabs between windows
 
-- **Several tabs at once**: <kbd>Ctrl/Cmd</kbd>+click to add or remove a tab, <kbd>Shift</kbd>+click for a range, then move or close them together.
+- **Several tabs at once**: <kbd>Ctrl/Cmd</kbd>+click to add or remove a tab, <kbd>Shift</kbd>+click for a range, then move or close them together. *Move Tabs → Move to New Window* puts them all in one new window, in their order. On Zotero 11, closing all the tabs of the only window leaves a library tab, so Zotero does not quit (Windows and Linux).
 - **Moving and tearing off reader tabs**: drag a reader tab into another window, or use *Move to New Window*. For PDFs the move does not reload the document: it keeps the scroll position, the zoom and the text selection (other attachment types reload); the tab keeps its identity.
 - **Drag and drop in the "List all tabs" popup**: reorder tabs, drag them between windows (main or reader) or into groups, with a preview of where they will land, and drag a group's header row to move the whole group. Moves from the popup happen **in the background**: the tab you are reading keeps the focus, and moved tabs arrive unloaded until you select them.
 - **Reopen a closed window or group**: <kbd>Ctrl/Cmd</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>, the matching right-click entry, or the *Recently Closed* list.
@@ -119,7 +119,7 @@ The list is kept on this computer and is still there after a restart. A window y
 
 ## Main windows
 
-- **Several main windows**: open a new main window with <kbd>Ctrl</kbd>+<kbd>N</kbd> (<kbd>⌘N</kbd> on macOS) or *File → New Main Window* (a reader window's File menu has it too; on Windows and Linux the hamburger menu carries the same three entries as the File menu: *New Tab…*, *New Reader Window…*, *New Main Window*; on Zotero 11, whose File menu has its own *New Window*, it starts with *New Tab* alone). With several items selected, their right-click menu gains *Open 3 PDFs in One New Window* (with the real number), to open them, together, in a new main window. Any collection, library or saved search opens in a new main window too: middle-click it, or right-click → *Open in New Window* (<kbd>Shift</kbd>+click and <kbd>Ctrl</kbd>+click keep Zotero's meaning: selecting several collections).
+- **Several main windows**: open a new main window with <kbd>Ctrl</kbd>+<kbd>N</kbd> (<kbd>⌘N</kbd> on macOS) or *File → New Main Window* (a reader window's File menu has it too; on Windows and Linux the hamburger menu carries the same three entries as the File menu: *New Tab…*, *New Reader Window…*, *New Main Window*; on Zotero 11 it starts with Zotero's own *New Tab* and *New Window*). With several items selected, their right-click menu gains *Open 3 PDFs in One New Window* (with the real number), to open them, together, in a new main window. Any collection, library or saved search opens in a new main window too: right-click → *Open in New Window*, or, on Zotero 10, middle-click it (<kbd>Shift</kbd>+click and <kbd>Ctrl</kbd>+click keep Zotero's meaning: selecting several collections).
 - **The collection you were in stays put**: a right-click opens the menu for the row under the pointer (a thin dashed outline marks it) without moving the selection or your items list, through the menu's action too, so a cancelled dialog leaves nothing changed; a sub-collection you create or rename from that menu is outlined where it appears while you stay put (an empty collection is nothing to look at).
 - On Zotero 10, one switch, *Settings → Weavero → Tabs and Windows → Multiple Main Windows → Open new main windows*, turns every route off, Ctrl+N included; *File → New Main Window* also needs the *Tabs Menu* switch. On Zotero 11 the windows are Zotero's own. On Windows, Weavero also works around Zotero's occasional ghost of a right-click menu left on screen while a dialog opened from it is up.
 

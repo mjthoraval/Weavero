@@ -63,6 +63,8 @@ describe("Weavero — references: the list kept from the last reading", function
     async function shut() {
         const r = reader;
         reader = null;
+        // The library's pane, in front once the tab is closed, reads the list of the paper it shows.
+        if (win) win.ZoteroPane.itemsView.selection.clearSelection();
         if (!r) return;
         wvT.closeReaderTab(r);
         assert.ok(await wvT.waitFor(() => !Zotero.Reader._readers.includes(r), 10000, 20), "its tab closed");
@@ -70,6 +72,33 @@ describe("Weavero — references: the list kept from the last reading", function
         assert.ok(await wvT.waitFor(() => !writes.size, 20000, 20), "its writes of the file ended");
     }
     const writes = new Set();
+    /** What was stored as the paper's list since it was last forgotten, by whom and when: said when an opening read none (31 Dec 2026). */
+    const came = /** @type {string[]} */ ([]);
+    let from = "?", forgot = Date.now();
+    /** Set while open() runs; the library's pane waits for it. `reads`: the pane's readings under way. */
+    let turn = /** @type {Promise<void> | null} */ (null);
+    const reads = new Set();
+    function noted() {
+        for (const [m, who] of [["_wvRefsCachedEntries", "the library's pane, from the structure"], ["_wvRefsStoredEntries", "the library's pane, from the index"]]) {
+            if (Object.hasOwn(wv, m)) continue;
+            const was = wv[m];
+            wv[m] = async function (...a) {
+                if (a[0] !== att.id) return was.apply(this, a);
+                // While open() runs, the library's pane has the list the reader read, as when the reader is first: the pane was first in
+                // one run of three (its list 257 ms after it was forgotten, 31 Dec 2026) and the reader then read none.
+                if (turn) { await turn; const known = now(); if (known) return known; }
+                const p = was.apply(this, a);
+                reads.add(p);
+                try { const l = await p; if (l) from = who; return l; }
+                finally { reads.delete(p); }
+            };
+        }
+        const map = /** @type {any} */ (wv._wvRefsEntriesNow);
+        if (map && !Object.hasOwn(map, "set")) map.set = function (k, l) {
+            if (k === att.id) came.push("+" + (Date.now() - forgot) + " ms, " + (wv._wvRefsListEarly(l) ? "the kept file, " : "") + from + ", " + l.length);
+            return Object.getPrototypeOf(this).set.call(this, k, l);
+        };
+    }
     /** `doc` in the place of the file. The case before may have ended with its tab open and its write under way: that one would end over `doc`. */
     const put = async (doc) => { await shut(); await IOUtils.writeUTF8(wv._wvCbEntPath(att.id), JSON.stringify(doc), { compress: true }); };
     const isWhole = () => { const l = now(); return !!l && l.length > 0 && !wv._wvRefsListEarly(l); };
@@ -77,14 +106,25 @@ describe("Weavero — references: the list kept from the last reading", function
     /** The PDF opened as in a new session: nothing of its list known. Every list it had, in order, `early` or not. */
     async function open() {
         await shut();
-        wv._wvRefsForget(att.id);
+        noted();
+        let read = () => {};
+        turn = new Promise((ok) => { read = ok; });
         const seen = [], had = wv._wvRefsEntries;
-        wv._wvRefsEntries = async function (...a) { const r = await had.apply(this, a); seen.push({ list: r, early: this._wvRefsListEarly(r), text: bare(r) }); return r; };
+        let opened = 0;
         try {
+            assert.ok(await wvT.waitFor(() => !reads.size, 20000, 20), "the library's pane reads no list now");
+            await wvT.sleep(50);   // fixed-wait: what it had read is stored in a step of its own
+            came.length = 0;
+            from = "?";
+            forgot = Date.now();
+            wv._wvRefsForget(att.id);
+            wv._wvRefsEntries = async function (...a) { const r = await had.apply(this, a); from = "the reader"; seen.push({ list: r, early: this._wvRefsListEarly(r), text: bare(r) }); return r; };
+            opened = Date.now() - forgot;
             reader = await wvT.openReaderTab(att.id);
             assert.ok(await wvT.waitFor(isWhole, 60000, 50), "its list is there, whole");
         }
-        finally { delete wv._wvRefsEntries; }
+        finally { delete wv._wvRefsEntries; turn = null; read(); }
+        assert.isAbove(seen.length, 0, "fixture: the reader read its list, nobody before it; " + "stored: " + (came.join("; ") || "nothing") + "; opened at +" + opened + " ms, the library shows the paper " + win.ZoteroPane.getSelectedItems(true).includes(parent.id));
         return seen;
     }
 
@@ -94,7 +134,7 @@ describe("Weavero — references: the list kept from the last reading", function
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
-        for (const m of ["_wvRefsEntries", "_wvRefsForget", "_wvRefsListEarly", "_wvCbEntPath", "_wvCbPass", "_wvCbKeptDoc", "_wvRefsKeptWrite"]) wvT.method(m);
+        for (const m of ["_wvRefsEntries", "_wvRefsForget", "_wvRefsListEarly", "_wvCbEntPath", "_wvCbPass", "_wvCbKeptDoc", "_wvRefsKeptWrite", "_wvRefsListAwaited"]) wvT.method(m);
         const write = wv._wvRefsKeptWrite;
         wv._wvRefsKeptWrite = function (...x) {
             const p = write.apply(this, x), off = () => writes.delete(p);
@@ -117,6 +157,8 @@ describe("Weavero — references: the list kept from the last reading", function
     after(async function () {
         await shut();
         delete wv._wvRefsKeptWrite;
+        for (const m of ["_wvRefsCachedEntries", "_wvRefsStoredEntries"]) delete wv[m];
+        if (wv._wvRefsEntriesNow) delete (/** @type {any} */ (wv._wvRefsEntriesNow)).set;
         win.Zotero_Tabs.select("zotero-pane");
         await wvT.erase(...made.slice().reverse());
         await wv._wvRefsIndexEnsure();
@@ -174,22 +216,28 @@ describe("Weavero — references: the list kept from the last reading", function
     it("a kept list whose texts are not the structure's: drawn once more, then gone from the file, so the next opening reads the structure first", async function () {
         const d = await file(), text = d.x[0] + " Not in the PDF.";
         d.x[0] = text;
-        await put(d);
-        const seen = await open();
-        assert.isTrue(seen[0].early, "fixture: the changed list is taken first");
-        assert.include(seen[0].list[0].text, "Not in the PDF.", "fixture: with its own text");
-        assert.ok(await wvT.waitFor(() => isWhole() && bare(now()) === plain, 30000, 50), "the structure's list stands");
-        const f = await fileWhen((x) => !x.d, 20000);
-        assert.ok(f, "the list is gone from the file");
-        assert.equal(f.x[0], text, "its texts are the index's to write");
-        const next = await open();
-        assert.isFalse(next[0].early, "the structure first");
-        assert.ok(next.every((x) => x.text === plain), "one list, drawn once");
-        d.x[0] = texts[0];
-        delete d.d;
-        await put(d);
-        await open();
-        assert.ok(await fileWhen((x) => !!x.d, 20000), "with the right texts the list is kept again");
+        let back = null;
+        try {
+            await put(d);
+            const seen = await open();
+            assert.isTrue(seen[0].early, "fixture: the changed list is taken first");
+            assert.include(seen[0].list[0].text, "Not in the PDF.", "fixture: with its own text");
+            assert.ok(await wvT.waitFor(() => isWhole() && bare(now()) === plain, 30000, 50), "the structure's list stands");
+            const f = await fileWhen((x) => !x.d, 20000);
+            assert.ok(f, "the list is gone from the file");
+            assert.equal(f.x[0], text, "its texts are the index's to write");
+            const next = await open();
+            assert.isFalse(next[0].early, "the structure first");
+            assert.ok(next.every((x) => x.text === plain), "one list, drawn once");
+        }
+        finally {   // the next cases read this file
+            d.x[0] = texts[0];
+            delete d.d;
+            await put(d);
+            await open();
+            back = await fileWhen((x) => !!x.d, 20000);
+        }
+        assert.ok(back, "with the right texts the list is kept again");
     });
 
     it("a reference whose item the user chose: from the first moment of the next opening its answer is the chosen item, and after Let Weavero Decide never that choice", async function () {
@@ -304,11 +352,14 @@ describe("Weavero — references: the list kept from the last reading", function
 
     // A reading that fails (Zotero's worker, a file busy): nothing asked for the list again, the section stayed away until
     // something drew it anew 30 s later or more (52 s once, 2026-12-27). `bad`: how many readings fail.
+    // Nothing kept stands for them: the index's own pass (cited-by.ts START_DELAY_MS, 30 s after the start, when this comes in a
+    // run of this file alone) writes the file taken away here, and the list was there with no reading: 4 runs of 5, 2026-12-30.
     async function failing(bad, until) {
-        const had = wv._wvRefsWalk, was = win.ZoteroContextPane.collapsed, reads = [];
+        const had = wv._wvRefsWalk, was = win.ZoteroContextPane.collapsed, reads = [], kept = wv._wvCbKeptDoc;
         await shut();
         wv._wvRefsForget(att.id);
         await IOUtils.remove(wv._wvCbEntPath(att.id), { ignoreAbsent: true });
+        wv._wvCbKeptDoc = async function (a) { return a && a.id === att.id ? null : kept.call(this, a); };
         wv._wvRefsWalk = function (s, id, ...a) {
             if (id === att.id) { reads.push(Date.now()); if (reads.length <= bad) throw new Error("wvT: a reading that fails"); }
             return had.call(this, s, id, ...a);
@@ -320,7 +371,7 @@ describe("Weavero — references: the list kept from the last reading", function
             assert.ok(await wvT.waitFor(() => reads.length > 0, 20000, 20), "read once");
             await until({ reads, rows });
         }
-        finally { delete wv._wvRefsWalk; win.ZoteroContextPane.collapsed = was; }
+        finally { delete wv._wvCbKeptDoc; delete wv._wvRefsWalk; win.ZoteroContextPane.collapsed = was; }
     }
 
     it("a reading that fails once: read again by itself, a moment later the list is there", async function () {
@@ -341,8 +392,11 @@ describe("Weavero — references: the list kept from the last reading", function
             assert.ok(await wvT.waitFor(() => reads.length === 2, 8000, 20), "read again");
             await wvT.sleep(5000);   // fixed-wait: nothing more is to happen
             assert.equal(reads.length, 2, "then not before half a minute");
+            const awaited = () => { const l = now(); return l ? wv._wvRefsListAwaited(l) : null; };
+            assert.deepEqual([now() && now().length, awaited()], [0, true], "the PDF's list is still awaited (cite-zones.ts holds the doubtful links)");
             assert.ok(await wvT.waitFor(() => reads.length === 3, 35000, 50), "once more");
             assert.isAtLeast(reads[2] - reads[1], 29000);
+            assert.ok(await wvT.waitFor(() => awaited() === false, 5000, 20), "no longer awaited: " + awaited());
             const sec = win.document.querySelector('#zotero-context-pane item-details[data-tab-id="' + win.Zotero_Tabs.selectedID + '"] item-pane-custom-section[data-pane$="weavero-references"]');
             assert.ok(await wvT.waitFor(() => sec && !sec.hidden, 5000, 20), "the section is there");
             sec.closest("item-details").scrollToPane(wv._wvRefsSecKey, "instant");
@@ -402,7 +456,8 @@ describe("Weavero — references: the list kept from the last reading", function
             going = false;
             if (look) await look;
             if (own) wv._wvRefsLoad = had; else delete wv._wvRefsLoad;
-            win.ZoteroContextPane.collapsed = was;
+            // In the library's pane nothing of it was changed: set there, Zotero shows a PDF's pane beside the library's.
+            if (!pane) win.ZoteroContextPane.collapsed = was;
         }
     }
 
@@ -432,19 +487,24 @@ describe("Weavero — references: the list kept from the last reading", function
     });
 
     it("the same in the library's pane, no PDF open: the line, no end-less asking, and the paper selected again a little later shows its list", async function () {
-        let builds = 0, bad = true;
-        await withLoad(async (go) => { builds++; if (bad) throw new Error("wvT: the library cannot be read"); return go(); }, async ({ saw, rows }) => {
+        let builds = 0, bad = true, fails = 0, failedAt = 0;
+        await withLoad(async (go) => { builds++; if (bad) { fails++; failedAt = Date.now(); throw new Error("wvT: the library cannot be read"); } return go(); }, async ({ saw, rows }) => {
             assert.ok(await wvT.waitFor(() => saw.some((s) => /could not read your library.*Select or open the paper again/.test(s[1])), 30000, 50), "the line: " + JSON.stringify(saw) + ", builds " + builds);
             const n = builds;
             await wvT.sleep(3000);   // fixed-wait: nothing more is to happen
             assert.isAtMost(builds - n, 2, "the index built again and again");
             assert.equal(rows(), 0);
             bad = false;
-            await wvT.sleep(18000);   // fixed-wait: the pause after a failure, 20 s
+            // Looked at before the pause after a failure (20 s or more) is over: after it another part may ask for the index, and the list then
+            // comes by itself, as the next case wants it (red with 3 rows, 31 Dec 2026).
+            await wvT.sleep(14000);   // fixed-wait: within that pause
             assert.equal(rows(), 0, "nothing asked by itself");
+            // As long as so many failures in a row give (lib/index-wait.ts WV_INDEX_WAITS): a tab still being prepared can add one.
+            const pause = [0, 20000, 40000, 60000][Math.min(fails, 4) - 1];
+            await wvT.sleep(Math.max(0, failedAt + pause - Date.now()) + 500);   // fixed-wait: the rest of it
             await win.ZoteroPane.selectItem(made[1].id);
             await win.ZoteroPane.selectItem(parent.id);
-            assert.ok(await wvT.waitFor(() => rows() >= ENTRIES.length, 30000, 50), "the list is drawn: " + JSON.stringify(saw) + ", builds " + builds);
+            assert.ok(await wvT.waitFor(() => rows() >= ENTRIES.length, 30000, 50), "the list is drawn: " + JSON.stringify(saw) + ", builds " + builds + ", failed " + fails);
             assert.ok(await wvT.waitFor(() => !win.document.querySelector(".wv-refs-sec-reading"), 5000, 20), "no line beside it");
         }, true);
     });
@@ -455,7 +515,7 @@ describe("Weavero — references: the list kept from the last reading", function
             assert.ok(await wvT.waitFor(() => saw.some((s) => /could not read your library/.test(s[1])), 30000, 50), "the line: " + JSON.stringify(saw));
             assert.equal(rows(), 0);
             bad = false;
-            assert.ok(await wvT.waitFor(() => wv._wvRefsIndexNow(), 40000, 200), "the index, asked for by another part");
+            assert.ok(await wvT.waitFor(() => wv._wvRefsIndexNow(), 70000, 200), "the index, asked for by another part");   // the longest pause, 60 s, and the 5 s Cited By's pass leaves after it
             assert.ok(await wvT.waitFor(() => rows() >= ENTRIES.length, 10000, 50), "the list is drawn: " + JSON.stringify(saw));
             assert.ok(await wvT.waitFor(() => !win.document.querySelector(".wv-refs-sec-reading"), 5000, 20), "no line beside it");
         }, true);

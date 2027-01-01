@@ -28,6 +28,7 @@
 import { wvPpFold, wvPpHanWhole, wvPpLastKeyOf, wvPpNameKey, wvPpNameMatch } from "./people-record";
 import { wvCbRun, wvStepClock } from "./ref-citedby";
 import type { WvCbSteps } from "./ref-citedby";
+import { wvDoiEscaped } from "./ref-match";
 
 /** One item of the researcher's, as the pane reads it. `mine`: in the user's
  *  own library. `type`: Zotero's item type name ("journalArticle"; "" when
@@ -118,12 +119,14 @@ export const WV_PW_TAB_CAPS: Required<WvPwCaps> = { coauthors: 12, venues: 8, co
 
 /** A DOI as written in a field, an Extra line or an address: lower case, no
  *  "https://doi.org/" nor "doi:"; "" when it is no DOI. An address's escapes are undone ("%23" is "#"): Add from a Citing
- *  Papers row's menu reads the DOI back from the address (joinrev141, 2026-12-23). A bare DOI's "%" is its own. */
+ *  Papers row's menu reads the DOI back from the address (joinrev141, 2026-12-23). A bare DOI's "%" is its own,
+ *  unless its "/" is written "%2F". */
 export function wvPwDoi(s: string): string {
     let v = String(s || "").trim().toLowerCase();
     const bare = v.replace(/^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\//, "");
     if (bare !== v) { v = bare; try { v = decodeURIComponent(bare).toLowerCase(); } catch (e) {} }
     v = v.replace(/^doi:\s*/, "");
+    if (/^10\.\d+%2f\S+$/.test(v)) v = wvDoiEscaped(v).toLowerCase();
     return /^10\.\d{4,9}\/\S+$/.test(v) ? v : "";
 }
 

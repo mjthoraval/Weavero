@@ -95,8 +95,42 @@ describe("Weavero — drag overlays: a second show restores the first drag's loc
             assert.isBelow(locks.length, 6, "only scroll containers, not the 6,000 overflowing/inline elements: " + ids.slice(0, 8).join(","));
             assert.isBelow(ms, 2000, "bounded: " + ms + " ms for 6,000+ elements");
         } finally {
-            for (const l of locks) { try { l.el.style.overflow = l.prev || ""; } catch (_) {} }
+            // The main window's own scrollers are among them: the item pane stayed unscrollable for every file after this one, when it
+            // showed an item (pane-lock.spec.js, 2026-12-31). Given back as they were, by the plugin's own way.
+            wv._wvReaderLocksByInstance = new Map([[stand, locks]]);
+            wv._wvHideReaderDragOverlays();
             try { big.remove(); } catch (_) {}
         }
+        const held = locks.filter(({ el, prev }) => prev.some(([p, v]) => el.style.getPropertyValue(p) !== v)).map(({ el }) => el.id || el.className || el.localName);
+        assert.deepEqual(held, [], "each scroller of the window has its own style again");
     });
+
+    // A second reading of 1.4.0, 2026-12-31 (02-11A n. 3): the page's own `overflow-y: auto`, written alone or with
+    // !important, did not come back after a tab drag, and the part of the page no longer scrolled.
+    for (const own of ["overflow-y: auto", "overflow-x: scroll; overflow-y: hidden", "overflow: auto !important", "overflow-x: auto !important; overflow-y: scroll", "overflow: var(--wv-test-none, auto)", ""]) {
+        it("its own style is the same after a drag: " + (own || "none, a scroller by a rule"), () => {
+            const doc = Zotero.getMainWindow().document, el = div.cloneNode(true);
+            el.id = "wv-test-scroller-2";
+            el.setAttribute("style", "position: fixed; left: 0px; top: 0px; width: 60px; height: 40px; " + own);
+            const rule = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+            rule.textContent = own ? "" : "#wv-test-scroller-2 { overflow: auto; }";
+            doc.documentElement.append(rule, el);
+            const now = () => ["overflow", "overflow-x", "overflow-y"].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)].join(" ").trim());
+            const was = now();
+            Zotero.Reader._readers.push(fake);
+            try {
+                wv._wvShowReaderDragOverlays();
+                const cs = doc.defaultView.getComputedStyle(el);
+                assert.deepEqual([cs.overflowX, cs.overflowY], ["hidden", "hidden"], "locked meanwhile");
+                wv._wvHideReaderDragOverlays();
+                assert.deepEqual(now(), was);
+            }
+            finally {
+                const rs = Zotero.Reader._readers, i = rs.indexOf(fake);
+                if (i !== -1) rs.splice(i, 1);
+                el.remove();
+                rule.remove();
+            }
+        });
+    }
 });

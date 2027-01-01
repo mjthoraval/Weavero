@@ -62,7 +62,7 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         "previewEntryHighlight",
         // References in your library: the citation popup, the reference list's
         // marks, the item pane section (branch refs, 2026-11-18).
-        "enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy",
+        "enableReferences", "referencesBibliographyMarks", "referencesAuthorCard", "referencesSection", "referencesCitedBy",
         // The reference card's open buttons, each a tick (DEC-55, card138, 2026-12-17).
         "referencesCardTab", "referencesCardSplit", "referencesCardWindow", "referencesCardExternal", "referencesCardOnline",
         // Build Zotero's structure data for all PDFs (citations M5): its checkbox has no
@@ -112,7 +112,7 @@ describe("Weavero — Settings prefs have registered defaults", () => {
         "outlinePageNumbers", "readerItemPane", "readerOutlineTakeover", "readerPageLayers", "readerPageColors", "readerPagePreviews", "recolorAmLinks",
         "showLibraryBookmarksInReader", "windowIcons", "itemPaneStickyHeaders", "enableTagsRelatedScope",
         "noteOutline", "noteFolding", "splitViewFooter", "previewEntryHighlight",
-        "enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy",
+        "enableReferences", "referencesBibliographyMarks", "referencesAuthorCard", "referencesSection", "referencesCitedBy",
         // The reference card's open buttons, each a tick (DEC-55, card138, 2026-12-17).
         "referencesCardTab", "referencesCardSplit", "referencesCardWindow", "referencesCardExternal", "referencesCardOnline",
         // enablePeople and collectionsFunnel: on by default in every build since 1.3.0 (MJT 2026-12-08;

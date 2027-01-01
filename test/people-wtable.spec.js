@@ -323,14 +323,27 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
                 await frame();
                 check(order.join());
             }
-            // The You record's page: a Count as My Paper box before each type icon.
+            // The You record's page: the same rows, nothing before the type icon.
             Zotero.Prefs.clear(T);
             wv._wvPeopleWtRebuild(win);
             rec.self = true;
             wv._wvPeopleTabRender(win);
-            assert.isOk(await wvT.waitFor(() => (rowOf(Wid(1)) && rowOf(Wid(1)).querySelector(".wv-pp-wown") ? true : null), 8000, 40), "the boxes of the You record");
+            assert.isOk(await wvT.waitFor(() => (q("[data-wv-pp-counted]") && rowOf(Wid(1)) ? true : null), 8000, 40), "the page of the You record");
             await frame();
+            assert.isNull(host().querySelector("input"), "no box on its rows");
             check("the You record");
+            // A paper of your libraries: the entry at the end of its own menu, one separator before it.
+            Object.getPrototypeOf(wv)._wvPeopleWorkMenu.call(wv, win, rowOf(Wid(3)), [10, 10]);
+            const mi = await wvT.waitFor(() => doc.querySelector("menupopup [data-wv-citing-own]"), 5000, 30);
+            assert.isOk(mi, "the entry in the menu of a paper you have");
+            const pop = mi.closest("menupopup");
+            try {
+                assert.strictEqual(mi.getAttribute("label"), "Not My Paper");
+                assert.isAbove(pop.querySelectorAll("menuitem").length, 1, "with the menu's own");
+                const l = Array.from(pop.children).filter((x) => !x.hidden).map((x) => x.localName);
+                assert.notMatch(l.join(), /menuseparator,menuseparator|^menuseparator|menuseparator$/, "no separator doubled or at an end");
+            }
+            finally { pop.hidePopup(); }
         }
         finally {
             delete rec.self;
@@ -341,7 +354,7 @@ describe("Weavero — Researchers: the Publications are a Zotero-style table", f
             Zotero.Prefs.clear(T);
             wv._wvPeopleTabRender(win);
             wv._wvPeopleWtRebuild(win);
-            await wvT.waitFor(() => (rowOf(Wid(1)) && !rowOf(Wid(1)).querySelector(".wv-pp-wown") ? true : null), 8000, 40);
+            await wvT.waitFor(() => (rowOf(Wid(1)) && !q("[data-wv-pp-counted]") ? true : null), 8000, 40);
         }
     });
 

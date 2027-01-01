@@ -148,12 +148,10 @@ describe("Weavero — Shift+click on a link: a second reader window", function (
         const reader = await openSource(true);
         assert.isOk(reader, "the source reader window opened");
         await wv._wvOpenInDupWindow(reader, LOC);
-        assert.isFalse(reader._wvDupReader === reader, "the reader is never its own duplicate");
-        assert.isFalse(navigated.includes(reader), "the source pane is never driven");
-        // Zotero 11 opens a window of its own for it. Zotero 9/10 open no second
-        // ReaderWindow of a document already in one (Reader.open hands that one
-        // back), so there the Shift+click does nothing rather than move the source.
-        if (native) assertPair(reader, "Zotero 11");
+        // Zotero 11 opens a window of its own for it. Zotero 9/10 open no second ReaderWindow of a document already in
+        // one (Reader.open hands that one back): a main window's tab is its pair there (2026-12-27; until then the
+        // Shift+click did nothing).
+        assertPair(reader, "from a reader window");
     });
 });
 

@@ -56,9 +56,23 @@ describe("lib/ref-other-work -- the reference prints another DOI than the item's
 
 describe("lib/ref-other-work -- the volume, the first page and the name of another paper", () => {
     const wine: Part = { title: "Bubbles in invented glasses of cider", first: "Pine", date: "2008", publicationTitle: "Journal of Invented Rain", volume: "12", pages: "101-9", itemType: "journalArticle" };
-    it("another title in another journal", () => {
-        expect(named("L. Pine, “Turbulence in the upper air of planets,” Astral Air 12, 101 (2008).", wine)).to.equal("");
-        expect(named("Pine, L. 2009 Turbulence in the upper air of planets. Astral Air 12, 101.", wine)).to.equal("");
+    it("another title in another journal: the item all the same with its year and its first author, not without", () => {
+        // Kept on purpose (2026-12-30): with the volume, the first page and the year right, a title and a journal read as others were
+        // misread every time, 13 right against 0 wrong in 194,567 references (measured without asking the surname).
+        expect(named("L. Pine, “Turbulence in the upper air of planets,” Astral Air 12, 101 (2008).", wine)).to.equal("volpage 1");
+        expect(named("Pine, L. 2009 Turbulence in the upper air of planets. Astral Air 12, 101.", wine), "another year").to.equal("");
+        expect(named("L. Pyne, “Turbulence in the upper air of planets,” Astral Air 12, 101 (2008).", wine), "another surname").to.equal("");
+        expect(named("L. Pine, “Turbulence in the upper air of planets,” Astral Air 12, 101 (2008). doi:10.6666/ia.55", { ...wine, DOI: "10.5555/jir.2008.101" }), "another DOI").to.equal("");
+    });
+    it("a title printed in English, the item's in French, its journal by initials", () => {
+        const cidre: Part = { ...wine, title: "Sur les bulles dans les verres de cidre", publicationTitle: "Comptes rendus hebdomadaires des séances de l'Académie des pluies" };
+        expect(named("Pine, L. 2008 On the bursting of cider foam. C.R. Acad. Pluies 12, 101–109.", cidre)).to.equal("volpage 1");
+    });
+    it("no title printed, the journal read as one", () => {
+        expect(named("Pine, L. (2008). Bulletin of the Astral Society for the Upper Air, 12, 101-109.", wine)).to.equal("volpage 1");
+    });
+    it("a text layer misread", () => {
+        expect(named("Pine, L. 2008 Bubb1es ln lnvemted g1asses 0f c1der. J. lmv. Raln 12, 101–109.", wine)).to.equal("volpage 1");
     });
     it("another title in the item's journal: a title translated or miscopied", () => {
         expect(named("L. Pine, “Turbulence in the upper air of planets,” J. Inv. Rain 12, 101 (2008).", wine)).to.equal("volpage 1");

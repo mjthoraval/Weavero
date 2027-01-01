@@ -6,6 +6,7 @@
 
 import { wvAccentsHome } from "./accent-apart";
 import { PARTICLES } from "./cite-zones";
+import { wvRcHash } from "./ref-choices";
 import type { WvRefEntry } from "./ref-list";
 
 /** How far above an entry's first line a destination point may sit and
@@ -70,20 +71,39 @@ export function wvRefsNumbered(entries: ReadonlyArray<WvRefEntry>): boolean {
     return es.filter((e) => wvRefLabelNum(e.label) !== null).length * 2 > es.length;
 }
 
+/** The list the entry at `at` stands in, as [from, to): a book prints one after each chapter, numbered from the start
+ *  again. A new one begins where the numbers fall back and go on from there; a number misread in the middle of a list
+ *  ("12", "1", "14"), or printed twice, begins none. */
+function listAround(es: ReadonlyArray<WvRefEntry>, at: number): [number, number] {
+    const ns: Array<[number, number]> = [];
+    es.forEach((e, i) => { const n = e.endnote || e.part ? null : wvRefLabelNum(e.label); if (n !== null) ns.push([i, n]); });
+    const follows = (k: number) => k < ns.length && ns[k][1] > ns[k - 1][1] && ns[k][1] - ns[k - 1][1] <= 2;
+    let from = 0;
+    for (let k = 1; k < ns.length; k++) {
+        const [i, n] = ns[k];
+        if (n >= ns[k - 1][1] || !follows(k + 1) || (n > 3 && !follows(k + 2))) continue;
+        if (i > at) return [from, i];
+        from = i;
+    }
+    return [from, es.length];
+}
+
 /** The entries a citation group names, `entry` (the one its link landed on) among
  *  them, in the group's order: [entry] when the group names no other. Only in a
- *  numbered list, each number its own entry's. */
+ *  numbered list, each number its own entry's, of the list `entry` stands in: "[1, 29]" of the second chapter showed
+ *  the first chapter's 29 (2 links in 2 of 2,562 papers, 2026-12-31). A number that list does not have names none. */
 export function wvRefsCardGroupEntries(entries: WvRefEntry[], entry: WvRefEntry, groupText: string): WvRefEntry[] {
     const own = wvRefLabelNum(entry && entry.label);
     if (own === null || !wvRefsNumbered(entries) || !wvRefsCardNumberLike(groupText)) return [entry];
     const ns = wvRefsCardNumbers(groupText);
     if (ns.length < 2 || ns.indexOf(own) < 0) return [entry];
+    const at = entries.indexOf(entry), mine = at < 0 ? entries : entries.slice(...listAround(entries, at));
     const out: WvRefEntry[] = [];
     const seen = new Set<number>();
     for (const n of ns) {
         if (seen.has(n)) continue;
         seen.add(n);
-        const e = n === own ? entry : (entries || []).find((x) => wvRefLabelNum(x.label) === n);
+        const e = n === own ? entry : mine.find((x) => wvRefLabelNum(x.label) === n);
         if (e && e.text) out.push(e);
     }
     return out.length ? out : [entry];
@@ -398,4 +418,24 @@ export function wvRefEntryPosition(e: WvRefEntry): WvRefPos | null {
     const next = rs.filter((b) => num(b[0]) === p0 + 1).map((b) => [num(b[1]), num(b[2]), num(b[3]), num(b[4])]);
     if (next.length) pos.nextPageRects = next;
     return pos;
+}
+
+/** A reference as Zotero's reader gives one to its popup (semantic-overlays.mjs getReferenceData). */
+export interface WvRefShown {
+    sourceKey: string;
+    position: WvRefPos;
+    text: string;
+    chars: Array<{ c: string }>;
+}
+
+/** The entry `e` as such a reference; null when it has no place on a page. `sourceKey`: the popup zotero/reader#265
+ *  prepares keeps its rows by it, and rows without one would be a single row. Zotero's own is the reference's path in
+ *  its structure data; ours says "wv", the entry's place, and its text (the works of one entry share the place). The
+ *  same entry gives the same key, whoever makes the reference. Read by no Zotero released by 2026-12-27. */
+export function wvRefShown(e: WvRefEntry): WvRefShown | null {
+    const position = wvRefEntryPosition(e);
+    if (!position) return null;
+    const text = String(e.text || "");
+    const at = [position.pageIndex, ...position.rects[0].map((v) => Math.round(v))].join(",");
+    return { sourceKey: "wv:" + at + ":" + wvRcHash(text), position, text, chars: Array.from(text).map((c) => ({ c })) };
 }

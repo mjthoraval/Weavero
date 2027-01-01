@@ -140,16 +140,22 @@ export function wvRefsReadingOn(id: number | undefined, pane = false): boolean {
     return !!r && r.on && (!pane || !!r.lib);
 }
 
-/** The line of attachment `id` in the section's `body` and nothing else of a list, or no line (`id` null: the list is
- *  there). Whether it is there. */
-export function wvRefsReadingDraw(body: Element, doc: Document, id: number | null): boolean {
-    const old = body.querySelector<HTMLElement>(":scope > .wv-refs-sec > ." + CLS), r = id === null || !wvRefsReadingOn(id) ? undefined : readings.get(id);
-    if (!r) { if (old) old.remove(); return false; }
-    if (old && r.lines.has(old)) { if (r.lib) old.textContent = words(r); return true; }
-    const host = body.querySelector(":scope > .wv-refs-sec") || wvHtmlEl(doc, "div", "wv-refs-sec", undefined, body) as HTMLElement;
-    // Another paper's list, still drawn: this one's is not known yet.
+/** The section's box without its rows, as if never drawn. */
+function bare(host: Element | null): void {
+    if (!host) return;
     host.replaceChildren();
     for (const a of ["data-wv-refs-sig", "data-wv-refs-base"]) host.removeAttribute(a);
+}
+
+/** The line of attachment `id` in the section's `body` and nothing else of a list, or no line (`id` null). `other`: the rows drawn
+ *  there are another paper's, and this one's are not known yet: they go, line or not. Whether what was drawn is gone.
+ *  Guard: test/refs-old-rows.spec.js. */
+export function wvRefsReadingDraw(body: Element, doc: Document, id: number | null, other = false): boolean {
+    const old = body.querySelector<HTMLElement>(":scope > .wv-refs-sec > ." + CLS), r = id === null || !wvRefsReadingOn(id) ? undefined : readings.get(id);
+    if (!r) { if (old) old.remove(); if (other) bare(body.querySelector(":scope > .wv-refs-sec")); return other; }
+    if (old && r.lines.has(old)) { if (r.lib) old.textContent = words(r); return true; }
+    const host = body.querySelector(":scope > .wv-refs-sec") || wvHtmlEl(doc, "div", "wv-refs-sec", undefined, body) as HTMLElement;
+    bare(host);
     r.lines.add(wvHtmlEl(doc, "div", "wv-refs-sec-approx " + CLS, words(r), host) as HTMLElement);
     return true;
 }

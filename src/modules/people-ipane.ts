@@ -30,6 +30,7 @@
 
 import type { WvRtOf } from "./retraction";
 import { wvLivePlugin } from "../lib/live";
+import { WV_ACCENT_FILL, WV_ACCENT_INK } from "../lib/on-accent";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl } from "../lib/dom";
 import { wvSvgEl } from "../lib/svg";
@@ -38,7 +39,11 @@ import { WV_PP_SRC_LINE } from "./people-pane";
 import type { WvPpEpmcRow } from "./people-epmc";
 import { WvPpWork } from "../lib/people-sources";
 import { wvMenuItem } from "../lib/menu";
+import { wvAtIdentifier, type WvAtIds } from "../lib/add-target";
 import type { WvRefsHit } from "./refs";
+import { WV_IP_BASE_CSS, WV_IP_PARTS_CSS } from "./people-ipcss";
+import { wvIpHostOf } from "./people-iphost";
+import type { WvIpCtx } from "./people-iphost";
 import { CHEVRON_8_D, WvRefsMarkKind, refsCardActIcon, refsCardActs, refsLibs, refsMarkClosesMenu, refsMarkPressed, refsReaderAtt, wvRefsBtnCSS, wvRefsBtnOff,
     wvRefsAbsMore, wvRefsDrawMark, wvRefsExternal, wvRefsMarkExternal, wvRefsMarkMissing } from "./refs";
 
@@ -66,6 +71,8 @@ declare const Zotero: WvZotero;
 
 /** A paper's mark: References', or "lib", a copy in a library Zotero has not loaded, so with or without a file is not known. */
 export type WvPpMarkKind = WvRefsMarkKind | "lib";
+/** On the You record's works (citing.ts): counted as your paper, whose, and `out`, taken out by hand -- not by its type. */
+export interface WvPpOwn { on: boolean; rec: string; out: boolean }
 /** One publication of the list, as people.ts _wvPeopleWorkInfo makes it (the fields read here). */
 export interface WvPpWorkRowLike {
     w: WvPpWork;
@@ -82,6 +89,7 @@ export interface WvPpWorkRowLike {
     unread?: { read: number; total: number };
     /** What Europe PMC has of it (people-epmc.ts). */
     epmc?: WvPpEpmcRow;
+    own?: WvPpOwn;
 }
 /** A drawn row's publication and its open action (people.ts _wvPeopleWorkRow). */
 export const wvPpWorkRowOf = new WeakMap<Element, { r: WvPpWorkRowLike; open: (e: MouseEvent | KeyboardEvent) => void }>();
@@ -94,6 +102,12 @@ export const wvPpMatchAmb = new Map<string, number[]>();
 
 /** A publication as the retraction mark asks about it (retraction.ts): your copies when the match is sure, its DOI, its PMID. */
 export const wvPpRtOf = (r: WvPpWorkRowLike): WvRtOf => ({ ids: r.ids && !wvPpMatchAmb.has(r.w.id) ? r.ids : null, doi: r.w.doi, pmid: r.epmc ? r.epmc.pmid : null });
+/** What Add looks a publication up by: its DOI, else its PubMed number (OpenAlex's, or Europe PMC's). Null: a library of yours has it, or it
+ *  has neither. */
+export function wvPpAddIds(r: WvPpWorkRowLike): WvAtIds | null {
+    const ids: WvAtIds = { doi: r.w.doi || "", pmid: r.w.pmid || (r.epmc && r.epmc.pmid) || "" };
+    return (r.ids && r.ids.length) || !wvAtIdentifier(ids) ? null : ids;
+}
 
 /** A paper's mark on the researcher's lists -- Publications, Latest publications, Citing Papers, the offline list --, ONE
  *  drawing with References' (citehead140 part 2): the dot or the ring; the small library badge when no copy is in My
@@ -118,9 +132,8 @@ export function wvPpMarkDraw(doc: Document, mk: HTMLElement, r: { kind: WvPpMark
     mk.setAttribute("title", unsure ? tip + "\n" + wvStr("weavero-citedby-uncertain", null, null) : tip);
 }
 
-/** The stand-in "reader" the References' functions take (refs.ts _wvRefsMenu / _wvRefsAct):
- *  this tab of this window, no citing paper. */
-interface WvPpRefsCtx { wvLib: boolean; itemID: number; _window: Window; tabID: string | null; type: string }
+/** This tab of this window (people-iphost.ts). */
+type WvPpRefsCtx = WvIpCtx;
 interface WvPpIpView { sel: string | null; wsel?: { rec: string; id: string } | null }
 interface WvPpIpHost {
     _wvDestroyed?: boolean;
@@ -134,6 +147,7 @@ interface WvPpIpHost {
     _wvRefsShowInLibrary(item: WvZItem, win: Window): Promise<boolean>;
     _wvRowMenu(ctx: WvPpRefsCtx, ids: number[], el: Element, o: { at?: number[] | null; tail?: (pop: Element) => void }): void;
     _wvPpFindEntry(doc: Document, pop: Element, ids: readonly number[]): void;
+    _wvCitingOwnEntries(doc: Document, pop: Element, rows: ReadonlyArray<WvPpWorkRowLike>): void;
     _wvRefsCopyAsMenu(ctx: WvPpRefsCtx, ids: number[], btn: Element): void;
     _wvRefsAct(ctx: WvPpRefsCtx, act: string, ids: number[], view: string, btn?: Element): Promise<boolean>;
     _wvRefsCanSplit(ctx: WvPpRefsCtx): boolean;
@@ -152,12 +166,15 @@ interface WvPpIpHost {
     _wvPpIfRow(ip: Element): WvPpWorkRowLike | null;
     _wvPpIdsPending(ids: readonly number[]): number[];
     _wvPpLibsReady(libs: readonly number[]): Promise<void>;
-    _wvPeopleWorkInfo(w: WvPpWork, ids: number[] | null): Partial<WvPpWorkRowLike>;
     _wvPpIfDrop(ip: Element): void;
     _wvPpIfNav(win: Window, ip: HTMLElement, idle?: boolean): HTMLElement;
-    _wvAmWorkMenu?(win: Window, row: Element, at: number[] | null, w: WvPpWork, url: string): boolean;
+    _wvAmWorkMenu?(win: Window, row: Element, at: number[] | null, w: { doi?: string | null; pmid?: string | null; title?: string }, url: string): boolean;
 }
 const live = (): WvPpIpHost | null => wvLivePlugin() as WvPpIpHost | null;
+
+/** The menu of a paper in none of your libraries (add-missing.ts _wvAmWorkMenu), and the You record's for one without it. */
+const MENU_ADD = "wv-am-work-menu";
+const MENU_OWN = "wv-pp-own-menu";
 
 /** The item pane's width (ppcols140 part 3, MJT 2026-12-20 15:30, "The item pane of the researcher card should also
  *  get the option to resize its width"): px in `weavero.people.ipaneW` (0 = the default), one value for every page as
@@ -167,13 +184,13 @@ export const WV_PP_IPANE_DEF = 340;
 export const WV_PP_IPANE_MIN = 260;
 export const WV_PP_WLIST_MIN = 320;
 /** The rows of the list's part, before it: the tabs' row (the pane is beside it, WV_PP_IP_CSS), the toolbar, the limit's line,
- *  the filters' chips, a message. */
-export const WV_PP_WROWS = "auto auto auto auto auto minmax(0, 1fr)";
+ *  the filters' chips, a message; after it, what the list says at its foot (people-ptools.ts). */
+export const WV_PP_WROWS = "auto auto auto auto auto minmax(0, 1fr) auto";
 /** One column, the pane under the table in a part of a given height (the page's split, the list's window): the table comes
  *  first, its titles and three whole rows (--wv-pp-wt3, people-wtable.ts _wvPeopleWtSize); the pane has what is left, 12 em
  *  at most (and its 8 px above). Never by what it holds: a score or a picture that comes late, or the first selection,
  *  took the room of the row just selected (2026-12-23). */
-export const WV_PP_LOWROWS = "auto auto auto auto auto minmax(var(--wv-pp-wt3, 0px), 1fr) minmax(0, calc(12em + 8px))";
+export const WV_PP_LOWROWS = "auto auto auto auto auto minmax(var(--wv-pp-wt3, 0px), 1fr) auto minmax(0, calc(12em + 8px))";
 /** The least height the split keeps for that pane: its head at its shortest (people-ipform.ts, data-wv-least). */
 export const wvPpIpLeast = (em: number): number => Math.ceil(42 + 2.6667 * em);
 
@@ -194,7 +211,7 @@ export const WV_PP_BESIDE = ":is(.wv-pp-main[data-wv-pp-record][data-wv-pp-pspli
  *  how many publications the list shows (as "N items in this view"). */
 export const WV_PP_IP_CSS = `
 .wv-pp-wgrid { display: grid; grid-template-columns: minmax(${WV_PP_WLIST_MIN}px, 1fr) 14px minmax(${WV_PP_IPANE_MIN}px, var(--wv-pp-ipw, ${WV_PP_IPANE_DEF}px));
-  grid-template-rows: auto auto auto auto auto auto; column-gap: 0; align-items: start; }
+  grid-template-rows: auto auto auto auto auto auto auto; column-gap: 0; align-items: start; }
 .wv-pp-wgrid > .wv-pp-works { display: contents; }
 .wv-pp-wgrid > .wv-pp-works > * { grid-column: 1; min-width: 0; }
 .wv-pp-wgrid > .wv-pp-works > :is(.wv-pp-wtools, .wv-pp-tslot) { grid-row: 2; }
@@ -202,13 +219,11 @@ export const WV_PP_IP_CSS = `
 .wv-pp-wgrid > .wv-pp-works > :is(.wv-pp-wnone, .wv-pp-muted) { grid-row: 5; }
 .wv-pp-wgrid > .wv-pp-works > .wv-pp-muted.wv-oa-limit { grid-row: 3; }
 .wv-pp-wgrid > .wv-pp-works > .wv-pp-wlist { grid-row: 6; }
+.wv-pp-wgrid > .wv-pp-works > .wv-pp-tfoot { grid-row: 7; }
 .wv-pp-wgrid > .wv-split { grid-column: 2; grid-row: 6; align-self: stretch; }
-.wv-pp-ip { grid-column: 3; grid-row: 6; align-self: stretch; min-width: 0; min-height: 0; box-sizing: border-box;
-  border: none; border-inline-start: var(--material-panedivider, 1px solid rgba(127,127,127,.3)); border-radius: 0;
-  background: var(--material-sidepane, var(--material-background, Canvas));
-  display: flex; contain: inline-size; }
-@container (max-width: 760px) { .wv-pp-wgrid { grid-template-columns: minmax(0, 1fr); } .wv-pp-wgrid > .wv-split { display: none; }
-  .wv-pp-ip { grid-column: 1; grid-row: 7; margin-top: 8px; max-height: 12em; border-inline-start: none; border-top: var(--material-panedivider, 1px solid rgba(127,127,127,.3)); } }
+.wv-pp-ip { grid-column: 3; grid-row: 6; }
+${WV_IP_BASE_CSS}@container (max-width: 760px) { .wv-pp-wgrid { grid-template-columns: minmax(0, 1fr); } .wv-pp-wgrid > .wv-split { display: none; }
+  .wv-pp-ip { grid-column: 1; grid-row: 8; margin-top: 8px; max-height: 12em; border-inline-start: none; border-top: var(--material-panedivider, 1px solid rgba(127,127,127,.3)); } }
 @container (min-width: 760.02px) {
   ${WV_PP_BESIDE} { display: grid; grid-template-columns: minmax(${WV_PP_WLIST_MIN}px, 1fr) 14px minmax(${WV_PP_IPANE_MIN}px, var(--wv-pp-ipw, ${WV_PP_IPANE_DEF}px)); grid-template-rows: ${WV_PP_WROWS}; padding-block: 0; padding-inline-end: 0; }
   /* Over the list's box, which is on the whole section; the room of the pane's handle is after the window button. */
@@ -221,65 +236,17 @@ export const WV_PP_IP_CSS = `
   ${WV_PP_BESIDE}[data-wv-pp-hwide] > .wv-pp-sectitle { grid-column: 1 / -1; padding-inline-end: 18px; }
   ${WV_PP_BESIDE}[data-wv-pp-hwide] > .wv-pp-wgrid > :is(.wv-split, .wv-pp-ip) { grid-row: 2 / -1; margin-block-start: -6px; }
 }
-/* The message with no publication selected ("N publications in this view", "Select a publication...") is drawn as
-   Zotero's own "N items in this view" (elements/itemMessagePane.js, a description in the item pane): that description
-   takes no rule of its own -- _itemDetails.scss's ".zotero-item-pane-message-box description { color: var(--fill-tertiary) }"
-   is a class selector on an element that carries the id, so it never applies --, and inherits the window's :root
-   (scss/base/_base.scss: system-ui, 13 px at Font Size 1.00, line-height 1.3333333333) in the window's text colour,
-   CanvasText (measured on Z11 and Z10, light and dark: the same as Zotero's; MJT 2026-12-22 07:48, "Use the correct font
-   color in the item pane"; test/people-ipane-message.spec.js). The size is the pane's own, which follows Font Size. */
-.wv-pp-ip-empty { color: CanvasText; font-family: system-ui, -apple-system, sans-serif; line-height: 1.3333333333; padding: 0 2em; text-align: center; }
-.wv-pp-ip-link { color: var(--wv-link-http, LinkText); cursor: pointer; }
-.wv-pp-ip-link:hover { text-decoration: underline; }
-/* References' button look first: the pane's sizes below win over its 20-px box (same specificity, later). */
-${wvRefsBtnCSS(".wv-pp-ip")}
+/* The card's 20-px box before the pane's sizes, which win over it (same specificity, later). */
 ${wvRefsBtnCSS(".wv-pp-whcard")}
-/* The References card's button line (refs.ts CARD_CSS menugroup.wv-refs-btn-row, DEC-55; ppcols140 parts 4-5): 24-px
-   buttons (4 px around a 16-px icon), 2 px apart; the library button framed at the start, the open buttons and
-   Copy As ▾ (8 px before it) at the end; the card's icons in the button's colour (context-fill), the library's in
-   its own. At the pane's floor the line wraps, the library name cut first. */
-.wv-pp-ip-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; align-items: center; }
-/* In the card, right under the reference, 4 px under it as the abstract is (refs.ts refsCardPutRow). */
+${WV_IP_PARTS_CSS}/* In the card, right under the reference, 4 px under it as the abstract is (refs.ts refsCardPutRow). */
 .wv-pp-whcard .wv-refs-card > .wv-pp-ip-btns { margin-top: 4px; }
-.wv-pp-ip-btns .wv-refs-btn, .wv-pp-ip-cbtns .wv-refs-btn { width: auto; height: auto; min-width: 24px; box-sizing: border-box; padding: 4px; gap: 4px; }
-.wv-pp-ip-btns .wv-refs-btn-img, .wv-pp-ip-cbtns .wv-refs-btn-img { display: block; flex: none; width: 16px; height: 16px; -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor; stroke: currentColor; }
-.wv-pp-ip-btns .wv-refs-btn-words { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wv-pp-ip-btns > .wv-pp-ip-libbtn { flex: 0 1 auto; min-width: 0; max-width: 190px; padding: 3px 6px 3px 5px; border: 1px solid var(--fill-quinary, GrayText); border-radius: 5px; color: var(--fill-primary, CanvasText); }
-.wv-pp-ip-btns > [data-wv-pp-ip-act="libraries"] { flex: none; padding: 3px 5px 3px 6px; border: 1px solid var(--fill-quinary, GrayText); border-radius: 5px; margin-inline-start: 2px; font-variant-numeric: tabular-nums; }
-.wv-pp-ip-btns > .wv-pp-ip-libend { margin-inline-end: auto; }
-.wv-pp-ip-btns > [data-wv-pp-ip-act="copy-as"] { margin-inline-start: 8px; }
-/* An attachment row's buttons (ppcols140 part 6) at its end, as the References card's rows (refs.ts
-   _wvRefsChildRow, MJT 2026-12-03: "The same icon buttons as above appear at the row's end on hover or keyboard
-   focus"): shown while the row is under the pointer or holds the focus, their room always kept (visibility); one
-   whose document is open already (data-wv-open) stays shown, as the card's. The name gives way before they wrap. */
-.wv-pp-ip-child > .wv-pp-ip-ctitle { flex: 1 1 auto; }
-.wv-pp-ip-cbtns { flex: none; display: inline-flex; gap: 2px; align-items: center; margin-inline-start: auto; }
-.wv-pp-ip-child:not(:hover, :focus-within) > .wv-pp-ip-cbtns > .wv-refs-btn:not([data-wv-open]) { visibility: hidden; }
-/* The References rows' drawing rules (refs.ts, the reader rows' and the section's): the icons are outlines in the
-   button's colour, their .wv-fill parts filled. Without them the Split View icon drew as a black block (rtab1s2). */
-.wv-pp-ip-btns .wv-refs-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1; overflow: visible; }
-.wv-pp-ip-btns .wv-refs-btn svg .wv-fill { fill: currentColor; stroke: none; }
-.wv-pp-ip-btns .wv-refs-btn > svg.wv-refs-btn-chev { flex: none; width: 8px; height: 8px; fill: currentColor; stroke: none; }
-.wv-pp-ip-child { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 5px; min-width: 0; cursor: default; }
-.wv-pp-ip-child:hover { background: var(--fill-quinary, rgba(127,127,127,.12)); }
-/* Its file gone (refsMarkMissing): greyed as the card's greyed entries; the click opens nothing. */
-.wv-pp-ip-child[aria-disabled="true"] { color: var(--fill-tertiary, GrayText); }
-.wv-pp-ip-child[aria-disabled="true"]:hover { background: transparent; }
-.wv-pp-ip-child > .icon { flex: none; width: 16px; height: 16px; }
-.wv-pp-ip-child > .wv-pp-ip-ctitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wv-pp-ip-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.wv-pp-ip-chip { padding: 0 7px; border-radius: 10px; font-size: 0.92em; background: var(--fill-quinary, rgba(127,127,127,.15)); max-width: 100%;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
-.wv-pp-ip-chip[data-wv-pp-ip-chip="tag"]::before { content: "#"; color: var(--fill-secondary, GrayText); margin-inline-end: 1px; }
-.wv-pp-ip-abs-src { font-size: 0.85em; color: var(--fill-secondary, GrayText); margin-top: 2px; }
-.wv-pp-ip-open { align-self: flex-start; font: inherit; font-size: 0.92em; padding: 1px 9px; margin: 0; }
 /* The rows: Zotero's items list (selection, focus), the title no longer a link (a click selects). */
 .wv-pp-wlist:focus { outline: none; }
 .wv-pp-work[role="option"] { cursor: default; }
 .wv-pp-work[role="option"] .wv-pp-wtitle { color: inherit; cursor: default; }
 .wv-pp-work[role="option"] .wv-pp-wtitle:hover { text-decoration: none; }
 .wv-pp-work[aria-selected="true"], .wv-pp-work[aria-selected="true"]:hover { background: var(--color-quarternary-on-sidepane, var(--fill-quarternary, rgba(127,127,127,.25))); }
-.wv-pp-wlist:focus-within .wv-pp-work[aria-selected="true"] { background: var(--color-accent, #4072e5); color: var(--color-accent-text, #fff); }
+.wv-pp-wlist:focus-within .wv-pp-work[aria-selected="true"] { background: ${WV_ACCENT_FILL}; color: ${WV_ACCENT_INK}; }
 .wv-pp-wlist:focus-within .wv-pp-work[aria-selected="true"] :is(.wv-ref-title, .wv-ref-where, .wv-pp-wcited) { color: inherit; }
 .wv-pp-wlist:focus-within .wv-pp-work[aria-selected="true"] .wv-ref-what { -webkit-text-fill-color: currentcolor; }
 .wv-pp-work:focus { outline: none; }
@@ -410,36 +377,49 @@ class _PeopleIpaneMixin {
 
     /** The menu of a work (row-menu.ts), under its row or at the pointer (`at`). */
     _wvPeopleWorkMenu(win: Window, row: HTMLElement, at: number[] | null) {
+        const was = win.document.getElementById(MENU_ADD);
         try {
             const P = this as unknown as WvPpIpHost & _PeopleIpaneMixin;
             const d = wvPpWorkRowOf.get(row);
             // A paper in none of your libraries: Add to “My Library” and Open in Browser (add-missing.ts, addmiss140).
-            if (d && (!d.r.ids || !d.r.ids.length)) { if (typeof P._wvAmWorkMenu === "function") P._wvAmWorkMenu(win, row, at, d.r.w, d.r.url); return; }
+            if (d && (!d.r.ids || !d.r.ids.length)) { if (typeof P._wvAmWorkMenu === "function") P._wvAmWorkMenu(win, row, at, { ...d.r.w, ...wvPpAddIds(d.r) }, d.r.url); return; }
             if (!d || !d.r.ids || !d.r.ids.length) return;
             const ids = d.r.ids.slice();
-            const tail = (pop: Element) => P._wvPpFindEntry(win.document, pop, ids);
+            const tail = (pop: Element) => { P._wvPpFindEntry(win.document, pop, ids); P._wvCitingOwnEntries(win.document, pop, [d.r]); };
             P._wvRowMenu(P._wvPeopleIpCtx(win), ids, row, { at, tail });
         }
         catch (e) {}
+        finally { this._wvPeopleOwnMenu(win, row, at, was); }
     }
 
-    /** The item pane: the selected work (`data`), else Zotero's hint for an empty item pane. */
+    /** Count as My Paper / Not My Paper for a paper in none of your libraries: at the end of the menu just opened for it
+     *  (add-missing.ts; `was`: the one there before), or alone when it has no DOI and no address, so no menu. */
+    _wvPeopleOwnMenu(win: Window, row: HTMLElement, at: number[] | null, was: Element | null) {
+        try {
+            const P = this as unknown as WvPpIpHost;
+            const d = wvPpWorkRowOf.get(row);
+            if (!d || !d.r.own || (d.r.ids && d.r.ids.length)) return;
+            const fill = (pop: Element) => P._wvCitingOwnEntries(win.document, pop, [d.r]);
+            const now = win.document.getElementById(MENU_ADD);
+            if (now && now !== was) fill(now);
+            else P._wvPeopleMenuAt(win, MENU_OWN, at ? null : row, at ? at[0] : 0, at ? at[1] : 0, fill);
+        }
+        catch (e) { Zotero.debug("[Weavero] people own menu err: " + (e instanceof Error ? e.message : "")); }
+    }
+
+    /** The item pane: the selected work (`data`), else Zotero's hint for an empty item pane. What it says is its host's (people-iphost.ts). */
     _wvPeopleIpFill(win: Window, ip: HTMLElement, data: { r: WvPpWorkRowLike } | null) {
-        const doc = win.document;
+        const doc = win.document, H = wvIpHostOf(ip);
         try {
             (this as unknown as WvPpIpHost)._wvPpIfDrop(ip);
             ip.textContent = "";
             ip.setAttribute("role", "region");
-            ip.setAttribute("aria-label", wvStr("weavero-people-ip-label", null, null));
+            ip.setAttribute("aria-label", H.label());
             if (!data) {
                 ip.setAttribute("data-wv-pp-ip", "none");
                 ip.removeAttribute("data-wv-pp-ip-work");
-                // Zotero's empty item pane says how many items the list shows ("N items in this view",
-                // item-pane-message-unselected): how many publications, once the table is drawn (people.ts redraws it).
-                const host = ip.parentElement ? ip.parentElement.querySelector(".wv-pp-wtable") : null;
-                const n = host && !host.hasAttribute("data-wv-pp-wempty") ? Number(host.getAttribute("data-wv-pp-wshown")) : NaN;
-                const msg = wvHtmlEl(doc, "div", "wv-pp-ip-empty", isFinite(n) ? wvStr("weavero-people-ip-count", { count: n }, null) : wvStr("weavero-people-ip-empty", null, null), this._wvPeopleIpIdle(win, ip));
-                if (isFinite(n)) msg.setAttribute("data-wv-pp-ip-count", String(n));
+                const { text, n } = H.none(ip), msg = wvHtmlEl(doc, "div", "wv-pp-ip-empty", text, this._wvPeopleIpIdle(win, ip));
+                if (n !== null) msg.setAttribute("data-wv-pp-ip-count", String(n));
                 return;
             }
             const r = data.r;
@@ -452,7 +432,7 @@ class _PeopleIpaneMixin {
             const libs = unread ? P._wvPpIdsPending(r.ids || []) : [];
             if (libs.length) P._wvPpLibsReady(libs).then(() => {
                 const lp = live();
-                if (lp && ip.isConnected && lp._wvPpIfRow(ip) === r) lp._wvPeopleIpFill(win, ip, { r: Object.assign({}, r, lp._wvPeopleWorkInfo(r.w, r.ids)) });
+                if (lp && ip.isConnected && lp._wvPpIfRow(ip) === r) lp._wvPeopleIpFill(win, ip, { r: H.fresh(r) });
             }).catch((e: unknown) => Zotero.debug("[Weavero] people item pane load err: " + (e instanceof Error ? e.message : "")));
         }
         catch (e) { Zotero.debug("[Weavero] people item pane err: " + (e instanceof Error ? e.message : "")); }
@@ -468,15 +448,15 @@ class _PeopleIpaneMixin {
     /** The item pane with `count` publications selected (issue #86): Zotero's own words for several items
      *  (item-pane-message-items-selected, "N items selected"), as its empty state. */
     _wvPeopleIpMulti(win: Window, ip: HTMLElement, count: number) {
-        const doc = win.document;
+        const doc = win.document, H = wvIpHostOf(ip);
         try {
             (this as unknown as WvPpIpHost)._wvPpIfDrop(ip);
             ip.textContent = "";
             ip.setAttribute("role", "region");
-            ip.setAttribute("aria-label", wvStr("weavero-people-ip-label", null, null));
+            ip.setAttribute("aria-label", H.label());
             ip.setAttribute("data-wv-pp-ip", "multi");
             ip.removeAttribute("data-wv-pp-ip-work");
-            wvHtmlEl(doc, "div", "wv-pp-ip-empty", wvStr("weavero-people-ip-selected", { count }, null), this._wvPeopleIpIdle(win, ip)).setAttribute("data-wv-pp-ip-count", String(count));
+            wvHtmlEl(doc, "div", "wv-pp-ip-empty", H.many(count), this._wvPeopleIpIdle(win, ip)).setAttribute("data-wv-pp-ip-count", String(count));
         }
         catch (e) { Zotero.debug("[Weavero] people item pane err: " + (e instanceof Error ? e.message : "")); }
     }

@@ -1,7 +1,7 @@
 // Node-tier unit tests for the one request of Zotero's lookup of a DOI (src/lib/crossref-lookup.ts; nowatch358, 2026-12-28). The lookup
 // and Zotero.HTTP are stand-ins; the real ones are in test/add-crossref-same.spec.js and test/add-crossref.spec.js.
 import { assert, expect } from "chai";
-import { wvCrIsDoiAsk, wvCrLead, wvCrNotThere } from "../../src/lib/crossref-lookup";
+import { wvAxLead, wvCrIsDoiAsk, wvCrLead, wvCrNotThere } from "../../src/lib/crossref-lookup";
 
 const G = globalThis as unknown as { Zotero?: unknown }, had = Object.getOwnPropertyDescriptor(G, "Zotero");
 const URL1 = "https://doi.org/10.5555%2Fa", HEAD = { headers: { Accept: "x" } };
@@ -86,6 +86,23 @@ describe("crossref-lookup", () => {
         answer = () => { throw new TypeError("x is not a function"); };
         assert.equal(await ask(URL1, HEAD), "Zotero's");
         assert.isNull(met());
+    });
+
+    it("arXiv: a feed without a paper, or with its own error, is \"not there\"; a paper goes on, its journal's DOI said; anything else is Zotero's", async () => {
+        const entry = (id: string, more = "") => '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>' + id + "</id>" + more + "</entry></feed>";
+        const run = async (text: string) => {
+            const then: boolean[] = [], tr = lookup();
+            tr._generateSandbox = function () { this._sandboxManager = { sandbox: { requestText: async () => text } }; return "made"; };
+            const met = wvAxLead(tr, async (doi) => { then.push(doi); });
+            tr._generateSandbox();
+            const e = await caught((tr._sandboxManager!.sandbox.requestText as Ask)("https://export.arxiv.org/api/query?id_list=x"));
+            return [!!e, wvCrNotThere(met()), then];
+        };
+        expect(await run('<feed xmlns="http://www.w3.org/2005/Atom"></feed>')).to.deep.equal([true, true, []]);
+        expect(await run(entry("http://arxiv.org/api/errors#incorrect_id_format_for_x"))).to.deep.equal([true, true, []]);
+        expect(await run(entry("http://arxiv.org/abs/2101.00001v1"))).to.deep.equal([false, false, [false]]);
+        expect(await run(entry("http://arxiv.org/abs/2101.00001v1", "<arxiv:doi>10.5555/a</arxiv:doi>"))).to.deep.equal([false, false, [true]]);
+        expect(await run("<html>busy</html>")).to.deep.equal([false, false, [false]]);
     });
 
     it("a lookup without the place we know is left alone", () => {

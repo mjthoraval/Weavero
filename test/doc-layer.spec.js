@@ -14,8 +14,8 @@
 //
 // Fixture PDFs are written here (Helvetica): a three-page paper under a parent
 // item (the outline2 fixture of outline-sdt.spec.js), an eight-page paper whose
-// own /PageLabels give page 1 the label "8" (a volume, as the test base's
-// 46WIG9CQ) and the others 1030..1036, and a 240-page book (a title page, two
+// own /PageLabels give page 1 the label "8" (a volume, as in a paper of
+// the test base) and the others 1030..1036, and a 240-page book (a title page, two
 // Contents pages, twelve chapters of six sections, running headers, page
 // numbers, a reference list). Zotero builds their packs as when a PDF opens.
 // A group made here (a made-up id no group of the profile has: never one of the
@@ -83,7 +83,7 @@ describe("Weavero — the document layer (doc layer Phase 1)", function () {
         }
         return pdfOf(pages);
     }
-    /** Eight pages, a heading each; the PDF's own labels: "8" (a volume, as 46WIG9CQ), then 1030..1036. */
+    /** Eight pages, a heading each; the PDF's own labels: "8" (a volume), then 1030..1036. */
     function labelsPDF() {
         const pages = [];
         for (let i = 0; i < 8; i++) pages.push(line("F2", 72, 700, 14, (i + 1) + ". Section " + ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"][i]) + para(670));
@@ -319,6 +319,29 @@ describe("Weavero — the document layer (doc layer Phase 1)", function () {
     });
 
     // ---- the layer of a PDF (in Zotero) ---------------------------------------------------
+
+    it("the MD5 of a PDF's file is the one Zotero gives; of a file written while it is read there is none, and Zotero goes on", async function () {
+        const md5 = L.wvFileMd5;
+        assert.isOk(md5, "lib.wvFileMd5");
+        assert.match(await md5(gen), /^[0-9a-f]{32}$/);
+        assert.equal(await md5(gen), await gen.attachmentHash);
+        const path = PathUtils.join(PathUtils.tempDir, "wv-md5-" + Date.now() + ".bin"), at = { getFilePathAsync: async () => path };
+        try {
+            assert.equal(await md5(at), "", "no file");
+            for (const n of [0, 1, 32769, 5 * 1048576 + 7]) {
+                await IOUtils.write(path, new Uint8Array(n).map((_, i) => (i * 31) & 255));
+                assert.equal(await md5(at), await Zotero.Utilities.Internal.md5Async(path), n + " bytes");
+            }
+            // Never asked of Zotero 10's own: that one would not come back (lib/file-md5.ts).
+            await IOUtils.write(path, new Uint8Array(64 * 1048576));
+            const job = md5(at);
+            await wvT.sleep(20);   // it has begun, and takes longer than that
+            await IOUtils.write(path, new Uint8Array(1000));
+            const got = await Promise.race([job, wvT.sleep(20000).then(() => "not back")]);   // fixed-wait: the limit, never reached
+            assert.include(["", await Zotero.Utilities.Internal.md5Async(path)], got, "none, or that of the file as it is now");
+        }
+        finally { await IOUtils.remove(path, { ignoreAbsent: true }); }
+    });
 
     it("first need computes the layer in the worker and saves it at doc-layer/u/<K>/<KEY>.jsonlz4; a reopen reads the file -- the pack is not computed again", async function () {
         await dropLayer(gen);

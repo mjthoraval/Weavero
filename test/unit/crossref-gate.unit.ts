@@ -1,7 +1,7 @@
 // Node-tier unit tests for Crossref's turns and tries (src/lib/crossref-gate.ts; addsure149, 2026-12-26: adding a paper must
 // not fail because Crossref is slow or says "wait"). A made clock: no second is really waited for, nothing is asked.
 import { expect } from "chai";
-import { WV_CR_ANSWER_MS, WV_CR_LONGEST_MS, WV_CR_SLOW_MS, wvCrDatacite, wvCrGate, wvCrKind, wvCrLimits, wvCrSaid, wvCrTry, type WvCrGroup, type WvCrState } from "../../src/lib/crossref-gate";
+import { WV_CR_ANSWER_MS, WV_CR_LONGEST_MS, WV_CR_SLOW_MS, wvCrDatacite, wvCrGate, wvCrHoldMs, wvCrKind, wvCrLimits, wvCrSaid, wvCrTry, type WvCrGroup, type WvCrState } from "../../src/lib/crossref-gate";
 
 /** A clock moved by hand: `go(ms)` runs what is due, in order, and lets every promise settle on the way. */
 function clock() {
@@ -341,5 +341,8 @@ describe("lib/crossref-gate -- what it reads", () => {
         expect(wvCrSaid(new Error("timeout"), at).why).to.equal("silent");
         expect(wvCrSaid(http(404), at).why).to.equal("failed");
         expect(wvCrSaid(null, at).why).to.equal("failed");
+        // How long nobody is asked after it, from the moment its turn is given back.
+        expect([http(429, "3"), http(429, "0"), http(429), http(502), new Error("timeout"), http(404)].map((e) => wvCrHoldMs(wvCrSaid(e, at)))).to.deep.equal([3000, 1000, 5000, 5000, 0, 0]);
+        expect(wvCrHoldMs(undefined)).to.equal(0);
     });
 });

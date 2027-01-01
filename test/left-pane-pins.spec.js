@@ -707,6 +707,21 @@ describe("Weavero — the left pane's row 1 (layout D): the Bookmarks Toolbar, i
         await settle(() => focusedID() === "L" + LIB(), "the My Library default activated from a list selects My Library");
     });
 
+    // Red before 1.4.0: the dropdown's rows did not say their window, and a default jumps in a named window alone.
+    it("a default clicked in the dropdown goes to its section", async () => {
+        await openRow("C" + colls.alpha.id);
+        await cv.selection.select(cv._rowMap["C" + colls.alphaKid.id]);
+        await settle(() => focusedID() === "C" + colls.alphaKid.id, "fixture: a collection selected");
+        const box = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        doc.documentElement.appendChild(box);
+        try {
+            wv._bmRenderItemRow(doc, win, box, defOf("lib"), 0);
+            /** @type {HTMLElement} */ (box.querySelector(".wv-bm-row")).click();
+            await settle(() => focusedID() === "L" + LIB(), "My Library selected");
+        }
+        finally { box.remove(); }
+    });
+
     it("at the narrowest pane the pins that do not fit head the ▾ dropdown, from the end; the toggle and ▾ stay", async () => {
         const idsOf = (list) => list.map(p => p.getAttribute("data-wv-bm-id")).join();
         await frame();

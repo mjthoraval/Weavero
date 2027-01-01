@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero */
+/* global describe, it, before, after, assert, Zotero, Components, wvT */
 
 // Survey §3.7 (2026-10-17): a gesture that writes several times is ONE undo
 // step. These gestures each wrote N times (N adds, then N moves to the drop
@@ -103,6 +103,8 @@ describe("Weavero — a multi-write gesture is one undo step", function () {
             att = await wvT.createTestPDFItem("wv-drag-many");
             reader = await wvT.openReaderTab(att.id);
             if (!reader) throw new Error("reader did not open");
+            // Zotero gives the focus to the page once its view is ready (test/reader-field-keep.spec.js is about that).
+            await Components.utils.waiveXrays(reader._internalReader)._primaryView.initializedPromise;
             // A local group of the throwaway profile: a random id, never a real group's.
             let gid = 0;
             do gid = Zotero.Utilities.rand(100000, 1000000); while (Zotero.Groups.getLibraryIDFromGroupID(gid));

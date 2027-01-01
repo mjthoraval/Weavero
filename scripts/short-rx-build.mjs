@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { parseSync } from "oxc-parser";
 
-export const SHORT_RX_FILES = ["ref-list", "ref-after-list", "ref-strays", "ref-cut-signs", "ref-holes", "ref-note-marks", "ref-pointers", "ref-spacing", "sdt-run-text", "ref-other-article", "text-unreadable", "ref-cites", "ref-endnotes", "ref-late-numbers", "text", "ref-match", "ref-other-work", "ref-title", "title-differs"]
+export const SHORT_RX_FILES = ["ref-list", "ref-after-list", "ref-strays", "ref-cut-signs", "ref-own-year", "ref-holes", "ref-note-marks", "ref-pointers", "ref-spacing", "sdt-run-text", "ref-other-article", "text-unreadable", "ref-cites", "ref-endnotes", "ref-late-numbers", "ref-line-numbers", "ref-link-labels", "ref-set-apart", "ref-lines-apart", "text", "ref-match", "ref-other-work", "ref-title", "title-differs"]
     .map((n) => "src/lib/" + n + ".ts");
 
 const TEXT_METHODS = new Set(["match", "matchAll", "replace", "replaceAll", "search", "split"]);

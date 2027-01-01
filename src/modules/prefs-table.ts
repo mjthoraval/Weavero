@@ -209,6 +209,8 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     enableReferences: { def: true },
     referencesBibliographyMarks: { def: true, gate: ["enableReferences"] },
     referencesSection: { def: true, gate: ["enableReferences"] },
+    // The card on the mark beside an author's name (mark-card.ts, markcard361, MJT 2026-12-30); the names themselves come next.
+    referencesAuthorCard: { def: true, gate: ["enableReferences"] },
     // Cited by (cited-by.ts, branch citedby, 2026-11-20): the item pane's
     // "Cited by" section -- the papers of your libraries whose reference lists
     // cite the item -- and the background index behind it. Part of References
@@ -289,17 +291,19 @@ export const WV_PREFS: Record<string, WvPrefRow> = {
     // pre-release builds only -- not in a public beta (betaOff, MJT 2026-11-28).
     collectionsSearchFolders: { def: true, devOnly: true, betaOff: true },
     collectionsSearchFoldersNames: { def: true, devOnly: true, betaOff: true, gate: ["collectionsSearchFolders"] },
-    // The Connections window (connections-window.ts, connwin142, 2026-12-25): on trial, in pre-release builds, a public
-    // beta included (MJT 2026-12-27 15:50, "switched on for beta users").
-    connectionsWindow: { def: true, devOnly: true },
-    // The Connections tab of a researcher's page (people-map.ts, peoplemap150, 2026-12-26): on trial, in pre-release
-    // builds, a public beta included (MJT 2026-12-27 23:42, "Yes"); the final 1.4.0 waits for MJT's own word.
-    peopleMap: { def: true, devOnly: true, gate: ["enablePeople"] },
-    // The Suggested tab (suggested.ts, 2026-12-26): the same trial, in a public beta too (the same word of MJT's).
-    suggestedTab: { def: true, devOnly: true },
+    // The Connections window (connections-window.ts, connwin142, 2026-12-25), the Connections tab of a researcher's page
+    // (people-map.ts, peoplemap150, 2026-12-26) and the Suggested tab (suggested.ts, 2026-12-26): trials until 1.4.0, on in its
+    // betas; on by default in every build since (MJT 2026-12-31 06:32). Switched off in a beta, they stay off: Gecko keeps a value
+    // that differs from the default. Guard: test/unit/beta-trials.unit.ts.
+    connectionsWindow: { def: true },
+    peopleMap: { def: true, gate: ["enablePeople"] },
+    suggestedTab: { def: true },
     // Its button in the collections pane's toolbar (suggested-toolbar.ts): off from its own right-click, on again from the menu
     // of the row it is in.
     suggestedToolbarButton: { def: true, gate: ["suggestedTab"] },
+    // The Library Overview tab (libover.ts, 2026-12-29): a first trial, on in development builds alone. Its line in Settings is there in
+    // every version and says that it is a trial (MJT 2026-12-31 06:35).
+    libraryOverview: { def: true, devOnly: true, betaOff: true },
     // The Abstract section's first four lines, then More (abstract-lines.ts, MJT 2026-12-25): on in pre-release builds,
     // off by default in a published version, a public beta included.
     abstractFourLines: { def: true, devOnly: true, betaOff: true },
@@ -596,9 +600,9 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     // meant (lib/list-filter.ts wvLfSortParse). The defaults stay in that form.
     "listSort.references": "paper",
     "listSort.citedBy": "newest",
-    // The same two lists in the Connections section, a few rows or whole: "mine", the user's papers
-    // first, then the others, each newest first; or an order as above.
-    "listSort.connReferences": "mine",
+    // The same two lists in the Connections section, a few rows or whole: an order as above; or "mine",
+    // the user's papers first, then the others, each newest first.
+    "listSort.connReferences": "paper",
     "listSort.connCiting": "mine",
     // The item pane's links and papers (connections.ts; MJT 2026-12-24, "make this an options design
     // choice"): "one" section, Connections, the default since 1.4.0-beta.4 (MJT 2026-12-27), or
@@ -721,6 +725,8 @@ export const WV_PREF_VALUES: Record<string, string | number> = {
     "people.workColumns": "{}",
     // The Grants table's, the same form (grantstab141; people-gtable.ts); "{}": as at first, by certainty, the newest first.
     "people.grantColumns": "{}",
+    // The papers' of the Library Overview (libover-papers.ts), the same form without the sort, which is the page's own; "{}": all that has room.
+    "libover.columns": "{}",
     "people.names.list": "last",
     "people.names.title": "last",
     "people.names.links": "last",

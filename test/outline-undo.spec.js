@@ -428,6 +428,63 @@ describe("Weavero — outline undo: every edit is a step", () => {
         assert.isFalse(wv._wvOutlineHasCurated(att.libraryID, att.itemKey));
     });
 
+    // Review of 30 Dec 2026: the creation chosen alone in the history list took the entries added after it.
+    it("the step that made the outline is never undone under later ones, which go with it; they stay apart from each other", async () => {
+        const tree = [{ title: "Chapter 1", position: { pageIndex: 0 }, items: [] }];
+        /** @type {Array<[string, (att: any) => Promise<any>]>} */
+        const ways = [
+            ["Create Weavero Outline", (att) => wv._wvOutlineEnsureCurated(att.libraryID, att.itemKey, "extracted", [], { ownStep: true })],
+            ["the first edit of a copy", async (att) => {
+                await wv._wvOutlineEnsureCurated(att.libraryID, att.itemKey, "embedded", tree);
+                await wv._wvOutlineRenameEntry(att.libraryID, att.itemKey, doc(att).entries[0].id, "Ch. 1");
+            }],
+        ];
+        for (const [how, make] of ways) {
+            const att = mkAtt(), scope = wv._wvOutlineUndoScope(att);
+            await make(att);
+            for (const t of ["A", "B"]) await wv._wvOutlineInsertEntry(att.libraryID, att.itemKey, entry(t, 1), -1);
+            const [first, a, b] = wv._wvUndoStacks().get(scope).undo.map((s) => s.id), all = titles(att);
+            assert.isNull(await wv._wvUndoRunStep(scope, "undo", first), how + ": not alone");
+            assert.deepEqual(titles(att), all, how + ": the later entries are there");
+            assert.deepEqual(wv._wvUndoRequiredAbove(scope, first), [a, b], how + ": ticked with it in the list");
+            assert.deepEqual(wv._wvUndoRequiredAbove(scope, a), [], how + ": an entry added is still undone alone");
+            assert.strictEqual(await wv._wvUndoRunStep(scope, "undo", a), "Add Outline Entry", how);
+            assert.deepEqual(titles(att), all.filter((t) => t !== "A"), how + ": A alone");
+            // All undone: an entry comes back only with its outline.
+            while (await wv._wvUndo(scope)) { /* the next one */ }
+            assert.isFalse(wv._wvOutlineHasCurated(att.libraryID, att.itemKey), how + ": no outline");
+            assert.isNull(await wv._wvUndoRunStep(scope, "redo", b), how + ": not redone without its outline");
+            assert.isFalse(wv._wvOutlineHasCurated(att.libraryID, att.itemKey), how + ": still none");
+            while (await wv._wvRedo(scope)) { /* the next one */ }
+            assert.sameMembers(titles(att), all, how + ": all back");
+        }
+    });
+
+    it("a step that changes the outline's own fields alone is undone alone, under later ones", async () => {
+        const att = await fixture(1), scope = wv._wvOutlineUndoScope(att), was = doc(att).importedFrom;
+        doc(att).importedFrom = "elsewhere";
+        await wv._wvOutlinePersist();
+        await wv._wvOutlineInsertEntry(att.libraryID, att.itemKey, entry("later", 1), -1);
+        const [fields] = wv._wvUndoStacks().get(scope).undo;
+        assert.deepEqual(fields.data.changes, [], "fixture: no entry in it");
+        assert.isNotNull(await wv._wvUndoRunStep(scope, "undo", fields.id));
+        assert.deepEqual([doc(att).importedFrom, ...titles(att)], [was, "E0", "later"]);
+    });
+
+    it("the step that made the outline undone with entries it knows nothing of still there: they stay, in their outline", async () => {
+        const att = mkAtt(), scope = wv._wvOutlineUndoScope(att);
+        await wv._wvUndoBatch(async () => {
+            await wv._wvOutlineEnsureCurated(att.libraryID, att.itemKey, "extracted", []);
+            await wv._wvOutlineInsertEntry(att.libraryID, att.itemKey, entry("its own", 0), 0);
+        });
+        await wv._wvOutlineInsertEntry(att.libraryID, att.itemKey, entry("later", 1), -1);
+        wv._wvUndoStacks().get(scope).undo.pop();   // the later step is in the history no more (one that failed is dropped)
+        assert.isNotNull(await wv._wvUndo(scope));
+        assert.deepEqual(titles(att), ["later"]);
+        assert.isNotNull(await wv._wvRedo(scope));
+        assert.sameMembers(titles(att), ["its own", "later"], "redone beside it");
+    });
+
     it("Delete Weavero Outline is a step: undo brings every entry back, ids and order kept", async () => {
         const att = await fixture(4);
         const scope = wv._wvOutlineUndoScope(att);

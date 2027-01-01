@@ -13,6 +13,7 @@
 import { WvPpLine, WvPpRecord, wvPpGroups, wvPpLiveLines, wvPpShown } from "./people-record";
 import { WvPpConflict, wvPpConflicts } from "./people-list";
 import type { WvPsStats } from "./people-srcstat";
+import { wvTriLists } from "./tri-state";
 
 /** The sources chosen, and the sources hidden. */
 export interface WvSfSel { inc: string[]; exc: string[] }
@@ -25,14 +26,9 @@ export function wvSfPass(sel: WvSfSel | null | undefined, sources: readonly stri
     return sources.some((k) => (!sel.inc.length || sel.inc.includes(k)) && !sel.exc.includes(k));
 }
 
-/** The choice after a click on source `key`: a click chooses it or lets it go, Alt+click (`alt`) hides it or lets it go. */
+/** The choice after a click on source `key`: a click chooses it or lets it go, Alt+click (`alt`) hides it, either brings a hidden one back. */
 export function wvSfClick(sel: WvSfSel | null | undefined, key: string, alt: boolean): WvSfSel {
-    const inc = sel ? sel.inc : [], exc = sel ? sel.exc : [];
-    const was = inc.includes(key) ? "in" : exc.includes(key) ? "out" : "";
-    const out: WvSfSel = { inc: inc.filter((k) => k !== key), exc: exc.filter((k) => k !== key) };
-    if (alt) { if (was !== "out") out.exc.push(key); }
-    else if (was !== "in") out.inc.push(key);
-    return out;
+    return wvTriLists(key, sel ? sel.inc : [], sel ? sel.exc : [], alt);
 }
 
 /** `rec` as these sources tell it: a copy to draw, never to save. */

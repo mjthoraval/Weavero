@@ -148,18 +148,26 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         const text = "8. Jones B (2011) WV-TEST a paper with no DOI written at all. J Test 12: 33-40.";
         const url = "https://doi.org/10.1371/journal.pone.00012348";
         const reader = { itemID: 0 };
-        const was = Object.prototype.hasOwnProperty.call(wv, "_wvRefsPrevText") ? wv._wvRefsPrevText : undefined;
-        wv._wvRefsPrevText = () => prev;
+        const was = Object.prototype.hasOwnProperty.call(wv, "_wvRefsNearTexts") ? wv._wvRefsNearTexts : undefined;
+        wv._wvRefsNearTexts = () => prev;
         try {
             const g = wv._wvRefsAddIds(reader, { text, url, label: "8." }, []);
             assert.ok(g, "something to add by");
             assert.equal(g.doi, "", "not the refused link's DOI");
             assert.equal(g.ref, text, "its text, for Crossref");
-            wv._wvRefsPrevText = () => "";
+            wv._wvRefsNearTexts = () => "";
             const own = wv._wvRefsAddIds(reader, { text, url: "https://doi.org/10.5555/wv-am-own", label: "8." }, []);
             assert.equal(own.doi, "10.5555/wv-am-own", "a link that passes the check is still taken");
+            // The PDF's link that took the sentence's dot with it (addpaper374, 2026-12-31): the DOI was asked for with the dot, and
+            // the citing paper's own DOI was not known as such.
+            const dotted = { text: "9. Jones B (2012) WV-TEST a link with the dot after it. J Test 13: 3-4.", url: "https://doi.org/10.5555/wv-am-dot.", label: "9." };
+            assert.equal(wv._wvRefsAddIds(reader, dotted, []).doi, "10.5555/wv-am-dot", "without the sentence's dot");
+            const selfs = Object.prototype.hasOwnProperty.call(wv, "_wvRefsSelfDOIs") ? wv._wvRefsSelfDOIs : undefined;
+            wv._wvRefsSelfDOIs = () => ["10.5555/wv-am-dot"];
+            try { assert.equal(wv._wvAmRefIds(reader, dotted, { url: dotted.url }).doi, "", "the citing paper's own DOI, its dot or not"); }
+            finally { if (selfs === undefined) delete wv._wvRefsSelfDOIs; else wv._wvRefsSelfDOIs = selfs; }
         }
-        finally { if (was === undefined) delete wv._wvRefsPrevText; else wv._wvRefsPrevText = was; }
+        finally { if (was === undefined) delete wv._wvRefsNearTexts; else wv._wvRefsNearTexts = was; }
     });
 
     // refmulti140 cut 4 (MJT 2026-12-20 23:05, "Where is the button to add to my library?", asked twice; his
@@ -910,6 +918,24 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
             assert.equal(JSON.stringify(it.toJSON()), was, "the older item: nothing written, nothing merged");
         });
 
+        it("Add Anyway, then the printed DOI gives nothing and Crossref's paper may be another: the second question names that one, and Add Anyway adds it", async function () {
+            const second = "10.5555/wv-am-like-second", orig = wv._wvRefsCrossrefDoi, own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsCrossrefDoi");
+            await older(MY, T);
+            answer = (id) => String(id.DOI).toLowerCase() !== D.toLowerCase();
+            wv._wvRefsCrossrefDoi = async () => ({ doi: second, error: false, said: "B. Second 2012, Another glaze", doubt: true });
+            try {
+                const job = await wv._wvAmAdd(win, wv._wvAmRefIds(null, { text: text(T) }), "old");
+                assert.equal(notes()[0], "Already in this library without a DOI, “" + T + "”: nothing was added");
+                button("anyway").doCommand();
+                assert.ok(await wvT.waitFor(() => job.state === "asked" && job.maybe, 10000, 20), job.state + " " + job.error);
+                assert.equal(notes()[0], "Perhaps another paper: “B. Second 2012, Another glaze”. Nothing was added");
+                button("anyway").doCommand();
+                assert.ok(await wvT.waitFor(() => job.state === "saved", 10000, 20), job.state + " " + job.error);
+                assert.equal(job.item.getField("DOI"), second);
+            }
+            finally { if (own) wv._wvRefsCrossrefDoi = orig; else delete wv._wvRefsCrossrefDoi; }
+        });
+
         it("a doubtful answer says “may be”", async function () {
             await older(MY, T.replace("darker glaze", "darker glase").replace("slowly fired", "slowly fiered"));
             const job = await wv._wvAmAdd(win, wv._wvAmRefIds(null, { text: text(T) }), "old");
@@ -1186,6 +1212,24 @@ describe("Weavero — Add to My Library (a paper in none of your libraries)", fu
         assert.equal(job.state, "duplicate", "the group holds the paper");
         assert.equal(job.item.id, there.id);
         assert.equal(/** @type {any} */ (Zotero.Items.get(first.id)).libraryID, MY, "the first save where it was");
+        wv._wvAmDone(job);
+    });
+
+    it("a PMID in Zotero's own field, where its PubMed translator writes it: already in the library, nothing added; a longer number is another paper's", async function () {
+        const mine = {};
+        for (const [name, PMID] of [["field", "99999903"], ["field longer", "999999034"]]) {
+            const it = /** @type {any} */ (new Zotero.Item("journalArticle"));
+            it.libraryID = MY;
+            it.setField("title", "WV-TEST added pmid " + name);
+            it.setField("PMID", PMID);
+            await it.saveTx({ skipSelect: true });
+            made.push(it);
+            mine[name] = it.id;
+        }
+        const n = made.length, job = await wv._wvAmAdd(win, { pmid: "99999903" }, "");
+        assert.equal(job.state, "duplicate", job.error);
+        assert.equal(job.item.id, mine.field);
+        assert.lengthOf(made, n, "nothing added");
         wv._wvAmDone(job);
     });
 

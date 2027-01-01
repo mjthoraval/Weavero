@@ -233,13 +233,18 @@ export function prefsJs(planPath, dataDir, proxyPort = 0) {
     return Object.entries(prefs).map(([k, v]) => "user_pref(" + JSON.stringify(k) + ", " + JSON.stringify(v) + ");").join("\n") + "\n";
 }
 
-/** The environment of a Zotero that this script or the quit test starts. On Linux a HOME of its own, `dir`/home: what
+/** The environment of a Zotero that this script or the quit test starts. A temporary folder of its own, `dir`/tmp:
+ *  Zotero unpacks its translators and styles in <temporary folder>/zotero at a first start, so two Zoteros started
+ *  side by side with one temporary folder take each other's files away, and the one that loses stops on the question
+ *  "unable to load translators and styles" (31 Dec 2026). On Linux a HOME of its own, `dir`/home: what
  *  Zotero writes outside its profile stays there (25 Dec 2026: a Zotero started by hand with a throwaway profile put its
  *  add-in into the real LibreOffice). Elsewhere the environment as it is: the folders do not come from HOME there.
  *  Guard: test/unit/upgrade-prefs.unit.ts.
  *  @param {string} dir @param {string} [platform] @returns {Record<string, string | undefined>} */
 export function ownHome(dir, platform = process.platform) {
-    const env = { ...process.env };
+    const env = { ...process.env }, tmp = path.join(dir, "tmp");
+    mkdirSync(tmp, { recursive: true });
+    for (const k of ["TMPDIR", "TMP", "TEMP"]) env[k] = tmp;   // Linux and macOS read the first, Windows the others
     if (platform !== "linux") return env;
     const home = path.join(dir, "home"), x = path.join(env.HOME || "", ".Xauthority");
     mkdirSync(home, { recursive: true });
@@ -257,8 +262,8 @@ function pidAlive(pid) {
 
 /** Whether `pid` is a live process running the executable `exe`, so a kill
  *  can never reach another program that reused the pid (MJT's own Zotero is
- *  another executable). No WMI: Get-Process on Windows, /proc on Linux, ps on
- *  macOS (the last two untested so far). */
+ *  another executable). No WMI: Get-Process on Windows, ps on macOS (untested
+ *  so far). Not for Linux: isOwn. */
 function pidIsExe(pid, exe) {
     let p = "";
     try {
@@ -267,7 +272,6 @@ function pidIsExe(pid, exe) {
                 "(Get-Process -Id " + Number(pid) + " -ErrorAction SilentlyContinue).Path"], { encoding: "utf8", timeout: 20000 });
             p = String(r.stdout || "").trim();
         }
-        else if (process.platform === "linux") p = readlinkSync("/proc/" + Number(pid) + "/exe");
         else p = String(spawnSync("ps", ["-o", "comm=", "-p", String(Number(pid))], { encoding: "utf8" }).stdout || "").trim();
     } catch (e) { return false; }
     if (!p) return false;
@@ -275,9 +279,32 @@ function pidIsExe(pid, exe) {
         let r = x;
         try { r = realpathSync(x); } catch (e) {}
         r = path.resolve(r);
-        return process.platform === "linux" ? r : r.toLowerCase();
+        return r.toLowerCase();
     };
     return norm(p) === norm(exe);
+}
+
+/** Whether `pid` is the Zotero this session started: the one thing profileHeld and stopOwn go by. On Linux by this
+ *  session's own profile folder in its command line, whole and after "-profile": --zotero is a script there, which
+ *  starts another file (zotero-bin), so the file says nothing, and a Zotero left after a timeout stayed (31 Dec 2026).
+ *  Guard: test/unit/upgrade-stop.unit.ts.
+ *  @param {number} pid @param {string} exe @param {string} profile */
+export function isOwn(pid, exe, profile) {
+    if (process.platform !== "linux") return pidIsExe(pid, exe);
+    let a = [];
+    try { a = readFileSync("/proc/" + Number(pid) + "/cmdline", "utf8").split("\0"); } catch (e) { return false; }
+    const at = a.indexOf("-profile");
+    return !!profile && at > 0 && a[at + 1] === profile;
+}
+
+/** Stops the Zotero of this session that outlived its launcher, by the pid its driver wrote, and says what was done.
+ *  @param {number} pid @param {string} exe @param {string} profile @returns {{ killed: boolean, said: string }} */
+export function stopOwn(pid, exe, profile) {
+    if (!pid) return { killed: false, said: "this session's driver wrote no pid, nothing killed" };
+    if (!isOwn(pid, exe, profile)) return { killed: false, said: "pid " + pid + " is not this session's Zotero (" + (process.platform === "linux" ? profile : exe) + "), not killed" };
+    if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"]);
+    else { try { process.kill(pid, "SIGKILL"); } catch (e) {} }
+    return { killed: true, said: "killed pid " + pid };
 }
 
 /** Whether a Zotero still holds the profile. Windows: parent.lock cannot be
@@ -295,7 +322,7 @@ function profileHeld(profile, pid, exe) {
         const m = readlinkSync(path.join(profile, "lock")).match(/\+(\d+)$/);
         if (m && pidAlive(Number(m[1]))) return true;
     } catch (e) {}
-    return !!pid && pidAlive(pid) && pidIsExe(pid, exe);
+    return !!pid && pidAlive(pid) && isOwn(pid, exe, profile);
 }
 
 /** One Zotero session; resolves when Zotero has exited (or was killed at the timeout). */
@@ -305,11 +332,10 @@ async function session(exe, profile, dataDir, logPath, timeoutMs) {
     const crumbs = path.join(path.dirname(logPath), "driver.log");
     let crumbFrom = 0;
     try { crumbFrom = statSync(crumbs).size; } catch (e) {}
+    const crumbText = () => { try { return readFileSync(crumbs).subarray(crumbFrom).toString("utf8"); } catch (e) { return ""; } };
     const ownPid = () => {
-        try {
-            const m = readFileSync(crumbs).subarray(crumbFrom).toString("utf8").match(/start pid=(\d+)/g);
-            return m ? Number(m[m.length - 1].replace(/\D+/g, "")) : 0;
-        } catch (e) { return 0; }
+        const m = crumbText().match(/start pid=(\d+)/g);
+        return m ? Number(m[m.length - 1].replace(/\D+/g, "")) : 0;
     };
     const child = spawn(exe, ["-profile", profile, "-no-remote", "-purgecaches", "--dataDir", dataDir], {
         env: { ...ownHome(path.dirname(profile)), MOZ_CRASHREPORTER_DISABLE: "1" }, stdio: ["ignore", "pipe", "pipe"],
@@ -332,24 +358,19 @@ async function session(exe, profile, dataDir, logPath, timeoutMs) {
     // session. A Zotero still holding it (seen once on Zotero 11: the launcher
     // gone, the browser process left running after the driver's quit) is
     // waited for (180 x 0.5 s = 90 s), then killed by the pid THIS session's
-    // driver wrote -- only when that pid still runs the --zotero executable --
+    // driver wrote -- only when that pid is still this session's Zotero (isOwn) --
     // and reported.
     const held = () => profileHeld(profile, process.platform === "win32" ? 0 : ownPid(), exe);
     let lingered = null;
     for (let i = 0; i < 180 && held(); i++) await sleep(500);
     if (held()) {
-        const pid = ownPid();
-        lingered = "Zotero still held the profile 90 s after its launcher exited";
-        if (!pid) lingered += "; this session's driver wrote no pid, nothing killed";
-        else if (!pidIsExe(pid, exe)) lingered += "; pid " + pid + " does not run " + exe + ", not killed";
-        else {
-            lingered += "; killed pid " + pid;
-            if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"]);
-            else { try { process.kill(pid, "SIGKILL"); } catch (e) {} }
-            for (let i = 0; i < 40 && held(); i++) await sleep(500);
-        }
+        const stop = stopOwn(ownPid(), exe, profile);
+        lingered = "Zotero still held the profile 90 s after its launcher exited; " + stop.said;
+        for (let i = 0; stop.killed && i < 40 && held(); i++) await sleep(500);
     }
-    return { code, timedOut, lingered, ms: Date.now() - t0 };
+    // The question Zotero stopped on, as the driver noted it: told even when no results were written.
+    const asked = crumbText().match(/ (Zotero stopped on a question: .*)/);
+    return { code, timedOut, lingered, dialog: asked ? asked[1] : null, ms: Date.now() - t0 };
 }
 
 /** The checks a phase ("live" | "restart") must have run, by name
@@ -414,8 +435,8 @@ async function runPair(exe, from, toXpi, toVersion, timeoutMs, net) {
         const failed = res ? res.checks.filter((c) => !c.ok) : [];
         result.sessions[s] = {
             ms: run.ms, exit: run.code, timedOut: run.timedOut, lingered: run.lingered, zotero: res && res.zotero,
-            fatal: res ? (res.fatal || run.lingered || (run.timedOut ? "killed at the " + Math.round(timeoutMs / 60000) + "-minute timeout" : null))
-                : "no results file (Zotero did not run the driver, or crashed)" + (run.lingered ? "; " + run.lingered : ""),
+            fatal: res ? (res.fatal || run.dialog || run.lingered || (run.timedOut ? "killed at the " + Math.round(timeoutMs / 60000) + "-minute timeout" : null))
+                : (run.dialog || "no results file (Zotero did not run the driver, or crashed)") + (run.lingered ? "; " + run.lingered : ""),
             checks: res ? res.checks.length : 0, failed, missing: [], notes: res ? res.notes : [], upgrade: res && res.upgrade,
             versions: res && res.versions,
         };

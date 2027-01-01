@@ -1,15 +1,15 @@
 /* global describe, it, before, after, afterEach, assert, Zotero, Services, PathUtils, IOUtils, atob, wvT */
-// Weavero's page tabs (Researchers, Suggested) from window to window (src/modules/page-tabs.ts; MJT 2026-12-26: "I am not able to
+// Weavero's page tabs (Researchers, Suggested, Library Overview) from window to window (src/modules/page-tabs.ts; MJT 2026-12-26: "I am not able to
 // drag a Researcher or Suggested tab to a new window. They also lack the right-click menu options"): out of the strip or by Move
 // Tab > Move to New Window into a new window, onto another window's strip or by Move Tab > that window into it, the same page
 // each time, one tab of each kind per window; a pinned one stays, as Zotero's do.
 //
 // The researchers are invented, in the runner's own store, removed at the end. No network: nothing is looked up.
 // With WV_TEST_OUT: pictures in <WV_TEST_OUT>/page-tabs/, and the entries of the four menus in menus-z<major>.json.
-describe("Weavero — the Researchers and Suggested tabs go to another window as a reader tab does", function () {
+describe("Weavero — the Researchers, Suggested and Library Overview tabs go to another window as a reader tab does", function () {
     this.timeout(180000);
-    const NATIVE = wvT.nativeWindows(), KINDS = ["wvpeople", "wvsuggested"], N = 80;
-    let wv, win, mains, first, pdf, other = null;
+    const NATIVE = wvT.nativeWindows(), KINDS = ["wvpeople", "wvsuggested", "wvlibover"], N = 80;
+    let wv, win, mains, first, pdf, coll, other = null;
     const recs = [];
     const tabsOf = (w, kind) => w.Zotero_Tabs._tabs.filter((t) => String(t.type).split("-")[0] === kind), tabOf = (w, kind) => tabsOf(w, kind)[0] || null;
     const until = async (f, what, ms = 15000) => { const r = await wvT.waitFor(() => { try { return f() || null; } catch (e) { return null; } }, ms, 50); assert.isOk(r, typeof what === "function" ? what() : what); return r; };
@@ -20,7 +20,7 @@ describe("Weavero — the Researchers and Suggested tabs go to another window as
     before(async function () {
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
-        for (const m of ["_wvPtMove", "_wvPtToNewWindow", "_wvPtHooks", "_wvSgOpen", "_wvPeopleTabOpen"]) wvT.method(m);
+        for (const m of ["_wvPtMove", "_wvPtToNewWindow", "_wvPtHooks", "_wvSgOpen", "_wvLoOpen", "_wvPeopleTabOpen"]) wvT.method(m);
         await wvT.settleSecondaryWindows();
         win = Zotero.getMainWindow();
         mains = Zotero.getMainWindows();
@@ -32,9 +32,11 @@ describe("Weavero — the Researchers and Suggested tabs go to another window as
         // The tag Suggested is based on: a base that is not there is replaced by the library.
         pdf.addTag("wv-page-tabs");
         await pdf.saveTx({ skipSelect: true });
+        coll = new Zotero.Collection({ name: "wv-page-tabs", libraryID: user() });
+        await coll.saveTx({ skipSelect: true });
     });
     afterEach(async function () {
-        for (const w of Zotero.getMainWindows()) { try { wv._wvPeopleTabClose(w); wv._wvSgClose(w); } catch (e) { Zotero.debug("page-tabs.spec: " + e); } }
+        for (const w of Zotero.getMainWindows()) { try { wv._wvPeopleTabClose(w); wv._wvSgClose(w); wv._wvLoClose(w); } catch (e) { Zotero.debug("page-tabs.spec: " + e); } }
         await wvT.closeMainWindowsBut(mains);
         await wvT.closedMainWindowsGone();
         other = null;
@@ -44,6 +46,7 @@ describe("Weavero — the Researchers and Suggested tabs go to another window as
         const t = pdf && win.Zotero_Tabs._tabs.find((x) => x.data && x.data.itemID === pdf.id);
         if (t) win.Zotero_Tabs.close(t.id);
         await wvT.erase(pdf);
+        if (coll) await coll.eraseTx();
     });
 
     /** Researchers in `w`, searched and scrolled. */
@@ -83,9 +86,23 @@ describe("Weavero — the Researchers and Suggested tabs go to another window as
         assert.equal(w.document.querySelector(".wv-sg-body").style.getPropertyValue("--wv-sg-list"), "333px", what + ": the line where it was");
         assert.strictEqual(box(w, "wvsuggested").querySelector(".wv-sg-search").value, "splash", what + ": what was typed");
     }
-    const make = (kind, w) => (kind === "wvpeople" ? people(w) : suggested(w));
-    const is = (kind, w, what) => (kind === "wvpeople" ? peopleIs(w, what) : suggestedIs(w, what));
-    const gone = (kind, w, what) => until(() => !tabOf(w, kind) && !(kind === "wvpeople" ? wv._wvPeopleViewOf(w) : wv._wvSgViewOf(w)), what);
+    /** The Library Overview on a collection, words looked for, the papers at the left. */
+    function libover(w) {
+        wv._wvLoOpen(w, { st: { scope: { lib: user(), coll: coll.key, sub: true }, st: { q: "splash" }, look: { layout: "left" } } });
+        liboverIs(w, "the page made");
+    }
+    function liboverIs(w, what) {
+        const t = tabOf(w, "wvlibover"), v = wv._wvLoViewOf(w);
+        assert.isOk(t, what + ": the tab");
+        assert.lengthOf(tabsOf(w, "wvlibover"), 1, what + ": one per window");
+        assert.strictEqual(w.Zotero_Tabs.selectedID, t.id, what + ": in front");
+        const s = v.carried();
+        assert.deepEqual([s.scope, s.st.q, s.look.layout], [{ lib: user(), coll: coll.key, sub: true }, "splash", "left"], what);
+        assert.include(box(w, "wvlibover").querySelector('[data-wv-lo="scope"]').textContent, "wv-page-tabs", what + ": named");
+    }
+    const make = (kind, w) => (kind === "wvpeople" ? people(w) : kind === "wvlibover" ? libover(w) : suggested(w));
+    const is = (kind, w, what) => (kind === "wvpeople" ? peopleIs(w, what) : kind === "wvlibover" ? liboverIs(w, what) : suggestedIs(w, what));
+    const gone = (kind, w, what) => until(() => !tabOf(w, kind) && !(kind === "wvpeople" ? wv._wvPeopleViewOf(w) : kind === "wvlibover" ? wv._wvLoViewOf(w) : wv._wvSgViewOf(w)), what);
     const newWin = () => Zotero.getMainWindows().find((w) => !mains.includes(w)) || null;
     /** What a move that did not end left: no window asked for, one that is not ready yet, or one without the page. */
     const state = (kind) => JSON.stringify({ tabStays: !!tabOf(win, kind), asked: !!wv._wvPendingDevWindow, askedAgo: wv._wvDevSpawnAt ? Date.now() - wv._wvDevSpawnAt : null,
@@ -152,7 +169,7 @@ describe("Weavero — the Researchers and Suggested tabs go to another window as
         it(kind + ": into a window with a tab of its own: that one shows the page, and there is still one", async function () {
             other = await wvT.openMainWindow();
             assert.isOk(other, "a second window");
-            if (kind === "wvpeople") await people(other, "zellwyn0"); else wv._wvSgOpen(other, { base: { kind: "library", lib: user() } });
+            if (kind === "wvpeople") await people(other, "zellwyn0"); else if (kind === "wvlibover") wv._wvLoOpen(other, { scope: { lib: 0 } }); else wv._wvSgOpen(other, { base: { kind: "library", lib: user() } });
             const own = tabOf(other, kind).id;
             await make(kind, win);
             await drag(win, tabOf(win, kind).id, other, 1);
@@ -296,7 +313,7 @@ describe("Weavero — the Researchers and Suggested tabs go to another window as
         }
         finally { host.remove(); }
     }
-    it("pictures of the menus, light and dark, and every entry of a reader's, a library's and the two tabs' (only with WV_TEST_OUT)", async function () {
+    it("pictures of the menus, light and dark, and every entry of a reader's, a library's and the three tabs' (only with WV_TEST_OUT)", async function () {
         if (!outDir()) return;
         const DARK = "ui.systemUsesDarkTheme", all = {};
         // Before the second window: a reader opens in the window used last.
@@ -305,8 +322,9 @@ describe("Weavero — the Researchers and Suggested tabs go to another window as
         other = await wvT.openMainWindow();
         await people(win);
         await suggested(win);
+        libover(win);
         const lib = win.Zotero_Tabs._tabs.find((t) => String(t.type).startsWith("library"));
-        const ids = { reader: reader.id, library: lib.id, researchers: tabOf(win, "wvpeople").id, suggested: tabOf(win, "wvsuggested").id };
+        const ids = { reader: reader.id, library: lib.id, researchers: tabOf(win, "wvpeople").id, suggested: tabOf(win, "wvsuggested").id, libover: tabOf(win, "wvlibover").id };
         try {
             for (const dark of [0, 1]) {
                 Services.prefs.setIntPref(DARK, dark);

@@ -106,7 +106,7 @@ describe("Weavero — started and stopped with no main window open", function ()
             itemMenu: menu(wv._itemMenuHandlersList, "zotero-itemmenu"),
             collectionMenu: menu(wv._collectionMenuHandlersList, "zotero-collectionmenu"),
             filterButton: d.querySelectorAll("#wv-filter-tb-button").length,
-            theme: wv._uiThemeWin === w && !!wv._uiThemeObserver,
+            theme: wv._uiThemeWatches.some((t) => t.win === w && !!t.mq && !!t.obs),
             twice: [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))],
         };
     }
@@ -191,13 +191,13 @@ describe("Weavero — started and stopped with no main window open", function ()
         try {
             const second = await wvT.openMainWindow();
             assert.isOk(second, "fixture: a second main window");
-            await wvT.sleep(1000);   // fixed-wait: a watch that moved to it would have by now
+            await wvT.sleep(1000);   // fixed-wait: the watch of its own is there by then
             got.beside = [wiring(w).theme, wiring(second).theme, await follows(w)];
             await wvT.closeMainWindowsBut([second]);
             assert.isTrue(w.closed, "fixture: the first one closed");
             await wvT.closedMainWindowsGone();
-            await wvT.waitFor(() => wiring(second).theme || null, 5000);
-            got.alone = [wiring(second).theme, await follows(second)];
+            await wvT.waitFor(() => wvT.plugin()._uiThemeWatches.length === 1 || null, 5000);
+            got.alone = [wiring(second).theme, wvT.plugin()._uiThemeWatches.length, await follows(second)];
         }
         catch (e) { got.secondFailed = String(e); }
     });
@@ -238,11 +238,11 @@ describe("Weavero — started and stopped with no main window open", function ()
         assert.isAbove(Object.keys(got.laterListeners).length, 0, "Weavero listens in it");
     });
 
-    it("the theme is followed in that window; a second one leaves it there, and has it once the first is closed", function () {
+    it("the theme is followed in that window; a second one follows it by itself, and alone once the first is closed", function () {
         assert.isTrue(got.laterFollows, "the window opened after the start");
         assert.isNotOk(got.secondFailed, got.secondFailed);
-        assert.deepEqual(got.beside, [true, false, true], "beside it: watched the first, not the second, and heard");
-        assert.deepEqual(got.alone, [true, true], "alone: watched the second, and heard");
+        assert.deepEqual(got.beside, [true, true, true], "beside it: both watched, each for itself, and heard");
+        assert.deepEqual(got.alone, [true, 1, true], "alone: the second watched, nothing kept of the closed one, and heard");
     });
 
     it("turned off with no main window, Weavero leaves nothing", function () {

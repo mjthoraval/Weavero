@@ -92,6 +92,7 @@ describe("lib/tab-session — the hooks that take a tab to another window", () =
         wvTabSessionHooksOn(w, "t1", undefined, mover(log, null));
         await h.moveToNewWindow.wvsuggested(tab, 1, { geometry });
         await h.moveToNewWindow.wvsuggested(tab, 1);
-        expect(log).to.deep.equal([["new", tab, geometry], ["new", tab, null]]);
+        await h.moveToNewWindow.wvlibover(tab, 1);
+        expect(log).to.deep.equal([["new", tab, geometry], ["new", tab, null], ["new", tab, null]]);
     });
 });

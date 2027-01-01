@@ -222,7 +222,9 @@ describe("Weavero — one press on a comment link, one launch (issue #95)", func
             const iwin = reader._iframeWindow, idoc = iwin.document;
             const link = () => {
                 try { wv._processReaderSidebar(idoc); } catch (e) {}
-                return idoc.querySelector('[data-sidebar-annotation-id="' + X.key + '"] .wv-md-preview .wv-url-span') || null;
+                // Weavero's own drawing, or Annotation Markdown's: that plugin draws the comment itself, its links coloured by Weavero.
+                const c = '[data-sidebar-annotation-id="' + X.key + '"] ';
+                return idoc.querySelector(c + ".wv-md-preview .wv-url-span") || idoc.querySelector(c + ".annotation-markdown-rendered a.wv-link-http") || null;
             };
             for (const s of [false, true]) {
                 const span = await wvT.waitFor(link, 30000, 300);

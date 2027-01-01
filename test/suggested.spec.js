@@ -647,7 +647,7 @@ describe("Weavero — the Suggested tab", function () {
         await wvT.sleep(0);   // fixed-wait: the count is under way.
         assert.isTrue(view().busy, "fixture: counting");
         void view().asked("citing");
-        await until(() => !view().busy && view().settled && !q('[data-wv-sg="ask"]'), "all asked: the button is gone", 60000);
+        await until(() => !view().busy && view().settled && q('[data-wv-sg="ask"]').getAttribute("aria-disabled") === "true", "all asked: the button stays, greyed", 60000);
         L.wvCbPut(wv._wvCbIx, att, rec);
         assert.include(rows().map((r) => r.textContent).join(), CITING[0].display_name);
         assert.notInclude(rows().map((r) => r.textContent).join(), CITING[1].display_name, "one that cites a single paper of eleven");
@@ -1092,17 +1092,7 @@ describe("Weavero — the Suggested tab", function () {
         for (const x of g.querySelectorAll("span, b")) { const t = x.getBoundingClientRect(); assert.isAtMost(t.right, b.right + 0.5, what + ": " + x.textContent); assert.isAtLeast(t.left, b.left - 0.5, what + ": " + x.textContent); }
         if (whole) {
             const short = g.scrollHeight - g.clientHeight, said = what + ": all of it seen: " + g.scrollHeight + " px of words in " + g.clientHeight + ", of a column of " + g.parentElement.clientHeight + ", its scroll bar " + (g.offsetWidth - g.clientWidth) + " px, window " + win.outerWidth + " x " + win.outerHeight + " at " + win.devicePixelRatio;
-            // Known on macOS, 2026-12-28, repaired after beta.4: with 5,000 papers the legend is one line lower than its words (GitHub: 129 px
-            // in 110, at each of four tries, with room above it); its last line is a scroll away.
-            if (Zotero.isMac && what === "5000 papers" && short > 1 && short <= 20 && win.getComputedStyle(g).overflowY === "auto") {
-                const was = g.scrollTop;
-                g.scrollTop = g.scrollHeight;
-                const last = Math.max(...Array.from(g.children).map((x) => x.getBoundingClientRect().bottom));
-                g.scrollTop = was;
-                assert.isAtMost(last, b.bottom + 0.5, said + "; its last line is not reached by scrolling");
-                globalThis.debug("[wv-test] known on macOS, one line of the legend to scroll to, " + said);
-            }
-            else assert.isAtMost(short, 1, said);
+            assert.isAtMost(short, 1, said);
         }
         for (const s of view().map.state.scene.spots) assert.isTrue(s.y - s.r >= -1 && s.y + s.r <= m.height + 1, what + ": the map was drawn for the room that is left, " + s.key + " " + s.y + " of " + m.height);
     };
@@ -1119,6 +1109,37 @@ describe("Weavero — the Suggested tab", function () {
     };
     /** The window as wide as it takes for a map of `w` px. */
     const mapWide = async (w) => { for (let i = 0; i < 3; i++) { const d = w - q(".wv-sg-mapbox").getBoundingClientRect().width; if (Math.abs(d) < 2) break; await wide(Math.round(Number(win.outerWidth) + d)); await idle("a map of " + w); } return Math.round(q(".wv-sg-mapbox").getBoundingClientRect().width); };
+
+    // A scroll bar that takes room (macOS with a mouse, most of Linux and Windows' older look) narrowed the text after the legend had
+    // its height: at some widths a line more than it had room for, with room above it (GitHub's Mac, 2026-12-28).
+    it("the map's legend, whatever the width, its scroll bar over the text or beside it: scrolled only at its limit", async function () {
+        this.timeout(120000);
+        const PREF = "ui.useOverlayScrollbars", had = Services.prefs.prefHasUserValue(PREF), was = had ? Services.prefs.getIntPref(PREF) : 0, frame = () => new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(r)));
+        const b = q(".wv-sg-mapbox");
+        try {
+            for (const over of [1, 0]) {
+                Services.prefs.setIntPref(PREF, over);
+                await wide(1280, 860);
+                await base(drops(), "both");
+                view().mode = "both"; view().draw(); await idle();
+                const g = q(".wv-conn-legend"), box_ = q(".wv-sg-mapbox"), short = [];
+                for (let w = 260; w <= 900; w += 4) {
+                    box_.style.flex = "none"; box_.style.width = w + "px";
+                    await frame();
+                    const h = g.getBoundingClientRect().height, most = 0.45 * box_.clientHeight, more = g.scrollHeight - g.clientHeight;
+                    if (more > 1 && h < most - 1.5) short.push(w + ": " + g.scrollHeight + " px of words in " + g.clientHeight + ", at most " + Math.round(most));
+                    if (w === 420 || w === 700) await shot("legend-bar-" + (over ? "over" : "beside") + "-" + w);
+                }
+                assert.deepEqual(short, [], over ? "over the text" : "beside the text");
+                box_.style.flex = box_.style.width = "";
+            }
+        }
+        finally {
+            if (had) Services.prefs.setIntPref(PREF, was); else Services.prefs.clearUserPref(PREF);
+            if (b.isConnected) b.style.flex = b.style.width = "";
+            await base(drops(), "back");
+        }
+    });
 
     it("the map's legend: only the colors that are there, sample circles at their true size, the papers at the edge; it fits, whatever the width", async function () {
         await wide(1280);
@@ -2248,6 +2269,104 @@ describe("Weavero — the Suggested tab", function () {
             assert.deepEqual(found(), both, "all that is kept is in its list");
         }
         finally { own("_wvCbOnlineLoad"); own("_wvCbKeptOf"); await wv._wvCbKeptForget(); wv._wvOaHold = null; await base(drops(), "back"); }
+    });
+
+    // MJT 2026-12-30 17:49: "There are 3 dots, but no tooltip or popup to say what is happening", then "Then completely disappeared, so that I
+    // have no information of what additional information was added here and for how long".
+    it("while OpenAlex is asked: what happens now, and no Stop once nothing is asked; after it: what came, until when; the button stays, greyed", async function () {
+        const A = some([0, 1, 5]), clean = (s) => s.replace(/[\u2066-\u2069]/g, ""), line = () => { const x = q(".wv-sg-said"); return x ? clean(x.textContent) : ""; }, tip = () => clean(q(".wv-sg-said").title).split("\n"), btn = (k) => q('[data-wv-sg="' + k + '"]');
+        const get = wv._wvPeopleGet, steps = wv._wvSlSteps, own = Object.prototype.hasOwnProperty.call(wv, "_wvSlSteps"), day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString(Zotero.locale, { day: "numeric", month: "short", year: "numeric" });
+        const gate = () => { const g = { go: () => {}, p: null }; g.p = new Promise((ok) => { g.go = () => ok(undefined); }); return g; };
+        const undo = () => { wv._wvPeopleGet = get; if (own) wv._wvSlSteps = steps; else delete wv._wvSlSteps; };
+        const small = async (name) => { await shot(name); await wide(620); await idleOr(); await shot(name + "-narrow"); await wide(1280); await idleOr(); }, idleOr = () => wvT.sleep(300);   // fixed-wait: the tab is drawn again after the resize; it may be held by this test.
+        // The count of those that cite yours: none is said before the list is made; a 0 stood there from the first answer on.
+        const citing = (when) => { const b = q('.wv-sg-reasons [data-kind="citing"]'); assert.strictEqual(b.dataset.wvSgAsked, "now", when); assert.isNull(b.querySelector(".wv-conn-n"), when + ": no number"); assert.isFalse(b.hasAttribute("aria-haspopup"), when + ": nothing to choose"); assert.include(clean(b.title), "Being asked now", when); };
+        let net = gate(), merge = gate();
+        await wv._wvCbKeptForget();
+        try {
+            await base(A, "a set");
+            const had = view().calc.rows.map((r) => r.key), at = btn("ask").getBoundingClientRect(), n0 = rows().length;
+            assert.isNull(btn("ask").getAttribute("aria-disabled"));
+            assert.strictEqual(line(), "");
+            wv._wvPeopleGet = async (u) => { await net.p; return get(u); };
+            wv._wvSlSteps = async function (...a) { if (view().ask && view().ask.adding) await merge.p; return steps.apply(this, a); };
+            let done = view().asked("citing");
+            await until(() => line() === "Asking OpenAlex: 0 of 3…", "asking, was " + line());
+            assert.deepEqual(tip(), ["Asks which papers cite 3 of your papers.", "Sent: DOIs, OpenAlex’s own identifiers, and your OpenAlex key if you set one. Nothing else.", "Stop keeps the answers that have come."]);
+            assert.isOk(btn("stop"));
+            citing("asking");
+            await small("say-asking");
+            net.go();
+            // The last answer is in, the list is not made yet: this is where "Asking OpenAlex: 3 of 3…" stood, with a Stop that did nothing.
+            await until(() => view().ask && view().ask.adding && view().ask.done === 3, "all answered");
+            assert.strictEqual(line(), "Adding the answers to the list…");
+            assert.deepEqual(tip(), ["The answers are in. Their papers are compared with your libraries and added to the list."]);
+            assert.isNull(btn("stop"), "nothing to stop");
+            citing("adding");
+            await small("say-adding");
+            merge.go();
+            await done;
+            await idle("added");
+            const came = view().calc.rows.filter((r) => !had.includes(r.key)).length;
+            assert.strictEqual(came, 2, "fixture: two more"); assert.strictEqual(rows().length, n0 + came);
+            assert.strictEqual(line(), "2 suggestions added from OpenAlex");
+            assert.strictEqual(q('.wv-sg-reasons [data-kind="citing"] .wv-conn-n').textContent, "2", "its number, once it is true");
+            assert.deepEqual(tip().slice(0, 3), ["2 suggestions added from OpenAlex", "Cites yours: 2. Papers of yours that OpenAlex answered for: 3.", "Answers of " + day(0) + ", kept until " + day(30) + "."]);
+            assert.match(tip()[3], /^Time taken: \d+ s$/); assert.lengthOf(tip(), 4);
+            // The button: at its place, greyed, and it says from when.
+            const now = btn("ask").getBoundingClientRect();
+            assert.deepEqual([now.left, now.width, now.top].map(Math.round), [at.left, at.width, at.top].map(Math.round), "at its place");
+            assert.strictEqual(btn("ask").getAttribute("aria-disabled"), "true"); assert.strictEqual(win.getComputedStyle(btn("ask")).opacity, "0.55");
+            assert.strictEqual(clean(btn("ask").title), "OpenAlex has been asked for all of these papers that have a DOI.\nThe first answer expires on " + day(30) + ". After that, OpenAlex can be asked again once Zotero has been restarted.");
+            press(btn("ask"));
+            assert.isNull(win.document.getElementById("wv-conn-choice"), "no menu");
+            await small("say-added");
+            // It stays while the tab is looked at, and is not said of another set.
+            view().goView("classics"); view().goView("best");
+            await idle("other views");
+            assert.strictEqual(line(), "2 suggestions added from OpenAlex");
+            await base(some([7, 8]), "another set");
+            assert.strictEqual(line(), "", "not said of this one");
+
+            // No paper cites them: said; such an answer is kept 7 days.
+            await wv._wvCbKeptForget();
+            await base(some([1, 2]), "a third set");
+            wv._wvPeopleGet = async (u) => { const r = await get(u); return /works\/doi:/.test(decodeURIComponent(u)) ? { ...r, cited_by_count: 0 } : r; };
+            await view().asked("citing");
+            await idle("nothing");
+            assert.strictEqual(line(), "No new suggestion from OpenAlex");
+            assert.strictEqual(tip()[2], "Answers of " + day(0) + " that name no citing paper: 2, kept until " + day(7) + ".");
+            assert.include(clean(btn("ask").title), "expires on " + day(7));
+            await small("say-nothing");
+
+            // Stopped while the second is asked for: said at once.
+            await wv._wvCbKeptForget();
+            await base(some([0, 1, 5, 9]), "a fourth set");
+            net = gate();
+            wv._wvPeopleGet = async (u) => { if (view().ask && view().ask.done) await net.p; return get(u); };
+            done = view().asked("citing");
+            await until(() => line() === "Asking OpenAlex: 1 of 3…", "one answered");
+            press(btn("stop"));
+            assert.strictEqual(line(), "Stopping…"); assert.isNull(btn("stop"));
+            assert.deepEqual(tip(), ["Waits for what is being asked already. The answers that have come are kept."]);
+            net.go();
+            await done;
+            await idle("stopped");
+            assert.strictEqual(line(), "Stopped: 2 of 3 answered");
+            assert.match(tip()[1], /^\d+ suggestions? added from OpenAlex$|^No new suggestion/);
+            assert.isNull(btn("ask").getAttribute("aria-disabled"), "one is left to ask for");
+            await small("say-stopped");
+
+            // The answers cannot be put in the list: no line that goes on saying so.
+            let fails = 0;
+            wv._wvPeopleGet = get;
+            wv._wvSlSteps = async function (...a) { if (view().ask && view().ask.adding && !fails++) throw new Error("WV-TEST a merge that fails"); return steps.apply(this, a); };
+            await view().asked("citing");
+            await idle("counted again");
+            assert.strictEqual(fails > 0, true, "fixture: it failed");
+            assert.notMatch(line(), /…$/);
+        }
+        finally { net.go(); merge.go(); undo(); await wide(1280); await wv._wvCbKeptForget(); wv._wvOaHold = null; await base(drops(), "back"); }
     });
 
     it("two windows: each has its own, and closing one leaves the other", async function () {

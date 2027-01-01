@@ -1,6 +1,6 @@
 // Node-tier unit tests for src/lib/outline-build.ts, rule 2.15: numbered run-in
 // headings (plan work/citefind-plan-2026-12-04.md section 6; MJT's case 2,
-// Billingham 2005, SIAM J. Appl. Math. 66(2), KLAIR2XT: every section heading
+// a paper of 2005): every section heading
 // is a paragraph whose first run is bold -- "1. Introduction. In the time
 // since..." -- and the extracted outline had only "Appendix. ..." and
 // "REFERENCES"). Plain Node via `npm run test:unit`, no Zotero.

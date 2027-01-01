@@ -36,6 +36,8 @@ export interface WvConnSimilar {
     works: WvCoWork[];
     /** Which of them are papers of the user's, by OpenAlex's id. */
     hits: Map<string, WvRefsHit>;
+    /** With several papers in the center, and some there for one: the first whose own are not, and why. */
+    lack?: { seat: number; state: "failed" | "offer" };
 }
 type Online = { state: string; started: boolean; failed: boolean; unknown: boolean; sim?: WvSiKept };
 type SimPlugin = {

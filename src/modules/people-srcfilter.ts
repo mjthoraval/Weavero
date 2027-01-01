@@ -198,10 +198,14 @@ class _PeopleSrcFilterMixin {
             if (there) {
                 // Identifiers and Profiles with its buttons alone (people-idlines.ts: Ask Semantic Scholar, Add Google Scholar
                 // profile): the ids are hidden all the same, and it says so over them (reds270, 2026-12-23).
+                // So has one kept unseen for the figures of the publications (people-idlines.ts), which come under the line.
                 const grid = there.querySelector(":scope > .wv-pp-facts");
-                if (!grid || !grid.querySelector("[data-wv-pp-il]") || grid.querySelector(".wv-pp-vtext")) continue;
+                if (!grid || !(there.hidden || grid.querySelector("[data-wv-pp-il]")) || grid.querySelector(".wv-pp-vtext")) continue;
+                there.hidden = false;
                 there.setAttribute("data-wv-pp-srcf-none", "true");
-                there.insertBefore(wvHtmlEl(doc, "div", "wv-pp-srcf-none", this._wvPeopleSrcfWords(sel)), grid);
+                const line = wvHtmlEl(doc, "div", "wv-pp-srcf-none", this._wvPeopleSrcfWords(sel));
+                if (sel.inc.length) line.setAttribute("data-wv-pp-srcf-only", "true");
+                there.insertBefore(line, grid);
                 continue;
             }
             const t = s.querySelector(".wv-pp-sectitle");

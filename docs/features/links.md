@@ -35,7 +35,7 @@ A web address in a note can stay ordinary text: right-click it, *Keep as Plain T
 The right-click menus copy standard `zotero://open` / `zotero://select` links: they work without Weavero and from other apps.
 
 - *Items list*: **Copy As → zotero://select Link** (`zotero://select/.../items/<key>`; with several items selected, one link that selects them all). **zotero://select Links (Separate Links per Item)** copies one link per line instead.
-- *Collections tree*: **Copy Collection Link** / **Copy Saved Search Link**.
+- *Collections tree*: **Copy Collection Link** / **Copy Saved Search Link**; with several selected, one link per line.
 - *Reader (right-click on the page)*: **Copy Link to This Page** in a PDF (`zotero://open/.../items/<key>?page=N`, N being the page you clicked, even in spread or continuous-scroll layouts), or **Copy Link to This Location** in an EPUB or web snapshot (`?cfi=…` / `?sel=…` for the element under the pointer). With text selected it becomes **Copy Link to Selected Text**: in an EPUB or a snapshot, a `?cfi=` / `?sel=` link to the exact passage; in a PDF, a link that opens the page and, with Weavero, goes to the words and highlights them. In a PDF, with no text selected, **Copy Link to This Position** also keeps the exact point you clicked; without Weavero, that link opens the page.
 
 ### The links Weavero opens
@@ -44,7 +44,7 @@ Weavero's `zotero://` handler also opens `…/collections/<key>` and `…/search
 
 ## Interlinked navigation
 
-<kbd>Ctrl/Cmd</kbd>+click or <kbd>Shift</kbd>+click an *internal* link to follow it without losing your place. Internal links include PDF cross-references and citations, EPUB section links, and web-snapshot `#fragment` links (external `http(s)` links are left alone).
+<kbd>Ctrl/Cmd</kbd>+click or <kbd>Shift</kbd>+click an *internal* link to follow it without losing your place. Internal links include PDF cross-references and citations, EPUB section links, and web-snapshot `#fragment` links (external `http(s)` links are left alone). In Reading Mode only the figures, tables, equations and sections that Weavero found itself answer to these keys; the other links there open as with a plain click.
 
 - **<kbd>Ctrl/Cmd</kbd>+click → split view**: opens (or reuses) a split and sends the target to the *other* side, so the side you clicked from stays put; a Ctrl+click back from the second side drives the first. The split's orientation (side by side or stacked) is a setting.
 - **<kbd>Shift</kbd>+click → a second window**: opens (or reuses) a second reader window of the same document and sends the target there; the two windows stay coupled both ways, handy across monitors.
@@ -52,7 +52,11 @@ Weavero's `zotero://` handler also opens `…/collections/<key>` and `…/search
 
 ### Link previews
 
-Rest the pointer on a citation and Zotero shows a picture of the reference page. Weavero marks every line of the cited entry there with a light blue tint, where Zotero boxes only its first line in dark red, and the DOIs and web links in the picture are clickable. A link to a figure, a table or an equation that Weavero found shows it whole ([Figures, tables and equations](figures.md#in-the-text)). Any other link to a bare point on the page keeps Zotero's dot. *Settings → Weavero → Links and Files → Link Navigation and Previews*.
+Rest the pointer on a citation and Zotero shows a picture of the reference page. Weavero marks every line of the cited entry there with a light blue tint, where Zotero boxes only its first line in dark red, and the DOIs and web links in the picture are clickable. A link to a figure, a table or an equation that Weavero found shows it whole ([Figures, tables and equations](figures.md#in-the-text)). Any other link to a bare point on the page keeps Zotero's dot.
+
+The words in the picture act as on the page. Citations and the names of figures, tables and equations have their colors. Rest the pointer on one, or on a link to a section, and its own card or preview opens over the first, beside the words, and the words in that one act too, up to six popups one over the other; <kbd>Esc</kbd> closes the last one first. A click goes where it goes on the page, with the same modifiers, and closes them all. On Zotero 10, whose PDF viewer cannot color letters, citations keep the PDF's color, as they do on its pages. A page not opened yet may show its citations in the PDF's color the first time.
+
+*Settings → Weavero → Links and Files → Link Navigation and Previews*.
 
 Built on Zotero's own reader ([`zotero/reader`](https://github.com/zotero/reader), AGPL-3.0); it implements an idea first raised in [this 2022 forum request](https://forums.zotero.org/discussion/100095) for interconnected split views and reader windows.
 
@@ -154,7 +158,7 @@ The item pane's *Tags* and *Related* sections, and the whole lists of *Item Link
 
 At the other end of the title's line, *Item Links* and *Backlinks* count what does not add up to it: the Zotero links (the links icon with a Z) and the note citations (the links icon with a closing quote mark) when both are there, the internal links (the links icon with a U-turn), and in *Item Links* the broken links (the links icon with an ×).
 
-These counts filter the section as the items list's filter does: click one to show only those (two clicked: either), Alt+click to hide them, the same gesture again to clear. A filter stays while you move between items, in each main window; a new window, and every window after a restart, starts from the defaults: *Tags* and *Related* show the item's own only, *Item Links* and *Backlinks* everything (*Backlinks* the item's own only when you chose four sections). *Reset Filters to Default*, in the right-click menu of the sections' headers (*Connections* for *Item Links* and *Backlinks*), goes back to them; in *Connections* it also resets the buttons at the top and the choices of the Overview.
+These counts filter the section as the items list's filter does: click one to show only those (two clicked: either), Alt+click to hide them, a click on either again to clear. A filter stays while you move between items, in each main window; a new window, and every window after a restart, starts from the defaults: *Tags* and *Related* show the item's own only, *Item Links* and *Backlinks* everything (*Backlinks* the item's own only when you chose four sections). *Reset Filters to Default*, in the right-click menu of the sections' headers (*Connections* for *Item Links* and *Backlinks*), goes back to them; in *Connections* it also resets the buttons at the top and the choices of the Overview.
 
 *Tags* and *Related* keep Zotero's own list at the top, editable as ever, under a "This item" heading while parts are listed, and add under it one heading per attachment, annotation and note that has any, with its tags or related items hung under it on a guide line (as in the count popups); filtered out, Zotero's own list is set aside. Click a heading, or one of its tags, to go to that attachment, note or annotation (an annotation opens in the reader); click a related item to open it, as in the Related section.
 

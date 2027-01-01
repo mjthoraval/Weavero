@@ -4,12 +4,12 @@ import { assert, wvT } from "./outline-spec-shim";
 
 // Weavero's extracted outline, rules 9-13 (outline2.7; MJT 2026-11-24). The
 // packs of MJT's library and of issue #41's corpus, rebuilt here as plain data:
-// - ZHRASH52 (Medwin et al. 1992, J. Acoust. Soc. Am., a scan): Roman sections
+// - one of 1992 (a scan): Roman sections
 //   with lettered subsections; OCR read "v.", "Vl." and "C.Average..."; two body
 //   sentences came out as headings;
-// - S426KUSL (Tsai et al. 2011, Soft Matter, born-digital): the same scheme in
+// - one of 2011 (born-digital): the same scheme in
 //   mixed case, the PDF's own bookmarks all titled with the paper's title;
-// - 5XHMXMSG (Wachters & Westerling 1966, Chem. Eng. Sci., a scan): "4.
+// - one of 1966 (a scan): "4.
 //   Silvervessel" (a figure legend) between 2 and 3, a reference entry taken
 //   for a heading;
 // - issue #41: Sari & Piran 1995 (arXiv), "1. Introduction" only in a

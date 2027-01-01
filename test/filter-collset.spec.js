@@ -101,6 +101,8 @@ describe("Weavero — intersection of the selected collections", () => {
             assert.equal(win._wvFilterState.collSetMode, "notAll");
             mkHeader().querySelector(".wv-collset-btn").dispatchEvent(new win.MouseEvent("click", { bubbles: true, altKey: true }));
             assert.isNull(win._wvFilterState.collSetMode, "Alt+click again: back to the union");
+            for (const altKey of [true, false]) mkHeader().querySelector(".wv-collset-btn").dispatchEvent(new win.MouseEvent("click", { bubbles: true, altKey }));
+            assert.isNull(win._wvFilterState.collSetMode, "a plain click on the hidden ones: back to the union too");
         } finally {
             wv._wvCollSetGroupsFor = saveFor;
         }

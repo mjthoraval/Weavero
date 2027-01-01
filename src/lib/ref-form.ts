@@ -331,8 +331,16 @@ function isWho(text: string, cite: string, year: string): boolean {
         && !new RegExp("[.,)]\\s" + year + "(?::\\s\\p{Ll}|\\s(?:and|or|to|was|is|were|has|had)\\s)", "u").test(text);
 }
 const bareOf = (text: string): string => (OWN_NUMBER.test(text) ? text.replace(/\s+/g, " ").trim() : wvRefWebBare(text));
+/** Who and when of `text`: `n` its year as printed; `said`: a name and a year stand there; `sure`: they are who wrote it and when. */
+function whoWhen(text: string): { shown: Shown; n: string; said: boolean; sure: boolean } {
+    const shown = wvRefShown(text), n = shown.year ? String(shown.year) : "", said = shown.sure && !!n;
+    return { shown, n, said, sure: said && isWho(text, shown.cite, n) };
+}
+/** The year alone that wvRefRead gives, as a number, 0 when none is shown: the title, the journal and the pages are not read for it. For the
+ *  choice among hundreds of rows of the few that are drawn (631 ms in one freeze after a tab switch, 2026-12-30). */
+export function wvRefYearOf(text: string): number { const { shown, said, sure } = whoWhen(text); return said && !sure ? 0 : shown.year; }
 function read(text: string): WvRefRead {
-    const shown = wvRefShown(text), n = shown.year ? String(shown.year) : "", said = shown.sure && !!n, sure = said && isWho(text, shown.cite, n);
+    const { shown, n, said, sure } = whoWhen(text);
     const at = { names: [] as string[], cite: shown.cite, year: n, sure, title: "", where: NOWHERE, rest: "" };
     if (said && !sure) return { ...at, cite: "", year: "", rest: bareOf(text) };
     const who = whoIn(text), parts = partsOf(text, shown, who), form = formOf(text, shown, parts);

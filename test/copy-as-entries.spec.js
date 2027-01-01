@@ -349,5 +349,63 @@ describe("Weavero — Copy As: one entry list for the main window's and the read
             }
             finally { try { fire("popuphidden", menu); } catch (e) {} }
         });
+
+        // colllink366 (2026-12-30): with a collection selected every copied Select link named it, also for a child item,
+        // which Zotero does not find there. The links themselves: test/unit/coll-item-link.unit.ts.
+        it("in a collection: its name rides along only when every item is directly in it, read again at command time", async function () {
+            const doc = win.document, ZP = win.ZoteroPane, menu = doc.getElementById("zotero-itemmenu");
+            if (!menu) wvT.absent("#zotero-itemmenu");
+            const fire = (type) => menu.dispatchEvent(new win.Event(type, { bubbles: true }));
+            const args = (id) => JSON.parse(doc.getElementById(id).getAttribute("data-l10n-args")).collection;
+            const coll = new Zotero.Collection({ name: "WV copy-as collection" });
+            await coll.saveTx({ skipSelect: true });
+            const base = "zotero://select/library/", named = base + "collections/" + coll.key + "/";
+            try {
+                await Zotero.DB.executeTransaction(() => coll.addItems([parent.id, extra[0].id]));
+                await ZP.collectionsView.selectCollection(coll.id);
+                // The two papers, and the child under its paper once that one is opened.
+                assert.isOk(await wvT.waitFor(() => ZP.itemsView.getRowIndexByID(extra[0].id) !== false && ZP.itemsView.getRowIndexByID(parent.id) !== false, 15000, 50), "fixture: the collection is listed");
+                assert.strictEqual(wv._wvSelectedCollection(win).id, coll.id, "fixture: the collection is selected");
+                const select = async (...its) => {
+                    await ZP.selectItems(its.map((i) => i.id));
+                    assert.sameMembers(ZP.getSelectedItems().map((i) => i.id), its.map((i) => i.id), "fixture: selected");
+                };
+                /** @type {Array<[any[], string, string[]]>} The items, what the entry says, the links. */
+                const rows = [
+                    [[parent], "yes", [named + "items/" + parent.key]],
+                    [[att], "no", [base + "items/" + att.key]],
+                    [[parent, extra[0]], "yes", [named + "items/" + parent.key, named + "items/" + extra[0].key]],
+                    [[att, extra[0]], "no", [base + "items/" + att.key, base + "items/" + extra[0].key]],
+                ];
+                for (const [its, said, links] of rows) {
+                    const what = its.map((i) => i.getDisplayTitle()).join(" + ");
+                    await select(...its);
+                    fire("popupshowing");
+                    try {
+                        assert.strictEqual(args("wv-itemmenu-copy-select"), said, what + ": what the entry says");
+                        const one = await copyOf(doc.getElementById("wv-itemmenu-copy-select"));
+                        if (its.length === 1) assert.strictEqual(one, links[0], what);
+                        else {
+                            assert.match(one, said === "yes" ? new RegExp("^" + named + "items\\?itemKey=") : /^zotero:\/\/select\/library\/items\?itemKey=/, what);
+                            assert.strictEqual(args("wv-itemmenu-copy-select-sep"), said, what + ": the separate links' entry");
+                            assert.sameMembers((await copyOf(doc.getElementById("wv-itemmenu-copy-select-sep"))).split("\n"), links, what);
+                        }
+                    }
+                    finally { fire("popuphidden"); }
+                }
+                // The selection changes while the menu is there: the link is that of the items it copies.
+                await select(parent);
+                fire("popupshowing");
+                try {
+                    await select(att);
+                    assert.strictEqual(await copyOf(doc.getElementById("wv-itemmenu-copy-select")), base + "items/" + att.key, "the items read at command time");
+                }
+                finally { fire("popuphidden"); }
+            }
+            finally {
+                await ZP.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+                await coll.eraseTx();
+            }
+        });
     });
 });

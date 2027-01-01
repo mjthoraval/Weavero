@@ -86,6 +86,69 @@ describe("Weavero — Settings: Connections, Suggested and a researcher's Connec
         await until(() => wv._wvConnSecWindowOn(), "on");
     });
 
+    it("Literature's box: off, the window, the Suggested tab and its button go with the rest; on again, each is as it was", async function () {
+        const lit = pw.document.querySelector("#wv-g5-literature .wv-g5-agg"), MEM = "weavero._g5AggOn", mem = Zotero.Prefs.get(MEM);
+        const keys = lit.getAttribute("data-wv-switches").split(/\s+/).filter(Boolean), had = keys.map((k) => [BR + k, Services.prefs.prefHasUserValue(BR + k) ? Services.prefs.getBoolPref(BR + k) : null]);
+        const on = () => keys.filter((k) => wv._wvPref(k) === true), tabs = () => win.Zotero_Tabs._tabs.filter((t) => t.type.startsWith("wvsuggested"));
+        assert.includeMembers(keys, ["connectionsWindow", "suggestedTab"]);
+        try {
+            for (const k of keys) Services.prefs.setBoolPref(BR + k, true);
+            Zotero.Prefs.clear(MEM);
+            await until(() => on().length === keys.length && lit.checked && !lit.classList.contains("wv-g5-mixed"), "fixture: all on");
+            assert.isOk(wv._wvSgOpen(win, { base: { kind: "library", lib: Zotero.Libraries.userLibraryID } }), "fixture: the tab opens");
+            await until(() => tabs().length === 1, "the tab");
+            lit.click();
+            await until(() => !on().length && !tabs().length, "all off, the tab closed");
+            assert.deepEqual([wv._wvConnSecWindowOn(), wv._wvSgOn(), wv._wvSgTbOn(), wv._wvSgOpen(win)], [false, false, false, null], "the window, the tab, its button, and nothing opens the tab");
+            lit.click();
+            await until(() => on().length === keys.length, "all back");
+            assert.deepEqual([wv._wvConnSecWindowOn(), wv._wvSgOn(), wv._wvSgTbOn(), tabs().length], [true, true, true, 0], "back, no tab by itself");
+            // One of the two off by itself.
+            box("connectionsWindow").click();
+            await until(() => !wv._wvConnSecWindowOn() && lit.classList.contains("wv-g5-mixed"), "the window off alone, Literature's box mixed");
+            lit.click();
+            await until(() => !on().length, "all off again");
+            lit.click();
+            await until(() => wv._wvSgOn(), "back");
+            assert.deepEqual(keys.filter((k) => !on().includes(k)), ["connectionsWindow"], "what was off by itself stays off");
+        }
+        finally {
+            for (const [k, v] of had) { if (v === null) Services.prefs.clearUserPref(k); else Services.prefs.setBoolPref(k, v); }
+            if (mem === undefined) Zotero.Prefs.clear(MEM); else Zotero.Prefs.set(MEM, mem);
+        }
+    });
+
+    it("who had the rest of Literature off starts with the two off, once; ticking Literature brings them back", async function () {
+        const lit = pw.document.querySelector("#wv-g5-literature .wv-g5-agg"), MEM = "weavero._g5AggOn", FLAG = BR + "literatureTwoMigrated", mem = Zotero.Prefs.get(MEM);
+        const TWO = ["connectionsWindow", "suggestedTab"], keys = lit.getAttribute("data-wv-switches").split(/\s+/).filter(Boolean), older = keys.filter((k) => !TWO.includes(k));
+        const had = keys.map((k) => [BR + k, Services.prefs.prefHasUserValue(BR + k) ? Services.prefs.getBoolPref(BR + k) : null]), on = () => keys.filter((k) => wv._wvPref(k) === true);
+        const start = (left) => {   // as a profile whose older switches are off but for `left` starts for the first time
+            Services.prefs.setBoolPref(FLAG, false);
+            for (const k of older) Services.prefs.setBoolPref(BR + k, left.includes(k));
+            for (const k of TWO) Services.prefs.clearUserPref(BR + k);
+            Zotero.Prefs.clear(MEM);
+            wv._wvLitTwo();
+        };
+        try {
+            assert.lengthOf(older, 6);
+            start(["enableFeeds"]);
+            assert.sameMembers(on(), ["enableFeeds", ...TWO], "five of six off: nothing happens");
+            start([]);
+            assert.deepEqual(on(), [], "all six off: the two are off too");
+            await until(() => !lit.checked, "Literature's box is empty");
+            lit.click();
+            await until(() => on().length === keys.length, "ticked: all on, the two with them");
+            for (const k of older) Services.prefs.setBoolPref(BR + k, false);
+            wv._wvLitTwo();
+            assert.sameMembers(on(), TWO, "once only");
+        }
+        finally {
+            for (const [k, v] of had) { if (v === null) Services.prefs.clearUserPref(k); else Services.prefs.setBoolPref(k, v); }
+            if (mem === undefined) Zotero.Prefs.clear(MEM); else Zotero.Prefs.set(MEM, mem);
+            Services.prefs.setBoolPref(FLAG, true);
+        }
+    });
+
     it("a researcher's Connections tab: off and on by its box, greyed while Researchers is off", async function () {
         box("peopleMap").click();
         await until(() => !wv._wvPpMapOn(), "off");

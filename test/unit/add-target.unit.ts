@@ -79,6 +79,9 @@ describe("lib/add-target — the identifier (brief rules 1 and 4)", () => {
         expect(wvAtIdentifier({ doi: "https://doi.org/10.1017/JFM.2020.1", arxiv: "2101.01234" })).to.deep.equal({ key: "DOI", value: "10.1017/jfm.2020.1" });
         expect(wvAtIdentifier({ doi: "doi:10.1103/PhysRevFluids.5.1" })).to.deep.equal({ key: "DOI", value: "10.1103/physrevfluids.5.1" });
     });
+    it("a dot or a comma after a DOI is the sentence's, as for Zotero; one inside it is its own (addpaper374, 2026-12-31)", () => {
+        expect(["https://doi.org/10.1017/jfm.2020.1.", "10.1017/jfm.2020.1,", "doi:10.1017/jfm.2020.1.,", "10.1017/jfm.2020.1"].map((doi) => wvAtIdentifier({ doi })?.value)).to.deep.equal(Array(4).fill("10.1017/jfm.2020.1"));
+    });
     it("then arXiv, ISBN, PMID, in that order", () => {
         expect(wvAtIdentifier({ doi: "not a doi", arxiv: "arXiv:2101.01234v3", isbn: "978-0-521-66396-0" })).to.deep.equal({ key: "arXiv", value: "2101.01234" });
         expect(wvAtIdentifier({ isbn: "978-0-521-66396-0", pmid: "12345" })).to.deep.equal({ key: "ISBN", value: "9780521663960" });

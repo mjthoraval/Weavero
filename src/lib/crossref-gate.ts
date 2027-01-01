@@ -159,6 +159,10 @@ export function wvCrSaid(e: unknown, now: number): WvCrSaid {
     return { why: w.kind === "timeout" || w.text === "timeout" ? "silent" : "failed", after: null };
 }
 
+/** How long nobody is asked after what `s` says, in ms, 0 when it is no refusal. Held BEFORE the turn is given back: the next in line is
+ *  sent at once otherwise, and wvCrTry's own wait comes after that. */
+export const wvCrHoldMs = (s: WvCrSaid | null | undefined): number => (!s || s.why !== "refused" || s.until ? 0 : s.after === null ? PAUSES[0] : Math.max(1000, s.after));
+
 /** Where an ask is: in the queue, asked, asked for more than 5 s, or waiting for its next try. */
 export type WvCrState = { at: "turn" | "asked" | "slow" } | { at: "wait"; why: "refused" | "silent"; until: number };
 /** The papers of one batch: how many in a row used up their tries, and why the last one did. */

@@ -19,6 +19,7 @@ import { wvConnMenuAt } from "./connections-legend";
 import { wvPvInto, wvPvKept, wvPvNow } from "./pubver";
 import { wvRefShort } from "./ref-line";
 import type { WvRefsEntry, WvRefsHit } from "./refs";
+import { wvRunEnd } from "../lib/run-end";
 import { wvSgIsOne } from "./suggested-base";
 import type { WvSgBase } from "./suggested-base";
 import { wvSgAwayAt, wvSgAwayWatch, wvSgCount, wvSgLive } from "./suggested-count";
@@ -104,11 +105,7 @@ function count(o: One, base: WvSgBase, win: Window, key: string): void {
         // What moves from here on is counted after it.
         o.key = key;
         const r = o.run = wvSgCount(base, win, (c) => { void take(c).catch((e: unknown) => Zotero.logError(e as Error)); });
-        const last = async (): Promise<void> => {
-            try { const c = await r.done; if (c) await take(c); }
-            finally { if (o.run === r) o.run = null; }
-        };
-        last().catch((e: unknown) => Zotero.logError(e as Error));
+        wvRunEnd(o, r, take).catch((e: unknown) => Zotero.logError(e as Error));
     }, o.got ? 0 : SETTLE_MS);
 }
 /** The words of the rows `o` is to show that are not read yet, a page's; then it is drawn again. */

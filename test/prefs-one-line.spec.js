@@ -21,7 +21,10 @@
 describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)", function () {
     this.timeout(120000);
     const LOCALES = ["en-US", "de", "es-ES", "fr-FR", "it-IT", "zh-CN"];
-    let pw = null;
+    let pw = null, wv = null, builtBefore;
+    /** Built data as a big library has it: the line of Remove Built Data shows only then (2026-12-30: two lines in five languages,
+     *  seen in full runs only, where an earlier file had built some). */
+    const BUILT = () => ({ packs: 88888, packBytes: 1023 * 1048576, storeFiles: 1, storeBytes: 0, bytes: 1023 * 1048576, index: true, at: Date.now() });
     const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
     const until = async (fn, ms, why) => {
         const v = await wvT.waitFor(fn, ms, 50);
@@ -40,6 +43,37 @@ describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)",
         "wv-nd-count": ["weavero-pref-nondup-count", { count: 0 }],
     };
 
+    // A usual Chinese font draws a letter as wide as the font size. A computer without one may take a bitmap font: the Linux
+    // runner's draws 16 px at a font size of 14, and two lines that fit everywhere else stood on two (2026-12-30). There the
+    // letters are set closer by the difference, so the page is laid out as with a usual font; elsewhere nothing changes.
+    const ZH = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]+/g;
+    const fontOf = (cs) => cs.font || (cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily);
+    const canvas = (doc, cs) => { const ctx = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d"); ctx.font = fontOf(cs); return ctx; };
+    /** How much wider than its font size a Chinese letter is drawn (px), 0 with a usual font. */
+    const overOf = (doc, cs) => { const d = canvas(doc, cs).measureText("\u56fd").width - parseFloat(cs.fontSize); return d > 0.25 ? d : 0; };
+    function usualLetters(root) {
+        const doc = root.ownerDocument, w = doc.defaultView, H = "http://www.w3.org/1999/xhtml", nodes = [];
+        const walk = doc.createTreeWalker(root, w.NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) if (walk.currentNode.data.search(ZH) >= 0 && !walk.currentNode.parentElement.hasAttribute("data-wv-zh")) nodes.push(walk.currentNode);
+        for (const n of nodes) {
+            const over = overOf(doc, w.getComputedStyle(n.parentElement));
+            if (!over) continue;
+            const parts = doc.createDocumentFragment();
+            let at = 0;
+            for (const m of n.data.matchAll(ZH)) {
+                parts.append(n.data.slice(at, m.index));
+                const s = doc.createElementNS(H, "span");
+                s.setAttribute("data-wv-zh", "");
+                s.style.letterSpacing = -over + "px";
+                s.textContent = m[0];
+                parts.append(s);
+                at = m.index + m[0].length;
+            }
+            parts.append(n.data.slice(at));
+            n.replaceWith(parts);
+        }
+    }
+
     /** The open pane in one language: Weavero's words only, in place. */
     async function speak(loc) {
         const doc = pw.document;
@@ -49,11 +83,16 @@ describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)",
         for (const [id, [msg, args]] of Object.entries(WORDED)) doc.getElementById(id).textContent = words.formatValueSync(msg, args);
         const one = pane.querySelector('.wv-desc[data-l10n-id="weavero-pref-collections-funnel-desc"]');
         assert.strictEqual(one.textContent.trim(), words.formatValueSync("weavero-pref-collections-funnel-desc"), "the pane is in " + loc);
+        usualLetters(pane);
         await wvT.sleep(200); // fixed-wait: one layout after the words changed
     }
 
     before(async function () {
         await until(() => !prefsOpen(), 8000, () => "no Settings window left from an earlier spec");
+        wv = wvT.plugin();
+        builtBefore = wv._wvSbCleanM;
+        wv._wvSbCleanM = BUILT();
+        wv._wvSbCleanMeasure = async () => (wv._wvSbCleanM = BUILT());
         pw = Zotero.Utilities.Internal.openPreferences("general");
         const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find((k) => /weavero@mjthoraval/.test(k));
         await until(() => !!paneID(), 10000, () => "Weavero's pane registered");
@@ -68,12 +107,16 @@ describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)",
         // Every group unfolded, as a Settings search shows them (bindSearchExpand: `.wv-searching`).
         pw.document.querySelector(".wv-pane").classList.add("wv-searching");
         await wvT.sleep(400); // fixed-wait: one layout after the resize and the unfold
+        const size = pw.document.getElementById("wv-sdt-clean-size");
+        await until(() => !size.hidden && size.getAttribute("data-l10n-id") === "weavero-sdt-clean-size", 5000,
+            () => "the pane shows the size of the built data, shows " + size.getAttribute("data-l10n-id"));
     });
 
     after(async function () {
         try { if (pw && !pw.closed) pw.close(); } catch (e) {}
         await wvT.waitFor(() => !prefsOpen(), 8000, 50);
         pw = null;
+        if (wv) { delete wv._wvSbCleanMeasure; wv._wvSbCleanM = builtBefore; }
     });
 
     /** `el`'s rendered lines and widths. A hidden element (or ancestor) is shown for the measure, then hidden again. */
@@ -95,14 +138,29 @@ describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)",
         const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
         const lines = r.height > 0 ? Math.round((r.height - pad) / lh) : 0;
         const box = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-        const ctx = el.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
-        ctx.font = cs.font || (cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily);
-        const width = (t) => Math.ceil(ctx.measureText(t).width);
+        const ctx = canvas(el.ownerDocument, cs), over = overOf(el.ownerDocument, cs);
+        const width = (t) => Math.ceil(ctx.measureText(t).width - over * (t.match(ZH) || []).join("").length);
         const res = { lines, box: Math.floor(box), text: width(el.textContent.trim()), shown };
         for (const f of undo.reverse()) f();
         for (let a = el; a && !a.classList?.contains("main-section"); a = a.parentElement) a.removeAttribute("data-wv-was-hidden");
         return res;
     }
+
+    it("a Chinese letter is measured as wide as the font size, whatever font this computer has: the line that is full stays one, a letter more makes two", async function () {
+        await speak("zh-CN");
+        const desc = pw.document.querySelector('.wv-pane .wv-desc[data-l10n-id="weavero-pref-collections-funnel-desc"]');
+        const p = pw.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        p.className = "wv-desc";
+        desc.after(p);
+        try {
+            const px = parseFloat(pw.getComputedStyle(p).fontSize), over = overOf(pw.document, pw.getComputedStyle(p));
+            this.test.title += " [a letter " + Math.round((px + over) * 100) / 100 + " px at " + px + " px]";
+            p.style.cssText = "box-sizing: content-box; padding: 0; width: " + (20 * px + 1) + "px; min-width: 0; max-width: none; flex: none";
+            const lines = (n) => { p.textContent = "\u56fd".repeat(n); usualLetters(p); return measure(p).lines; };
+            assert.deepEqual([lines(20), lines(21)], [1, 2]);
+        }
+        finally { p.remove(); }
+    });
 
     // The one row whose count grows: with a key SciX says how many requests are left, once asked, and the words beside it lose that room.
     it("SciX's row stays on one line beside the requests made today, and with a key those left, in every language", async function () {
@@ -112,13 +170,60 @@ describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)",
             const words = new Localization(["weavero.ftl"], true, undefined, [loc]);
             const gives = doc.getElementById("wv-src-g-ads"), today = gives.parentElement.querySelector(".wv-src-today");
             for (const source of ["ads", "adskey"]) {
-                gives.textContent = words.formatValueSync("weavero-pref-source-gives", { source });
+                gives.textContent = words.formatValueSync("weavero-pref-source-gives", { source }).replace(/<[^>]+>/g, "");
                 today.textContent = source === "ads" ? words.formatValueSync("weavero-pref-source-today", { n: 1110 }) : words.formatValueSync("weavero-pref-source-left", { n: 1110, left: 3890 });
+                usualLetters(gives.parentElement);
                 const m = measure(gives);
                 figs.push(loc + " " + source + " " + m.text + "/" + m.box);
                 if (m.lines !== 1) bad.push(loc + " " + source + " (" + m.lines + " lines, " + m.text + " px in " + m.box + ")");
             }
         }
+        this.test.title += " [" + figs.join(", ") + "]";
+        assert.deepEqual(bad, []);
+    });
+
+    // Remove Built Data's line, the progress in its place and the report below it, with the longest figures there can be: five digits of
+    // documents, and a size (lib/sdt-build.ts wvSbBytesRange rounds to 1,023 MB or 9.9 GB; 1.23 GB is shorter than the first). A letter
+    // is wider on another computer: a text must fit as the widest font met so far would draw it. That font draws SAMPLE WIDEST px wide (two
+    // Ubuntu computers, 2026-12-31); what this computer's font draws it narrower is asked as free room, nothing where the letters are the
+    // wide ones. weavero-sdt-clean-done-failed is two sentences, an error: not held to a line.
+    it("Remove Built Data: what is built, the progress and the report stay on one line with five-digit counts, in every language", async function () {
+        const doc = pw.document, line = doc.getElementById("wv-sdt-clean-size"), bad = [], figs = [];
+        const N = 88888, WIDEST = 469, SAMPLE = "Die erstellten Daten werden entfernt: 88.888 von 88.888 Dokumenten\u2026";
+        const kept = [line.getAttribute("data-l10n-id"), line.getAttribute("data-l10n-args"), line.textContent];
+        try {
+            line.textContent = SAMPLE;
+            const sample = measure(line).text, room = Math.max(0, WIDEST - sample);
+            /** @param {{ lines: number, text: number, box: number }} m */
+            const tooLong = (m) => m.lines !== 1 || m.text > m.box - room;
+            this.test.title += " [the sample " + sample + " px, room asked " + room + "]";
+            line.textContent = SAMPLE + "mm";
+            const more = measure(line);
+            assert.isTrue(tooLong(more), "two letters more are too long, on any computer (" + more.lines + " lines, " + more.text + " px in " + more.box + ")");
+            for (const loc of LOCALES) {
+                await speak(loc);
+                const words = new Localization(["weavero.ftl"], true, undefined, [loc]);
+                let widest = null;
+                for (const [n, unit] of [[1023, "MB"], [1.23, "GB"]]) {
+                    const size = words.formatValueSync("weavero-sdt-build-size-one", { n, unit });
+                    /** @type {Array<[string, any]>} */
+                    const says = [["weavero-sdt-clean-running", { done: N, total: N }]];
+                    for (const count of [0, 1, N]) {
+                        for (const index of ["yes", "no"]) says.push(["weavero-sdt-clean-size", { size, count, index }]);
+                        says.push(["weavero-sdt-clean-done", { size, count }]);
+                    }
+                    for (const [id, args] of says) {
+                        line.textContent = words.formatValueSync(id, args);
+                        const m = measure(line);
+                        assert.isAbove(m.text, 0, loc + " " + id);
+                        if (!widest || m.text > widest.text) widest = { text: m.text, box: m.box, id };
+                        if (tooLong(m)) bad.push(loc + " " + id + " " + JSON.stringify(args) + " (" + m.lines + " lines, " + m.text + " px in " + m.box + ")");
+                    }
+                }
+                figs.push(loc + " " + widest.text + "/" + widest.box + " " + widest.id.replace("weavero-sdt-clean-", ""));
+            }
+        }
+        finally { line.textContent = kept[2]; line.setAttribute("data-l10n-id", kept[0]); if (kept[1]) line.setAttribute("data-l10n-args", kept[1]); }
         this.test.title += " [" + figs.join(", ") + "]";
         assert.deepEqual(bad, []);
     });
@@ -155,6 +260,7 @@ describe("Weavero — Settings: every explanation on one line (MJT 2026-12-20)",
             await until(() => btn.getBoundingClientRect().width > 0, 5000, () => "the info button drawn: " + pop.id + ", hidden by " + hiddenBy());
             btn.click();
             await until(() => pop.state === "open", 5000, () => "the info popup " + pop.id + ": " + pop.state);
+            usualLetters(pop);
             await wvT.sleep(150); // fixed-wait: one layout of the open popup
             for (const p of pop.querySelectorAll("p")) record(p, "popup " + pop.id);
             pop.hidePopup();

@@ -53,7 +53,7 @@ class _PeopleEpmcMixin {
         for (const [id, x] of j.on) on.set(id, of(x, x.at || ""));
         const own = j.extra.map((e) => ({ e, w: wvPpEpmcWork(e) }));
         // The Publications' one matcher: a paper saved since is matched again.
-        const inLib = own.length ? await P._wvPeopleWorksMatched(memo, rec.id + " epmc", own.map((x) => x.w), own.map((x) => x.w.id).join(" ")) : new Map<string, number[]>();
+        const inLib = own.length ? await P._wvPeopleWorksMatched(memo, rec.id + " epmc", own.map(({ e, w }) => (e.pmid ? { ...w, pmid: e.pmid } : w)), own.map((x) => x.w.id).join(" ")) : new Map<string, number[]>();
         for (const { e, w } of own) {
             const at = e.src + "/" + e.id, ids = inLib.get(w.id) || null, r = P._wvPeopleWorkInfo(w, ids);
             r.noOa = true;

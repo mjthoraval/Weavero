@@ -3,7 +3,7 @@
 // Invented books only. Plain Node via `npm run test:unit`, no Zotero.
 import { expect } from "chai";
 import { wvOutlineBuild, wvOlContents, wvOlGoodBookmarks, wvOlIdLabel, type WvOlBlock } from "../../src/lib/outline-build";
-import { wvTocAround, wvTocKind } from "../../src/lib/outline-numbers";
+import { wvTocAround, wvTocKind, wvOlNumberOf } from "../../src/lib/outline-numbers";
 
 const BODY = "The drop falls on the film and spreads there for some time before it comes to rest in the tank of water.";
 const PG = (n: number) => Array.from({ length: n }, () => ({ viewRect: [0, 0, 612, 792] }));
@@ -183,6 +183,47 @@ describe("lib/outline-build -- what the second reading of these rules found (202
         const bl = book(220, SIX.map(([t, p]) => t + " " + p), SIX.slice(4), [...SIX.slice(0, 4), ["7 Water wheels", 160], ["8 Stone walls", 180]]);
         expect(outline(bl, 220)).to.deep.equal(titles(SIX));
     });
+    // A scanned book, 2026-12-30: two pages of its Contents misread too low stop the reading in the last chapter, and the sections
+    // after it, found as headings, were counted as chapters it had missed: the whole outline came from the headings.
+    describe("a Contents read to the middle of its last chapter wins over the sections found after it", () => {
+        const CHS: Array<[string, number, string[]]> = [["Rivers", 1, ["Springs", "Weirs"]], ["Harbours", 30, ["Piers", "Docks"]], ["Bridges", 60, ["Arches", "Cables"]], ["Canals", 90, ["Locks", "Barges", "Towpaths", "Basins", "Tunnels"]]];
+        const ROM = ["I", "II", "III", "IV", "V", "VI"];
+        type Label = (k: number, chapter: number) => string;
+        /** The Contents' lines, the headings found (the sections alone), what the outline must hold. `more`: lines after the last chapter. */
+        const scan = (chap: Label, sec: Label, head: Label, more: string[] = [], heads: At[] = []) => {
+            const lines: string[] = [], plain: At[] = [], found: At[] = [], want: string[] = [];
+            CHS.forEach(([t, p, secs], c) => {
+                lines.push(chap(c, c) + t + " " + p); plain.push([t, p]); want.push(chap(c, c) + t);
+                secs.forEach((u, k) => {
+                    const at = p + 11 * k, low = c === 3 && (k === 1 || k === 2);
+                    lines.push(sec(k, c) + u + " " + (low ? 6 + k : at)); found.push([head(k, c) + u, at]);
+                    if (!low) want.push("  " + (c < 3 || k === 0 ? sec : head)(k, c) + u);   // after its last page: as the text has them, on the page it prints (2026-12-31)
+                });
+            });
+            return { got: outline(book(220, [...lines, ...more], plain, [...found, ...heads]), 220).filter((t) => t !== "Contents"), want };
+        };
+        const word: Label = (k) => "Chapter " + ROM[k] + ". ", num: Label = (k) => k + 1 + ". ", sect: Label = (k) => "\u00a7 " + (k + 1) + " ", rom: Label = (k) => ROM[k] + ". ", parts: Label = (k, c) => c + 1 + "." + (k + 1) + " ";
+        for (const [name, chap, sec, head] of [
+            ["\"Chapter I\", sections 1., 2. in the Contents and \u00a7 1, \u00a7 2 in the text", word, num, sect],
+            ["\"Chapter I\", sections 1., 2. in both", word, num, num],
+            ["\"Chapter I\", sections \u00a7 1, \u00a7 2 in both", word, sect, sect],
+            ["\"Chapter I\", sections I., II.", word, rom, rom],
+            ["chapters I., II. without the word, sections 1., 2.", rom, num, sect],
+            ["chapters 1, 2, sections 1.1, 1.2", (k) => k + 1 + " ", parts, parts],
+        ] as Array<[string, Label, Label, Label]>) {
+            it(name, () => {
+                const { got, want } = scan(chap, sec, head);
+                expect(got).to.deep.equal(want);
+            });
+        }
+        it("but not over the chapters found after it that it names, with a chapter's label or none", () => {
+            for (const label of [word, () => ""]) {
+                const ch: At[] = [["Roads", 150], ["Railways", 170]], heads = [...CHS.map(([t, p], k): At => [label(k, k) + t, p]), ...ch.map(([t, p], k): At => [label(k + 4, k + 4) + t, p])];
+                const { got } = scan(word, num, sect, ch.map(([t, p], k) => word(k + 4, k + 4) + t + " " + p), heads);
+                for (const [t] of ch) expect(got.map((x) => x.trim().replace(/^Chapter [IVX]+\. /, "")), t).to.include(t);
+            }
+        });
+    });
     it("a Contents without numbers in two columns read across", () => {
         const ch: At[] = [["Rivers", 1], ["Mills", 20], ["Harbours", 35], ["Bridges", 50], ["Canals", 65], ["Locks", 80]];
         for (const sep of [" ", " ..... "]) {
@@ -359,5 +400,107 @@ describe("lib/outline-numbers -- front sections once, and the word Part (rolling
     it("a title that begins with the word Part is no Part of the book", () => {
         for (const t of ["Part-load behaviour of weirs", "Part of the flow", "Part load and full load", "Partial flows", "Partie de campagne"]) expect(wvTocKind(t).kind, t).to.equal("none");
         for (const t of ["Part I", "PART TWO", "Part one: Weirs", "Part 2. Locks", "part ii", "Part A", "Part", "Part – Weirs", "Part: Weirs", "Teil 1", "Partie II Canaux", "Part Three Rivers", "Part I-Weirs", "Part-I Weirs", "Part III Water", "Partie Une", "Partie première", "Teil eins", "Partie deux", "Partie trois", "Partie cinquième", "Partie seconde", "Teil fünf", "Part first", "Part xc", "Partie premie\u0300re", "Teil fu\u0308nf", "Partie onze", "Partie premier", "Teil elf", "Teil erster", "Teil zweiter", "Part sixth", "Part the first"]) expect(wvTocKind(t).kind, t).to.equal("part");
+    });
+});
+
+describe("lib/outline-numbers -- headings after the last page a Contents was read to (O15, 2026-12-31)", () => {
+    type N = { title: string; position: { pageIndex: number }; items: N[] };
+    const at = (title: string, pageIndex: number, items: N[] = []): N => ({ title, position: { pageIndex }, items });
+    const e = (title: string, pageIndex: number | null, chapter: boolean, parts: string[], kind = chapter ? "chapter" : "num") => ({ title, pageIndex, landed: pageIndex != null, roman: false, kind, chapter, parts, printed: pageIndex == null ? "" : String(pageIndex - 9) });
+    const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    /** Two chapters read from the Contents, the second with two sections; its lines go on to chapter IV. */
+    const ENTRIES = [e("Chapter I. Canals", 10, true, ["1"]), e("1. Digging", 10, false, ["1"]), e("Chapter II. Locks", 40, true, ["2"]), e("1. Gates", 40, false, ["1"]), e("2. Sluices", 50, false, ["2"])];
+    const SAID = "contents | chapter i canals 1 | 1 digging 1 | chapter ii locks 31 | 1 gates 31 | 2 sluices 41 | 3 paddles 51 | chapter iii weirs 61 | 1 crests 61 | 2 aprons 71 | chapter iv mills 81 | 1 wheels 81 | index 95";
+    const tree = () => [at("Chapter I. Canals", 10, [at("1. Digging", 10)]), at("Chapter II. Locks", 40, [at("1. Gates", 40), at("2. Sluices", 50)])];
+    const run = (tail: N[], entries = ENTRIES, said = SAID, t = tree()) => {
+        const got = wvTocAround(t, [at("\u00a7 2 Sluices", 50), ...tail], { contentsPage: 5, entries, said } as never, (n) => ({ ...n, items: [] }), () => false, norm);
+        return got.map((n) => [n.title, ...n.items.map((x) => x.title)]);
+    };
+    const KEPT = [["Chapter I. Canals", "1. Digging"], ["Chapter II. Locks", "1. Gates", "2. Sluices"]];
+    it("the next section goes under the last chapter, the next chapters after it with their sections", () => {
+        expect(run([at("\u00a7 3 Paddles", 60), at("CHAPTER III WEIRS", 70, [at("\u00a7 1 Crests", 70), at("\u00a7 2 Aprons", 80)]), at("CHAPTER IV MILLS", 90)])).to.deep.equal(
+            [KEPT[0], [...KEPT[1], "\u00a7 3 Paddles"], ["CHAPTER III WEIRS", "\u00a7 1 Crests", "\u00a7 2 Aprons"], ["CHAPTER IV MILLS"]]);
+    });
+    it("a section of a chapter whose own heading was not found goes nowhere, and the chapter after it is there", () => {
+        expect(run([at("\u00a7 3 Paddles", 60), at("\u00a7 1 Crests", 70), at("\u00a7 2 Aprons", 80), at("CHAPTER IV MILLS", 90)])).to.deep.equal([KEPT[0], [...KEPT[1], "\u00a7 3 Paddles"], ["CHAPTER IV MILLS"]]);
+    });
+    it("no running head, index, list of references, exercise or section the Contents does not name", () => {
+        expect(run([at("CHAPTER II LOCKS", 56), at("CHAPTER II LOCKS", 58), at("Chapter 3", 60), at("\u00a7 3 Answers to the exercises", 61), at("References", 90), at("Index", 95), at("3. Smith, Weirs and mills", 96), at("Weirs", 97)])).to.deep.equal(KEPT);
+    });
+    it("no running head of a section or a chapter that begins on an earlier page, as the Contents prints it", () => {
+        expect(run([at("\u00a7 3 Paddles", 63), at("CHAPTER III WEIRS", 74), at("CHAPTER IV MILLS", 90)])).to.deep.equal([KEPT[0], KEPT[1], ["CHAPTER IV MILLS"]]);
+    });
+    it("a chapter whose page stands apart from its line, in a column of its own; a section there stays out", () => {
+        const said = SAID.replace(" 51 |", " |").replace("weirs 61", "weirs").replace("mills 81", "mills") + " | 51 | 61 | 81";
+        expect(run([at("\u00a7 3 Paddles", 60), at("CHAPTER III WEIRS", 70), at("CHAPTER IV MILLS", 90)], ENTRIES, said)).to.deep.equal([KEPT[0], KEPT[1], ["CHAPTER III WEIRS"], ["CHAPTER IV MILLS"]]);
+    });
+    it("a page whose digits the PDF's text sets apart (40 as 4 0), and only the right one", () => {
+        const said = SAID.replace("paddles 51", "paddles 5 1").replace("weirs 61", "weirs 6 1");
+        expect(run([at("\u00a7 3 Paddles", 60), at("CHAPTER III WEIRS", 70)], ENTRIES, said)).to.deep.equal([KEPT[0], [...KEPT[1], "\u00a7 3 Paddles"], ["CHAPTER III WEIRS"]]);
+        expect(run([at("\u00a7 3 Paddles", 63), at("CHAPTER III WEIRS", 74)], ENTRIES, said)).to.deep.equal(KEPT);
+    });
+    it("nothing where the Contents was read to its end, or its last chapter has no number", () => {
+        expect(run([at("CHAPTER I CANALS", 60), at("\u00a7 2 Sluices", 62)])).to.deep.equal(KEPT);
+        const plain = [e("Canals", 10, true, [], "none"), e("Locks", 40, true, [], "none")];
+        expect(run([at("CHAPTER III WEIRS", 70)], plain, SAID, [at("Canals", 10), at("Locks", 40)])).to.deep.equal([["Canals"], ["Locks"]]);
+    });
+    it("sections numbered in two parts, in the chapter they name only; chapters under a Part", () => {
+        const es = [e("Part A", 9, false, [], "part"), e("Chapter 1 Canals", 10, true, ["1"]), e("1.1 Digging", 10, false, ["1", "1"])];
+        const t = () => [at("Part A", 9, [at("Chapter 1 Canals", 10, [at("1.1 Digging", 10)])])];
+        const got = wvTocAround(t(), [at("1.2 Lining", 20), at("3.1 Wheels", 24), at("Chapter 2 Locks", 30, [at("2.1 Gates", 30)])], { contentsPage: 5, entries: es, said: "1 1 digging 1 | 1 2 lining 11 | chapter 2 locks 21 | 2 1 gates 21 | 3 1 wheels 15" } as never,
+            (n) => ({ ...n, items: [] }), () => false, norm);
+        expect(got.map((p) => p.items.map((c) => [c.title, ...c.items.map((s) => s.title)]))).to.deep.equal([[["Chapter 1 Canals", "1.1 Digging", "1.2 Lining"], ["Chapter 2 Locks", "2.1 Gates"]]]);
+    });
+});
+
+describe("lib/outline-build -- a chapter title on two lines, or misread, still lands from the Contents", () => {
+    type Ch = [string, number, string[]];
+    /** A book of 200 pages, printed page 1 on index 10; each chapter with the lines its page shows (headings for Zotero in the
+     *  chapters on two lines or misread only, so the Contents finds more chapters than the headings do). */
+    const CH: Ch[] = [["1. Early times", 1, ["Early times"]], ["2. Rivers and mills", 20, ["Rivers and mills"]], ["2.1 Mills on the upper river", 24, ["2.1 Mills on the upper river"]],
+        ["3. Harbours of the north", 35, ["Harbours of the north"]], ["4. Motion of ships on a surface of nearly constant depth", 50, ["Motion of ships on a surface", "of nearly constant depth"]],
+        ["4.1 Waves behind a ship", 55, ["4.1 Waves behind a ship"]], ["5. Canals, locks, and the measure of water", 65, ["Canals, locks, the rneasure of water"]], ["5.1 Lock gates", 70, ["5.1 Lock gates"]], ["6. Bridges", 80, ["Bridges"]]];
+    const book = (chs: Ch[]): WvOlBlock[] => {
+        const out: WvOlBlock[] = [block(0, "heading", "Contents", 3, 700)];
+        out.push({ ...block(1, "list", chs.map((c) => c[0]).join(" "), 3, 300), items: chs.map(([t, p]) => t + " ........ " + p) } as WvOlBlock);
+        for (let p = 5; p < 200; p++) {
+            for (const c of chs.filter((x) => x[1] + 9 === p)) c[2].forEach((t, k) => out.push(block(out.length, c[2].length > 1 || /^[45]\. /.test(c[0]) ? "heading" : "paragraph", t, p, 700 - 20 * k)));
+            out.push(block(out.length, "paragraph", BODY, p, 400));
+        }
+        return out;
+    };
+    it("both chapters are there, with their sections under them", () => {
+        const toc = wvOlContents(book(CH), PG(200))!;
+        expect(toc.entries.filter((e) => e.late).map((e) => e.title)).to.deep.equal([CH[4][0], CH[6][0]]);
+        expect(toc.landed, "the choice of the source does not count them").to.equal(CH.length - 2);
+        expect(toc.entries[4].position).to.deep.equal({ pageIndex: 59, rects: [[72, 700, 400, 712], [72, 680, 400, 692]] });
+        expect(flat(wvOutlineBuild([], book(CH), PG(200), {}))).to.deep.equal(["1. Early times", "2. Rivers and mills", "  2.1 Mills on the upper river", "3. Harbours of the north",
+            CH[4][0], "  4.1 Waves behind a ship", CH[6][0], "  5.1 Lock gates", "6. Bridges"]);
+    });
+    it("the number of a title: glued to it, or with a scan's space inside, but not the first word", () => {
+        const of = ["2.1.3 Weirs", "2.12Weirs", "2.1. Weirs", "2. 1.3 Weirs", "4.7. 4. Weirs", "2. 3D weirs", "1. 1850 and after", "12 Weirs", "Weirs 2.1"].map(wvOlNumberOf);
+        expect(of).to.deep.equal(["2.1.3", "2.12", "2.1", "2.1.3", "4.7.4", "2", "1", "12", ""]);
+    });
+    it("never on a heading with another number, nor on another title", () => {
+        const other = CH.map((c): Ch => (c[0].startsWith("4. ") ? [c[0], c[1], ["4.2 Motion of ships on a surface", "of nearly constant depth"]] : c[0].startsWith("5. ") ? [c[0], c[1], ["Canals and boats"]] : c));
+        expect(wvOlContents(book(other), PG(200))!.entries.filter((e) => e.late)).to.deep.equal([]);
+    });
+    it("a section whose number the scan misread as its chapter's is not a second chapter that takes the sections after it", () => {
+        for (const seen of ["4.l Waves behind a ship", "Waves behind a shlp"]) {
+            const mis = CH.flatMap((c): Ch[] => (c[0].startsWith("4.1 ") ? [["4. I Waves behind a ship", c[1], [seen]], ["4.2 Wakes in canals", 60, ["4.2 Wakes in canals"]]] : [c])).concat([["7. Ferries", 90, ["Ferries"]]]);
+            const got = flat(wvOutlineBuild([], book(mis), PG(200), {}));
+            expect(got.slice(got.indexOf(CH[4][0]), got.indexOf(CH[6][0])), seen).to.deep.equal([CH[4][0], "  4.2 Wakes in canals"]);
+        }
+    });
+    it("that chapter is the last one before it, its sections passed over; after a new Part the numbers begin again", () => {
+        const late = (chs: Ch[]) => wvOlContents(book(chs), PG(200))!.entries.filter((e) => e.late).map((e) => e.title);
+        expect(late(CH.flatMap((c): Ch[] => (c[0].startsWith("4.1 ") ? [c, ["4. I Wakes in canals", 60, ["4.l Wakes in canals"]]] : [c])))).to.deep.equal([CH[4][0], CH[6][0]]);
+        const ships = "1. Motion of ships on a surface of nearly constant depth";
+        expect(late([["Part I Rivers", 1, ["Part I Rivers"]], ["1. Early times", 3, ["Early times"]], ["1.1 Mills on the upper river", 24, ["1.1 Mills on the upper river"]], ["Part II Ships", 48, ["Part II Ships"]],
+            [ships, 50, CH[4][2]], ["2. Harbours of the north", 65, ["Harbours of the north"]], ["3. Bridges", 80, ["Bridges"]]])).to.deep.equal([ships]);
+    });
+    it("nor on the heading of another experiment: the digits in a title are not misread letters", () => {
+        const two = CH.map((c): Ch => (c[0].startsWith("5. ") ? ["5. Results of experiment 2", c[1], ["5. Results of experiment 1"]] : c));
+        expect(wvOlContents(book(two), PG(200))!.entries.filter((e) => e.late).map((e) => e.title)).to.deep.equal([CH[4][0]]);
     });
 });

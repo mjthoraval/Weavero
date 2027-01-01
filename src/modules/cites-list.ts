@@ -6,12 +6,13 @@
 // The column itself is built here too (wvCitesColumn): beside a card, or alone in its menu for the places where the text
 // names a figure, a table or an equation (refs.ts _wvRefsPlacesMenu, outline-marks.ts).
 
+import { wvBoxIcon } from "../lib/box-icon";
+import type { WvIconBox } from "../lib/box-icon";
 import { wvHtmlEl, winOf } from "../lib/dom";
 import { wvStr } from "../lib/l10n";
 import { wvMenuItem } from "../lib/menu";
 import { wvRefCitesLines } from "../lib/ref-cites";
 import type { WvRefCite } from "../lib/ref-cites";
-import { wvSvgEl } from "../lib/svg";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 
 /** Lines in sight before the list scrolls: in the card's column (as tall as its six places and "N more…" were), in the line, and
@@ -47,12 +48,11 @@ menugroup.wv-cites-places.wv-cites-long { max-height: calc(${PLACES} * (1lh + 8p
 }
 `;
 
-/** The column's header: Zotero's own 16-px cite drawing (chrome/skin/default/zotero/16/universal/
- *  cite.svg in zotero/zotero; its 20-px twin is Settings' Cite pane icon, xpcom/preferencePanes.js
- *  `chrome://zotero/skin/20/universal/cite.svg`), its path verbatim, drawn inline and filled with
- *  `currentColor` (the file's `context-fill`). Inline, not the file: see wvCitesColumn. The guard
+/** The column's header: Zotero's own 16-px cite drawing (chrome/skin/default/zotero/16/universal/cite.svg), by plain boxes: two
+ *  opening marks, three lines of text, two closing marks, each mark a square and its leaning tail. The guard
  *  (test/refs-cites.spec.js) compares it with the file Zotero ships. */
-const CITE_ICON_PATH = "M5 4V2H4L4.5 0.5H3.5L3 2V4H5ZM0 2V4H2V2H1L1.5 0.5H0.5L0 2ZM14 9H2V8H14V9ZM14 6H2V7H14V6ZM9 10H2V11H9V10ZM13 12H11V14H12L11.5 15.5H12.5L13 14V12ZM16 12H14V14H15L14.5 15.5H15.5L16 14V12Z";
+const CITE_ICON: readonly WvIconBox[] = [[3, 2, 2, 2], [3.5, 0.5, 1, 1.5, 0.5], [0, 2, 2, 2], [0.5, 0.5, 1, 1.5, 0.5], [2, 6, 12, 1], [2, 8, 12, 1], [2, 10, 7, 1],
+    [11, 12, 2, 2], [12, 14, 1, 1.5, 0.5], [14, 12, 2, 2], [15, 14, 1, 1.5, 0.5]];
 
 type XulDoc = Document & { createXULElement(name: string): Element };
 /** The column's words; `came`: the place the user came from, and its tooltip. */
@@ -66,18 +66,11 @@ export function wvCitesColumn(doc: XulDoc, cites: WvRefCite[], words: WvCitesWor
     col.setAttribute("aria-label", words.tip);
     const head = wvHtmlEl(doc, "div", "wv-refs-cites-head", undefined, col);
     head.setAttribute("title", words.tip);
-    // Its icon is Zotero's cite drawing INLINE (CITE_ICON_PATH), never the file as a picture:
-    // with a picture in it -- an html:img, or the same file as a CSS background, as Zotero's
-    // section heads draw theirs (_collapsibleSection.scss `.title::before`) -- the menu opened
-    // by a click with the pointer away from the mark closed again at once ('deactivate'
-    // 30-40 ms after the open): on an X display without a window manager (CI's xvfb) with
-    // either, under Openbox with the img. Inline it stayed open, without a window manager
-    // 3 of 3 and under Openbox 2 of 2; with no icon at all, 3 of 3 (runs c1x13-c1x20,
-    // 2026-12-08). Guards: test/refs.spec.js "card: ..." (fails with a picture there),
-    // test/refs-cites.spec.js (the drawing is Zotero's file's, no picture in the header).
-    const ic = wvSvgEl(doc, "svg", { width: 16, height: 16, viewBox: "0 0 16 16", class: "wv-refs-cites-icon", "aria-hidden": "true" }, head);
-    ic.style.stroke = "none";
-    wvSvgEl(doc, "path", { "fill-rule": "evenodd", "clip-rule": "evenodd", fill: "currentColor", d: CITE_ICON_PATH }, ic);
+    // Its icon is Zotero's cite drawing by plain boxes. No inline <svg>: on Zotero 10 it crashed Zotero (lib/box-icon.ts). Never the file as
+    // a picture: with an html:img or a CSS background in it, the menu opened by a click with the pointer away from the mark closed
+    // again at once ('deactivate' 30-40 ms after the open) on an X display without a window manager (CI's xvfb), under Openbox with the
+    // img (runs c1x13-c1x20, 2026-12-08). Guards: test/refs.spec.js "card: ...", test/refs-cites.spec.js.
+    head.appendChild(wvBoxIcon(doc, "wv-refs-cites-icon", CITE_ICON));
     wvHtmlEl(doc, "span", "wv-refs-cites-title", words.head, head);
     const list = doc.createXULElement("menugroup");
     list.classList.add("wv-refs-cites-list");

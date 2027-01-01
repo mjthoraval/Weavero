@@ -53,6 +53,21 @@ describe("Weavero \u2014 figures, tables and equations in Reading Mode, and wher
     const under = () => lights().filter((k) => k.startsWith("wv-olv-under-"));
     const popup = () => ir._state.primaryViewOverlayPopup || null;
     const put = (h) => { h.range.startContainer.parentElement.scrollIntoView({ block: "center" }); const q = h.range.getClientRects()[0]; return [q.left + q.width / 2, q.top + q.height / 2]; };
+    /** The colour of the letters of `h` as the window draws them, four pixels to one: the furthest from the paper. */
+    const inkOf = async (h) => {
+        put(h);
+        await wvT.sleep(400);   // fixed-wait: the window's own paint
+        const q = h.range.getClientRects()[0], a = reader._iframe.getBoundingClientRect(), b = win().frameElement.getBoundingClientRect(), W = reader._window;
+        // A pixel in from either side: the letters beside it are not its own.
+        const bmp = await wvT.picture(W, new W.DOMRect(a.left + b.left + q.left + 1, a.top + b.top + q.top, q.width - 2, q.height), 4), c = W.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+        c.width = bmp.width; c.height = bmp.height;
+        const g = c.getContext("2d");
+        g.drawImage(bmp, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data, n = new Map();
+        for (let i = 0; i < d.length; i += 4) { const k = [d[i], d[i + 1], d[i + 2]].join(); n.set(k, (n.get(k) || 0) + 1); }
+        const all = [...n].sort((x, y) => y[1] - x[1]).map(([k]) => k.split(",").map(Number)), paper = all[0], far = (x) => x.reduce((t, v, i) => t + (v - paper[i]) ** 2, 0);
+        return all.reduce((x, y) => (far(y) > far(x) ? y : x));
+    };
     /** The pointer on `h` (null: off every word), heard as a real one is. */
     const fire = (type, x, y, more) => {
         const w = win(), el = w.document.elementFromPoint(x, y) || w.document.body, T = type.startsWith("pointer") ? w.PointerEvent : w.MouseEvent;
@@ -121,6 +136,10 @@ describe("Weavero \u2014 figures, tables and equations in Reading Mode, and wher
         assert.ok(await wvT.waitFor(() => layer().querySelectorAll(".wv-olv-mark:not([hidden])").length === 2, 8000), "two marks");
         assert.ok(await wvT.waitFor(() => lights().includes("wv-olv-figure") && lights().includes("wv-olv-equation"), 8000), "the colours: " + lights());
         assert.deepEqual(hits().map((h) => String(h.range)).sort(), ["(2.1)", "Equation (2.1)", "figure 1"]);
+        for (const [kind, inks] of /** @type {Array<[string, string[]]>} */ ([["figure", ["#b5305f", "#f58fb0"]], ["equation", ["#6a2fb5", "#c4a5ff"]]])) {
+            const got = await inkOf(hit(kind)), off = (/** @type {string} */ c) => Math.max(...[1, 3, 5].map((k, i) => Math.abs(parseInt(c.slice(k, k + 2), 16) - got[i])));
+            assert.isBelow(Math.min(...inks.map(off)), 24, kind + ": its letters as drawn, " + got + " for " + inks);
+        }
         await mode(false);
         await mode(true);
         assert.lengthOf(win().document.querySelectorAll(".wv-olv-reading"), 1);
@@ -233,15 +252,16 @@ describe("Weavero \u2014 figures, tables and equations in Reading Mode, and wher
     const away = async () => { send("pointermove", spot(2, 300, 640)); assert.ok(await wvT.waitFor(() => !popup(), 8000), "no preview away from the words"); };
     const marked = () => page().doc.querySelector(".wv-olv-marks")._wvOlvM;
     const links = (b) => Array.from((page().v._pdfPages[b[0]] || {}).overlays || []).filter((q) => q.type === "internal-link" && q.position && Array.from(q.position.rects).some((z) => z[0] < b[3] && z[2] > b[1] && z[1] < b[4] && z[3] > b[2])).length;
+    /** What Zotero 11's reader coloured itself on the third page in one of `inks`. */
+    const coloured = (inks) => Array.from(page().app.pdfViewer._pages[2].coloredTextRegions || []).filter((g) => inks.includes(String(g.color)));
     const composed = () => typeof page().v._documentData?._composePage === "function";
 
     it("in the page, words that are no link of the PDF's: their colour; a link on Zotero 11, and on Zotero 10 nothing to point at nor to click", async function () {
         const box = page().app.pdfViewer.container, o = marked().marked.find((x) => x.kind === "equation"), b = o.refs[o.refs.length - 1].boxes.slice(-1)[0];
         toPage(2);
-        const says = Array.from(page().doc.querySelectorAll(".wv-olv-inks .wv-olv-says[data-kind=equation]"));
-        assert.ok(says.length, "the words have a place for their colour");
+        const says = () => Array.from(page().doc.querySelectorAll(".page[data-page-number='3'] .wv-olv-letters > canvas")).concat(coloured(["#6a2fb5", "#4a3ac6"]));
+        assert.ok(await wvT.waitFor(() => says().length > 0, 15000), "the words have their colour, or a place for it");
         if (composed()) { assert.ok(await wvT.waitFor(() => links(b) > 0, 20000), "a link on the words"); return; }
-        assert.isTrue(says.every((x) => !x.hidden && page().v._iframeWindow.getComputedStyle(x).backgroundColor !== "rgba(0, 0, 0, 0)"), "coloured");
         assert.equal(links(b), 0, "no link there");
         // A link of the PDF's own first: what is sent here is heard.
         assert.ok(await wvT.waitFor(() => links([2, ...OWN]) > 0, 20000), "fixture: the PDF's own link");
@@ -263,7 +283,7 @@ describe("Weavero \u2014 figures, tables and equations in Reading Mode, and wher
     });
 
     it("in the page, each switch of the Aa box takes its own part away, and it comes back", async function () {
-        const marks = () => page().doc.querySelectorAll(".wv-olv-marks .wv-olv-mark").length, says = () => page().doc.querySelectorAll(".wv-olv-inks .wv-olv-says").length;
+        const marks = () => page().doc.querySelectorAll(".wv-olv-marks .wv-olv-mark").length, says = () => page().doc.querySelectorAll(".wv-olv-letters > canvas").length + coloured(["#b5305f", "#33691e", "#6a2fb5", "#4a3ac6", "#ad4a00"]).length;   // Zotero 10, Zotero 11
         const added = () => wvT.lib().wvWrapLayers(page().v._documentData, "_composePage").some((l) => l.layer === "olvLinks");
         const badges = () => !page().doc.getElementById("wv-looks-badges");
         const set = (k, on) => Zotero.Prefs.set(P(k), on, true);

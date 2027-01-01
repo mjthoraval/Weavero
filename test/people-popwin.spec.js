@@ -329,7 +329,7 @@ describe("Weavero — Researchers: the Publications in a window of their own", f
     // Zotero 11's items-toolbar margin (-4 px) moved them out of the list; the window's section cut them there.
     // Its first one was Ask Semantic Scholar until gsqrow141 (now on its line of the identifiers): a source's figures since.
     // On the line of the tabs, at its end, since taboneline150.
-    it("the list's tools end at the table's right edge, its figures inside it, in the window and in the page", async function () {
+    it("the list's tools end at the table's right edge, in the window and in the page; the figures inside its width, the page's in the Overview", async function () {
         const c = await wv._wvPeopleCacheRead(rec.id);
         await wv._wvPeopleCacheWrite(rec.id, { ...c, s2: { id: "88160001", name: "", url: "https://www.semanticscholar.org/author/88160001", h: 3, cites: 9, papers: 6, date: "2026-12-22" } });
         wv._wvPeopleWorksForget(rec.id);
@@ -338,7 +338,7 @@ describe("Weavero — Researchers: the Publications in a window of their own", f
         clear();
         const lefts = (doc) => {
             const at = (sel) => { const el = doc.querySelector(".wv-pp-sec[data-wv-pp-sec='works'] " + sel); return el && el.getClientRects().length ? el.getBoundingClientRect() : null; };
-            const f = at("[data-wv-pp-wfunnel]"), t = at(".wv-pp-wtable"), s2 = at(".wv-pp-stats"), back = at(".wv-pp-sectitle [data-wv-pp-pop='back']");
+            const f = at("[data-wv-pp-wfunnel]"), t = at(".wv-pp-wtable"), s2 = at(".wv-pp-stats") || (doc.querySelector("[data-wv-pp-sec='ids'] .wv-pp-idfig") || { getBoundingClientRect: () => null }).getBoundingClientRect(), back = at(".wv-pp-sectitle [data-wv-pp-pop='back']");
             // In the window Bring Back ends the line (taboneline150), the funnel right before it.
             return { gap: back && f ? back.left - f.right : 0, first: back ? back.right : f && f.right, table: t && t.right, figures: s2 && t && s2.left >= t.left - 0.6 && s2.right <= t.right + 0.6 ? 1 : 0 };
         };

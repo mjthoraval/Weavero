@@ -15,6 +15,7 @@ import {
     wvPpRefOf, wvPpRejectedForms, wvPpS2Join, wvPpShown, wvPpSplitName, wvPpOwnWords, WV_PP_LINKS, wvPpGroups, wvPpIds, wvPpPlaceAs, wvPpSame, WV_PP_NAME_FACT, WvPpContactKind, WV_PP_CONTACT_LABELS, WvPpShown } from "./people-record";
 import { wvGiJoin, wvGiRefused } from "./people-grantid";
 import { wvLfFold, wvLfMarks } from "./list-filter";
+import { wvTriNext } from "./tri-state";
 import { wvHanInitials, wvHanName, wvHanShown } from "./people-han";
 import { wvPpNoteJoin } from "./people-note";
 import { wvPpNameWhole } from "./people-cut";
@@ -638,8 +639,8 @@ export function wvPpFilterValueState(filters: WvPpFilters, key: WvPpMenu, value:
 
 /** The filters after a click on a chip of the funnel (as every Weavero
  *  filter: lib/style.ts wvFilterTileRules' tri-state tiles): a click includes
- *  -- or, on an included chip, clears --; Alt+click excludes -- or, on an
- *  excluded chip, clears. A toggle: `value` null. A copy; `filters` is left as
+ *  -- or, on an included chip, clears --; Alt+click excludes; on an excluded
+ *  chip either clears (lib/tri-state.ts). A toggle: `value` null. A copy; `filters` is left as
  *  it is. */
 export function wvPpFilterClick(filters: WvPpFilters, key: string, value: string | null, alt: boolean): WvPpFilters {
     const f: any = wvPpFiltersParse(filters);
@@ -647,16 +648,16 @@ export function wvPpFilterClick(filters: WvPpFilters, key: string, value: string
     if ((WV_PP_TOGGLES as readonly string[]).includes(key)) {
         const was = f[key] === true ? "in" : n[key] === true ? "out" : null;
         delete f[key]; delete n[key];
-        if (alt) { if (was !== "out") n[key] = true; }
-        else if (was !== "in") f[key] = true;
+        const next = wvTriNext(was, alt);
+        if (next) (next === "in" ? f : n)[key] = true;
     }
     else if ((WV_PP_MENUS as readonly string[]).includes(key) && typeof value === "string") {
         const k = key as WvPpMenu;
         const was = wvPpFilterValueState(f, k, value);
         const drop = (list: any) => valuesOf(list).filter((w) => !(value === "" ? w === "" : w !== "" && valueIs(k, w, value)));
         f[k] = drop(f[k]); n[k] = drop(n[k]);
-        if (alt) { if (was !== "out") n[k].push(value); }
-        else if (was !== "in") f[k].push(value);
+        const next = wvTriNext(was, alt);
+        if (next) (next === "in" ? f : n)[k].push(value);
         if (!f[k].length) delete f[k];
         if (!n[k].length) delete n[k];
     }

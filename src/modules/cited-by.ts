@@ -62,6 +62,7 @@ import { WV_CS_MOST } from "../lib/conn-seeds";
 import type { WvRowOpts } from "./row-menu";
 import { wvLivePlugin } from "../lib/live";
 import { wvSleep, wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvTabHold } from "../lib/tab-hold";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvLibBadgeEl } from "../lib/library-badge";
 import { wvPaperHeadBody, wvPaperSideBody, WV_HEAD_VIEWBOX, WV_PAPER_SIDE_VIEWBOX } from "../lib/link-glyph";
@@ -109,10 +110,13 @@ import { wvPpSrcMark } from "./people-srctip";
 import { wvOpenHow, wvOpenTip } from "../lib/open-how";
 import type { WvRmInfo } from "./refs-multi";
 import { wvRtEntryIs, wvRtInto } from "./retraction";
-import { wvRefDraw, wvRefDrawText, wvRefOfItem, wvRefOfWork } from "./ref-line";
+import { wvItemSaid, wvRefDraw, wvRefDrawText, wvRefOfItem, wvRefOfWork } from "./ref-line";
 import { WvRefWords, wvRefWhereText } from "../lib/ref-line";
 import { wvConnMainOf, wvConnMoved, wvConnShows } from "./connections-api";
 import { wvPaneReader } from "../lib/pane-reader";
+import { wvSectionPaper } from "../lib/section-paper";
+import { wvEntryLike } from "../lib/ref-entry-like";
+import type { WvEntryAsked } from "../lib/ref-entry-like";
 import {
     WvCbIndex, WvCbRec, WvCbItemKeys, WvCbSteps, WvCbTokenSink, WvCbWork, WvCbEntriesDoc, WvCbEntryKey, wvCbIndexNew, wvCbPut, wvCbDrop, wvCbCiters, wvCbShardOf, wvCbShardLoad,
     wvTightBlanks, wvCbTextEntries, wvCbSectionsSteps, wvCbChunksSteps, WV_CB_MAX_TEXT_ENTRIES,
@@ -148,7 +152,7 @@ export const WV_CB_SLICE_MS = 8;
  *  times the slice, whichever is longer: 8 ms of work then 24 of pause, at most
  *  8 / (8 + 24) = 25 % of a core (a 12-ms slice: 12 / (12 + 36), the same). Away:
  *  as before. */
-const CB_TUNE = { away: 60000, gentleMs: 3 * WV_CB_SLICE_MS };
+const CB_TUNE = { away: 60000, gentleMs: 3 * WV_CB_SLICE_MS, tabMs: 15000, tabAfterMs: 2000 };
 /** A "slice" longer than this did not work that long: the computer slept, or
  *  Zotero was stalled as a whole, between its start and its end (the slice is
  *  timed with Date.now(), which goes on through a sleep). It sets no pause and
@@ -1019,7 +1023,7 @@ class _CitedByMixin {
             if (len > WV_CB_SLICE_MS + 7) st.over++;
         }
         P._wvCbSliceAt = 0;
-        await new Promise<void>((res) => {
+        const woken = await new Promise<boolean>((res) => {
             let w: any = null;
             try { w = Zotero.getMainWindow(); } catch (e) {}
             // A window on screen: its idle moments (the user's typing and
@@ -1040,16 +1044,15 @@ class _CitedByMixin {
             const idles: Set<any> = P._wvCbIdles || (P._wvCbIdles = new Set());
             const h: any = { w: null, id: null, t: null, res: null };
             let done = false;
-            const go = () => {
+            const go = (byWake?: unknown) => {
                 if (done) return;
                 done = true;
                 idles.delete(h);
                 try { if (h.t) wvClearTimeout(h.t); } catch (e) {}
                 try { if (h.w && !h.w.closed && h.id != null) h.w.cancelIdleCallback(h.id); } catch (e) {}
-                res();
+                res(byWake === true);
             };
-            h.res = go;
-            idles.add(h);
+            idles.add(Object.assign(h, { res: () => go(true) }));
             const idleWait = () => {
                 if (!hidden && typeof w.requestIdleCallback === "function") {
                     // The sandbox clock as a backstop: a window closed meanwhile
@@ -1085,6 +1088,7 @@ class _CitedByMixin {
                 }, Math.min(CB_PAUSE_MAX_MS, Math.max(tune.gentleMs, 3 * len)));
             }
         });
+        if (!woken) await wvTabHold(P, this._wvCbTune());
         P._wvCbSliceAt = Date.now();
     }
 
@@ -1524,6 +1528,7 @@ class _CitedByMixin {
         // Stopped for the free space (_wvCbDiskOk): tried again later, not at once.
         let lowDisk = false, noIndex = 0;   // `noIndex`: no index of the library, asked again when it may be built, in so many ms.
         try {
+            await wvTabHold(P, this._wvCbTune());
             const ix = await this._wvCbLoad();
             const rix: WvRefIndex | null = await this._wvRefsIndexEnsure();
             if (!rix) { noIndex = wvRefsIndexPassIn(); if (only) P._wvCbNewPdfs = new Set([...(P._wvCbNewPdfs || []), ...only]); }
@@ -2190,7 +2195,7 @@ class _CitedByMixin {
     async _wvCbSecAsyncRender({ body, item, doc, setL10nArgs, setEnabled }: any) {
         try {
             if (!item) return;
-            const P: any = this;
+            const P: any = this, shown = wvSectionPaper(body), of = shown();
             if (!P._wvCbIx) {
                 // The store not read yet (it is read ahead after startup, refs.ts
                 // _wvRefsPreloadSoon): an idle moment first, so an item pane drawn while a
@@ -2206,7 +2211,7 @@ class _CitedByMixin {
             }
             await this._wvCbLoad();
             await this._wvRefsIndexEnsure();
-            if (!body.isConnected) return;
+            if (!body.isConnected || shown() !== of) return;
             const works = this._wvCbWorksOf(item);
             if (!works) return;
             try { setEnabled(this._wvCbShowOf(item, works)); } catch (e) {}
@@ -2553,11 +2558,9 @@ class _CitedByMixin {
     /** What a row shows, as text (_wvCbRowsSync). */
     _wvCbRowSig(r: CbRow, item: Zotero.Item): string {
         const co = cbCo(r);
-        // The row draws its item's words (authors, title, journal, pages): changed since, drawn again.
-        const said = (id: number): string => { try { const it = Zotero.Items.get(id); return "@" + (it ? it.dateModified : ""); } catch (e) { return "@"; } };   // ignored: a library not loaded yet
-        if (co) return "o" + co.co.id + ":" + (co.hit ? said(co.hit.ids[0]) + co.hit.ids.join("+") + (co.hit.pdf ? "p" : "") + (co.hit.amb ? "?" : "") + (co.hit.away == null ? "" : "a" + co.hit.away) : "-");
+        if (co) return "o" + co.co.id + ":" + (co.hit ? wvItemSaid(co.hit.ids[0]) + co.hit.ids.join("+") + (co.hit.pdf ? "p" : "") + (co.hit.amb ? "?" : "") + (co.hit.away == null ? "" : "a" + co.hit.away) : "-");
         const w = r as WvCbWork;
-        return said(w.ids[0]) + w.ids.join("+") + ":" + w.att + (this._wvCbUnsureRow(w, item.id) ? "?" : "") + (this._wvCbChapterRow(w, item.id) ? "c" : "") + ":" + w.year + w.ct;
+        return wvItemSaid(w.ids[0]) + w.ids.join("+") + ":" + w.att + (this._wvCbUnsureRow(w, item.id) ? "?" : "") + (this._wvCbChapterRow(w, item.id) ? "c" : "") + ":" + w.year + w.ct;
     }
 
     /** Before rows are added or removed for a reason that is not a press on the filter: what must not move on
@@ -3767,8 +3770,9 @@ class _CitedByMixin {
      *  The entry is found in the reader's own list (refs.ts _wvRefsPrepare;
      *  Zotero builds the structure data at the reader's start): the first
      *  entry whose match names the item. Without one (a list the reader cannot
-     *  read), the PDF is open and that is all. */
-    async _wvCbOpenAt(ctx: any, attID: number, citedID: number): Promise<boolean> {
+     *  read), the PDF is open and that is all. `want`: the reference asked for, of this PDF's own list read
+     *  elsewhere: found by its text when no item names it (one you do not have), said when it is not there. */
+    async _wvCbOpenAt(ctx: any, attID: number, citedID: number, want?: WvEntryAsked | null): Promise<boolean> {
         const P: any = this;
         try {
             const att = await this._wvRefsItemLoad(attID);
@@ -3812,12 +3816,15 @@ class _CitedByMixin {
             if (!reader || P._wvDestroyed) return !!reader || !!reached;
             // The one landing (reader-land.ts _wvReaderLand): the last word over the place the
             // reader puts back by itself, the user's own scroll meanwhile respected.
-            let entry: any = null;
+            let entry: any = null, looked = false;
             await P._wvReaderLand(reader, async () => {
                 await this._wvRefsPrepare(reader);
                 entry = this._wvCbEntryFor(reader, citedID);
+                if (!entry && want) entry = wvEntryLike((P._wvRefsEntriesNow && P._wvRefsEntriesNow.get(reader.itemID)) || [], want);
+                looked = true;
                 return entry && entry.rects && entry.rects[0] ? wvRefsTop(entry) : null;
             }, (v: any) => this._wvRefsEntryMark(reader, v, entry));
+            if (want && looked && !entry) this._wvRefsNotOpened(win, "weavero-misc-reference-not-found", "");
             return true;
         } catch (e) { Zotero.debug("[Weavero] cited by open err: " + e); return false; }
     }

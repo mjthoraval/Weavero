@@ -59,8 +59,6 @@ export function wvPpCutsOf(rec: WvPpRecord, cache: Cache | null): Record<WvPpRes
     const c = wvPpCacheOf(rec, cache);
     return { works: wvPpCutOf(c), grants: wvPpAwardsCut(c && c.awards, { openalex: wvPpIds(rec, "openalex"), orcid: wvPpIds(rec, "orcid") }), epmc: wvPpEpmcCut(c && c.epmc) };
 }
-/** What was read of OpenAlex's list, for a tooltip or a screen reader. */
-export const wvPpCutSay = (cut: WvPpCut): string => cut.total ? wvStr("weavero-people-scope-listed", { total: cut.total, read: cut.read, year: String(cut.from) }, null) : wvStr("weavero-people-read-open", { kind: cut.lack ? "lack" : "works", read: cut.read }, null);
 /** An answer of OpenAlex's that is a list; else an error, as one that did not come. */
 const resultsOf = (a: unknown): unknown[] => { const r = (a as { results?: unknown }).results; if (!Array.isArray(r)) throw new Error("unexpected answer"); return r; };
 /** The reading of one researcher's list: `read` of `total`, and `why` it ended before its end. `halt` ends the wait for a page. */
@@ -101,11 +99,6 @@ export const WV_PP_REST_CSS = `
 .wv-pp-wread[hidden] { display: none; }
 .wv-pp-wread > .wv-pp-wread-text { min-width: 0; font-variant-numeric: tabular-nums; }
 .wv-pp-wread > .wv-pp-vbtn { flex: none; margin: 0; }
-/* Not a wide page: two short lines, as the figures beside it, and its button beside them; the search field keeps its room. */
-@container (max-width: 900px) {
-  .wv-pp-wtools .wv-pp-wread { flex-wrap: nowrap; }
-  .wv-pp-wtools .wv-pp-wread > .wv-pp-wread-text { max-width: 18em; }
-}
 .wv-pp-sectitle > .wv-pp-wread { font-weight: normal; font-size: 0.92em; margin-inline-start: 12px; }
 /* On the Grants tab: over its table. */
 .wv-pp-sec > .wv-pp-wread { margin-top: 4px; }

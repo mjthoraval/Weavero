@@ -27,14 +27,16 @@ import { WV_CK_MAX_FILES } from "../lib/cited-keep";
 import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvCbAskOne } from "./cited-ask";
+import { wvOaAskLine, wvOaAskStep, wvOaAskTip, type WvOaAsk } from "../lib/oa-ask";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSvgEl } from "../lib/svg";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, wvPopupHost } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
-import { wvRowStop } from "../lib/row-stop";
+import { wvRowFocusKeep, wvRowStop } from "../lib/row-stop";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
 import { wvViewEls } from "../lib/windows";
+import { wvStageNativeUndo } from "./undo";
 import { wvNetOn } from "../lib/net-gate";
 import { wvShFit } from "../lib/section-head";
 import { refsChipKind, refsChipPass, wvRefsSecStyle, wvRefsBtnBusy } from "./refs";
@@ -48,10 +50,10 @@ import { wvOvNameOf } from "../lib/overview";
 import { WvCoWhy, WvCoWork, wvCoFailed, wvCoRefText } from "../lib/cited-online";
 import { WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS } from "../lib/ref-citedby";
 import type { WvCbEntryKey, WvCbIndex, WvCbSteps, WvCbWorkItem } from "../lib/ref-citedby";
-import { wvSlSetSteps, wvSlRefsSteps, wvSlCitersSteps, wvSlCitersMergeSteps, wvSlFloor, wvSlFloorChoices, wvSlCounts, wvSlNumbers, WV_SL_MIN } from "../lib/set-lists";
+import { wvSlComing, wvSlSetSteps, wvSlRefsSteps, wvSlCitersSteps, wvSlCitersMergeSteps, wvSlFloor, wvSlFloorChoices, wvSlCounts, wvSlNumbers, WV_SL_MIN } from "../lib/set-lists";
 import type { WvSlLib, WvSlSet, WvSlRefs, WvSlCited, WvSlCiter, WvSlCiters, WvSlOnline } from "../lib/set-lists";
 import { wvSlAgain, wvSlDocs, wvSlDocsForget, wvSlEye, wvSlHoldsNow, wvSlNote, wvSlPrintNow, wvSlStateNow, wvSlTooSoon, wvSlWholeSet } from "./set-lists-made";
-import type { WvSlAnswer, WvSlAnswers, WvSlDoc, WvSlMade, WvSlWhole } from "./set-lists-made";
+import type { WvSlAnswer, WvSlAnswers, WvSlDoc, WvSlMade, WvSlTake, WvSlWhole } from "./set-lists-made";
 import { wvCbSecStyle, type WvCbRowAs } from "./cited-by";
 import { wvSlBar, wvSlLines, wvSlWhole } from "./set-lines";
 import { slPack, slUnmark, wvSlSheet } from "./set-lists-css";
@@ -130,7 +132,7 @@ export interface SlBox {
     counted: number;
     took: number;
     /** Papers OpenAlex is being asked for: how many, how many answered; what stopped it. */
-    ask: { all: number; done: number; stop: boolean } | null;
+    ask: WvOaAsk | null;
     said: string;
     /** The number the user chose to open the works in common at, for this set. */
     floor: number;
@@ -547,12 +549,12 @@ class _SetListsMixin {
      *  index. `tick`: so many of the lists are read. */
     async _wvSlWorkCounts(me: { stop: boolean }, win: Window | null, tick?: (done: number, all: number) => void, linked?: (done: number, all: number) => void): Promise<WvSlWhole | null> {
         const P = this as unknown as SlHost, ix = P._wvCbIx, rix = P._wvRefsIx;
-        return ix && rix ? wvSlWholeSet(this as unknown as Parameters<typeof wvSlWholeSet>[0], ix, rix, (items) => this._wvSlLib(rix, { items, coll: null }), (set) => this._wvSlEntries({ set }, ix, me, "years", tick), me, win, linked) : null;
+        return ix && rix ? wvSlWholeSet(this as unknown as Parameters<typeof wvSlWholeSet>[0], ix, rix, (items) => this._wvSlLib(rix, { items, coll: null }), (set, take) => this._wvSlEntries({ set }, ix, me, "years", tick, take), me, win, linked) : null;
     }
 
     /** The reference lists kept for the set's PDFs. */
-    _wvSlEntries(c: { set: WvSlSet }, ix: WvCbIndex, me: { stop: boolean }, texts: boolean | "years" = true, tick?: (done: number, all: number, now: Map<number, WvSlDoc>) => void): Promise<Map<number, WvSlDoc> | null> {
-        return wvSlDocs((att, stamp) => (this as unknown as SlHost)._wvCbEntKeys(att, stamp), c.set, ix, me, texts, tick);
+    _wvSlEntries(c: { set: WvSlSet }, ix: WvCbIndex, me: { stop: boolean }, texts: boolean | "years" = true, tick?: (done: number, all: number, now: Map<number, WvSlDoc>) => void, take?: WvSlTake): Promise<Map<number, WvSlDoc> | null> {
+        return wvSlDocs((att, stamp) => (this as unknown as SlHost)._wvCbEntKeys(att, stamp), c.set, ix, me, texts, tick, take);
     }
 
     /** OpenAlex's answers kept for the set's papers, read and merged with the papers of your libraries. */
@@ -621,9 +623,8 @@ class _SetListsMixin {
     async _wvSlAsk(st: SlBox): Promise<void> {
         const P = this as unknown as SlHost, c = st.calc, win = st.box.ownerDocument.defaultView;
         if (!c || !c.citers || st.ask) return;
-        const todo = this._wvSlToAsk(c), me = st.ask = { all: todo.length, done: 0, stop: false };
-        st.said = "";
-        this._wvSlDrawKind(st, "citers");
+        const todo = this._wvSlToAsk(c), me: WvOaAsk = st.ask = { way: "citing", papers: todo.length, all: todo.length, done: 0, stop: false, adding: false };
+        st.said = ""; this._wvSlDrawKind(st, "citers");
         let drawn = Date.now(), cost = 0;
         try {
             for (const i of todo) {
@@ -635,14 +636,14 @@ class _SetListsMixin {
                     // Turned off in Settings meanwhile: said, not passed over paper by paper; nor on another set shown since.
                     else if (!me.stop && ((now && now.failed) || !wvNetOn("openalex"))) { st.said = wvStr(...wvCoFailed((now && now.why) || null, !!now && !!now.limited, wvNetOn("openalex")), null); break; }
                 }
-                me.done++;
-                if (me.stop) break;
+                me.done++; if (me.stop) break;
                 // The list follows, a long one less often: a tenth of the time at the most.
                 const from = Date.now(), merge = from - drawn > Math.max(1000, 10 * cost);
                 if (merge) await this._wvSlMerge(c, { stop: false }, win);
                 if (st.ask === me) this._wvSlDrawKind(st, "citers");
                 if (merge) { drawn = Date.now(); cost = drawn - from; }
             }
+            me.adding = true; if (st.ask === me) this._wvSlDrawKind(st, "citers");
             await this._wvSlMerge(c, { stop: false }, win);
         }
         finally {
@@ -778,7 +779,7 @@ class _SetListsMixin {
         const count = base === all ? all.length : this._wvSlMissing(st, all).count;
         this._wvSlHead(st, b, count, chipSig === "/" ? count : rows.length);
         const counts: WvRefsChipCounts = { pdf: 0, nopdf: 0, web: 0, away: 0 };
-        const filed = base === all ? null : new Set(base.filter((r) => !!this._wvSlFiled(st, r)));   // shown for their button, not missing any more
+        const filed = base === all ? null : new Set(base.filter((r) => this._wvSlOurs(st, r)));   // shown for their button, not missing any more
         for (const r of base) { if (filed && filed.has(r)) continue; counts[refsChipKind({ hit: r.hit })]++; if (r.hit && r.hit.away != null) counts.away++; }
         P._wvRefsChipsDraw({
             body: b.body, doc, counts, st: on, now: () => on,
@@ -794,9 +795,10 @@ class _SetListsMixin {
     /** Of `rows`, those that are not in the collection, `count` of them; one filed from here stays among the `rows`,
      *  for its button to take it out again. */
     _wvSlMissing(st: SlBox, rows: SlRow[]): { rows: SlRow[]; count: number } {
-        const lacks = (r: SlRow) => !r.inSet && !this._wvSlFiled(st, r);
-        return { rows: rows.filter((r) => lacks(r) || !!this._wvSlFiled(st, r)), count: rows.filter(lacks).length };
+        return { rows: rows.filter((r) => !r.inSet || this._wvSlOurs(st, r)), count: rows.filter((r) => !r.inSet && !this._wvSlOurs(st, r)).length };
     }
+    /** Whether `r` is in the collection by a filing from here, over or on its way. */
+    _wvSlOurs(st: SlBox, r: SlRow): boolean { return !!this._wvSlFiled(st, r) || wvSlComing(filing, st.set && st.set.coll, r); }
 
     /** The groups a list is drawn in: one; of what is missing two when MISSING_GROUPED, the papers of your libraries and
      *  the others, each with its heading. */
@@ -843,7 +845,7 @@ class _SetListsMixin {
         const max = few || b.shown[i] || WV_CB_FIRST_ROWS, now = rows.slice(0, max), left = rows.length - now.length;
         const want = now.map((r) => ({ r, sig: [r.key, r.by.join("+"), r.hit ? r.hit.ids.join("+") + (r.hit.pdf ? "p" : "") : "", r.inSet ? "s" : "", total, this._wvSlFiled(st, r) ? "f" : "", draw.words.join(" ")].join("|") }));
         const sigs = new Set(want.map((x) => x.sig)), have = new Map<string, Element>();
-        const ae = box.ownerDocument.activeElement, at0 = ae && list.contains(ae) ? rowOf.get(ae) : undefined;
+        const focus = wvRowFocusKeep(list, (x) => rowOf.get(x)?.key);
         for (const el of Array.from(list.children)) {
             const s = rowSig.get(el);
             if (s !== undefined && sigs.has(s) && !have.has(s)) have.set(s, el); else el.remove();
@@ -857,8 +859,7 @@ class _SetListsMixin {
             if (next) list.insertBefore(row, next);
         }
         wvRowStop(list);
-        // The row the keys are on was drawn again (filed): they stay on it.
-        if (at0) { const el = Array.from(list.children).find((x) => rowOf.get(x)?.key === at0.key) as HTMLElement | undefined; if (el && el !== box.ownerDocument.activeElement) el.focus(); }
+        focus();   // the row the keys are on was drawn again (filed), or left the list
         list.hidden = !want.length;
         more.hidden = !left;
         more.textContent = left && few ? wvStr("weavero-conn-all", { count: wvConnAllCount({ on: true, passing: rows.length, count: 0, shown: now.length }) }, null) : left ? wvStr("weavero-citedby-more", { count: Math.min(WV_CB_PAGE_ROWS, left) }, null) : "";
@@ -920,8 +921,8 @@ class _SetListsMixin {
         if (b.kind === "citers") {
             const asked = c.online.size, todo = this._wvSlToAsk(c), nodoi = c.dois.filter((id) => !id).length;
             const parts = Array.from(c.online.values()), days = parts.map((o) => o.day).sort();
-            text = st.ask ? say("asking", { done: st.ask.done, count: st.ask.all }) : st.said || say("asked", { count: asked, total, nodoi });
-            tip.push(say("citers-pdf", { count: (c.local as WvSlCiters).rows.length }));
+            text = st.ask ? wvOaAskLine(st.ask) : st.said || say("asked", { count: asked, total, nodoi });
+            tip.push(...(st.ask ? [wvOaAskTip(st.ask)] : []), say("citers-pdf", { count: (c.local as WvSlCiters).rows.length }));
             if (asked) tip.push(say("citers-day", { count: asked, date: days[0] }));
             const part = parts.filter((o) => o.part).length;
             if (part) tip.push(say("citers-part", { count: part }));
@@ -930,7 +931,7 @@ class _SetListsMixin {
             if (nodoi) tip.push(say("citers-nodoi", { count: nodoi }));
             if (total - nodoi > WV_CK_MAX_FILES) tip.push(say("ask-most", { count: WV_CK_MAX_FILES }));
             if ((c.local as WvSlCiters).unsure) tip.push(say("unsure", { count: (c.local as WvSlCiters).unsure }));
-            if (st.ask) acts.push({ id: "stop", text: say("stop"), go: () => { if (st.ask) st.ask.stop = true; } });
+            if (st.ask) { if (wvOaAskStep(st.ask) === "asking") acts.push({ id: "stop", text: say("stop"), go: (lp) => { if (st.ask) { st.ask.stop = true; lp._wvSlDrawKind(st, "citers"); } } }); }
             else if (todo.length) acts.push({ id: "ask", text: say("ask", { count: todo.length, state: asked ? "more" : "first" }), tip: say("ask-tip"), go: (lp) => { void lp._wvSlAsk(st).catch((e: unknown) => Zotero.logError(e as Error)); } });
             if (!all && !st.ask) sentence = say("citers-none", { asked: asked ? "yes" : "no" });
         }
@@ -1069,6 +1070,7 @@ class _SetListsMixin {
                 const asMade = !!it && await wvSlPrintNow(it, c.key) === was.made;
                 await c.removeItems([was.id]);
                 if (it && asMade && !it.getCollections().length) { it.deleted = true; await it.save(); }
+                wvStageNativeUndo("undo-action-remove-from-collection", { count: 1 });   // as Zotero's own (undo.ts)
             });
         }
         for (const [k, f] of Array.from(filed)) if (f.id === was.id) filed.delete(k);

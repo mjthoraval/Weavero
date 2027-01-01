@@ -1035,7 +1035,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
     // captions went, 22:10 / 22:20): Zotero's section heads (_collapsibleSection.scss .head) --
     // --fill-secondary, semibold, the entries' size, never faded. Until then the captions took the entries'
     // own colour (this test asserted it), and a bold line in that colour read as one more entry.
-    it("the captions read in light and dark: Zotero's muted heading (--fill-secondary, semibold, not faded), their words whole, at the rows' start", async function () {
+    it("the captions read in light and dark: Zotero's muted heading (--fill-secondary, semibold, not faded), their words whole, before the rows' icons by Zotero's own indent, no drawing", async function () {
         const P = Services.prefs, PREF = "ui.systemUsesDarkTheme";
         const had = P.prefHasUserValue(PREF) ? P.getIntPref(PREF) : null;
         // What --fill-secondary resolves to in this window and theme, read on a probe of the same document.
@@ -1059,6 +1059,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             assert.equal(cs.fontSize, es.fontSize, theme + ": " + label + " at the entries' size");
             return t;
         };
+        const pane = await paneOffsets(five);
         try {
             for (const dark of [0, 1]) {
                 P.setIntPref(PREF, dark);
@@ -1082,7 +1083,9 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                         ctx.font = win.getComputedStyle(t).font;
                         assert.isAbove(tr.height, 0, theme + ": " + label + " drawn");
                         assert.isAtLeast(tr.width + 1, ctx.measureText(label).width, theme + ": " + label + "'s words whole");
-                        assert.approximately(tr.left, rowIcon.getBoundingClientRect().left, 1, theme + ": " + label + " starts where its rows' icons do");
+                        const kind = c.getAttribute("data-wv-refs-caption"), start = rowIcon.getBoundingClientRect().left - pane[kind].icon;
+                        assert.approximately(tr.left, start, 1, theme + ": " + label + " starts before its rows' icons by Zotero's indent");
+                        assert.isNull(c.querySelector("svg"), theme + ": " + label + ": no inline drawing (src/lib/head-icon.ts: Zotero 10's engine)");
                     }
                 }
                 finally { await closeMenu(m); }
@@ -1093,6 +1096,131 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             else P.setIntPref(PREF, had);
             await wvT.sleep(300);
         }
+    });
+
+    /** Where Zotero's own item pane draws `item`, in px from each section heading's icon (its start; the abstract's end from the
+     *  section's): read in the running Zotero, so each version is followed by itself. */
+    async function paneOffsets(item) {
+        const until = (f, what) => wvT.waitFor(() => { try { return f() || null; } catch (e) { return null; } }, 15000, 30).then((r) => { assert.isOk(r, "the item pane: " + what); return r; });
+        win.Zotero_Tabs.select("zotero-pane");
+        await zp.selectItems([item.id]);
+        // The last row: the one Zotero opens by default, first there, has Weavero's mark (▷) before its title.
+        const sec = async (tag, sel, count) => {
+            const b = await until(() => { const x = zp.itemPane.querySelector("item-details " + tag); return x && !x.hidden && x.item && x.item.id === item.id && x; }, tag);
+            b.querySelector("collapsible-section").open = true;
+            b.scrollIntoView({ block: "start" });
+            const el = await until(() => { const all = b.querySelectorAll(sel), x = all[count - 1]; return all.length === count && x.getBoundingClientRect().width > 0 && x; }, sel), t = b.querySelector(".head .title"), words = doc.createRange();
+            words.selectNodeContents(t);
+            const at = t.getBoundingClientRect().left;   // the icon is the title's ::before
+            return { b, el, off: (x) => x - at, words: words.getBoundingClientRect().left - at };
+        };
+        const out = {};
+        for (const [kind, tag, sel, count] of [["attachments", "attachments-box", "attachment-row .attachment-btn", item.getAttachments().length], ["notes", "notes-box", ".row .box", item.getNotes().length]]) {
+            const s = await sec(tag, sel, count), label = doc.createRange();
+            label.selectNodeContents(s.el.querySelector(".label"));
+            out[kind] = { head: s.words, box: s.off(s.el.getBoundingClientRect().left), icon: s.off(s.el.querySelector(".icon").getBoundingClientRect().left), words: s.off(label.getBoundingClientRect().left) };
+        }
+        const s = await sec("abstract-box", "editable-text > .input", 1), r = s.el.getBoundingClientRect(), cs = win.getComputedStyle(s.el);
+        out.abstract = { head: s.words, words: s.off(r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft)),
+            end: s.b.querySelector("collapsible-section").getBoundingClientRect().right - (r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)) };
+        // The icon is taken to stand at the title's edge: 16 px and 4 before the words.
+        for (const k of Object.keys(out)) assert.approximately(out[k].head, 20, 1, "fixture: the item pane's " + k + " heading, its words after its icon");
+        return out;
+    }
+    /** The same in the open menu `m`; `rtl`: from the other side. */
+    function menuOffsets(m, rtl) {
+        const side = (r) => (rtl ? -r.right : r.left), words = (el) => Math.min(...Array.from(el.querySelectorAll(":scope > label")).map(l => l.getBoundingClientRect()).filter(r => r.width > 0).map(side));
+        const out = {}, abs = m.querySelector(".wv-refs-card-abs"), cap = m.querySelector(".wv-refs-card-abscap"), more = m.querySelector(".wv-refs-card-more");
+        for (const c of m.querySelectorAll(":scope > menucaption")) {
+            const at = side(c.querySelector(".menu-text").getBoundingClientRect()), kind = c.getAttribute("data-wv-refs-caption");
+            const rows = rowsIn(m).filter(r => (r.getAttribute("data-wv-refs-kind") === "note") === (kind === "notes") && r.getBoundingClientRect().width > 0).concat(moreOf(m, kind) || []);
+            out[kind] = { rows: rows.map(r => ({ is: r.getAttribute("label"), box: side(r.getBoundingClientRect()) - at, icon: side(r.querySelector(":scope > .menu-icon").getBoundingClientRect()) - at, words: words(r) - at })) };
+        }
+        if (abs) {
+            const at = side(cap.getBoundingClientRect()), text = doc.createRange();
+            text.selectNodeContents(abs);
+            // The first words are where the text starts; the box, where its lines end.
+            const r = abs.getBoundingClientRect(), cs = win.getComputedStyle(abs), c = cap.getBoundingClientRect();
+            out.abstract = { words: Math.min(...Array.from(text.getClientRects()).map(side)) - at, more: more.hidden ? null : side(more.getBoundingClientRect()) - at,
+                end: rtl ? r.left + parseFloat(cs.paddingLeft) - c.left : c.right - (r.right - parseFloat(cs.paddingRight)) };
+        }
+        return out;
+    }
+
+    // MJT 2026-12-31 07:14: "proper indent to match the item pane format".
+    it("the rows and the abstract stand under their headings as in Zotero's own item pane, from either side, their highlight too", async function () {
+        const LONG = "An invented title that is far longer than the menu is wide, so that its end has to be cut, ".repeat(3).trim();
+        const it = await article("WV-TEST the item pane's indent");
+        it.setField("abstractNote", "An invented abstract about drops that is long enough to be cut after its first four lines. ".repeat(12).trim());
+        await it.saveTx();
+        // The card's own buttons open the first PDF, whose row has none; the second's has them.
+        await pdfAtt(it, "Main text.pdf", "2020-01-01 10:00:00");
+        const pdf = await pdfAtt(it, "Supplement.pdf", "2021-01-01 10:00:00");
+        pdf.setField("title", LONG); await pdf.saveTx();
+        for (let i = 1; i <= 9; i++) await fileAtt(it, "Table T" + i + ".csv", "text/csv");
+        await noteOf(it, "<h1>A short note</h1>"); await noteOf(it, "<h1>" + LONG + "</h1>");
+        const want = await paneOffsets(it), px = (v) => Math.round(v * 10) / 10, wide = await openMenu(five);
+        this.test.title += " | Zotero: " + ["attachments", "notes"].map(k => k + " heading's words " + px(want[k].head) + ", row " + px(want[k].box) + ", icon " + px(want[k].icon) + ", words " + px(want[k].words)).join("; ")
+            + "; abstract's words " + px(want.abstract.words) + ", its end " + px(want.abstract.end);
+        const width = wide.getBoundingClientRect().width;
+        await closeMenu(wide);
+        // Every difference is said, not the first alone.
+        const bad = [], near = (a, b, what) => { if (!(Math.abs(a - b) <= 1)) bad.push(what + ": " + a + ", not " + b); }, yes = (c, what) => { if (!c) bad.push(what); };
+        for (const rtl of [false, true]) {
+            // Opened that way round: an open menu whose direction changes loses its rows.
+            const sheet = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+            sheet.textContent = rtl ? "#wv-refs-menu { direction: rtl; }" : "";
+            doc.documentElement.appendChild(sheet);
+            let m = null;
+            try {
+                m = await openMenu(it);
+                assert.equal(win.getComputedStyle(rowsIn(m)[0]).direction, rtl ? "rtl" : "ltr", "fixture: the menu's direction");
+                const got = menuOffsets(m, rtl), way = rtl ? "right to left: " : "", all = m.getBoundingClientRect();
+                for (const kind of ["attachments", "notes"]) {
+                    assert.lengthOf(got[kind].rows, kind === "notes" ? 2 : 8, way + "fixture: " + kind);
+                    for (const r of got[kind].rows) for (const p of ["box", "icon", "words"]) near(r[p], want[kind][p], way + kind + ", " + r.is.slice(0, 20) + ": its " + p);
+                }
+                near(got.abstract.words, want.abstract.words, way + "the abstract's text");
+                assert.isNotNull(got.abstract.more, way + "fixture: a cut abstract, its More");
+                near(got.abstract.more, want.abstract.words, way + "its More, under it");
+                near(got.abstract.end, want.abstract.end, way + "the text's end");
+                for (const r of rowsIn(m).map(x => [x, x.getBoundingClientRect()]).filter(x => x[1].width > 0)) yes(r[1].left >= all.left && r[1].right <= all.right, way + "outside the menu: " + r[0].getAttribute("label").slice(0, 20));
+                // The PDF's row: its open buttons after its cut name, all inside the row, the row inside the menu.
+                const line = rowOf(m, pdf), name = line.getBoundingClientRect(), group = line.parentElement.getBoundingClientRect(), btns = rowBtns(line).map(b => b.getBoundingClientRect());
+                assert.isAbove(name.width, 0, way + "fixture: the PDF's row among the first seven");
+                assert.isAtLeast(btns.length, 3, way + "fixture: the PDF's buttons");
+                yes(group.left >= all.left && group.right <= all.right, way + "the PDF's row outside the menu");
+                for (const b of btns) yes(b.width >= 24 && b.left >= group.left - 0.5 && b.right <= group.right + 0.5 && (rtl ? b.right <= name.left + 0.5 : b.left >= name.right - 0.5), way + "a button cut, before the name or outside the row: " + [b.left, b.right, name.left, name.right, group.left, group.right].join(" "));
+                near(all.width, width, way + "the menu's width, with long titles");
+                this.test.title += " | the menu" + (rtl ? ", right to left" : "") + ": attachments " + ["box", "icon", "words"].map(p => px(got.attachments.rows[0][p])).join(", ") + "; notes " + ["box", "icon", "words"].map(p => px(got.notes.rows[0][p])).join(", ") + "; abstract " + px(got.abstract.words) + ", its end " + px(got.abstract.end) + "; " + btns.length + " buttons";
+            }
+            finally { if (m) await closeMenu(m); sheet.remove(); }
+        }
+        assert.deepEqual(bad, [], "as in the item pane, whole, inside the menu");
+    });
+
+    // MJT 2026-12-31 07:54, "Yes" to "should I also make 'Abstract' bold like the other two?".
+    it("the menu's three headings look the same: size, weight, colour, letters, light and dark", async function () {
+        const DARK = "ui.systemUsesDarkTheme", had = Services.prefs.prefHasUserValue(DARK) ? Services.prefs.getIntPref(DARK) : null;
+        const it = await article("WV-TEST three headings");
+        it.setField("abstractNote", "An invented abstract about drops."); await it.saveTx();
+        await fileAtt(it, "Table H1.csv", "text/csv"); await fileAtt(it, "Table H2.csv", "text/csv"); await noteOf(it, "<h1>A note</h1>");
+        try {
+            for (const dark of [0, 1]) {
+                Services.prefs.setIntPref(DARK, dark);
+                await wvT.sleep(300);   // fixed-wait: the theme
+                const m = await openMenu(it), tone = dark ? "dark" : "light";
+                try {
+                    const look = (el) => { const cs = win.getComputedStyle(el); return [cs.fontSize, cs.fontWeight, cs.color, cs.fontFamily, cs.fontStyle, cs.opacity].join(" | "); };
+                    const caps = Array.from(m.querySelectorAll(":scope > menucaption")), abs = m.querySelector(".wv-refs-card-abscap");
+                    assert.lengthOf(caps, 2, "fixture: Attachments and Note");
+                    for (const c of caps) assert.equal(look(abs), look(c.querySelector(".menu-text")), tone + ": Abstract as " + c.getAttribute("label"));
+                    this.test.title += " | " + tone + " " + look(abs).split(" | ").slice(0, 3).join(" ");
+                }
+                finally { await closeMenu(m); }
+            }
+        }
+        finally { if (had === null) Services.prefs.clearUserPref(DARK); else Services.prefs.setIntPref(DARK, had); await wvT.sleep(300); /* fixed-wait: the theme back */ }
     });
 
     const isOff = (el) => el.hasAttribute("disabled") && el.getAttribute("disabled") !== "false";
@@ -1492,6 +1620,7 @@ describe("Weavero — references: the menu opens the cited item's attachments an
             { what: "not in the libraries (MJT's case)", open: () => wv._wvRefsWebMenu(readerCtx(), entry, doc.documentElement, at(), true) },
             { what: "a work you have, with its attachment and note", open: () => wv._wvRefsMenu(readerCtx(), [cj.id], "none", doc.documentElement, { at: at(), entry, report: "references" }) },
         ];
+        const pane = await paneOffsets(cj);
         for (const { what, open } of menus) {
             const old = doc.getElementById("wv-refs-menu");
             if (old) await closeMenu(old);
@@ -1519,11 +1648,15 @@ describe("Weavero — references: the menu opens the cited item's attachments an
                         assert.isAtMost(R(part).right, r.right - parseFloat(win.getComputedStyle(row).paddingRight) + 1, name + ": its words end at its padding (" + part.className + ")");
                     }
                 }
-                // The cited item's rows keep their own inset, 5 px more at each end, also to the end.
+                // The cited item's rows also run to the end, 5 px more; at their start they stand under their heading as in Zotero's item
+                // pane (MJT 2026-12-31 07:14), 16 px further.
                 for (const row of Array.from(m.querySelectorAll(':scope > :is(menuitem[data-wv-refs-act="child"], menugroup.wv-refs-att-row)'))) {
                     const r = R(row);
-                    assert.closeTo(pop.right - r.right, r.left - pop.left, 1, what + ", a child row: the same inset at both ends");
+                    assert.closeTo(r.left - pop.left - (pop.right - r.right), 16, 1, what + ", a child row: to the end, and in by the indent at its start");
                 }
+                const got = menuOffsets(m);
+                assert.sameMembers(Object.keys(got).filter((k) => k !== "abstract"), what.startsWith("a work") ? ["attachments", "notes"] : [], what + ": fixture: the headings");
+                for (const k of Object.keys(got)) if (k !== "abstract") for (const r of got[k].rows) for (const p of ["box", "icon", "words"]) assert.approximately(r[p], pane[k][p], 1, what + ", beside the column, " + k + ": its " + p);
             }
             finally { m.style.removeProperty("--menuitem-max-width"); await closeMenu(m); }
         }

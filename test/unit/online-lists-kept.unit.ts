@@ -27,7 +27,7 @@ describe("modules/online-lists — how long a list is used, and whose it is", ()
         const under = (d: string): string[] => Array.from(files.keys()).filter((p) => p.startsWith(d + "/"));
         set("IOUtils", { exists: async (p: string) => files.has(p) || under(p).length > 0, readUTF8: async (p: string) => files.get(p), getChildren: async (d: string) => under(d), stat: async () => ({ lastModified: 7 }) });
         set("Zotero", { locale: "en-US", Prefs: { get: (k: string) => (k === "weavero.adsTrial" ? true : undefined) }, debug() {}, logError(e: unknown) { throw e; }, DataDirectory: { dir: "D" }, Items: { get: (id: number) => ({ id, isRegularItem: () => true, getAttachments: () => [] }) } });
-        set("Services", any); set("Components", any);
+        set("Services", new Proxy(any, { get: (_t: any, k: any) => (k === "tm" ? { dispatchToMainThread: (f: () => void) => { setTimeout(f, 0); } } : any) })); set("Components", any);
         M = await import("../../src/modules/online-lists");
         D = await import("../../src/modules/refs-online");
         A = await import("../../src/modules/ads");
@@ -298,7 +298,8 @@ describe("modules/online-lists — how long a list is used, and whose it is", ()
             for (const id of Object.keys(k).map(Number)) C.wvCbPut(ix, ATT + id, { s: "ft:1:" + id, src: "ft", p: id, l: 1, g: 1, c: [] } as any);
             const lib: any = { itemOf: (id: number) => rix.items.get(id), copiesOf: (id: number) => X.wvRefCopiesOfItem(rix, id), byDoi: (d: string) => Array.from(rix.byDOI.get(d) || []), prefLib: 1, userLib: 1 };
             const docs = new Map(Object.entries(k).map(([id, x]) => [ATT + Number(id), { x: [], k: x.map((t) => C.wvCbEntryKeys(t)) }]));
-            return S.wvSlWholeSet(P, ix, rix, () => lib, async () => docs as any, { stop: false }, null);
+            S.wvSlDocsForget();
+            return S.wvSlWholeSet(P, ix, rix, () => lib, (set, take) => S.wvSlDocs(async (att) => (docs.get(att) as any) || null, set, ix, { stop: false }, false, undefined, take), { stop: false }, null);
         };
         const LINE = "[1] A. Marsh, An invented line of a list. J. Test Mech. 12, 34 (1998). doi:10.5555/wv-line";
         it("known as such; one with references is not", async () => {
@@ -313,6 +314,17 @@ describe("modules/online-lists — how long a list is used, and whose it is", ()
             expect([w.papers[w.of.get(1)].atts, w.more.get(-1).from]).to.deep.equal([[-1], "openalex"]);
             const o = await whole({ 1: [LINE], 3: [LINE] });
             expect([o.papers[o.of.get(1)].atts, o.more.size, o.none.size]).to.deep.equal([[ATT + 1], 0, 0]);
+        });
+        it("lists that need no file, taken in long turns: Zotero has its own between them", async () => {
+            const S = await import("../../src/modules/set-lists-made"), C = await import("../../src/lib/ref-citedby");
+            let turns = 0, on = true;
+            const beat = (): void => { if (on) { turns++; setTimeout(beat, 0); } }, busy = (ms: number): void => { const t = realNow(); while (realNow() - t < ms); };
+            setTimeout(beat, 0);
+            const got = await S.wvSlDocs(async () => { throw new Error("no file is read"); }, { papers: [{ items: [1], atts: Array.from({ length: 80 }, (_x, i) => -1 - i) }] } as any, C.wvCbIndexNew(), { stop: false }, false, undefined, async () => { busy(5); return true; });
+            on = false;
+            expect(got!.size).to.equal(0);
+            // 50 ms of work, a turn given after 8.
+            expect(turns).to.be.at.least(3);
         });
         it("it is asked for after the others, of OpenAlex alone, and not by itself", async () => {
             own = { 1: DOI, 3: "10.5555/wv-other" };

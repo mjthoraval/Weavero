@@ -173,6 +173,9 @@ describe("Weavero — tabs funnel: tag chips", function () {
             assert.isTrue(wv._tabsMenuTagFilter.exclude.has("Alpha"), "excludes it instead");
             click(chip(pop, "Alpha"), true);
             assert.isFalse(wv._tabsMenuTagFilter.exclude.has("Alpha"), "Alt+click again lets it go");
+            click(chip(pop, "Alpha"), true);
+            click(chip(pop, "Alpha"));
+            assert.deepEqual([[...wv._tabsMenuTagFilter.include], [...wv._tabsMenuTagFilter.exclude]], [[], ["zeta"]], "a plain click on an excluded tag: back, the other stays excluded");
             click(pop.querySelector(".wv-filter-clear-icon"));
             assert.strictEqual(wv._tabsMenuTagFilter.include.size + wv._tabsMenuTagFilter.exclude.size, 0, "Clear and Close clears the tags");
             assert.isFalse(wv._wvTabsFilterAnyActive());

@@ -15,6 +15,7 @@
 // without pictures.
 
 import { wvDoFit, wvDoToPage } from "../lib/doc-objects";
+import type { PlView, PreviewLiveMixin } from "./preview-live";
 import type { WvDocObject, WvDoPic, WvDoRect } from "../lib/doc-objects";
 import { wvCpBand, wvCpToView } from "../lib/cite-preview";
 import { wvHtmlEl } from "../lib/dom";
@@ -306,7 +307,7 @@ export class OutlinePicturesMixin {
     /** The part `rect` of a page, `px` device pixels wide. With `fit`, whose room `rect` is: at a small
      *  scale, and what is answered is the box of the figure in it (PDF points), null when it is blank. `air`: a larger box, whose
      *  rest is left blank, in the page's colour. */
-    async _wvOlvBand(v: OlvPdfView, pageIndex: number, rect: WvDoRect, px: number, job: OlvBandJob, live: () => boolean, fit: WvDoPic | null, air?: WvDoRect): Promise<{ src: string; w: number; h: number; ink: WvDoRect | null } | null> {
+    async _wvOlvBand(v: OlvPdfView, pageIndex: number, rect: WvDoRect, px: number, job: OlvBandJob, live: () => boolean, fit: WvDoPic | null, air?: WvDoRect, colors = false): Promise<{ src: string; w: number; h: number; ink: WvDoRect | null } | null> {
         const iwin = v._iframeWindow as OlvWindow;
         const app = this._wvOlvApp(v);
         if (!app || !app.pdfDocument || !app.pdfViewer) return null;
@@ -335,9 +336,14 @@ export class OutlinePicturesMixin {
             rc.canvasContext = Cu().waiveXrays(ctx);
             rc.viewport = vp;
             rc.transform = wvCloneFor([1, 0, 0, 1, 0, -band[0]], iwin);
+            // The words of a caption as on the page (preview-live.ts).
+            const L = this as unknown as PreviewLiveMixin, regions = colors ? await L._wvPlRegions(v as unknown as PlView, pageIndex, page as never) : null;
+            if (!live()) return null;
+            if (regions && regions.length) (rc as { textColorRegions?: unknown }).textColorRegions = regions;
             const calm = awake(iwin);
             try {
                 job.task = Cu().waiveXrays(page.render(rc));
+                if (regions) L._wvPlDrawn(v as unknown as PlView, pageIndex, regions, job.task as never);
                 await job.task.promise;
             }
             finally { calm(); }

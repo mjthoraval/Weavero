@@ -63,9 +63,12 @@ import {
 import { wvPpTagCounts, wvPpTagFilter, wvPpTagsOf } from "../lib/people-tags";
 import { wvLfFold } from "../lib/list-filter";
 import { wvLfMarkEl } from "./list-filter";
+import { WV_PP_BROWSE, wvPpPickHolds, type WvPpPicked, type WvPpPickHow } from "../lib/people-leftpick";
+import { wvPpEntriesOf, wvPpEntryOn, wvPpPickClick, wvPpPickOn, wvPpPickTip } from "./people-leftpick";
 import { wvPpCellTips, wvPpFromTipCol, wvPpHeadTips, wvPpOwnTip } from "./people-srctip";
 import { PmRoot, PmState, wvPmMount } from "./people-mount";
 import { wvPmOverviewButton } from "./people-ptabs";
+import { wvPpKeep, wvPpKeptBack } from "./people-kept";
 
 declare const Zotero: any;
 
@@ -121,7 +124,6 @@ type RFilterPanel = HTMLElement & { _wvAnchor?: Element | null; _wvDismissOff?: 
  *  its own (queue, dupes). */
 const NAV_VIEWS = ["all", "followed", "check"] as const;
 const NAV_FIX = ["conflict", "noOrcid"] as const;
-const BROWSE = ["institution", "country", "position"] as const;
 /** The 8-px chevron of Zotero's menus and of the list's chips. */
 const CHEVRON_PATH = "M0 2.70711L4 6.70711L8 2.70711L7.29289 2L4 5.29289L0.707107 2L0 2.70711Z";
 /** Each column's share of the table's width. The three counts of papers
@@ -467,7 +469,7 @@ export const WV_PP_TABLE_CSS = `
 .wv-pp-tnfrom { font-size: clamp(0px, (100cqi - var(--wv-pp-w) * 1em) * 999, 1em); }
 .wv-pp-tndots { font-size: clamp(0px, min(100cqi - var(--wv-pp-w) * 1em, var(--wv-pp-to) * 1em - 100cqi) * 999, 1em); }
 .wv-pp-tndots::before { content: "…"; }
-.wv-pp-table .row.selected .wv-pp-tnote { color: inherit; opacity: 0.85; }
+.wv-pp-table .row.selected .wv-pp-tnote { color: inherit; }
 .wv-pp-tnote mark.wv-lf-hl { background: color-mix(in srgb, var(--color-accent, Highlight) 28%, transparent); color: inherit; border-radius: 2px; }
 .wv-pp-table .row.selected .wv-pp-tnote mark.wv-lf-hl { background: color-mix(in srgb, currentColor 25%, transparent); }
 @media (forced-colors) { .wv-pp-tnote mark.wv-lf-hl { background: Mark; color: MarkText; } }
@@ -482,15 +484,6 @@ class _PeopleTableMixin {
     [k: string]: any;
 
     // ---- the left pane ---------------------------------------------------------------
-
-    /** Which entry of the left pane the centre shows: a view, a screen, or a
-     *  view over every researcher. */
-    _wvPeopleNavKey(v: any): string {
-        if (!v) return "all";
-        if (v.view === "queue" || v.view === "dupes") return v.view;
-        if (v.fix === "conflict" || v.fix === "noOrcid" || v.fix === "notes") return v.fix;
-        return v.filter || "all";
-    }
 
     /** The left pane (MJT 2026-11-25, "Views + Manage + Browse"). */
     _wvPeopleRenderNav(win: any, side: any, v: any) {
@@ -523,13 +516,12 @@ class _PeopleTableMixin {
         else { bs.hidden = true; bline.hidden = true; }
         const nav = wvHtmlEl(doc, "div", "wv-pp-nav", undefined, side);
         nav.setAttribute("role", "navigation");
-        const cur = this._wvPeopleNavKey(v);
-        const item = (parent: any, key: string, label: string, count: number | null, tip: string | null, go: (e: any) => void) => {
-            const b = wvHtmlEl(doc, "button", "wv-pp-navitem", undefined, parent);
+        const item = (parent: any, key: string, label: string, count: number | null, tip: string | null, go: (how: WvPpPickHow) => void) => {
+            const b: HTMLElement = wvHtmlEl(doc, "button", "wv-pp-navitem", undefined, parent);
             b.setAttribute("type", "button");
             b.setAttribute("data-wv-pp-nav", key);
             b.setAttribute("data-wv-pp-focus", "nav-" + key);
-            if (key === cur) b.setAttribute("aria-current", "true");
+            if (wvPpEntryOn(v, key)) b.setAttribute("aria-current", "true");
             wvHtmlEl(doc, "span", "wv-pp-navlab", label, b);
             if (count != null) {
                 wvHtmlEl(doc, "span", "wv-pp-navn", String(count), b);
@@ -545,28 +537,17 @@ class _PeopleTableMixin {
                 star.setAttribute("aria-hidden", "true");
             }
             if (tip) b.setAttribute("title", tip);
-            b.addEventListener("click", (e: any) => { try { go(e); } catch (er) { Zotero.debug("[Weavero] people nav err: " + er); } });
+            wvPpPickOn(b, (how) => { try { go(how); } catch (er) { Zotero.debug("[Weavero] people nav err: " + er); } });
             return b;
         };
-        const show = (_key: string, set: (vv: any) => void) => (_e: any) => {
-            const lp: any = live(); const vv = lp && lp._wvPeopleViewOf(win);
-            if (!lp || !vv) return;
-            vv.sel = null; vv.editing = null; vv.nameEdit = null; vv.evEdit = null;
-            if (vv.checked) vv.checked.clear();
-            set(vv);
-            lp._wvPeopleTabRender(win);
-            lp._wvPeopleTabsPersistSoon();
-        };
+        // A click switches to the entry, Ctrl+click adds it (people-leftpick.ts).
+        const pick = (on: WvPpPicked) => (how: WvPpPickHow) => { const lp: any = live(); if (lp) wvPpPickClick(win, lp, on, how); };
         // The views.
         const views = wvHtmlEl(doc, "div", "wv-pp-navgrp", undefined, nav);
         views.setAttribute("data-wv-pp-navgrp", "views");
         const counts: Record<string, number> = { all: all.length, followed: all.filter((r) => r.followed).length, check: all.filter((r) => r.check).length };
         for (const k of NAV_VIEWS) {
-            item(views, k, wvStr("weavero-people-nav", { view: k }, null), counts[k], null, show(k, (vv) => {
-                vv.view = "table"; vv.fix = null;
-                vv.filter = k;
-                try { Zotero.Prefs.set("weavero.people.show", k); } catch (er) {}
-            }));
+            item(views, k, wvStr("weavero-people-nav", { view: k }, null), counts[k], k === "all" ? null : wvPpPickTip(null), pick({ entry: k }));
         }
         // Fix and manage.
         wvHtmlEl(doc, "div", "wv-pp-navhead", wvStr("weavero-people-nav-head", { group: "manage" }, null), nav);
@@ -575,31 +556,31 @@ class _PeopleTableMixin {
         // "Suggested links": every link a source suggested, for all researchers
         // (the Nodus study's idea 1, MJT 2026-11-26).
         const q = item(manage, "queue", wvStr("weavero-people-nav", { view: "queue" }, null), wvPpLinkQueue(all, wvLocaleCompare).length, wvStr("weavero-people-queue-tip", null, null),
-            show("queue", (vv) => { vv.view = "queue"; vv.fix = null; }));
+            pick({ entry: "queue" }));
         q.setAttribute("data-wv-pp-act", "queue");
         // The possible duplicates (the Nodus study's idea 3): their screen.
         const d = item(manage, "dupes", wvStr("weavero-people-nav", { view: "dupes" }, null), wvPpDuplicates(all).length, null,
-            show("dupes", (vv) => { vv.view = "dupes"; vv.fix = null; }));
+            pick({ entry: "dupes" }));
         d.setAttribute("data-wv-pp-act", "dupes");
         // Sources disagree, Without ORCID: views over every researcher (the
         // list's own filters "conflict" and "noOrcid").
         for (const k of NAV_FIX) {
             const n = all.filter((r) => { const i = infos.get(r.id); return !!i && (k === "conflict" ? i.conflict : !i.orcid); }).length;
-            item(manage, k, wvStr("weavero-people-nav", { view: k }, null), n, wvStr("weavero-people-filter-tip", { filter: k }, null), show(k, (vv) => { vv.view = "table"; vv.fix = k; }));
+            item(manage, k, wvStr("weavero-people-nav", { view: k }, null), n, wvPpPickTip(wvStr("weavero-people-filter-tip", { filter: k }, null)), pick({ entry: k }));
         }
         // With notes (rnotes140, MJT 2026-12-22 08:12: "the most important is that I can retrieve them easily"):
         // everyone with a note, a view over every researcher as the two above. Here and not under Browse by:
         // Browse by opens a field to its values, and a note is no value to group by; here sit the views that
         // pick researchers by what their records hold (Without ORCID).
-        item(manage, "notes", wvStr("weavero-people-nav", { view: "notes" }, null), all.filter(wvPpHasNotes).length, wvStr("weavero-people-notes-tip", null, null),
-            show("notes", (vv) => { vv.view = "table"; vv.fix = "notes"; }));
+        item(manage, "notes", wvStr("weavero-people-nav", { view: "notes" }, null), all.filter(wvPpHasNotes).length, wvPpPickTip(wvStr("weavero-people-notes-tip", null, null)),
+            pick({ entry: "notes" }));
         // Browse by: each group opens to its values, counted over every researcher.
         wvHtmlEl(doc, "div", "wv-pp-navhead", wvStr("weavero-people-nav-head", { group: "browse" }, null), nav);
         const browse = wvHtmlEl(doc, "div", "wv-pp-navgrp", undefined, nav);
         browse.setAttribute("data-wv-pp-navgrp", "browse");
         const open: string[] = Array.isArray(v && v.browseOpen) ? v.browseOpen : [];
         const ff: WvPpFilters = (v && v.ff) || {};
-        for (const k of BROWSE) {
+        for (const k of WV_PP_BROWSE) {
             const g = wvHtmlEl(doc, "button", "wv-pp-navitem wv-pp-browse", undefined, browse);
             g.setAttribute("type", "button");
             g.setAttribute("data-wv-pp-browse", k);
@@ -623,9 +604,8 @@ class _PeopleTableMixin {
                 bv.setAttribute("aria-pressed", state === "in" ? "true" : state === "out" ? "mixed" : "false");
                 wvHtmlEl(doc, "span", "wv-pp-navlab", label, bv);
                 wvHtmlEl(doc, "span", "wv-pp-navn", String(x.count), bv);
-                bv.setAttribute("title", wvStr("weavero-people-filter-value-tip", { value: label, count: x.count }, null));
-                const value = x.value;
-                bv.addEventListener("click", (e: any) => { const lp: any = live(); if (lp) lp._wvPeopleBrowseClick(win, k, value, !!(e && e.altKey)); });
+                bv.setAttribute("title", wvStr("weavero-people-filter-value-tip", { value: label, count: x.count, platform: Zotero.isMac ? "mac" : "other" }, null));
+                wvPpPickOn(bv, pick({ field: k, value: x.value }));
             }
         }
         // The tag selector, at the bottom, as under the library's collections (people-tags.ts).
@@ -834,17 +814,6 @@ class _PeopleTableMixin {
         this._wvPeopleTabRender(win);
     }
 
-    /** A Browse value clicked: the table, filtered to it (Alt: without it);
-     *  clicked again, the filter goes. Saved, as every filter of the list. */
-    _wvPeopleBrowseClick(win: any, key: string, value: string, alt: boolean) {
-        const v = this._wvPeopleViewOf(win);
-        if (v) {
-            v.sel = null; v.editing = null; v.nameEdit = null; v.evEdit = null;
-            if (v.view !== "table") v.view = "table";
-        }
-        this._wvPeopleFilterClick(win, key, value, alt);
-    }
-
     // ---- the add button's menu --------------------------------------------------------------
     // In the window's popup host, as the tab's other menus (_wvPeopleMenuAt),
     // not in the button: its toolbar is made again at every redraw of the
@@ -969,15 +938,17 @@ class _PeopleTableMixin {
         const all: WvPpRecord[] = this._wvPeopleAllSync();
         const infos = this._wvPeopleInfos();
         const lib = this._wvPeopleLibStats();
-        const fix = v.fix === "conflict" || v.fix === "noOrcid" ? v.fix : null;
+        // Several entries chosen (people-leftpick.ts): the researchers they hold, then the rest as for all.
+        const several = v.also && v.also.length ? wvPpEntriesOf(v) : null;
+        const fix = !several && (v.fix === "conflict" || v.fix === "noOrcid") ? v.fix : null;
         // "With notes": a view over every researcher, as the two above, by the list's own "notes" show.
-        const notes = v.fix === "notes";
+        const notes = !several && v.fix === "notes";
         const ff = fix ? wvPpFiltersParse(Object.assign({}, v.ff || {}, { [fix]: true })) : (v.ff || {});
         const s = this._wvPeopleColSortOf();
         const locale = uiLocale();
         const cname = nameOf(locale);
         // The tag selector's tags too, all of them (people-tags.ts). The search in its mode (_wvPeopleSearchMode).
-        const listed = wvPpTagFilter(wvPpListFilter(all, infos, { show: notes ? "notes" : fix ? "all" : v.filter, q: v.q, filters: ff, mode: this._wvPeopleSearchMode(), cname }, lib), v.tagSel || []);
+        const listed = wvPpTagFilter(wvPpListFilter(several ? all.filter((r) => wvPpPickHolds(several, r, infos.get(r.id))) : all, infos, { show: notes ? "notes" : fix || several ? "all" : v.filter, q: v.q, filters: ff, mode: this._wvPeopleSearchMode(), cname }, lib), v.tagSel || []);
         const sorted: WvPpRecord[] = wvPpTableSort(listed, infos, s.col, s.dir, lib, cname, s.col === "advisor" ? this._wvPeopleAdvisorNames() : null,
             s.col === "disagree" ? this._wvPeopleDisagreeTexts() : null, wvLocaleCompare);
         // The You record (citing.ts) first under every sort, as Zotero keeps My
@@ -1052,7 +1023,6 @@ class _PeopleTableMixin {
         // The search, built as the library's quick search (MJT 2026-12-22 08:14: "learn from the library tab"):
         // _wvPeopleSearchField.
         this._wvPeopleSearchField(win, row, v);
-        (this as unknown as { _wvCitingChooseDraw(w: Window, main: Element, v: unknown): void })._wvCitingChooseDraw(win, main, v);
         if (!all.length) { this._wvPeopleTableDetach(win); wvHtmlEl(doc, "div", "wv-pp-hint", wvStr("weavero-people-list-empty", null, null), main); return; }
         this._wvPeopleRenderActive(win, main, v);
         const rows = this._wvPeopleTableRows(win);
@@ -1083,6 +1053,7 @@ class _PeopleTableMixin {
         st.cname = nameOf(locale);
         // Our box goes back into the new centre: its scroll is the list's own
         // (WindowedList keeps it), given back to the box a re-insertion reset.
+        // A scroll of this very frame: taken before the page went (people.ts _wvPeopleTabRender).
         main.appendChild(st.host);
         st.host.classList.toggle("wv-pp-checking", v.checked.size > 0);
         // The PhD year's floor, measured again at each drawing (in the font of now).
@@ -1610,11 +1581,11 @@ class _PeopleTableMixin {
      *  of the page lay under the pointer -- Keep and Reject write at a click
      *  (review 2026-12-02). A plain click selects the row, as on every cell. */
     _wvPeopleRowActivate(win: Window, id: string, e?: Event | null) {
-        const v: { fix?: string | null } | null = this._wvPeopleViewOf(win);
+        const v = this._wvPeopleViewOf(win);
         const t = e ? e.target as Element | null : null;
         const onCell = !!(t && typeof t.closest === "function" && t.closest("[data-wv-pp-dis]"));
         const texts: Map<string, string> = this._wvPeopleDisagreeTexts();
-        if (texts.has(id) && (onCell || !!(v && v.fix === "conflict"))) this._wvPeopleDisagreeOpen(win, id);
+        if (texts.has(id) && (onCell || wvPpEntriesOf(v).includes("conflict"))) this._wvPeopleDisagreeOpen(win, id);
         else this._wvPeopleTableOpen(win, id, false);
     }
 
@@ -1622,16 +1593,18 @@ class _PeopleTableMixin {
     _wvPeopleTableOpen(win: any, id: string, edit: boolean) {
         const v = this._wvPeopleViewOf(win);
         if (!v || !this._wvPeopleGetRec(id)) return;
+        wvPpKeep(win, v);
         v.sel = id; v.editing = null; v.nameEdit = null; v.evEdit = null; v.evForm = null; v.linkDraft = null;
         v.pageEdit = !!edit;
         v.pageEditFor = edit ? id : null;
+        wvPpKeptBack(win, v, id);
         // Their page, not the Data Sources that was open for them (people-sources-page.ts).
         v.src = null;
         // Listed for their note ("With notes") or found by a word of it: their page opens on it (people-ptabs.ts).
         const st = tables.get(win), rec: WvPpRecord = this._wvPeopleGetRec(id);
         // One of the reasons, not the first alone: with several words, another field may hold more of them.
         const byNote = !!st && wvPpHitSourcesOf(rec, st.noteWords, { mode: this._wvPeopleSearchMode(), cname: st.cname, visible: [wvPpNameAs(rec, this._wvPeopleNameOrder("list")) || rec.last] }).some((h) => h.kind === "note");
-        if (!edit && (v.fix === "notes" || byNote)) this._wvPeopleUtabOnce(win, id);
+        if (!edit && (wvPpEntriesOf(v).includes("notes") || byNote)) this._wvPeopleUtabOnce(win, id);
         this._wvPeopleTabRender(win);
         this._wvPeopleTabsPersistSoon();
     }
@@ -1856,8 +1829,7 @@ class _PeopleTableMixin {
         const empty = this._wvPeopleColEmpty();
         const order = wvPpColsOrder(s);
         const out: Record<string, any> = {};
-        const view: { fix?: string | null } | null = win ? this._wvPeopleViewOf(win) : null;
-        const own = view && view.fix ? COL_OF_FIX[view.fix] || "" : "";
+        const own = (win ? wvPpEntriesOf(this._wvPeopleViewOf(win)) : []).map((k) => COL_OF_FIX[k] || "").find((c) => !!c) || "";
         let sorted = false;
         for (const k of WV_PP_TABLE_COLS) {
             const e: any = Object.assign({}, s[k] || {});

@@ -1,13 +1,13 @@
 import { wvInjectStyle } from "../lib/style";
-import { WV_PP_ICON_SOLID } from "../lib/people-mark";
-import { WV_PP_TAB_TYPE } from "./people";
+import { WV_PP_ICON_CSS } from "./people";
 import { WV_SG_ICON_CSS } from "./suggested";
+import { WV_LO_ICON_CSS } from "./libover";
 import { WV_SESSION_AMBER_RGB } from "./constants";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvUnsavedAfter, wvUnsavedNotice, wvUnsavedOver } from "../lib/unsaved";
 import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvTabItemRef } from "../lib/load-items";
-import { wvRestoreRunning, wvSessionRestoreDone, wvZoteroSession } from "../lib/tab-session";
+import { wvOnlyTabType, wvRestoreRunning, wvSessionRestoreDone, wvZoteroSession } from "../lib/tab-session";
 import { wvNoticeClose } from "../lib/notice";
 import type { WvWTSavedTab, WvWTEntry, WvWTKeptWindow } from "./reader";
 import { wvMenuItem } from "../lib/menu";
@@ -1238,8 +1238,9 @@ class _TabSessionsMixin {
             for (const w of Zotero.getMainWindows()) {
                 const Z: any = (w as any).Zotero_Tabs;
                 if (!Z || !Array.isArray(Z._tabs)) continue;
+                // Weavero's own pages (Researchers, Suggested, Library Overview) are in no session: they stay as they are.
                 const ids = Z._tabs
-                    .filter((t: any) => t && !wvIsLibraryTabID(t.id) && t.type !== "library")
+                    .filter((t: any) => t && !wvIsLibraryTabID(t.id) && t.type !== "library" && !wvOnlyTabType(t.type))
                     .map((t: any) => t.id);
                 try { (this as any)._wvBlindAutomationTabClose(ids); } catch (_) {}
                 for (const id of ids) { try { Z.close(id); } catch (_) {} }
@@ -1369,14 +1370,15 @@ class _TabSessionsMixin {
         // carry its pin into a session without it: unpin them first; the
         // session's own records pin again what they held (_wvTabSessionReconstructNative).
         if (typeof Z.setPinned === "function") {
-            for (const t of Z._tabs.slice()) { if (t && t.pinned) { try { Z.setPinned(t.id, false); } catch (_) {} } }
+            for (const t of Z._tabs.slice()) { if (t && t.pinned && !wvOnlyTabType(t.type)) { try { Z.setPinned(t.id, false); } catch (_) {} } }
         }
         if (!home) {
             await wvOpenLibraryView(keep);
             home = Z._tabs.find((t: any) => wvIsLibraryTabID(t.id));
         }
         if (home) Z.select(home.id);
-        const ids = Z._tabs.filter((t: any) => t !== home).map((t: any) => t.id);
+        // Weavero's own pages stay, as in _wvTabSessionTearDown. Guard: test/session-switch-pages.spec.js.
+        const ids = Z._tabs.filter((t: any) => t !== home && !wvOnlyTabType(t.type)).map((t: any) => t.id);
         try { (this as any)._wvBlindAutomationTabClose(ids); } catch (_) {}
         for (const id of ids) { try { Z.close(id, { skipHistory: true, skipFocus: true }); } catch (_) {} }
         // A switch is no close to undo: what it took down is the session it left.
@@ -1829,10 +1831,11 @@ class _TabSessionsMixin {
     }
 
     /** With a read-only store, the tabs a switch or New Session is about to close are kept
-     *  in memory only: said before they are (review 2026-12-23), once until Zotero closes.
+     *  in memory only: said before they are (review 2026-12-23), once until Zotero closes, and
+     *  over the window that stays: a PDF's own window, where it can be asked, closes with them.
      *  Guard: test/session-switch-overlap.spec.js. */
     _wvTabSessionUnsavedSay() {
-        if (this._wvTabSessionReadOnly) wvUnsavedNotice(this, "sessions", "weavero-sessions-unsaved");
+        if (this._wvTabSessionReadOnly) wvUnsavedNotice(this, "sessions", "weavero-sessions-unsaved", "", this._wvTabSessionKeep());
     }
 
     /** One switch or New Session at a time, in the order asked. A second one started
@@ -2275,11 +2278,9 @@ class _TabSessionsMixin {
             const css = [
                 // The Researchers tab's icon in another window's rows: people.ts's own rule is
                 // only in the windows that opened the tab (G-20261220-9).
-                `.wv-winscope .tab-icon.icon-item-type[data-item-type="${WV_PP_TAB_TYPE}"] {`,
-                `  background: url("${WV_PP_ICON_SOLID}") center / 16px 16px no-repeat !important;`,
-                "  -moz-context-properties: fill; fill: var(--accent-blue, #1a73e8);",
-                "}",
+                WV_PP_ICON_CSS,
                 WV_SG_ICON_CSS,
+                WV_LO_ICON_CSS,
                 // The dimming sits on the title, not the header, so the sort
                 // chips keep full contrast (border pre-dimmed to match).
                 ".wv-sessmenu-header {",

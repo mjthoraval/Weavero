@@ -1,6 +1,6 @@
 // Researchers: a link whose name is that of several researchers (peoplefix357, the review of 2026-12-27, P4). The page says so beside
 // the name, "which one?", and a click asks: a menu of them, told apart by where they work, and another person. The answer is kept on
-// the link; until then the link is nobody's (lib/people-which.ts).
+// the link; until then the link is nobody's (lib/people-which.ts). And a link's name typed anew: the same person, or another?
 //
 // Mixed onto WeaveroPlugin.prototype after people.ts (index.ts).
 
@@ -8,8 +8,8 @@ import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl } from "../lib/dom";
 import { wvMenuItem } from "../lib/menu";
-import { WvPpLine, WvPpRecord, WvPpRef, wvPpDisplayName, wvPpSplitName, wvPpToday } from "../lib/people-record";
-import { wvPpAnother, wvPpFindNamed, wvPpLinkIs, wvPpTellApart } from "../lib/people-which";
+import { WV_PP_ID_KEYS, WvPpLine, WvPpRecord, WvPpRef, wvPpDisplayName, wvPpSplitName, wvPpToday } from "../lib/people-record";
+import { wvPpAnother, wvPpFindNamed, wvPpLinkIs, wvPpLinkSame, wvPpTellApart } from "../lib/people-which";
 
 /** A link: its name and ids, its lines, and whose it is, when it is known. */
 export interface WvPpWhichLink { name: string; ref?: WvPpRef; lines?: readonly WvPpLine[]; rec?: string; facts?: readonly string[] }
@@ -23,6 +23,8 @@ interface Host {
     _wvPeopleNamed(name: string, ref?: WvPpRef): WvPpRecord[];
     _wvPeopleWhich(win: Window, anchor: Element | null, link: WvPpWhichLink): Element | null;
     _wvPeopleWhichSaid(win: Window, link: WvPpWhichLink, id: string): Promise<void>;
+    /** The specs' own answers in place of Zotero's questions. */
+    _wvPromptOverride?: typeof Services.prompt;
 }
 const live = () => wvLivePlugin() as unknown as Host | null;
 const MENU = "wv-pp-which-menu";
@@ -54,6 +56,18 @@ class _PeopleWhichMixin {
             pop.appendChild((doc as unknown as { createXULElement(t: string): Element }).createXULElement("menuseparator"));
             wvMenuItem(doc, { l10n: { id: "weavero-people-several-new" }, attrs: { "data-wv-pp-which-id": "" }, onCommand: () => { const lp = live(); return lp ? lp._wvPeopleWhichSaid(win, link, "") : undefined; } }, pop);
         });
+    }
+
+    /** The name `was` of a link with the ids `ref`, typed anew as `name`: the same person ("same": the ids stay), another ("other": they
+     *  never do), or Cancel ("no"). Asked when it is not sure; Cancel is the default, as Enter has just saved the field. No request. */
+    _wvPeopleLinkWho(win: Window, was: string, ref: WvPpRef, name: string): "same" | "other" | "no" {
+        const P = this as unknown as Host;
+        if (!WV_PP_ID_KEYS.some((k) => ref[k]) || wvPpLinkSame(P._wvPeopleAllSync(), was, ref, name)) return "same";
+        const ps = P._wvPromptOverride || Services.prompt, S = Services.prompt as WvPromptService;
+        const flags = S.BUTTON_POS_0 * S.BUTTON_TITLE_IS_STRING + S.BUTTON_POS_1 * S.BUTTON_TITLE_CANCEL + S.BUTTON_POS_2 * S.BUTTON_TITLE_IS_STRING + S.BUTTON_POS_1_DEFAULT;
+        const n = ps.confirmEx(win as unknown as mozIDOMWindowProxy, wvStr("weavero-people-link-who-title", null, null), wvStr("weavero-people-link-who", { was, name }, null), flags,
+            wvStr("weavero-people-link-who-same", null, null), null, wvStr("weavero-people-link-who-other", null, null), null, { value: false });
+        return n === 0 ? "same" : n === 2 ? "other" : "no";
     }
 
     /** The answer: `id`, or "" for another person, who gets a record, one however often it is asked (wvPpAnother). Their page opens. */

@@ -1,6 +1,6 @@
 // Node-tier unit tests for src/lib/scope-chip.ts: the state after a click or an Alt+click on a count chip.
 import { expect } from "chai";
-import { wvScopeNext, wvScopeOn, wvScopePass } from "../../src/lib/scope-chip";
+import { wvScopeNext, wvScopeOn, wvScopePass, wvTileNext } from "../../src/lib/scope-chip";
 
 describe("lib/scope-chip — the next state", () => {
     const run = (...presses: string[]) => presses.reduce((st, p) => wvScopeNext(st, p.replace("alt ", ""), p.startsWith("alt ")), { inc: [], exc: [] } as { inc: string[]; exc: string[] });
@@ -14,11 +14,24 @@ describe("lib/scope-chip — the next state", () => {
     it("Alt+click hides one; each gesture replaces the other's state", () => {
         expect(run("alt a")).to.deep.equal({ inc: [], exc: ["a"] });
         expect(run("alt a", "alt a")).to.deep.equal({ inc: [], exc: [] });
-        expect(run("alt a", "a")).to.deep.equal({ inc: ["a"], exc: [] });
+        expect(run("alt a", "a"), "a click on a hidden one: back, nothing chosen").to.deep.equal({ inc: [], exc: [] });
         expect(run("a", "alt a")).to.deep.equal({ inc: [], exc: ["a"] });
     });
     it("showing a hidden kind leaves the other hidden ones hidden", () => {
-        expect(run("alt a", "alt b", "a")).to.deep.equal({ inc: ["a"], exc: ["b"] });
+        expect(run("alt a", "alt b", "a")).to.deep.equal({ inc: [], exc: ["b"] });
+    });
+});
+
+describe("lib/scope-chip — the next state of a filter's tile", () => {
+    it("as a chip's, but never shown alone and hidden at once; what it was given stays", () => {
+        const run = (...presses: string[]) => presses.reduce((st, p) => wvTileNext(st, p.replace("alt ", ""), p.startsWith("alt ")), { inc: [], exc: [] } as { inc: string[]; exc: string[] });
+        expect([run("a", "b"), run("a", "b", "a"), run("a", "a"), run("alt a", "alt b"), run("alt a", "alt a")]).to.deep.equal([{ inc: ["a", "b"], exc: [] }, { inc: ["b"], exc: [] }, { inc: [], exc: [] }, { inc: [], exc: ["a", "b"] }, { inc: [], exc: [] }]);
+        expect([run("alt a", "alt b", "a"), run("a", "b", "alt a"), run("alt a", "b")]).to.deep.equal([{ inc: [], exc: ["b"] }, { inc: [], exc: ["a"] }, { inc: ["b"], exc: [] }]);
+        expect(run("alt a", "a"), "crossed out, then a click: back, nothing chosen").to.deep.equal({ inc: [], exc: [] });
+        expect([wvTileNext({ inc: [], exc: ["a", "b"] }, "a", "turn"), wvTileNext({ inc: ["a", "b"], exc: [] }, "a", "turn")], "to its other side").to.deep.equal([{ inc: ["a"], exc: [] }, { inc: [], exc: ["a"] }]);
+        const st = { inc: ["a"], exc: [] };
+        wvTileNext(st, "a", true);
+        expect(st).to.deep.equal({ inc: ["a"], exc: [] });
     });
 });
 

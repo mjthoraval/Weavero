@@ -6,6 +6,7 @@
 // chips' (lib/scope-chip.ts), the states' look PLUGIN_CSS's `.wv-scope-count`.
 
 import { wvHtmlEl, wvSetBoolAttr } from "./dom";
+import { wvFit } from "./fit-once";
 import { WV_HEAD_VIEWBOX, wvLinkHeadBody, wvPaperHeadBody } from "./link-glyph";
 import { wvStr } from "./l10n";
 import { WvScopeState, wvScopeChip, wvScopeOn } from "./scope-chip";
@@ -86,18 +87,17 @@ export function wvConnKindsBar(doc: Document, btns: WvConnKindBtn[], st: WvScope
 export const WV_CONN_BESIDE = 297;
 /** The cross and the room before it: kept free, so that no button moves when it comes. */
 const LET_PX = 22;
-/** Fits the line `bar`, in the document, to `room` px. What gives way, in this order: the numbers go under their icons, the boxes
+/** Fits the line `bar`, in the document, to `room` px, or to the width it is in. What gives way, in this order: the numbers go under their icons, the boxes
  *  come closer and lose their padding, and last the line breaks. */
-export function wvConnKindsFit(bar: Element, room: number): void {
+export function wvConnKindsFit(bar: Element, room = 0): void {
     const btns = Array.from(bar.querySelectorAll(":scope > [data-kind]"));
-    if (!btns.length || !room) return;
+    if (!btns.length) return;
     const fits = (): boolean => {
         const r = btns.map((b) => b.getBoundingClientRect());
         return Math.max(...r.map((x) => x.right)) - Math.min(...r.map((x) => x.left)) + LET_PX <= room + 0.5 && Math.max(...r.map((x) => x.top)) - Math.min(...r.map((x) => x.top)) < 2;
     };
-    for (let step = room < WV_CONN_BESIDE ? 1 : 0; step < 3; step++) {
-        wvSetBoolAttr(bar, "data-under", step > 0);
-        wvSetBoolAttr(bar, "data-tight", step > 1);
-        if (fits()) return;
-    }
+    const shape = (step: number): void => { wvSetBoolAttr(bar, "data-under", step > 0); wvSetBoolAttr(bar, "data-tight", step > 1); };
+    const from = (): number => (room < WV_CONN_BESIDE ? 1 : 0);
+    // Its width not known, it is read first (none: another bar is in its place by now).
+    wvFit(bar, { steps: room ? 3 - from() : 3, ...(room ? {} : { can: () => (room = bar.parentElement ? bar.parentElement.clientWidth : 0) > 0 }), put: (s) => shape(s + from()), over: () => !fits() });
 }

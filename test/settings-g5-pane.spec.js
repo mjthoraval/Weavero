@@ -455,7 +455,7 @@ describe("Weavero — the G5 Settings pane", function () {
         // g5cf.3 (MJT 2026-12-10 09:16, "A: box on every switch"): a tick wherever the band holds
         // one of its group's switches or more; with one, the tick is that switch.
         assert.deepEqual(withTick, ["g11-annreader", "g11-annpane", "g11-outline", "g11-readerkeys", "g11-notes", "g11-links", "g11-linknav", "g11-related",
-            "g11-files", "g11-references", "g11-citedby", "g11-itemslist", "g11-filters", "g11-columns", "g11-merge", "g11-panelayout", "g11-colltree",
+            "g11-files", "g11-references", "g11-citedby", "g11-connections", "g11-itemslist", "g11-filters", "g11-columns", "g11-merge", "g11-panelayout", "g11-colltree",
             "g11-bookmarks", "g11-bmlayouts", "g11-tabsmenu", "g11-tabbar", "g11-splitsessions", "g11-taskbar", "g11-wintitles", "g11-mainwin"],
             "a tick where one switch or more");
         // The feature bands keep their own switch; the bands with no switch an empty slot.
@@ -468,7 +468,7 @@ describe("Weavero — the G5 Settings pane", function () {
         const sdtApi = !!(wv && typeof wv._wvSbApi === "function" && wv._wvSbApi());
         const sdtBox = [...doc.querySelectorAll('.wv-pane .wv-g11[data-wv-head="g11-sdtdata"] > label > checkbox.wv-g11-sdt')];
         assert.equal(sdtBox.length, sdtApi ? 1 : 0, "Structure Data's build box where the API is (" + sdtApi + ")");
-        assert.deepEqual(slots, ["g11-connections"].concat(sdtApi ? [] : ["g11-sdtdata"], ["g11-peoplenames", "g11-sources"]), "an empty slot where no switch");
+        assert.deepEqual(slots, (sdtApi ? [] : ["g11-sdtdata"]).concat(["g11-peoplenames", "g11-sources"]), "an empty slot where no switch");
         assert.equal(withTick.length + own.length + slots.length + sdtBox.length, 32);   // Connections and Suggested (betaon357)
         for (const s of doc.querySelectorAll(".wv-pane .wv-g11 > label")) {
             assert.equal(s.querySelectorAll(":scope > checkbox").length, 1, "one box or slot per band: " + s.parentElement.getAttribute("data-wv-head"));
@@ -897,6 +897,45 @@ describe("Weavero — the G5 Settings pane", function () {
         finally { if (own) Zotero.Prefs.get = orig; else delete Zotero.Prefs.get; }
         again();
         assert.isTrue(await until(() => box.checked && !box.classList.contains("wv-g5-mixed"), 5000), "all on again");
+    });
+
+    // The release notes of 1.4.0, 2026-12-31: a switch on trial is on in a development build and off in a release. Counted
+    // in Library's box, it half ticked that box, and its sub-groups' ticks, for everybody who installs the release.
+    it("every box reads the same in a release as in a development build; a switch on trial moves none, and none moves it", async function () {
+        assert.ok(pw && !pw.closed, "Settings open (previous test)");
+        const wv = wvT.plugin();
+        const table = wv._wvPrefsTable();
+        const trials = Object.keys(table).filter((k) => table[k].devOnly);
+        assert.includeMembers(trials, ["collectionsSearchFolders", "abstractFourLines"], "fixture: two trials shown in Library");
+        const boxes = [...pw.document.querySelectorAll(".wv-pane .wv-g5-agg")];
+        const heads = boxes.filter((b) => !b.classList.contains("wv-g11-agg"));
+        assert.equal(heads.length, 5, "the five groups");
+        const keys = [...new Set(heads.flatMap((b) => b.getAttribute("data-wv-switches").split(/\s+/).filter(Boolean)).concat(trials))];
+        setAll(keys, on);     // noted, to be put back after the run
+        for (const k of keys) Services.prefs.clearUserPref(BR + k);
+        Services.prefs.clearUserPref(MEM);
+        const states = () => Object.fromEntries(boxes.map((b) => [b.closest("[data-wv-head]").getAttribute("data-wv-head"), state(b)]));
+        const lib = heads.find((b) => b.closest("#wv-g5-library"));
+        try {
+            wv._wvRegisterTableDefaults("1.4.0-dev.1");
+            assert.isTrue(trials.every(on), "fixture: a development build, the trials on");
+            const dev = states();
+            assert.equal(dev["g5-library"], "on", "Library in a development build");
+            wv._wvRegisterTableDefaults("1.4.0");
+            assert.isFalse(trials.some(on), "fixture: a release, the trials off");
+            assert.deepEqual(states(), dev, "every box, a release against a development build");
+            setAll(trials, true);
+            assert.deepEqual(states(), dev, "the trials turned on by hand in a release");
+            lib.checked = false;
+            lib.dispatchEvent(new pw.Event("command", { bubbles: true }));
+            assert.equal(state(lib), "off", "Library unticked");
+            assert.isTrue(trials.every(on), "the trials stay as the user set them");
+        }
+        finally {
+            for (const k of keys) Services.prefs.clearUserPref(BR + k);
+            Services.prefs.clearUserPref(MEM);
+            wv._wvRegisterTableDefaults();
+        }
     });
 
     // setg5.8, MJT 2026-12-10 03:30, "Text is not readable in dark mode": the disabled "Get beta

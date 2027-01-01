@@ -960,7 +960,7 @@ export function wvPmSetStart(win: Window, key: string): void {
 }
 
 class _PeopleMapMixin {
-    /** The tab is there (on trial: weavero.peopleMap). */
+    /** The tab is there (weavero.peopleMap). */
     _wvPpMapOn(): boolean { return (this as unknown as PmLive)._wvPref("peopleMap") === true; }
 
     /** The map of main window `win` in `host`, of the window `at`: the same one when it only moves within the window (the page is

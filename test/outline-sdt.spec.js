@@ -402,6 +402,8 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
             r = await wv._wvReaderFetchOutline(genReader);
             assert.isUndefined(r.alts, "another file's pack is not read");
             assert.isAbove(r.sdtStamp.length, 0, "a stamp (a pack is there) but no outline from it");
+            // What this step asked Zotero to build is written before the broken pack, never over it (once in line372's first run).
+            await settle();
             // A broken pack.
             await IOUtils.write(pack, new Uint8Array([80, 75, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8]));
             fresh(genReader);
@@ -427,9 +429,10 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
         try {
             await IOUtils.remove(packOf(genAtt));
             fresh(genReader);
-            // Zotero.SDT with getPack counted (its other members inherited).
+            // Zotero.SDT with getPack counted for this PDF (its other members inherited): the References of a paper an earlier
+            // spec left ask for theirs meanwhile (1 run in 6 of the public 1.3.15, 2026-12-31).
             const stand = Object.create(SDT);
-            stand.getPack = function (id, o) { asks.push([id, o && o.isPriority]); return SDT.getPack.apply(SDT, arguments); };
+            stand.getPack = function (id, o) { if (id === genAtt.id) asks.push([id, o && o.isPriority]); return SDT.getPack.apply(SDT, arguments); };
             Z.SDT = stand;
             const r = await wv._wvReaderFetchOutline(genReader);
             assert.ok(r, "an outline");
@@ -492,33 +495,6 @@ describe("Weavero — the Outline panel reads Zotero's structure data (outline2)
             try { await wv._wvOutlineRevert(L, K); } catch (e) {}
             fresh(genReader);
         }
-    });
-
-    // The dev Eval button (weavero.devOutlineEval) judges what is SHOWN: Weavero's
-    // extraction by default, with Zotero's own stored outline kept beside it
-    // (outline2.4, MJT 2026-11-24). Writes weavero/outline-eval.json only.
-    it("an Eval mark records the shown source, its tree, and Zotero's own outline beside it", async function () {
-        for (const m of ["_wvOeMark", "_wvOeUnmark", "_wvOeCase"]) wvT.method(m);
-        const idoc = await showOutline(genReader);
-        fresh(genReader);
-        await wv._wvReaderRenderOutline(genReader, idoc);
-        assert.ok(await wvT.waitFor(() => genReader._wvOutlineCache && genReader._wvOutlineCache.alts, 10000), "the pack's outlines");
-        await wv._wvReaderRenderOutline(genReader, idoc);
-        assert.equal(chipText(idoc), wv._wvOutlineSourceLabel("extracted"), "Weavero's extraction shown");
-        await wvT.withPref("weavero.devOutlineEval", true, async () => {
-            await wv._wvOeMark(genReader, idoc, "good");
-            try {
-                const c = wv._wvOeCase(genAtt.libraryID, genAtt.key);
-                assert.ok(c, "a case");
-                assert.equal(c.verdict, "good");
-                assert.equal(c.shown, "extracted", "what was on screen");
-                assert.equal(c.source, "extracted");
-                assert.deepEqual(flat(c.snapshot).map(e => e[0]), flat(genReader._wvOutlineCache.alts.extracted).map(e => e[0]), "Weavero's tree");
-                assert.ok(Array.isArray(c.zotero) && c.zotero.length, "Zotero's own outline beside it");
-                assert.deepEqual(flat(c.zotero).map(e => e[0]), flat(genReader._wvOutlineCache.alts.zotero).map(e => e[0]));
-            }
-            finally { await wv._wvOeUnmark(genReader, idoc); }
-        });
     });
 
     it("an entry of the PDF's outline whose heading Zotero did not find keeps the reader's destination", function () {

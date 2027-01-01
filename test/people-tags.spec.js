@@ -291,6 +291,8 @@ describe("Weavero — Researchers: tags", function () {
         assert.isTrue(cs().open, "open by default");
         assert.include(css(head().querySelector(".title"), "::before").backgroundImage, "itempane/16/tags.svg", "Zotero's Tags icon before the title");
         assert.sameMembers(chipNames(), tagsOf(R.Ahlbrun.id), "a tagged researcher's tags show in the pane, a row each");
+        // Asked before a row is held: the pane can be drawn again meanwhile, and a row of before measures 0 x 0 (2026-12-31).
+        for (const f of ["tag.svg", "tag-fill.svg"]) assert.isTrue((await win.fetch("chrome://zotero/skin/" + f)).ok, "chrome://zotero/skin/" + f + " exists");
         // The rows: tags-box's grid (12-px icon, the name, a 20-px button; 4-px gaps), 16 px in.
         const conv = rowOfTag("convection");
         assert.isTrue(conv.classList.contains("colored"), "the coloured one marked");
@@ -300,7 +302,6 @@ describe("Weavero — Researchers: tags", function () {
         assert.strictEqual(css(sec().querySelector(".wv-pp-tagsbody")).paddingInlineStart, "16px", "the body 16 px in, as tags-box's");
         // Zotero's 12-px drawings at the skin root (the files exist: a path is a claim), the filled one for a
         // coloured tag, in its colour; its name bold.
-        for (const f of ["tag.svg", "tag-fill.svg"]) assert.isTrue((await win.fetch("chrome://zotero/skin/" + f)).ok, "chrome://zotero/skin/" + f + " exists");
         const icon = conv.querySelector(".wv-pp-tagicon");
         const ir = icon.getBoundingClientRect();
         assert.deepEqual([Math.round(ir.width), Math.round(ir.height)], [12, 12], "the icon at its drawing's size");
@@ -441,7 +442,8 @@ describe("Weavero — Researchers: tags", function () {
         }
         field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
         assert.isOk(await wvT.waitFor(() => (sec() && !field() && plus() ? true : null), 4000, 30), "the field put away");
-        assert.strictEqual(win.document.activeElement, plus(), "the focus back on \"+\"");
+        assert.strictEqual(win.document.activeElement, q("#wv-pp-tbl"), "the focus on the researchers' list, as Zotero's Escape sends it to the items'");
+        plus().focus();
         // A redraw of the tab under "+" (the people.json save's, a build step's, the library index) keeps the
         // focus on it, as on the field above. Before "+" had a focus key a redraw dropped it: a tag added on blur
         // redraws through its save, and one red at the blur step below (gate m119f123, Z11, 2026-12-05).
@@ -483,13 +485,14 @@ describe("Weavero — Researchers: tags", function () {
         typeOnly("dropped");
         key("Escape");
         assert.isOk(await wvT.waitFor(() => (sec() && !field() && plus() ? true : null), 4000, 30), "Escape with text puts the field away");
-        assert.strictEqual(win.document.activeElement, plus(), "the focus back on \"+\" after Escape");
+        assert.strictEqual(win.document.activeElement, q("#wv-pp-tbl"), "the focus on the researchers' list after Escape");
         assert.notInclude(tagsOf(T.id), "dropped", "nothing added by Escape");
         // Enter in the empty field: the empty row goes (tagsBox.js handleKeyDown -> saveTag).
         plus().doCommand();
         assert.isOk(await wvT.waitFor(() => (field() ? true : null), 4000, 30));
         key("Enter");
         assert.isOk(await wvT.waitFor(() => (sec() && !field() ? true : null), 4000, 30), "Enter in the empty field puts it away");
+        assert.strictEqual(win.document.activeElement, q("#wv-pp-tbl"), "the focus on the researchers' list after Enter");
         // A tag typed, then the focus elsewhere: added, the row put away, the focus back on "+" (it went to the
         // section's own button).
         plus().doCommand();
@@ -586,6 +589,458 @@ describe("Weavero — Researchers: tags", function () {
         key("Escape");
         assert.isOk(await wvT.waitFor(() => (sec() && !field() ? true : null), 4000, 30), "put away");
         assert.notInclude(tagsOf(T.id), "next", "nothing added by Escape");
+    });
+
+    // Until 1.4.0 the redraw won: the field stayed open, and a tag typed in it was not saved (seen as "an empty field
+    // the focus leaves goes away" above, red on a loaded machine, 31 Dec 2026).
+    it("the right pane's tag field left by the focus, the pane redrawn in the same step: an empty field goes, a typed tag is saved", async function () {
+        const sec = () => q(".wv-pp-pane [data-wv-pp-sec='tags']");
+        const field = () => sec() && sec().querySelector("[data-wv-pp-focus='tagadd']");
+        const plus = () => sec() && sec().querySelector("toolbarbutton.add");
+        const table = () => q("#wv-pp-tbl");
+        const T = await wv._wvPeopleCreate("Redrawtag", "Rita");
+        T.check = false;
+        await wv._wvPeopleSave([T]);
+        const v = wv._wvPeopleViewOf(win);
+        v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.tagSel = []; v.tagQ = ""; v.checked = new Set(); v.paneSel = T.id;
+        wv._wvPeopleTabRender(win);
+        assert.isOk(await wvT.waitFor(() => (plus() && q(".wv-pp-pane").getAttribute("data-wv-pp-person") === T.id ? true : null), 8000, 40), "fixture: in the pane");
+        const at = () => { const ae = doc.activeElement; return ae === plus() ? "+" : ae === table() ? "list" : ae === field() ? "field" : ae ? ae.localName : ""; };
+        // The field opened with `text`; the focus to `to` (null: only the window loses it), then `redraw`, in one step.
+        const leave = async (text, to, redraw) => {
+            if (field()) wv._wvPeoplePaneTagAdd(win, T.id, false);
+            plus().doCommand();
+            assert.isOk(await wvT.waitFor(() => field(), 4000, 30), "fixture: the field open");
+            const f = field();
+            f.focus();
+            f.value = text;
+            f.dispatchEvent(new win.Event("input", { bubbles: true }));
+            if (to) to().focus();
+            f.dispatchEvent(new win.FocusEvent("blur"));
+            wv[redraw](win);
+            assert.isFalse(f.isConnected, "fixture: the redraw took the field");
+            await wvT.waitFor(() => (!field() && (!text || tagsOf(T.id).includes(text)) ? true : null), to ? 3000 : 300, 30);
+            await wvT.sleep(300); // fixed-wait: the end of the tag's write, which may move the focus, has run
+            return { open: !!field(), saved: !!text && tagsOf(T.id).includes(text), at: at() };
+        };
+        const got = {}, want = {};
+        for (const [redraw, k] of [["_wvPeoplePaneFill", "pane"], ["_wvPeopleTabRender", "page"]]) {
+            got[k + ", empty"] = await leave("", plus, redraw);
+            want[k + ", empty"] = { open: false, saved: false, at: "+" };
+            got[k + ", typed"] = await leave("wv" + k + "tag", plus, redraw);
+            want[k + ", typed"] = { open: false, saved: true, at: "+" };
+            got[k + ", typed, to the list"] = await leave("wv" + k + "list", table, redraw);
+            want[k + ", typed, to the list"] = { open: false, saved: true, at: "list" };
+        }
+        assert.deepEqual(got, want);
+        // Only the window lost the focus: the field stays, with what was typed.
+        for (const redraw of ["_wvPeoplePaneFill", "_wvPeopleTabRender"]) {
+            const r = await leave("wvhalf", null, redraw);
+            assert.isTrue(r.open, "still open: " + redraw);
+            assert.strictEqual(field().value, "wvhalf", "its text kept: " + redraw);
+            assert.isFalse(r.saved, "nothing saved: " + redraw);
+        }
+        wv._wvPeoplePaneTagAdd(win, T.id, false);
+        assert.isNull(field(), "put away");
+    });
+
+    // A press on "+" leaves the focus in the field: Zotero's section header stops it (collapsibleSection.js _handleMouseDown). Its
+    // own "+" saves the open field, then opens a new one (tagsBox.js _handleAddButtonClick); until 1.4.0 ours dropped what was typed.
+    // Real presses: a scripted click says nothing of the focus.
+    it("a tag typed in the right pane, then \"+\" pressed with the mouse: the tag is saved and an empty field opens", async function () {
+        const sec = () => q(".wv-pp-pane [data-wv-pp-sec='tags']");
+        const field = () => sec() && sec().querySelector("[data-wv-pp-focus='tagadd']");
+        const plus = () => sec() && sec().querySelector("toolbarbutton.add");
+        const T = await wv._wvPeopleCreate("Presstag", "Paula");
+        T.check = false;
+        T.tags = ["wvhad"];
+        await wv._wvPeopleSave([T]);
+        const v = wv._wvPeopleViewOf(win);
+        v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.tagSel = []; v.tagQ = ""; v.checked = new Set(); v.paneSel = T.id;
+        wv._wvPeopleTabRender(win);
+        assert.isOk(await wvT.waitFor(() => (plus() && q(".wv-pp-pane").getAttribute("data-wv-pp-person") === T.id ? true : null), 8000, 40), "fixture: in the pane");
+        const send = (t, x, y) => {
+            const u = win.windowUtils;
+            if (typeof u.sendMouseEvent === "function") u.sendMouseEvent(t, x, y, 0, 1, 0);
+            else win.synthesizeMouseEvent(t, x, y, { button: 0, clickCount: 1 });
+        };
+        const got = {}, want = {}, seen = {};
+        try {
+            for (const held of [0, 120]) for (const redraw of ["", "_wvPeoplePaneFill", "_wvPeopleTabRender"]) for (const typed of ["", "new", "had"]) {
+                const name = [held ? "held" : "at once", redraw || "no redraw", typed || "empty"].join(", ");
+                const text = typed === "had" ? "wvhad" : typed ? "wvpress" + Object.keys(got).length : "", before = tagsOf(T.id);
+                if (field()) wv._wvPeoplePaneTagAdd(win, T.id, false);
+                plus().doCommand();
+                assert.isOk(await wvT.waitFor(() => field(), 4000, 30), "fixture: the field open");
+                const f = field();
+                f.focus();
+                assert.strictEqual(doc.activeElement, f, "fixture: the focus in it");
+                f.value = text;
+                f.dispatchEvent(new win.Event("input", { bubbles: true }));
+                plus().scrollIntoView({ block: "nearest" });
+                await wvT.sleep(50); // fixed-wait: the layout after the scroll
+                const b = plus().getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+                assert.isTrue(plus().contains(doc.elementFromPoint(x, y)), "fixture: \"+\" under the pointer");
+                send("mousedown", x, y);
+                const took = doc.activeElement !== f;
+                if (redraw && held) wv[redraw](win);
+                if (held) await wvT.sleep(held); // fixed-wait: a finger holds the button this long
+                send("mouseup", x, y);
+                if (redraw && !held) wv[redraw](win);
+                if (typed === "new" && !(redraw && held)) await wvT.waitFor(() => (tagsOf(T.id).includes(text) ? true : null), 2000, 30);
+                await wvT.sleep(300); // fixed-wait: the end of the tag's write, which may move the focus, has run
+                const now = tagsOf(T.id);
+                got[name] = { added: now.filter((t) => !before.includes(t)), had: now.filter((t) => t === "wvhad").length, open: !!field(), left: field() ? field().value : "" };
+                // The button redrawn while it is held: no press of the new one, the field is as it was, its text in it.
+                const cut = !!redraw && !!held;
+                want[name] = { added: typed === "new" && !cut ? [text] : [], had: 1, open: true, left: cut ? text : "" };
+                if (!redraw) { got[name].focus = doc.activeElement === field(); want[name].focus = true; }
+                seen[name] = (took ? "the press took the focus" : "the focus stayed") + (field() ? ", a field open" : ", no field");
+            }
+        }
+        finally {
+            wvT.pointerAway(win);
+            if (field()) wv._wvPeoplePaneTagAdd(win, T.id, false);
+        }
+        assert.deepEqual(got, want, JSON.stringify(seen));
+        // Saved first, then a new field, as Zotero's; the field does not wait for the write, and what is typed in it meanwhile is
+        // kept by the save's redraw. And a second press at once: one tag, one empty field.
+        const typeIn = (text) => { const f = field(); f.focus(); f.value = text; f.dispatchEvent(new win.Event("input", { bubbles: true })); };
+        const pressPlus = () => {
+            const b = plus().getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+            for (const t of ["mousedown", "mouseup"]) send(t, x, y);
+        };
+        const ownSave = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleSave"), realSave = wv._wvPeopleSave;
+        let go = () => {}, asked = 0, ended = 0;
+        const held = new Promise((r) => { go = () => r(null); });
+        wv._wvPeopleSave = async function (...args) { asked++; await held; const r = await realSave.apply(this, args); ended++; return r; };
+        try {
+            plus().doCommand();
+            assert.isOk(await wvT.waitFor(() => field(), 4000, 30), "fixture: the field open");
+            plus().scrollIntoView({ block: "nearest" });
+            await wvT.sleep(50); // fixed-wait: the layout after the scroll
+            typeIn("wvfirst");
+            pressPlus();
+            pressPlus();
+            assert.isOk(await wvT.waitFor(() => (asked ? true : null), 4000, 30), "fixture: the write asked for, and held");
+            const fresh = field();
+            assert.strictEqual(fresh.value, "", "an empty field after the two presses");
+            assert.strictEqual(sec().querySelectorAll("[data-wv-pp-focus='tagadd']").length, 1, "one field");
+            typeIn("abc");
+            go();
+            assert.isOk(await wvT.waitFor(() => (ended && !fresh.isConnected ? true : null), 8000, 30), "fixture: the write ended and redrew the pane");
+            await wvT.sleep(300); // fixed-wait: anything the end of the write still does
+            assert.strictEqual(asked, 1, "saved once");
+            assert.strictEqual(tagsOf(T.id).filter((t) => t === "wvfirst").length, 1, "the first tag saved");
+            assert.notInclude(tagsOf(T.id), "abc", "the second not yet");
+            assert.strictEqual(field() && field().value, "abc", "what was typed meanwhile is still in the field");
+            assert.strictEqual(doc.activeElement, field(), "the focus still in it");
+        }
+        finally {
+            go();
+            if (ownSave) wv._wvPeopleSave = realSave; else delete wv._wvPeopleSave;
+            wvT.pointerAway(win);
+            if (field()) wv._wvPeoplePaneTagAdd(win, T.id, false);
+        }
+    });
+
+    // MJT, 31 Dec 2026: "For the researchers tags, why not do the same as item tags?" Tried beside Zotero's own section with the
+    // same presses, on Zotero 11.0.1 and 10.0.12.
+    it("the right pane's tag field and the keys, as in Zotero's Tags: Tab saves and stays, Shift+Enter keeps an empty field, Enter and Escape go to the list", async function () {
+        const sec = () => q(".wv-pp-pane [data-wv-pp-sec='tags']");
+        const field = () => sec() && sec().querySelector("[data-wv-pp-focus='tagadd']");
+        const plus = () => sec() && sec().querySelector("toolbarbutton.add");
+        const T = await wv._wvPeopleCreate("Keystag", "Kim");
+        T.check = false;
+        await wv._wvPeopleSave([T]);
+        const v = wv._wvPeopleViewOf(win);
+        v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.tagSel = []; v.tagQ = ""; v.checked = new Set(); v.paneSel = T.id;
+        wv._wvPeopleTabRender(win);
+        assert.isOk(await wvT.waitFor(() => (plus() && q(".wv-pp-pane").getAttribute("data-wv-pp-person") === T.id ? true : null), 8000, 40), "fixture: in the pane");
+        const at = () => { const ae = doc.activeElement; return ae === field() ? "field" : ae === q("#wv-pp-tbl") ? "list" : ae === plus() ? "+" : ae ? ae.localName : ""; };
+        const got = {}, want = {}, stays = "field", list = "list";
+        for (const [name, text, k, shift, added, where] of [
+            ["Enter, typed", "wvka", "Enter", false, true, stays], ["Shift+Enter, typed", "wvkb", "Enter", true, true, stays],
+            ["Tab, typed", "wvkc", "Tab", false, true, stays], ["Shift+Tab, typed", "wvkd", "Tab", true, true, stays],
+            ["Shift+Enter, empty", "", "Enter", true, false, stays], ["Enter, empty", "", "Enter", false, false, list],
+            ["Escape, typed", "wvke", "Escape", false, false, list], ["Escape, empty", "", "Escape", false, false, list]]) {
+            wv._wvPeoplePaneTagAdd(win, T.id, true);
+            const f = field();
+            assert.strictEqual(doc.activeElement, f, "fixture: the focus in the field");
+            f.value = text;
+            f.dispatchEvent(new win.Event("input", { bubbles: true }));
+            wvT.realKey(win, k, shift ? { shift: true } : null);
+            await wvT.sleep(500); // fixed-wait: the save, its redraw and what its end does to the focus
+            got[name] = { added: !!text && tagsOf(T.id).includes(text), open: !!field(), left: field() ? field().value : "", at: at() };
+            want[name] = { added, open: where === stays, left: "", at: where };
+        }
+        assert.deepEqual(got, want);
+        // A key held down: its repeats never send the focus to the list, where Enter opens the researcher's page.
+        wv._wvPeoplePaneTagAdd(win, T.id, true);
+        for (const k of ["Enter", "Escape"]) {
+            field().dispatchEvent(new win.KeyboardEvent("keydown", { key: k, repeat: true, bubbles: true, cancelable: true }));
+            assert.strictEqual(at(), "field", k + " held: the field stays");
+        }
+        wv._wvPeoplePaneTagAdd(win, T.id, false);
+        // Tab in an empty field is not held: it leaves, and the field goes.
+        wv._wvPeoplePaneTagAdd(win, T.id, true);
+        wvT.realKey(win, "Tab");
+        assert.isOk(await wvT.waitFor(() => (!field() ? true : null), 4000, 30), "an empty field lets Tab go");
+    });
+
+    it("a tag of the right pane pressed: its name is changed where it stands, as in Zotero's Tags, for this researcher only", async function () {
+        const row = (t) => q(".wv-pp-pane .wv-pp-tagrow[data-wv-pp-tag='" + t + "']");
+        const input = (t) => row(t) && row(t).querySelector("editable-text input");
+        const T = await wv._wvPeopleCreate("Edittag", "Eva"), O = await wv._wvPeopleCreate("Othertag", "Oto");
+        T.check = O.check = false;
+        const v = wv._wvPeopleViewOf(win);
+        const start = async (tags) => {
+            wv._wvPeopleGetRec(T.id).tags = tags; wv._wvPeopleGetRec(O.id).tags = ["wvea"];
+            await wv._wvPeopleSave([T, O]);
+            v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.tagSel = []; v.tagQ = ""; v.checked = new Set(); v.paneSel = T.id; v.paneTagAdd = null; v.tagEdit = null;
+            wv._wvPeopleTabRender(win);
+            assert.isOk(await wvT.waitFor(() => input(tags[0]), 8000, 40), "fixture: the row");
+            row(tags[0]).scrollIntoView({ block: "nearest" });
+            wvT.realClick(win, input(tags[0]));
+            assert.strictEqual(doc.activeElement, input(tags[0]), "a press opens the name");
+        };
+        const tap = (el) => { el.scrollIntoView({ block: "nearest" }); wvT.realClick(win, el); };
+        const type = (text) => { const i = doc.activeElement; i.value = text; i.dispatchEvent(new win.Event("input", { bubbles: true })); };
+        const at = () => { const ae = doc.activeElement; return ae === q("#wv-pp-tbl") ? "list" : ae && ae.closest(".wv-pp-tagnew") ? "new" : ae && ae.closest(".wv-pp-tagrow") ? "in " + ae.closest(".wv-pp-tagrow").getAttribute("data-wv-pp-tag") : ae ? ae.localName : ""; };
+        const got = {}, want = {};
+        for (const [name, typed, end, tags, where] of /** @type {Array<[string, string, () => any, string[], string]>} */ ([
+            ["Enter", "wvenew", () => wvT.realKey(win, "Enter"), ["wveb", "wvenew"], "list"],
+            ["the list pressed", "wvenew", () => q("#wv-pp-tbl").focus(), ["wveb", "wvenew"], "list"],
+            ["Escape", "wvenew", () => wvT.realKey(win, "Escape"), ["wvea", "wveb"], "list"],
+            ["Shift+Enter", "wvenew", () => wvT.realKey(win, "Enter", { shift: true }), ["wveb", "wvenew"], "new"],
+            ["one it has", "wveb", () => wvT.realKey(win, "Enter"), ["wveb"], "list"],
+            ["emptied", "", () => wvT.realKey(win, "Enter"), ["wveb"], "list"],
+            ["emptied, then the list", "", () => q("#wv-pp-tbl").focus(), ["wveb"], "list"],
+            ["another case of one others have", "WVEA", () => wvT.realKey(win, "Enter"), ["wvea", "wveb"], "list"],
+            ["drawn again, then Enter", "wvenew", () => { wv._wvPeopleTabRender(win); wvT.realKey(win, "Enter"); }, ["wveb", "wvenew"], "list"],
+            ["drawn again, then Escape", "wvenew", () => { wv._wvPeopleTabRender(win); wvT.realKey(win, "Escape"); }, ["wvea", "wveb"], "list"],
+            ["another name pressed", "wvenew", () => tap(input("wveb")), ["wveb", "wvenew"], "in wveb"],
+            ["+ pressed", "wvenew", () => { tap(q(".wv-pp-pane [data-wv-pp-sec='tags'] toolbarbutton.add")); }, ["wveb", "wvenew"], "new"],
+            ["its own minus pressed", "wvenew", () => tap(row("wvea").querySelector("[data-wv-pp-tagdel]")), ["wveb"], "list"],
+            ["another researcher shown", "wvenew", () => { v.paneSel = O.id; wv._wvPeoplePaneFill(win); q("#wv-pp-tbl").focus(); }, ["wveb", "wvenew"], "list"]])) {
+            await start(["wvea", "wveb"]);
+            type(typed);
+            end();
+            await wvT.sleep(400); // fixed-wait: the save, its redraw and what its end does to the focus
+            got[name] = { tags: tagsOf(T.id), other: tagsOf(O.id), at: at(), typed: !!v.tagEdit };
+            want[name] = { tags, other: ["wvea"], at: where, typed: false };
+        }
+        assert.deepEqual(got, want);
+        for (const r of [T, O]) await wv._wvPeopleRemove(r.id);
+    });
+
+    it("a tag's name being changed while another window changes the same researcher: both changes hold", async function () {
+        const T = await wv._wvPeopleCreate("Twowintag", "Tia");
+        T.check = false; T.tags = ["wvone", "wvtwo"];
+        await wv._wvPeopleSave([T]);
+        const before = Zotero.getMainWindows(), B = await wvT.openMainWindow();
+        assert.isOk(B, "fixture: a second main window");
+        const show = async (w) => {
+            if (w !== win) wv._wvPeopleTabOpen(w, {});
+            const v = await wvT.waitFor(() => wv._wvPeopleViewOf(w), 8000, 40);
+            v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.tagSel = []; v.tagQ = ""; v.checked = new Set(); v.paneSel = T.id; v.paneTagAdd = null; v.tagEdit = null;
+            wv._wvPeopleTabRender(w);
+        };
+        const input = (w, t) => { const r = wv._wvPeopleRootOf(w); return r && r.querySelector(".wv-pp-pane .wv-pp-tagrow[data-wv-pp-tag='" + t + "'] editable-text input"); };
+        const type = (i, text) => { i.focus(); i.value = text; i.dispatchEvent(new (i.ownerDocument.defaultView).Event("input", { bubbles: true })); };
+        try {
+            await show(win); await show(B);
+            assert.isOk(await wvT.waitFor(() => (input(win, "wvone") && input(B, "wvone") ? true : null), 8000, 40), "fixture: in both windows");
+            // Another tag added there: the name here stays open with its text, then is saved beside it.
+            type(input(win, "wvone"), "wvnew");
+            await wv._wvPeopleTagApply(B, [T.id], "wvadded", true);
+            assert.strictEqual(input(win, "wvone").value, "wvnew", "what is typed is kept");
+            input(win, "wvone").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            assert.isOk(await wvT.waitFor(() => (tagsOf(T.id).includes("wvnew") ? true : null), 4000, 30), "saved: " + tagsOf(T.id));
+            assert.deepEqual(tagsOf(T.id), ["wvadded", "wvnew", "wvtwo"]);
+            // The very tag changed there first: that change holds, and nothing is added or lost.
+            type(input(win, "wvtwo"), "wvmine");
+            await wv._wvPeopleTagEdit(B, T.id, "wvtwo", "wvtheirs");
+            await wvT.sleep(400); // fixed-wait: the end of the name's field here, its row gone
+            assert.deepEqual(tagsOf(T.id), ["wvadded", "wvnew", "wvtheirs"]);
+            assert.isOk(input(win, "wvtheirs") && input(B, "wvtheirs"), "the new name in both windows");
+        }
+        finally {
+            try { wv._wvPeopleTabClose(B); } catch (e) {}
+            await wvT.closeMainWindowsBut(before);
+            await wvT.closedMainWindowsGone();
+            await wv._wvPeopleRemove(T.id);
+        }
+    });
+
+    it("several lines pasted in the right pane's tag field, or in a tag's name: one tag each, saved once", async function () {
+        const sec = () => q(".wv-pp-pane [data-wv-pp-sec='tags']");
+        const field = () => sec() && sec().querySelector("[data-wv-pp-focus='tagadd']");
+        const at = () => { const ae = doc.activeElement; return ae === field() ? "field" : ae === q("#wv-pp-tbl") ? "list" : ae ? ae.localName : ""; };
+        const paste = async (text) => { Zotero.Utilities.Internal.copyTextToClipboard(text); win.goDoCommand("cmd_paste"); await wvT.sleep(150); /* fixed-wait: a name's field turns to several lines on the next task */ };
+        const type = (text) => { const i = doc.activeElement; i.value = text; i.dispatchEvent(new win.Event("input", { bubbles: true })); i.setSelectionRange(text.length, text.length); };
+        const T = await wv._wvPeopleCreate("Pastetag", "Pam");
+        T.check = false;
+        const v = wv._wvPeopleViewOf(win);
+        const ownSave = Object.prototype.hasOwnProperty.call(wv, "_wvPeopleSave"), realSave = wv._wvPeopleSave;
+        const got = {}, want = {};
+        let saves = 0;
+        const start = async () => {
+            wv._wvPeopleGetRec(T.id).tags = ["wvhas"];
+            await wv._wvPeopleSave([T]);
+            v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.tagSel = []; v.tagQ = ""; v.checked = new Set(); v.paneSel = T.id; v.paneTagAdd = null; v.tagDraft = null; v.tagEdit = null;
+            wv._wvPeopleTabRender(win);
+            assert.isOk(await wvT.waitFor(() => sec(), 8000, 40), "fixture: in the pane");
+            wv._wvPeoplePaneTagAdd(win, T.id, true);
+        };
+        wv._wvPeopleSave = function (...a) { saves++; return realSave.apply(this, a); };
+        try {
+            for (const [name, end, open, where] of /** @type {Array<[string, () => any, boolean, string]>} */ ([
+                ["Shift+Enter", () => wvT.realKey(win, "Enter", { shift: true }), true, "field"],
+                ["Tab", () => wvT.realKey(win, "Tab"), true, "field"],
+                ["+", () => wvT.realClick(win, sec().querySelector("toolbarbutton.add")), true, "field"],
+                ["the list", () => q("#wv-pp-tbl").focus(), false, "list"],
+                ["drawn again, then Shift+Enter", () => { wv._wvPeopleTabRender(win); wvT.realKey(win, "Enter", { shift: true }); }, true, "field"]])) {
+                await start();
+                type("wvp0 ");
+                await paste("wvp1\r\nwvp2\n\nwvhas");
+                const shown = field().localName + ": " + field().value;
+                saves = 0;
+                end();
+                await wvT.sleep(400); // fixed-wait: the save, its redraw and what its end does to the focus
+                got[name] = { shown, tags: tagsOf(T.id), saves, open: !!field(), now: field() ? field().localName + ": " + field().value : "", at: at() };
+                want[name] = { shown: "textarea: wvp0 wvp1\nwvp2\n\nwvhas", tags: ["wvhas", "wvp0 wvp1", "wvp2"], saves: 1, open, now: open ? "input: " : "", at: where };
+            }
+            // Enter is a new line there; Escape drops them all.
+            await start();
+            await paste("wvp1\nwvp2");
+            wvT.realKey(win, "Enter");
+            assert.strictEqual(field().value, "wvp1\nwvp2\n", "Enter: a new line");
+            wvT.realKey(win, "Escape");
+            await wvT.sleep(300); // fixed-wait: nothing is saved
+            assert.deepEqual([tagsOf(T.id), !!field(), at()], [["wvhas"], false, "list"], "Escape");
+            // In a tag's name.
+            await start();
+            wv._wvPeoplePaneTagAdd(win, T.id, false);
+            const name = () => q(".wv-pp-pane .wv-pp-tagrow[data-wv-pp-tag='wvhas'] editable-text");
+            wvT.realClick(win, name().querySelector("input"));
+            doc.activeElement.select();
+            await paste("wvn1\nwvn2");
+            assert.strictEqual(name().querySelector("textarea") && name().querySelector("textarea").value, "wvn1\nwvn2", "a name on several lines");
+            // Escape: the name back, on one line again, where Enter saves.
+            wvT.realKey(win, "Escape");
+            await wvT.sleep(300); // fixed-wait: nothing is saved
+            assert.deepEqual([tagsOf(T.id), !!name().querySelector("textarea"), name().querySelector("input").value, at()], [["wvhas"], false, "wvhas", "list"], "Escape: one line again");
+            wvT.realClick(win, name().querySelector("input"));
+            doc.activeElement.select();
+            await paste("wvn1\nWVN1\nwvn2");
+            assert.strictEqual(name().querySelector("textarea").value, "wvn1\nWVN1\nwvn2", "several lines again");
+            // Enter in the middle: a new line, nothing saved, the focus where it was.
+            const area = name().querySelector("textarea");
+            area.setSelectionRange(2, 2);
+            saves = 0;
+            wvT.realKey(win, "Enter");
+            await wvT.sleep(400); // fixed-wait: a save would have run
+            assert.deepEqual([area.value, saves, tagsOf(T.id), doc.activeElement === area, area.isConnected], ["wv\nn1\nWVN1\nwvn2", 0, ["wvhas"], true, true], "Enter: a new line");
+            // One spelling between the lines too.
+            area.value = "wvn1\nWVN1\nwvn2";
+            area.dispatchEvent(new win.Event("input", { bubbles: true }));
+            wvT.realKey(win, "Enter", { shift: true });
+            await wvT.waitFor(() => (!name() ? true : null), 4000, 30);
+            await wvT.sleep(300); // fixed-wait: a second save would have run
+            assert.deepEqual([tagsOf(T.id), saves, at()], [["wvn1", "wvn2"], 1, "list"], "in the place of the name, one tag each");
+        }
+        finally { if (ownSave) wv._wvPeopleSave = realSave; else delete wv._wvPeopleSave; }
+        assert.deepEqual(got, want);
+        await wv._wvPeopleRemove(T.id);
+    });
+
+    it("\"a, b\" or \"a; b\" pasted in the right pane's tag field, or in a tag's name: Zotero's own window splits it", async function () {
+        const sec = () => q(".wv-pp-pane [data-wv-pp-sec='tags']");
+        const field = () => sec() && sec().querySelector("[data-wv-pp-focus='tagadd']");
+        const paste = async (text) => { Zotero.Utilities.Internal.copyTextToClipboard(text); win.goDoCommand("cmd_paste"); await wvT.sleep(400); /* fixed-wait: the save and its redraw */ };
+        const T = await wv._wvPeopleCreate("Splittag", "Sam");
+        T.check = false;
+        const v = wv._wvPeopleViewOf(win), asked = [];
+        let answer = null;
+        const own = Object.getOwnPropertyDescriptor(win, "openDialog"), real = win.openDialog;
+        // Zotero's window itself is modal: it stands in for the person's answer, what it is asked is looked at.
+        win.openDialog = function (url, ...a) {
+            if (!/longTagFixer/.test(String(url))) return real.call(win, url, ...a);
+            asked.push([a[2].oldTag, a[2].delimiter, a[2].isTagsBox]);
+            a[3].result = answer;
+            return null;
+        };
+        const got = {}, want = {};
+        try {
+            for (const inName of [false, true]) for (const [name, typed, text, result, ask, added, left] of /** @type {Array<[string, string, string, any, any, string[], string]>} */ ([
+                ["split", "", "wvs1, wvs2", { op: "split", tags: ["wvs1", "wvs2"] }, ["wvs1, wvs2", ",", true], ["wvs1", "wvs2"], ""],
+                ["with a semicolon", "", "wvs1; wvs2", { op: "split", tags: ["wvs1", "wvs2"] }, ["wvs1; wvs2", ";", true], ["wvs1", "wvs2"], ""],
+                ["one of the two kept", "", "wvs1, wvs2", { op: "split", tags: ["wvs2"] }, ["wvs1, wvs2", ",", true], ["wvs2"], ""],
+                ["not split", "", "wvs1, wvs2", { op: "keep" }, ["wvs1, wvs2", ",", true], ["wvs1, wvs2"], ""],
+                ["closed", "wvs", "1, wvs2", false, ["wvs1, wvs2", ",", true], [], "wvs"],
+                ["no two words", "", "wvs1,", null, null, [], "wvs1,"]])) {
+                const key = (inName ? "a name: " : "the field: ") + name;
+                wv._wvPeopleGetRec(T.id).tags = ["wvhas"];
+                await wv._wvPeopleSave([T]);
+                v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.tagSel = []; v.tagQ = ""; v.checked = new Set(); v.paneSel = T.id; v.paneTagAdd = null; v.tagDraft = null; v.tagEdit = null;
+                wv._wvPeopleTabRender(win);
+                assert.isOk(await wvT.waitFor(() => sec(), 8000, 40), "fixture: in the pane");
+                if (inName) wvT.realClick(win, sec().querySelector("editable-text input")); else wv._wvPeoplePaneTagAdd(win, T.id, true);
+                const i = doc.activeElement;
+                i.value = typed;
+                i.dispatchEvent(new win.Event("input", { bubbles: true }));
+                i.setSelectionRange(typed.length, typed.length);
+                answer = result;
+                asked.length = 0;
+                await paste(text);
+                const f = inName ? sec().querySelector("editable-text input") : field();
+                got[key] = { asked: asked.slice(), tags: tagsOf(T.id), left: inName && added.length ? "" : f ? f.value : "no field" };
+                want[key] = { asked: ask ? [ask] : [], tags: (inName && added.length ? [] : ["wvhas"]).concat(added).sort(), left };
+                v.tagEdit = null;
+                wvT.realKey(win, "Escape");
+            }
+        }
+        finally { if (own) Object.defineProperty(win, "openDialog", own); else delete win.openDialog; }
+        assert.deepEqual(got, want);
+        await wv._wvPeopleRemove(T.id);
+    });
+
+    it("tags in the order of Zotero's own lists, in the right pane and in the selector: the emoji first, 9 before 10", async function () {
+        const names = ["zebra", "Zed", "éclair", "Émile", "eclat", "wv 10", "wv 9", "\u{1F600} smile", "_low", "Apple", "apple pie"];
+        const T = await wv._wvPeopleCreate("Ordertag", "Olga");
+        T.check = false; T.tags = names.slice();
+        await wv._wvPeopleSave([T]);
+        const v = wv._wvPeopleViewOf(win);
+        v.sel = null; v.view = "table"; v.filter = "all"; v.fix = null; v.q = ""; v.tagSel = []; v.tagQ = ""; v.checked = new Set(); v.paneSel = T.id;
+        wv._wvPeopleTabRender(win);
+        const rows = () => qa(".wv-pp-pane [data-wv-pp-sec='tags'] .wv-pp-tagrow").map((r) => r.getAttribute("data-wv-pp-tag"));
+        assert.isOk(await wvT.waitFor(() => (rows().length === names.length ? true : null), 8000, 40), "fixture: in the pane");
+        const zotero = names.slice().sort((a, b) => /** @type {any} */ (Zotero.Tags).compareTagsOrder(Zotero.Libraries.userLibraryID, a, b));
+        assert.deepEqual(rows(), zotero, "the right pane");
+        assert.deepEqual(tagNames().filter((n) => names.includes(n)), zotero, "the selector");
+        assert.strictEqual(zotero[0], "\u{1F600} smile", "the emoji first");
+        assert.isBelow(rows().indexOf("wv 9"), rows().indexOf("wv 10"), "9 before 10");
+        // Two names Zotero's collation holds equal: one order, whichever came first.
+        const pair = ["pêche", "péché"], seen = [];
+        for (const tags of [pair, pair.slice().reverse()]) {
+            wv._wvPeopleGetRec(T.id).tags = tags.slice();
+            wv._wvPeopleTabRender(win);
+            seen.push(rows().join(), tagNames().filter((n) => pair.includes(n)).join());
+        }
+        assert.strictEqual(new Set(seen).size, 1, "one order for both, in both lists: " + seen.join(" | "));
+        wv._wvPeopleGetRec(T.id).tags = names.slice();
+        // A coloured one before them all.
+        const colors = wv._wvPeopleTagColors().slice();
+        try {
+            await wv._wvPeopleTagColorSet(win, "wv 10", "#ff6666", 0);
+            wv._wvPeopleTabRender(win);
+            assert.strictEqual(rows()[0], "wv 10", "the coloured one first");
+        }
+        finally {
+            if (!colors.some((c) => c.name === "wv 10")) await wv._wvPeopleTagColorSet(win, "wv 10", null);
+            await wv._wvPeopleRemove(T.id);
+        }
     });
 
     // Review of 26 Dec 2026, G17.

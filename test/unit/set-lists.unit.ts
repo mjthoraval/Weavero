@@ -5,7 +5,7 @@ import { expect } from "chai";
 import { wvCbEntryKeys, wvCbIndexNew, wvCbPut, wvCbRun, wvCbDrop } from "../../src/lib/ref-citedby";
 import type { WvCbEntryKey, WvCbRec, WvCbWorkItem } from "../../src/lib/ref-citedby";
 import { wvRefCompact, wvRefIndexNew, wvRefIndexPut, wvRefMatch } from "../../src/lib/ref-match";
-import { wvSlNamed, wvSlSelf, wvSlSetSteps, wvSlRefsSteps, wvSlCitersSteps, wvSlCitersMergeSteps, wvSlFloor, wvSlFloorChoices, wvSlCounts, wvSlNumbers, wvSlPrint, WvSlCited, WvSlLib, WvSlSet, wvSlStateSteps } from "../../src/lib/set-lists";
+import { wvSlLinks, wvSlNamed, wvSlSelf, wvSlSetSteps, wvSlWholeSteps, wvSlRefsSteps, wvSlCitersSteps, wvSlCitersMergeSteps, wvSlFloor, wvSlFloorChoices, wvSlCounts, wvSlNumbers, wvSlPrint, WvSlCited, WvSlLib, WvSlSet, wvSlStateSteps } from "../../src/lib/set-lists";
 
 const MY = 1, GROUP = 5;
 
@@ -518,5 +518,70 @@ describe("lib/set-lists -- an entry matched to an item since deleted", () => {
         const l = lab();
         l.pdf(101, 1, [[0, 999]], { k: [FOAM] });
         expect(l.refs(l.set([1])).rows.map((r) => [r.ids, r.first, r.year])).to.deep.equal([[[], "quill", 2008]]);
+    });
+});
+
+describe("lib/set-lists -- what a reference says is read back from its keys, its list let go", () => {
+    /** What a list of these keys says of its works, in no library. */
+    const said = (...ks: WvCbEntryKey[]) => {
+        const l = lab();
+        l.pdf(101, 1, [], { k: ks });
+        return l.refs(l.set([1])).rows.map((r) => [r.first, r.year, r.head, r.doi]);
+    };
+    const one = (k: WvCbEntryKey) => { const [r] = said(k); return r; };
+    const printed: Array<[string, string]> = [
+        ["capitals", "[1] A. McQuill, FOAM Drainage in Tall Columns of Water. J. Test Mech. 12, 34 (2008). doi:10.9999/m1"],
+        ["accents", "[1] É. Québrand, Écoulement d'une goutte évaporée. J. Test Mech. 12, 35 (2009)."],
+        ["an ampersand", "[1] A. Rook & B. Finch, Drops & bubbles at rest. J. Test Mech. 12, 36 (2010)."],
+        ["Chinese characters", "[1] 林木木, 王石石. 液膜破裂的试验研究[J]. 试验学报, 2011, 12(3): 37-41."],
+        ["a long title, cut short", "[1] A. Norwood, " + "Slow drainage of a very long column of wet foam between two plates ".repeat(3) + ". J. Test Mech. 12, 38 (2012)."],
+        ["a particle before the name", "[1] J. van der Berg, Rims that break into drops. J. Test Mech. 12, 39 (2013)."],
+    ];
+    for (const [what, text] of printed) it(what, () => {
+        const k = wvCbEntryKeys(text);
+        expect(k[0] && k[1] && k[2], "fixture: it has all three").to.be.ok;
+        expect(one(k).slice(0, 3)).to.deep.equal([k[0], Number(k[1]), k[2]]);
+    });
+    it("one whose keys do not give them keeps its own", () => {
+        expect(one(["", "2008", "foamdrainage", "10.9999/m1", ""]), "no author").to.deep.equal(["", 2008, "foamdrainage", "10.9999/m1"]);
+        expect(one(["quill", "", "foamdrainage", "10.9999/m1", "3|4"]), "no year").to.deep.equal(["quill", 0, "foamdrainage", "10.9999/m1"]);
+        expect(one(["quill", "2008", "", "10.9999/m1", "3|4"]), "no title, a place").to.deep.equal(["quill", 2008, "", "10.9999/m1"]);
+        expect(one(["quill", "2008", "", "10.9999/m1", ""]), "neither").to.deep.equal(["quill", 2008, "", "10.9999/m1"]);
+        expect(one(["", "", "", "10.9999/m1", ""]), "its DOI alone").to.deep.equal(["", 0, "", "10.9999/m1"]);
+        expect(one(["qu|ill", "2008", "foam|drainage", "", "3|4"]), "the sign between two words in a word").to.deep.equal(["qu|ill", 2008, "foam|drainage", ""]);
+        expect(one(["quill", "20|08", "foamdrainage", "", "3|4"]), "and in a year").to.deep.equal(["quill", 0, "foamdrainage", ""]);
+        expect(one(["quill", "2008", "foam|drainage", "", "3|4"]), "and in a title").to.deep.equal(["quill", 2008, "foam|drainage", ""]);
+    });
+    it("a wrong DOI, an item's, is not said; the words are", () => {
+        // 10.9999/d1 is item 10's, by neither its author nor its year.
+        expect(one(["quill", "1950", "foamdrainage", "10.9999/d1", ""])).to.deep.equal(["quill", 1950, "foamdrainage", ""]);
+    });
+    it("several that print one work: each word as most of them have it", () => {
+        const k = (first: string, year: string, head: string): WvCbEntryKey => [first, year, head, "10.9999/m1", ""];
+        expect(said(k("quil", "2008", "foamdrainage"), k("quill", "2009", "foamdrainage"), k("quill", "2008", "foamdrain"))).to.deep.equal([["quill", 2008, "foamdrainage", "10.9999/m1"]]);
+    });
+    it("the lists some papers at a time, or all: the same works; an item erased meanwhile is left out", () => {
+        const make = () => {
+            const l = lab();
+            l.pdf(101, 1, [[0, 10]], { k: [key("dorn", "2001", "Bouncing of droplets on soft gels"), FOAM] });
+            l.pdf(102, 2, [[1, 11]], { k: [FOAM, key("eck", "2002", "Air cushions under falling discs")] });
+            l.pdf(103, 3, [[0, 10]], { k: [key("dorn", "2001", "Bouncing of droplets on soft gels")] });
+            return l;
+        };
+        const rows = (l: Lab, by: number, gone = 0) => {
+            const s = l.set([1, 2, 3]), links = wvSlLinks(l.ix, s, l.lib, false);
+            for (let b = 0; b < 3; b += by) wvCbRun(links.papers(b, Math.min(3, b + by), (a) => l.keys.get(a) || null));
+            if (gone) l.items.delete(gone);
+            return wvCbRun(wvSlWholeSteps(links, l.lib, 1)).rows.map((r) => [r.key, r.by]);
+        };
+        const all = rows(make(), 3);
+        expect(all).to.have.length(3);
+        expect(rows(make(), 1)).to.deep.equal(all);
+        expect(rows(make(), 1, 11)).to.deep.equal(all.filter(([k]) => k !== "i11"));
+        // How far it is, from the start.
+        const l = make(), s = l.set([1, 2, 3]), links = wvSlLinks(l.ix, s, l.lib, false), told: number[] = [];
+        wvCbRun(links.papers(0, 3, (a) => l.keys.get(a) || null));
+        wvCbRun(links.works((n) => told.push(n)));
+        expect(told).to.deep.equal([0, 3]);
     });
 });

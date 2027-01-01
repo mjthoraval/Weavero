@@ -667,6 +667,61 @@ describe("lib/bm-groupkey -- a damaged file", () => {
         }
     });
 
+    it("the same folder in two entries of one document: the bookmarks of both, whichever comes first", () => {
+        const page = (id: string) => ({ id, type: "page", label: id });
+        const folder = (id: string, children: unknown[]) => ({ id, type: "folder", name: id, expanded: true, children });
+        const moved = { groupID: GA, local: [folder("F", [page("x"), page("both"), folder("G", [page("x2")])])], global: [folder("H", [page("x3")])] };
+        const own = { local: [folder("F", [page("both"), page("y"), folder("G", [page("y2")])]), page("z")], global: [folder("H", [page("y3")])] };
+        const all = ["F", "G", "H", "both", "x", "x2", "x3", "y", "y2", "y3", "z"].map((id) => "doc/" + id);
+        for (const first of ["moved", "own"]) {
+            const e: Array<[string, unknown]> = [["5:PDFAAAAA", clone(moved)], ["9:PDFAAAAA", clone(own)]];
+            const doc: any = { version: 2, bookmarks: [], readerBookmarks: Object.fromEntries(first === "moved" ? e : e.reverse()) };
+            wvBmGkDecode(doc, B);
+            expect(Object.keys(doc.readerBookmarks), first).to.deep.equal(["9:PDFAAAAA"]);
+            expect(wvBmGkIds(doc), first).to.deep.equal(all);
+        }
+        // The same at a write: one waiting for its group, one made since (encodeMap).
+        const doc: any = { version: 2, bookmarks: [], readerBookmarks: {
+            ["-" + GA + ":PDFAAAAA"]: { ...clone(moved), wvKeyHint: 9 }, "9:PDFAAAAA": clone(own) } };
+        const held = clone(doc);
+        expect(wvBmGkIds(wvBmGkEncode(doc, B)), "written").to.deep.equal(all);
+        expect(doc, "the memory is as it was").to.deep.equal(held);
+    });
+
+    it("a bookmark or a folder at another place in each of two entries of one document: there once, and nothing lost", () => {
+        const page = (id: string) => ({ id, type: "page", label: id });
+        const folder = (id: string, children: unknown[]) => ({ id, type: "folder", name: id, expanded: true, children });
+        const moved = { groupID: GA, local: [folder("F", [page("p"), page("x")]), page("q"), folder("G", [])], global: [page("s")] };
+        const own = { local: [page("p"), folder("F", [page("q"), folder("G", [page("y")])]), page("s"), page("z")], global: [folder("H", [page("x"), page("w")])] };
+        const all = ["F", "G", "H", "p", "q", "s", "w", "x", "y", "z"].map((id) => "doc/" + id);
+        for (const first of ["moved", "own"]) {
+            const e: Array<[string, unknown]> = [["5:PDFAAAAA", clone(moved)], ["9:PDFAAAAA", clone(own)]];
+            const doc: any = { version: 2, bookmarks: [], readerBookmarks: Object.fromEntries(first === "moved" ? e : e.reverse()) };
+            wvBmGkDecode(doc, B);
+            expect(wvBmGkIds(doc), first).to.deep.equal(all);
+        }
+        const doc: any = { version: 2, bookmarks: [], readerBookmarks: {
+            ["-" + GA + ":PDFAAAAA"]: { ...clone(moved), wvKeyHint: 9 }, "9:PDFAAAAA": clone(own) } };
+        const held = clone(doc);
+        expect(wvBmGkIds(wvBmGkEncode(doc, B)), "written").to.deep.equal(all);
+        expect(doc, "the memory is as it was").to.deep.equal(held);
+    });
+
+    it("two entries of one document, one with a very deep folder chain: joined without an overflow, nothing lost", () => {
+        let node: any = { id: "leaf", type: "page", label: "leaf" };
+        for (let i = 0; i < 200; i++) node = { id: "f" + i, type: "folder", name: "f", children: [node] };
+        for (const first of ["5:PDFAAAAA", "9:PDFAAAAA"]) {
+            const other = first === "5:PDFAAAAA" ? "9:PDFAAAAA" : "5:PDFAAAAA";
+            const doc: any = { version: 2, bookmarks: [], readerBookmarks: {
+                [first]: { groupID: GA, local: [clone(node)], global: [] }, [other]: { groupID: GA, local: [{ id: "n", type: "page", label: "n" }], global: [] } } };
+            wvBmGkDecode(doc, B);
+            const v = doc.readerBookmarks["9:PDFAAAAA"];
+            let n = v.local.find((x: any) => x.type === "folder");
+            while (n.children) n = n.children[0];
+            expect([n.id, v.local.length], first).to.deep.equal(["leaf", 2]);
+        }
+    });
+
     it("not a document at all: nothing happens, nothing throws", () => {
         for (const d of [null, undefined, 3, "x", [], { bookmarks: "no" }]) {
             expect(() => wvBmGkDecode(d, A)).to.not.throw();

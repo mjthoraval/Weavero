@@ -1,5 +1,5 @@
-// What Zotero flags among a list's references and is none: a line of a program, a table's row, a formula; and a page's running
-// head in the middle of an entry (a thesis, MJT 2026-12-27). For lib/ref-list.ts.
+// What Zotero flags among a list's references and is none: a line of a program, a table's row, a formula, an e-mail address, a
+// download's time, a page's running head; and such a head in the middle of an entry (a thesis, MJT 2026-12-27). For lib/ref-list.ts.
 import type { WvSteps } from "./steps";
 
 /** An address. */
@@ -8,10 +8,15 @@ const ADDRESS = /(?:https?:|www\.|doi[:.])\S*/gi;
 const CODE_SIGN = /(?<![\p{L}\p{N}_])[\p{L}_][\p{L}\p{N}_.[\]]{0,40}\s?[-+*/]?=\s?(?=[^\s=])|[{}]|\/\*|\*\/|(?<!C)\+\+|#\s?include\b|(?<=\s)[<>≤≥]=?(?=\s)/gu;
 /** Of its signs and its words of three letters or more, a line of a program has at least this share of signs. */
 const CODE_SHARE = 0.4;
-/** Is `text` a line of a program, a table's row or a formula? Many such signs beside few words, or a row of eight numbers, half
+/** Nothing but e-mail addresses, their mark or "E-mail:" before them (an author's, at the foot of the page). */
+const MAIL_ALONE = /^\P{L}{0,3}(?:e-?mails?\s?:\s?)?(?:[\w.+-]{1,64}@[\w.-]{3,120}(?:[,;]\s?|\s|$)){1,6}$/iu;
+/** Nothing but the time of a download: "5 May 2031 10:11:12". */
+const TIME_ALONE = /^(?:\d{1,2}\s\p{L}{3,9}\s\d{4}|\d{4}-\d\d-\d\d),?\s\d{1,2}:\d\d(?::\d\d)?$/u;
+/** Is `text` such a line, or a line of a program, a table's row or a formula? Many such signs beside few words, or a row of eight numbers, half
  *  of them with decimals; and nothing that tells a work: no year (but "n = 2000"), no address, no author's initials. */
 export function wvStrayNoWork(text: string): boolean {
     if (text.length > 3000) return false;
+    if (text.length < 400 && (MAIL_ALONE.test(text.trim()) || TIME_ALONE.test(text.trim()))) return true;
     const t = text.replace(/\{\p{L}[\p{L}\p{N}.-]*\}/gu, " ").replace(/=\s?\d+/g, "= 0");
     if (/(?<!\d)(?<!\d\.)(?:1[5-9]|20)\d\d(?!\d|\.\d)/.test(t) || /https?:|www\.|\bdoi\b|\barxiv\b|\b(?:hep|cond|astro|quant|math|gr|nucl|physics)(?:-[a-z]{2,3})?\/\d{4,7}|\bin press\b|\bn\.\s?d\./i.test(text)) return false;
     const u = t.replace(ADDRESS, " ");
@@ -21,6 +26,24 @@ export function wvStrayNoWork(text: string): boolean {
     if (signs >= 3 && signs >= CODE_SHARE * (signs + long)) return true;
     const words = u.trim().split(/\s+/), numbers = words.filter((w) => /^[-−+]?\d+(?:[.,]\d+)*%?$/.test(w)), decimals = numbers.filter((w) => /[.,]/.test(w)).length;
     return numbers.length >= 8 && decimals * 2 >= numbers.length && words.length - numbers.length <= 2;
+}
+
+/** Is `text` a volume and pages alone, the end of an entry read out of its place ("14, 87-130.")? No year alone. */
+export const wvStrayPages = (text: string): boolean => text.length <= 40 && /^(?:pp?\.\s?)?[\d\s.,:;()‐-―-]+$/.test(text) && /\d\s?[‐-―-]\s?\d/.test(text);
+
+/** `rows` without a page's running head, read as an entry on three pages or more: one text after a number that goes up as the pages
+ *  do ("312 Rain Fluids, Vol. 9, No. 2, June 1987" on page 4, "314 ..." on page 6), and with the same digits (volume, year): notes that
+ *  cite one book on each page have other ones. OCR may misread a letter or two in its middle. */
+export function wvStrayPageHeads<R extends { text: string; rects: number[][] }>(rows: R[]): R[] {
+    const heads = new Map<string, R[]>();
+    for (const r of rows) {
+        const m = /^(\d{1,5})\s(\D.{10,160})$/.exec(r.text), t = m ? m[2].toLowerCase().replace(/\P{L}/gu, "") : "";
+        if (!m || t.length < 14 || !r.rects[0]) continue;
+        const key = [Number(m[1]) - r.rects[0][0], t.slice(0, 10), t.slice(-4), m[2].replace(/\D/g, "")].join("|");
+        heads.set(key, [...(heads.get(key) || []), r]);
+    }
+    const out = new Set([...heads.values()].filter((h) => new Set(h.map((r) => r.rects[0][0])).size >= 3).flat());
+    return out.size ? rows.filter((r) => !out.has(r)) : rows;
 }
 
 /** A running head that is no journal, book or title: an appendix's or a chapter's, with its letter or number. */

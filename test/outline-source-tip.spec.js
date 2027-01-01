@@ -9,8 +9,6 @@
 // rows carry the same lines. Plain `title` text with line breaks: the reader's
 // browser shows titles through the main window's page tooltip
 // (xpcom/reader.js _createBrowser: tooltip="html-tooltip").
-// And the dev Eval button's menu (MJT: "Why repeat Eval on each line?"): no
-// "Eval:" prefix on its rows; the button's own tooltip names the evaluation.
 
 describe("Weavero — the outline source chip explains its labels (outline2.5)", function () {
     let wv;
@@ -47,7 +45,7 @@ describe("Weavero — the outline source chip explains its labels (outline2.5)",
     before(function () {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
         if (!wv) wvT.absent("plugin");
-        for (const m of ["_wvOutlineRenderHeader", "_wvOutlineShowSourceMenu", "_wvOeShowMenu"]) wvT.method(m);
+        for (const m of ["_wvOutlineRenderHeader", "_wvOutlineShowSourceMenu"]) wvT.method(m);
     });
 
     it("the chip's tooltip: what it is, then each source this PDF has with its meaning, the shown one marked", function () {
@@ -119,32 +117,14 @@ describe("Weavero — the outline source chip explains its labels (outline2.5)",
         finally { unstub(); }
     });
 
-    it("the Eval menu's rows have no Eval prefix; the Eval button's tooltip names the evaluation", async function () {
-        await wvT.withPref("weavero.devOutlineEval", true, async () => {
-            stub({
-                _wvReaderAtt: () => ({ libraryID: 1, itemKey: "SPEC" }),
-                _wvOeCase: () => null,
-                _wvReaderReachableDocs: () => ({ docs: [], wins: [] }),
-            });
-            try {
-                const d = doc();
-                const a = d.createElement("button");
-                d.body.appendChild(a);
-                wv._wvOeShowMenu({}, d, a);
-                const rows = [...d.querySelectorAll(".wv-ctx-item")].map(r => r.textContent.trim());
-                assert.lengthOf(rows, 4, JSON.stringify(rows));
-                for (const r of rows) assert.notInclude(r, "Eval", "no prefix: " + r);
-                assert.include(rows[0], "Not Marked ✓");
-                assert.include(rows[1], "Extraction Good");
-                assert.include(rows[2], "Extraction Bad");
-                assert.include(rows[3], "Scan (No Text Layer)");
-                wv._wvCloseReaderBmContextMenu(d);
-                const { view } = chipFor(["extracted"], "extracted");
-                const btn = view.querySelector(".wv-outline-eval-btn");
-                assert.ok(btn, "the Eval button (devOutlineEval on)");
-                assert.equal(btn.getAttribute("title"), "Evaluate this outline’s extraction (developer tool): not marked");
-            }
+    it("the pref of the removed outline evaluation, left on, changes nothing in the outline's header", async function () {
+        const head = () => {
+            stub({ _wvReaderAtt: () => ({ libraryID: 1, itemKey: "SPEC" }) });
+            try { return [...chipFor(["extracted"], "extracted").view.querySelectorAll("button")].map(b => b.className + "|" + b.getAttribute("title")); }
             finally { unstub(); }
-        });
+        };
+        const without = head();
+        assert.isAtLeast(without.length, 2, "Add and the chip: " + JSON.stringify(without));
+        await wvT.withPref("weavero.devOutlineEval", true, async () => { assert.deepEqual(head(), without); });
     });
 });

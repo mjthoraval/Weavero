@@ -75,6 +75,11 @@ the plan's report and the hand-over.
 11. A control that brings a network address, a setting write, an install or code it runs: `npm run
     check:atlas` must stay at grade A with no finding above low; one that cannot goes to the
     maintainer in the plan, before building. *Why: zoteroplugins.org grades every release (AGENTS.md).*
+12. A new setting says in the plan who needs the other choice and why the default cannot serve them;
+    a new button or column, who uses it and which existing control cannot do it. One answer serves a
+    family; the maintainer's own request is an answer. Nobody named: left out, and the plan says so.
+    Exempt: a whole feature's on / off switch; a trial, if the plan says what ends it. *Why: each one
+    makes the others harder to find; the Extras part of Settings had reached 43 boxes (27 Nov).*
 
 ## 2. Visual identity
 
@@ -306,6 +311,7 @@ the plan's report and the hand-over.
          box with no count, the amber lower half beside Zotero's own icons and, for a section,
          "(Weavero)" at the end of its tooltip.
    - [ ] Ownership map; kind by role; a requested look beside the Zotero-first one (§1.7-1.9).
+   - [ ] Each new setting, button or column: who it is for (§1.12).
    - [ ] Structure (§3.8): one row per role, row 1 the same in every view (shots side by side),
          edges measured; stacked parts each with their head (§3.9); a customizable bar's menu,
          storage and plugin API (§3.10).

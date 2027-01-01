@@ -164,9 +164,9 @@ var wvUpgradeCheck = async function (ctx, phase) {
         return { ok: !!tab && (!!tab.pinned || store), detail: { tabOpen: !!tab, zoteroPinned: !!(tab && tab.pinned), weaveroStore: store } };
     });
     await api("outlineEval", async (s) => {
-        await p._wvOeInit();
-        const [l, k] = s.key.split(":");
-        const c = p._wvOeGetClassification(Number(l), k);
+        // The tool left in 1.4.0: nothing reads the file any more, and what it holds stays.
+        const d = await ctx.readJSON(PathUtils.join(ctx.storeDir(), "outline-eval.json"), null);
+        const c = d && d.classifications ? d.classifications[s.key] : null;
         return { ok: !!c && c.verdict === s.verdict, detail: c };
     });
     await api("defaultAttachment", async (s) => {
@@ -246,7 +246,7 @@ var wvUpgradeCheck = async function (ctx, phase) {
     // The classes of lib/backup.ts's inventory (the authority; kept in step by test/unit/backup.unit.ts):
     // only DATA files are compared, SESSION files must still exist.
     const SKIP_DIRS = ["backups", "cited-by", "doc-layer", "refs-online", "win-icons", "people-cache", "restart-test", "pre-test", "suggested"];
-    const SESSION = ["windows.json", "session.json", "colstore.json", "hidden-collections.json", "people-tabs.json", "suggested-tabs.json", "people-map-places.json", "recently-closed.json"];
+    const SESSION = ["windows.json", "session.json", "colstore.json", "hidden-collections.json", "people-tabs.json", "suggested-tabs.json", "libover-tabs.json", "people-map-places.json", "recently-closed.json"];
     const NOT_DATA = ["feeds/scores.json", "sdt-build.json", "aft-subset.json", "disable-closed.json", "reader-migration.json",
         "drag-ring.json", "boot-groups-trace.json", "live-report.json", "filter-matrix-report.json", "bench-profile.json", "reader-tab-windows.json"];
     const classify = (rel) => {

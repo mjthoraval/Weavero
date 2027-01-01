@@ -14,15 +14,18 @@
 // A field that cannot be edited (a read-only library, the Trash) stays cut on a press: More opens it.
 //
 // The box is drawn again by Zotero at will (a save, a sync, another paper, a pane moved in the page): the layer on its
-// class's `render` puts the lines right in the same turn, before itemDetails.js scrolls to the pinned section and before
-// anything is painted. A width, a text size, a typed line: the ResizeObserver, before the paint too.
+// class's `render` reads no size, for the whole window would be laid out for it in the middle of Zotero's drawing. A text last
+// measured longer than four lines, or surely longer (its length, its own line breaks), is cut in the same turn, before
+// itemDetails.js scrolls to the pinned section; the rest is the ResizeObserver's, after the layout and before anything is
+// painted, as a width, a text size, a typed line are.
 //
 // Left to Zotero: feed items (a <browser>; feeds-graphical.ts folds it), the merge pane (its own <abstract-box>, not in an
 // <item-details>), an empty abstract, a pane that shows no paper.
 //
 // Guard: test/abstract-lines.spec.js; the counting, test/unit/abs-lines.unit.ts.
 
-import { wvAbsFold, wvAbsLines } from "../lib/abs-lines";
+import { wvAbsFold, wvAbsLines, wvAbsSurelyOver } from "../lib/abs-lines";
+import type { WvAbsFold } from "../lib/abs-lines";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
@@ -52,6 +55,8 @@ interface AbsHost {
     _wvAbs4Wire(win: AbsWin): void;
     _wvAbs4Unwire(win: AbsWin): void;
     _wvAbs4Sync(box: AbsBox): void;
+    _wvAbs4Drawn(box: AbsBox): void;
+    _wvAbs4Put(box: AbsBox, input: HTMLTextAreaElement, fold: WvAbsFold): void;
     _wvAbs4Set(box: AbsBox, open: boolean): void;
 }
 
@@ -60,6 +65,8 @@ const opened = new Set<number>();
 /** Each wired window's observer, and the text field it watches in each box. */
 const watchers = new WeakMap<object, ResizeObserver>();
 const watched = new WeakMap<AbsBox, HTMLTextAreaElement>();
+/** Which text of which paper was last measured in each box, and whether it is longer than four lines. */
+const measured = new WeakMap<AbsBox, { id: number; text: string; over: boolean }>();
 
 const live = () => wvLivePlugin() as AbsHost | null;
 const fieldOf = (box: Element) => box.querySelector<HTMLElement>(".body > editable-text");
@@ -85,6 +92,10 @@ function ours(box: AbsBox, input: HTMLTextAreaElement): boolean {
         && (box.mode || "view") !== "merge" && box.mode !== "fieldmerge" && !!box.closest("item-details");
 }
 
+/** Opened for this paper, or being written in. */
+const isOpen = (box: AbsBox, input: HTMLTextAreaElement): boolean =>
+    (!input.readOnly && box.ownerDocument.activeElement === input) || opened.has((box.item as { id: number }).id);
+
 function clear(box: Element) {
     box.removeAttribute(ATTR);
     const more = box.querySelector(MORE);
@@ -105,6 +116,14 @@ function held(box: AbsBox, go: () => void) {
     if (!sc || !field) return;
     const off = field.getBoundingClientRect().top - was;
     if (Math.abs(off) >= 1) sc.scrollTop += off;
+}
+
+/** A box whose pane is gone: its text field is no longer watched. A field that was never laid out keeps the size 0 it had,
+ *  so the observer is not called when it goes, and held the pane of every closed tab. */
+export function wvAbs4Gone(box: Element): void {
+    const win = winOfBox(box), ro = win && watchers.get(win), input = watched.get(box as AbsBox);
+    if (ro && input) ro.unobserve(input);
+    watched.delete(box as AbsBox);
 }
 
 class _AbstractLinesMixin {
@@ -136,7 +155,7 @@ class _AbstractLinesMixin {
         }
         wvWrap(cls.prototype, "render", LAYER, tag, (orig: (...a: unknown[]) => unknown) => function (this: AbsBox, ...args: unknown[]) {
             const r = orig.apply(this, args);
-            try { live()?._wvAbs4Sync(this); }
+            try { live()?._wvAbs4Drawn(this); }
             catch (e) { Zotero.logError(e as Error); }
             return r;
         });
@@ -167,6 +186,22 @@ class _AbstractLinesMixin {
         wvRemoveStyle(doc, STYLE_ID);
     }
 
+    /** Zotero has just drawn the box, in the middle of drawing the pane: a size read here has the whole window laid out for it (53 ms at each
+     *  switch of tab in the recordings of 2026-12-30). The observer, which looks at the field anew, reads it after the layout and before the
+     *  paint. Zotero places a pinned section by the heights of now, though: what is known to be longer than four lines is so at once. */
+    _wvAbs4Drawn(this: AbsHost, box: AbsBox): void {
+        const win = winOfBox(box), input = inputOf(box), ro = win ? watchers.get(win) : null;
+        if (!win || !input || !ro) return;
+        const old = watched.get(box);
+        if (old) ro.unobserve(old);
+        watched.set(box, input);
+        ro.observe(input);
+        if (!ours(box, input)) { clear(box); return; }
+        const id = (box.item as { id: number }).id, was = measured.get(box), text = input.value;
+        const over = was && was.id === id && was.text === text ? was.over : wvAbsSurelyOver(text, WV_REFS_ABS_LINES);
+        this._wvAbs4Put(box, input, wvAbsFold(over ? Infinity : 0, isOpen(box, input), WV_REFS_ABS_LINES));
+    }
+
     /** The box as its paper, its width and its text ask: nothing of ours, four lines and More, or all and Less. */
     _wvAbs4Sync(this: AbsHost, box: AbsBox): void {
         const win = winOfBox(box), input = inputOf(box), ro = win ? watchers.get(win) : null;
@@ -183,8 +218,12 @@ class _AbstractLinesMixin {
         // Not laid out (a pane behind another tab): the observer calls again when it is, before it is painted; until then only
         // More and Less change places.
         if (!lines && !box.hasAttribute(ATTR)) return;
-        const editing = !input.readOnly && box.ownerDocument.activeElement === input;
-        const fold = wvAbsFold(lines || Infinity, editing || opened.has((box.item as { id: number }).id), WV_REFS_ABS_LINES);
+        const fold = wvAbsFold(lines || Infinity, isOpen(box, input), WV_REFS_ABS_LINES);
+        if (lines) measured.set(box, { id: (box.item as { id: number }).id, text: input.value, over: !!fold });
+        this._wvAbs4Put(box, input, fold);
+    }
+
+    _wvAbs4Put(this: AbsHost, box: AbsBox, input: HTMLTextAreaElement, fold: WvAbsFold): void {
         if (!fold) { clear(box); return; }
         if (box.getAttribute(ATTR) !== fold) box.setAttribute(ATTR, fold);
         const more = box.querySelector<HTMLElement>(MORE) || moreIn(box, input);

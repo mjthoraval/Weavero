@@ -9,7 +9,7 @@ describe("modules/filter-fresh -- the filter's view carried over a change", () =
     const row = (id: number) => ({ level: 0, ref: { id } });
     /** A window that shows `keep` (row numbers) of `ids`, with the paper `sel` selected. */
     const make = (ids: number[], keep: number[], sel: number) => {
-        const rp = { _rows: ids.map(row), _wvOrigGetRow: true, _wvKeepRowsLen: ids.length, _wvFilterView: { keep, keepRowsLen: ids.length } };
+        const rows = ids.map(row), rp = { _rows: rows, _wvOrigGetRow: true, _wvKeepRowsLen: ids.length, _wvFilterView: { keep, keepRowsLen: ids.length, rows } };
         const at = keep.findIndex((i) => ids[i] === sel);
         const selection = { selected: new Set([at]), focused: at, pivot: at };
         const win = { sel, rp, ZoteroPane: { itemsView: { selection, tree: { invalidate() {} } } } };
@@ -38,7 +38,7 @@ describe("modules/filter-fresh -- the filter's view carried over a change", () =
             const a = make([1, 2, 3, 4, 5], [0, 1, 3], 2), b = make([1, 2, 3, 4, 5], [0, 1, 3], 4), c = make([1, 2, 3, 4, 5], [0, 3], 4);
             wins = [a, b, c]; front = wins[first]!;
             on[0]!("modify", "item", [1]);
-            for (const w of [a, b, c]) w.rp._rows = [2, 3, 4, 5, 1].map(row);
+            for (const w of [a, b, c]) w.rp._rows.splice(0, 5, ...[2, 3, 4, 5, 1].map(row));   // in place, as Zotero sorts
             on[1]!("modify", "item", [1]);
             assert.deepEqual([shown(a), shown(b), shown(c)], [[2, 4, 1], [2, 4, 1], [4, 1]]);
             assert.deepEqual([picked(a), picked(b), picked(c)], [[2], [4], [4]]);
@@ -50,7 +50,7 @@ describe("modules/filter-fresh -- the filter's view carried over a change", () =
             const a = make([1, 2, 3, 4, 5], [0, 1, 3], 2);
             wins = [a]; front = a;
             on[0]!("modify", "item", [1]);
-            a.rp._rows = [2, 3, 4, 5, 1].map(row);
+            a.rp._rows.splice(0, 5, ...[2, 3, 4, 5, 1].map(row));
             time += ms;
             wvFreshBeforeSelect(P, a);
             assert.deepEqual(shown(a), ids, ms + " ms");

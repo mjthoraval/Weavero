@@ -132,7 +132,9 @@ function person(x: unknown): { text: string; name: string } {
     if (!family) return one(plain(a?.name) || given);
     if (!given) return one(family);
     if (/^\p{Script=Han}/u.test(family)) return one(family + given);
-    const initials = given.split(" ").map((w) => w.split("-").filter((p) => p).map((p) => Array.from(p)[0].toUpperCase() + ".").join("-")).filter((w) => w).join(" ");
+    // "J.K.", and "JK" beside a name in small letters: two initials.
+    const apart = (/^\p{Lu}{2}$/u.test(given) && /\p{Ll}/u.test(family) ? given[0] + " " + given[1] : given).replace(/\.(?=\p{L})/gu, ". ");
+    const initials = apart.split(" ").map((w) => w.split("-").filter((p) => p).map((p) => Array.from(p)[0].toUpperCase() + ".").join("-")).filter((w) => w).join(" ");
     return { text: family + ", " + initials, name: (initials + " " + family).trim() };
 }
 

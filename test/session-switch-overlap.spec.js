@@ -995,7 +995,6 @@ describe("Weavero — a session switch keeps every tab of the session it leaves"
                 const P = w.ZoteroPane, trees = P.initCollectionsTree;
                 P.initCollectionsTree = async function (...a) {
                     await wvT.waitFor(() => !pending() && wv._wvTabSessionDoc.switchingTo === undefined, 20000);   // the switch is over
-                    await wvT.sleep(2500);   // fixed-wait: past the window's own clean-up, 1.6 s after its init, which closes what came before it
                     const r = await trees.apply(this, a);
                     zoteros = Zotero.Session.state.windows.find(x => x.type === "pane");
                     return r;

@@ -83,8 +83,8 @@ describe("Weavero — filter row checks, characterized over fixture items", func
         const LISTV = {
             annotationColor: ["#ffd400"], annotationType: ["underline"], annotationTag: ["t2"],
             annotationAuthor: [author], itemType: ["journalArticle"], attachmentFileType: ["attachmentPDF"],
-            outlineClass: ["embedded"], outlineFlags: ["x"], outlineVerdict: ["good"], addedBy: ["x"],
-            publication: ["Pub A"], readStatus: ["Read"],
+            addedBy: ["x"],
+            publication: ["Pub A"], readStatus: ["Read"], itemFiles: ["attachmentPDF"],
         };
         for (const [k, v] of Object.entries(LISTV)) {
             out.push([k, g({ [k]: v })]);
@@ -120,7 +120,7 @@ describe("Weavero — filter row checks, characterized over fixture items", func
         return out;
     }
 
-    function codes() {
+    function codes(list = groups()) {
         const savedQS = wv._currentQuickSearchValue;
         wv._currentQuickSearchValue = "";
         // In Multiple Libraries passes every row through while the linked-
@@ -133,7 +133,7 @@ describe("Weavero — filter row checks, characterized over fixture items", func
         const res = {};
         try {
             const b = (v) => (v ? "1" : "0");
-            for (const [name, g] of groups()) {
+            for (const [name, g] of list) {
                 const parts = [];
                 for (const key of Object.keys(F)) {
                     const it = F[key];
@@ -167,6 +167,22 @@ describe("Weavero — filter row checks, characterized over fixture items", func
         assert.sameMembers(Object.keys(got), Object.keys(EXPECTED), "the group list itself");
         assert.deepEqual(diffs, [], "row checks changed");
     });
+
+    // The outline evaluation tool and its three criteria left in 1.4.0 (MJT 2026-12-30). A window's filter lives in
+    // memory, so only an update without a restart can meet one of them.
+    it("a criterion of the removed outline evaluation, still in a window's filter, filters nothing; the others filter as without it", () => {
+        const OLD = ["outlineClass", "outlineFlags", "outlineVerdict"].flatMap((k) => [k, k + "Exclude"]);
+        const BESIDE = { "empty": {}, "attachmentFileType": { attachmentFileType: ["attachmentPDF"] }, "hasDOI=true": { hasDOI: true } };
+        const bad = [];
+        for (const k of OLD) {
+            assert.notProperty(wv._emptyFilterGroup(), k);
+            const alone = Object.assign(wv._emptyFilterGroup(), { [k]: ["embedded"] });
+            if (wv._isGroupActive(alone)) bad.push(k + " alone counts as a filter");
+            const got = codes(Object.entries(BESIDE).map(([n, patch]) => [n, Object.assign(wv._emptyFilterGroup(), patch, { [k]: ["embedded"] })]));
+            for (const n of Object.keys(BESIDE)) if (got[n] !== EXPECTED[n]) bad.push(k + " beside " + n + "\n   got " + got[n] + "\n   exp " + EXPECTED[n]);
+        }
+        assert.deepEqual(bad, []);
+    });
 });
 
 // Recorded before slice 2 (see the header).
@@ -197,18 +213,6 @@ const EXPECTED = {
         "P1:1010001 P2:1010001 A1:1111010 N1:1010100 N2:1010100 N3:1010100 A3:1111010 C1:1000000 S1:1000000 SA1:1111010 S2:1000000 N4:1010100",
     "attachmentFileTypeExclude":
         "P1:1000001 P2:1000001 A1:0010000 N1:1000100 N2:1000100 N3:1000100 A3:0010000 C1:1000000 S1:1000000 SA1:0010000 S2:1000000 N4:1000100",
-    "outlineClass":
-        "P1:1000001 P2:1000001 A1:0010000 N1:1000100 N2:1000100 N3:1000100 A3:0010000 C1:1000000 S1:1000000 SA1:0010000 S2:1000000 N4:1000100",
-    "outlineClassExclude":
-        "P1:1010001 P2:1010001 A1:1111010 N1:1010100 N2:1010100 N3:1010100 A3:1111010 C1:1000000 S1:1000000 SA1:1111010 S2:1000000 N4:1010100",
-    "outlineFlags":
-        "P1:1000001 P2:1000001 A1:0010000 N1:1000100 N2:1000100 N3:1000100 A3:0010000 C1:1000000 S1:1000000 SA1:0010000 S2:1000000 N4:1000100",
-    "outlineFlagsExclude":
-        "P1:1010001 P2:1010001 A1:1111010 N1:1010100 N2:1010100 N3:1010100 A3:1111010 C1:1000000 S1:1000000 SA1:1111010 S2:1000000 N4:1010100",
-    "outlineVerdict":
-        "P1:1000001 P2:1000001 A1:0010000 N1:1000100 N2:1000100 N3:1000100 A3:0010000 C1:1000000 S1:1000000 SA1:0010000 S2:1000000 N4:1000100",
-    "outlineVerdictExclude":
-        "P1:1010001 P2:1010001 A1:1111010 N1:1010100 N2:1010100 N3:1010100 A3:1111010 C1:1000000 S1:1000000 SA1:1111010 S2:1000000 N4:1010100",
     "addedBy":
         "P1:0010001 P2:0010001 A1:0010010 N1:0010100 N2:0010100 N3:0010100 A3:0010010 C1:0010000 S1:0010000 SA1:0010010 S2:0010000 N4:0010100",
     "addedByExclude":
@@ -305,6 +309,12 @@ const EXPECTED = {
         "P1:1111001 P2:1111001 A1:1010010 N1:1010100 N2:1010100 N3:1010100 A3:1010010 C1:1010000 S1:1000000 SA1:1000010 S2:1000000 N4:1010100",
     "hasAttachment=false":
         "P1:0000001 P2:0000001 A1:1000010 N1:1000100 N2:1000100 N3:1000100 A3:1000010 C1:1000000 S1:1010000 SA1:1010010 S2:1010000 N4:1000100",
+    // Both papers have a PDF: as the paperclip (the "Item Has:" line, 2026-12-29).
+    "itemFiles":
+        "P1:1111001 P2:1111001 A1:1010010 N1:1010100 N2:1010100 N3:1010100 A3:1010010 C1:1010000 S1:1000000 SA1:1000010 S2:1000000 N4:1010100",
+    // ... but a file or a note alone at the top (S1, SA1, S2) has no kind and lacks none.
+    "itemFilesExclude":
+        "P1:0000001 P2:0000001 A1:1000010 N1:1000100 N2:1000100 N3:1000100 A3:1000010 C1:1000000 S1:1000000 SA1:1000010 S2:1000000 N4:1000100",
     "hasAnnotations=true":
         "P1:1010001 P2:1000001 A1:1111010 N1:1010100 N2:1010100 N3:1010100 A3:0000010 C1:1000000 S1:1000000 SA1:0000010 S2:1000000 N4:1010100",
     "hasAnnotations=false":

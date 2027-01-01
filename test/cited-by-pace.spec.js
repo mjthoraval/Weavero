@@ -156,6 +156,85 @@ describe("Weavero — Cited by: two pacing waits at once both end", function () 
         finally { delete wv._wvCbIdleMs; delete wv._wvCbTuneO; wakeLeft(mine); }
     });
 
+    /** `run` with `tab` among Zotero's; the user away, so that no gentle pause counts. */
+    async function withTab(tab, tune, run) {
+        const left = [];
+        wv._wvCbTabs = () => [{ type: "library" }, tab];
+        wv._wvCbIdleMs = () => 10 * 60000;
+        wv._wvCbTuneO = tune;
+        try {
+            let over = false;
+            const p = ownWaits(() => [wv._wvCbPace(true)]);
+            left.push(...p.mine);
+            const w = p.waits[0].then(() => { over = true; });
+            await run(w, () => over);
+        }
+        finally { delete wv._wvCbTabs; delete wv._wvCbIdleMs; delete wv._wvCbTuneO; wakeLeft(left); }
+    }
+
+    it("while a paper's tab opens a wait goes on, until a moment after Zotero called it loaded", async function () {
+        const tab = { type: "reader-loading" };
+        await withTab(tab, { tabMs: 20000, tabAfterMs: 400 }, async (w, over) => {
+            await wvT.sleep(2500);   // fixed-wait: longer than an idle moment and its backstop
+            assert.isFalse(over(), "held while it loads");
+            tab.type = "reader";
+            const t0 = Date.now();
+            assert.strictEqual(await bounded(w), "ended", "ended once it is loaded");
+            assert.isAtLeast(Date.now() - t0, 100, "not at once");
+        });
+    });
+
+    it("a tab that never ends its load holds the pass once, not at every wait; loaded and loading again, it holds again", async function () {
+        const tab = { type: "reader-loading" }, took = [];
+        const wait = async () => { const t0 = Date.now(); assert.strictEqual(await bounded(wv._wvCbPace(true)), "ended"); took.push(Date.now() - t0); };
+        await withTab(tab, { tabMs: 1500, tabAfterMs: 200 }, async (w) => {
+            const t0 = Date.now();
+            assert.strictEqual(await bounded(w), "ended");
+            assert.isAtLeast(Date.now() - t0, 1490, "held for its time");
+            for (let i = 0; i < 3; i++) await wait();
+            // Each of them alone would be 1500 ms and more.
+            assert.isBelow(took[0] + took[1] + took[2], 3000, "the waits after it go on: " + took);
+            tab.type = "reader";
+            await wait();
+            tab.type = "reader-loading";
+            await wait();
+            assert.isAtLeast(took[4], 1490, "a new load: " + took);
+        });
+    });
+
+    it("a wake ends a wait held by a tab, in its first part and in its second", async function () {
+        for (const ms of [0, 2500]) await withTab({ type: "reader-loading" }, { tabMs: 60000, tabAfterMs: 400 }, async (w, over) => {
+            await wvT.sleep(ms);
+            assert.isFalse(over(), "fixture: held, " + ms + " ms");
+            wv._wvCbWakeAll();
+            assert.strictEqual(await bounded(w), "ended", "woken after " + ms + " ms");
+        });
+    });
+
+    it("a paper's tab that loads is seen in Zotero's own list of tabs", async function () {
+        const tabs = win.Zotero_Tabs._tabs, t = { id: "wv-test-loading", type: "reader-loading", title: "", data: {} };
+        wv._wvCbIdleMs = () => 10 * 60000;
+        wv._wvCbTuneO = { tabMs: 60000, tabAfterMs: 400 };
+        let mine = [];
+        tabs.push(t);
+        try {
+            let over = false;
+            const p = ownWaits(() => [wv._wvCbPace(true)]);
+            mine = p.mine;
+            const w = p.waits[0].then(() => { over = true; });
+            await wvT.sleep(2500);   // fixed-wait: longer than an idle moment and its backstop
+            assert.isFalse(over, "held");
+            tabs.splice(tabs.indexOf(t), 1);
+            assert.strictEqual(await bounded(w), "ended");
+        }
+        finally {
+            if (tabs.includes(t)) tabs.splice(tabs.indexOf(t), 1);
+            delete wv._wvCbIdleMs; delete wv._wvCbTuneO;
+            wakeLeft(mine);
+            wv._wvCbWakeAll();
+        }
+    });
+
     const bounded = (w) => Promise.race([w.then(() => "ended"), wvT.sleep(5000).then(() => "hung")]);
 
     // The spec's OWN waits. Another pacing wait may be in flight while it runs: a

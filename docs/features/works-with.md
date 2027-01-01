@@ -10,18 +10,18 @@ Weavero does something particular for each plugin below when both are installed.
 
 ## The versions tested {#versions}
 
-These four are installed beside Weavero, in the version given, and tested by a program. The last run was on 27 December 2026, with a development build of Weavero 1.4.0.
+These four are installed beside Weavero, in the version given, and tested by a program. The last run was on 31 December 2026, with a development build of Weavero 1.4.0.
 
-| Plugin | Version tested | Zotero 10.0.11 | Zotero 11.0-beta.13 |
+| Plugin | Version tested | Zotero 10.0.12 | Zotero 11.0.1 |
 |---|---|---|---|
-| [Annotation Markdown](https://github.com/qrkks/zotero-annotation-markdown) | 0.16.4 | Passed | Passed |
-| [Better Notes](https://github.com/windingwind/zotero-better-notes) | 3.3.6 | Passed | Passed, but for one check (below) |
-| [Default Attachment](https://github.com/PikaPei/zotero-default-attachment) | 1.1.0 | Passed | Passed |
-| [Zotero Reading List](https://github.com/Dominic-DallOsto/zotero-reading-list) | 1.7.3 | Passed | Passed |
+| [Annotation Markdown](https://github.com/qrkks/zotero-annotation-markdown) | 0.16.5 | Passed | Passed |
+| [Better Notes](https://github.com/windingwind/zotero-better-notes) | 3.3.6 | Passed | Kept off by Zotero (below) |
+| [Default Attachment](https://github.com/PikaPei/zotero-default-attachment) | 1.1.0 | Passed | Kept off by Zotero (below) |
+| [Zotero Reading List](https://github.com/Dominic-DallOsto/zotero-reading-list) | 1.8.2 | Passed | Passed |
 
-**On Zotero 11.0**: these four versions say that they are made for Zotero 10 at most. Zotero 11.0 therefore keeps them turned off, and they could not be tested there; a beta of Zotero does not apply that limit. Annotation Markdown and Zotero Reading List have newer versions, not yet tested with Weavero.
+**On Zotero 11.0**: these versions of Better Notes and Default Attachment say that they are made for Zotero 10 at most. Zotero 11.0 therefore keeps them turned off, and they could not be tested there. Better Notes has a newer version, not yet tested with Weavero.
 
-**The check that did not pass**: on the beta, Better Notes writes a few messages to Zotero's error list when a note opens in a tab, with or without Weavero. What Weavero does with Better Notes passed.
+A beta of Zotero does not apply that limit: on 11.0-beta.13, on 27 December 2026, both passed, but for one check. Better Notes writes a few messages to Zotero's error list there when a note opens in a tab, with or without Weavero. What Weavero does with Better Notes passed.
 
 ## Annotation Markdown
 

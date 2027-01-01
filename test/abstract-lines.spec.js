@@ -11,7 +11,7 @@ describe("Weavero — the Abstract section's first four lines, then More", funct
     const PREF = "weavero.abstractFourLines", ATTR = "data-wv-abs4";
     const LONG = Array.from({ length: 14 }, (_, i) => "Sentence " + (i + 1) + " of an invented abstract about droplets on a moving film.").join(" ");
     const OTHER = LONG.replace(/droplets/g, "bubbles"), FOUR = "One\nTwo\nThree\nFour", FIVE = FOUR + "\nFive";
-    /** @type {any} */ let wv, win, zp, A, B, pdf, reader, hadUser, was;
+    /** @type {any} */ let wv, win, zp, A, B, pdf, reader, hadUser, was, beside0;
     /** @type {any[]} */ const made = [];
 
     const det = () => /** @type {any} */ (zp.itemPane.querySelector("item-details"));
@@ -56,6 +56,7 @@ describe("Weavero — the Abstract section's first four lines, then More", funct
         Zotero.Prefs.set(PREF, true);
         win = Zotero.getMainWindow(); zp = win.ZoteroPane;
         await wvT.front(win);
+        beside0 = !!win.ZoteroContextPane.collapsed;
         A = await paper(LONG); B = await paper(OTHER, "WVABS4 other");
         pdf = await wvT.createTestPDFItem("wv-abs4", { parentItemID: A.id });
     });
@@ -67,6 +68,8 @@ describe("Weavero — the Abstract section's first four lines, then More", funct
     after(async function () {
         // The presses above leave Gecko's pointer in the item pane, for every spec after (cite-preview, main's run, 2026-12-28).
         wvT.pointerAway(Zotero.getMainWindow());
+        // Left open, the pane beside a PDF made every PDF after this file narrower (outline-sections, 2026-12-31).
+        win.ZoteroContextPane.collapsed = beside0;
         if (hadUser) Zotero.Prefs.set(PREF, was); else Zotero.Prefs.clear(PREF);
         await wvT.erase(...made);
     });
@@ -178,6 +181,70 @@ describe("Weavero — the Abstract section's first four lines, then More", funct
         // Another text, longer, while it is cut: at once, not one frame later.
         b.item = B; b.render(); cut(b, "another paper in the same turn");
         b.item = A; b.render(); cut(b, "and back");
+    });
+
+    // MJT 2026-12-30: "It is still way too slow": a size read as Zotero draws the pane had the window laid out, 53 ms at each switch of tab.
+    it("as Zotero draws it nothing is measured; the observer does it, also for another text of the same height", async () => {
+        const some = (w) => ("Words of " + w + " in an invented abstract, enough for a narrow pane and few for a wide one. ").repeat(3).trim(), P = await paper(some("alpha")), Q = await paper(some("gamma"));
+        const b = await show(P), part = b.querySelector(".body"), P0 = Object.getPrototypeOf(wv), own = Object.prototype.hasOwnProperty.call(wv, "_wvAbs4Sync"), real = wv._wvAbs4Sync;
+        let n = 0;
+        try {
+            part.style.width = "220px";
+            await until(() => fold(b) === "cut", "narrow: cut");
+            const tall = input(b).clientHeight;
+            wv._wvAbs4Sync = function (...a) { n++; return P0._wvAbs4Sync.apply(this, a); };
+            b.item = Q; b._forceRenderAll();
+            assert.equal(n, 0, "not measured in Zotero's drawing");
+            assert.equal(input(b).value, some("gamma"));
+            await until(() => n > 0 && fold(b) === "cut", "measured by the observer");
+            assert.equal(input(b).clientHeight, tall, "fixture: as high as the one before");
+            cut(b, "the other text");
+        } finally { if (own) wv._wvAbs4Sync = real; else delete wv._wvAbs4Sync; part.style.width = ""; }
+    });
+
+    it("a pinned section, the abstract or one under it, stands where it does without the four lines: a long text and a middling one", async () => {
+        const mid = await paper(LONG.slice(0, 600), "WVABS4 middling"), was = det().pinnedPane;
+        const places = async () => {
+            const got = [];
+            for (const pane of ["abstract", "tags"]) for (const it of [B, mid]) {
+                await zp.selectItems([A.id]);
+                await until(() => box().item && box().item.id === A.id, "another paper first");
+                await wvT.sleep(700);   // fixed-wait: Zotero's own scroll for that one.
+                det().pinnedPane = pane;
+                await zp.selectItems([it.id]);
+                await until(() => box().item && box().item.id === it.id && input(box()).value === it.getField("abstractNote"), "drawn");
+                await wvT.sleep(700);   // fixed-wait: Zotero's own scroll to the pinned section.
+                const s = det().getEnabledPane(pane), sc = box().closest(".zotero-view-item");
+                got.push([pane + (it === B ? " long" : " middling"), Math.round(s.getBoundingClientRect().top - sc.getBoundingClientRect().top)]);
+            }
+            return got;
+        };
+        try {
+            let off = [];
+            try { await wvT.withPref(PREF, false, async () => { off = await places(); }); }
+            finally { Zotero.Prefs.set(PREF, true); }
+            const on = await places(), said = "without " + JSON.stringify(off) + ", with " + JSON.stringify(on);
+            assert.lengthOf(off, 4);
+            on.forEach(([, y], i) => assert.closeTo(y, off[i][1], 2, said));
+        } finally { det().pinnedPane = was || ""; await show(A); }
+    });
+
+    it("its text changed while its tab is away: right on return", async () => {
+        const C = await paper(LONG, "WVABS4 away"), own = await wvT.createTestPDFItem("wv-abs4-away", { parentItemID: C.id });
+        reader = await wvT.openReaderTab(own.id);
+        assert.isOk(reader, "the PDF is open");
+        win.ZoteroContextPane.collapsed = false;
+        const beside = () => /** @type {any} */ (Array.from(win.document.querySelectorAll("#zotero-context-pane abstract-box")).find((x) => x.item && x.item.id === C.id));
+        const p = await until(() => { const x = beside(); if (x) x.querySelector("collapsible-section").open = true; return x && input(x).clientHeight && fold(x) === "cut" && x; }, "cut beside the PDF");
+        for (const [text, want] of [["A short one.", ""], [OTHER, "cut"], [FOUR, ""], [FIVE, "cut"]]) {
+            win.Zotero_Tabs.select("zotero-pane");
+            C.setField("abstractNote", text); await C.saveTx();
+            await wvT.sleep(200);   // fixed-wait: the notice has reached the panes.
+            win.Zotero_Tabs.select(reader.tabID);
+            await until(() => input(p).value === text && (fold(p) || "") === want, JSON.stringify(text.slice(0, 20)) + ": " + (want || "Zotero as it is"));
+            await wvT.sleep(200);   // fixed-wait: it stays so.
+            if (want) cut(p, "beside the PDF"); else native(p, "beside the PDF");
+        }
     });
 
     it("Less under a long text goes back to the section's top", async () => {

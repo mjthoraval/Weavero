@@ -216,21 +216,24 @@
                 got.ZoteroPane.waitForLibraryView(got.Zotero_Tabs.selectedID).then(done, done);
                 await wvT.waitFor(() => placed || null, ms);
             }
-            // Zotero 10: the tree's own load (collectionTree.js makeVisible: the place looked at last), then Weavero's clean window
-            // lands on My Library (tabs.ts _wvInitDevMainWindow, enforceLib: every 250 ms until a pass reads it there; only a
-            // trusted press ends it sooner). It put My Library back over "Films", 6 windows of 10 (probe on 10.0.11, 2026-12-26).
-            // Its press listener is there before _wvDevInitDone is raised and goes with its last pass.
-            if (got && !wvT.nativeWindows() && !(opts && opts.early)) {
-                let loaded = false;
-                const done = () => { loaded = true; };
-                got.ZoteroPane.collectionsView.waitForLoad().then(done, done);
-                await wvT.waitFor(() => loaded || null, ms);
-                const landing = () => wvT.lib().wvListenKeys(got).some((k) => k.key === "lazy:devInit:userSel:mousedown");
-                await wvT.waitFor(() => !landing() || null, ms);
-            }
+            if (got && !wvT.nativeWindows() && !(opts && opts.early)) await wvT.windowSettled(got, ms);
             // The caller gets no window to close: one that came too late does not stay for the next specs.
             if (!got) await wvT.closeMainWindowsBut(before);
             return got;
+        },
+        /** Zotero 10, a main window just opened, its views there: until its own first selection is over. A row asked for before
+         *  is not in its tree yet (0 rows, filled 63 to 129 ms later: probe on 10.0.11, 2026-12-31).
+         *  The tree's own load (collectionTree.js makeVisible: the place looked at last), then Weavero's clean window
+         *  lands on My Library (tabs.ts _wvInitDevMainWindow, enforceLib: every 250 ms until a pass reads it there; only a
+         *  trusted press ends it sooner). It put My Library back over "Films", 6 windows of 10 (probe on 10.0.11, 2026-12-26).
+         *  Its press listener is there before _wvDevInitDone is raised and goes with its last pass. */
+        async windowSettled(w, ms = 20000) {
+            let loaded = false;
+            const done = () => { loaded = true; };
+            w.ZoteroPane.collectionsView.waitForLoad().then(done, done);
+            await wvT.waitFor(() => loaded || null, ms);
+            const landing = () => wvT.lib().wvListenKeys(w).some((k) => k.key === "lazy:devInit:userSel:mousedown");
+            await wvT.waitFor(() => !landing() || null, ms);
         },
         /** Main window `w` has both its pane views (openMainWindow says why both). */
         paneViewsReady(w) {
@@ -251,12 +254,34 @@
             const none = () => !Zotero.getMainWindows().some(w => w && w.closed);
             return none() || !!(await wvT.waitFor(none, timeoutMs || 8000, 10));
         },
+        /** Reader windows (Zotero 10) closed since the last collectReaderWindows: counted by the root hook that watches the windows. */
+        readerWindowsClosed: 0,
+        /** Frees what the reader windows closed since the last call hold, 150 to 250 MB each; gives their number, 0 at once when none was.
+         *  For the end of each case of a file that opens many. Only a cycle collection frees a closed window, and Gecko (esr140,
+         *  dom/base/CCGCScheduler.cpp, AdvanceCCRunner) holds it off while a garbage collection is under way; with readers opened one after
+         *  the other there is a new one each second, and the 30 s after which it would run all the same are counted anew from each
+         *  (NoteGCEnd). They piled up to 5.4 GB in 52 s, to 22 GB with the next file; with 2 s of rest after each case, nothing did
+         *  (10.0.11, 2026-12-31). Not for a case that measures memory, or looks at what is let go of by itself. */
+        async collectReaderWindows() {
+            // `closed` is true at once, the window gone from the list, and counted, only a turn later (closedMainWindowsGone).
+            const none = () => ![...Services.wm.getEnumerator("zotero:reader")].some((w) => w.closed);
+            if (!none()) await wvT.waitFor(none, 8000, 10);
+            const n = wvT.readerWindowsClosed;
+            if (!n) return 0;
+            wvT.readerWindowsClosed = 0;
+            for (let i = 0; i < 2; i++) {
+                await new Promise((res) => Cu.schedulePreciseGC(() => res(true)));
+                Cu.forceCC();
+            }
+            return n;
+        },
         /** What stands down on a Zotero with its own windows (zotero#6035):
          *  the specs of Weavero's extra windows, reader windows and window
          *  store, by full title. Marked pending there, before their hooks can
          *  run; everywhere else they run as ever. Bring an entry back with its
          *  feature. */
         NATIVE_RETIRED: [
+            /^Weavero — a change made in a PDF's own window and not saved is said over that window/,
             /^Weavero — List all Tabs: the session's scrollbar stays off the rows' close buttons, and is the only one a reader window( reaching below the screen)?$/,
             /^Weavero — Move Tab in a reader window lists that window's tab groups/,
             /^Weavero — the main window reopens on its own collection/,
@@ -293,6 +318,7 @@
             /^Weavero — a disable leaves no Weavero code in Zotero Zotero 9\/10: /,
             /^Weavero — List all Tabs: the funnel's and the gear's popups are never cut by the menu a reader window's tab list/,
             /^Weavero — List all Tabs: the clear button of Search Tabs follows the field a reader window's list/,
+            /^Weavero — text and marks on the accent, outside the researcher pages, are readable whatever the accent a reader window's List all Tabs/,
             /^Weavero — a closed reader or window is not kept alive three reader windows/,
             // A document opened in a window is a main window's reader tab there
             // (reader.js _openInNewWindow): its pane is the context pane, whose
@@ -301,6 +327,8 @@
             // Zotero 10's reader windows send no tab event; Zotero 11's are main windows,
             // whose tabs do (open-state.ts _wvOpenStateWatchWindows).
             /^Weavero — open state: where a document is open, and a click that goes there Zotero 10: a reader window's open and close/,
+            /^Weavero — an annotation opened in a reader window is the only one selected, Shift held or not Zotero 10: an annotation opened from a popup, its PDF in its own window/,
+            /^Weavero — open state: where a document is open, and a click that goes there Zotero 10: Open in New Window from the document's own reader window/,
             // Zotero 11 has no reader windows: a Cited by row's landing in one is Zotero 10's
             // (cited-by.ts _wvCbOpenAt, open-state.ts _wvOpenReaderAt).
             /^Weavero — Cited by Zotero 10: the citing paper open in a reader window/,
@@ -310,8 +338,13 @@
             /^Weavero — a reader window's Move to Tab button follows a reload/,
             /^Weavero — a reader window is named after the tab it shows/,
             /^Weavero — a reader window's tabs: the menus act on the tab shown/,
+            /^Weavero — a reader window opens what it can show, and only that/,
+            /^Weavero — a link into a document of a reader window that is still opening goes to its place in a reader window/,
             /^Weavero — no saved tab of a reader window is lost/,
             /^Weavero — a dead reader in Zotero's list a reader window's item pane/,
+            /^Weavero — reader windows: the one in front, its tab, and what is asked over it/,
+            /^Weavero — the Notes view of a reader window follows the tab shown/,
+            /^Weavero — a note's window, closed and opened again at once/,
         ],
         /** The shared helpers the plugin publishes (src/lib), or null. */
         lib() { return (Zotero.Weavero && Zotero.Weavero.lib) || null; },
@@ -903,6 +936,11 @@
             // one. Whether a snapshot sees it is the panel's history (a re-run of
             // the init path after the window-* specs, 2026-12-12).
             "_wvTmGen",
+            // What the filter knows of the moment on a list's rows (lib/filter-view.ts; the first five taken off by
+            // `wvRedrawUnwatch`): is a filter on, the last click and press, who waits for a choice, what is over the
+            // numbers, the last choice. The first is there once an apply ran, with no filter too: on the first window before its
+            // picture is taken, or not, and never on a second one with no apply (Zotero 10, 2027-01-01).
+            "_wvFiltered", "_wvHand", "_wvPress", "_wvWaits", "_wvOver", "_wvChoice", "_wvFrom",
         ]),
         /** A wiring recording made platform- and theme-neutral, for the
          *  characterizations recorded on Windows in dark mode: the 0.22.0
@@ -967,7 +1005,7 @@
             // count is the sections registered -- a companion plugin's add more --
             // not wiring: the mark is kept, its count is not. Lock at Top's entry
             // (`hmi-lock-top`, branch locktop) the same.
-            const fixStr = (s) => typeof s === "string" ? s.replace(/menu_fileQuitItem(Win|Unix)/g, "menu_fileQuitItem").replace(/^(wv-panelock-(btn|hmi-lock|hmi-lock-top|hmi-sep|hmi-unlock)) x\d+$/, "$1").replace(pinId, "wv-lt-pin") : s;
+            const fixStr = (s) => typeof s === "string" ? s.replace(/menu_fileQuitItem(Win|Unix)/g, "menu_fileQuitItem").replace(/^(wv-panelock-(btn|pill|hmi-lock|hmi-lock-top|hmi-sep|hmi-unlock)) x\d+$/, "$1").replace(pinId, "wv-lt-pin") : s;
             const keep = (s) => typeof s !== "string"
                 || !(/^wv-ui-dark( x\d+)?$/.test(s) || lazyPane.test(s) || (!Zotero.isWin && (winOnly.test(s) || spanOffWin.test(s))) || (Zotero.isMac && noMacMain.test(s)));
             const walk = (v) => {
@@ -1007,6 +1045,10 @@
 
         /** Pending tests this run may legitimately have, by full title. */
         PENDING_ALLOWLIST: [
+            { re: /^Weavero — the reader's annotation funnel and Undo \(known fault\) /, why: "known fault: the funnel takes undo steps away (reader-funnel-undo.spec.js); the cases pass, and hold it, once it is repaired" },
+            { re: /^Weavero — (a document of a tab group moved alone leaves the group|Close N Tabs on all the tabs of the only window|Move to New Window takes all the selected tabs) \(Zotero 11\) /, why: "version: needs a Zotero with its own windows" },
+            { re: /^Weavero — the preview of a figure comes once, and soon (a figure that takes longer than its wait|the last link's card goes|a figure that is ready takes|a pointer that is in the card)/, why: "version: Zotero 10 opens a preview within its hover, with nothing to hear it asked for" },
+            { re: /^Weavero \u2014 the words' colour where the reader colours no letter \(Zotero 10, a scan\) /, why: "version: Zotero 10 alone has the letters laid; its reader colours none (Zotero 11 has the one case that says so, and a scan's)" },
             { re: /^Weavero — the locked section Connections fills its height /, why: "platform: a window of more than 1,200 px inside; GitHub's Mac has a screen of 768 (skipped on Zotero.isMac alone)" },
             { re: /^Weavero — plugin compat: /, why: "companion plugin not installed in this run (npm run test:compat installs it), or its strict_max_version is below this Zotero" },
             { re: /^Weavero — nothing calls a previous instance after a reload or a disable .* (after a reload|after a second reload|after a disable)/, why: "runner: no jsdebugger.sys.mjs in this Zotero, so no Debugger to watch the previous instance (zz-stale-instance-calls.spec.js says so in the log)" },
@@ -1023,6 +1065,11 @@
             { re: /^Weavero — a new collection is selected in the window used last two windows, neither with the focus/, why: "version: Zotero 11 alone selects in the window used last (zotero c5b271dd05)" },
             { re: /^Weavero — items dropped on the tab bar (an annotation: Zotero 11|held over a tab in the back)/, why: "version: Zotero 11's own drop on the tab bar (Zotero_Tabs._onOpenDrop)" },
             { re: /^Weavero — Ctrl\+Shift\+T: the last closed comes back first (a group, then a main window|a reader window's own closed tabs)/, why: "version: Zotero 11 alone keeps closed windows; its windows are no reader windows (Zotero 10)" },
+            { re: /^Weavero — a closed tab group comes back once (a reader window closed with a group of two tabs|a reader window's group opened in a new window|a group with two tabs of one document moved to a reader window)/, why: "version: Zotero 10's reader windows (Zotero 11 has none, and moves the tabs themselves)" },
+            { re: /^Weavero — a tab dropped in a reader window's list of tabs \(Zotero 10\) /, why: "version: Zotero 10's reader windows (Zotero 11 has none)" },
+            { re: /^Weavero — a document moved to a window that has it already \(Zotero 10\) /, why: "version: Zotero 11 moves the tab itself" },
+            { re: /^Weavero — new main window: one spawn sequence documents opened as soon as the window is back stay open/, why: "version: Zotero 11 opens its windows itself, each with its own tabs" },
+            { re: /^Weavero — a split or a locked tab after a restart, among tabs that show the same (three library tabs|the second library tab)/, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — a closed tab group comes back once a library tab in the group/, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — what Zotero does itself, Weavero leaves to it the forwarders of ZoteroPane/, why: "version: Zotero 11's ZoteroPane forwards to its library views" },
             { re: /^Weavero — note editor under Zotero 11's CSP the page carries Zotero's CSP/, why: "version: the note editor page has a CSP from Zotero 10.0.10 and 11.0-beta.8 only (note-editor 2a79d175, a17b7c5)" },
@@ -1032,8 +1079,12 @@
             { re: /^Weavero — the Researchers tab at a start Zotero 9 and 10: the guard is waited for/, why: "version: Zotero 9/10 only (a Zotero with its own windows does not wait for the guard)" },
             { re: /^Weavero — a bookmark's hover card does not outlive a reload /, why: "version: needs windowUtils.sendMouseEvent, a pointer the pres shell keeps (Zotero 10); Zotero 11 has only the native one, which moves the real cursor; platform: on macOS its synthetic move opened no card (1.3.0 release CI), skipped there until 1.3.1 (the maintainer's macOS list, M11)" },
             { re: /^Weavero — one area per in-text citation \(WV-TEMP-CITEZONES\) in a reader/, why: "version: Zotero 10 has no structure-data citations (no PDFDocumentData), the fix installs nothing there" },
+            { re: /^Weavero — the words of a link preview act as on the page (Zotero's drawing gets|a page still being read holds no picture|a view wired before its first page|closed while the page|a page made known too late|destroy gives)/, why: "version: Zotero 10's pdf.js colours no letters and its pages are not made known, so nothing is wrapped there" },
             { re: /^Weavero — the citations and references Zotero misses \(citefind\) /, why: "version: Zotero 10 has no structure data (no _documentData), so Weavero adds nothing there (cite-find.spec.js before())" },
+            { re: /^Weavero — a citation in a figure's caption \(capcite369\) /, why: "version: Zotero 10 links these from its structure data itself (no _documentData), so Weavero adds nothing there (cite-caption.spec.js before())" },
+            { re: /^Weavero — no citation link shown, then taken away \(noflash360\) (?!8\.)/, why: "version: Zotero 10 has no page data (no _documentData) and none of these links; case 8 says that nothing is put on its view (cite-noflash.spec.js)" },
             { re: /^Weavero — figures, tables and equations in Reading Mode, and where a click on their words lands a click on an equation's words/, why: "version: Zotero 10 makes no link on such words, and has nothing a plugin could add one to (outline-links.ts)" },
+            { re: /^Weavero — the sections the text names: marks, words, links, and the counts of the Outline tab the words are a link to the heading on Zotero 11/, why: "version: Zotero 10 makes no link on such words, and has nothing a plugin could add one to (outline-links.ts)" },
             { re: /^Weavero — upstream fixes WV-TEMP-134893b: .* torn down, B stays blank/, why: "version: Zotero 10's feed-abstract browser is in process, and taking it out mid-load ends its load -- nothing jams there (10.0.8, no add-on, 2026-11-24), so the stand-in installs nothing and there is nothing to trip" },
             { re: /^Weavero — upstream fixes WV-TEMP-INTROCRASH: /, why: "version: a Zotero 10 crash (Zotero 11's windows are its own, the stand-in installs nothing there); or precondition: the intro shows only for an empty My Library with no groups" },
             { re: /^Weavero — Advanced Search in New Window on a Zotero with its own windows real windows/, why: "version: needs a Zotero with its own windows" },
@@ -1056,7 +1107,7 @@
             { re: /^Weavero — a tab moved between main windows leaves no item pane behind /, why: "version: Zotero 9/10's no-reload move (on a Zotero with its own windows the move is Zotero's moveToWindow)" },
             { re: /^Weavero — several items open in one new window tabs moved to a new reader window: one alone/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows the tabs go to a main window, moved by Zotero)" },
             { re: /^Weavero — bookmarks and outlines: an edit that is not saved says so, an odd file is copied aside .* no memory left to parse it at start: /, why: "version: Zotero 9/10 only (Zotero 11 freezes JSON in a plugin's sandbox, so its parse cannot be made to fail from a test; test/unit/store-corrupt.unit.ts covers both)" },
-            { re: /^Weavero — a closed reader or window is not kept alive reader windows closed the way Weavero closes them/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },
+            { re: /^Weavero — a closed reader or window is not kept alive (reader windows closed the way Weavero closes them|a reader window closed, then .* before its unload)/, why: "version: Zotero 9/10 reader windows (on a Zotero with its own windows a reader window is a main window)" },
             { re: /^Weavero — the filter's apply state per window and per view two library tabs in one window /, why: "version: needs a Zotero with its own windows (library tabs)" },
             { re: /^Weavero — a row of the items list is looked up in its own list two library tabs of one window: /, why: "version: needs a Zotero with its own windows (library tabs)" },
             { re: /^Weavero — the Group Libraries line folds Zotero 11: a further library tab/, why: "version: needs a Zotero with its own windows (library tabs)" },
@@ -1104,13 +1155,15 @@
             { re: /^Weavero — macOS keeps its own title bar on reader and note windows \(#96\) off macOS/, why: "platform: macOS never gets the drawn title bar the others compare with; what macOS shows is checked there (mac-window-titlebar.spec.js)" },
             { re: / \(Windows\)$/, why: "platform: Windows only" },
             { re: /^Weavero — the picture of the place a reference is cited at a list opened from a menu: the picture is clear of the menu/, why: "platform: macOS draws the right-click menu itself, no picture beside it" },
-            { re: /^Weavero — backups of Weavero's own data (a staged restore that cannot be read at the start does not run later|state\.json that cannot be read now is not written over)/, why: "platform: the file is made unreadable by its permissions, which Windows does not take away from its owner" },
+            { re: /^Weavero — backups of Weavero's own data (a staged restore that cannot be read at the start does not run later|state\.json that cannot be read now is not written over|a staged restore whose file cannot be removed nor read, at the start)/, why: "platform: the file is made unreadable by its permissions, which Windows does not take away from its owner" },
             // Unlisted until macOS CI got past its crash (2026-11-09).
             { re: /^Weavero — File \/ Edit menubar entries for the window commands (opened from the hamburger|the menubar keeps Settings, Plugins and Exit|the hamburger's New Reader Window shows only)/, why: "platform: macOS has no hamburger (_applyCompactTitleBar skips it; the menu bar is the system's)" },
             { re: /^Weavero — the hamburger's New Tab does what Ctrl\+T does/, why: "platform: macOS has no hamburger (_applyCompactTitleBar skips it; the menu bar is the system's)" },
             { re: /^Weavero — tab-level undo choice a NEW main window gets the Edit hook/, why: "platform: Windows only, multi-main on" },
             { re: /^Weavero — window identity, lone window/, why: "needs the lone-window case" },
             { re: /^Weavero — menus take their words from weavero\.ftl the menubar's File and Edit entries$/, why: "platform: macOS, the menu bar is the system's and does not open from script" },
+            { re: /^Weavero — the icons of its page tabs, their lower half amber in a system's forced colors/, why: "platform: macOS, the forced colors Gecko names there are see-through, no contrast to measure (tab-icons-half.spec.js)" },
+            { re: /^Weavero — its pages in Zotero's File menu: icons, lines, one column every label starts in one column while the three show$/, why: "platform: macOS, the menu bar is the system's, without boxes to measure (file-menu-pages.spec.js)" },
             { re: /^Weavero — a bookmark's right-click menu: New Folder beside it, labels in one column (in a menu with icons, every entry's label starts in one column|an entry without an icon draws nothing in the icon's room)/, why: "platform: macOS draws no menu icons, and its context menus are its own, without boxes to measure (bookmark-menu-guifix.spec.js)" },
             { re: /^Weavero — a dead reader in Zotero's list Alt while a reader's filter popup is open /, why: "platform: macOS keeps its menu bar in view, Alt shows nothing (reader-dead-in-list.spec.js)" },
             { re: /^Weavero — menus and lists from the keyboard, with real keys Watch for Citations: /, why: "platform: macOS shows the item menu as its own: a key made by a test goes to Gecko's menus only, and the entries have no box (popups-real-keys.spec.js)" },
@@ -2018,18 +2071,20 @@
             const open = new Map();
             const topOf = (t) => { let s = t && t.parent; while (s && s.parent && !s.parent.root) s = s.parent; return s; };
             runner.on("suite", (s) => {
-                if (s.parent && s.parent.root) open.set(s, { title: s.title, file: s._wvFile || null, t0: Date.now(), testMs: 0 });
+                if (s.parent && s.parent.root) open.set(s, { title: s.title, file: s._wvFile || null, t0: Date.now(), testMs: 0, failed: 0 });
             });
             runner.on("test end", (t) => {
                 const r = open.get(topOf(t));
                 if (r && typeof t.duration === "number") r.testMs += t.duration;
             });
+            // A test or a hook that failed, also one that passes alone at the end: no green to remember (pick-specs --record).
+            runner.on("fail", (t) => { const r = open.get(topOf(t)); if (r) r.failed++; });
             runner.on("suite end", (s) => {
                 const r = open.get(s);
                 if (!r) return;
                 open.delete(s);
                 // A pause for the maintainer (WV_TEST_PAUSE_FLAG) is not the file's time.
-                suiteTimes.push({ title: r.title, file: r.file, ms: Date.now() - r.t0 - (s._wvPausedMs || 0), testMs: r.testMs });
+                suiteTimes.push({ title: r.title, file: r.file, ms: Date.now() - r.t0 - (s._wvPausedMs || 0), testMs: r.testMs, failed: r.failed });
             });
         });
         after(async function () {
@@ -2384,7 +2439,9 @@
     const closedMain = [];
     const onWindow = { observe(w, topic) {
         try {
-            if (topic === "domwindowclosed" && /\/zoteroPane\.xhtml$/.test(w.location.href)) closedMain.push(Cu.getWeakReference(w));
+            if (topic !== "domwindowclosed") return;
+            if (/\/zoteroPane\.xhtml$/.test(w.location.href)) closedMain.push(Cu.getWeakReference(w));
+            else if (/\/reader\.xhtml$/.test(w.location.href)) wvT.readerWindowsClosed++;
         } catch (e) {}
     } };
     const mainNow = () => Zotero.getMainWindows().filter((w) => w && !w.closed).length;

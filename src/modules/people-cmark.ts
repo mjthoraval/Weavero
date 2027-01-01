@@ -10,9 +10,10 @@
 // its drag handle and its label with `space-between`; the icon's automatic start
 // margin puts it against the label, clear of the handle, and the name keeps its
 // whole width -- Zotero's switch / minus / plus / options buttons on the right
-// meet nothing of Weavero. Blue, Zotero's --accent-blue, as the Researchers tab's
-// icon (MJT 2026-11-26, "make the icon blue, similar to Google Contacts, same
-// color in the tab header and in the author icon"). A click on it opens the
+// meet nothing of Weavero. Blue, Zotero's --accent-blue
+// (MJT 2026-11-26, "make the icon blue, similar to Google Contacts, same
+// color in the tab header and in the author icon"; the tab's icon is half amber
+// since MJT 2026-12-30 23:30, this mark stays all blue). A click on it opens the
 // person's page (the label still opens the creator types on its own click); the
 // right-click menu's Show in Researchers stays the keyboard's way.
 //

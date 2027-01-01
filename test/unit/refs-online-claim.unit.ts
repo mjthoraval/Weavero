@@ -102,6 +102,15 @@ describe("References: what goes online is said once, in the guide (safety-1; MJT
         for (const page of [["researchers.md"], ["suggested.md"], ["connections.md"], ["..", "philosophy.md"]]) expect(readFileSync(join(ROOT, "docs", "features", ...page), "utf8"), page.join("/")).to.contain("references.md#online)");
     });
 
+    // 2026-12-30: the user's own key goes with the requests; the menu's tooltip said that only DOIs and identifiers do.
+    it("what Ask OpenAlex sends: its two entries name the key too, in every language", () => {
+        const KEY: Record<string, RegExp> = { "en-US": /your OpenAlex key/, de: /OpenAlex-Schlüssel/, "es-ES": /clave de OpenAlex/, "fr-FR": /clé OpenAlex/, "it-IT": /chiave OpenAlex/, "zh-CN": /OpenAlex 密钥/ };
+        for (const loc of locales) {
+            const m = /^weavero-suggested-ask-way-tip =[\s\S]*?^ {4}\}/m.exec(readFileSync(join(LOC, loc, "weavero.ftl"), "utf8"))![0];
+            for (const way of ["citing", "near"]) expect(m.split(/\r?\n/).find((l) => l.includes("[" + way + "]")), loc + " " + way).to.match(KEY[loc]);
+        }
+    });
+
     it("the guide names the check for retracted papers, and says what is sent and to whom", () => {
         const sec = wvOnlineSection(guide);
         expect(sec).to.contain("**By itself, whatever that switch says**: the check for [retracted papers](#retracted)");

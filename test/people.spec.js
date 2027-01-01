@@ -2021,6 +2021,9 @@ describe("Weavero — People: the records, the sources, the People tab", functio
         assert.equal(tile("kind", "nopdf").dataset.excluded, "true", "the tile excluded");
         click("kind", "nopdf", true);
         assert.equal(shown().length, 20, "Alt+click again: cleared");
+        click("kind", "nopdf", true);
+        click("kind", "nopdf");
+        assert.equal(shown().length, 20, "a plain click on the excluded tile: cleared too");
         assert.isFalse(funnel.classList.contains("wv-pp-funnel-active"), "no dot");
         assert.equal(tile("type", "preprint").querySelector(".icon-item-type").getAttribute("data-item-type"), "preprint", "a type's tile: Zotero's icon");
         click("type", "preprint");

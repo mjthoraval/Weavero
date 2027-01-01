@@ -59,6 +59,7 @@ import { wvMMRegister, wvMenuImage, wvMMUnregister } from "../lib/menu";
 import { wvPaneEdit, wvSplitHold } from "../lib/split-hold";
 import { WV_SPLIT_ICON, WV_SPLIT_SEPARATE_ICON, WV_SPLIT_REVERSE_ICON } from "../lib/split-glyph";
 import { wvSplitFocusBack, wvSplitFocusLate, wvSplitFocusOut } from "../lib/split-focus";
+import { wvTabAtPlace, wvTabPlace } from "../lib/tab-place";
 import { refsActIconURI } from "./refs";
 
 declare const Zotero: any;
@@ -425,6 +426,7 @@ function descOf(t: any): string | null {
         // The window's People tab (people.ts): one per window, no item.
         if (baseType(t) === "wvpeople") return "people";
         if (baseType(t) === "wvsuggested") return "suggested";
+        if (baseType(t) === "wvlibover") return "libover";
         const iid = t.data && t.data.itemID;
         const it = iid ? Zotero.Items.get(iid) : null;
         return it ? baseType(t) + ":" + it.libraryID + "/" + it.key : null;
@@ -435,6 +437,8 @@ function matches(t: any, desc: string): boolean {
     if (desc === "lib") return wvIsLibraryTabID(t.id) || baseType(t) === "library";
     return descOf(t) === desc;
 }
+/** The order of each window's tabs when its splits were last looked at in the strip (_wvTabSplitMarkStrip). */
+const stripOrder = new WeakMap<object, string>();
 /** A window by what it holds: every tab's description, sorted. A recorded split
  *  carries its window's, so a restart or a session switch gives it back to that
  *  window. The two sides alone ("lib" + an item) also matched another window
@@ -969,7 +973,8 @@ class _TabSplitMixin {
     }
 
     /** Close both sides (Firefox: Close Both Tabs). A tab the user may not close
-     *  (a pin, or a side the split took off the pins: it goes back there) stays. */
+     *  (a pin, or a side the split took off the pins: it goes back there) stays, and so does
+     *  Zotero 10's library tab: asked to close it too, Zotero closes none of them. */
     _wvTabSplitCloseBoth(win: any, splitID: string) {
         const s = this._wvTabSplits(win).find((x) => x.id === splitID);
         if (!s) return;
@@ -977,7 +982,7 @@ class _TabSplitMixin {
         const wasPinned = new Set((s.pins || []).map((p) => (p.side === "left" ? s.left : s.right)));
         const ids = [s.left, s.right].filter((id) => {
             const t = tabIn(win, id);
-            return t && t.closable !== false && !t.pinned && !wasPinned.has(id as string);
+            return t && !wvIsFixedLibraryTab(t.id) && t.closable !== false && !t.pinned && !wasPinned.has(id as string);
         });
         this._wvTabSplitRemove(win, splitID);
         try { if (ids.length) Z.close(ids); } catch (e) {}
@@ -1406,11 +1411,14 @@ class _TabSplitMixin {
     }
 
     /** The width the two sides share: the deck less the cards' outer margins
-     *  and the gap between them. */
-    _wvTabSplitTotal(win: any): number {
+     *  and the gap between them. `box`: the deck's, read earlier in the same pass, before
+     *  the pass wrote anything; never kept for a later one (the window or a pane may be
+     *  resized in between). */
+    _wvTabSplitTotal(win: any, box?: { width: number }): number {
         try {
-            const deck = win.document.getElementById("tabs-deck");
-            return deck ? Math.max(1, deck.getBoundingClientRect().width - 2 * EDGE_PX - GAP_PX) : 1;
+            const deck = box ? null : win.document.getElementById("tabs-deck");
+            const r = box || (deck && deck.getBoundingClientRect());
+            return r ? Math.max(1, r.width - 2 * EDGE_PX - GAP_PX) : 1;
         } catch (e) { return 1; }
     }
 
@@ -1632,7 +1640,10 @@ class _TabSplitMixin {
                 sp.style.height = px(lr.height);
                 const active = Z.selectedID === s.left ? "left" : "right";
                 if (sp.getAttribute("data-active-side") !== active) sp.setAttribute("data-active-side", active);
-                const W = this._wvTabSplitTotal(win);
+                // From the box read above: the splitter just written to is out of the deck's
+                // flow, and a read here had the window laid out again at each pass (guard
+                // tabbar-searches.spec.js).
+                const W = this._wvTabSplitTotal(win, dr);
                 const [minL, minR] = this._wvTabSplitMins(win, s, W);
                 sp.setAttribute("aria-valuenow", String(Math.floor(lr.width)));
                 sp.setAttribute("aria-valuemin", String(Math.round(minL)));
@@ -3624,13 +3635,20 @@ class _TabSplitMixin {
         try {
             const doc = win.document;
             this._wvTabSplitKeepTogether(win);
+            // A tab moved: a record's places may be others now, and Zotero announces no move.
+            const order = (win as WvTabsWin).Zotero_Tabs._tabs.map((t) => t.id).join(" "), was = stripOrder.get(win);
+            stripOrder.set(win, order);
+            if (was !== undefined && was !== order) this._wvTabSplitPersistSoon();
             const want = new Map<string, string>();
             for (const s of this._wvTabSplitPairs(win)) {
                 want.set(s.left, "left"); want.set(s.right, "right");
             }
             // A locked tab marks the strip its own way (its badge).
             (this as any)._wvTabDockMarkStrip(win);
-            for (const el of doc.querySelectorAll("#tab-bar-container .tab[data-id], #wv-pinned-mirrors [data-wv-tsplit]")) {
+            // From the tab bar, never the document (_wvTabDockMarkStrip says why); the pinned
+            // icons stand in it (tabs.ts _wvSyncPinnedMirrors).
+            const bar = doc.getElementById("tab-bar-container");
+            for (const el of bar ? bar.querySelectorAll(".tab[data-id], #wv-pinned-mirrors [data-wv-tsplit]") : []) {
                 const id = el.getAttribute("data-id");
                 const v = want.get(id);
                 if (v) { if (el.getAttribute("data-wv-tsplit") !== v) el.setAttribute("data-wv-tsplit", v); }
@@ -4189,7 +4207,7 @@ class _TabSplitMixin {
                     if (s.picker || !s.right || isDock(s)) continue;
                     const l = descOf(tabIn(w, s.left)), r = descOf(tabIn(w, s.right));
                     if (!l || !r) continue;
-                    const rec: any = { l, r, ratio: Math.round(s.ratio * 1000) / 1000, sel: Z && Z.selectedID === s.left ? "left" : (Z && Z.selectedID === s.right ? "right" : ""), w: fp };
+                    const rec: any = { l, r, ratio: Math.round(s.ratio * 1000) / 1000, sel: Z && Z.selectedID === s.left ? "left" : (Z && Z.selectedID === s.right ? "right" : ""), w: fp, ...this._wvTabSplitPlaces(w, s) };
                     const p = this._wvTabSplitPanesNow(w, s);
                     if (p) rec.p = p;
                     if (s.pins && s.pins.length) rec.pin = s.pins.map((x) => ({ side: x.side, index: x.index }));
@@ -4217,7 +4235,7 @@ class _TabSplitMixin {
         try {
             const P: any = this;
             if (P._wvQuitting || P._wvDestroyed) return;
-            if (!wvMainWins().some((w: any) => Array.isArray(w._wvTSplits) && w._wvTSplits.length)) return;
+            if (!wvMainWins().some((w: any) => (Array.isArray(w._wvTSplits) && w._wvTSplits.length) || w._wvTDock)) return;
             wvClearTimeout(P._wvTSplitPersistTimer);
             P._wvTSplitPersistTimer = wvTimeout(() => {
                 P._wvTSplitPersistTimer = null;
@@ -4351,10 +4369,17 @@ class _TabSplitMixin {
                 // quit, away from its partner) each side on its own, the left one
                 // first: it is further left in the strip (item 16). The recorded
                 // sides stand: the order is not worked out again.
+                // Of several such pairs (three library tabs, copies of a document) the one whose
+                // sides stand at their recorded places; the first, where none does or the record
+                // names none (one of 1.3.16 and before).
                 const tabs: any[] = Z._tabs;
                 let L: any = null, R: any = null;
-                for (let i = 0; i + 1 < tabs.length && !L; i++) {
-                    if (free(tabs[i]) && free(tabs[i + 1]) && matches(tabs[i], rec.l) && matches(tabs[i + 1], rec.r)) { L = tabs[i]; R = tabs[i + 1]; }
+                const placed = (t: { id: string }, desc: string, k: unknown) => k == null || this._wvTabSplitAtPlace(win, desc, k) === t;
+                for (const at of [true, false]) {
+                    for (let i = 0; i + 1 < tabs.length && !L; i++) {
+                        if (free(tabs[i]) && free(tabs[i + 1]) && matches(tabs[i], rec.l) && matches(tabs[i + 1], rec.r)
+                            && (!at || (placed(tabs[i], rec.l, rec.lk) && placed(tabs[i + 1], rec.r, rec.rk)))) { L = tabs[i]; R = tabs[i + 1]; }
+                    }
                 }
                 if (!L) {
                     L = tabs.find((t: any) => free(t) && matches(t, rec.l));
@@ -4378,6 +4403,21 @@ class _TabSplitMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvTabSplitRestore err: " + e); }
     }
 
+    /** A tab's place among those that show the same, and the tab at one (lib/tab-place.ts). */
+    _wvTabSplitPlaceOf(win: WvTabsWin, id: unknown): number | undefined {
+        const desc = descOf(tabIn(win, id));
+        return desc ? wvTabPlace(win.Zotero_Tabs._tabs, id, (t) => matches(t, desc)) : undefined;
+    }
+    _wvTabSplitAtPlace(win: WvTabsWin, desc: string, k: unknown): { id: string } | null { return wvTabAtPlace(win.Zotero_Tabs._tabs, k, (t) => matches(t, desc)); }
+
+    /** A split's places for its record: `lk`, `rk`. None while it holds a pin of a side: the quit gives
+     *  that back, and the tab then stands first among its like. */
+    _wvTabSplitPlaces(win: WvTabsWin, s: WvTabSplit): { lk?: number; rk?: number } {
+        if (s.pins && s.pins.length) return {};
+        const lk = this._wvTabSplitPlaceOf(win, s.left), rk = this._wvTabSplitPlaceOf(win, s.right);
+        return { ...(lk === undefined ? {} : { lk }), ...(rk === undefined ? {} : { rk }) };
+    }
+
     /** Records of `win`'s splits for a named session (sessions.ts). */
     _wvTabSplitRecords(win: any): any[] {
         const out: any[] = [];
@@ -4388,7 +4428,7 @@ class _TabSplitMixin {
             if (s.picker || !s.right || isDock(s)) continue;
             const l = descOf(tabIn(win, s.left)), r = descOf(tabIn(win, s.right));
             if (!l || !r) continue;
-            const rec: any = { l, r, ratio: s.ratio, w: fp || (fp = fingerprintOf(win)) };
+            const rec: any = { l, r, ratio: s.ratio, w: fp || (fp = fingerprintOf(win)), ...this._wvTabSplitPlaces(win, s) };
             const p = this._wvTabSplitPanesNow(win, s);
             if (p) rec.p = p;
             if (s.pins && s.pins.length) rec.pin = s.pins.map((x) => ({ side: x.side, index: x.index }));

@@ -189,6 +189,25 @@ describe("Weavero — the end of an outline entry's Edit Position", function () 
             assert.equal(place("Beta"), was);
         });
 
+        // 02-10A n. 3 of a second reading of 1.4.0, 2026-12-31: the first move after it put the pin back in the page, for good.
+        it("Escape with the button down, before any move: the move after it brings nothing back", async function () {
+            const was = place("Beta");
+            await edit("Beta");
+            const w = page().win, r = page().doc.querySelector(".wv-reader-pin").getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 10;
+            mouse(w, "mousemove", x, y, 0, 0);
+            mouse(w, "mousedown", x, y, 0, 1);
+            focusRow();
+            key(iwin, "Escape");
+            if (pins()) key(iwin, "Escape");
+            assert.equal(pins(), 0, "fixture: the pin has gone");
+            for (const d of [6, 14, 24]) mouse(w, "mousemove", x + d, y + d, 0, 1);
+            const during = pins();
+            mouse(w, "mouseup", x + 24, y + 24, 0, 0);
+            await wvT.sleep(300); // fixed-wait: nothing draws it again
+            assert.deepEqual([during, pins()], [0, 0]);
+            assert.equal(place("Beta"), was);
+        });
+
         it("the entry deleted by its menu: the edit ends, nothing saved, nothing said; undone, it is back where it was", async function () {
             const was = place("Beta");
             await edit("Beta");
@@ -306,6 +325,33 @@ describe("Weavero — the end of an outline entry's Edit Position", function () 
                 assert.equal(place("Beta"), was);
             });
         }
+        // The zoom and a resize put a pin back on its text: on the text it was first drawn at, not on the one it was
+        // moved to (a second reading of 1.4.0, 2026-12-31, 02-10A n. 4).
+        it("moved by the mouse, then the page zoomed: it stays at the text it was put down on", async function () {
+            const { doc, win: w } = page();
+            const pin = () => doc.querySelector(".wv-reader-pin");
+            /** The paragraph whose first line begins nearest to `y`. */
+            const nearest = (y) => ["p1", "p2", "p3"].map((id) => ({ id, d: Math.abs(doc.getElementById(id).getBoundingClientRect().top - y) })).sort((a, b) => a.d - b.d)[0].id;
+            const where = () => { const c = doc.querySelector(".wv-reader-pin-caret"); return { pin: nearest(pin().getBoundingClientRect().bottom), caret: c && nearest(c.getBoundingClientRect().top) }; };
+            assert.deepEqual(where(), { pin: "p2", caret: "p2" }, "fixture: at its entry's paragraph");
+            const was = place("Beta"), r = pin().getBoundingClientRect(), to = doc.getElementById("p3").getBoundingClientRect();
+            const x = r.left + r.width / 2, y = r.top + 10, dx = to.left + 40 - x, dy = to.top + to.height / 2 - r.bottom;
+            mouse(w, "mousemove", x, y, 0, 0);
+            mouse(w, "mousedown", x, y, 0, 1);
+            for (const k of [0.3, 0.7, 1]) mouse(w, "mousemove", x + k * dx, y + k * dy, 0, 1);
+            mouse(w, "mouseup", x + dx, y + dy, 0, 0);
+            assert.isOk(await wvT.waitFor(() => place("Beta") !== was, 5000, 20), "fixture: the move is saved");
+            await wvT.sleep(400);   // fixed-wait: the pin's own slide to the text, 150 ms
+            assert.deepEqual(where(), { pin: "p3", caret: "p3" }, "fixture: at the paragraph it was put down on");
+            const ir = Cu.waiveXrays(reader._internalReader), wide = doc.getElementById("p3").getBoundingClientRect().height;
+            try {
+                ir.zoomIn();
+                assert.isOk(await wvT.waitFor(() => doc.getElementById("p3").getBoundingClientRect().height !== wide, 5000, 20), "fixture: zoomed");
+                await wvT.sleep(400);   // fixed-wait: the same slide
+                assert.deepEqual(where(), { pin: "p3", caret: "p3" });
+            }
+            finally { ir.zoomReset(); }
+        });
         it("the entry deleted by its menu: the pin goes with it", async function () {
             await choose("Beta", "Delete");
             assert.isOk(await wvT.waitFor(() => indexOf("Beta") < 0, 5000, 20), "fixture: deleted");

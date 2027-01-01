@@ -67,9 +67,11 @@ export const UNTABLED = {
   "readerBmScope": { feature: "document-bookmarks", kind: "state", why: "the Bookmarks tab's scope (this document / library)" },
   "readerBmSort.*": { feature: "document-bookmarks", kind: "state", why: "the Bookmarks tab's sort, one key per section" },
   "showContextAttachmentRows": { feature: "items-filter", kind: "state", why: "the filter popup's own checkbox for context attachment rows" },
+  "filterItemHasOpen": { feature: "items-filter", kind: "state", why: "the filter popup's Item Has line, open or closed (filter-item-has.ts)" },
   "itemTypeFilterMRU": { feature: "items-filter", kind: "state", why: "the item types picked last in the filter popup" },
   "pluginsRecentUpdatesDays": { feature: "plugins-manager-extras", kind: "state", why: "Recent Updates' time-frame dropdown, remembered" },
   "appLinkHandlersSkipped": { feature: "app-links", kind: "state", why: "the schemes whose handler Weavero set to don't-ask, so only those are given back" },
+  "appLinkPromptsSkipped": { feature: "app-links", kind: "state", why: "the schemes whose warn-external pref Weavero set to false, so only those are cleared" },
   "leftBar.home": { feature: "bookmarks-layouts", kind: "state", why: "row 1's Home button shown, set from the bar's right-click menu (left-tabs.ts; unset = hidden)" },
   "leftTabLock": { feature: "bookmarks-layouts", kind: "state", why: "the left-pane tabs locked in a part of the column, pane-lock's form (left-tabs-lock.ts; \"\" = none)" },
   "leftTabLock.heights": { feature: "bookmarks-layouts", kind: "state", why: "the locked left-pane parts' heights (left-tabs-lock.ts)" },
@@ -78,6 +80,7 @@ export const UNTABLED = {
   "bmSection.migrated": { feature: "bookmarks-layouts", kind: "state", why: "the one-time migration of the tabs / dock layouts and the Bookmarks lock is done (bm-section.ts)" },
   "leftTabs.order": { feature: "bookmarks-layouts", kind: "state", why: "the left-pane tabs' order, written by the strip's drag and menu (left-tabs.ts; \"\" = the default)" },
   "addMissing.recentTargets": { feature: "add-missing", kind: "state", why: "the targets last chosen in Add to My Library's popup (JSON, most recent last; add-missing.ts), as Zotero's recentSaveTargets" },
+  "_menuSquaresKnown": { feature: "zotero-fixes", kind: "state", why: "which of three menu entries this build of Zotero draws itself, kept so that a start does not read every style rule (upstream-fixes.ts)" },
   "_prefsCollapsed": { feature: "core", kind: "state", why: "the Settings pane's collapsed blocks" },
   "_settingsCopies": { feature: "core", kind: "state", why: "the hashes of the settings copies saved here (modules/prefs-reset.ts): only those bring every setting back" },
   "_prefsOpenG5": { feature: "core", kind: "state", why: "the Settings pane's G5 groups the user opened (folded until opened)" },
@@ -87,7 +90,6 @@ export const UNTABLED = {
   "_sourcesToday": { feature: "data-sources", kind: "state", why: "the requests sent to each service today, counted by lib/net-gate.ts, shown in Settings" },
   // dev: developer switches, off unless set by hand
   "devBootTrace": { feature: "core", kind: "dev", why: "boot trace of tabs and groups, opt-in" },
-  "devOutlineEval": { feature: "outline-eval", kind: "dev", why: "the outline evaluation tool, opt-in" },
   "filterTrace": { feature: "items-filter", kind: "dev", why: "the filter's trace file (on unless set to false; docs/filter-rules.md)" },
   // hidden: a behaviour switch in about:config only
   "relations.noWriteLibraries": { feature: "typed-relations", kind: "hidden", why: "libraries this feature never writes to (\"u\", \"g<groupID>\"), set by hand in a profile" },
@@ -108,12 +110,12 @@ export const UNTABLED = {
   "settingsG5Migrated": { feature: "reset-settings", kind: "migration", why: "the G5 Settings migration ran: 1.3.x sections that were off turned their features' switches off once (settings-migrate.ts, MJT 2026-12-09 Q4)" },
   "settingsG5": { feature: "reset-settings", kind: "migration", why: "the mark of settings in the G5 shape, saved in copies and backups: restored settings without it get the migration again (settings-migrate.ts, master 2026-12-09 18:38)" },
   "settingsG5SectionsOff": { feature: "reset-settings", kind: "migration", why: "the 1.3.x sections the G5 Settings migration found off: a record for a later version, read by nothing yet (settings-migrate.ts, upgrade review 2026-12-23)" },
+  "literatureTwoMigrated": { feature: "reset-settings", kind: "migration", why: "the Connections window and the Suggested tab, on by default since 1.4.0, were switched off once for who had the rest of Literature off (settings-migrate.ts _wvLitTwo)" },
   "settingsG5Own": { feature: "reset-settings", kind: "migration", why: "the mark of settings whose notes pane, Notes list and Added By colours switches answer for themselves again, as in 1.3.x; without it they come from an earlier 1.4.0 build (settings-migrate.ts, review 2026-12-23)" },
   "defaultChildMigrated": { feature: "default-attachment", kind: "migration", why: "the PikaPei import question was answered here, or taken as answered from picks another computer imported (README tells users to reset it)" },
   "defaultChildLegacyPending": { feature: "default-attachment", kind: "migration", why: "a PikaPei import notice waits to be shown" },
   "defaultChildLegacyChoice": { feature: "default-attachment", kind: "migration", why: "the user's answer to the PikaPei import question (\"synced\": its picks synced in already carry Weavero's tag, as an import on another computer leaves them)" },
   // legacy: an old key, read once to carry the choice over, then cleared
-  "enablePdfReader": { feature: "comment-links", kind: "legacy", why: "the old name of the reader surfaces' switch (index.ts migration)" },
   "showNativeAnnSelector": { feature: "annotation-selector-handle", kind: "legacy", why: "the old, inverted name of hideNativeAnnSelector (v0.20.1)" },
   "readerAnnSort": { feature: "annotation-sort", kind: "legacy", why: "retired: cleared on the first store load (reader-panels.ts)" },
   // file: not a pref

@@ -4,7 +4,8 @@ Proves that a user on a previous Weavero release who updates to the new build
 keeps all of Weavero's data and settings, automatically, on each Zotero version
 it is run on. It is a system test: real Zotero instances, a real add-on update,
 a real restart. It never touches a real profile -- each pair gets a throwaway
-profile and data directory under `.scaffold/upgrade/<from>__<zotero>/`, on Linux also a HOME of its own there.
+profile and data directory under `.scaffold/upgrade/<from>__<zotero>/`, with a temporary folder of
+its own there, on Linux also a HOME.
 
 ```
 npm run build
@@ -22,6 +23,11 @@ No request of a run leaves the computer: its Zoteros' proxy is a dead end in `ru
 (`noNet`) that refuses each and notes its host. Per session the launcher prints the hosts
 asked ("asked, none let out: ..."), so what a start sends by itself can be read.
 `WV_UPG_NET=1` leaves the network as it is, to see what the services answer.
+
+Several runs can go side by side, each in its own checkout: Zotero unpacks its translators
+and styles in its temporary folder, and with one folder for all they took each other's files.
+Each session waits for that installation before it seeds or quits. A question of Zotero's on
+the screen is cancelled and fails the session with its words ("Zotero stopped on a question: ...").
 
 Only a previous version OLDER than the new build runs (Gecko's version order,
 `Services.vc.compare`, read from each XPI's manifest): for a hotfix 1.2.6 while
@@ -133,7 +139,7 @@ cache / transient).
 | a window's hidden collections: `windows.json` `anchorHidden` (Zotero 9/10), the window's own state (Zotero 11, `window-state.ts`) | `modules/pane.ts` `_wvHidHide`, `_wvHidSave` | a collection hidden in the main window | hidden again in that window (`_wvHidState`), wherever it was kept |
 | pref `weavero.tabGroups` + `tab-groups.json` (+ `.bak`) | `modules/tab-groups.ts` `_tabGroupsSet`, `_wvTabGroupsBackupWrite` | a group of an open tab, then Save and Close Group (`_wvTabGroupSaveAndClose`) | name, colour, saved, members; pref group by group; records |
 | a pinned reader tab: pref `weavero.pinnedTabs`, or Zotero's own pin where Zotero pins tabs | `modules/tabs.ts` `_wvSetTabPinned`, `_pinnedTabsSet` | the PDF's reader tab opened and pinned | the tab is open again and pinned (Zotero's pin or Weavero's store); pref |
-| `outline-eval.json` | `modules/outline-eval.ts` `_wvOePersist` | a verdict | verdict; records |
+| `outline-eval.json` | no longer (the outline evaluation tool, up to 1.3.x) | a verdict | still in the file; records |
 | item tag `▶️ wv-defatt` (default attachment) | `modules/attachments.ts` `_wvSetDefaultChild` | the second PDF marked | `_wvIsDefaultChild` |
 | `people.json` (1.3.0) | `modules/people.ts` `_wvPeopleSave` | a researcher, followed + check | flags; records |
 | `people.json` -- the Google Scholar profile (1.3.0) | `lib/people-store.ts` `wvPpStoreDoc` | the profile's id, `_wvPeopleScholarSet` | after a write by the new version: one line, and still in the field 1.3.x reads |
@@ -158,8 +164,7 @@ Migration code the update runs, by what it finds to do:
   chains and window data handed over in the live update: the "live" phase).
 - **Run, but as no-ops from 1.2.5 or 1.3.0-beta.2** -- the old formats they
   convert predate those releases, so nothing in the test feeds them (their
-  own specs, where they exist, cover the conversion): `_wvInitPrefMigration`
-  (enablePdfReader; test/init-phases.spec.js),
+  own specs, where they exist, cover the conversion):
   `_wvMigrateDefaultAttachmentPlugin` (test/default-attachment.spec.js),
   `bookmarks.ts` `_bmMigratePageTypes` (test/zz-backups-restart.spec.js),
   `_bmMigrateSectionPlacement` (test/bookmark-store-flipflop.spec.js),

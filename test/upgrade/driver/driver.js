@@ -34,6 +34,8 @@ var wvUpgradeDriver = {
     crumbChain: Promise.resolve(),
     /** Date.now() when the update started (0: no update this session). */
     updateAt: 0,
+    /** What Zotero stopped on, in plain words, when it asked something. Nobody answers here, so it fails the session. */
+    question: "",
 
     start(rootURI, planPath) {
         const D = this;
@@ -41,6 +43,7 @@ var wvUpgradeDriver = {
         D.crumbPath = PathUtils.join(PathUtils.parent(planPath), "driver.log");
         D.crumb("start pid=" + Services.appinfo.processID);
         D.watchQuit();
+        D.watchQuestions();
         // Also on from here (run.mjs sets debug.store before each start).
         try { Zotero.Debug.setStore(true); } catch (e) {}
         D.captureConsole();
@@ -70,6 +73,24 @@ var wvUpgradeDriver = {
         for (const t of ["quit-application-requested", "quit-application-granted", "quit-application"]) {
             try { Services.obs.addObserver(obs, t); } catch (e) {}
         }
+    },
+
+    /** A question on the screen (commonDialog) holds the main window, whose timers stand still until it is answered: the
+     *  session would wait for its timeout and say nothing. So it is written down for the launcher, which fails the session
+     *  with its words, and answered with Cancel. The timer is Gecko's own, not a window's: it goes on. */
+    watchQuestions() {
+        const D = this;
+        const timer = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+        Services.obs.addObserver((subject) => {
+            const w = /** @type {Window} */ (/** @type {unknown} */ (subject));
+            const said = (id) => { const e = w.document.getElementById(id); return e ? String(e.textContent || "").trim() : ""; };
+            const text = "Zotero stopped on a question: " + [w.document.title, said("infoTitle"), said("infoBody")].filter(Boolean).join(" | ").replace(/\s+/g, " ");
+            D.question = D.question || text;
+            D.crumb(text);
+            timer.setTimeout(() => {   // fixed-wait: it is on the screen by then (as test/quit/driver)
+                try { /** @type {{ cancelDialog: () => void }} */ (/** @type {unknown} */ (w.document.getElementById("commonDialog"))).cancelDialog(); } catch (e) { D.crumb("the question could not be cancelled: " + e); }
+            }, 300);
+        }, "common-dialog-loaded");
     },
 
     stop() {
@@ -112,6 +133,7 @@ var wvUpgradeDriver = {
     async waitFor(fn, ms, what) {
         const end = Date.now() + ms;
         for (;;) {
+            if (this.question) throw new Error(this.question);
             let v = null;
             try { v = await fn(); } catch (e) {}
             if (v) return v;
@@ -237,6 +259,13 @@ var wvUpgradeDriver = {
             if (Zotero.unlockPromise) await Zotero.unlockPromise;
             if (Zotero.uiReadyPromise) await Zotero.uiReadyPromise;
             await D.waitFor(() => Zotero.getMainWindow(), 120000, "the main window");
+            // Zotero unpacks its translators and styles after its window is there: a quit or a seed in the middle of it
+            // would test a half-installed Zotero.
+            let installed = false, notInstalled = "";
+            Zotero.Schema.schemaUpdatePromise.then(() => { installed = true; }, (e) => { notInstalled = String(e); });
+            await D.waitFor(() => installed || notInstalled, 180000, "Zotero's translators and styles");
+            if (notInstalled) throw new Error("Zotero could not install its translators and styles: " + notInstalled);
+            D.crumb("translators and styles installed");
             const a = await D.addon();
             res.versions.atStart = a ? { version: a.version, active: a.isActive, appDisabled: a.appDisabled, userDisabled: a.userDisabled } : null;
             if (!a || !a.isActive) throw new Error("Weavero is not active at the start of session " + plan.session + ": " + JSON.stringify(res.versions.atStart));

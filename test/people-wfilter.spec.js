@@ -122,6 +122,10 @@ describe("Weavero — Researchers: the page's overview filters its Publications"
         assert.strictEqual(slot(2024).getAttribute("data-wv-pp-fstate"), "out");
         await click(await seen(() => bar(2024)), { altKey: true });
         assert.deepEqual(ids(), ALL, "Alt+click again: shown");
+        await click(await seen(() => bar(2024)), { altKey: true });
+        await click(await seen(() => bar(2024)));
+        assert.deepEqual(ids(), ALL, "a plain click on a hidden year: shown again, not alone");
+        assert.isNull(slot(2024).getAttribute("data-wv-pp-fstate"));
     });
 
     it("a co-author chip: their publications only (your copies' authors and OpenAlex's, initials too); Alt+click hides them; the funnel shows and clears the filter", async function () {
@@ -231,6 +235,8 @@ describe("Weavero — Researchers: the page's overview filters its Publications"
         assert.deepEqual(shown, [coll.id], "the collection shown in the library");
         await click(collRow(), { altKey: true });
         assert.deepEqual(ids(), [W(2), W(4), W(5), W(6)], "Alt+click: the others");
+        await click(collRow());
+        assert.deepEqual(ids(), ALL, "a plain click on the hidden collection: every publication again");
     });
 
     it("another researcher's page opens with the filters that name the first one's things cleared; In your library, Type and Decade stay", async function () {

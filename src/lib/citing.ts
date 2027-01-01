@@ -46,12 +46,15 @@ export function wvCtTypeDefault(w: { oaType?: string; type?: string }): boolean 
     return String((w && w.type) || "") !== "dataset";
 }
 
+/** Taken out by hand ("Not My Paper"), whatever its type says now. */
+export const wvCtOut = (w: { id: string }, own?: WvCtOwn | null): boolean => !!(own && own.drop && own.drop.includes(w.id));
+
 /** The user's word first: dropped beats added beats the type default. A work
  *  the user said is not theirs (`hidden`, the You record's hiddenWorks; trees
  *  plan Q5 = A, MJT 2026-12-11 06:32) is never counted. */
 export function wvCtCounted(w: WvCtWorkLike, own?: WvCtOwn | null, hidden?: readonly WvPpHiddenWork[] | null): boolean {
     if (wvPpHiddenWorkIn(hidden, w)) return false;
-    if (own && own.drop && own.drop.includes(w.id)) return false;
+    if (wvCtOut(w, own)) return false;
     if (own && own.add && own.add.includes(w.id)) return true;
     return wvCtTypeDefault(w);
 }
@@ -238,14 +241,15 @@ function recent(date: string, now: Date): boolean {
  *  new, unless the baseline applies to it (the first look of a record, or a citer
  *  brought only by papers counted since the last diff), which marks it seen unless
  *  published in the last 90 days. A citer that left is kept, `gone`; back, it is as
- *  it was. `cited`: the counted papers' items now. A fresh store. */
+ *  it was. `cited`: the counted papers' items now. `named`: one has another DOI than the store says. A fresh store. */
 export function wvCtDiff(store: WvCtStore, now_: Array<{ key: string; date: string; cites: number[]; dois?: string[] }>, now: Date, seq: number, cited: number[]):
-    { store: WvCtStore; added: string[]; gone: string[]; back: string[]; moved: string[] } {
+    { store: WvCtStore; added: string[]; gone: string[]; back: string[]; moved: string[]; named: boolean } {
     const iso = now.toISOString();
     const first = !store.base;
     const before = new Set(store.cited);
     const out: WvCtStore = { v: 1, base: store.base || iso, cited: cited.slice(), citers: {}, diffs: store.diffs.slice() };
     for (const k of Object.keys(store.citers)) out.citers[k] = Object.assign({}, store.citers[k]);
+    let named = false;
     const added: string[] = [], back: string[] = [], gone: string[] = [];
     const present = new Set<string>(now_.map((c) => c.key));
     // A work's key is its best copy's: copied to My Library, it has another one. Its DOI tells it is the same.
@@ -257,7 +261,7 @@ export function wvCtDiff(store: WvCtStore, now_: Array<{ key: string; date: stri
         const had = out.citers[c.key];
         if (had) {
             if (had.gone) { delete had.gone; back.push(c.key); }
-            if (c.dois && c.dois.length) had.dois = c.dois.slice();
+            if (c.dois && c.dois.length) { if ((had.dois || []).join("\n") !== c.dois.join("\n")) named = true; had.dois = c.dois.slice(); }
             continue;
         }
         const broughtByNew = !first && c.cites.length > 0 && c.cites.every((x) => !before.has(x));
@@ -274,14 +278,14 @@ export function wvCtDiff(store: WvCtStore, now_: Array<{ key: string; date: stri
     }
     out.diffs.push({ date: iso, added: added.length, seq });
     out.diffs = out.diffs.slice(-WV_CT_DIFFS_KEPT);
-    return { store: out, added, gone, back, moved };
+    return { store: out, added, gone, back, moved, named };
 }
 
 /** The You record's store `from` as the one of the record it is merged into, whose own is `to`: what was seen in either is
  *  seen, the baseline is `from`'s (a paper only `to` counts is then one counted since: wvCtDiff). A fresh store. */
 export function wvCtMerged(from: WvCtStore, to: WvCtStore): WvCtStore {
     const out: WvCtStore = JSON.parse(JSON.stringify(from));
-    for (const k of Object.keys(to.citers)) if (to.citers[k].seen && out.citers[k]) out.citers[k].seen = true;
+    for (const k of Object.keys(to.citers)) if (to.citers[k].seen) out.citers[k] = out.citers[k] ? { ...out.citers[k], seen: true } : { ...to.citers[k] };
     return out;
 }
 

@@ -84,9 +84,8 @@ describe("people-annots", function () {
         assert.deepEqual(wvPaShown(ann(1, { text: "<span style=\"font-variant: small-caps;\" class='x'>a</span><br/>b<BR />c</i >" })).quote, "abc");
     });
 
-    it("where the lines under a work start: the arrow always one step in, the icons past the circle and the box", () => {
-        assert.deepEqual(wvPaStart(false, false), { arrow: 16, gap: 0, ann: 52 });
-        assert.deepEqual(wvPaStart(true, false), { arrow: 16, gap: 26, ann: 78 });
-        assert.deepEqual(wvPaStart(true, true), { arrow: 16, gap: 45, ann: 97 });
+    it("where the lines under a work start: the arrow always one step in, the icons past the circle", () => {
+        assert.deepEqual(wvPaStart(false), { arrow: 16, gap: 0, ann: 52 });
+        assert.deepEqual(wvPaStart(true), { arrow: 16, gap: 26, ann: 78 });
     });
 });

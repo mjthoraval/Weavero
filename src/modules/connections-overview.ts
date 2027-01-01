@@ -8,8 +8,8 @@
 // what is left (wvCoLeft); the Overview stays whole, what is chosen in it marked. Let go with another paper.
 //
 // It counts the rows the lists under it have (connections-api.ts) and that pass their tiles: nothing is asked of any service. A work
-// in both lists counts once. Counted in slices (lib/overview.ts), 2,000 citing papers without a hold; the section is drawn again at
-// the end. What is not known of a work is said, never guessed.
+// in both lists counts once. Counted in slices (lib/overview.ts), 2,000 citing papers without a hold, after the drawing that asks for it
+// when a paper is still to be read; the section is drawn again at the end. What is not known of a work is said, never guessed.
 
 import { wvLivePlugin } from "../lib/live";
 import { wvHtmlEl } from "../lib/dom";
@@ -19,6 +19,7 @@ import { wvTimeout } from "../lib/timers";
 import { wvCfActive, wvCfClick, wvCfNone, wvCfOldBar, wvCfSig, wvCfTest, wvCfYear } from "../lib/conn-filter";
 import type { WvCfFact, WvCfSpan, WvCfState } from "../lib/conn-filter";
 import { wvConnPeakAt } from "../lib/conn-section";
+import { wvFitLate } from "../lib/fit-once";
 import { wvLfFold } from "../lib/list-filter";
 import { wvOvNameOf, wvOvPeopleSteps, wvOvWhoOf, wvOverviewSteps } from "../lib/overview";
 import type { WvOverview, WvOvName, WvOvYear } from "../lib/overview";
@@ -65,7 +66,6 @@ export const WV_CO_CSS = WV_WORKS_CHART_CSS + WV_RICH_TIP_CSS + WV_CHOSEN_CSS + 
 .wv-co-mark > line { stroke: var(--fill-primary, CanvasText); stroke-width: 1.2; stroke-dasharray: 3 2; }
 .wv-co .wv-pp-wkaxis > .wv-co-this { color: var(--fill-primary, CanvasText); font-weight: 600; font-size: 1.06em; }
 .wv-co > .wv-refs-chips { justify-self: start; margin: 0; font-variant-numeric: tabular-nums; }
-.wv-co > .wv-refs-chips .wv-scope-kinds { gap: 3px; padding: 0 3px; }
 .wv-co > .wv-refs-chips .wv-scope-count { padding: 1px 4px; }
 .wv-co > .wv-refs-chips .wv-rt-mark { margin-inline-end: 3px; }
 .wv-co-name, .wv-co-note { color: var(--fill-secondary, GrayText); }
@@ -129,14 +129,15 @@ function goneOf(r: WvConnRow): boolean {
 wvRtOnSaid(() => { const lp = wvLivePlugin() as unknown as { _wvConnSecRefresh?(): void } | null; if (lp && lp._wvConnSecRefresh) lp._wvConnSecRefresh(); });
 const paperOf = (r: WvConnRow): string => (r.ids.length && !(r.unsure && r.kind === "references") ? "i" + Math.min(...r.ids) : r.kind + ":" + r.key);
 
-function* steps(lists: WvCoList[], markOf: (r: WvConnRow) => Mark): WvCbSteps<{ got: WvCoGot; rows: Map<string, WvCfFact> }> {
+function* wvCoSteps(lists: WvCoList[], markOf: (r: WvConnRow) => Mark): WvCbSteps<{ got: WvCoGot; rows: Map<string, WvCfFact> }> {
     const clk = wvStepClock(), have = { pdf: 0, nopdf: 0, web: 0 }, best: Map<string, Mark> = new Map(), gone: Set<string> = new Set(), names: Map<string, string> = new Map();
     // Of every row, whatever its tiles and the buttons: a filter chosen before them holds.
     const facts: WvCfFact[] = [], people: WvOvName[][] = [], rows: Map<string, WvCfFact> = new Map(), counted: WvCfFact[] = [];
     for (const l of lists) {
         const pass = l.pass === l.rows ? null : new Set(l.pass);
         for (const r of l.rows) {
-            if (clk.due()) { yield; clk.resumed(); }
+            // Looked at for every row: the first look at a reference reads its text, 5 to 10 ms each.
+            if (clk.over()) { yield; clk.resumed(); }
             const paper = paperOf(r), m = markOf(r), was = best.get(paper);
             if (l.on && (!was || RANK[m] > RANK[was])) best.set(paper, m);
             const k = knownOf(r), key = wvLfFold(k.pub).trim();
@@ -166,12 +167,12 @@ function* steps(lists: WvCoList[], markOf: (r: WvConnRow) => Mark): WvCbSteps<{ 
 
 /** What a section's body has counted, of which rows; `more`: the journals and authors asked for beyond the first. `cf`: the
  *  years, journals and authors chosen; `rows`: what is known of each row, by its kind and key; `at`: how often it was counted. */
-interface Kept { item: number; of: unknown[]; got: WvCoGot | null; run: number; more: { journal: number; author: number }; cf: WvCfState; rows: Map<string, WvCfFact>; at: number }
+interface Kept { item: number; of: unknown[]; got: WvCoGot | null; run: number; more: { journal: number; author: number }; cf: WvCfState; rows: Map<string, WvCfFact>; at: number; busy: boolean }
 const kept: WeakMap<Element, Kept> = new WeakMap();
 
 function keptOf(body: Element, item: number): Kept {
     let s = kept.get(body);
-    if (!s || s.item !== item) kept.set(body, s = { item, of: [], got: null, run: s ? s.run + 1 : 0, more: { journal: 0, author: 0 }, cf: wvCfNone(), rows: new Map(), at: 0 });
+    if (!s || s.item !== item) kept.set(body, s = { item, of: [], got: null, run: s ? s.run + 1 : 0, more: { journal: 0, author: 0 }, cf: wvCfNone(), rows: new Map(), at: 0, busy: false });
     return s;
 }
 /** The years, journals and authors chosen are now what `next` makes of those chosen until now. */
@@ -207,21 +208,28 @@ export function wvCoSaid(doc: Document, lists: WvCoList[], got: WvCoGot | null, 
 }
 
 /** The overview of `lists` for `body`, null while it is counted for the first time: `done` is called at its end. */
-export function wvCoOf(body: Element, item: number, lists: WvCoList[], markOf: (r: WvConnRow) => Mark, done: () => void): { got: WvCoGot | null; more: Kept["more"]; cf: WvCfState } {
+export function wvCoOf(body: Element, item: number, lists: WvCoList[], markOf: (r: WvConnRow) => Mark, done: () => void): { got: WvCoGot | null; more: Kept["more"]; cf: WvCfState; busy: boolean } {
     const now = keptOf(body, item), of: unknown[] = [wvConnCome(), wvRtSeen(), ...lists.flatMap((l) => [l.kind, l.on, l.rows, l.st.inc.join() + "/" + l.st.exc.join()])];
     if (now.of.length === of.length && now.of.every((x, i) => x === of[i])) return now;
     now.of = of;
-    const run = ++now.run, go = steps(lists, markOf);
+    now.busy = true;
+    const run = ++now.run, go = wvCoSteps(lists, markOf);
     /** True: at its end. */
     const slice = (): boolean => {
         try {
-            for (const t = Date.now(); Date.now() - t < SLICE_MS;) { const r = go.next(); if (r.done) { now.got = r.value.got; now.rows = r.value.rows; now.at++; return true; } }
+            for (const t = Date.now(); Date.now() - t < SLICE_MS;) { const r = go.next(); if (r.done) { now.busy = false; now.got = r.value.got; now.rows = r.value.rows; now.at++; return true; } }
             return false;
         }
-        catch (e) { Zotero.logError(e as Error); return true; }
+        catch (e) { now.busy = false; Zotero.logError(e as Error); return true; }
     };
-    const later = (): void => { wvTimeout(() => { if (kept.get(body) !== now || now.run !== run || !body.isConnected || !wvLivePlugin()) return; if (slice()) done(); else later(); }, 0); };
-    if (!slice()) later();
+    const later = (): void => { wvTimeout(() => {
+        if (kept.get(body) !== now || now.run !== run || !wvLivePlugin()) return;
+        // Taken out meanwhile: counted when it is drawn again.
+        if (!body.isConnected) { now.of = []; return; }
+        if (slice()) done(); else later();
+    }, 0); };
+    // Within the drawing only what needs no paper read: what was counted before, a tile pressed.
+    if (!lists.every((l) => l.rows.every((r) => { const had = known.get(r); return !!had && wvConnGood(had.at); })) || !slice()) later();
     return now;
 }
 
@@ -356,8 +364,10 @@ function chart(doc: Document, box: Element, d: WvCoDraw, o: WvOverview | null): 
         const at = wvPpWorksChartDraw(doc, host, years, width, plotH, undefined, null, own);
         const b = way && at ? at.bars.find((x) => d.year >= x.from && d.year <= x.to) : null;
         marked(host, d.cf);
-        if (at && b) mark(doc, plot, d, { x: at.left + b.x + b.w / 2, left: at.left, width: at.width, even: at.bars[0].old ? at.bars[1].sx : 0, plotH });
-        wvPpWorksChartPicks(host, d.cf.years.inc);
+        wvFitLate(plot, () => {
+            if (at && b) mark(doc, plot, d, { x: at.left + b.x + b.w / 2, left: at.left, width: at.width, even: at.bars[0].old ? at.bars[1].sx : 0, plotH });
+            wvPpWorksChartPicks(host, d.cf.years.inc);
+        });
     };
     fits.set(plot, draw);
     draw(d.room);
@@ -401,30 +411,39 @@ function mark(doc: Document, plot: HTMLElement, d: WvCoDraw, at: { x: number; le
     const H = WAY_H + 10 + at.plotH + 4, end = at.left + at.width;
     const svg = wvSvgEl(doc, "svg", { class: "wv-co-mark", width: end, height: H, viewBox: "0 0 " + end + " " + H, "aria-hidden": "true" }, plot);
     wvSvgEl(doc, "line", { x1: at.x, x2: at.x, y1: 0, y2: H }, svg);
-    for (const l of d.lists) {
-        const before = l.kind === "references", w = wvHtmlEl(doc, "span", "wv-co-way", wvStr("weavero-conn-over-way", { kind: l.kind }, null), plot) as HTMLElement, wide = w.getBoundingClientRect().width;
+    const ways = d.lists.map((l) => ({ before: l.kind === "references", w: wvHtmlEl(doc, "span", "wv-co-way", wvStr("weavero-conn-over-way", { kind: l.kind }, null), plot) as HTMLElement }));
+    const axis = plot.querySelector(".wv-pp-wkaxis"), me = axis && wvHtmlEl(doc, "span", "wv-co-this", at.width + at.left > 240 ? wvStr("weavero-conn-over-this", { year: String(d.year) }, null) : String(d.year), axis) as HTMLElement;
+    // All is there: read together, then written, so that the window is laid out once for it.
+    const wides = ways.map(({ w }) => w.getBoundingClientRect().width);
+    const peaks = Array.from(plot.querySelectorAll(".wv-pp-wkpeak")), nums = [...peaks, ...Array.from(plot.querySelectorAll(".wv-pp-wklast, .wv-pp-wkold"))], base = plot.getBoundingClientRect().left;
+    const box = (el: Element): [number, number] => { const r = el.getBoundingClientRect(); return [r.left - base, r.right - base]; };
+    const boxes = new Map(nums.map((n) => [n, box(n)]));
+    const left0 = axis ? axis.getBoundingClientRect().left : 0, meWide = me ? me.getBoundingClientRect().width : 0;
+    const years = axis ? Array.from(axis.children).filter((el) => el !== me && !el.classList.contains("wv-pp-wktick")).map((el) => ({ el, r: el.getBoundingClientRect() })) : [];
+    ways.forEach(({ before, w }, i) => {
+        const wide = wides[i];
         const x = before ? at.x - 5 - wide : at.x + 6;
         // No room on its side: left out; nor over the bar of the oldest works, where the axis is cut (`even`: where it goes on).
         if (x < (at.even && at.left + at.even) || x + wide > end) w.remove(); else w.style.left = x + "px";
-    }
+    });
     // The tallest bars' numbers beside the line, not under it.
-    const peaks = Array.from(plot.querySelectorAll(".wv-pp-wkpeak")), nums = [...peaks, ...Array.from(plot.querySelectorAll(".wv-pp-wklast, .wv-pp-wkold"))], base = plot.getBoundingClientRect().left;
-    const box = (el: Element): [number, number] => { const r = el.getBoundingClientRect(); return [r.left - base, r.right - base]; };
-    for (const p of peaks) {
-        const x = wvConnPeakAt(box(p), at.x, [at.left, end], nums.filter((n) => n !== p).map(box));
-        if (x !== null) { p.setAttribute("text-anchor", "start"); p.setAttribute("x", String(x - at.left)); }
-    }
-    const axis = plot.querySelector(".wv-pp-wkaxis");
-    if (!axis) return;
-    const me = wvHtmlEl(doc, "span", "wv-co-this", at.width + at.left > 240 ? wvStr("weavero-conn-over-this", { year: String(d.year) }, null) : String(d.year), axis) as HTMLElement;
-    const left0 = axis.getBoundingClientRect().left, old = axis.querySelector("[data-wv-pp-before]"), own = at.x - at.left;
-    let wide = 0, x = 0;
-    const put = (say: string): void => { me.textContent = say; wide = me.getBoundingClientRect().width; x = Math.max(0, Math.min(at.width - wide, own - wide / 2)); };
-    put(me.textContent!);
+    peaks.forEach((p, i) => {
+        const x = wvConnPeakAt(boxes.get(p)!, at.x, [at.left, end], nums.filter((n) => n !== p).map((n) => boxes.get(n)!));
+        if (x === null) return;
+        p.setAttribute("text-anchor", "start");
+        p.setAttribute("x", String(x - at.left));
+        if (i < peaks.length - 1) boxes.set(p, box(p));
+    });
+    if (!axis || !me) return;
+    const old = axis.querySelector("[data-wv-pp-before]"), own = at.x - at.left;
+    let wide = meWide, x = 0;
+    const lay = (): void => { x = Math.max(0, Math.min(at.width - wide, own - wide / 2)); };
+    const put = (say: string): void => { me.textContent = say; wide = me.getBoundingClientRect().width; lay(); };
+    lay();
     // What is under the bar of the oldest stays, in few words if need be; this one too, then goes to the right of it, where that is still by its line.
     if (old) {
         const end = (): number => old.getBoundingClientRect().right - left0 + 5;
-        if (end() > x) old.textContent = old.getAttribute("data-wv-pp-before");
+        if (end() > x) { old.textContent = old.getAttribute("data-wv-pp-before"); const y = years.find((k) => k.el === old); if (y) y.r = old.getBoundingClientRect(); }
         for (const say of [me.textContent!, String(d.year)]) {
             if (end() <= x) break;
             put(say);
@@ -434,9 +453,7 @@ function mark(doc: Document, plot: HTMLElement, d: WvCoDraw, at: { x: number; le
     me.style.left = x + "px";
     me.setAttribute("data-wv-pp-own", String(d.year));
     // The years it would touch give way.
-    for (const el of Array.from(axis.children)) {
-        if (el === me || el.classList.contains("wv-pp-wktick")) continue;
-        const r = el.getBoundingClientRect();
+    for (const { el, r } of years) {
         if (r.left - left0 < x + wide + 5 && r.right - left0 > x - 5) el.remove();
     }
 }

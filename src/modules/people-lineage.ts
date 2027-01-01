@@ -32,6 +32,7 @@
 // All read one graph (_wvLtContext) and one layout (lib wvLtLayout).
 
 import { wvLivePlugin } from "../lib/live";
+import { WV_ACCENT_FILL, WV_ACCENT_INK, WV_ACCENT_TINT, wvOnAccent } from "../lib/on-accent";
 import { wvStr } from "../lib/l10n";
 import { wvTabSessionErrText } from "../lib/tab-session";
 import { WvSfSel, wvSfPass } from "../lib/people-srcfilter";
@@ -183,12 +184,12 @@ export const WV_LT_CSS = `
   font: message-box; font-size: 12px; line-height: 1.25; text-align: start; }
 .wv-pp-lt-card[data-people="true"] { border: 1px solid var(--accent-blue, #4072e5); }
 .wv-pp-lt-card[data-focus="true"] { box-shadow: 0 0 0 2px var(--color-accent, var(--accent-blue, #4072e5)); }
-.wv-pp-lt-card[data-wv-pp-node="self"] { background: var(--color-accent, var(--accent-blue, #4072e5)); color: #fff; border-color: transparent; }
+.wv-pp-lt-card[data-wv-pp-node="self"] { background: ${WV_ACCENT_FILL}; color: ${WV_ACCENT_INK}; border-color: transparent; }
 .wv-pp-lt-card:hover { border-width: 2px; padding: 6px 7px; }
 .wv-pp-lt-card:focus-visible { outline: 2px solid var(--color-focus-outline, var(--accent-blue, #4072e5)); outline-offset: 2px; }
 .wv-pp-lt-av { flex: none; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   font-size: 11px; font-weight: 600; background: var(--fill-quinary, rgba(127,127,127,.2)); color: inherit; }
-.wv-pp-lt-card[data-wv-pp-node="self"] .wv-pp-lt-av { background: rgba(255,255,255,.25); }
+.wv-pp-lt-card[data-wv-pp-node="self"] .wv-pp-lt-av { background: ${WV_ACCENT_TINT}; }
 /* The lines are those of the plan, and start where its row's do (lib/people-tree-card.ts), as in the exported picture;
    the action stands at the end of the name's first line, a second line runs under it. */
 .wv-pp-lt-body { flex: 1 1 auto; min-width: 0; align-self: flex-start; display: flex; flex-direction: column; }
@@ -207,7 +208,7 @@ export const WV_LT_CSS = `
 .wv-pp-lt-inst, .wv-pp-lt-year { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wv-pp-lt-meta[data-wv-lt-one] > .wv-pp-lt-year { flex: none; }
 .wv-pp-lt-inst[data-tree="true"] { font-style: italic; }
-.wv-pp-lt-card[data-wv-pp-node="self"] .wv-pp-lt-meta { color: inherit; opacity: 0.88; }
+.wv-pp-lt-card[data-wv-pp-node="self"] .wv-pp-lt-meta { color: inherit; }
 .wv-pp-lt-foot { flex: none; margin-top: 2px; height: ${SL_FOOT - 2}px; display: flex; align-items: center; gap: 4px; min-width: 0; }
 /* "+N" sits OUTSIDE the card, at its end corner (MJT 2026-11-26: the "+2" of a card sat over its name, the
    badge was half over the card's top edge): above the card for the mentors, below it for the trainees; off the
@@ -1952,13 +1953,13 @@ class _PeopleLineageMixin {
             const i = ctx.info(n.key);
             const x = n.x + ox, y = n.y + oy;
             const self = n.key === focus;
-            const fill = self ? "#4072e5" : "#f6f6f6", ink = self ? "#ffffff" : "#1a1a1a", sub = self ? "#e8eefc" : "#6b6b6b";
+            const on = wvOnAccent("#4072e5"), fill = self ? on.fill : "#f6f6f6", ink = self ? on.ink : "#1a1a1a", sub = self ? on.ink : "#6b6b6b";
             const stroke = i.kind === "rec" ? "#4072e5" : "#9a9a9a";
             // Where the card comes from: its tooltip, as on screen (a viewer that shows an SVG's titles).
             const p = plan(n.key), from = [this._wvLtYearLeft(i, p), wvLtFromTip(wvLtCardFroms(lay.edges, n.key, n.gen, !!i.pid), aft)].filter(Boolean).join("\n");
             out.push("<g>" + (from ? "<title>" + xmlEsc(from) + "</title>" : ""));
             out.push('<rect x="' + (x + 0.5) + '" y="' + (y + 0.5) + '" width="' + (CARD_W - 1) + '" height="' + (n.h - 1) + '" rx="8" fill="' + fill + '" stroke="' + stroke + '"' + (i.kind === "rec" ? "" : ' stroke-dasharray="4 3"') + "/>");
-            out.push('<circle cx="' + (x + 22) + '" cy="' + (y + 22) + '" r="14" fill="' + (self ? "#6d93eb" : "#e2e2e2") + '"/>');
+            out.push('<circle cx="' + (x + 22) + '" cy="' + (y + 22) + '" r="14" fill="' + (self ? on.tint : "#e2e2e2") + '"/>');
             out.push('<text x="' + (x + 22) + '" y="' + (y + 26) + '" text-anchor="middle" font-size="11" font-weight="600" fill="' + ink + '">' + xmlEsc(i.initials) + "</text>");
             const tx = x + WV_LT_CARD_X + WV_LT_AV + WV_LT_AV_GAP, room = wvLtCardRoom(CARD_W);
             // A text's baseline in its line: 11.5 px down in the name's 15, 10.5 in the others' 14, as on screen.

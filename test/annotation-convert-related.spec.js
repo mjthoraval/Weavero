@@ -173,6 +173,20 @@ describe("Weavero — converting a highlight keeps what pointed to it (#64)", fu
         assert.notInclude(forwards(nowP), aUri, "not from the other's");
     });
 
+    it("two related to each other and converted together: the relation is kept, both ways", async function () {
+        const texts = ["wv-issue64 pair one", "wv-issue64 pair two"];
+        const pair = texts.map((t, i) => annotation(t, "00000|00060" + i + "|00000", 0));
+        for (const a of pair) await a.saveTx();
+        pair[0].addRelatedItem(pair[1]); pair[1].addRelatedItem(pair[0]);
+        for (const a of pair) await a.saveTx();
+        const old = pair.map((a) => a.key);
+        assert.isOk(await wvT.waitFor(() => old.every((k) => Array.from(ir()._annotationManager._annotations).some((a) => a.id === k)), 8000), "fixture: the reader has both");
+        ir().convertAnnotations(Cu.cloneInto(old, reader._iframeWindow), "underline");
+        const now = [await replaced(old[0], texts[0]), await replaced(old[1], texts[1])];
+        await wvT.waitFor(() => now[0].relatedItems.length && now[1].relatedItems.length, 6000);
+        assert.deepEqual(now.map((a) => a.relatedItems), [[now[1].key], [now[0].key]], "each names the other's new key, and no old one");
+    });
+
     it("a plain delete forwards nothing: Zotero drops the relation", async function () {
         const a = find();
         ir().deleteAnnotations(Cu.cloneInto([a.key], reader._iframeWindow));

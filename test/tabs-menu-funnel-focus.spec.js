@@ -294,8 +294,8 @@ describe("Weavero -- List all Tabs: the funnel keeps its focus and its controls 
         assert.isTrue(shownHdr(me) && shownHdr(g), "both headers stay with nothing drawn");
         emptyRowKept("both excluded under the search");
         click(tick(g), { altKey: true });
-        click(tick(me), { altKey: true });
-        assert.strictEqual(wv._tabsMenuLibraryFilter.size, 0, "both undone from their ticks");
+        click(tick(me));
+        assert.deepEqual([...wv._tabsMenuLibraryFilter], [], "both undone from their ticks, by Alt+click and by a plain click on");
         assert.includeMembers(drawnIds(), tabIds, "the tabs back");
     });
 
@@ -426,6 +426,9 @@ describe("Weavero -- List all Tabs: the funnel keeps its focus and its controls 
         click(again, { altKey: true });
         assert.isFalse(wv._tabsMenuLibraryFilter.has(g), "undone from its chip");
         assert.include(drawnIds(), tabIds[2], "its tab back");
+        click(libChip(g), { altKey: true });
+        click(libChip(g));
+        assert.isFalse(wv._tabsMenuLibraryFilter.has(g), "a plain click on its excluded chip brings it back too");
     });
 
     it("the plugin's teardown gives Zotero's list its own height back, and leaves no plugin on its panel", async function () {

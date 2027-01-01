@@ -145,7 +145,7 @@ The column under the paper clip shows the kind of the best attachment, as in Zot
 
 The **Connections** tab of a researcher's page draws the people around them: their mentors and students, and those who sign papers with them. A green dot is one of your researchers, a ring somebody who is not. The closer two people stand, the more papers they signed together. The legend under the map names the lines: a mentor's, a student's, a co-author's.
 
-This tab is still on trial: it is on in the beta versions of Weavero and off in the others. To switch it on or off: *Settings → Weavero → Literature → [Researchers](#settings-researchers)*, *Connections tab in a researcher’s page*.
+This tab is on by default. To switch it off, or on again: *Settings → Weavero → Literature → [Researchers](#settings-researchers)*, *Connections tab in a researcher’s page*.
 
 - **Point** at a person for their mentors, their students and those they sign with; **click** them for how they are linked, their papers in common, *Open Researcher Page*, *Put in the Center* or *Add to Researchers*.
 - **How many people**: the slider over the map (*Show 240 of 2,107 people*) shows more or fewer co-authors. The family is always there, and the search finds the others.
@@ -167,7 +167,7 @@ A researcher you never looked up online has no such list yet: the Overview then 
 The Overview also filters the Publications: the chart's years, the co-authors, *Published in* and *In your collections*. The tooltip of its tab lists the gestures, and *Online Guide: Filters* in the page's **⋮** menu opens this section. They work on every part:
 
 - **Click**: show only these publications; click again to show all.
-- **Alt+click**: hide these publications; again to show them.
+- **Alt+click**: hide these publications; a click on hidden ones shows them again.
 - **Ctrl+click** (**⌘-click** on macOS): add these publications to the ones shown, or take them out.
 - **Shift+click** on the chart: every year from the last one clicked.
 - **Right-click**: a co-author's own page, or a collection shown in the library.
@@ -187,8 +187,8 @@ Weavero works without a key. A free key of your own gives you more requests to O
 
 ## Citing my work
 
-- Mark your own record with **This Is Me**: its **Citing Papers** section lists the papers in your libraries that cite your papers, read from the local index of [Citing Papers](references.md#cited-by), with the new ones in bold and **Mark as Seen**. Double-click a paper, or press **Enter**, to open it.
-- **Count as My Paper** (on a publication row or an item's context menu) decides which papers are yours; *File → **Citing My Work*** opens the section.
+- Mark your own record with **This Is Me**, in its right-click menu in the table or in the **⋮** menu of its page: its **Citing Papers** section lists the papers in your libraries that cite your papers, read from the local index of [Citing Papers](references.md#cited-by), with the new ones in bold and **Mark as Seen**. Double-click a paper, or press **Enter**, to open it.
+- **Count as My Paper** and **Not My Paper** decide which papers are yours: right-click one or several publications on your page, or an item in the items list. A publication you took out is gray, with *not counted* after its title.
 
 ## In Settings {#settings}
 
@@ -198,7 +198,7 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 
 - **Researchers**: A Researchers tab (File → Researchers) to build and check what you know about other researchers: their identifiers, position, institution and PhD, each fact with every source’s value side by side, so that you keep, reject or edit it; their PhD advisors and students, drawn as an academic family tree; their publications, marked in your libraries or not found in them. Add a researcher with Add Researcher in an author’s right-click menu, or build the list from the authors you follow. Weavero looks them up in OpenAlex, ORCID, theses.fr, IdRef, HAL, Europe PMC, zbMATH Open, INSPIRE-HEP, the ANR and Wikidata only when you click: the requests carry the researcher’s name and identifiers, or the DOI of the paper you added them from, and your own key if you set one. The records stay in Weavero’s data folder, never in your libraries.
 - **Researchers button in the collections pane’s toolbar**: A button in the toolbar above your collections that opens the Researchers tab, or brings it to the front when it is already open; **Ctrl/Cmd+click** opens it beside the library, in a split view. Right-click the button to hide it; this box brings it back.
-- **Connections tab in a researcher’s page**: A map of a researcher’s academic family and co-authors, beside the family tree. It is on in the beta versions of Weavero, and off in the others until you tick it. A change takes effect at once: off, the tab goes from the page and its own window closes if it is open.
+- **Connections tab in a researcher’s page**: A map of a researcher’s academic family and co-authors, beside the family tree. It is on by default. A change takes effect at once: off, the tab goes from the page and its own window closes if it is open.
 
 ### Your keys: OpenAlex and Semantic Scholar {#settings-keys}
 

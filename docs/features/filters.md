@@ -12,7 +12,7 @@ Narrow what a list shows without changing anything in your library: the items li
 
 ## The items-list filter
 
-A funnel `▼` next to the search box opens a compact filter panel; an accent dot marks the button while any filter is active. Click a facet to include it, **Alt+click to exclude** it (<kbd>Alt</kbd>+<kbd>Enter</kbd> from the keyboard). Filtering stays interactive on libraries of tens of thousands of items: a filter applies as fast as Zotero's own quick search narrows the list, or faster. The measured timings of all 39 filter configurations, the comparison with Zotero's own, and the method are in [`bench/`](https://github.com/mjthoraval/Weavero/blob/main/bench/README.md).
+A funnel `▼` next to the search box opens a compact filter panel; an accent dot marks the button while any filter is active. Click a facet to include it, **Alt+click to exclude** it (<kbd>Alt</kbd>+<kbd>Enter</kbd> from the keyboard); a click on an excluded one brings it back, and leaves the other exclusions. Every filter of Weavero follows this rule. Filtering stays interactive on libraries of tens of thousands of items: a filter applies as fast as Zotero's own quick search narrows the list, or faster. The measured timings of all 39 filter configurations, the comparison with Zotero's own, and the method are in [`bench/`](https://github.com/mjthoraval/Weavero/blob/main/bench/README.md).
 
 ### What it filters by
 
@@ -20,6 +20,10 @@ A funnel `▼` next to the search box opens a compact filter panel; an accent do
 - **Attachment file type**: PDF / EPUB / Snapshot / Image / Video / Web Link / Linked File / Other File.
 - **Item Type** (Zotero's list, plus icon-only chips for the types you use), and the **Standalone Note** and **Standalone Attachment** tiles.
 - **Parent flags**: *Has DOI*, *Has PMID*, *Has PMCID*, *Has URL*, *Has Abstract*, *Has Attachment File*.
+- **Item Has**: the small arrow beside the paperclip opens a line with one button per kind of file: PDF, EPUB, Snapshot, Image, Video, Other File. Click: the item has one; **Alt+click: it has none**, so Alt+click *PDF* finds the items without a PDF. Several clicked: one of them is enough; several Alt+clicked: the item has none of them; both can be on at once (a PDF but no EPUB). The line stays open until you close it, also after a restart; closed, a dot on the arrow says that one of its filters is still on.
+  - An item with only a **web link** has no file: it is among the items without a PDF, even when the link leads to one.
+  - A **PDF alone at the top of the list**, without a parent item, is in neither: the line, like the paperclip, looks for items, not files. *Attachment file type* and *Standalone Attachment* find it.
+  - A linked file counts as its kind; an attachment in the trash does not count.
 - **Retracted**: only the items that carry Zotero's red retraction mark in the items list (Alt+click: hide them), within any collection or search.
 - **In Multiple Libraries**: the items that have a linked copy in another library, for example after you dragged them to a group (Alt+click: those that have none). The item pane's *Libraries and Collections* section shows which libraries.
 - **Attachment and annotation flags**: *Has Edited Outline* (an outline you edited in the reader's Outline tab, not the document's own), *Has Bookmarks* (Weavero's document bookmarks), *Has Annotations*, *Has Embedded Annotations* (files with at least one annotation another program saved in the PDF), *Item Note*.
@@ -54,6 +58,18 @@ Select several collections or saved searches in the collections pane and Zotero 
 ## The reader's annotation filter
 
 A funnel `▼` in the PDF / EPUB reader's toolbar (next to *Find*) filters the open document's annotations by **type**, **color**, **has a comment**, **tags**, **author**, and whether they have a tag, a related item, a link, **item links** (the comment links another Zotero item) or **backlinks** (linked from another comment or note). Annotations filtered out disappear from both the sidebar list and the page, also with the sidebar collapsed. Alt+click a chip to exclude it; an accent dot marks the funnel while it filters, and a *hide all annotations* box is included. *Settings → Weavero → Reading → Annotations in the Reader → Funnel above the reader* turns this funnel off and on.
+
+Hiding annotations, or showing them again, can take undo steps away: *Undo* may then no longer take back what you did before. No annotation is lost. Choosing a color, a tag or an author, without excluding any, keeps the steps.
+
+### Excluding from the strip at the foot of the pane
+
+Zotero's strip of colors, tags and names at the foot of the annotations pane shows only what you click. With Weavero, **Alt+click** a value there to exclude it, as in the funnel: its annotations are hidden in the list and on the page. The strip and the funnel are one filter.
+
+- An excluded value stays in its place, crossed in red; a value that nothing shown has is faded. Click it, or Alt+click it again, to bring it back; the other excluded values stay excluded.
+- Right-click a value for *Exclude Color*, *Exclude Tag* or *Exclude Person*, and *Clear Exclusions* for all of them. From the keyboard: Alt+Enter on a value.
+- Annotations dragged onto a color or a tag take it, on an excluded one too: they are then hidden like the others.
+- Zotero draws no strip for a document with a single color or name and no tag; one appears there while something is excluded.
+- With the funnel above the reader switched off, the strip is Zotero's alone.
 
 ## The annotations pane's filter
 

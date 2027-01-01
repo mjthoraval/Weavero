@@ -190,7 +190,7 @@ export async function wvOutlineFromSdt(rd: any, meta?: WvOlMeta): Promise<WvOlSd
     // generated outline (as the reader shows them).
     let nodes = convert(items);
     const own = items.length > 0 && items.every((it: any) => it && it.source === "native");
-    // The PDF's own bookmarks all labelled alike (S426KUSL: the paper's title
+    // The PDF's own bookmarks all labelled alike (one paper: the paper's title
     // on each): named from the heading at each destination, or not offered
     // (MJT 2026-11-24, "Name from headings"). Otherwise exactly the file's.
     if (own) {

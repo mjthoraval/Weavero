@@ -1,12 +1,13 @@
 // The tools of a tab ON the line of the tabs, at its right end (taboneline150; MJT 2026-12-26, on the Grants, whose line under the
 // tabs held a search field and a funnel alone: "A lot of empty space. Optimize"): the search and the funnel of the Publications and
-// of the Grants, the buttons of the family tree; before them, what the list says of itself (the h-index, how far it was read). The
-// table starts right under the tabs, at the same height on the three. The same in the windows of the Publications and of the tree,
+// of the Grants, the buttons of the family tree; before them, what the list says of itself (how far the grants were read; in the
+// Publications' window, the citation figures: the page has them in its Overview, people-figures.ts). The table starts right under the tabs, at the same height on the three. The same in the windows of the Publications and of the tree,
 // on the line of their title.
 //
 // What there is no room for gives way as lib/people-ptools.ts says, by the widths measured at each change of the line or of what is
-// on it: the search field folds to its magnifier, which opens it over the line; what the list says takes a thin line under the tabs;
-// last, the tools go there, as before. The order of the keyboard is the document's: the tabs, their tools, the table.
+// on it: the search field folds to its magnifier, which opens it over the line; what the list says goes to the list's foot;
+// last, the tools go under the tabs. Nothing ever stands between the search field and the column headings but the filters that are on
+// (MJT 2026-12-29 23:16, on the thin line of figures that did: "Bad design"), as in Zotero's library. The order of the keyboard is the document's: the tabs, their tools, the table.
 //
 // A builder makes its row of tools and gives it to wvPpToolsPlace. A search field in it is `.wv-pp-search`; what the list says is in
 // `.wv-pp-tinfo` (`data-wv-pp-tspare`: it is read elsewhere too, so it goes when there is no room), filter tiles are
@@ -18,14 +19,12 @@ import { WvPtFit, WvPtRoom, wvPtFit, wvPtUnder } from "../lib/people-ptools";
 declare const Zotero: { debug(s: string): void };
 
 type Field = HTMLElement & { value?: string; inputField?: HTMLElement | null; placeholder?: string };
-interface At { head: HTMLElement; slot: HTMLElement; watch?: ResizeObserver }
+interface At { head: HTMLElement; slot: HTMLElement; foot: HTMLElement; body: HTMLElement; watch?: ResizeObserver }
 const places = new WeakMap<HTMLElement, At>();
 /** Between two things on the line, as at the end of the upper right column's tabs (people-ptabs.ts .wv-pp-uend). */
 const GAP = 8;
 /** The magnifier's button. */
 const MAG = 28;
-/** The letters of the thin line under the tabs, to those on the tabs' line. */
-const THIN = 0.95;
 /** Zotero's own search field at its widest (scss/elements/_quickSearchTextbox.scss). */
 const FIELD_MAX = 300;
 
@@ -81,12 +80,24 @@ ${FOLDED}[data-wv-pp-topen] .wv-pp-wsgroup > .wv-pp-search { position: absolute;
 .wv-pp-tinfo .wv-pp-wread > .wv-pp-wread-text { max-width: none; }
 /* Short: each figure's tooltip says where it comes from. Not with several sources: which number is whose must be read (fit). */
 .wv-pp-ptool[data-wv-pp-tinfo="short"] .wv-pp-tinfo .wv-pp-stat-src, .wv-pp-tinfo[data-wv-pp-tshort] .wv-pp-stat-src { display: none; }
-/* Under the tabs: the thin line of what the list says, or the tools themselves. */
+/* At the list's foot: what it says of itself, without room on the line. */
+.wv-pp-tfoot { flex: none; min-width: 0; margin: 8px 0; }
+.wv-pp-tfoot:not(:has(> .wv-pp-tinfo > :not([hidden], :empty))) { display: none; }
+.wv-pp-tfoot > .wv-pp-tinfo { flex-wrap: wrap; gap: 2px 20px; white-space: normal; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]) .wv-pp-stats { flex-wrap: wrap; row-gap: 0; min-width: 0; margin-inline-end: 0; }
+/* Several sources there: a figure under the same figure of the others, "–" for one a source does not give. */
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; gap: 2px 14px; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) > :not(.wv-pp-winfo), .wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) > .wv-pp-winfo > * { grid-column: 1 / -1; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) .wv-pp-stats { display: grid; grid-template-columns: subgrid; align-items: baseline; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) .wv-pp-stats > * { grid-row: 1; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) [data-wv-pp-stat="h"] { grid-column: 1; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) [data-wv-pp-stat="i10"], .wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) .wv-pp-stats:not(:has(> [data-wv-pp-stat="i10"]))::after { grid-column: 2; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) [data-wv-pp-stat="cites"] { grid-column: 3; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) .wv-pp-stats > .wv-pp-stat-src { grid-column: 4; align-self: baseline; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) .wv-pp-stats > .wv-pp-srcoff { grid-column: 5; }
+.wv-pp-tfoot > .wv-pp-tinfo:not([data-wv-pp-tmeas]):has(.wv-pp-stats ~ .wv-pp-stats) .wv-pp-stats:not(:has(> [data-wv-pp-stat="i10"]))::after { content: "–"; grid-row: 1; justify-self: end; }
+/* Under the tabs: the tools themselves. */
 .wv-pp-tslot { flex: none; min-width: 0; }
-.wv-pp-tslot > .wv-pp-tinfo { flex-wrap: wrap; row-gap: 2px; min-height: 18px; margin: 0 0 4px; white-space: normal; font-size: ${THIN}em; }
-.wv-pp-tslot > .wv-pp-tinfo:not([data-wv-pp-tmeas]) .wv-pp-stats { flex-wrap: wrap; row-gap: 0; min-width: 0; margin-inline-end: 0; }
-/* No room for it on one line: when it was read is in its tooltip; whose the figures are stays. */
-.wv-pp-tslot > .wv-pp-tinfo[data-wv-pp-tnodate]:not([data-wv-pp-tmeas]) .wv-pp-stat-date { display: none; }
 .wv-pp-tslot > .wv-pp-ptool { height: auto !important; min-height: 28px; padding: 0; margin: 0 0 4px; }
 /* One row when it fits by the least width of the field, which gives way in it (nowrap): wrapping goes by its full width. */
 .wv-pp-tslot > .wv-pp-ptool[data-wv-pp-twrap] > .wv-pp-tbrow { flex-wrap: wrap; row-gap: 4px; }
@@ -98,8 +109,8 @@ ${FOLDED}[data-wv-pp-topen] .wv-pp-wsgroup > .wv-pp-search { position: absolute;
 .wv-pp-ptool[data-wv-pp-tmeas] .wv-pp-tinfo, .wv-pp-ptool[data-wv-pp-tmeas] .wv-pp-tfind { display: none; }
 .wv-pp-ptool[data-wv-pp-tmeas] [data-wv-pp-ttile] { display: inline-flex; }
 .wv-pp-ptool[data-wv-pp-tmeas] .wv-pp-wsgroup > .wv-pp-search { display: flex; position: static; flex: none; width: ${FIELD_MAX}px; }
-/* In the letters of the tabs' line wherever it stands: else a width between the two answers one way there, the other here. */
-.wv-pp-tinfo[data-wv-pp-tmeas], .wv-pp-tslot > .wv-pp-tinfo[data-wv-pp-tmeas] { flex-wrap: nowrap; white-space: nowrap; font-size: 1em; }
+/* As on the tabs' line wherever it stands: else a width between the two answers one way there, the other here. */
+.wv-pp-tinfo[data-wv-pp-tmeas], .wv-pp-tfoot > .wv-pp-tinfo[data-wv-pp-tmeas] { flex-wrap: nowrap; gap: 0 14px; white-space: nowrap; }
 .wv-pp-thint { position: absolute; visibility: hidden; white-space: pre; }
 /* The tools of the tab shown alone; none while the lower part is folded to its tabs. */
 .wv-pp-bpane:not([data-wv-pp-ptab="works"]) > .wv-pp-sectitle > .wv-pp-ptool[data-wv-pp-toolsof="works"],
@@ -112,7 +123,7 @@ ${FOLDED}[data-wv-pp-topen] .wv-pp-wsgroup > .wv-pp-search { position: absolute;
 const wide = (e: Element | null | undefined): number => (e ? e.getBoundingClientRect().width : 0);
 const isOn = (t: Element): boolean => t.getAttribute("aria-pressed") === "true";
 const fieldOf = (tb: HTMLElement): Field | null => tb.querySelector<Field>(".wv-pp-wsgroup > .wv-pp-search");
-const infoOf = (tb: HTMLElement, at: At): HTMLElement | null => tb.querySelector<HTMLElement>(".wv-pp-tinfo") || at.slot.querySelector<HTMLElement>(":scope > .wv-pp-tinfo");
+const infoOf = (tb: HTMLElement, at: At): HTMLElement | null => tb.querySelector<HTMLElement>(".wv-pp-tinfo") || at.foot.querySelector<HTMLElement>(":scope > .wv-pp-tinfo");
 
 /** The row of tools of `tab` in the section or the pane `sec`, on its head or under it; null when it has none. */
 export function wvPpToolsOf(sec: Element | null, tab: string): HTMLElement | null {
@@ -121,18 +132,18 @@ export function wvPpToolsOf(sec: Element | null, tab: string): HTMLElement | nul
 
 /** The tools of `tab` taken out of `sec`, with the place kept for them under the tabs. */
 export function wvPpToolsDrop(sec: Element | null, tab: string) {
-    for (const el of sec ? Array.from(sec.querySelectorAll<HTMLElement>(".wv-pp-ptool[data-wv-pp-toolsof='" + tab + "'], .wv-pp-tslot[data-wv-pp-toolsof='" + tab + "']")) : []) {
+    for (const el of sec ? Array.from(sec.querySelectorAll<HTMLElement>(".wv-pp-ptool[data-wv-pp-toolsof='" + tab + "'], :is(.wv-pp-tslot, .wv-pp-tfoot)[data-wv-pp-toolsof='" + tab + "']")) : []) {
         unwatch(el);
         el.remove();
     }
 }
 const unwatch = (el: HTMLElement) => { const at = places.get(el); if (at && at.watch) at.watch.disconnect(); places.delete(el); };
 
-/** The row `tb` gone from wherever it was placed, with its place under the tabs and what stands there. */
+/** The row `tb` gone from wherever it was placed, with its places under the tabs and at the list's foot, and what stands there. */
 export function wvPpToolsLeave(tb: HTMLElement) {
     const at = places.get(tb);
     unwatch(tb);
-    if (at) at.slot.remove();
+    if (at) { at.slot.remove(); at.foot.remove(); }
     tb.remove();
 }
 
@@ -146,22 +157,22 @@ export function wvPpToolsInfo(tb: HTMLElement): HTMLElement {
 }
 
 /** The tools `tb` of `tab` on the line of the tabs of `sec` (its `.wv-pp-sectitle`), in the place of those there; `body`: the tab's
- *  content, at whose start is the place under the tabs. A row kept through a redraw of the page is placed again. */
+ *  content, at whose start is the place under the tabs, and at whose end the list's foot. A row kept through a redraw of the page is placed again. */
 export function wvPpToolsPlace(sec: HTMLElement, body: HTMLElement, tab: string, tb: HTMLElement) {
     const doc = sec.ownerDocument, win = doc.defaultView, head = sec.querySelector<HTMLElement>(":scope > .wv-pp-sectitle");
-    const had = places.get(tb), info0 = had && had.slot.querySelector(":scope > .wv-pp-tinfo"), row0 = tb.querySelector(":scope > .wv-pp-tbrow") || tb;
+    const had = places.get(tb), info0 = had && had.foot.querySelector(":scope > .wv-pp-tinfo"), row0 = tb.querySelector(":scope > .wv-pp-tbrow") || tb;
     if (info0) row0.insertBefore(info0, row0.firstChild);
     wvPpToolsLeave(tb);
     wvPpToolsDrop(sec, tab);
-    const slot = wvHtmlEl(doc, "div", "wv-pp-tslot", undefined) as HTMLElement;
-    for (const el of [tb, slot]) el.setAttribute("data-wv-pp-toolsof", tab);
+    const slot = wvHtmlEl(doc, "div", "wv-pp-tslot", undefined) as HTMLElement, foot = wvHtmlEl(doc, "div", "wv-pp-tfoot", undefined) as HTMLElement;
+    for (const el of [tb, slot, foot]) el.setAttribute("data-wv-pp-toolsof", tab);
     tb.classList.add("wv-pp-ptool");
     // Under the title when the content is the section itself (the tree's window).
     if (body === sec && head) head.after(slot); else body.insertBefore(slot, body.firstChild);
     if (!head || !win) { slot.appendChild(tb); return; }
     // Before Bring Back, which is drawn at the line's end.
     head.insertBefore(tb, head.querySelector(":scope > .wv-pp-popbtn"));
-    const f = fieldOf(tb), at: At = { head, slot };
+    const f = fieldOf(tb), at: At = { head, slot, foot, body };
     places.set(tb, at);
     if (f && !tb.querySelector(".wv-pp-tfind")) magnifier(tb, f);
     const again = () => { if (tb.isConnected) wvPpToolsFit(tb); else if (at.watch) at.watch.disconnect(); };
@@ -285,7 +296,7 @@ function fit(tb: HTMLElement, at: At) {
     const inner = cs ? wide(head) - (parseFloat(cs.paddingInlineStart) || 0) - (parseFloat(cs.paddingInlineEnd) || 0) : 0;
     const o = cs && on.line ? wvPtUnder(w, Math.min(inner, slotWide(at.slot) || inner)) : on;
     if (field) { tb.style.setProperty("--wv-pp-tfield", field + "px"); tb.style.setProperty("--wv-pp-tmag", MAG + "px"); }
-    draw(tb, at, info, tiles, o, !!cs && whole * THIN > inner);
+    draw(tb, at, info, tiles, o);
 }
 
 /** What the tiles' card has before its first tile and after its last. */
@@ -294,8 +305,8 @@ function cardEdges(tile: HTMLElement): number {
     return cs ? (parseFloat(cs.paddingInlineStart) || 0) + (parseFloat(cs.paddingInlineEnd) || 0) : 0;
 }
 
-function draw(tb: HTMLElement, at: At, info: HTMLElement | null, tiles: HTMLElement[], o: WvPtFit, nodate: boolean) {
-    const { head, slot } = at, doc = tb.ownerDocument;
+function draw(tb: HTMLElement, at: At, info: HTMLElement | null, tiles: HTMLElement[], o: WvPtFit) {
+    const { head, slot, foot, body } = at, doc = tb.ownerDocument;
     const attr = (name: string, v: string) => { if (tb.getAttribute(name) !== v) { if (v) tb.setAttribute(name, v); else tb.removeAttribute(name); } };
     // Put elsewhere in the document, what has the keys loses them.
     const ae = doc.activeElement as HTMLElement | null, keys = ae && (tb.contains(ae) || (info && info.contains(ae))) ? ae : null;
@@ -307,10 +318,14 @@ function draw(tb: HTMLElement, at: At, info: HTMLElement | null, tiles: HTMLElem
     if (o.line) put(tb, slot, null); else put(tb, head, head.querySelector(":scope > .wv-pp-popbtn"));
     if (info) {
         const row = tb.querySelector<HTMLElement>(":scope > .wv-pp-tbrow") || tb;
-        if (o.info === "under") put(info, slot, slot.firstChild); else put(info, row, row.firstChild);
-        wvSetBoolAttr(info, "data-wv-pp-tnodate", nodate);
+        if (o.info === "foot") {
+            // After the list, also for the keys: what is drawn after the tools comes before it.
+            if (body.lastElementChild !== foot) { body.appendChild(foot); moved = true; }
+            put(info, foot, null);
+        }
+        else { put(info, row, row.firstChild); foot.remove(); }
     }
-    attr("data-wv-pp-tinfo", o.info === "under" ? "" : o.info || (info ? "none" : ""));
+    attr("data-wv-pp-tinfo", o.info === "foot" ? "" : o.info || (info ? "none" : ""));
     attr("data-wv-pp-tfield", o.field ? "" : "mag");
     wvSetBoolAttr(tb, "data-wv-pp-twrap", !!o.wrap);
     if (o.field) tb.removeAttribute("data-wv-pp-topen");

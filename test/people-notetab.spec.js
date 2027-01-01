@@ -49,7 +49,7 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
 
     const edIn = (w) => { const t = wv._wvPeopleTabOf(w); return t && w.document.getElementById(t.id).querySelector(":scope > .wv-pp-notehost > note-editor"); };
     const ed = () => edIn(win);
-    const frame = (w = win) => { const e = edIn(w); return e && e.querySelector("iframe"); };
+    const frame = (w = win) => { const e = edIn(w); return e && e.querySelector("iframe#editor-view"); };
     const page = (code, w = win) => wvT.pageEval(frame(w).contentWindow, "(function () { const ed = window._currentEditorInstance, v = ed._editorCore.view; " + code + " })()");
     const edLines = (w = win) => JSON.parse(String(page("const a = []; v.state.doc.forEach((n) => a.push(n.textContent.replace(/\\u00a0/g, ' '))); return JSON.stringify(a);", w)));
     const edText = (w = win) => edLines(w).join("\n");

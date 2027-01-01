@@ -25,6 +25,8 @@
 //  8. the citation popup shows the entry with Weavero's rows; the click and a modified
 //     click go to the entry (B8); 8b: the same from real events -- a click lands on the
 //     entry under Zotero's mark (5 s), Tab reaches the citation, Enter opens its popup;
+//     8d: in a caption (text the finder skips) Zotero's links on a name, to every work with
+//     that name, give way to the one work of the names and the year;
 //  9. References switched off then on with a reader open composes again (B2);
 // 10. the reader's teardown gives Zotero's page back;
 // 11. a figure reference: the PDF's link on its number stretched over "Figure 4(a)", an
@@ -117,8 +119,8 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         "[4] M. Dunn, Jets from bursting bubbles, J. Test Mech. 840 (2019) 33."]
         .map((text, k) => ({ label: "[" + (k + 1) + "]", text, rects: [entryRect(k)] }));
     const AY = ["Thoranel, M.-J. & Thoroddsen, S. T. 2013 Contraction of an air disk caught between two liquid surfaces. Phys. Rev. E 88, 061001.",
-        "Keller, J. B. & Miksis, M. 1983 Bubble oscillations of large amplitude. J. Acoust. Soc. Am. 68, 628-633.",
-        "Lawrie, J. B. 1990 Surface tension driven flow in a wedge. Q. J. Mech. Appl. Maths 43, 251-273."]
+        "Kelvor, J. B. & Mikvas, M. 1983 Bubble oscillations of large amplitude. J. Acoust. Soc. Am. 68, 628-633.",
+        "Larvie, J. B. 1990 Surface tension driven flow in a wedge. Q. J. Mech. Appl. Maths 43, 251-273."]
         .map((text, k) => ({ text, rects: [entryRect(k)] }));
     /** An entry's position, as Weavero hands it to the reader (lib/ref-dest.ts wvRefEntryPosition). */
     const posOf = (e) => ({ pageIndex: e.rects[0][0], rects: [e.rects[0].slice(1)] });
@@ -194,6 +196,7 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         assert.strictEqual(String(a[0].references[0].text), NUM[1].text, "entry [2]'s text");
         assert.deepEqual(JSON.parse(JSON.stringify(a[0].references[0].position)), posOf(NUM[1]), "entry [2]'s place");
         assert.strictEqual(a[0].references[0].chars.length, NUM[1].text.length, "its characters, as Zotero's references carry them");
+        assert.match(String(a[0].references[0].sourceKey), /^wv:/, "a key of its own (zotero/reader#265)");
     });
 
     it("2. nothing is added without structure data, nor with References off (D1, D4)", async function () {
@@ -239,7 +242,7 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
     });
 
     it("5. one area per line, as Zotero's, and the PDF's year link inside it dropped (A4)", function () {
-        const B = build(["as in (Thoranel & Thoroddsen 2013; and Keller &", "Miksis (1983) showed it"]);
+        const B = build(["as in (Thoranel & Thoroddsen 2013; and Kelvor &", "Mikvas (1983) showed it"]);
         use(AY);
         const link = { type: "internal-link", source: "annotation", position: { pageIndex: 906, rects: [B.box("2013;")] }, destinationPosition: posOf(AY[0]) };
         const out = compose(906, pdOf(B, [link]));
@@ -250,7 +253,7 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         assert.lengthOf(r0, 1);
         assert.isTrue(near(r0[0], B.box("Thoranel & Thoroddsen 2013")), "from the first name to the year: " + JSON.stringify(r0));
         assert.strictEqual(String(a[1].references[0].text), AY[1].text);
-        assert.lengthOf(rects(a[1]), 2, "\"Keller &\" / \"Miksis (1983)\": a rect per line");
+        assert.lengthOf(rects(a[1]), 2, "\"Kelvor &\" / \"Mikvas (1983)\": a rect per line");
         assert.notOk(Array.from(out.overlays).some((o) => o.type === "internal-link" && o.source === "annotation"), "the year's own link is dropped");
     });
 
@@ -321,6 +324,74 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
         finally { try { wv._wvRefsEntriesNow.delete(FAKE); } catch (e) {} }
     });
 
+    it("7b. a paper of several pages: the page in sight at once, each other one in a task of its own, the nearest first", async function () {
+        const FAKE = 900002000 + Math.floor(Math.random() * 1000), own = Object.prototype.hasOwnProperty.call(wv, "_wvCzTurn"), turn = wv._wvCzTurn, per = [];
+        try {
+            wv._wvRefsEntriesNow && wv._wvRefsEntriesNow.delete(FAKE);
+            const { sd, st } = stubDoc([0, 1, 2, 3, 4].map((k) => pdOf(build(["page " + k + ", as shown in [2] here"]))));
+            const order = () => st.calls.map((c) => c.i);
+            wv._wvCzInSight = () => 3;
+            wv._wvWireCiteZones({ itemID: FAKE, _internalReader: { _primaryView: { _documentData: sd } } });
+            assert.isOk(await wvT.waitFor(() => st.calls.length >= 5, 5000, 20), "fixture: wired, every page given once: " + order());
+            if (turn) wv._wvCzTurn = function (d) { const n = st.calls.length; turn.call(this, d); per.push(st.calls.length - n); };
+
+            st.calls.length = 0;
+            use(NUM, FAKE);
+            wv._wvCzRefreshDoc(sd);
+            assert.deepEqual(order(), [3], "the page in sight, and no other in this task");
+            assert.isOk(await wvT.waitFor(() => st.calls.length >= 5, 5000, 20), "all of them: " + order());
+            assert.deepEqual(order(), [3, 2, 4, 1, 0], "the nearest first");
+            assert.isAtMost(Math.max(...per), 1, "one a task: " + per);
+            for (let k = 0; k < 5; k++) assert.lengthOf(added(sd.pages[k]), 1, "page " + k);
+
+            // A press between two pages: the others once it is over. (No references any more: a list only forgotten keeps its citations a while, cite-noflash 18.)
+            use([], FAKE);
+            st.calls.length = 0;
+            wv._wvCzRefreshDoc(sd);
+            st.active = true;
+            await wvT.sleep(300);   // fixed-wait: what must not come
+            assert.deepEqual(order(), [3], "nothing composed while the pointer is down");
+            st.active = false;
+            assert.isOk(await wvT.waitFor(() => st.calls.length >= 5, 5000, 20), "the others then: " + order());
+
+            // A teardown in the middle: all that is left in its own task, nothing after it.
+            use(NUM, FAKE);
+            st.calls.length = 0;
+            wv._wvCzRefreshDoc(sd);
+            wv._wvCzRecompose(sd, { quiet: true });
+            assert.sameMembers(order(), [0, 1, 2, 3, 4], "every page, at once");
+            await wvT.sleep(200);   // fixed-wait: what must not come
+            assert.lengthOf(st.calls, 5, "none left for later");
+        }
+        finally {
+            delete wv._wvCzInSight;
+            if (own) wv._wvCzTurn = turn; else delete wv._wvCzTurn;
+            try { wv._wvRefsEntriesNow.delete(FAKE); } catch (e) { Zotero.debug("[wv-test] cite-find 7b: " + e); }
+        }
+    });
+
+    it("7c. a paper just opened: a press that begins after its first page holds the others back until it is over", async function () {
+        const FAKE = 900003000 + Math.floor(Math.random() * 1000);
+        try {
+            wv._wvRefsEntriesNow && wv._wvRefsEntriesNow.delete(FAKE);
+            const { sd, st } = stubDoc([0, 1, 2, 3].map((k) => pdOf(build(["page " + k + ", as shown in [2] here"]))));
+            const order = () => st.calls.map((c) => c.i);
+            wv._wvCzInSight = () => 1;
+            wv._wvWireCiteZones({ itemID: FAKE, _internalReader: { _primaryView: { _documentData: sd } } });
+            st.active = true;
+            await wvT.sleep(300);   // fixed-wait: what must not come
+            assert.deepEqual(order(), [1], "the page in sight before the press, nothing under it");
+            st.active = false;
+            assert.isOk(await wvT.waitFor(() => st.calls.length >= 4, 5000, 20), "the others then: " + order());
+            assert.deepEqual(order(), [1, 0, 2, 3], "each once, the nearest first");
+            assert.isTrue(st.calls.every((c) => c.sc), "told as changed: this is what drops a popup under a press");
+        }
+        finally {
+            delete wv._wvCzInSight;
+            try { wv._wvRefsEntriesNow.delete(FAKE); } catch (e) { Zotero.debug("[wv-test] cite-find 7c: " + e); }
+        }
+    });
+
     it("8. the citation popup shows the entry with Weavero's rows; a click goes to the entry, a modified click too (B8)", async function () {
         await wv._wvRefsIndexEnsure();
         const B = build(["as shown in [1] in the plate case"]);
@@ -353,6 +424,82 @@ describe("Weavero — the citations and references Zotero misses (citefind)", fu
             try { pv._onSetOverlayPopup(null); } catch (e) {}
             pages[0] = old;
         }
+    });
+
+    it("8c. two citations a hair over each other: Weavero's stops at its neighbour's edge and still answers right beside it, Zotero's is not touched (refpopup359)", function () {
+        const B = build(["see [1] here", "and [3] too"], 120);
+        // The second line 1 pt over the first one.
+        for (const c of B.chars) if (c.rect[1] < 115) { c.rect[1] += 5; c.rect[3] += 5; }
+        const one = B.box("[1]"), three = B.box("[3]"), x = (one[0] + one[2]) / 2;
+        assert.deepEqual([one[1], three[3]], [120, 121], "the fixture");
+        use(NUM);
+        const out = compose(0, pdOf(B)), a = added(out);
+        assert.deepEqual(a.map((o) => rects(o)), [[[one[0], 121, one[2], one[3]]], [three]], "the first is cut, the second whole");
+        const old = pv._pdfPages[0];
+        pv._pdfPages[0] = out;
+        try {
+            const at = (y) => Cu.waiveXrays(pv._getSelectableOverlay(Cu.cloneInto({ pageIndex: 0, rects: [[x, y, x, y]] }, g)));
+            assert.strictEqual(at(121.2), a[0], "right above the cut edge: [1]");
+            assert.strictEqual(at(120.8), a[1], "right under it: [3]");
+            for (const [y, e] of [[121.2, NUM[0]], [120.8, NUM[2]]]) {
+                const t = wv._wvLinkClickTarget(pv, at(y));
+                assert.deepEqual(t && JSON.parse(JSON.stringify(t.position)), posOf(e), "a click there goes to its entry");
+            }
+        }
+        finally { pv._pdfPages[0] = old; }
+        assert.strictEqual(added(compose(0, pdOf(B)))[0], a[0], "composed again: the same object (B1)");
+        // Its neighbour is Zotero's own.
+        use(NUM);
+        const pd = pdOf(B, [zCite(917, three, NUM[2])]), l = Array.from(compose(917, pd).overlays);
+        assert.include(l, Cu.waiveXrays(pd).overlays[0], "Zotero's own object, as it was");
+        assert.deepEqual(l.filter((o) => o._wvCiteAdded).map((o) => rects(o)), [[[one[0], 121, one[2], one[3]]]], "Weavero's is the one cut");
+    });
+
+    it("8d. a citation in a caption, its name linked by Zotero to every work with that name: a click goes to the one work of the names and the year (wrongwork364)", async function () {
+        const list = ["Larvie, J. B., Kelvor, J. B. & Mikvas, M. 1990 Flow in a wedge. Q. J. Mech. Appl. Maths 41, 318-340.",
+            "Larvie, J. B., Kelvor, J. B. & Mikvas, M. 1994 Flow in a cone. Q. J. Mech. Appl. Maths 47, 1-20.",
+            "Mikvas, M., Larvie, J. B. & Kelvor, J. B. 1997 Flow in a jar. Q. J. Mech. Appl. Maths 50, 1-20."]
+            .map((text, k) => ({ text, rects: [entryRect(k)] }));
+        const B = build(["Flow in a cone.", "From Larvie et al. (1994)"], 134);
+        // The caption's line is marked by Zotero itself, on the copy of the characters its composePage makes
+        // from the page's structure data: a mark on the page handed in is one Weavero never reads (until
+        // 2026-12-30 this case did that, and ran as body text).
+        assert.isOk(await wvT.waitFor(() => dd._semanticDocument, 20000), "Zotero's structure document");
+        const inCaption = (pi, pd) => {
+            const had = Object.prototype.hasOwnProperty.call(dd._semanticPages, pi), was = dd._semanticPages[pi];
+            dd._semanticPages[pi] = Cu.cloneInto({ pageIndex: pi, overlays: [], textFlowRects: { auxiliary: [[0, 119, 612, 131]] } }, g);
+            try {
+                const o = compose(pi, pd);
+                assert.strictEqual(Array.from(o.chars).filter((c) => c.flowClass === "auxiliary").map((c) => c.c).join(""), "FromLarvieetal.(1994)", "the fixture: the second line alone is a caption");
+                return o;
+            }
+            finally { if (had) dd._semanticPages[pi] = was; else delete dd._semanticPages[pi]; }
+        };
+        const all = zCite(0, B.box("Larvie"), list[0]);
+        all.references = list.map((e) => ({ text: e.text, position: posOf(e) }));
+        const year = zCite(0, B.box("1994"), list[1]);
+        use(list);
+        const out = inCaption(0, pdOf(B, [all, year])), a = added(out);
+        assert.deepEqual(a.map((o) => Array.from(o.references, (r) => String(r.text))), [[list[1].text]], "one citation added, of one work");
+        assert.lengthOf(Array.from(out.overlays).filter((o) => o.type === "citation"), 1, "Zotero's two left out");
+        const old = pv._pdfPages[0];
+        pv._pdfPages[0] = out;
+        try {
+            for (const s of ["Larvie", "et al.", "1994"]) {
+                const b = B.box(s), x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2;
+                const hit = Cu.waiveXrays(pv._getSelectableOverlay(Cu.cloneInto({ pageIndex: 0, rects: [[x, y, x, y]] }, g)));
+                assert.strictEqual(hit, a[0], "the pointer on \"" + s + "\" meets it");
+                assert.deepEqual(JSON.parse(JSON.stringify(hit.references[0].position)), posOf(list[1]), "a click on \"" + s + "\" goes to the work of 1994");
+                const t = wv._wvLinkClickTarget(pv, hit);
+                assert.deepEqual(t && JSON.parse(JSON.stringify(t.position)), posOf(list[1]), "a modified click too");
+            }
+        }
+        finally { pv._pdfPages[0] = old; }
+        // The same caption, Zotero's links right: they stay.
+        use(list);
+        const right = pdOf(B, [zCite(918, B.box("Larvie"), list[1])]), kept = inCaption(918, right);
+        assert.lengthOf(added(kept), 0, "nothing added");
+        assert.include(Array.from(kept.overlays), Cu.waiveXrays(right).overlays[0], "Zotero's own object, as it was");
     });
 
     it("9. References switched off then on with a reader open: the pages composed again without, then with, the additions (B2)", async function () {

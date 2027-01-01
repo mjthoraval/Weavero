@@ -147,14 +147,162 @@ describe("undo: the two halves of a move stay together", () => {
         }
     });
 
-    it("a half covered by a later step still stays in place, and the move can be redone", async () => {
+    // Until 2026-12-29 the half that could run ran alone: the bookmark was in no list, or in both.
+    for (const [name, from, to] of [["library to document", LIB, DOC], ["document to library", DOC, LIB]]) {
+        for (const dir of ["undo", "redo"] as const) {
+            it(name + ": the " + dir + " waits while a later step covers one half; that step gone, both halves run", async () => {
+                for (const covered of [from, to]) {
+                    const other = covered === from ? to : from, id = covered === to ? "X'" : "X", run = dir === "undo" ? "_wvUndo" : "_wvRedo";
+                    for (const l of [LIB, DOC]) { lists[l].clear(); wv._wvUndoClear(l); }
+                    lists[from].add("X");
+                    if (dir === "redo") write(covered, [], [], { ids: [id], label: "rename" });
+                    await move(from, to, "X");
+                    if (dir === "undo") write(covered, [], [], { ids: [id], label: "rename" });
+                    else { await wv._wvUndo(other); await wv._wvUndo(covered); }
+                    const was = where("X"), had = [labels(LIB, dir), labels(DOC, dir)], what = "covered in the " + (covered === LIB ? "library" : "document");
+                    assert.lengthOf(was, 1, "fixture");
+                    const stop = wv._wvUndoStop(other, dir);
+                    assert.deepEqual([stop && stop.scope, stop && stop.step.label], [covered, "rename"], what + ": the step in the way, and its list");
+                    assert.isNull(await wv[run](other), what + ": it does not say that it was done");
+                    assert.deepEqual(where("X"), was, what + ": the bookmark is where it was");
+                    assert.deepEqual([labels(LIB, dir), labels(DOC, dir)], had, what + ": both halves stay on offer");
+                    assert.strictEqual(await wv[run](covered), "rename");
+                    assert.isNull(wv._wvUndoStop(other, dir), what + ": nothing in the way");
+                    assert.isString(await wv[run](other));
+                    assert.deepEqual(where("X"), [dir === "undo" ? from : to], what + ": both halves");
+                }
+            });
+        }
+    }
+
+    it("of several later steps the newest is named, the first to go", async () => {
         lists[LIB].add("X");
         await move(LIB, DOC, "X");
         write(DOC, [], [], { ids: ["X'"], label: "rename" });
-        assert.isString(await wv._wvUndo(LIB));
-        assert.deepEqual(labels(DOC, "undo"), ["rename", "+X'-"]);
-        assert.isString(await wv._wvRedo(LIB));
+        write(DOC, ["Z"], [], { label: "another bookmark" });
+        write(DOC, [], [], { ids: ["X'"], label: "color" });
+        write(DOC, ["W"], [], { label: "one more" });
+        assert.strictEqual(wv._wvUndoStop(LIB, "undo").step.label, "color");
+        assert.isNull(wv._wvUndoStop(DOC, "undo"), "the document's last step has nothing in its way");
+    });
+
+    it("a later step comes while the first half runs: it is taken back, both halves stay on offer", async () => {
+        lists[LIB].add("X");
+        const during = { undo: (d: Data) => { lists[LIB].add("X"); write(DOC, [], [], { ids: ["X'"], label: "rename" }); void d; }, redo: () => { lists[LIB].delete("X"); }, ids: () => ["X"] };
+        wv._wvUndoRegisterType("during", during);
+        await wv._wvUndoBatch(() => { write(DOC, ["X'"], []); write(LIB, [], ["X"], { type: "during", label: "out" }); });
+        assert.isNull(await wv._wvUndo(LIB));
+        assert.deepEqual(where("X"), [DOC], "still moved");
+        assert.deepEqual([labels(LIB, "undo"), labels(DOC, "undo"), labels(LIB, "redo")], [["out"], ["rename", "+X'-"], []]);
+    });
+
+    it("the other list's own step is still running: nothing runs, nothing is lost", async () => {
+        lists[LIB].add("X");
+        await move(LIB, DOC, "X");
+        let end: () => void = () => {};
+        const gate = new Promise<void>((r) => { end = r; });
+        wv._wvUndoRegisterType("long", { undo: () => gate, redo() {}, ids: () => ["L"] });
+        write(DOC, [], [], { type: "long", label: "long" });
+        const long = wv._wvUndo(DOC);
+        assert.isNull(await wv._wvUndo(LIB));
         assert.deepEqual(where("X"), [DOC]);
+        end();
+        assert.strictEqual(await long, "long");
+        assert.isString(await wv._wvUndo(LIB));
+        assert.deepEqual(where("X"), [LIB], "now both halves");
+    });
+
+    // Another action while an undo or a redo still writes: `at` is the list whose half waits for it.
+    const meanwhile = async (dir: "undo" | "redo", from: string, at: string, act: () => unknown) => {
+        for (const l of [LIB, DOC]) { lists[l].clear(); wv._wvUndoClear(l); }
+        lists[LIB].add("X");
+        let on = false;
+        const h = (take: "puts" | "takes", put: "puts" | "takes") => async (d: Data) => {
+            for (const x of d[take]) lists[d.list].delete(x);
+            for (const x of d[put]) lists[d.list].add(x);
+            await Promise.resolve();
+            if (on && d.list === at) { on = false; await act(); }
+        };
+        wv._wvUndoRegisterType("async", { undo: h("puts", "takes"), redo: h("takes", "puts"), ids: (d: Data) => [...d.puts, ...d.takes] });
+        await wv._wvUndoBatch(() => { write(DOC, ["X"], [], { type: "async", label: "a" }); write(LIB, [], ["X"], { type: "async", label: "a" }); });
+        if (dir === "redo") await wv._wvUndo(LIB);
+        on = true;
+        const said = await (dir === "undo" ? wv._wvUndo(from) : wv._wvRedo(from));
+        assert.isFalse(on, "fixture: the action came meanwhile");
+        for (const l of [LIB, DOC]) assert.isFalse(wv._wvUndoStacks().get(l).busy);
+        return said;
+    };
+    const has = () => [LIB, DOC].filter((l) => lists[l].has("X"));
+    const back = () => wv._wvUndoBatch(() => { write(LIB, ["X"], [], { label: "b" }); write(DOC, [], ["X"], { label: "b" }); });
+
+    it("while the first half of a redo runs, a new action drops the other half: taken back, nothing on offer", async () => {
+        for (const [from, other] of [[LIB, DOC], [DOC, LIB]]) {
+            assert.isNull(await meanwhile("redo", from, from, () => { write(other, ["N"], [], { label: "new" }); }));
+            assert.deepEqual(has(), [LIB], "from " + from);
+            assert.deepEqual([labels(LIB, "redo"), labels(DOC, "redo")], [[], []]);
+        }
+    });
+
+    it("the first list waits for the other half: a second key meanwhile does nothing", async () => {
+        for (const [from, other] of [[LIB, DOC], [DOC, LIB]]) {
+            let second: unknown = "none";
+            assert.strictEqual(await meanwhile("undo", from, other, async () => { second = await wv._wvRedo(from); }), "a");
+            assert.isNull(second);
+            assert.deepEqual(has(), [LIB], "from " + from);
+            assert.strictEqual(await wv._wvRedo(from), "a", "and the redo after it");
+            assert.deepEqual(has(), [DOC]);
+        }
+    });
+
+    it("the same thing moved again while its undo runs: the newer move stands, and can be undone", async () => {
+        for (const from of [LIB, DOC]) {
+            await meanwhile("undo", from, from, back);
+            assert.deepEqual(has(), [LIB], "from " + from);
+            assert.deepEqual([labels(LIB, "undo"), labels(DOC, "undo"), labels(LIB, "redo"), labels(DOC, "redo")], [["b"], ["b"], [], []]);
+            assert.strictEqual(await wv._wvUndo(DOC), "b");
+            assert.deepEqual(has(), [DOC]);
+        }
+    });
+
+    it("moved again while the last half of a redo runs: the redone step goes under the newer one, neither waits for the other", async () => {
+        for (const [from, other] of [[LIB, DOC], [DOC, LIB]]) {
+            await meanwhile("redo", from, other, back);
+            assert.deepEqual([labels(LIB, "undo"), labels(DOC, "undo")], [["b", "a"], ["b", "a"]], "from " + from);
+            assert.deepEqual(has(), [LIB]);
+            assert.strictEqual(await wv._wvUndo(from), "b");
+            assert.deepEqual(has(), [DOC]);
+            assert.strictEqual(await wv._wvUndo(from), "a");
+            assert.deepEqual(has(), [LIB]);
+        }
+    });
+
+    it("undone from both lists at the same moment: it runs once, and can be redone", async () => {
+        for (const [from, other] of [[LIB, DOC], [DOC, LIB]]) {
+            let second: unknown = "none";
+            assert.strictEqual(await meanwhile("undo", from, from, async () => { second = await wv._wvUndo(other); }), "a");
+            assert.isNull(second);
+            assert.deepEqual(has(), [LIB], "from " + from);
+            assert.strictEqual(await wv._wvRedo(other), "a");
+            assert.deepEqual(has(), [DOC]);
+        }
+    });
+
+    it("another thing moved between the same two folders while the undo runs: both halves are done, both histories say the same", async () => {
+        for (const from of [LIB, DOC]) {
+            // The folder (F) is what the two steps share; Y goes the way X went.
+            await meanwhile("undo", from, from, () => wv._wvUndoBatch(() => {
+                write(DOC, ["Y"], [], { label: "b", ids: ["Y", "F", "X"] }); write(LIB, [], ["Y"], { label: "b", ids: ["Y", "F", "X"] });
+            }));
+            assert.deepEqual(has(), [LIB], "from " + from);
+            assert.deepEqual([LIB, DOC].filter((l) => lists[l].has("Y")), [DOC]);
+            assert.deepEqual([labels(LIB, "undo"), labels(DOC, "undo"), labels(LIB, "redo"), labels(DOC, "redo")], [["b"], ["b"], [], []]);
+        }
+    });
+
+    it("a cover of the same gesture does not count: there is no step of the user's to undo first", async () => {
+        await wv._wvUndoBatch(() => { write(LIB, [], ["X"]); write(DOC, ["X'"], []); write(DOC, [], [], { ids: ["X'"], label: "same gesture" }); });
+        assert.isNull(wv._wvUndoStop(LIB, "undo"));
+        assert.isString(await wv._wvUndo(LIB));
     });
 
     it("a half that fails takes the older steps that need it along, and their other halves", async () => {

@@ -77,6 +77,42 @@ describe("Weavero — tab-group editor: features first, information last", () =>
         assert.strictEqual(labels[labels.length - 1], "Delete group", "the destructive action stays last among the actions");
     });
 
+    // colllink366 (2026-12-30): the entry counted the members, also those that have no link to copy.
+    it("\"Copy N links in group\" counts the links it copies, and is not there when no tab has one", async () => {
+        const anchor = win.document.getElementById("zotero-tb-search") || win.document.documentElement;
+        const g2 = wv._tabGroupCreate("WV spec links group", "red"), made = [];
+        const str = (count) => Zotero.Weavero.lib.wvStr("weavero-menu-groupeditor-copy-links", { count });
+        /** The entry's row with these tabs in the group, null without one. */
+        const row = (items) => {
+            const groups = wv._tabGroupsGet();   // read from the setting, a new copy each time
+            groups.find((x) => x.id === g2.id).members = items.map((i) => ({ libraryID: i.libraryID, itemKey: i.key }));
+            wv._tabGroupsSet(groups);
+            wv._wvShowTabGroupEditor(win, g2.id, anchor);
+            const all = [...win.document.getElementById("wv-tab-group-editor").querySelectorAll(".wv-tg-menuitem")];
+            return all.find((r) => [0, 1, 2, 3].some((n) => r.textContent.trim() === str(n))) || null;
+        };
+        try {
+            made.push(await wvT.createTestPDFItem("wv-grouplinks-a"), await wvT.createTestPDFItem("wv-grouplinks-b"));
+            const [a, b] = made, bare = await wvT.createItem("book", { title: "WV-TEST-GROUPLINKS no file" });
+            made.push(bare);
+            assert.isNotOk(wv._buildOpenLink(bare), "fixture: a book without a file has no open link");
+            const some = row([a, bare, b]);
+            assert.isOk(some, "the entry is there");
+            assert.strictEqual(some.textContent.trim(), str(2), "two links of three tabs");
+            Zotero.Utilities.Internal.copyTextToClipboard("wv-grouplinks-sentinel");
+            some.click();
+            const text = await wvT.waitFor(() => { const t = String(Zotero.Utilities.Internal.getClipboard("text/plain")); return t !== "wv-grouplinks-sentinel" ? t : null; }, 3000);
+            assert.deepEqual(String(text).trim().split(/\r?\n/), [a, b].map((i) => wv._buildOpenLink(i)), "the two are copied");
+            assert.isNull(row([bare]), "no tab has a link: no entry");
+        }
+        finally {
+            try { win.document.getElementById("wv-tab-group-editor").hidePopup(); } catch (_) {}
+            wv._tabGroupDelete(g2.id);
+            wv._wvTabGroupApplyEverywhere();
+            await wvT.erase(...made);
+        }
+    });
+
     it("the chip colours are Firefox's in both looks: nova tokens with Firefox-style tabs, the classic pair without", () => {
         // Own-prop stubs for the two inputs; deleted afterwards so the
         // prototype methods show through again.

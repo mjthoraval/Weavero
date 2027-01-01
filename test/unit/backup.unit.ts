@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import {
     wvBkSkipDir, wvBkClassify, wvBkBackedUp, wvBkValidRel, wvBkValidReason, wvBkFolderName, wvBkParseName, wvBkLocalDay, wvBkKeepDaily,
     wvBkNewer, wvBkRetention, wvBkUpdateReason, wvBkIsUpdate, wvBkPrefExcluded, wvBkStable, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords, wvBkHex, wvBkSha256, wvBkUtf8,
-    wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind, WV_BK_KEEP_DAILY, WV_BK_KEEP_DAILY_MAX, WV_BK_KEEP_OTHER,
+    wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind, wvBkPendingOver, WV_BK_KEEP_DAILY, WV_BK_KEEP_DAILY_MAX, WV_BK_KEEP_OTHER,
 } from "../../src/lib/backup";
 
 describe("lib/backup -- what is backed up", () => {
@@ -184,6 +184,9 @@ describe("lib/backup -- settings and records", () => {
     it("prefs that are this installation's state are excluded", () => {
         expect(["_fold", "peopleMigrated", "nextWindowId", "windowsTransferred", "defaultChildLegacyPending", ""].map(wvBkPrefExcluded)).to.deep.equal([true, true, true, true, true, true]);
         expect(["tabGroups", "filter.enabled"].map(wvBkPrefExcluded)).to.deep.equal([false, false]);
+        // What Weavero itself set in this profile, outside its own settings: from another state it would name the user's own choice (2026-12-31).
+        expect(["appLinkPromptsSkipped", "appLinkHandlersSkipped", "enableAppLinksSkipConfirm"].map(wvBkPrefExcluded)).to.deep.equal([true, true, false]);
+        expect([...wvBkSettingsRecords({ appLinkPromptsSkipped: "obsidian", enableAppLinksSkipConfirm: true }).settings.keys()], "an older backup that holds them").to.deep.equal(["enableAppLinksSkipConfirm"]);
         // oakey140: the user's OpenAlex key is a secret, never written to a backup or a settings file.
         expect(wvBkPrefExcluded("openalexApiKey")).to.equal(true);
         expect(wvBkPrefExcluded("semanticScholarApiKey"), "Semantic Scholar's too (srcauto140)").to.equal(true);
@@ -258,5 +261,26 @@ describe("lib/backup -- bytes", () => {
         }
         expect(of("Could not write to `/home/a/Clock/b.json'"), "\"lock\" in a folder's name").to.equal("error");
         for (const s of ["No space left on device", "ENOSPC: no space left on device, write", "The disk is full", "Disk full", "QuotaExceededError"]) expect(wvBkErrorKind(new Error(s)), s).to.equal("disk-full");
+    });
+});
+
+describe("lib/backup -- a staged restore that is over", () => {
+    it("done or cancelled: by its own time, no other", () => {
+        expect(wvBkPendingOver({ pendingDone: 500 }, 500)).to.equal(true);
+        for (const at of [499, 501, "500", 0, undefined, null]) expect(wvBkPendingOver({ pendingDone: 500 }, at), String(at)).to.equal(false);
+    });
+
+    it("called off without being read: all those staged up to then, none after", () => {
+        const s = { pendingOffBefore: 500 };
+        for (const at of [1, 499, 500]) expect(wvBkPendingOver(s, at), String(at)).to.equal(true);
+        for (const at of [501, 1e15]) expect(wvBkPendingOver(s, at), String(at)).to.equal(false);
+        for (const at of [undefined, null, 0, "x", NaN]) expect(wvBkPendingOver(s, at), "no time of its own: " + String(at)).to.equal(true);
+        expect(wvBkPendingOver({ pendingDone: 900, pendingOffBefore: 500 }, 900), "both kept: a later one, done").to.equal(true);
+        expect(wvBkPendingOver({ pendingDone: 300, pendingOffBefore: 500 }, 900), "both kept: one asked for since").to.equal(false);
+    });
+
+    it("nothing recorded, or nothing usable: not over", () => {
+        for (const s of [null, undefined, {}, { pendingDone: undefined }, { pendingOffBefore: 0 }, { pendingOffBefore: -1 }, { pendingOffBefore: NaN }, { pendingOffBefore: "900" }, { pendingOffBefore: null }, { pendingOffBefore: 2 ** 53 }, { pendingOffBefore: Infinity }])
+            for (const at of [undefined, 0, 500]) expect(wvBkPendingOver(s, at), JSON.stringify(s) + " " + at).to.equal(false);
     });
 });

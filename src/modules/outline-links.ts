@@ -1,4 +1,4 @@
-// Module: a link on every place where the text names a figure, a table or an equation (branch figout, MJT 2026-12-27 15:29, "Equation
+// Module: a link on every place where the text names a figure, a table, an equation or a section (branch figout, MJT 2026-12-27 15:29, "Equation
 // numbers behave like 'Fig. 4': hover shows the equation, a click goes there").
 //
 // Those words have the colour of their kind (outline-marks.ts), so they look like links. Most are: the PDF's own, Zotero's, or the ones
@@ -10,7 +10,8 @@
 // composed, after cite-zones.ts's layer, which says why there and how: a page composed again must give the same objects back, or a click
 // between two is lost. Zotero 10 composes no page: nothing there.
 import { wvDoMeant, wvDoSaid, wvDoWide } from "../lib/doc-mentions";
-import type { WvDocObject, WvDocObjects } from "../lib/doc-objects";
+import { wvDoAll } from "../lib/doc-objects";
+import type { WvDocObjects, WvDoMarked } from "../lib/doc-objects";
 import { wvLivePlugin } from "../lib/live";
 import { wvUnwrap, wvWrap, wvWrapLayers } from "../lib/wrap";
 import { wvCloneFor } from "../lib/xray";
@@ -42,11 +43,11 @@ export function wvOlvAfter(boxes: number[][], places: readonly number[][][]): nu
 /** The places on page `page` that name one of `objs` and that none of the areas `taken` ([x1, y1, x2, y2]) touches: one for the same
  *  words (a range's), the reader having no way to choose between two links there. Of a list where another number has its link ("(2.1)
  *  and (3.2)", the first linked by the PDF), the part after the number before it. */
-export function wvOlvUnlinked(objs: WvDocObjects, page: number, taken: readonly number[][]): Array<{ o: WvDocObject; rects: number[][] }> {
-    const out: Array<{ o: WvDocObject; rects: number[][] }> = [];
+export function wvOlvUnlinked(objs: WvDocObjects, page: number, taken: readonly number[][]): Array<{ o: WvDoMarked; rects: number[][] }> {
+    const out: Array<{ o: WvDoMarked; rects: number[][] }> = [];
     const over = (a: readonly number[], b: readonly number[]) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 0.5 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0.5;
-    const same = new Map<string, WvDocObject[]>();
-    for (const o of [...objs.figures, ...objs.tables, ...objs.equations]) {
+    const same = new Map<string, WvDoMarked[]>();
+    for (const o of wvDoAll(objs)) {
         for (const boxes of o.refs.flatMap(wvDoSaid)) if (boxes.some((b) => b[0] === page)) same.set(boxes.join("|"), [...(same.get(boxes.join("|")) || []), o]);
     }
     const places = [...same.keys()].map((k) => k.split("|").map((b) => b.split(",").map(Number)));
@@ -79,7 +80,8 @@ export class OutlineLinksMixin {
             }
             const had = links.get(dd), tag = this._wvWireTag();
             if (had && had.objs === objs && wvWrapLayers(dd, "_composePage").some((l) => l.layer === LAYER && l.tag === tag)) continue;
-            links.set(dd, { objs, made: new Map() });
+            // The same document with its sections, come later: a link made for a figure stays that one.
+            links.set(dd, { objs, made: had && had.objs.figures === objs.figures ? had.made : new Map() });
             wvWrap(dd, "_composePage", LAYER, tag, (orig: (this: DocData, ...a: unknown[]) => unknown) => function (this: DocData, ...args: unknown[]) {
                 const page = orig.call(this, ...args);
                 try {

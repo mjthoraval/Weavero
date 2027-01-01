@@ -75,13 +75,20 @@ describe("Weavero — a section Zotero builds anew while it is used", function (
         "the section moved": async (k) => { const id = fullID(KINDS[k].sec), w = det().getPanes().map((p) => p.dataset.pane); await nav().changePaneOrder(id, w.indexOf(id) > 2 ? 2 : 5); },
         "the section pinned": async (k) => { det().pinnedPane = fullID(KINDS[k].sec); },
     };
+    /** The ways that go through Zotero's initPaneOrder: it builds every section anew. With src/lib/section-order.ts only the one out of
+     *  its place moves, so the list in use is left alone; `own`: Zotero's own way, as in a window without that. */
+    const BY_ORDER = ["Rank by Relevance off and on", "another plugin's section, its place saved"];
     /** Does `way` while list `k` is used; was its body made anew? */
-    async function rebuild(way, k) {
+    async function rebuild(way, k, own = false) {
         const b0 = bodyOf(k), s0 = sec(KINDS[k].sec);
-        await WAYS[way](k);
+        if (own) assert.isTrue(wv._wvUnwireMainEntry(win, "section-order"), "Zotero's own way");
+        try { await WAYS[way](k); await drawnSince(k, b0); }
+        finally { if (own) assert.isTrue(wv._wvWireMainEntry(win, "section-order"), "wired again"); }
+        return { anew: bodyOf(k) !== b0, same: sec(KINDS[k].sec) === s0 };
+    }
+    async function drawnSince(k, b0) {
         await wvT.waitFor(() => { try { return bodyOf(k) !== b0 && rows(k).length > 0; } catch (e) { return false; } }, 2500, 20);
         await wvT.sleep(500);   // fixed-wait: nothing draws it again
-        return { anew: bodyOf(k) !== b0, same: sec(KINDS[k].sec) === s0 };
     }
 
     async function show(k) {
@@ -162,31 +169,32 @@ describe("Weavero — a section Zotero builds anew while it is used", function (
         await wvT.erase(...made.slice().reverse());
     });
 
-    for (const k of Object.keys(KINDS)) for (const way of Object.keys(WAYS)) {
-        it(k + ", " + way + ": the search typed, its rows, the sort and the field's focus stay", async function () {
+    for (const k of Object.keys(KINDS)) for (const way of Object.keys(WAYS)) for (const own of BY_ORDER.includes(way) ? [true, false] : [false]) {
+        it(k + ", " + way + (own ? " (Zotero's own way)" : "") + ": the search typed, its rows, the sort and the field's focus stay", async function () {
             await show(k);
             wv._wvLfSetSort(k === "references" ? "references" : "citedBy", "title:desc");
             await search(k, KINDS[k].word);
-            const was = snap(k), how = await rebuild(way, k);
-            assert.deepEqual(how, { anew: ANEW[way] !== false, same: true }, "the body anew, in the same section");
+            const was = snap(k), how = await rebuild(way, k, own);
+            assert.deepEqual(how, { anew: own || (ANEW[way] !== false && !BY_ORDER.includes(way)), same: true }, "the body anew or not, in the same section");
             assert.deepEqual(snap(k), was);
         });
     }
 
-    for (const k of Object.keys(KINDS)) {
-        it(k + ": the rows that \"Show N more\" added, the one selected and the place in the pane stay", async function () {
+    for (const k of Object.keys(KINDS)) for (const own of [true, false]) {
+        it(k + (own ? " (Zotero's own way)" : "") + ": the rows that \"Show N more\" added, the one selected and the place in the pane stay", async function () {
             await show(k);
-            if (k !== "references") { press(bodyOf(k).querySelector(".wv-cb-more")); await until(() => rows(k).length === N, "a page more"); }
+            // The case before leaves a list that nothing built anew with its page more.
+            if (k !== "references" && rows(k).length < N) { press(bodyOf(k).querySelector(".wv-cb-more")); await until(() => rows(k).length === N, "a page more"); }
             const row = rows(k)[80];
             pane().scrollTop += row.getBoundingClientRect().top - pane().getBoundingClientRect().top - 200;
             await wvT.sleep(300);   // fixed-wait: the scroll is drawn
             press(row);
             await wvT.sleep(50);   // fixed-wait: the click is handled
-            const was = { ...snap(k), at: Math.round(pane().scrollTop) }, how = await rebuild("another plugin's section, its place saved", k);
+            const was = { ...snap(k), at: Math.round(pane().scrollTop) }, how = await rebuild("another plugin's section, its place saved", k, own);
             // Rows are drawn a few at a time: on a loaded machine the last ones came later than rebuild()'s wait (107, then 117 of 120, 2026-12-27).
             await wvT.waitFor(() => rows(k).length >= was.rows, 15000, 50);
             const now = { ...snap(k), at: Math.round(pane().scrollTop) };
-            assert.isTrue(how.anew, "the body anew");
+            assert.strictEqual(how.anew, own, "the body anew, or left alone");
             assert.strictEqual(now.rows, was.rows, "the rows");
             assert.strictEqual(now.selected, was.selected, "the one selected");
             assert.strictEqual(now.at, was.at, "the place in the pane");

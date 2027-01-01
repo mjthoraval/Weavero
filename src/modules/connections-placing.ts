@@ -36,7 +36,7 @@ export function wvConnGlide(a: WvConnPlaced, b: WvConnPlaced): number { const ma
 /** What a size says of paper `i`; `inside`: how many of the map each is linked to. */
 type Value = (size: WvCvSize, i: number, inside: Map<number, number>) => number;
 type Worked = WvConnLaid & { sign: string; scale: WvCvScale };
-/** One choice of the menus, on the map as large as it is: under what its places are kept, `at`: how many libraries came and how often the
+/** One choice of the menus, on the map as large as it is: under what its places are kept, `at`: how many libraries came and how often collections and the
  *  numbers of notes had changed (a note written since makes its paper larger: the others make room), whether what is known of the items has its say, the
  *  radii of `sub`, and the working out (WvConnPlacing.steps), `as` large as in another one or by the numbers of `sub`. */
 export interface WvConnJob { key: string; at: string; reads: boolean; rad: (sub: number[], inside: Map<number, number>, scale: WvCvScale) => number[]; steps: (sub: number[], like: string | null, as?: WvCvScale) => WvCbSteps<Worked | "same"> }
@@ -118,7 +118,7 @@ export class WvConnPlacing {
             if (ch.size === "notes") R.notes(i);
         }
         const colls = ch.pos === "collection" ? yield* collsSteps(R, sub) : null;
-        const sign = reads ? JSON.stringify([years, ch.size === "notes" ? sub.map((i) => R.notes(i)) : 0, colls]) : "";
+        const sign = reads ? JSON.stringify([years, ch.size === "notes" ? sub.map((i) => R.notes(i)) : 0, colls, ...new Set((colls || []).map((k) => { const x = k >= 0 && Zotero.Collections.get(k) as Zotero.Collection | false; return x ? x.name : ""; }))]) : "";
         if (like === sign) return "same";
         const inside = ch.size === "shown" ? yield* wvCvInsideSteps(R.g, sub) : new Map<number, number>(), dirs = R.mids.length > 1 && ch.pos !== "time" ? undefined : yield* this.dirsSteps(R, ch.pos, sub, colls), { scale, rad, fit } = sizes(inside);
         // One paper in the center: wvCvLayoutSteps itself.
@@ -127,8 +127,9 @@ export class WvConnPlacing {
         if (colls) colls.forEach((k, j) => { if (k >= 0) of.set(L.grp[j], k); const x = k >= 0 && !names.has(L.grp[j]) ? Zotero.Collections.get(k) as Zotero.Collection | false : false; if (x) names.set(L.grp[j], x.name); });
         return { L, fit, read: -1, words: new Map(), why: new Map(), ...(dirs && this.words.get(dirs.g)), names, colls: of, sign, scale };
     }
-    /** `ch` on the map `box`, `edge` px of it left free at its border; `rev`: which numbers of OpenAlex's are known. */
-    job(R: WvConnRound, ch: WvCvChoice, box: HTMLElement, edge: number, value: Value, rev = "", hole: WvConnHole = null): WvConnJob {
+    /** `ch` on the map `box`, `edge` px of it left free at its border; `rev`: which numbers of OpenAlex's are known, `moves`:
+     *  how often collections changed. */
+    job(R: WvConnRound, ch: WvCvChoice, box: HTMLElement, edge: number, value: Value, rev = "", hole: WvConnHole = null, moves = 0): WvConnJob {
         // All as large as each other: they stand as when their size says how often each is cited, so nobody moves.
         const time = ch.pos === "time", size = ch.size === "same" ? "cited" : ch.size;
         let w = box.clientWidth, h = box.clientHeight;
@@ -137,7 +138,7 @@ export class WvConnPlacing {
         // A library came: the same places, unless a year, a note or a collection they were worked out from says otherwise now.
         const reads = time || ch.pos === "collection" || ch.dist === "years" || ch.size === "notes", fit = wvCpFit(Math.min(WV_CP_MOST, R.order.length), w, h), rad: WvConnJob["rad"] = (l, inside, scale) => l.map((i) => fit * wvCvRadius(value(size, i, inside), scale));
         const sizes = (sub: number[], as?: WvCvScale) => (inside: Map<number, number>) => { const scale = as || wvCvScale(size, sub.map((i) => value(size, i, inside))); return { scale, rad: rad(sub, inside, scale), fit }; };
-        return { key: [R.sig, R.whole, ch.dist, ch.pos, size === "total" ? size + rev : size, ch.view === "missing", w, h].join("|"), at: wvConnCome() + "/" + (ch.size === "notes" ? R.counted : 0), reads, rad, steps: (sub, like, as) => this.steps(R, ch, sub, time ? w : w - 2 * edge, h - (time ? 1 : 2) * edge, reads, sizes(sub, as), like, hole) };
+        return { key: [R.sig, R.whole, ch.dist, ch.pos, size === "total" ? size + rev : size, ch.view === "missing", w, h].join("|"), at: wvConnCome() + "/" + (ch.size === "notes" ? R.counted : 0) + "/" + (ch.pos === "collection" ? moves : 0), reads, rad, steps: (sub, like, as) => this.steps(R, ch, sub, time ? w : w - 2 * edge, h - (time ? 1 : 2) * edge, reads, sizes(sub, as), like, hole) };
     }
     said(laid: WvConnLaid): void { this.words.set(laid.L.grp, { read: laid.read, words: laid.words, why: laid.why }); }
 

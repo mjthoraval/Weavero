@@ -1306,8 +1306,10 @@ class _UpstreamFixesMixin {
     // main window closes while its items list is still loading over an EMPTY My Library
     // with no groups: collectionViewItemTree.js _updateIntroText() takes the window's
     // document, awaits `collectionTreeRows[0].ref.hasItems()`, then builds the intro with
-    // createElement + innerHTML in that document -- by then a closed window's. (My
-    // Publications never reaches the await: its row is not a library row.) Weavero is
+    // createElement + innerHTML in that document -- by then a closed window's. My
+    // Publications' text has no await of its own, but its caller has (handleRowModelUpdate):
+    // the method is then entered with the window closed already, and is not run at all
+    // (the crash of 2026-12-29, Zotero 11 on Linux, a write of that text's 150 characters). Weavero is
     // what gives Zotero 10 several main windows, so this stand-in is Weavero's to carry
     // (MJT 2026-11-24, "Ok"). Here: for that one branch, the method's synchronous start
     // sees a stand-in for `_ownerDocument` whose createElement refuses a closed window;
@@ -1340,6 +1342,10 @@ class _UpstreamFixesMixin {
                 const real = this._ownerDocument;
                 let swapped = false;
                 try {
+                    if (real && (!real.defaultView || real.defaultView.closed)) {
+                        Zotero.debug("[Weavero] WV-TEMP-INTROCRASH: the intro text of a closed window not asked for");
+                        return Promise.resolve();
+                    }
                     // Only the branch that awaits: rows all libraries, no groups, an empty list.
                     const rows = this.collectionTreeRows;
                     if (real && rows && rows.length && !this.rowCount
@@ -1397,11 +1403,10 @@ class _UpstreamFixesMixin {
     // entry's empty icon box laid out but unpainted (its label stays aligned). Not on
     // macOS, where Zotero hides these menus' icons (`macOS-hide-menu-icons`).
     //
-    // Compatible with Zotero's fix: the icon rules match only while the entry lacks a
-    // `zotero-menuitem-` class, and the gate (wvMenuSqZoteroHas) installs nothing for
-    // an entry once one of Zotero's own sheets names it.
-    // RETIRE WHEN Zotero draws the three icons; the tripwire in
-    // test/menu-linked-icons.spec.js fails then.
+    // FIXED UPSTREAM in 11.0.1-beta.1 (read 2026-12-30): zotero a5bb8a089 gives the two
+    // entries their classes, 5a135c454 a blank picture to every iconic entry without an
+    // icon. Each part stands down where Zotero has its own (wvMenuSqZoteroHas); kept for
+    // 10 and 11.0. RETIRE WITH a floor of 11.0.1 (test/upstream-twins.json).
     // ─────────────────────────────────────────────────────────────────────────
     _wvWireMenuSquaresFix(win: WvMenuSqWin | null | undefined) {
         try {
@@ -1410,13 +1415,14 @@ class _UpstreamFixesMixin {
             const rules: string[] = [];
             const tab = "chrome://zotero/skin/16/universal/new-tab.svg";
             const nw = "chrome://zotero/skin/16/universal/new-window.svg";
-            if (!wvMenuSqZoteroHas(doc, "openInNewTab")) {
+            const has = wvMenuSqKnown(doc);
+            if (!has.includes("new-tab")) {
                 rules.push(`#zotero-collectionmenu > #openInNewTab:not([class*="zotero-menuitem-"]) { --menuitem-icon: url("${tab}"); list-style-image: url("${tab}"); }`);
             }
-            if (!wvMenuSqZoteroHas(doc, "openInNewWindow")) {
+            if (!has.includes("new-window")) {
                 rules.push(`#zotero-collectionmenu > #openInNewWindow:not([class*="zotero-menuitem-"]) { --menuitem-icon: url("${nw}"); list-style-image: url("${nw}"); }`);
             }
-            if (!wvMenuSqZoteroHas(doc, "mark-read-feed")) {
+            if (!has.includes("blank")) {
                 rules.push(`#zotero-collectionmenu > #markReadFeed > .menu-icon { visibility: hidden; }`);
             }
             if (!rules.length) { wvRemoveStyle(doc, WV_MENUSQ_STYLE_ID); return; }
@@ -1435,14 +1441,37 @@ interface WvMenuSqWin { document?: Document | null }
 /** WV-TEMP-MENUSQ's sheet (one per main window). */
 export const WV_MENUSQ_STYLE_ID = "wv-menusq-fix";
 
-/** Does one of Zotero's own sheets in `doc` style `key` (an entry id or a
- *  `zotero-menuitem-<key>` class)? Weavero's sheets (`wv-` ids) are skipped. */
+/** What the last walk through Zotero's sheets found: "<Zotero's build>/<the keys asked> <the keys it styles>".
+ *  The walk reads every rule of every sheet, 42 ms of a start on Zotero 11 and 146 ms on 10
+ *  (2026-12-29), and its answer changes with Zotero's build alone. The "_": in no backup, and
+ *  kept by a reset of the settings. */
+export const WV_MENUSQ_PREF = "weavero._menuSquaresKnown";
+const WV_MENUSQ_KEYS = ["new-tab", "new-window", "blank"];
+
+/** The keys Zotero's own sheets style: as kept for this build, else read now and kept. */
+export function wvMenuSqKnown(doc: Document): string[] {
+    const build = [Zotero.version, Services.appinfo.appBuildID, WV_MENUSQ_KEYS].join("/");
+    const kept = String(Zotero.Prefs.get(WV_MENUSQ_PREF) || "").split(" ");
+    if (kept[0] === build) return kept.slice(1);
+    const has = WV_MENUSQ_KEYS.filter((k) => wvMenuSqZoteroHas(doc, k));
+    // Kept only from a window whose sheets are all in: one still loading has no rules to read.
+    let whole = doc.styleSheets.length > 0;
+    for (const sh of Array.from(doc.styleSheets)) { try { if (!sh.cssRules) whole = false; } catch (e) { whole = false; } }
+    try { if (whole) Zotero.Prefs.set(WV_MENUSQ_PREF, [build, ...has].join(" ")); }
+    catch (e) { Zotero.debug("[Weavero] menu squares not kept: " + wvPrErrText(e)); }   // read again at the next start
+    return has;
+}
+
+/** Zotero draws `key` itself in `doc`. "new-tab", "new-window": the collection menu's entry has the class; its icon rule
+ *  is no sign, it is in the sheets of 11.0 too, for other menus. "blank": a sheet of Zotero's own gives every iconic entry
+ *  a picture. Weavero's sheets and other plugins' do not count. */
 export function wvMenuSqZoteroHas(doc: Document, key: string): boolean {
+    if (key !== "blank") return !!doc.querySelector("#zotero-collectionmenu > .zotero-menuitem-" + key);
     const seen = (list: CSSRuleList | null | undefined): boolean => {
-        for (const r of Array.from(list || []) as Array<CSSRule & { selectorText?: unknown; cssRules?: CSSRuleList }>) {
+        for (const r of Array.from(list || []) as Array<CSSRule & { selectorText?: unknown; style?: CSSStyleDeclaration; cssRules?: CSSRuleList }>) {
             try {
-                const sel = typeof r.selectorText === "string" ? r.selectorText : "";
-                if (sel && (sel.includes("#" + key) || sel.includes("zotero-menuitem-" + key))) return true;
+                if (typeof r.selectorText === "string" && r.selectorText.includes("menuitem:where(.menuitem-iconic)")
+                    && r.style && r.style.getPropertyValue("--menuitem-icon")) return true;
                 if (r.cssRules && seen(r.cssRules)) return true;
             } catch (e) {}
         }
@@ -1450,9 +1479,7 @@ export function wvMenuSqZoteroHas(doc: Document, key: string): boolean {
     };
     for (const sh of Array.from(doc.styleSheets || [])) {
         try {
-            const owner = sh.ownerNode as Element | null;
-            if (owner && typeof owner.id === "string" && owner.id.startsWith("wv-")) continue;
-            if (seen(sh.cssRules)) return true;
+            if (String(sh.href || "").startsWith("chrome://zotero") && seen(sh.cssRules)) return true;
         } catch (e) {}
     }
     return false;

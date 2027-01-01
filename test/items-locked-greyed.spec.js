@@ -102,6 +102,8 @@ describe("Weavero — a command on an item the user cannot edit is greyed, and s
     const closeAll = () => {
         for (const id of ["zotero-itemmenu", "wv-related-item-menu", "wv-backlinks-menu", "wv-links-menu"]) { const m = doc.getElementById(id); if (m) m.hidePopup(); }
         doc.getElementById("wv-bm-editdlg-panel")?.remove();
+        // Left open, it lay over the page of a later file (letter-ink.spec.js, 2026-12-30).
+        /** @type {any} */ (doc.querySelector(".wv-relations-popup")?.closest(".wv-popup-overlay"))?.hidePopup?.();
         for (const s of ["related", "comment"]) toast(s)?.click();
     };
     beforeEach(closeAll);

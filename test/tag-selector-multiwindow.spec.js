@@ -52,6 +52,8 @@ describe("Weavero — the Tag Selector survives a second main window closing", f
 
         // Zotero's own rebuild path (View -> Layout): hide, then show.
         const ct = doc.getElementById("zotero-tag-selector-container");
+        // Zotero 10 writes collapsed="false" where it opens the selector: that is open (selector-handle.spec.js).
+        if (ct.getAttribute("collapsed") === "false") ct.removeAttribute("collapsed");
         const wasCollapsed = ct.hasAttribute("collapsed");
         try {
             if (!wasCollapsed) await ZP.toggleTagSelector();

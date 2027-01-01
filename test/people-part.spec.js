@@ -222,15 +222,15 @@ describe("Weavero — Researchers: grants and Europe PMC's publications read in 
         finally { Zotero.Prefs.clear(OFF); }
     });
 
-    it("1,000 of Europe PMC's 1,400 publications: the same line above the list; the rest comes by year, in place", async function () {
+    it("1,000 of Europe PMC's 1,400 publications: the same line in the Overview; the rest comes by year, in place", async function () {
         await lookedUp(0, 1400);
         assert.strictEqual(listed(), 1001);
-        await until(() => said("epmc"), "the line");
+        await until(() => said("epmc") && main().querySelector(".wv-pp-wtable"), "the line, and the list under it");
         assert.strictEqual(said("epmc"), "1,000 of 1,400 publications read from Europe PMC, back to 2002");
-        assert.isNotNull(line("epmc").closest("[data-wv-pp-works], .wv-pp-sectitle, .wv-pp-sec"), "with the Publications");
-        // In the toolbar beside the figures, or under them, never over them: they do not wrap, so the line is not among them.
+        assert.isNotNull(line("epmc").closest(".wv-pp-overview"), "at the Overview's head");
+        // Never over the figures.
         const mine = Array.from(line("epmc").children).map((e) => e.getBoundingClientRect());
-        const stats = Array.from(line("epmc").closest(".wv-pp-tinfo").querySelectorAll(".wv-pp-stats > *")).map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+        const stats = Array.from(main().querySelectorAll(".wv-pp-stats > *")).map((e) => e.getBoundingClientRect()).filter((r) => r.width);
         assert.isAbove(stats.length, 0, "the figures are there");
         for (const x of mine) for (const y of stats) {
             assert.isFalse(x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 0.5 && y.top < x.bottom - 0.5, "over the figures: " + JSON.stringify([x, y]));

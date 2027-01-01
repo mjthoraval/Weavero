@@ -86,4 +86,26 @@ describe("Weavero — the filter panel follows its library and its filter", func
         assert.deepEqual(inWin(() => wv._activeGroup().itemType), ["book"], "fixture: the filter is set");
         assert.deepEqual(clear(), ["", ""], "shown");
     });
+
+    // Campaign of 2026-12-28: the type was among the picked ones and, a line later, among the recent ones too; a click on
+    // one of the two took the filter off and left the other lit.
+    it("a type picked in the Item Type list that is not a recent one is drawn once", async function () {
+        const KEY = "extensions.zotero.weavero.itemTypeFilterMRU", had = Zotero.Prefs.get(KEY, true);
+        Zotero.Prefs.set(KEY, "journalArticle,bookSection,thesis,webpage,letter", true);
+        try {
+            await open();
+            const drawn = () => [...inner().querySelectorAll(".wv-itype-mru-tile .icon-item-type, .wv-filter-itype-chip .icon-item-type")].filter((i) => i.dataset.itemType === "podcast");
+            assert.lengthOf(drawn(), 0, "fixture: not a recent one");
+            const row = await wvT.waitFor(() => { const i = inner().querySelector(".wv-itype-overlay button.wv-filter-opt [data-item-type='podcast']"); return i && i.parentElement; }, 5000, 50);
+            assert.isOk(row, "fixture: Podcast in the list");
+            row.click();
+            assert.deepEqual(inWin(() => wv._activeGroup().itemType), ["podcast"], "fixture: the filter is set");
+            await wvT.sleep(400);   // fixed-wait: the line is fitted to the panel's width
+            assert.lengthOf(drawn(), 1, "drawn once");
+            drawn()[0].closest(".wv-itype-mru-tile, .wv-filter-itype-chip").click();
+            assert.deepEqual(inWin(() => wv._activeGroup().itemType || []), [], "a click takes it off");
+            assert.lengthOf(drawn().filter((i) => { const t = i.closest(".wv-itype-mru-tile"); return !t || t.dataset.selected; }), 0, "and nothing stays lit");
+        }
+        finally { if (had === undefined) Zotero.Prefs.clear(KEY, true); else Zotero.Prefs.set(KEY, had, true); }
+    });
 });

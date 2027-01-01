@@ -20,7 +20,8 @@
 //   - where data goes: every host named in a string of the code, against scripts/atlas-known.json
 //     (the Atlas's category for each host Weavero ships, from its host table): an unrecorded host, a
 //     developer server, cloud function, telemetry host or public bare IP is medium; plain http to a
-//     host not recorded as an identifier is medium (sends-unencrypted);
+//     host not recorded as an identifier is medium (sends-unencrypted); an address the Atlas would take
+//     for the address of a request, on a host recorded as unknown to it, is medium;
 //   - capabilities: remote-code (eval of fetch/.text()/.json(), loadSubScript or import() of http(s):
 //     high), dynamic-code (low), native-code (js-ctypes: medium), process-launch (medium),
 //     filesystem / clipboard / login-manager (low), own-server and Zotero.Server.Endpoints (medium),
@@ -38,8 +39,10 @@
 // fixed by editing atlas-known.json to make it pass: AGENTS.md's hard invariant says a feature that
 // needs one goes to the maintainer before any code, as a decision. Exit 2: nothing to read.
 //
-// Known limits (it reads tokens, the Atlas walks a syntax tree and traces requests): it cannot see
-// which requests the Atlas traces, so any host it does not know is a finding until recorded; whether
+// Known limits (it reads tokens, the Atlas walks a syntax tree and traces requests): it follows the
+// Atlas's main ways of tracing a request, among them the one that cost 1.4.0-beta.4 and beta.5 the A for a
+// link that is never requested, and says which it leaves out (scripts/check-atlas-requests-lib.mjs); so any
+// host the Atlas does not know is a finding until recorded. An A here is this check's, not the site's. It cannot see either whether
 // an install or a settings change is asked or silent; who can reach a server; a launch of the system's
 // own openers (low at the Atlas, medium here). Where it cannot tell, it reports the higher concern.
 // Not reproduced at all: downloads that run a program, npm/PyPI runs, AI agents, zotero:// links that

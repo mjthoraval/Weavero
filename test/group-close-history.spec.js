@@ -96,6 +96,23 @@ describe("Weavero — a closed tab group comes back once", function () {
         });
     }
 
+    // ChatGPT review 07-02A 7, 2026-12-31: the tab of the other group was put out of it, without colour nor chip.
+    it("a saved group reopened while its document is open in another group: that tab stays in its own", async () => {
+        const g = await group(pdfs[0]);
+        wv._wvTabGroupSaveAndClose(win, g.id);
+        await comes("", "closed");
+        const other = await group(pdfs[0]);
+        const t = mine()[0];
+        await wv._wvTabGroupReopen(win, g.id);
+        await comes("A* A*", "both");
+        await wvT.waitFor(() => win.document.getElementById("wv-tgchip-" + g.id), 5000);
+        assert.notOk(t._wvGroupExcluded, "not kept out");
+        assert.equal(wv._wvTabGroupStamp(t), other.id);
+        assert.equal(wv._wvTabGroupOpenCount(other.id), 1, "the other group has its tab");
+        assert.equal(wv._wvTabGroupOpenCount(g.id), 1, "the reopened one has its own");
+        assert.isOk(win.document.getElementById("wv-tgchip-" + other.id), "the other group's chip");
+    });
+
     it("a second copy of a document in the group stays on Zotero's list", async () => {
         const g = await group(pdfs[0], pdfs[0]);
         assert.equal(show(), "A* A*");
@@ -106,6 +123,88 @@ describe("Weavero — a closed tab group comes back once", function () {
         press();
         await wvT.waitFor(() => mine().length === 2, 10000);
         await nothingMore();
+    });
+
+    // ChatGPT review 07-02A 5, 2026-12-31: the saved list held a document once, and the second tab was gone.
+    it("Save and Close with two tabs of one document: both come back, and nothing a second time", async () => {
+        const g = await group(pdfs[0], pdfs[0], pdfs[1]);
+        wv._wvTabGroupSaveAndClose(win, g.id);
+        await comes("", "closed");
+        assert.lengthOf(wv._tabGroupsGet().find((x) => x.id === g.id).members, 3, "one entry a tab");
+        assert.equal(zoteroHas(), 0, "none of its tabs on Zotero's list");
+        press();
+        await comes("A* A* B*", "the group, both tabs of the document in it");
+        assert.equal(wv._wvTabGroupOpenCount(g.id), 3, "all three counted in it");
+        await nothingMore();
+    });
+
+    it("Save and Close with two tabs of one document, the group deleted since: Ctrl+Shift+T brings both", async () => {
+        const g = await group(pdfs[0], pdfs[0]);
+        wv._wvTabGroupSaveAndClose(win, g.id);
+        await comes("", "closed");
+        wv._tabGroupDelete(g.id);
+        press();
+        await comes("A* A*", "the group made again, both tabs in it");
+    });
+
+    /** A reader window of Zotero 10 on `pdfs[2]`, closed after `fn`. */
+    const inReaderWindow = async (fn) => {
+        const w = await wv._wvOpenItemsInNewReaderWindow([{ itemID: pdfs[2].id, isNote: false }]);
+        assert.isOk(w && await wvT.waitFor(() => w._wvWT && w._wvWT.tabs.length === 1, 20000, 100), "fixture: a reader window");
+        try { await fn(w, (id) => w._wvWT.tabs.filter((t) => wv._wvTabGroupStamp(t) === id)); }
+        finally { if (!w.closed) w.close(); }
+    };
+
+    it("a reader window closed with a group of two tabs of one document: the saved group holds both (Zotero 10)", async function () {
+        if (wvT.nativeWindows()) this.skip();   // version: Zotero 11 has no reader windows
+        await inReaderWindow(async (w, inIt) => {
+            const g = wv._tabGroupCreate("WV once", wv._wvTabGroupNextColor());
+            for (let n = 0; n < 2; n++) {
+                const id = await wv._wvWTMountTab(w, pdfs[0].id, { allowDuplicate: true, select: false, await: true });
+                w._wvWT.tabs.find((t) => String(t.id) === String(id)).wvGroupId = g.id;
+            }
+            assert.lengthOf(inIt(g.id), 2, "fixture: two tabs in the group");
+            wv._wvTabGroupParkClosingWindowGroups(w);
+            const kept = wv._tabGroupsGet().find((x) => x.id === g.id);
+            assert.isTrue(kept.saved, "saved");
+            assert.lengthOf(kept.members, 2, "one entry a tab");
+        });
+    });
+
+    // ChatGPT review 07-02A 4, 2026-12-31: the second was closed with the first, and not opened again.
+    it("a group with two tabs of one document moved to a reader window and back: both go with it (Zotero 10)", async function () {
+        if (wvT.nativeWindows()) this.skip();   // version: Zotero 11 moves the tabs themselves
+        await inReaderWindow(async (w, inIt) => {
+            const g = await group(pdfs[0], pdfs[1], pdfs[0]);
+            await wv._wvTabGroupMigrateGroup(win, w, g.id, 1e6);
+            assert.isOk(await wvT.waitFor(() => inIt(g.id).length === 3, 15000, 100), "three tabs there: " + inIt(g.id).length);
+            assert.deepEqual(inIt(g.id).map((t) => "ABC"[pdfs.findIndex((p) => p.id === t.itemID)]), ["A", "B", "A"], "in their order");
+            assert.equal(show(), "", "none left behind");
+            await wv._wvTabGroupMigrateGroup(w, win, g.id, 1e6);
+            await comes("A* A* B*", "back, all three");
+        });
+    });
+
+    // Review of 2026-12-31: Ctrl+Shift+T brought the closed window back with the group's tabs a second time.
+    it("a reader window's group opened in a new window: the closed window comes back without it (Zotero 10)", async function () {
+        if (wvT.nativeWindows()) this.skip();   // version: Zotero 11 has no reader windows
+        await inReaderWindow(async (w) => {
+            const g = wv._tabGroupCreate("WV once", wv._wvTabGroupNextColor());
+            const id = await wv._wvWTMountTab(w, pdfs[0].id, { allowDuplicate: true, select: false, await: true });
+            w._wvWT.tabs.find((t) => String(t.id) === String(id)).wvGroupId = g.id;
+            wv._tabGroupAddKey(g.id, { libraryID: pdfs[0].libraryID, itemKey: pdfs[0].key });
+            const entry = () => (wv._wvClosedStack || []).filter((e) => e.kind === "readerWindow").pop();
+            const was = entry();
+            w.close();
+            assert.isOk(await wvT.waitFor(() => (entry() !== was && entry()) || null, 8000), "fixture: the closed window is on the list");
+            assert.sameMembers(entry().tabs.map((t) => t.itemID), [pdfs[2].id, pdfs[0].id], "fixture: with the group's tab");
+            assert.isTrue(wv._tabGroupsGet().find((x) => x.id === g.id).saved, "fixture: the group is parked");
+            await wv._wvTabGroupMoveToNewWindow(win, g.id);
+            assert.isOk(await wvT.waitFor(() => wv._wvTabGroupOpenCount(g.id) === 1 || null, 15000, 100), "the group is open in a new window");
+            const home = wv._wvTabGroupHomeWin(g.id);
+            try { assert.deepEqual(entry().tabs.map((t) => t.itemID), [pdfs[2].id], "the other tab alone is still to come back"); }
+            finally { if (home && home !== win) home.close(); }
+        });
     });
 
     it("a library tab in the group stays on Zotero's list (Zotero 11)", async function () {

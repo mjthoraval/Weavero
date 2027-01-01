@@ -1,4 +1,4 @@
-/* global describe, it, before, after, assert, Zotero, wvT */
+/* global describe, it, before, after, assert, Zotero, Services, wvT */
 
 // WV-TEMP-REG39 (upstream register #39, MJT 2026-10-27): a Shift+click on a
 // Backlinks / Links row opens -- or re-targets -- a reader window while the
@@ -63,6 +63,21 @@ describe("Weavero — an annotation opened in a reader window is the only one se
         await wvT.sleep(800);
         assert.deepEqual(ir._state.selectedAnnotationIDs.slice(), [a3.key], "the third alone, not the range from the first");
         assert.isFalse(!!ir._keyboardManager.shift, "the stale Shift state cleared for the navigation");
+    });
+
+    // Review of 1.4.0-trial369.8 (2026-12-31): the library's window was put over the one that shows the annotation.
+    it("Zotero 10: an annotation opened from a popup, its PDF in its own window: that window is in front, not the library", async function () {
+        wvT.method("_openAnnotationInReader");
+        const r = windowFor(), n = Zotero.Reader._readers.length;
+        assert.isOk(r, "fixture: the reader window of the case above");
+        main.focus();
+        assert.isOk(await wvT.waitFor(() => (Services.focus.activeWindow === main ? true : null), 10000), "fixture: the library in front");
+        assert.isTrue(await wv._openAnnotationInReader(a1));
+        await wvT.waitFor(() => (Services.focus.activeWindow === r._window ? true : null), 5000);
+        await wvT.sleep(300);   // fixed-wait: a second focus would come right behind.
+        assert.strictEqual(Services.focus.activeWindow === r._window ? "its own window" : Services.focus.activeWindow === main ? "the library" : "another", "its own window");
+        assert.strictEqual(Zotero.Reader._readers.length, n, "no second reader");
+        assert.isOk(await wvT.waitFor(() => (r._internalReader._state.selectedAnnotationIDs.join() === a1.key ? true : null), 5000), "on the annotation");
     });
 
     // zotero#6080: Reader.open resolves with { instance, tabID, win } (canary 40b5f3a1: the

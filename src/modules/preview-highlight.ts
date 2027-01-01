@@ -171,7 +171,7 @@ class _PreviewHighlightMixin {
     _wvPrevHlWanted(this: any, popup: any): boolean {
         try {
             if (!popup || popup.type !== "internal-link" || typeof popup.image !== "string" || !popup.image) return false;
-            if (!this._wvPref("previewEntryHighlight")) return false;
+            if (Components.utils.waiveXrays(popup)._wvFigure || !this._wvPref("previewEntryHighlight")) return false;
             const d = popup.destinationPosition;
             if (!d || !Number.isInteger(num(d.pageIndex))) return false;
             const r = rectsOf(d)[0];
@@ -187,16 +187,22 @@ class _PreviewHighlightMixin {
      *  the view's `_wvPrevHlSeq` for this call: any later call of the wrapper
      *  (another popup, a close) bumps it, and this one is then dropped. */
     _wvPrevHlHold(this: any, reader: any, pv: any, popup: any, seq: number, deliver: (p: any) => void): void {
-        const v = (Components as any).utils.waiveXrays(pv), show = deliver;
-        deliver = (p) => { this._wvPrevFigPlace(reader, pv, p); show(p); };
+        const v = (Components as any).utils.waiveXrays(pv);
         let rev: any = null;
         try { rev = v._overlayRevision; } catch (e) {}
         // WV-TEMP-134821: Zotero 11's text matcher sent the link to the text it is
         // written in, while the PDF has its own link on that spot -- that one is shown.
         const alt = this._wvPrevHlSelfLinkAlt(pv, popup);
         const named = this._wvPrevHlFigure(pv, popup);
+        // Dropped: a page made known for it is released (preview-live.ts). No close will come for it, with nothing newer; or one came while
+        // its picture was being drawn, before its page was known.
+        const dropped = () => {
+            if (Components.utils.waiveXrays(popup)._wvPlSecond) this._wvPlDropped(popup);
+            else if (seq === pv._wvPrevHlSeq) this._wvPlRelease(pv);
+            else this._wvPlTidy(reader, pv);
+        };
         if (alt && !named) {
-            this._wvPrevHlShowOwnLink(pv, popup, alt, rev, seq, deliver);
+            this._wvPrevHlShowOwnLink(pv, popup, alt, rev, seq, deliver, dropped);
             return;
         }
         let done = false;
@@ -213,6 +219,7 @@ class _PreviewHighlightMixin {
             // With another way to go, it keeps some of the time.
             const other = alt || popup.source === "matched" || (named && named.kind === "equation" && this._wvPrevHlWanted(popup));   // "[12]", an entry to tint
             const pic = named && this._wvPrevFig(reader, pv, popup, named);
+            if (pic) pic.then(late, late);
             const fig = pic && await (other ? Promise.race([pic, wvSleep(WV_PREVHL_FIG_MS).then(() => null)]) : pic);
             if (fig) return fig;
             if (alt) return { own: alt };
@@ -225,6 +232,8 @@ class _PreviewHighlightMixin {
             }
             return this._wvPrevHlBuild(reader, pv, popup);
         };
+        // A picture that comes once the popup is up, or dropped, has made its page known for nothing.
+        const late = () => { try { if (done) this._wvPlTidy(reader, pv); } catch (e) { Zotero.logError(e as Error); } };
         const finish = (pic: any) => {
             if (done) return;
             done = true;
@@ -232,7 +241,7 @@ class _PreviewHighlightMixin {
             // Superseded, or the view moved on as Zotero's own check after its
             // render would have found (pdf-view.js _openOverlayPopup: the
             // overlay revision), or the view is gone: dropped.
-            try { if (seq !== pv._wvPrevHlSeq || v._destroyed || v._overlayRevision !== rev || held()) return; } catch (e) { return; }
+            try { if (seq !== pv._wvPrevHlSeq || v._destroyed || v._overlayRevision !== rev || held()) { dropped(); return; } } catch (e) { return; }
             if (pic) {
                 try {
                     const w = (Components as any).utils.waiveXrays(popup);
@@ -241,32 +250,33 @@ class _PreviewHighlightMixin {
                     w.height = pic.height;
                     w.x = pic.x;
                     w.y = pic.y;
+                    if (pic.part) w._wvPlPart = wvCloneFor(pic.part, reader._iframeWindow);
                     if (pic.figure) { w._wvFigure = true; this._wvPrevHlLastInfo = { how: "figure" }; }
                 }
                 catch (e) { Zotero.debug("[Weavero] preview highlight: popup not updated: " + e); }
             }
-            // The reader keeps the popup's box from one link to the next, and its scroll with it.
-            const box = pic && pic.figure && reader._iframeWindow.document.querySelector(".preview-popup .inner");
-            if (box) { box.scrollTop = 0; box.scrollLeft = 0; }
             try { deliver(popup); } catch (e) { Zotero.debug("[Weavero] preview highlight: deliver err: " + e); }
         };
         const own = (link: unknown, how?: string) => {
             if (done) return;
             done = true;
             wvClearTimeout(timer);
-            if (!held()) this._wvPrevHlShowOwnLink(pv, popup, link, rev, seq, deliver, how);
+            if (held()) dropped();
+            else this._wvPrevHlShowOwnLink(pv, popup, link, rev, seq, deliver, dropped, how);
         };
         timer = wvTimeout(() => { if (alt) own(alt); else finish(null); }, WV_PREVHL_HOLD_MS);
         let job: Promise<any>;
         try { job = missedJob(); }
         catch (e) { job = Promise.resolve(null); }
         job.then((pic: any) => {
+            late();
             if (pic && pic.own) {
                 own(pic.own, pic.own === alt ? undefined : "own-link, matched figure link off its caption (WV-TEMP-134821)");
                 return;
             }
             finish(pic);
         }, (e: any) => {
+            late();
             Zotero.debug("[Weavero] preview highlight: build err: " + e);
             finish(null);
         });
@@ -354,7 +364,12 @@ class _PreviewHighlightMixin {
             const rc = Cu.waiveXrays(wvCloneFor({}, iwin));
             rc.canvasContext = Cu.waiveXrays(ctx);
             rc.viewport = vp;
-            await page.render(rc).promise;
+            // The page's own colours (preview-live.ts).
+            const regions = await this._wvPlRegions(pv, pageIndex, page);
+            if (regions && regions.length) rc.textColorRegions = regions;
+            const task = Cu.waiveXrays(page.render(rc));
+            if (regions) this._wvPlDrawn(pv, pageIndex, regions, task);
+            await task.promise;
             if (this._wvDestroyed) return null;
             const trimmed = Cu.waiveXrays(renderer._trimCanvas(canvas, ctx, 15));
             const tr = rect4(trimmed && trimmed.rect);
@@ -492,10 +507,12 @@ class _PreviewHighlightMixin {
     }
 
     /** The figure or table the words of the internal link `popup` name (preview-figure.ts shows it); else, for words with a
-     *  number, an equation maybe (its place says which); null: none, or the setting is off. */
+     *  number, an equation maybe (its place says which); null: none, or it has been asked (_wvPrevFigFirst), or the setting is off. */
     _wvPrevHlFigure(pv: unknown, popup: (WvPhOverlay & { image?: unknown }) | null): WvPfNamed | null {
         try {
-            if (!popup || popup.type !== "internal-link" || typeof popup.image !== "string" || !popup.image) return null;
+            if (!popup || popup.type !== "internal-link" || ("image" in popup && !popup.image)) return null;
+            const w = Components.utils.waiveXrays(popup);
+            if (w._wvFigure || w._wvNoFigure) return null;
             if (!popup.destinationPosition || !this._wvPref("previewEntryHighlight")) return null;
             const words = this._wvPrevHlWords(pv, popup);
             if (!words) return null;
@@ -550,7 +567,7 @@ class _PreviewHighlightMixin {
     /** The preview of `alt` (the PDF's own link) in place of `popup`'s: Zotero's own
      *  render of its destination, handed on as the popup Zotero would have made for it.
      *  On a failure, or when the view moved on, `popup` as Zotero made it. */
-    _wvPrevHlShowOwnLink(this: any, pv: any, popup: any, alt: any, rev: any, seq: number, deliver: (p: any) => void, how = "own-link (WV-TEMP-134821)"): void {
+    _wvPrevHlShowOwnLink(this: any, pv: any, popup: any, alt: any, rev: any, seq: number, deliver: (p: any) => void, dropped: () => void, how = "own-link (WV-TEMP-134821)"): void {
         const Cu = (Components as any).utils;
         const v = Cu.waiveXrays(pv);
         const still = () => { try { return seq === pv._wvPrevHlSeq && !v._destroyed && v._overlayRevision === rev; } catch (e) { return false; } };
@@ -558,7 +575,7 @@ class _PreviewHighlightMixin {
         try { job = Promise.resolve(v._pdfRenderer && v._pdfRenderer.renderPreviewPage(alt.destinationPosition)); }
         catch (e) { job = Promise.resolve(null); }
         job.then((pic: any) => {
-            if (!still()) return;
+            if (!still()) { dropped(); return; }
             if (pic) {
                 try {
                     const w = Cu.waiveXrays(popup);
@@ -572,7 +589,7 @@ class _PreviewHighlightMixin {
                 catch (e) { Zotero.debug("[Weavero] WV-TEMP-134821: popup not updated: " + e); }
             }
             try { deliver(popup); } catch (e) {}
-        }, () => { if (still()) { try { deliver(popup); } catch (e) {} } });
+        }, () => { if (still()) { try { deliver(popup); } catch (e) {} } else dropped(); });
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -642,7 +659,8 @@ class _PreviewHighlightMixin {
             const c = Cu.waiveXrays(cit);
             const rect = v.getClientRect(c.position.rects[0], c.position.pageIndex);
             if (!rect) return false;
-            for (const k of Object.keys(w)) if (!(k in c)) delete w[k];
+            // `persistent` (zotero/reader#265): a popup a click keeps open stays so with the card in it.
+            for (const k of Object.keys(w)) if (!(k in c) && k !== "persistent") delete w[k];
             for (const k of Object.keys(c)) w[k] = c[k];
             w.rect = rect;
             this._wvCitCardLast = { at: Date.now(), page: num(c.position.pageIndex) };

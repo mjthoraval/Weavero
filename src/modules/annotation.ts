@@ -1,6 +1,7 @@
 import { MD_REGEX, WV_LINK_SCAN_MAX, wvIsWebURL } from "../lib/links";
 import type { WvOpenWindows } from "./open-state";
 import { wvListen } from "../lib/listen";
+import { wvOpenedInstance } from "../lib/compat";
 import { wvSelectLibraryTab } from "../lib/windows";
 import { normalize as wvNormalize } from "../lib/text";
 import { winOf, wvPopupHost, wvSetBoolAttr } from "../lib/dom";
@@ -943,8 +944,10 @@ class _AnnotationMixin {
         try {
             const parentID = ann.parentItemID;
             if (!parentID) return false;
-            await Zotero.Reader.open(parentID, { annotationID: ann.key } as any);
-            try { Zotero.getMainWindow().focus(); } catch (e) {}
+            const r = wvOpenedInstance(await Zotero.Reader.open(parentID, { annotationID: ann.key } as any));
+            // The window that shows it: over a PDF in its own window (Zotero 10) the library came in front (2026-12-31).
+            // None handed back: an unloaded tab of the main window was selected.
+            try { ((r && r._window) || Zotero.getMainWindow()).focus(); } catch (e) {}
             return true;
         } catch (e) {
             Zotero.debug("[Weavero] _openAnnotationInReader err: " + e);

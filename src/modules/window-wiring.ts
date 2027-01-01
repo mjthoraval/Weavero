@@ -52,12 +52,15 @@
 // every entry's undo declared) and test/window-unwire.spec.js (each migrated
 // entry unwired and wired again on a live window).
 
+import { wvSectionOrderWire } from "../lib/section-order";
+import { wvGroupOneWindowWire } from "../lib/group-one-window";
 import { PANEL_ID } from "./constants";
 import { wvUnlisten, wvListenKeys } from "../lib/listen";
 import { wvUnwrap, wvWrapLayers } from "../lib/wrap";
 import { wvWireOwnerRun, wvWireOwned, wvWireOwnedTake, wvWireOwnedForget } from "../lib/wire-owner";
 import { wvItemsTreeEls, wvLibraryViewHooks, wvMainWins, wvNativeWindows, wvWinType } from "../lib/windows";
 import { wvMenuIconsWire } from "../lib/menu";
+import { wvTypedLetterWire } from "../lib/row-text";
 import { wvTipKeysWire } from "../lib/tip-keys";
 import { wvTabSessionHooksOn, wvTabSessionHooksOff, wvTabSessionErrText } from "../lib/tab-session";
 import { wvTimeout } from "../lib/timers";
@@ -258,10 +261,9 @@ function unwireEntry(p: any, win: any, e: WvMainWire): void {
 }
 
 export const WV_MAIN_WIRES: WvMainWire[] = [
-    // The theme watch is on ONE main window (index.ts _wvUiThemeWatch): this one takes it when none has it, since the last
-    // one closed or Weavero started without any. Init puts it on the window already open. First: before what reads the theme.
-    { id: "theme-watch", on: "load", unwire: (p, win) => { if (p._uiThemeWin === win) p._wvUiThemeWatch(null); }, wire: (p, win) => { if (!p._uiThemeWin) p._wvUiThemeWatch(win); },
-        keepAtClose: "the close moves it to another open main window (_wvMainWindowTeardown)" },
+    // Each main window follows the theme for itself (index.ts _wvUiThemeWatch). First: before what reads the theme.
+    { id: "theme-watch", on: "load", unwire: (p, win) => { p._wvUiThemeUnwatch(win); }, wire: (p, win) => { p._wvUiThemeWatch(win); },
+        keepAtClose: "the close lets it go itself (_wvMainWindowTeardown)" },
     // Issue #35 (macOS Dock reopen): a main window created MID-SESSION
     // restores its tabs outside the startup guard-lift pipeline, and nothing
     // re-applied the group visuals there -- tabs knew their group ("Remove
@@ -298,19 +300,21 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     // Then the Researchers tab a plugin reload recorded comes back at once (people.ts
     // _wvPeopleTabsFilterOn; it waits for this filter).
     { id: "tabs-getstate", on: "both", unwire: "auto",
-        wire: (p, win) => { p._wvPatchTabsGetState(win); try { p._wvPeopleTabsFilterOn(win); p._wvSgTagMenu(win); p._wvSgRestoreSoon(0); } catch (e) {} },
+        wire: (p, win) => { p._wvPatchTabsGetState(win); try { p._wvPeopleTabsFilterOn(win); p._wvSgTagMenu(win); p._wvSgRestoreSoon(0); p._wvLoRestoreSoon(0); } catch (e) {} },
         keepAtClose: "ZoteroPane.destroy() saves the window's tabs after the unload hook (zotero#6101)" },
     // Zotero's restoreState hook for Weavero's tab types (lib/tab-session.ts): a session
     // file that already holds a People tab restores every other tab (Zotero's loop ended
     // at it, MJT 2026-12-03). Also put on as the window's DOM exists
     // (tabs.ts _wvWireEarlyRestoreTracing), before Zotero restores the window's tabs.
     // And the undoClose hook: Ctrl+Shift+T reopens a closed Researchers tab (people.ts
-    // _wvPeopleTabReopen) or Suggested tab (suggested.ts _wvSgReopen; through the live plugin; GUI exploration A3, 2026-12-13).
+    // _wvPeopleTabReopen), Suggested tab (suggested.ts _wvSgReopen) or Library Overview tab (libover.ts _wvLoReopen; through the live
+    // plugin; GUI exploration A3, 2026-12-13).
     // And those that take these tabs to another window (page-tabs.ts _wvPtHooks).
     { id: "tab-session-hooks", on: "both", unwire: (_p, win) => wvTabSessionHooksOff(win),
         wire: (p, win) => {
             wvTabSessionHooksOn(win, p._wvWireTag(), (w: unknown, index: number, type: string) => {
                 const lp = Zotero.Weavero && Zotero.Weavero.plugin;
+                if (type === "wvlibover") return lp && typeof lp._wvLoReopen === "function" ? lp._wvLoReopen(w, index) : Promise.resolve(false);
                 if (type === "wvsuggested") return lp && typeof lp._wvSgReopen === "function" ? lp._wvSgReopen(w, index) : Promise.resolve(false);
                 return lp && typeof lp._wvPeopleTabReopen === "function" ? lp._wvPeopleTabReopen(w, index) : Promise.resolve(false);
             }, p._wvPtHooks(win));
@@ -323,6 +327,8 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     // Per view too: Zotero defines <item-details> when the first one is made, on
     // 11.0-beta.7 after onMainWindowLoad.
     { id: "owed-sections", on: "both", perView: true, unwire: "auto", wire: (p, win) => p._wvWireOwedSections(win) },
+    // The item pane's sections put in order with the fewest moves (lib/section-order.ts; installs nothing on a Zotero whose code differs). Per view: as the line above.
+    { id: "section-order", on: "both", perView: true, unwire: "auto", wire: (p, win) => wvSectionOrderWire(win, p._wvWireTag()) },
     // Window-type glyph in the OS title (opt-in) + per-window taskbar icon
     // (Windows; Chrome-profile-style badge). Init: _wvRefreshTitleGlyphs /
     // _wvRefreshWindowIcons over every window.
@@ -355,6 +361,9 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     // Gated (DEC-42): its layer passed every toggle through with the switch off.
     { id: "expand-scroll", on: "both", views: true, gate: "expandScroll",
         unwire: (p, win) => p._wvRemoveExpandScroll(win), wire: (p, win) => p._wvApplyExpandScroll(win) },
+    // WV-TEMP-LETTER: a letter typed in the items list no longer builds every row whole
+    // (lib/row-text.ts; installs nothing once Zotero's row functions read otherwise).
+    { id: "typed-letter", on: "both", views: true, unwire: "auto", wire: (p, win) => wvTypedLetterWire(win, p._wvWireTag()) },
     // The Tag Selector's handle (issue #58): its filter mark follows the
     // items view's refresh signal, hence `views`.
     { id: "tag-selector-handle", on: "both", views: true, wire: (p, win) => p._wvApplyTagSelectorHandle(win) },
@@ -741,6 +750,8 @@ export const WV_MAIN_WIRES: WvMainWire[] = [
     { id: "set-lists", on: "both", perView: true, gate: "referencesSetLists", unwire: (p, win) => p._wvSlUnwire(win), wire: (p, win) => p._wvSlWire(win) },
     // Issue #29: only let close-automation see a document's LAST view.
     { id: "last-view-close-guard", on: "both", unwire: "auto", wire: (p, win) => p._wvWireLastViewCloseGuard(win) },
+    // A document of a tab group moved alone to another window leaves the group (lib/group-one-window.ts).
+    { id: "tab-group-one-window", on: "both", unwire: "auto", wire: (p, win) => wvGroupOneWindowWire(win, p._wvWireTag()) },
     // Quick-copy shortcuts honour the tab multi-selection. A hand-made wrap of
     // ZoteroPane.copySelectedItemsToClipboard (pane.ts): its own undo.
     { id: "quick-copy-multi-tab", on: "both", unwire: (p, win) => p._wvUnwireQuickCopyMultiTab(win), wire: (p, win) => p._wvWireQuickCopyMultiTab(win) },

@@ -497,7 +497,7 @@ describe("Weavero — references in your library: the citation popup", function 
         // The mark says where the reference is; the row's buttons act (MJT 2026-11-20).
         assert.deepEqual([0, 1, 2].map(k => markOf(rowFor(k)).getAttribute("data-wv-refs-act")), [null, null, null], "no act on a popup row's mark");
         assert.deepEqual([0, 1, 2].map(k => markOf(rowFor(k)).getAttribute("role")), [null, null, null], "not a button");
-        assert.deepEqual(actsOf(rowFor(2)), ["web"], "[3]: the globe alone");
+        assert.deepEqual(actsOf(rowFor(2)), ["add", "web"], "[3]: Add and the globe (MJT 2026-12-31 06:36; the globe alone until then)");
         assert.equal(kindOf(rowFor(3)), "pdf", "[4]: one of its two copies has a PDF");
         // The row's own text stays Zotero's.
         assert.include(rowFor(0).textContent, "Drop impact on a heated plate");
@@ -700,10 +700,43 @@ describe("Weavero — references in your library: the citation popup", function 
             assert.ok(await wvT.waitFor(() => bibMarkOf(0) && bibMarkOf(0).hasAttribute("data-wv-refs-beside"), 8000, 100), "the ring back");
         }
         finally {
+            // The References section out of the window as the pair is parted (or its tab unloaded): its
+            // reader cannot be told then. Its bar goes all the same, one drawn for a reader closed since
+            // too, and nothing is gone through again for it (tabbar-searches.spec.js).
+            const barred = secRows().filter(x => x.hasAttribute("data-wv-refs-beside"));
+            const off = [];
+            for (let x = barred[0]; x && x.localName !== "item-pane-custom-section"; x = x.parentNode) { Object.defineProperty(x, "isConnected", { value: false, configurable: true }); off.push(x); }
+            const closed = barred.length ? secRows().find(x => !barred.includes(x)) : null;
+            if (closed) closed.setAttribute("data-wv-refs-beside", "");
             wv._wvTabSplitSeparate(win, s.id);
             ZT.select(reader.tabID);
+            const cleaned = await wvT.waitFor(() => !bibMarkOf(0).hasAttribute("data-wv-refs-beside") && !viewDoc().querySelector(".wv-refs-beside"), 8000, 100);
+            const bars = () => [...barred, closed].filter(x => x && x.hasAttribute("data-wv-refs-beside")).length;
+            await wvT.waitFor(() => !bars(), 5000, 100);
+            const left = bars(), own = Object.prototype.hasOwnProperty.call(wv, "_wvRefsBesideRows"), was = wv._wvRefsBesideRows;
+            let again = 0;
+            wv._wvRefsBesideRows = function (r) { if (r === reader) again++; return was.apply(this, arguments); };
+            try { wv._wvRefsBesideSyncWin(win); wv._wvRefsBesideSyncWin(win); }
+            finally { if (own) wv._wvRefsBesideRows = was; else delete wv._wvRefsBesideRows; for (const x of off) delete x.isConnected; }
+            assert.ok(cleaned, "the page's marks taken away meanwhile");
+            assert.strictEqual(left, 0, "the rows' bars gone too, their section out of the window");
+            assert.strictEqual(again, 0, "and nothing gone through again for them");
         }
         assert.ok(await wvT.waitFor(() => !bibMarkOf(0).hasAttribute("data-wv-refs-beside") && !viewDoc().querySelector(".wv-refs-beside"), 8000, 100), "gone when the split goes");
+        // The last rows of a long list come in slices, drawn with what was beside when the list began
+        // (_wvRefsSecBuild, wvRowsRest): one that comes after the pair is parted and cleaned.
+        await showSection();
+        const list = await wvT.waitFor(() => { const x = secRows()[0]; return x ? x.parentNode : null; }, 8000, 100);
+        assert.ok(list, "fixture: the section's list");
+        const first = wv._wvRefsDocRows(reader).rows.find(x => x.i === 0);
+        wv._wvRefsSecRow(list, list.ownerDocument, reader, first, [], new Set([0]), []);
+        const late = list.lastElementChild;
+        try {
+            assert.isTrue(late.hasAttribute("data-wv-refs-beside"), "fixture: the late row barred");
+            wv._wvRefsBesideSyncWin(win);
+            assert.isFalse(late.hasAttribute("data-wv-refs-beside"), "a late row's bar goes at the next tab event");
+        }
+        finally { late.remove(); }
         await wvT.sleep(300);
     });
 
@@ -1468,14 +1501,15 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.isOk(marks, "fixture: marks on the page");
         const w = reader._window, pop = w.document.createXULElement("menupopup");
         const calls = [];
-        pop.openPopupAtScreen = (...a) => { calls.push(a); };
+        pop.openPopupAtScreenRect = (...a) => { calls.push(a); };
         try {
             for (const m of marks) {
                 calls.length = 0;
                 wv._wvRefsMenuOpen(w.document, pop, m);
                 assert.lengthOf(calls, 1, "opened once");
                 const box = await entryBox(Number(m.getAttribute("data-wv-refs-entry")));
-                const y = calls[0][1] - pv._iframeWindow.mozInnerScreenY;
+                const [, , top, , high] = calls[0], y = top + high - pv._iframeWindow.mozInnerScreenY;
+                assert.isAtMost(top - pv._iframeWindow.mozInnerScreenY, m.getBoundingClientRect().top + 1, "with no room there, over its first");
                 assert.isAtLeast(y, box.bottom - 1, "entry " + m.getAttribute("data-wv-refs-entry") + ": under its last line");
                 assert.isAtMost(y, Math.max(box.bottom, m.getBoundingClientRect().bottom) + 40, "and close to it");
             }
@@ -2796,7 +2830,12 @@ describe("Weavero — references in your library: the citation popup", function 
         const chip = (k) => secEl().querySelector('.wv-refs-chips .wv-scope-count[data-kind="' + k + '"]');
         const kinds = () => secRows().map(r => r.querySelector(".wv-refs-mark").getAttribute("data-wv-refs-kind") || "web");
         assert.deepEqual(["pdf", "nopdf", "web"].map(k => chip(k) && chip(k).querySelector(".wv-scope-count-n").textContent), ["2", "1", "1"], "the counts by kind");
-        assert.ok(chip("pdf").closest(".wv-scope-or-group") === chip("web").closest(".wv-scope-or-group"), "the kinds on one grey card");
+        // MJT 2026-12-31 00:09, "I would expect distinct buttons to understand that they are filters": as the funnel's tiles in their tinted group.
+        const look = (el) => win.getComputedStyle(el), clear = "rgba(0, 0, 0, 0)", three = ["pdf", "nopdf", "web"].map(chip);
+        for (const c of three) assert.notEqual(look(c).borderTopColor, clear, c.dataset.kind + ": an edge of its own");
+        assert.isTrue(three.every((c) => c.parentElement === three[0].parentElement) && look(three[0].parentElement).backgroundColor !== clear, "the kinds, one of which each paper is, on one grey ground");
+        for (const [x, y] of [[three[0], three[1]], [three[1], three[2]]]) assert.isAtLeast(y.getBoundingClientRect().left - x.getBoundingClientRect().right, 0.9, "space between " + x.dataset.kind + " and " + y.dataset.kind);
+        assert.deepEqual(three.map((c) => [c.getAttribute("role"), c.getAttribute("aria-pressed"), c.tabIndex, /\nClick: show only these/.test(c.title)].join()), Array(3).fill("button,false,0,true"), "a button, not pressed, in the keyboard's reach, which says what a click does");
         assert.isNull(chip("away"), "no chip for a kind nothing has");
         assert.match(chip("nopdf").title, /without a PDF: 1/, "its tooltip says what it counts");
         click(chip("pdf"));
@@ -3820,7 +3859,10 @@ describe("Weavero — references in your library: the citation popup", function 
     // Zotero.launchURL are stubbed (the decision itself: test/refs-web.spec.js).
 
     const FOSTER_DOI = "10.5555/wv.refs.foster";
-    const CONFIDENT = { message: { items: [{ DOI: FOSTER_DOI, score: 88.5, author: [{ family: "Foster", given: "R.", sequence: "first" }], issued: { "date-parts": [[2021]] }, title: ["Thin films on soft substrates"] }] } };
+    // A whole record, as Crossref gives one: since 2026-12-31 its title and its place are compared too, as Add compares them.
+    const answer = (title) => ({ message: { items: [{ DOI: FOSTER_DOI, score: 88.5, type: "journal-article", author: [{ family: "Foster", given: "R.", sequence: "first" }], issued: { "date-parts": [[2021]] },
+        title: [title], "container-title": ["Annu. Rev. Test Fluid"], volume: "53", page: "33-58" }] } });
+    const CONFIDENT = answer("Thin films on soft substrates and their slow drainage dynamics");
     const WEAK = { message: { items: [{ DOI: "10.5555/wv.refs.other", score: 31.2, author: [{ family: "Zheng", sequence: "first" }], issued: { "date-parts": [[2022]] }, title: ["Something else"] }] } };
     /** Run `fn` with Crossref answering `answer(url)` (a value, a promise, or a throw) and the
      *  browser stubbed: `net.calls` the Crossref requests, `net.opened` the URLs opened. */
@@ -3848,7 +3890,7 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.ok(await until(async () => { await openPopup(); return kindOf(rowFor(2)) === "web"; }, 10000, 600), "fixture: [3] in none of your libraries");
         await withNet(() => CONFIDENT, async (net) => {
             await openPopup();
-            assert.deepEqual(actsOf(rowFor(2)), ["web"], "[3]'s popup row: the globe");
+            assert.deepEqual(actsOf(rowFor(2)), ["add", "web"], "[3]'s popup row: Add and the globe");
             for (const k of [0, 1, 3]) assert.notInclude(actsOf(rowFor(k)), "web", "[" + (k + 1) + "] is in your library: no globe");
             const g = ctlOf(rowFor(2)).querySelector('.wv-refs-btn[data-wv-refs-act="web"]');
             assert.match(g.getAttribute("title"), /Crossref.*Google Scholar/, "its tooltip says what a click does: " + g.getAttribute("title"));
@@ -3912,7 +3954,7 @@ describe("Weavero — references in your library: the citation popup", function 
     });
 
     it("Open in Browser: a DOI or URL written in the entry, or the PDF's own link, opens as it is, nothing asked -- never the citing paper's DOI", async function () {
-        await withNet(() => CONFIDENT, async (net) => {
+        await withNet(() => answer("Thin films on soft substrates"), async (net) => {
             const base = "Foster, R. 2021 Thin films on soft substrates. Annu. Rev. Test Fluid 53, 33-58. ";
             let t = await wv._wvRefsWebOpen(reader, { text: base + "doi:10.5555/wv.refs.written", rects: [] });
             assert.deepEqual([t.how, net.opened[0]], ["doi", "https://doi.org/10.5555/wv.refs.written"]);
@@ -4408,6 +4450,18 @@ describe("Weavero — references in your library: the citation popup", function 
         assert.isUndefined(/** @type {any} */ (Zotero).RecognizeReference,
             "Zotero.RecognizeReference exists: zotero#5191 landed. Check that Weavero's popup steps aside "
             + "(refs.ts _wvRefsSmartPopup) on its real markup, then retire this tripwire.");
+    });
+
+    it("TRIPWIRE zotero#6070, reader#265: Zotero's new reference popup is not there yet", function () {
+        const ir = Cu.waiveXrays(reader._internalReader);
+        const there = [
+            Zotero.Prefs.get("reader.citationAndLinkPreviews") !== undefined && "the setting reader.citationAndLinkPreviews",
+            "citationAndLinkPreviewsEnabled" in ir._state && "the reader's state citationAndLinkPreviewsEnabled",
+            "_referencePopupBridge" in ir && "the reader's _referencePopupBridge",
+        ].filter((x) => x);
+        assert.deepEqual(there, [], "Zotero has the popup that replaces .citation-popup by .reference-popup: every mark, button and "
+            + "card Weavero puts in the old one is gone. Build Weavero's part in the new one (Window, Split, other libraries, "
+            + "corrections; no mark on a row Zotero marks), check that it obeys the setting, retire WV-TEMP-134867, then this tripwire.");
     });
 
     // refs-ui-6 (review 2026-12-02): the link preview's zones and cards (_onSetOverlayPopup),

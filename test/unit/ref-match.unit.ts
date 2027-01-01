@@ -79,6 +79,16 @@ describe("lib/ref-match -- DOIs", () => {
         expect(wvRefDOIs("")).to.deep.equal([]);
     });
 
+    it("a DOI kept as an address writes it, its \"/\" as \"%2F\", names its item (refpopup359)", () => {
+        expect(wvRefCleanDOI("10.5555%2FAbc.2014.1")).to.equal("10.5555/abc.2014.1");
+        expect(wvRefCleanDOI("https://lib.test/full?doi=10.5555%2f%28abc%292014.1&lang=en")).to.equal("10.5555/(abc)2014.1");
+        expect(wvRefCleanDOI("10.5555/50%2Foff"), "its own \"/\": its own \"%\"").to.equal("10.5555/50%2foff");
+        expect(wvRefCleanDOI("10.5555%2Fa%E0%A4b"), "an escape that is no text stays, nothing is thrown").to.equal("10.5555/a%e0%a4b");
+        const ix = wvRefIndexNew();
+        wvRefIndexPut(ix, { id: 5, lib: 1, title: "Invented jets in a jar", DOI: "10.5555%2Fjar.2014.1", first: "Alder", date: "2014" });
+        const m = wvRefMatch(ix, "[7] K. Alder, J. Test Mech. 7, 90 (2014). https://doi.org/10.5555/jar.2014.1");
+        expect(m && [m.ids[0], m.how]).to.deep.equal([5, "doi"]);
+    });
     it("cleaning a clean DOI changes nothing", () => {
         for (const [, d] of rows) if (d) expect(wvRefCleanDOI(d)).to.equal(d);
     });
@@ -243,6 +253,45 @@ describe("lib/ref-match -- wvRefApproxDistance()", () => {
             expect(wvRefApproxDistance(a, b, 2)).to.be.at.most(2 + 1);
         }
     });
+
+    /** Sellers in full, every distance of every column: what wvRefApproxDistance was until 2026-12-30. */
+    const whole = (p: string, t: string, max: number): number => {
+        const m = p.length;
+        if (!m) return 0;
+        if (m - max > t.length) return max + 1;
+        let prev = Array.from({ length: m + 1 }, (_x, i) => i), best = m;
+        for (const c of t) {
+            const cur = [0];
+            for (let i = 1; i <= m; i++) cur[i] = Math.min(prev[i - 1] + (p[i - 1] === c ? 0 : 1), prev[i] + 1, cur[i - 1] + 1);
+            best = Math.min(best, cur[m]);
+            prev = cur;
+        }
+        return best === 0 ? 0 : best <= max ? best : max + 1;
+    };
+    let seed = 11;
+    const rnd = (n: number): number => { seed = (seed * 16807) % 2147483647; return Math.floor((seed / 2147483647) * n); };
+    const word = (n: number, abc: number): string => Array.from({ length: n }, () => String.fromCharCode(97 + rnd(abc))).join("");
+
+    it("the same number as when every distance is worked out", () => {
+        let within = 0, over = 0;
+        for (let i = 0; i < 6000; i++) {
+            const abc = [2, 4, 26][i % 3], p = word(1 + rnd(i % 5 ? 40 : 4), abc);
+            let near = p;
+            for (let k = rnd(9); k > 0; k--) { const at = rnd(near.length + 1); near = near.slice(0, at) + word(rnd(2), abc) + near.slice(at + rnd(2)); }
+            const t = word(rnd(60), abc) + (i % 4 ? near : "") + word(rnd(60), abc), max = [-1, 0, 1, 2, 5, 9, 60][rnd(7)], want = whole(p, t, max);
+            expect(wvRefApproxDistance(p, t, max), JSON.stringify([p, t, max])).to.equal(want);
+            if (want <= max) within++; else over++;
+        }
+        expect([within > 1000, over > 1000]).to.deep.equal([true, true]);
+    });
+
+    it("a title that is nowhere in a long entry costs a few of its letters at each place, not all", () => {
+        const p = word(100, 26), t = word(300, 26);
+        let read = 0;
+        const counted = { length: p.length, charCodeAt: (i: number) => { read++; return p.charCodeAt(i); } } as unknown as string;
+        expect(wvRefApproxDistance(counted, t, 8)).to.equal(9);
+        expect(read, "letters compared, of 30,000").to.be.below(300 * 25);
+    });
 });
 
 describe("lib/ref-match -- the index", () => {
@@ -286,6 +335,23 @@ describe("lib/ref-match -- the index", () => {
         expect(ix.seq).to.equal(s2);
         expect(wvRefIndexUpdate(ix, 41, null)).to.equal(true, "gone from the database: dropped");
         expect(wvRefIndexGet(ix, 41)).to.equal(null);
+    });
+
+    // A number typed into a paper you had moved nothing: a researcher's publication kept its hollow circle (2026-12-31).
+    it("a PubMed number typed, corrected or taken out moves seq; the items that say it are known by it, and no reference is matched by it", () => {
+        const ix = wvRefIndexNew(), it0: WvRefItem = { id: 51, lib: 1, title: "Cells under a falling film", first: "Quarrow", date: "2013" };
+        wvRefIndexPut(ix, it0);
+        const ids = (n: string) => [...(ix.byPmid.get(n) || [])];
+        let s = ix.seq;
+        const moved = (o: Partial<WvRefItem>) => { const u = wvRefIndexUpdate(ix, 51, { ...it0, ...o }), up = ix.seq > s; s = ix.seq; expect(u).to.equal(up); return up; };
+        expect(moved({ pmids: ["31234567"] })).to.equal(true);
+        expect(ids("31234567")).to.deep.equal([51]);
+        expect(moved({ pmids: ["31234567"] })).to.equal(false);
+        expect(wvRefMatch(ix, "[4] Tavenor B. Another paper of the same volume. J. Test 3, 4 (1999). PMID: 31234567")).to.equal(null);
+        expect(moved({ pmids: ["31234568"] })).to.equal(true);
+        expect([ids("31234567"), ids("31234568")]).to.deep.equal([[], [51]]);
+        expect(moved({})).to.equal(true, "taken out");
+        expect(ix.byPmid.size).to.equal(0);
     });
 
     // refs-read-7 (review 2026-12-02): a group left or deleted kept its items in the
@@ -1381,5 +1447,80 @@ describe("volume and page of a co-author's own paper (refslearn147)", () => {
         expect(hit(other("Vexler"), t)).to.deep.equal([1, "volpage"]);
         expect(hit(other("Cole"), t)).to.equal(null);
         expect(hit(indexOf([{ id: 1, title: "On the breakup of invented jets", first: "Cole", date: "2010", volume: "5", pages: "101-110" }]), t)).to.equal(null);
+    });
+});
+
+// refpopup359, 2026-12-27: the two causes of the 3 wrong links that a year, a DOI or an arXiv number showed on the
+// 587 papers. Invented works.
+describe("lib/ref-match -- a word joined to a title makes another title (refpopup359)", () => {
+    const RAIN: ItemIn = { id: 1, title: "Simultaneous rain on invented roofs", first: "Alder", date: "2018", volume: "65", pages: "51-61" };
+    const ix = indexOf([RAIN]);
+    it("\"Non-simultaneous ...\" of another year is not \"Simultaneous ...\", whatever the hyphen", () => {
+        for (const h of ["-", "\u2010", "\u2011"]) {
+            expect(hit(ix, "Alder, K. & Brand, T. 2019 Non" + h + "simultaneous rain on invented roofs. J. Test Mech. 75 (2), 137-147."), h).to.equal(null);
+        }
+        // The title alone, a year off: as before.
+        expect(hit(ix, "Alder, K. & Brand, T. 2019 Simultaneous rain on invented roofs.")).to.deep.equal([1, "title"]);
+    });
+    it("a word cut at the line's end before the title: taken when the year, or the volume and page, agree", () => {
+        expect(hit(ix, "Alder, K. & Brand, T. inter- Simultaneous rain on invented roofs. 2018.")![0], "the year").to.equal(1);
+        expect(hit(ix, "Alder, K. & Brand, T. 2019 inter- Simultaneous rain on invented roofs. J. Test Mech. 65, 51-61.")![0], "the volume and page").to.equal(1);
+    });
+    it("a hyphenated surname right before the title joins nothing", () => {
+        for (const y of ["2018", "2019"]) expect(hit(ix, "Alder K, Brand-Cedar Simultaneous rain on invented roofs. J. Test Mech. " + y + "."), y).to.deep.equal([1, "title"]);
+    });
+});
+
+describe("lib/ref-match -- a title roughly alike, another number printed (refpopup359)", () => {
+    const of = (more: object) => indexOf([{ id: 1, title: "Fourier rain operator for invented partial roofs", first: "Alder", date: "2020", ...more }]);
+    const text = (id: string) => "[4] K. Alder et al. Fourier rain operators for invented partal roofs. " + id + " (2020).";
+    const AX = "10.48550/arXiv.2010.08895";
+    it("another arXiv number, or another DOI: another work", () => {
+        expect(hit(of({ DOI: AX }), text("Preprint")), "nothing printed").to.deep.equal([1, "approx"]);
+        expect(hit(of({ DOI: AX }), text("https://arxiv.org/abs/ 2006.09535"))).to.equal(null);
+        expect(hit(of({ DOI: "10.5555/roofs.2020.14" }), text("https://doi.org/10.5555/walls.2020.7"))).to.equal(null);
+    });
+    it("a DOI cut short is no other one", () => {
+        expect(hit(of({ DOI: "10.5555/roofs.2020.14" }), text("https://doi.org/10.5555/roofs."))).to.deep.equal([1, "approx"]);
+    });
+    it("a preprint's arXiv DOI beside the journal's: no contradiction, either way round", () => {
+        expect(hit(of({ DOI: AX }), text("https://doi.org/10.5555/roofs.2020.14")), "the record is the preprint").to.deep.equal([1, "approx"]);
+        expect(hit(of({ DOI: "10.5555/roofs.2020.14" }), text("https://doi.org/" + AX)), "the entry is").to.deep.equal([1, "approx"]);
+    });
+    it("the same arXiv number beside another DOI: the same work", () => {
+        const m = hit(of({ DOI: "10.5555/roofs.2020.14", url: "https://arxiv.org/abs/2010.08895" }), text("https://doi.org/10.5555/walls.2020.7, arXiv:2010.08895"));
+        expect(m && m[0]).to.equal(1);
+    });
+});
+
+describe("lib/ref-match -- wvRefCleanDOI() on a long run of brackets", () => {
+    it("takes off those without an opener, in no time", () => {
+        const t0 = Date.now(), n = 100000;
+        for (const [end, left] of [[")".repeat(n), ""], [">".repeat(n), ""], [").".repeat(n), ""], ["(".repeat(9) + ")".repeat(n), "(".repeat(9) + ")".repeat(9)], ["]".repeat(n) + "x", "]".repeat(n) + "x"]]) expect(wvRefCleanDOI("10.5555/ab" + end) === "10.5555/ab" + left, end.slice(0, 12)).to.equal(true);
+        expect(Date.now() - t0).to.be.below(1000);
+    });
+});
+
+describe("an entry that is only a DOI (rolling review 12271909-1 M1)", () => {
+    const D = "10.5555/roof.2015.01234", one = () => indexOf([{ id: 1, title: "Rain on invented roofs and flat roads", first: "Vexler", date: "2015", DOI: D } as ItemIn]);
+    it("is the item that has it", () => {
+        for (const t of [D, "[3] https://doi.org/" + D, "3. doi:" + D, "(3) DOI: " + D + ".", "[3] doi: https://doi.org/" + D, "https://doi.org/" + D.replace("/", "%2F")]) expect(hit(one(), t), t).to.deep.equal([1, "doi"]);
+    });
+    it("not when it names a work, by a word or a year, that is not the item's", () => {
+        for (const t of ["Orme, B. " + D, "[3] Orme https://doi.org/" + D, "[3] 1999. doi:" + D, "[3] 奎艾达. doi:" + D]) expect(hit(one(), t), t).to.equal(null);
+    });
+});
+
+describe("a surname with two particles, printed without them or after the initials (rolling review 12271909-1 I2)", () => {
+    const slate = (first: string, more: Partial<ItemIn> = {}) => indexOf([{ id: 1, title: "Drops on slate", first, date: "2010", volume: "650", pages: "5-28", ...more } as ItemIn]);
+    it("is found as one with a single particle is", () => {
+        for (const [first, one, after] of [["van der Meerval", "Meerval", "van der"], ["de la Pinette", "Pinette", "de la"], ["Van den Orme", "Orme", "van den"], ["de Gansel", "Gansel", "de"]]) {
+            for (const t of [`${one}, D. ${after}, 2010. J. Invented Rain 650, 5.`, `${one} D ${after}. Drops on slate. J Invented Rain 2010;650:5-28.`, `${one}, D. (2010). Drops on slate. J. Invented Rain 650, 5-28.`, `${after} ${one}, D. (2010). Drops on slate. J. Invented Rain 650, 5-28.`])
+                expect((hit(slate(first), t) || [0])[0], first + ": " + t).to.equal(1);
+        }
+    });
+    it("not another author, nor a particle for the name", () => {
+        for (const t of ["Vexler, D. (2010). J. Invented Rain 650, 5.", "Laan, D. van der (2010). J. Invented Rain 650, 5.", "La, D. (2010). J. Invented Rain 650, 5."]) expect(hit(slate("van der Meerval"), t), t).to.equal(null);
+        expect(hit(slate("van der Meerval"), "Meerval, D. (1999). J. Invented Rain 640, 5.")).to.equal(null);
     });
 });

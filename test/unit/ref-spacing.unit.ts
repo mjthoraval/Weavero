@@ -6,6 +6,7 @@
 import { expect } from "chai";
 import { wvRefUnspace } from "../../src/lib/ref-spacing";
 import { wvRefListFlagged } from "../../src/lib/ref-list";
+import { wvRcHash } from "../../src/lib/ref-choices";
 
 interface Node { type?: string; text?: string; content?: Node[]; anchor?: { textMap?: unknown }; reference?: boolean }
 
@@ -145,6 +146,78 @@ describe("lib/ref-spacing -- a letter-spaced reference closed up (lspace)", () =
             // not asserted: their real gaps are unknown here (b1973.txt is plain text), and these
             // made-up ones leave the two-character run "E ." apart.
             expect(e).to.include("and Westwater, J. W., \"Film Boiling on a Horizontal Plate,\" ARS Journal, Vol. 32, No. 4, Apr. 1962, pp. 553-558.");
+        });
+    });
+    // jprefs359 (2026-12-27): a scan of a Japanese or Chinese paper. Every name and title is invented.
+    describe("Chinese and Japanese characters spaced apart by a scan", () => {
+        const same = (what: string, t: string) => it(what, () => { expect(wvRefUnspace(t, null)).to.equal(t); });
+        it("signs and numbers glued to a character do not stop it", () => {
+            expect(wvRefUnspace("山 田 花 子(1982):国 民 食 事 の 現 状, 昭 和55年 成 績,41", null)).to.equal("山田花子(1982):国民食事の現状, 昭和55年成績,41");
+        });
+        it("kana, the long mark, the middle dot and the Japanese comma", () => {
+            expect(wvRefUnspace("3) 甲 乙 丙(1979):カ レ ー ・ パ ン 、 み そ の 調 査,食 の 会 誌,12,3", null)).to.equal("3) 甲乙丙(1979):カレー・パン、みその調査,食の会誌,12,3");
+        });
+        it("a kana whose voicing mark is a character of its own, as some scans write it", () => {
+            expect(wvRefUnspace("7) 甲 乙, 丙 丁: カ\u3099 ラ ス と ハ\u309a イ フ\u309a, 9, 999 (1961)", null)).to.equal("7) 甲乙, 丙丁: カ\u3099ラスとハ\u309aイフ\u309a, 9, 999 (1961)");
+        });
+        const reads = (what: string, t: string, want: string) => it(what, () => { expect(wvRefUnspace(t, null)).to.equal(want); });
+        reads("a Japanese comma glued to the character before it", "東 山 太 郎、 西 川 次 郎、 米 の 品 質、 食 品 誌", "東山太郎、西川次郎、米の品質、食品誌");
+        reads("marks glued on both sides", "東 山 太 郎・西 川 次 郎: カ ラ ー・パ ン の 品 質。 食 品 誌, 3", "東山太郎・西川次郎: カラー・パンの品質。食品誌, 3");
+        same("names of one character each, set apart by marks", "林 茂・森 学、 谷 進: 液滴の衝突に関する研究, 19");
+        reads("a rare form of a character (a variation selector after it)", "葛\u{e0100} 城 花 子: 米 の 品 質", "葛\u{e0100}城花子: 米の品質");
+        reads("a Latin letter standing alone among them keeps its spaces", "ビ タ ミ ン A と D の 定 量, X 線 装 置", "ビタミン A と D の定量, X 線装置");
+        reads("full-width signs in a spaced entry: no space touches them", "東 山 太 郎 （ 1980 ） ： 食 品 の 科 学 ， 試 験 書 房 ， 41", "東山太郎（1980）：食品の科学，試験書房，41");
+        same("full-width signs in an entry whose characters are not spaced", "東山太郎 （ 1980 ） ： 食品の科学 ， 試験書房 ， 41");
+        // An item the user chose for a reference is found again by this hash (lib/ref-choices.ts): spaces are not in it, a label is not
+        // either when it reads as one. `was`: the same entry as the code before read it.
+        for (const [t, was, want] of [
+            ["3 . 東 山 太 郎(1982):食 品 誌, 41", "3.東山太 郎(1982):食 品 誌, 41", "3.東山太郎(1982):食品誌, 41"],
+            ["3 ) 東 山 太 郎(1982):食 品 誌, 41", "3)東山太 郎(1982):食 品 誌, 41", "3)東山太郎(1982):食品誌, 41"],
+            ["1 2 . 東 山 太 郎(1982):食 品 誌, 41", "12.東山太 郎(1982):食 品 誌, 41", "12.東山太郎(1982):食品誌, 41"],
+            ["[12] 東 山 太 郎(1982):食 品 誌, 41", "[12] 東山太 郎(1982):食 品 誌, 41", "[12] 東山太郎(1982):食品誌, 41"],
+            ...[["3 . ", "3."], ["1 2 . ", "12."], ["3 ) ", "3)"]].map(([l, r]) => [l + "（ 社 ） 日 本 食 事 会 ： 食 品 の 研 究 （ 1980 ）", r + "（社）日本食事会：食品の研究（ 1980 ）", r + "（社）日本食事会：食品の研究（1980）"]),
+            ["[ 3 ] 日 本 食 事 会 ： 食 品 の 研 究", "[3]日本食事会：食品の研究", "[3]日本食事会：食品の研究"],
+        ]) it("its label is spaced too: read as before, the user's choice found again: " + t.slice(0, 7), () => {
+            expect(wvRefUnspace(t, null)).to.equal(want);
+            expect(wvRcHash(wvRefUnspace(t, null))).to.equal(wvRcHash(was));
+        });
+        reads("inside brackets and beside a full-width semicolon", "( 社 ) 日 本 食 事 会 ： 「 食 品 の 研 究 」 ； 『 食 品 誌 』 【 1980 】 〔 41 〕", "(社)日本食事会：「食品の研究」；『食品誌』【1980】〔41〕");
+        reads("a bracket not spaced inside keeps the space before it", "東 山 太 郎: Smith (1980) ら の 方 法 [ 41 ]", "東山太郎: Smith (1980) らの方法[41]");
+        same("brackets in an entry whose characters are not spaced", "( 社 ) 日本食事会: 「 食品の研究 」 [ 41 ]");
+        it("a Korean entry's spaced label reads as before", () => {
+            expect(wvRcHash(wvRefUnspace("3 . 물 및 그 수 의 연구, 1999", null))).to.equal(wvRcHash("3.물및그수의 연구, 1999"));
+        });
+        it("only the journal is spaced: it is closed, the space before it and the names keep theirs", () => {
+            expect(wvRefUnspace("甲乙 丙, 丁戊 己. 液滴撞击壁面的试验[J]. 试 验 学 报, 2019, 41(2): 10-20.", null)).to.equal("甲乙 丙, 丁戊 己. 液滴撞击壁面的试验[J]. 试验学报, 2019, 41(2): 10-20.");
+            expect(wvRefUnspace("甲乙丙丁研究 试 验 学 报, 41", null)).to.equal("甲乙丙丁研究 试验学报, 41");
+        });
+        it("a space beside Latin letters or numbers stays", () => {
+            expect(wvRefUnspace("甲 乙 丙: VOF 法 に よ る 液 滴 の 計 算 3 次 元, 1985", null)).to.equal("甲乙丙: VOF 法による液滴の計算 3 次元, 1985");
+        });
+        same("a family name and a given name of one character each", "林 茂, 森 学: 液滴の衝突に関する研究, 試験学会誌, 19, 837 (1943)");
+        same("names set apart by spaces alone", "甲乙・丙丁 戊己・庚辛 山田 一 佐藤 花子 (1999) 液滴の衝突に関する研究");
+        same("two fields set apart by a space", "液滴の衝突に関する研究 試験学会誌 19");
+        same("Korean words of one letter", "홍길동, 물 및 그 수 의 연구, 1999");
+        same("Chinese characters in a Korean reference", "洪吉童, 水 와 火 金 木 의 연구, 1999");
+        for (const first of ["山", "𠮷"]) it("with the glyph positions, a much wider space between two names stays (" + first + ")", () => {
+            // Letter gaps 3, the space between the two names 9. "𠮷" is two units of the text, and of the map.
+            const src = first + " 田 花 子  鈴 木 太 郎(1982):国 民 食 事";
+            const items: Array<number | number[]> = [];
+            let gap = 0;
+            for (const ch of src) {
+                if (ch === " ") { gap = gap ? 9 : 3; continue; }
+                items.push(items.length ? [gap || 0.2, 8] : 8);
+                if (ch.length > 1) items.push([0, 0]);
+                gap = 0;
+            }
+            const t = src.replace(/ +/g, " ");
+            const b: Node = { type: "paragraph", content: [{ text: t, anchor: { textMap: [[0, 6, 0, 0, 400, 8, ...items]] } }] };
+            expect(wvRefUnspace(t, [b])).to.equal(first + "田花子 鈴木太郎(1982):国民食事");
+        });
+        it("the reference list hands out the closed text", () => {
+            const t = "山 田 花 子(1982):国 民 食 事 の 現 状, 昭 和55年 成 績,41";
+            const doc = { content: [{ type: "heading", content: [{ text: "References" }] }, { type: "list", content: [{ type: "listitem", reference: true, content: [{ text: t }] }] }] };
+            expect(wvRefListFlagged(doc).map((e) => e.text)).to.deep.equal(["山田花子(1982):国民食事の現状, 昭和55年成績,41"]);
         });
     });
 });

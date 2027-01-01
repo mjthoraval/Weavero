@@ -19,6 +19,8 @@
 //
 // Functions over the plugin, not methods: filter.ts calls them.
 
+import { wvViewStale } from "../lib/filter-view";
+import type { WvFilterView } from "../lib/filter-view";
 import { wvClearTimeout, wvTimeout } from "../lib/timers";
 import { wvMainWins } from "../lib/windows";
 
@@ -53,7 +55,7 @@ interface FreshSelection { selected: Set<number>; focused: number; pivot: number
 interface FreshRows {
     _rows?: (FreshRow | undefined)[];
     _wvOrigGetRow?: unknown;
-    _wvFilterView?: { keep: number[]; keepRowsLen: number } | null;
+    _wvFilterView?: WvFilterView | null;
     _wvKeepRowsLen?: number;
 }
 /** What a window shows by this rule only: the item and the end of its time (0 = over). */
@@ -99,7 +101,7 @@ export function wvFreshQuiet(win: Window): boolean { return (QUIET.get(win) || 0
 /** The papers selected in the list of `win`: unbound, the capture reads the window in front (2026-12-27). */
 const selectedIn = (P: WvFreshHost, win: Window) => P._wvWithFilterWin(win, () => P._captureSelectedItemIDs());
 
-const holds = (rp: FreshRows) => !!rp._rows && !!rp._wvFilterView && rp._wvFilterView.keepRowsLen === rp._rows.length;
+const holds = (rp: FreshRows) => !wvViewStale(rp);
 
 function noteShown(P: WvFreshHost, win: Window): void {
     const rp = P._wvApplyRpOf(win), view = rp && rp._wvFilterView;
@@ -151,7 +153,7 @@ function carryView(P: WvFreshHost, win: Window, selecting = false): void {
     if (held && view && keep.length === view.keep.length && keep.every((r, i) => r === view.keep[i])) return;
     // Rows that only changed places: the count is the same, and the row numbers were still the old view's.
     const picked = held && !selecting ? selectedIn(P, win) : null;
-    rp._wvFilterView = { keep, keepRowsLen: rows.length };
+    rp._wvFilterView = { keep, keepRowsLen: rows.length, rows };
     rp._wvKeepRowsLen = rows.length;
     P._wvWithFilterWin(win, () => { P._wvLastKeepHash = null; });
     const list = (win as unknown as { ZoteroPane?: { itemsView?: { selection?: FreshSelection; tree?: { invalidate(): void } } } }).ZoteroPane?.itemsView;

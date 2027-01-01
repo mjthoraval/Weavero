@@ -8,7 +8,7 @@ description: "Papers that are missing from your libraries, found from those you 
 
 The **Suggested** tab lists papers that you do not have and that yours lead to: your papers cite them, they cite your papers, or OpenAlex finds them similar. Each one says why it is there.
 
-The Suggested tab is still on trial: it is on in the beta versions of Weavero and off in the others. To switch it on or off: *Settings → Weavero → Literature → [Connections and Suggested](references.md#settings-connections)*, *Suggested tab*.
+The Suggested tab is on by default. To switch it off, or on again: *Settings → Weavero → Literature → [Connections and Suggested](references.md#settings-connections)*, *Suggested tab*.
 
 **To open it**, right-click a paper, several papers, a collection, a library, a saved search, a tag or a [researcher](researchers.md), and choose *Show Suggested Papers*; or press the *Suggested Papers* button at the top of the collections pane, which takes what you have selected; or choose *File → Suggested Papers*. In the [Connections section](extras.md#item-pane) of the item pane, a line *Suggested* shows the first ones for the paper you are looking at.
 

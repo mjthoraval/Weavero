@@ -32,7 +32,8 @@ describe("Weavero — menus take their words from weavero.ftl", function () {
     // from each build's omni.ja, 2026-11-11). Zotero's VALUE strings Weavero
     // shows (general-show-in-library, general-find, its getString tab-menu
     // words) carry `data-wv-zotero-label` instead (lib/l10n.ts wvZoteroLabel).
-    const ZOTERO_IDS = ["collections-menu-move-collection", "collections-menu-copy-collection", "menu-tools", "menu-help"];
+    // menu-new-window: set on Zotero 11 alone, which has it (11.0.1, zotero.ftl).
+    const ZOTERO_IDS = ["collections-menu-move-collection", "collections-menu-copy-collection", "menu-tools", "menu-help", "menu-new-window"];
     // Text that may stay in menu-building code: not words a translator owns.
     const ALLOW = [
         { text: "Weavero", why: "the product's name" },

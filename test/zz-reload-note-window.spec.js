@@ -9,7 +9,7 @@ describe("Weavero — a note's tab and window while Weavero is reloaded", functi
     const wv = () => /** @type {any} */ (wvT.plugin());
     const lib = () => win.Zotero_Tabs._tabs.find((t) => /^library/.test(t.type)).id;
     const inTab = () => { const t = win.Zotero_Tabs._tabs.find((x) => x.data && x.data.itemID === note.id); return t ? win.document.getElementById(t.id).querySelector("note-editor") : null; };
-    const page = (ed) => ed.querySelector("iframe").contentWindow;
+    const page = (ed) => ed.querySelector("iframe#editor-view").contentWindow;
     // The editor Zotero has now, not the one before (zz-reload-note-open.spec.js).
     const core = (ed) => { const i = ed && page(ed).wrappedJSObject._currentEditorInstance, own = i && ed._editorInstance; return own && own.instanceID === i.instanceID ? i._editorCore : null; };
     const until = async (f, what, ms = 15000) => { const v = await wvT.waitFor(() => { try { return f() || null; } catch (e) { return null; } }, ms, 50); assert.isOk(v, what); return v; };
@@ -85,7 +85,7 @@ describe("Weavero — a note's tab and window while Weavero is reloaded", functi
             const ed = await until(() => (core(inTab()) ? inTab() : null), "the note in its tab", 30000);
             const patience = wvT.budget(15000);
             for (let still = 0; still < 10 && !patience.over(); still++) {
-                if (Services.focus.activeWindow !== win || win.document.activeElement !== ed.querySelector("iframe")) { still = 0; win.focus(); ed.focus(); }
+                if (Services.focus.activeWindow !== win || win.document.activeElement !== ed.querySelector("iframe#editor-view")) { still = 0; win.focus(); ed.focus(); }
                 await wvT.sleep(50);
             }
             assert.strictEqual(Services.focus.activeWindow, win, "fixture: the main window in front");
@@ -97,7 +97,7 @@ describe("Weavero — a note's tab and window while Weavero is reloaded", functi
                 await wvT.sleep(3000);   // fixed-wait: nothing may happen; the 2 s after the start are in it.
                 assert.deepEqual(asked, [], "nothing gave the note's window the keyboard");
                 assert.strictEqual(Services.focus.activeWindow, win, "the main window is in front");
-                assert.strictEqual(win.document.activeElement, ed.querySelector("iframe"), "the keyboard is in the note");
+                assert.strictEqual(win.document.activeElement, ed.querySelector("iframe#editor-view"), "the keyboard is in the note");
             }
             finally { delete ed2.focus; w2.removeEventListener("activate", raised); }
         }

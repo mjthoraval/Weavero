@@ -214,6 +214,33 @@ describe("Weavero — a closed reader or window is not kept alive", function () 
         assert.isAtMost(grow, 0, "reader windows closed by window.close() stay alive (detached): " + msg);
     });
 
+    // A session switch closes its reader windows and opens the next session's documents at once: each open (and each
+    // session save) first drops the readers of closed windows from Zotero's list, before the window's own unload. That
+    // found no reader to end: 15 of 16 windows of 8 switches stayed, about 14 MB each (GC/CC paths, 2026-12-28).
+    for (const [what, drop] of /** @type {Array<[string, () => Promise<any>]>} */ ([
+        ["a session save", async () => { Zotero.Reader.getWindowStates(); }],
+        ["another document opened", async () => { await Zotero.Reader.open(pdf.id, null, { openInWindow: true, allowDuplicate: true }); }],
+    ])) {
+        it("a reader window closed, then " + what + " before its unload: its reader is ended all the same", async function () {
+            if (wvT.nativeWindows()) this.skip();   // version: needs a Zotero with reader windows
+            const r = /** @type {any} */ (await Zotero.Reader.open(pdf.id, null, { openInWindow: true, allowDuplicate: true }));
+            await waitFor(() => r && r._window && r._iframeWindow && r._iframeWindow.document.querySelector(".toolbar"), 20000, "the reader window");
+            await sleep(1500);   // fixed-wait: Weavero's own wiring of the window
+            const w = r._window, before = new Set(Services.wm.getEnumerator("zotero:reader"));
+            try {
+                w.close();
+                assert.isTrue(w.closed && !r._isUninitialized, "fixture: closed, its unload still to come");
+                await drop();
+                assert.isFalse(Zotero.Reader._readers.includes(r), "fixture: off Zotero's list");
+                await waitFor(() => r._isUninitialized, 5000, "the reader of the closed window to be ended");
+            }
+            finally {
+                for (const x of Services.wm.getEnumerator("zotero:reader")) if (!before.has(x)) x.close();
+                await sleep(1000);   // fixed-wait: the unload of the window opened here
+            }
+        });
+    }
+
     it("two further main windows opened and closed: neither stays", async function () {
         await settle();
         const d0 = await detached();

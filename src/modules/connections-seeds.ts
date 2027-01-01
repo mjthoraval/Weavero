@@ -292,17 +292,20 @@ export function wvConnDataOf(seeds: WvConnSeed[], R: WvConnRound | null): WvConn
     const seats = seeds.map((s) => (R ? R.seat(s.id) : -1)), of = (k: WvConnKind): WvConnList | null => listOf(seeds.map((s) => s.data[k]), R, seats);
     return { references: of("references"), citing: of("citing"), links: of("links"), backlinks: of("backlinks") };
 }
-/** The one whose lists have something to say: still being read, not read, or to be asked for. The first when none has. */
-export function wvConnSeedToSay(seeds: WvConnSeed[]): WvConnSeed {
-    return seeds.find(({ data: { references: r, citing: c } }) => (!!r && r.state !== "ready" && r.state !== "none") || (!!r && r.offer) || (!!c && (c.offer || c.part || (c.state !== "ready" && c.state !== "none")))) || seeds[0];
+/** The one whose lists have something to say: still being read, not read, or to be asked for. The first when none has. `one`: the list shown
+ *  alone, of which alone something is said then. */
+export function wvConnSeedToSay(seeds: WvConnSeed[], one: WvConnKind | null): WvConnSeed {
+    const says = (l: WvConnList | null): boolean => !!l && (!one || one === l.kind) && (l.offer || (l.kind === "citing" && l.part) || (l.state !== "ready" && l.state !== "none"));
+    return seeds.find(({ data }) => says(data.references) || says(data.citing)) || seeds[0];
 }
 
 const SIM_STATES: WvConnSimilar["state"][] = ["ready", "reading", "offer", "failed", "none", "nodoi"];
-/** The papers similar to one of them at least; the same object while theirs are. */
+/** The papers similar to one of them at least, and which of them has none because they were not got (`lack`); the same object while theirs are. */
 export function wvConnSimilarTo(all: Array<WvConnSimilar | null>, was: WvConnSimilar | null): WvConnSimilar | null {
     const l = all.filter((x): x is WvConnSimilar => !!x);
     if (l.length < 2) return l[0] || null;
     const works = new Map(l.flatMap((x) => x.works).map((w) => [w.id, w])), hits: WvConnSimilar["hits"] = new Map(l.flatMap((x) => Array.from(x.hits)));
-    const now: WvConnSimilar = { state: SIM_STATES.find((s) => l.some((x) => x.state === s))!, known: l.every((x) => x.known), works: Array.from(works.values()), hits };
-    return was && was.state === now.state && was.known === now.known && was.works.length === now.works.length && was.works.every((w, k) => w === now.works[k]) && was.hits.size === hits.size && Array.from(hits).every(([id, h]) => was.hits.get(id) === h) ? was : now;
+    const state = SIM_STATES.find((s) => l.some((x) => x.state === s))!, of = (s: "failed" | "offer"): WvConnSimilar["lack"] => { const seat = all.findIndex((x) => !!x && x.state === s); return seat < 0 ? undefined : { seat, state: s }; };
+    const now: WvConnSimilar = { lack: state === "ready" ? of("failed") || of("offer") : undefined, state, known: l.every((x) => x.known), works: Array.from(works.values()), hits };
+    return was && was.state === now.state && was.known === now.known && was.lack?.seat === now.lack?.seat && was.lack?.state === now.lack?.state && was.works.length === now.works.length && was.works.every((w, k) => w === now.works[k]) && was.hits.size === hits.size && Array.from(hits).every(([id, h]) => was.hits.get(id) === h) ? was : now;
 }

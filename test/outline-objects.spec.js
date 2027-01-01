@@ -112,7 +112,7 @@ describe("Weavero — the Outline tab's Figures, Tables and Equations", function
         assert.ok(await wvT.waitFor(() => !!view() && !!view().querySelector(".wv-olv-bar"), 20000), "the row of buttons under the Outline header");
         return r;
     }
-    const filled = () => wvT.waitFor(() => !tab("figure").hidden, 30000);
+    const filled = () => wvT.waitFor(() => !tab("figure").hidden && !tab("figure").hasAttribute("data-reading"), 30000);
 
     before(async function () {
         wv = wvT.plugin();
@@ -190,11 +190,22 @@ describe("Weavero — the Outline tab's Figures, Tables and Equations", function
     it("the sidebar's search filters the list shown; a number as anyone writes it", async function () {
         only("figure");
         const box = Array.from(idoc.querySelectorAll("#sidebarContainer input")).find((i) => i.offsetParent && !i.classList.contains("wv-bm-search-input"));
+        const state = () => Cu.waiveXrays(reader._internalReader)._state;
         const ask = async (q, n) => {
-            // The outline's own search reads the box, or the reader's state where there is none.
-            if (box) box.value = q; else Cu.waiveXrays(reader._internalReader)._state.outlineQuery = q;
-            await wv._wvReaderRenderOutline(reader, idoc);
-            assert.lengthOf(rows(), n, "“" + q + "”: " + labels().join());
+            // Red once in 20 runs (2026-12-30, Zotero 11): both figures for "gel", as for an empty search. The message says
+            // what the box and the reader held, and the search text of each drawing since the text was put in.
+            const drawn = [], own = Object.hasOwn(wv, "_wvOlvRender"), was = wv._wvOlvRender;
+            wv._wvOlvRender = function (...a) { if (a[0] === reader) drawn.push(a[3]); return was.apply(this, a); };
+            try {
+                // The outline's own search reads the box, or the reader's state where there is none.
+                // The reader's own too, as when it is typed: a drawing of its sidebar meanwhile writes that one into the box ("", red once more in line372).
+                state().outlineQuery = q;
+                if (box) box.value = q;
+                await wv._wvReaderRenderOutline(reader, idoc);
+                assert.lengthOf(rows(), n, "“" + q + "”: " + labels().join() + "; the box " + (box ? JSON.stringify(box.value) + (box.isConnected ? "" : " (out of the page)") : "none")
+                    + ", the reader's query " + JSON.stringify(state().outlineQuery) + ", drawings since: " + drawn.length + " " + JSON.stringify(drawn));
+            }
+            finally { if (own) wv._wvOlvRender = was; else delete wv._wvOlvRender; }
         };
         await ask("fig 2", 1);
         assert.deepEqual(labels(), ["Figure 2"]);
@@ -304,11 +315,12 @@ describe("Weavero — the Outline tab's Figures, Tables and Equations", function
         const pg = pages[o.refs[0].page], b = o.refs[0].boxes[0], at = pg.viewport.convertToViewportPoint((b[1] + b[3]) / 2, (b[2] + b[4]) / 2), r = pg.div.getBoundingClientRect();
         pg.div.dispatchEvent(new V.PointerEvent("pointerdown", Cu.cloneInto({ button: 0, bubbles: true, cancelable: true, clientX: r.left + pg.div.clientLeft + at[0], clientY: r.top + pg.div.clientTop + at[1] }, V)));
         assert.isTrue(m.hasAttribute("data-wv-came"), "ringed: its words were pressed");
-        const says = Array.from(D.querySelectorAll(".wv-olv-inks .wv-olv-says"));
-        assert.isAtLeast(says.length, marks().length, "a place for the words of each");
-        const ink = says.find((x) => x.getAttribute("data-kind") === "equation"), c = (el, p) => V.getComputedStyle(el)[p];
-        assert.equal(c(ink, "backgroundColor"), c(m, "color"), "in the colour of the mark");
-        assert.equal(c(ink, "pointerEvents"), "none", "a press goes to the page");
+        const c = (el, p) => V.getComputedStyle(el)[p], laid = () => D.querySelector(".canvasWrapper > .wv-olv-letters");
+        if (!pg.setTextColorRegions) {
+            // Zotero 10: their letters are laid over the page's (letter-ink.spec.js).
+            assert.ok(await wvT.waitFor(() => !!laid() && !!laid().firstElementChild, 15000), "the letters of the words in sight");
+            assert.equal(c(laid(), "pointerEvents"), "none", "a press goes to the page");
+        }
         if (pv._documentData && pv._documentData._composePage) {
             const linked = () => Array.from(pv._pdfPages[o.refs[0].page].overlays || []).some((x) => x.position && ["internal-link", "citation"].includes(x.type) && Array.from(x.position.rects).some((q) => q[0] < b[3] && q[2] > b[1] && q[1] < b[4] && q[3] > b[2]));
             assert.ok(await wvT.waitFor(linked, 15000), "a link on its words");
@@ -317,7 +329,7 @@ describe("Weavero — the Outline tab's Figures, Tables and Equations", function
             const over = (g) => g.rect[0] <= b[1] && g.rect[2] >= b[3] && g.rect[1] <= b[2] && g.rect[3] >= b[4];
             const asked = V.getPageTextColorRegions(pg);
             assert.ok(asked && over(asked[0]) || Array.from(asked).some(over), "the reader is asked to colour the words");
-            assert.ok(await wvT.waitFor(() => Array.from(pg.coloredTextRegions).some(over) || !ink.hidden, 15000), "the letters coloured, else the box over them");
+            assert.ok(await wvT.waitFor(() => Array.from(pg.coloredTextRegions).some(over) || !!pg.div.querySelector(".canvasWrapper > .wv-olv-letters > canvas"), 15000), "the letters coloured, else laid");
         }
         assert.lengthOf(marks().filter((x) => x.hasAttribute("data-wv-came")), 1);
         const pop = () => { const p = W.document.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; };
@@ -925,6 +937,30 @@ describe("Weavero — the Outline tab's Figures, Tables and Equations", function
         finally { delete wv._wvOlvLoad; }
     };
 
+    // Review of 1.4.0-trial369.8 (2026-12-31): the first half moved while one read in the second.
+    it("a PDF split in two: a click on a figure moves the half last used, the other stays", async function () {
+        only("figure");
+        const box = (v) => v._iframeWindow.document.getElementById("viewerContainer"), tops = () => [ir()._primaryView, ir()._secondaryView].map((v) => (box(v).scrollTop > 40 ? "moved" : "at the top"));
+        ir().toggleHorizontalSplit(true);
+        try {
+            const laid = (v) => { const a = v && v._iframeWindow && v._iframeWindow.PDFViewerApplication, p = a && a.pdfViewer && a.pdfViewer._pages; return !!(p && p[1] && p[1].viewport && p[1].div && p[1].div.offsetTop > 100); };
+            assert.ok(await wvT.waitFor(() => laid(ir()._secondaryView) && laid(ir()._primaryView), 30000), "fixture: two halves");
+            const got = {};
+            for (const first of [false, true]) {
+                ir().focusView(first);   // what a press in that half does (reader.js)
+                await wvT.sleep(300);   // fixed-wait: a half just opened goes to its own first place.
+                for (const v of [ir()._primaryView, ir()._secondaryView]) box(v).scrollTop = 0;
+                assert.ok(await wvT.waitFor(() => tops().join() === "at the top,at the top", 5000), "fixture: both at the top: " + tops());
+                rows()[1].click();   // on page 2
+                await wvT.waitFor(() => tops().includes("moved"), 8000);
+                await wvT.sleep(300);   // fixed-wait: that the other one does not follow.
+                got[first ? "the first in use" : "the second in use"] = tops();
+            }
+            assert.deepEqual(got, { "the second in use": ["at the top", "moved"], "the first in use": ["moved", "at the top"] });
+        }
+        finally { ir().disableSplitView(); await wvT.waitFor(() => !ir()._secondaryView, 8000); }
+    });
+
     it("the marks with References off: when the PDF opens, and in the second half of a split", function () {
         return reopened(async () => {
             assert.ok(await wvT.waitFor(() => marksIn(ir()._primaryView) > 0, 30000), "marks in the page");
@@ -960,7 +996,7 @@ describe("Weavero — the Outline tab's Figures, Tables and Equations", function
         wv._wvRefsMarksDraw = () => {};
         try {
             await wvT.withPref("weavero.readerOutlineTakeover", false, async () => {
-                assert.ok(await wvT.waitFor(() => !D.querySelector(".wv-olv-marks, .wv-olv-inks"), 8000), "no mark, no word");
+                assert.ok(await wvT.waitFor(() => !D.querySelector(".wv-olv-marks, .wv-olv-letters"), 8000), "no mark, no word");
                 assert.isFalse(linked(), "no link");
             });
             assert.ok(await wvT.waitFor(() => marksIn(ir()._primaryView) === n, 20000), "back: " + marksIn(ir()._primaryView) + " of " + n);
@@ -972,13 +1008,98 @@ describe("Weavero — the Outline tab's Figures, Tables and Equations", function
     it("the Outline tab opened again on views that lost their marks draws them", async function () {
         const outline = async () => { ir().toggleSidebar(true); reader._internalReader.setSidebarView("outline"); assert.ok(await wvT.waitFor(() => !!view(), 20000), "the tab"); await wv._wvReaderRenderOutline(reader, idoc); };
         await outline();
-        assert.ok(await wvT.waitFor(() => !!tab("figure") && !tab("figure").hidden, 20000), "fixture: the tab has read the paper");
+        assert.ok(await wvT.waitFor(() => !!tab("figure") && !tab("figure").hidden && !tab("figure").hasAttribute("data-reading"), 20000), "fixture: the tab has read the paper");
         assert.ok(await wvT.waitFor(() => marksIn(ir()._primaryView) > 0, 20000), "fixture: with its marks");
         await aside();
         wv._wvOlvMarksClear(reader);
         assert.equal(marksIn(ir()._primaryView), 0, "fixture: none");
         await outline();
         assert.ok(await wvT.waitFor(() => marksIn(ir()._primaryView) > 0, 20000), "marks");
+    });
+
+    /** With WV_TEST_OUT: the top of the Outline tab and the page beside it, in light, in dark and with a Sepia page, in <WV_TEST_OUT>/tiles/. */
+    const shotOfTiles = async (name) => {
+        if (!Services.env.exists("WV_TEST_OUT")) return;
+        const dir = PathUtils.join(Services.env.get("WV_TEST_OUT"), "tiles"), w = idoc.defaultView, r = view().getBoundingClientRect(), pv = Cu.waiveXrays(reader._internalReader)._primaryView, was = pv._lightTheme;
+        await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
+        for (const look of ["light", "dark", "sepia"]) {
+            Services.prefs.setIntPref("ui.systemUsesDarkTheme", look === "dark" ? 1 : 0);
+            if (look === "sepia") pv.setLightTheme(Cu.cloneInto({ id: "wv-test", label: "t", background: "#F4ECD8", foreground: "#000000" }, pv._iframeWindow));
+            await wvT.sleep(700);   // fixed-wait: the theme's repaint has no signal
+            const bmp = await wvT.picture(w, new w.DOMRect(r.left, Math.max(0, r.top - 44), Math.min(r.width + 260, w.innerWidth - r.left), Math.min(r.height, 260)), 2);
+            const c = idoc.createElement("canvas");
+            c.width = bmp.width; c.height = bmp.height; c.getContext("2d").drawImage(bmp, 0, 0);
+            const blob = await new Promise((ok) => c.toBlob(ok));
+            await IOUtils.write(PathUtils.join(dir, name + "-" + look + "-z" + parseInt(Zotero.version, 10) + ".png"), new Uint8Array(await blob.arrayBuffer()));
+        }
+        Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
+        pv.setLightTheme(was || null);
+    };
+
+    // MJT 2026-12-30, on Sections standing alone over the whole row, then four tiles: "Why first appears like this?"
+    it("while the PDF is read the four tiles are in their places, all but Sections dimmed; nothing moves once it is", async function () {
+        wvT.closeReaderTab(reader);
+        await wvT.sleep(500);   // fixed-wait: the closed tab's reader lets go of its file
+        const was = wv._wvOlvRead, busy = new Localization(["weavero.ftl"], true).formatValueSync("weavero-refs-sec-reading");
+        let go = null;
+        wv._wvOlvRead = function (...a) { return new Promise((yes) => { go = () => yes(was.apply(this, a)); }); };
+        const places = () => KINDS.map((v) => { const r = tab(v).getBoundingClientRect(); return [Math.round(r.left * 100) / 100, Math.round(r.width * 100) / 100]; });
+        const below = () => { const b = view().querySelector(".wv-olv-bar").getBoundingClientRect(); return [b.top, b.bottom]; };
+        try {
+            await open(att);
+            assert.ok(await wvT.waitFor(() => !!go && outline().length > 0, 20000), "the outline is there, the structure being read");
+            const at = places(), bar = below(), ir = reader._internalReader, wide = view().getBoundingClientRect().width, own = Cu.waiveXrays(ir)._state.sidebarWidth || 240;
+            /** The same in the narrowest sidebar. */
+            const narrow = async (name) => {
+                ir.setSidebarWidth(180);
+                assert.ok(await wvT.waitFor(() => view().getBoundingClientRect().width < wide - 20, 8000), "fixture: narrower than " + wide);
+                await wvT.sleep(300);   // fixed-wait: the sidebar's own layout
+                const got = [places(), below()];
+                await shotOfTiles(name + "-narrow");
+                ir.setSidebarWidth(own);
+                assert.ok(await wvT.waitFor(() => Math.abs(view().getBoundingClientRect().width - wide) < 1, 8000), "fixture: as wide as before");
+                return got;
+            };
+            assert.isAbove(at[1][1], 20, "Figures has its width");
+            assert.isAtMost(Math.max(...at.map((x) => x[1])) - Math.min(...at.map((x) => x[1])), 0.02, "four equal tiles: " + JSON.stringify(at));
+            assert.equal(tab("section").querySelector(".wv-olv-count").textContent, "2", "Sections has its number");
+            for (const v of KINDS.slice(1)) {
+                const b = tab(v);
+                assert.deepEqual([b.getAttribute("aria-disabled"), b.querySelector(".wv-olv-count").textContent, b.hasAttribute("tabindex"), idoc.defaultView.getComputedStyle(b).opacity], ["true", "", false, "0.4"], v);
+                assert.include(b.title, busy, v + " says that it is being read");
+                assert.equal(b.getAttribute("aria-label"), b.title);
+                b.click();
+            }
+            assert.equal(shown(), "section", "a click does nothing");
+            assert.isTrue(displayed(".wv-outline-list"));
+            await shotOfTiles("reading");
+            const small = await narrow("reading");
+            assert.isAtMost(Math.max(...small[0].map((x) => x[1])) - Math.min(...small[0].map((x) => x[1])), 0.02, "narrow: four equal tiles: " + JSON.stringify(small[0]));
+            go();
+            assert.ok(await filled(), "read");
+            assert.deepEqual(places(), at, "each tile where it was");
+            assert.deepEqual(below(), bar, "and the list under them");
+            assert.deepEqual(KINDS.map((v) => tab(v).querySelector(".wv-olv-count").textContent), ["2", "2", "", "1"]);
+            assert.notInclude(tab("table").title, busy, "now it is known that there is none");
+            await shotOfTiles("read");
+            assert.deepEqual(await narrow("read"), small, "nor in the narrowest sidebar");
+            this.test.title += " (left, width: " + JSON.stringify(at) + ", top, bottom: " + JSON.stringify(bar) + "; narrow: " + JSON.stringify(small) + ")";
+        }
+        finally { wv._wvOlvRead = was; if (go) go(); }
+    });
+
+    it("a PDF Zotero cannot read: Sections alone, once that is known", async function () {
+        const was = wv._wvOlvRead;
+        wvT.closeReaderTab(reader);
+        await wvT.sleep(500);   // fixed-wait: the closed tab's reader lets go of its file
+        wv._wvOlvRead = async () => null;
+        try {
+            await open(att);
+            assert.ok(await wvT.waitFor(() => KINDS.slice(1).every((v) => tab(v).hidden && !tab(v).hasAttribute("data-reading")), 20000), "the others go");
+            assert.isFalse(tab("section").hidden);
+            await shotOfTiles("refused");
+        }
+        finally { wv._wvOlvRead = was; }
     });
 
     it("a new user: the text view with its sections alone, the graphical view with its figures alone", async function () {

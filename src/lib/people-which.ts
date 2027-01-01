@@ -2,7 +2,7 @@
 // researchers can be the one it names. The user is asked; nothing is read, nor saved, from the first of the list. Pure.
 
 import { wvPpNameWhole } from "./people-cut";
-import { WV_PP_ID_KEYS, WvPpLine, WvPpRecord, WvPpRef, wvPpEdit, wvPpGroups, wvPpNameForms, wvPpNameMatch, wvPpRecordIs, wvPpRefOf, wvPpSame, wvPpShown, wvPpSplitName } from "./people-record";
+import { WV_PP_ID_KEYS, WvPpLine, WvPpRecord, WvPpRef, wvPpEdit, wvPpFold, wvPpGroups, wvPpNameForms, wvPpNameMatch, wvPpRecordIs, wvPpRefOf, wvPpSame, wvPpShown, wvPpSplitName } from "./people-record";
 
 const idsOf = (r: WvPpRecord): WvPpRef => { const all = wvPpRefOf(r), out: WvPpRef = {}; for (const k of WV_PP_ID_KEYS) if (all[k]) out[k] = all[k]; return out; };
 
@@ -17,6 +17,13 @@ export function wvPpFindNamed(all: readonly WvPpRecord[], name: string, ref?: Wv
     const clashes = (r: WvPpRecord) => { const ids = ref ? wvPpRefOf(r) : {} as WvPpRef; return !!ref && WV_PP_ID_KEYS.some((k) => ref[k] && ids[k] && String(ids[k]).toUpperCase() !== String(ref[k]).toUpperCase()); };
     const own = all.filter((r) => is(r.last, r.first) && !clashes(r));
     return own.length ? own : all.filter((r) => wvPpNameForms(r).some((f) => { const s = wvPpSplitName(f); return is(s.last, s.first); }) && !clashes(r));
+}
+
+/** A link's name `was` typed anew as `name`: surely the person its ids are of? The same words, whatever their case, accents and order; or
+ *  the name of one researcher alone, who has one of the ids. All else can be another person: the user is asked, nothing is guessed. */
+export function wvPpLinkSame(all: readonly WvPpRecord[], was: string, ref: WvPpRef, name: string): boolean {
+    const words = (s: string) => wvPpFold(s).split(" ").sort().join(" "), l = words(was) === words(name) ? null : wvPpFindNamed(all, name);
+    return !l || (l.length === 1 && wvPpRecordIs(l[0], ref));
 }
 
 /** What tells each of `rs`, of one name, from the others: where they work (or took their PhD), with an id when that is not enough;

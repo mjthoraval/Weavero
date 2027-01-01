@@ -96,7 +96,7 @@ describe("Weavero — figures, tables and equations as lines in the outline", fu
         idoc = reader._iframeWindow.document;
         reader._internalReader.toggleSidebar(true);
         reader._internalReader.setSidebarView("outline");
-        assert.ok(await wvT.waitFor(() => !!view() && !!tab("figure") && !tab("figure").hidden && rows().length === 2, 30000), "the outline and its tiles");
+        assert.ok(await wvT.waitFor(() => !!view() && !!tab("figure") && !tab("figure").hidden && !tab("figure").hasAttribute("data-reading") && rows().length === 2, 30000), "the outline and its tiles");
     });
 
     after(async function () {

@@ -1,6 +1,6 @@
 # Probe, measurement and repro details (bugfix Steps 1-3)
 
-Moved out of SKILL.md (2026-12-13 and 2026-12-17 folds) to keep it under 270 lines. Read before the first probe or
+Moved out of SKILL.md (2026-12-13, 2026-12-17 and 2026-12-29 folds) to keep it under 270 lines. Read before the first probe or
 measurement run.
 
 - A bug in text read from a PDF: from a read-only copy, the structured
@@ -58,3 +58,25 @@ measurement run.
   station whose window manager strips decorations (openbox `decor=no`) is
   the station's config until a Zotero-own window is compared (2026-12-13;
   moved from SKILL.md Step 3, 2026-12-17).
+- Gecko behaviour a fix or review relies on (an event that never reaches
+  the DOM: widget code; where a popup is kept on screen) is read in
+  Firefox's source and quoted file:line: `git show HEAD:<path>` in the
+  mirror reads files outside its checkout, or fetch the raw upstream file
+  (2026-12-06/12). Synthesized input cannot replay such an event: the
+  guard checks what the fix sets, plus a real-input protocol entry.
+- Filter bugs: suspect GENERATION MISMATCH first (state from one apply read
+  during another). Verify across TWO consecutive applies, never one. Measure
+  through `rowProvider` (`iv.rowCount`/`getRow` bypass the filter patch).
+  After any filter change, verify open-container hashes, not just row counts.
+- A red that needs an earlier spec: a leak (state or a hidden element left
+  behind) is proven by the leaking spec then the victim, red on the old
+  tree and green on the fixed one; the leaking spec's `after()` removes
+  only what it made (2026-12-09/11). With no leak, look for a deferred
+  upstream action the test does not wait for (a post-load focus on a
+  timer; log focus moves with stacks, 2026-12-08).
+- A failure with an EMPTY message: suspect the assertion helper first
+  (chai builds its message eagerly; inspecting a chrome window throws, so
+  the assert threw while the code was right, 2026-12-11).
+- A red from a spec written for this fix: read its assertion against the
+  design before calling it a code bug -- the spec can be the wrong one (it
+  expected a ranking the design applies to typed text only, 2026-12-12).

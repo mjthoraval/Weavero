@@ -175,7 +175,7 @@ describe("Weavero — Researchers: the page filtered by its sources of data", fu
         assert.deepEqual([vals("position"), vals("institution"), vals("phd.institution"), vals("country"), vals("web")], [["Reader in Rain"], ["Fell University"], [], [], []]);
         assert.strictEqual(txt(empty().querySelector(".wv-pp-srcf-none")), "Nothing from ORCID");
         assert.strictEqual(txt(q(".wv-pp-upane [data-wv-pp-libitems] .wv-pp-srcf-none")), "Nothing from ORCID", "the overview");
-        assert.isNull(q("[data-wv-pp-sec='works'] .wv-pp-stat"), "OpenAlex's figures are not ORCID's");
+        assert.isNull(q(".wv-pp-stat"), "OpenAlex's figures are not ORCID's");
         q("[data-wv-pp-srcf-chip='in'] .wv-chip-remove").click();
         await papers(6, "the chip's x");
         assert.deepEqual(chips(), []);

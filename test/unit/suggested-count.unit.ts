@@ -71,7 +71,7 @@ describe("modules/suggested-count — a set of papers, counted", () => {
             const items = new Map(DOI.map((d, i) => [i + 1, { id: i + 1, lib: 1, dois: [d], first: "norwood", year: "2014", ct: "inventedpaper" + i, title: "Invented paper " + i, ord: i + 1, axs: [] }]));
             const rix = { seq: 1, items, byDOI: new Map(DOI.map((d, i) => [d, new Set([i + 1])])) }, ix = { seq: 1, recs: new Map([1, 2, 3].map((i) => [10 + i, { s: "ft:1:" + i, src: "ft", p: i, l: 1, g: 0, c: [] }])), rev: new Map() };
             P = { _wvCbOn: () => true, _wvCbLoad: async () => {}, _wvRefsIndexEnsure: async () => rix, _wvCbIx: ix, _wvRefsIx: rix, _wvSlLib: () => lib(rix), _wvRefsMatchText: () => null,
-                _wvRefsItemLoad: async (id: number) => { tick(); return { id }; }, _wvCbKeptOf: async (it: { id: number }) => { tick(); return { works: kept[it.id], date: "2026-12-0" + it.id, part: false, unknown: false }; },
+                _wvRefsItemLoad: async (id: number) => { tick(); return { id }; }, _wvCbKeptOf: async (it: { id: number }) => { tick(); return { works: kept[it.id], date: "2026-12-0" + it.id, part: false, unknown: false, at: realNow(), count: kept[it.id].length }; },
                 _wvSlSteps: async (g: any, m: any) => { for (;;) { const r = g.next(); if (r.done) return r.value; tick(); if (m.stop) { g.return(undefined); return null; } } }, _wvSlIdle: async () => { tick(); },
                 _wvSlState: (c: any, i: any, m: any, w: any, whole = true) => X.M.wvSlStateNow(P, c, i, m, w, whole), _wvSlHolds: (c: any, i: any, m: any, w: any) => X.M.wvSlHoldsNow(P, c, i, m, w),
                 _wvSlEntries: async () => new Map([1, 2, 3].map((i) => [10 + i, { x: ["Lark 2001"], k: [["10.5555/wv-cited", "lark", "2001", "aninventedcitedwork", ""]] }])) };
@@ -110,7 +110,7 @@ describe("modules/suggested-count — a set of papers, counted", () => {
             X.kept();
             const whole = of(await count(0));
             C.wvSgForget(); files.clear();
-            const c = await count(0), a = (i: number): any => ({ works: kept[i + 1], date: "2026-12-0" + (i + 1), part: false });
+            const c = await count(0), a = (i: number): any => ({ works: kept[i + 1], date: "2026-12-0" + (i + 1), part: false, unknown: false, at: realNow(), count: kept[i + 1].length });
             C.wvSgAnswerIn(c, 0, a(0)); C.wvSgAnswerIn(c, 1, a(1));
             let put = false;
             ticks = 0;

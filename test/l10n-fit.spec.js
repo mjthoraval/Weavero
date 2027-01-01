@@ -717,8 +717,8 @@ describe("Weavero — l10n fit audit: Weavero's text in the UI language", functi
         const g = Object.assign(wv._emptyFilterGroup(), {});
         const LISTV = {
             annotationColor: ["#ffd400", "#ff6666"], annotationType: ["highlight", "ink"], annotationTag: ["t1", "t2"], annotationAuthor: ["Ann Smith", "Bob Jones"],
-            itemType: ["book", "journalArticle"], attachmentFileType: ["attachmentPDF", "attachmentEPUB"], outlineClass: ["embedded", "flag:spacing"],
-            outlineFlags: ["flag:ws-junk", "flag:spacing"], outlineVerdict: ["verdict:good", "verdict:scan"], addedBy: ["alice", "bob"], publication: ["Pub A", "Pub B"], readStatus: ["Read", ""],
+            itemType: ["book", "journalArticle"], attachmentFileType: ["attachmentPDF", "attachmentEPUB"],
+            addedBy: ["alice", "bob"], publication: ["Pub A", "Pub B"], readStatus: ["Read", ""],
         };
         for (const [k, v] of Object.entries(LISTV)) { g[k] = v.slice(0, 1); g[k + "Exclude"] = v.slice(1); }
         for (const k of ["annotationHasComment", "annotationSource", "hasRelated", "hasLink", "hasTag", "hasBookmarks", "itemNote", "standaloneNote", "standaloneAttachment",

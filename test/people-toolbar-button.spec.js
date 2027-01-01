@@ -13,8 +13,8 @@
 //     `peopleButtonPlace` (5-6 Dec) is gone, its value cleared at startup;
 //   - row 1's menu (and the hidden row's, the same builder) has a "Researchers Button" check entry right after
 //     "Bookmarks Toolbar": unchecked, the button's pref off in every window; checked, back; only with Researchers on;
-//   - the Researchers tab's own person in Zotero's accent blue (the tab's
-//     and the Info section mark's colour); the tab's name as its tooltip and its
+//   - the Researchers tab's own person, its upper half in Zotero's ink, its lower
+//     half amber (MJT 2026-12-30 23:30, "Yes"; accent blue before); the tab's name as its tooltip and its
 //     accessible name; in every library tab's own collections toolbar (Zotero 11);
 //   - a click opens this window's Researchers tab, or selects it; Ctrl/Cmd+click
 //     opens it beside the library in a split view, a middle click without leaving
@@ -170,11 +170,10 @@ describe("Weavero — the Researchers button in the collections toolbar", functi
     const ppTab = () => ZT._tabs.find(t => String(t.type).startsWith("wvpeople")) || null;
     const libTab = () => ZT._tabs.find(t => String(t.type).startsWith("library"));
     const separateAll = () => { for (const s of (win._wvTSplits || []).slice()) { try { wv._wvTabSplitSeparate(win, s.id); } catch (e) {} } };
-    const accent = () => {
-        const blue = win.getComputedStyle(doc.documentElement).getPropertyValue("--accent-blue").trim();
-        assert.ok(blue, "fixture: Zotero's accent blue");
+    /** Weavero's amber in this window's theme (constants.ts WV_AMBER_THEMED). */
+    const amber = () => {
         const probe = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
-        probe.style.color = blue; doc.documentElement.appendChild(probe);
+        probe.style.color = "light-dark(#b07400, #fbbf24)"; doc.documentElement.appendChild(probe);
         const want = win.getComputedStyle(probe).color; probe.remove();
         return want;
     };
@@ -236,7 +235,7 @@ describe("Weavero — the Researchers button in the collections toolbar", functi
     // Until the column's tabs (left-tabs.ts): "sits right after Bookmarks, after New Collection". Until
     // 1.3.0-lefttabs.2 the tabs took it into their strip; since then never (MJT 2026-12-05); with row 1 it goes to
     // row 1's end (the test after this one), without one as before.
-    it("without a view switch (the v125 layout): right after Bookmarks, which follows New Collection; the Researchers tab's person in Zotero's accent blue; the tab's name as its tooltip", async function () {
+    it("without a view switch (the v125 layout): right after Bookmarks, which follows New Collection; the Researchers tab's person, its lower half amber; the tab's name as its tooltip", async function () {
         const b = btnIn();
         assert.ok(b, "the button");
         assert.strictEqual(b.localName, "toolbarbutton");
@@ -256,13 +255,14 @@ describe("Weavero — the Researchers button in the collections toolbar", functi
         assert.match(cs.listStyleImage, /^url\("data:image\/svg\+xml,/, "a drawn icon");
         const icon = await wvT.waitFor(() => b.querySelector(".toolbarbutton-icon"), 3000, 50);
         const ics = win.getComputedStyle(icon || b);
-        assert.strictEqual(ics.fill, accent(), "Zotero's accent blue, as the tab's icon and the Info section's mark");
+        assert.strictEqual(ics.fill, win.getComputedStyle(newColl()).color, "above, the ink of Zotero's New Collection beside it");
+        assert.strictEqual(ics.stroke, amber(), "below, Weavero's amber, as the Bookmarks button's");
         // Without it the picture's context-fill never sees that fill (backlinks.spec.js's
         // annotation icons drew black).
-        assert.include(ics.getPropertyValue("-moz-context-properties"), "fill", "the fill reaches the picture");
+        for (const k of ["fill", "stroke"]) assert.include(ics.getPropertyValue("-moz-context-properties"), k, "the " + k + " reaches the picture");
         // The Researchers tab's own person, filled, drawn to 20 px for the toolbar (the
         // size of Zotero's toolbar icons) and to 16 px for the tab (MJT 2026-11-27,
-        // "Larger and filled"; people.ts wvPpSolid). Until then both drew the same
+        // "Larger and filled"; people-mark.ts wvPpSolidBody). Until then both drew the same
         // outline, and this compared the two pictures for equality.
         const t = wv._wvPeopleTabOpen(win, { select: false });
         assert.ok(t, "the tab");
@@ -272,7 +272,7 @@ describe("Weavero — the Researchers button in the collections toolbar", functi
             const bp = pic(cs.listStyleImage), tp = pic(win.getComputedStyle(tabIcon).backgroundImage);
             assert.include(bp, 'width="20" height="20"', "the button's person at the toolbar's 20 px: " + bp);
             assert.include(tp, 'width="16" height="16"', "the tab's at 16 px: " + tp);
-            for (const p of [bp, tp]) assert.match(p, /<g fill="context-fill"><circle [^>]+\/><path [^>]+\/><\/g>/, "the filled person: " + p);
+            for (const p of [bp, tp]) for (const k of ["context-fill", "context-stroke"]) assert.match(p, new RegExp('<g fill="' + k + '"><circle [^>]+/><path [^>]+/></g>'), "the filled person, " + k + ": " + p);
         }
         await fresh();
         if (!doc.hidden) {

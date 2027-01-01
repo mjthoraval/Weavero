@@ -239,10 +239,26 @@ describe("Weavero — the filter's data-change ladder alone follows add, modify,
         fi.setField("title", "WV-TEST A2 feed item, edited");
         await fi.saveTx();                       // 'modify', 'item'
         assert.strictEqual(wv._wvVerdictCache, vc, "a feed item's modify kept the cache");
-        // A library item still clears it.
+        // A library item's own answers go. Until 1.4 all of them went; now the other papers' stay when the filter reads
+        // each paper alone, as Has Abstract does (lib/own-paper.ts; guard filter-own-paper.spec.js).
+        assert.isTrue(vc.map.has(keepB.id) && vc.map.has(keepA.id), "fixture: both papers have an answer");
         keepB.setField("abstractNote", "an abstract, edited");
         await keepB.saveTx();
-        assert.notStrictEqual(wv._wvVerdictCache, vc, "a library item's modify clears the cache");
+        const after = wv._wvVerdictCache;
+        assert.isFalse(!!after && ["map", "match", "desc"].some((k) => after[k].has(keepB.id)), "a library item's modify clears its own answers");
+        assert.isTrue(!!after && after.map.has(keepA.id), "and only those");
+        // A filter that asks other papers: every answer goes, as before.
+        await laddersIdle();
+        inWin(() => {
+            wv._filterState = { groups: [Object.assign(wv._emptyFilterGroup(), { hasRelated: false })], activeGroupIndex: 0 };
+            wv._applyItemsListFilter({ deliberate: true });
+        });
+        await laddersIdle();
+        assert.isTrue(!!wv._wvVerdictCache && wv._wvVerdictCache.map.has(keepA.id), "fixture: answers under Has Related");
+        keepB.setField("abstractNote", "an abstract, edited again");
+        await keepB.saveTx();
+        assert.isNotOk(wv._wvVerdictCache, "a filter that looks at other papers keeps no answer");
+        chipAbstract();
         await laddersIdle();
     });
 });

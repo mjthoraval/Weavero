@@ -383,9 +383,9 @@ export function wvRefFoundNearEntry(page: number, entryPages: ReadonlyArray<numb
 
 /** A bare year ("1986", "1983b", "(1990)"). */
 const BARE_YEAR = /^\(?\s*\d{4}[a-z]?\s*\)?$/;
-/** The text before a year ends with "et al." then only years: the group the year follows.
+/** The text before a year ends with "et al." (or "et al .", cite-find.ts NAME_TOK) then only years: the group the year follows.
  *  "etal" and a name glued to it ("Doeet al.") are an OCR text layer's. */
-const AFTER_ET_AL = /et\s*al\b\.?[\s,([]*(?:\d{4}[a-z]?(?:\s*,\s*[a-z]\b)*[\s,]*(?:(?:and\b|&)\s*)?)*$/u;
+const AFTER_ET_AL = /et\s*al\b(?:\s?\.)?[\s,([]*(?:\d{4}[a-z]?(?:\s*,\s*[a-z]\b)*[\s,]*(?:(?:and\b|&)\s*)?)*$/u;
 
 /** Initials: "E.", "E.C.", "Ch.", "J.-P.", "K. L." */
 const INITIALS = String.raw`(?:\p{Lu}\p{Ll}?\.[\s-]*)+`;
@@ -604,8 +604,10 @@ function* proveSteps(entries: WvRefEntry[], pages: ReadonlyArray<ReadonlyArray<C
         if (p === lastPage) while (end > 0 && firstUnder([chars[end - 1]], inList) < 0) end--;
         for (const a of wvCfMatchPage({ pageIndex: p, chars }, doc, []).add) {
             if (a.charIndex >= end || !chars[a.charIndex] || !chars[a.charIndex].sup === style.superscript) continue;
-            begun = begun || a.entryIndexes.indexOf(first) >= 0;
+            begun = begun || (!a.aside && a.entryIndexes.indexOf(first) >= 0);
             if (!begun) continue;
+            // Beside the body (a caption, a table's exponents): read once the style is known, no proof of it.
+            if (a.aside) { boxes.set(p, (boxes.get(p) || []).concat(a.rects)); continue; }
             count++;
             if (/\d\D+\d/.test(a.text)) lists++;
             for (const i of a.entryIndexes) named.add(i);

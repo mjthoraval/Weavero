@@ -13,6 +13,7 @@ import { wvDoLabel, wvDoStands } from "./doc-objects";
 import type { WvDocObject, WvDoKind } from "./doc-objects";
 import type { WvDoMention } from "./doc-mentions";
 import type { WvRefCite } from "./ref-cites";
+import { wvTriHides } from "./tri-state";
 
 export type WvOlvView = "section" | WvDoKind;
 export const WV_OLV_VIEWS: readonly WvOlvView[] = ["section", "figure", "table", "equation"];
@@ -80,11 +81,12 @@ export function wvOlvShown(p: WvOlvPick, has: Has, mode: WvOlvMode = "text"): { 
     return { views, pick: { hide: p.hide, kinds: p.kinds.filter(there) }, fell: false };
 }
 
-/** The pick after a click on the tile `v` (`hide`: an Alt+click). */
-export function wvOlvToggle(p: WvOlvPick, v: WvOlvView, hide: boolean, has: Has, mode: WvOlvMode = "text"): WvOlvPick {
+/** The pick after a click on the tile `v` (`alt`: an Alt+click); on a hidden one either brings it back (lib/tri-state.ts). */
+export function wvOlvToggle(p: WvOlvPick, v: WvOlvView, alt: boolean, has: Has, mode: WvOlvMode = "text"): WvOlvPick {
     const there = (k: WvOlvView) => k === "section" || has(k);
     // From what the tiles show, and the kinds the paper lacks with them.
     const s = wvOlvShown(p, has, mode), now = s.fell ? s.pick : p;
+    const hide = wvTriHides(now.hide && now.kinds.includes(v), alt);
     const old = now.hide === hide ? now.kinds : [];
     const kinds = WV_OLV_VIEWS.filter((k) => (k === v ? !old.includes(k) : old.includes(k)));
     // The last tile in sight switched off: everything, whatever greyed one was on.

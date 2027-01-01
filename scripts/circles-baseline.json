@@ -1,0 +1,22 @@
+{
+  "_about": "Imports inside a circle, per file in src/, held by scripts/check-circles.mjs (prebuild, CI). Lower it with `node scripts/check-circles.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's, a change of the counter), in its own build: commit, never by hand.",
+  "total": 23,
+  "files": {
+    "src/lib/ads.ts": 1,
+    "src/lib/cited-online.ts": 1,
+    "src/modules/backlinks.ts": 1,
+    "src/modules/connections-switch.ts": 1,
+    "src/modules/people-ipane.ts": 1,
+    "src/modules/people-pane.ts": 3,
+    "src/modules/people-popwin.ts": 2,
+    "src/modules/people-srctip.ts": 1,
+    "src/modules/people-wannots.ts": 1,
+    "src/modules/people-wkids.ts": 1,
+    "src/modules/people-wtable.ts": 4,
+    "src/modules/preview-figure.ts": 1,
+    "src/modules/preview-live.ts": 1,
+    "src/modules/set-lines.ts": 1,
+    "src/modules/set-lists-css.ts": 1,
+    "src/modules/set-lists.ts": 2
+  }
+}

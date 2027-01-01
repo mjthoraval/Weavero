@@ -70,7 +70,7 @@ describe("Weavero — Extracted identical to Zotero's is shown as Zotero (outlin
     before(function () {
         wv = Zotero.Weavero && Zotero.Weavero.plugin;
         if (!wv) wvT.absent("plugin");
-        for (const m of ["_wvReaderFetchOutline", "_wvOutlineRenderHeader", "_wvOutlineShowSourceMenu", "_wvOutlineAvailableSources", "_wvOeMark"]) wvT.method(m);
+        for (const m of ["_wvReaderFetchOutline", "_wvOutlineRenderHeader", "_wvOutlineShowSourceMenu", "_wvOutlineAvailableSources"]) wvT.method(m);
     });
 
     it("identical: the chip says Zotero (grey), no Extracted in the menu, the tooltip says the extraction is identical", async function () {
@@ -126,26 +126,5 @@ describe("Weavero — Extracted identical to Zotero's is shown as Zotero (outlin
         assert.equal(r.source, "embedded");
         assert.deepEqual(chipOf(reader).lines, [HEAD_SWITCH, "✓ " + EM, ZO_SAME]);
         assert.deepEqual(menuTitles(reader, ["embedded", "zotero"], "embedded"), [EM, ZO_SAME]);
-    });
-
-    it("the Eval mark records Zotero's source and that Extracted was identical", async function () {
-        const { reader } = await fetchWith({ extracted: tree(), embedded: [], zotero: tree() });
-        const root = { cases: {} };
-        stub({
-            _wvOeEnabled: () => true,
-            _wvOeInit: async () => {},
-            _wvOePersist: async () => {},
-            _wvOeRoot: root,
-            _wvReaderAtt: () => ({ libraryID: 1, itemKey: "SPEC" }),
-            _wvReaderPanelNote: () => {},
-        });
-        try {
-            await wv._wvOeMark(reader, doc(), "good");
-            const c = root.cases["1:SPEC"];
-            assert.ok(c, "the case");
-            assert.equal(c.source, "zotero");
-            assert.isTrue(c.extractedSame);
-        }
-        finally { unstub(); }
     });
 });

@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { wvPinClamped, wvPinFit, PinMark } from "../../src/lib/pin-mark";
+import { wvPinClamped, wvPinFit, wvPinKeep, wvPinLate, PinMark } from "../../src/lib/pin-mark";
 
 // MJT 2026-12-27, "I cannot scroll up anymore while pinned": the pane read then (scrollTop 1752, 908 px high, the spacer 2660,
 // Zotero's floor 2387.7).
@@ -44,5 +44,31 @@ describe("lib/pin-mark -- a clamp of the layout, or the user's scroll", () => {
             wvPinFit(det, 2660.4);
             expect(det._minScrollHeight).to.equal(min);
         }
+    });
+    it("a section asked for: the spacer cut under what it needs goes back; let go, another item, or no spacer: Zotero's cut stands", () => {
+        const item = {}, S = { armed: true, asked: item as unknown, need: 2660.4 };
+        const after = (min: number, state = S, shown: unknown = item) => { const det = { _minScrollHeight: min }; wvPinKeep(det, state, shown); return det._minScrollHeight; };
+        expect(after(2660)).to.equal(2660.4);
+        expect(after(2700), "never put down").to.equal(2700);
+        expect(after(0), "never put on").to.equal(0);
+        expect(after(2660, { ...S, armed: false }), "let go").to.equal(2660);
+        expect(after(2660, { ...S, asked: null }), "pinned: Zotero's floor").to.equal(2660);
+        expect(after(2660, S, {}), "another item").to.equal(2660);
+    });
+    it("a section asked for, Zotero's call still open: not moved while the smooth scroll goes, moved once it is there; never after the user's hand", () => {
+        const frames: Array<() => void> = [], win = { requestAnimationFrame: (f: () => void) => frames.push(f) };
+        let again = 0;
+        const S = { late: 0, inputAt: -Infinity, busySince: 100, settle: () => { again++; } };
+        const det = { _disableScrollHandler: true };
+        expect(wvPinLate(det, S, win, 659, -400)).to.equal(0);
+        expect(wvPinLate(det, S, win, 659, -400)).to.equal(0);
+        expect(frames.length, "one question at a time").to.equal(1);
+        frames[0]();
+        expect([again, S.late]).to.deep.equal([1, 0]);
+        expect(wvPinLate(det, S, win, 21.3, 0.2), "there, Zotero still counts still frames").to.equal(21);
+        expect(wvPinLate(det, { ...S, inputAt: 120 }, win, 21.3, 0.2)).to.equal(0);
+        det._disableScrollHandler = false;
+        expect(wvPinLate(det, S, win, 258.7, -400), "a goal never reached: Zotero's word").to.equal(259);
+        expect(wvPinLate(det, { ...S, inputAt: 120 }, win, 258.7, 0)).to.equal(0);
     });
 });

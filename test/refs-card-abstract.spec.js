@@ -92,11 +92,64 @@ describe("Weavero — references: the card's abstract under a line and its capti
             const above = box(cap).top - box(row).bottom;
             assert.ok(above >= 5 && above <= 9, "about 6 px above the line: " + above);
             assert.equal(parseFloat(cs.paddingTop), 6, "6 px under it");
-            assert.isBelow(parseFloat(cs.fontSize), parseFloat(win.getComputedStyle(abs).fontSize), "small");
+            // As the menu's other headings: refs-menu-children.spec.js, "the menu's three headings look the same".
+            assert.equal(cs.fontWeight, "600", "semibold");
             assert.notEqual(cs.color, win.getComputedStyle(abs).color, "muted");
             assert.isFalse(card.querySelector(".wv-refs-card-more").hidden, "fixture: a cut abstract, its More");
         }
         finally { await closeMenu(m); }
+    });
+
+    /** The Abstract's icon: Zotero's own drawing, by plain boxes, before the word, at its size, in its section's colour. */
+    async function iconOf(head, left) {
+        const ic = /** @type {HTMLElement} */ (head.firstElementChild), lines = ic ? Array.from(ic.children) : [];
+        assert.isTrue(!!ic && ic.matches(".wv-refs-head-icon"), "the icon, first");
+        assert.isNull(head.querySelector("svg, img, image"), "no inline <svg> (src/lib/head-icon.ts: Zotero 10's engine) and no picture in the open menu");
+        // Zotero's file: closed boxes only, each from its left, top, right and bottom; the frame is its outside and its inside.
+        const res = await win.fetch("chrome://zotero/skin/16/universal/abstract.svg"), d = (/\sd="([^"]+)"/.exec(await res.text()) || [])[1] || "";
+        assert.match(d, /^[MHVZ\d. ]+$/, "fixture: Zotero's drawing is made of boxes");
+        const want = d.split("Z").filter(Boolean).map((p) => {
+            const x = [], y = [];
+            for (const s of p.matchAll(/M([\d.]+) ([\d.]+)|H([\d.]+)|V([\d.]+)/g)) { if (s[1]) { x.push(+s[1]); y.push(+s[2]); } else if (s[3]) x.push(+s[3]); else y.push(+s[4]); }
+            return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)].join(" ");
+        });
+        // The 16-px square the file is drawn in: the frame stands 2 px under its top.
+        const r = ic.getBoundingClientRect(), cs = win.getComputedStyle(ic), b = [cs.borderLeftWidth, cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth].map(parseFloat);
+        const at = (q) => [q[0] - r.left, q[1] - r.top + 2, q[2] - r.left, q[3] - r.top + 2].map(Math.round).join(" ");
+        const got = [at([r.left, r.top, r.right, r.bottom]), at([r.left + b[0], r.top + b[1], r.right - b[2], r.bottom - b[3]])]
+            .concat(lines.map((l) => { const q = l.getBoundingClientRect(); return at([q.left, q.top, q.right, q.bottom]); }));
+        assert.deepEqual(got.slice().sort(), want.slice().sort(), "the drawing Zotero ships, box for box");
+        const probe = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
+        probe.style.color = "var(--accent-azure)";
+        doc.documentElement.appendChild(probe);
+        try { for (const e of [ic, ...lines]) assert.equal(win.getComputedStyle(e).borderTopColor, win.getComputedStyle(probe).color, "in --accent-azure"); }
+        finally { probe.remove(); }
+        const h = head.getBoundingClientRect(), words = doc.createRange();
+        assert.approximately(r.left, left, 1, "at the heading's start");
+        words.selectNodeContents(head.lastChild);
+        const w = words.getBoundingClientRect();
+        assert.approximately(w.left - r.right, 4, 1.5, "4 px before the word, as the Cited on head's");
+        assert.isAtMost(Math.abs((w.top + w.bottom) / 2 - (r.top + r.bottom) / 2), 1.5, "level with it");
+        assert.isTrue(r.top >= h.top && r.bottom <= h.bottom + 0.5, "inside the heading");
+    }
+
+    // MJT 2026-12-30 22:06, "Put the icon in front of the Abstract".
+    it("the Abstract heading has Zotero's icon for it before the word, light and dark", async function () {
+        const DARK = "ui.systemUsesDarkTheme", had = Services.prefs.prefHasUserValue(DARK) ? Services.prefs.getIntPref(DARK) : null;
+        try {
+            for (const dark of [0, 1]) {
+                Services.prefs.setIntPref(DARK, dark);
+                await wvT.sleep(300);   // fixed-wait: the theme
+                const m = await openMenu(withAbs);
+                try {
+                    const cap = m.querySelector(".wv-refs-card-abscap");
+                    await iconOf(cap, box(cap).left);
+                    assert.strictEqual(cap.textContent, word(), "the word alone is read");
+                }
+                finally { await closeMenu(m); }
+            }
+        }
+        finally { if (had === null) Services.prefs.clearUserPref(DARK); else Services.prefs.setIntPref(DARK, had); await wvT.sleep(300); /* fixed-wait: the theme back */ }
     });
 
     it("no abstract: no line, no caption -- nor over a picture alone", async function () {

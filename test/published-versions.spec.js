@@ -16,7 +16,7 @@ describe("Weavero — the published version of a cited preprint", function () {
     const Cu = Components.utils, DARK = "ui.systemUsesDarkTheme", N = 6, AUTO = "weavero.citedByOnlineAuto";
     const ax = (i) => "2101.0000" + i, pub = (i) => "10.5555/wv-pv-" + i, BIO = "10.1101/2020.01.01.900002", J = "Journal of Test Mechanics";
     const made = [], asked = [], looked = [], opened = [];
-    let wv, win, doc, reader, ir, pv, citing, citingAtt, mine, pre, unroom, citeOverlay, launch, oaGet, es, origSearch, origFind, slow = null, none = "", bust = "", autoWas;
+    let wv, win, doc, reader, ir, pv, citing, citingAtt, mine, pre, unroom, citeOverlay, launch, oaGet, es, origSearch, origFind, slow = null, none = /** @type {string[]} */ ([]), bust = "", journals = "", autoWas;
 
     const ENTRIES = [
         ["Aldermoor, J. & Birchall, K. 2021 Rim growth on a frozen pond.", "arXiv:" + ax(1) + "."],
@@ -163,10 +163,12 @@ describe("Weavero — the published version of a cited preprint", function () {
             const id = Object.assign({}, this.id), v = id.DOI || id.arXiv;
             looked.push(v);
             if (slow) await slow;
-            if (none === v) return [];
+            if (none.includes(v)) return [];
             if (bust === v) throw new Error("WV-TEST a look-up that breaks");
             assert.isFalse(opts.libraryID, "the record alone, which Weavero then saves (add-record.ts)");
-            return [{ itemType: id.arXiv ? "preprint" : "journalArticle", title: "WV-TEST added " + v, DOI: id.DOI || "10.48550/arXiv." + id.arXiv, creators: [], tags: [], notes: [], attachments: [] }];
+            // `journals`: arXiv's page names the journal's DOI, whose record's type it then has, or its own when that could not be had.
+            const i = id.arXiv && journals ? pub(Number(v.slice(-1))) : "";
+            return [{ itemType: i ? journals : id.arXiv || /^10\.48550/.test(v) ? "preprint" : "journalArticle", title: "WV-TEST added " + v, DOI: i || id.DOI || "10.48550/arXiv." + id.arXiv, creators: [], tags: [], notes: [], attachments: [] }];
         }
     }
     const panel = () => doc.getElementById("wv-am-panel");
@@ -176,7 +178,7 @@ describe("Weavero — the published version of a cited preprint", function () {
     const added = (v) => made.filter((it) => it.getField("title") === "WV-TEST added " + v);
     /** The papers an Add saved gone, its popup closed. */
     async function clean() {
-        slow = null; none = bust = "";
+        slow = null; none = []; bust = journals = "";
         const p = panel();
         if (p) { p.hidePopup(); await answered(() => !panel(), "the popup closed"); }
         for (const it of made.filter((x) => String(x.getField("title")).startsWith("WV-TEST added"))) { await it.eraseTx(); made.splice(made.indexOf(it), 1); }
@@ -512,7 +514,7 @@ describe("Weavero — the published version of a cited preprint", function () {
 
         it("the preprint cannot be added: the published version stays, and the popup says so", async function () {
             await wv._wvAmAdd(win, ids(0), "WV-TEST as printed");
-            none = ax(1);
+            none = [ax(1)];
             press(link());
             await answered(() => panel().getAttribute("data-wv-am-state") === "failed" && /The published version stays/.test(panel().textContent), () => panel().textContent);
             assert.isFalse(added(pub(1))[0].deleted);
@@ -570,6 +572,57 @@ describe("Weavero — the published version of a cited preprint", function () {
             // fixed-wait: nothing must happen to it.
             await wvT.sleep(300);
             assert.isFalse(mine.deleted);
+        });
+
+        const own = (i) => "10.48550/arXiv." + ax(i), kind = (it) => Zotero.ItemTypes.getName(it.itemTypeID);
+        for (const type of ["journalArticle", "preprint"]) {
+            it("Add the Preprint Instead, arXiv's page naming the journal's DOI (the record a " + type + "): the preprint is added, once, and the published version it saved goes to the trash", async function () {
+                await wv._wvAmAdd(win, ids(0), "WV-TEST as printed");
+                const first = added(pub(1))[0];
+                journals = type;
+                press(link());
+                await answered(() => panel().getAttribute("data-wv-am-state") === "saved" && first.deleted, () => panel().getAttribute("data-wv-am-state") + ": " + panel().textContent);
+                assert.deepEqual(looked, [pub(1), ax(1), own(1)]);
+                assert.equal(kind(added(own(1))[0]), "preprint");
+                assert.lengthOf(made.filter((x) => String(x.getField("title")).startsWith("WV-TEST added") && !x.deleted), 1, "one paper");
+            });
+        }
+
+        it("the same, the published version yours before: the preprint is added beside it, and yours is not touched", async function () {
+            await wv._wvAmAdd(win, { arxiv: ax(3), ref: es[2].text }, "WV-TEST as printed");
+            journals = "journalArticle";
+            press(link());
+            await answered(() => added(own(3)).length === 1 && panel().getAttribute("data-wv-am-state") === "saved", () => panel().getAttribute("data-wv-am-state") + ": " + panel().textContent);
+            // fixed-wait: nothing must happen to it.
+            await wvT.sleep(300);
+            assert.isFalse(mine.deleted);
+        });
+
+        it("the same, arXiv's own record not to be had: nothing added, the published version stays; nor by the reference's words", async function () {
+            const orig = wv._wvRefsCrossrefDoi, mineToo = Object.prototype.hasOwnProperty.call(wv, "_wvRefsCrossrefDoi");
+            let words = 0;
+            wv._wvRefsCrossrefDoi = async () => { words++; return { doi: pub(1), error: false }; };
+            try {
+                await wv._wvAmAdd(win, ids(0), "WV-TEST as printed");
+                journals = "journalArticle"; none = [own(1)];
+                press(link());
+                await answered(() => panel().getAttribute("data-wv-am-state") === "failed" && /The published version stays/.test(panel().textContent), () => panel().textContent);
+                assert.isFalse(added(pub(1))[0].deleted);
+                await clean();
+                // The reference prints arXiv's DOI, and neither that nor its number gives anything.
+                none = [own(1), own(1).toLowerCase(), ax(1)];
+                const job = await wv._wvAmAdd(win, { doi: own(1), arxiv: ax(1), ref: es[0].text, cited: true }, "WV-TEST as printed");
+                assert.equal(job.state, "failed", looked.join());
+                assert.equal(words, 0, "its words would give the published version");
+            }
+            finally { if (mineToo) wv._wvRefsCrossrefDoi = orig; else delete wv._wvRefsCrossrefDoi; }
+        });
+
+        it("the menu's second entry, arXiv's page naming the journal's DOI: the preprint, not the journal's paper", async function () {
+            journals = "journalArticle";
+            const job = await wv._wvAmAdd(win, Object.assign({}, ids(0), { cited: true }), "WV-TEST as printed");
+            assert.equal(job.state, "saved", job.error);
+            assert.deepEqual([looked, kind(job.item), job.item.getField("DOI")], [[ax(1), own(1)], "preprint", own(1)]);
         });
 
         it("the menu's second entry adds the preprint itself", async function () {

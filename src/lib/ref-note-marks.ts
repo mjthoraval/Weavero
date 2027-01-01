@@ -16,6 +16,11 @@ export const FOOTNOTE_MARK = /^\s*(?:\d{1,3}(?:\s*[.)])?|\(\d{1,2}\)|\((?:II|Il|
  *  old report's; no year, volume or page: refslearn147). The dash follows a full stop or a closing quote, the names end
  *  the note: never a sentence that mentions a report ("* One of these tubes was No. 3 of R. & M. 1315."). */
 export const TITLE_DASH_AUTHOR = /^(.{25,250}?)(?:\.["”»]?|["”»])\s?[-–—]{1,2}\s?(?:\p{Lu}\.\s?){0,3}\p{Lu}\p{Ll}[\p{L}'’-]+(?:(?:,|\s(?:and|&))\s(?:\p{Lu}\.\s?){0,3}\p{Lu}\p{Ll}[\p{L}'’-]+){0,3}\.?$/u;
+/** A note that is a thesis by its title in quotes, with no year: '* "Ueber die erfundene Reibung von Regentropfen," Inaugural
+ *  Dissertation, der Univ. zu Regenstadt.' Not '"The clash of the roads" thesis is refuted': a comma or a stop, or the degree. */
+export const THESIS_NOTE = /^["“„«]\s?[^"“”„«»]{15,250}(?:(?:(?<=[,.])["”“»]|["”“»][,.])\s?|["”“»]\s?(?=Inaug|Doct|Dokt|Ph|Mast))(?:Inaugural[-\s]?|Doctoral\s|Doktor-?|Ph\.\s?D\.?\s|Master['’]?s\s)?(?:Dissertation|Diss\.|Thesis|Thèse)(?!\p{L})/iu;
+/** `t` without the numbers of a count ("the numbers 1, 2, 3, 4, 5, 6"), which are no volume and page. */
+export const withoutCounts = (t: string): string => t.replace(/(?<![\d.])\d{1,3}(?:,\s?\d{1,3}){2,}(?!\d)/g, (m) => (m.split(",").every((n, i, all) => !i || Number(n) === Number(all[i - 1]) + 1) ? " " : m));
 /** A long note that cites several works, each with its year and its volume or page (refslearn147). */
 export function citesTwo(t: string): boolean {
     return new Set(t.match(/(?<!\d)(?:1[6-9]|20)\d\d(?!\d)/g) || []).size >= 2 && (t.match(/(?<!\p{L})pp?\.\s?\d|(?<![\d.])\d{1,4}\s?[,:]\s?\d{1,5}(?!\d)/gu) || []).length >= 2;

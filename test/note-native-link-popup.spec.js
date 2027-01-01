@@ -31,7 +31,7 @@ describe("Weavero — Zotero's own link popup in a note, a link kind unticked (i
 
     function editorDoc() {
         for (const ne of win.document.querySelectorAll("note-editor")) {
-            const f = ne.querySelector("iframe");
+            const f = ne.querySelector("iframe#editor-view");
             const d = f && f.contentDocument;
             if (d && d.querySelector(".ProseMirror") && (d.body.textContent || "").includes(NEEDLE)) return d;
         }

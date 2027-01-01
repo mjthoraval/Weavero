@@ -81,7 +81,7 @@ interface OsPlugin {
     _wvOpenActWin?(from?: unknown): OsWin | null;
     _wvWindowCustomTitle?(w: OsWin): string | null;
     _wvWindowDefaultName?(w: OsWin): string;
-    _wvWTSwitch?(w: OsWin, id: string): void;
+    _wvWTSwitch?(w: OsWin, id: string, opts?: { fetch?: boolean }): void;
     _wvOpenDupReader(reader: { itemID: number }, location: unknown): Promise<unknown>;
     _wvAnnForwardKey(lib: number, key: string): Promise<string | null>;
     _wvLandMs: number;
@@ -107,7 +107,7 @@ declare const Zotero: {
     getMainWindow(): OsWin | null;
     Items: { get(id: number): OsItem | false | null; getByLibraryAndKey(lib: number, key: string): OsItem | false | null };
     ItemTypes: { getLocalizedString(type: string | number): string };
-    Reader: { open(id: number, loc: unknown, o: { openInWindow: boolean }): Promise<unknown>; getByTabID(id: string): OsReader | null; _readers?: OsReader[] };
+    Reader: { open(id: number, loc: unknown, o: { openInWindow: boolean; allowDuplicate?: boolean }): Promise<unknown>; getByTabID(id: string): OsReader | null; _readers?: OsReader[] };
     Utilities?: { Internal?: { renderItemTitle?(title: string): string } };
     Notifier: {
         registerObserver(o: { notify: (event: string, type: string, ids: unknown[], extra?: unknown) => void }, types: string[], id: string, priority?: number): string;
@@ -417,7 +417,7 @@ class _OpenStateMixin {
                     // title (wvOpenTipArgs), and its load has a pass of its own.
                     const n = placeName(itemID, "attachment", own, "", docTitle);
                     out.push({ itemID, winKey: winKey(w, "r" + wi), tabID: null, title: n.title, winName: name, loaded: true,
-                        selected: true, beside: false, here: false, lastActivated: w === recent ? Date.now() : 0, order: 0 });
+                        selected: true, beside: false, here: w === host, lastActivated: w === recent ? Date.now() : 0, order: 0 });
                 });
             }
         } catch (e) { Zotero.debug("[Weavero] _wvOpenPlaces err: " + errText(e)); }
@@ -468,7 +468,7 @@ class _OpenStateMixin {
             }
             else {
                 const st = stripTabOf(w, place.itemID);
-                if (st && P._wvWTSwitch) P._wvWTSwitch(w, st.id);
+                if (st && P._wvWTSwitch) P._wvWTSwitch(w, st.id, { fetch: true });
             }
             try { if (Services.focus.activeWindow !== w) w.focus(); } catch (e) {}
             return true;
@@ -507,7 +507,9 @@ class _OpenStateMixin {
      *  Shift+click of Weavero (open-where.ts _wvOpenSpecWhere, _wvOpenReaderWindow). Open in another window: that window
      *  reached, as a button's mark and words say. Open in this window only: a second window with it, at the place asked,
      *  the tab left as it is (MJT 2026-12-26: "This should open in a new window. Why is it opening in a tab?") -- through
-     *  _wvOpenDupReader, since Zotero 11's `openInWindow` hands back any open tab of the item (src-ts-windows.md). Null:
+     *  _wvOpenDupReader, since Zotero 11's `openInWindow` hands back any open tab of the item (src-ts-windows.md). `host`
+     *  the document's own reader window: Zotero 10 has one of them per document (reader.js `r instanceof ReaderWindow`), so
+     *  a main window's tab, as for a Shift+click on a link (reader.ts _wvOpenInDupWindow). Null:
      *  open nowhere, the caller's own open. `reader()`: its reader, once it is there. */
     async _wvOpenOtherWindow(host: OsWin | null, itemID: number, location?: unknown): Promise<{ reader(): Promise<OsReader | null> } | null> {
         const P = this as unknown as OsPlugin;
@@ -526,7 +528,10 @@ class _OpenStateMixin {
             if (loc && !pick.tabID) void reader().then((r) => { if (r && r.navigate) r.navigate(loc); }).catch((e) => Zotero.debug("[Weavero] _wvOpenOtherWindow err: " + errText(e)));
             return { reader };
         }
-        const dup = wvOpenedInstance(await P._wvOpenDupReader({ itemID }, loc || null)) as OsReader | null;
+        // By its class, as Zotero's own test: a reader window has a Zotero_Tabs too, once loaded.
+        const own = !!host && (Zotero.Reader._readers || []).some((r) => !!r && r.itemID === itemID && r._window === host && r.constructor.name === "ReaderWindow");
+        const dup = wvOpenedInstance(await (own ? Zotero.Reader.open(itemID, loc || null, { openInWindow: false, allowDuplicate: true }) : P._wvOpenDupReader({ itemID }, loc || null))) as OsReader | null;
+        if (own && dup && dup._window) dup._window.focus();
         return dup ? { reader: () => Promise.resolve(dup) } : null;
     }
 

@@ -16,7 +16,7 @@
 // What is unfolded is kept for the session, by document. Every control in a row is a [data-wv-olv]
 // element: Tab goes from the row through them, and a click on one is never the row's.
 
-import type { WvDocObject, WvDoMention, WvDoPlace, WvDoRect } from "../lib/doc-objects";
+import type { WvDocObject, WvDoMarked, WvDoMention, WvDoPlace, WvDoRect } from "../lib/doc-objects";
 import type { WvDoSourceCite } from "../lib/doc-source";
 import { wvHtmlEl } from "../lib/dom";
 import type { WvOpenWhere } from "../lib/keys";
@@ -30,6 +30,7 @@ import { wvCpFree } from "./cite-preview";
 import { wvOlvWords } from "./outline-marks";
 import type { OlvPdfView, OlvReader, OlvRow, OlvState } from "./outline-objects";
 import { olvSizeNow } from "./outline-pictures";
+import { olvCountOf } from "./outline-sections";
 import type { OutlinePicturesMixin } from "./outline-pictures";
 import type { OutlineReadingMixin } from "./outline-reading";
 
@@ -121,6 +122,7 @@ const isWeb = (c: WvDoSourceCite): boolean => !!c.url && /^https?:\/\//i.test(c.
 export class OutlineRowsMixin {
     // The plugin's methods this bundle calls (modules/outline-objects.ts, reader-panels.ts, refs.ts, open-where.ts).
     declare _wvOlvRmGo: OutlineReadingMixin["_wvOlvRmGo"];
+    declare _wvHalf: (reader: unknown) => { view: unknown; rm: boolean; second: boolean };
     declare _wvOlvRmIr: OutlineReadingMixin["_wvOlvRmIr"];
     declare _wvDestroyed: boolean;
     declare _wvReaderAtt: (reader: unknown) => { libraryID: number; itemKey: string; att: { id: number } } | null;
@@ -382,14 +384,15 @@ export class OutlineRowsMixin {
         return v && v._iframeWindow ? v : null;
     }
 
-    /** The PDF view a jump goes to: `asked` where that is one (a mark's own half), else the half in sight -- the first is behind Reading
-     *  Mode when the split's other half is the PDF. */
+    /** The PDF view a jump goes to: `asked` where that is one (a mark's own half), else the half last used, as Zotero's
+     *  own sidebar -- the first is behind Reading Mode when the split's other half is the PDF. */
     _wvOlvPdfFor(reader: OlvReader, asked?: unknown): { view: OlvPdfView | null; own: boolean } {
         const ir = this._wvOlvRmIr(reader), of = (v: OlvPdfView | null | undefined) => (v && v._iframeWindow ? v : null);
         const own = asked && ir ? [ir._primaryView, ir._secondaryView].find((v) => v && v === asked) : null;
         if (own) return { view: of(own), own: true };
         const other = ir && ir._primarySDTView && !ir._secondarySDTView ? of(ir._secondaryView) : null;
-        return { view: other || this._wvOlvPdfView(reader), own: false };
+        // Read in the second half of a split, a figure pressed in the sidebar moved the first (2026-12-31).
+        return { view: other || of(this._wvHalf(reader).view as OlvPdfView | null) || this._wvOlvPdfView(reader), own: false };
     }
 
     /** `whole`: what is to be seen of it, top and bottom, on its page (a figure with its caption). `view`: the half it is asked from,
@@ -398,8 +401,8 @@ export class OutlineRowsMixin {
         const position = { pageIndex: to.page, rects: wvOlvWords(to) };
         const failed = (e: unknown) => Zotero.logError(e as Error);
         if (where === "beside") {
-            // The other half than the one it is asked from, which stays where it is.
-            const ir = this._wvOlvRmIr(reader), second = !!view && !!ir && (view === ir._secondaryView || view === ir._secondarySDTView);
+            // The other half than the one it is asked from, which stays where it is: from the sidebar, the half last used.
+            const ir = this._wvOlvRmIr(reader), second = view ? !!ir && (view === ir._secondaryView || view === ir._secondarySDTView) : this._wvHalf(reader).second;
             this._wvCtrlNavigate(reader, !second, { position }).catch(failed);
             return;
         }
@@ -418,29 +421,35 @@ export class OutlineRowsMixin {
 
     // ------------------------------------------------------------ the right-click menu
 
-    /** Copy Caption, and the sentences where the text names it, as far as they were found. */
+    /** In a row's menu, the sentences where the text names `o`, each a way there: a figure's line, and a section's (reader-panels.ts
+     *  _wvOutlineShowEntryMenu). */
+    _wvOlvMenuPlaces(reader: OlvReader, idoc: Document, menu: HTMLElement, o: WvDoMarked, close: () => void): void {
+        if (!o.refs.length) return;
+        const a = this._wvReaderAtt(reader);
+        this._wvCtxSep(idoc, menu, true);
+        this._wvCtxHeading(idoc, menu, wvStr("weavero-menu-olv-mentions"));
+        for (const p of o.refs) {
+            const it = this._wvCtxItem(idoc, menu, { label: wvStr("weavero-rpanel-page-short", { page: this._wvBmPageLabelFor(a, p.page) }), cls: "wv-olv-saying", close,
+                onClick: (e) => this._wvOlvJump(reader, p, this._wvOpenWhere(e) || "here") });
+            this._wvOlvSaid(wvHtmlEl(idoc, "span", "wv-olv-said", undefined, it), p);
+        }
+    }
+
+    /** Copy Caption, and the sentences where the text names it, as far as they were found. A section's row in the graphical list: these alone. */
     _wvOlvMenu(reader: OlvReader, row: OlvRow, x: number, y: number): void {
-        const at = row._wvOlv, idoc = row.ownerDocument;
+        const named = olvCountOf(row), at = row._wvOlv || (row._wvOlvSec && named ? { o: named } : null), idoc = row.ownerDocument;
         this._wvCloseReaderBmContextMenu(idoc);
         this._wvCpLeave(row);   // no picture over the menu
         if (!at) return;
-        const a = this._wvReaderAtt(reader), o = at.o;
+        const o: WvDoMarked = at.o;
         const menu: HTMLElement = wvHtmlEl(idoc, "div", "wv-olv-menu");
         menu.id = CTX_ID;
         const close = () => this._wvCloseReaderBmContextMenu(idoc);
-        if (o.kind !== "equation") {
+        if (o.kind === "figure" || o.kind === "table") {
             this._wvCtxItem(idoc, menu, { label: wvStr("weavero-menu-olv-copy-caption"), icon: "chrome://zotero/skin/16/universal/duplicate.svg", close,
                 onClick: () => Zotero.Utilities.Internal.copyTextToClipboard(o.caption) });
         }
-        if (o.refs.length) {
-            this._wvCtxSep(idoc, menu, true);
-            this._wvCtxHeading(idoc, menu, wvStr("weavero-menu-olv-mentions"));
-            for (const p of o.refs) {
-                const it = this._wvCtxItem(idoc, menu, { label: wvStr("weavero-rpanel-page-short", { page: this._wvBmPageLabelFor(a, p.page) }), cls: "wv-olv-saying", close,
-                    onClick: (e) => this._wvOlvJump(reader, p, this._wvOpenWhere(e) || "here") });
-                this._wvOlvSaid(wvHtmlEl(idoc, "span", "wv-olv-said", undefined, it), p);
-            }
-        }
+        this._wvOlvMenuPlaces(reader, idoc, menu, o, close);
         if (!menu.firstChild) return;
         row.classList.add("wv-outline-ctx");
         (idoc.body || idoc.documentElement).appendChild(menu);

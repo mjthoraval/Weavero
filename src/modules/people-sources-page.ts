@@ -30,6 +30,7 @@
 // Mixed onto WeaveroPlugin.prototype after people-pane.ts (index.ts).
 
 import { wvLivePlugin } from "../lib/live";
+import { WV_ACCENT_FILL, WV_ACCENT_INK } from "../lib/on-accent";
 import { wvSleep } from "../lib/timers";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvTitlePlain } from "../lib/dom";
@@ -53,6 +54,7 @@ import type { WvPpRestAsk } from "./people-rest";
 import { wvPpCutOf } from "../lib/people-rest";
 import { WV_PP_LOCAL as LOCAL, wvPpSrcMark, wvPpSrcOrder as order, wvPpSubLine } from "./people-srctip";
 import { wvRefsIndexPressed } from "./refs-index-wait";
+import { wvPpEditHeld } from "./people-kept";
 
 declare const Zotero: {
     debug(s: string): void;
@@ -100,7 +102,7 @@ interface DsCache {
 interface DsRow { w: WvPpWork; ids: number[] | null; epmc?: WvPpEpmcRow }
 interface DsPeopleView {
     sel: string | null; src?: WvDsView | null; pageEdit?: boolean; pageEditFor?: string | null;
-    editing: { fact: string; value: string | null } | null; linkDraft?: { fact: string; text: string } | null;
+    editing: { fact: string; value: string | null; text?: string; was?: string; err?: string } | null; linkDraft?: { fact: string; text: string } | null;
     works: Map<string, { key: string; inLib: Map<string, number[]> | null }>;
 }
 /** What this file calls on the plugin. */
@@ -219,7 +221,7 @@ export const WV_PP_DS_CSS = `
   text-align: start; overflow-wrap: anywhere; cursor: default; }
 .wv-pp-ds-tab:hover { background: var(--fill-quinary, rgba(127,127,127,.15)); }
 .wv-pp-ds-tab[aria-selected="true"] { background: var(--fill-quarternary, rgba(127,127,127,.25)); }
-.wv-pp-ds-list:focus-within > .wv-pp-ds-tab[aria-selected="true"] { background: var(--color-accent, SelectedItem); color: var(--color-accent-text, #fff); }
+.wv-pp-ds-list:focus-within > .wv-pp-ds-tab[aria-selected="true"] { background: ${WV_ACCENT_FILL}; color: ${WV_ACCENT_INK}; }
 .wv-pp-ds-tab:focus-visible { outline: var(--focus-border, 2px solid AccentColor); outline-offset: -1px; }
 .wv-pp-ds-det { overflow: auto; padding: 1px 1px 10px 18px; box-sizing: border-box; line-height: 1.4; }
 .wv-pp-ds-card[hidden] { display: none; }
@@ -918,9 +920,10 @@ class _PeopleSourcesPageMixin {
             v.sel = id;
             v.pageEdit = true;
             v.pageEditFor = id;
+            // What is typed in the page under this one and not saved stays (people-kept.ts).
             const link = fact.startsWith("link.");
-            v.editing = link ? null : { fact, value: null };
-            v.linkDraft = link ? { fact, text: "" } : null;
+            if (!link) { if (!wvPpEditHeld(v)) v.editing = { fact, value: null }; }
+            else if (!v.linkDraft || !v.linkDraft.text.trim()) v.linkDraft = { fact, text: "" };
             P._wvPeopleTabRender(win);
             const el = win.document.querySelector("#tabs-deck > [data-wv-people] .wv-pp-main " + (link ? "[data-wv-pp-focus='linkname']" : "[data-wv-pp-editing] input")) as HTMLElement | null;
             if (el) { try { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); } catch (e) {} }

@@ -69,6 +69,7 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvOnRealHover } from "../lib/hover";
 import { wvMainWins, wvViewEls } from "../lib/windows";
+import { wvStageNativeUndo } from "./undo";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvHtmlEl, winOf } from "../lib/dom";
 import { wvSvgEl } from "../lib/svg";
@@ -1438,7 +1439,9 @@ class _BookmarksPaneMixin {
         await Zotero.DB.executeTransaction(async () => {
             const c = await Zotero.Collections.getAsync(col.id);
             await c.addItems(ids);
-            if (effect === "move" && src && typeof src.isCollection === "function" && src.isCollection() && src.ref.id !== col.id) await src.ref.removeItems(ids);
+            const moved = effect === "move" && src && typeof src.isCollection === "function" && src.isCollection() && src.ref.id !== col.id;
+            if (moved) await src.ref.removeItems(ids);
+            wvStageNativeUndo(moved ? "undo-action-move-to-collection" : "undo-action-add-to-collection", { count: ids.length });   // as its onDrop
         });
         return true;
     }

@@ -42,7 +42,7 @@ describe("Weavero — the hover card on links in notes and annotation comments",
     const kindOf = (c) => (c.querySelector(".wv-bl-card-ref-kind") || { textContent: "" }).textContent;
     const editorDoc = () => {
         for (const ne of doc.querySelectorAll("note-editor")) {
-            const f = ne.querySelector("iframe");
+            const f = ne.querySelector("iframe#editor-view");
             const d = f && f.contentDocument;
             if (d && d.querySelector(".ProseMirror") && (d.body.textContent || "").includes(NEEDLE)) return d;
         }
@@ -148,6 +148,31 @@ describe("Weavero — the hover card on links in notes and annotation comments",
         assert.isOk(await wvT.waitFor(() => !shown() || null, 1000), "moved off the link: gone");
     });
 
+    /** The comment of annotation `key` drawn by Annotation Markdown, which leaves no preview to Weavero: each address in `hrefs` is a link one can
+     *  see, in Weavero's colour, and one press opens it once, through Weavero. No hover card there yet (2026-12-31). */
+    const drawnByAM = async (reader, key, hrefs) => {
+        const iw = reader._iframeWindow, link = (h) => [...iw.document.querySelectorAll('[data-sidebar-annotation-id="' + key + '"] .annotation-markdown-rendered a.wv-link-zotero')].find((a) => a.getAttribute("href") === h) || null;
+        const opened = [], was = wv.handleZoteroURI;
+        wv.handleZoteroURI = (u) => { opened.push(String(u)); return Promise.resolve(); };
+        try {
+            for (const h of hrefs) {
+                const a = await wvT.waitFor(() => link(h), 10000, 100);
+                assert.isOk(a, "a link drawn by Annotation Markdown: " + h);
+                a.scrollIntoView({ block: "nearest" });
+                const r = a.getClientRects()[0];
+                assert.isTrue(!!r && r.width > 5 && r.height > 5, "one can see it: " + h);
+                assert.notInclude(wvT.lib().wvListenKeys(a).map((k) => k.key), "lkcard:enter", "no hover card on it: " + h);
+                opened.length = 0;
+                wvT.realClick(iw, { getBoundingClientRect: () => r });   // its first line: a long address takes two
+                assert.isOk(await wvT.waitFor(() => opened.length || null, 5000, 50), "a press opens it: " + h);
+                // fixed-wait: longer than the 600 ms in which a second opening would come from the press's own click.
+                await wvT.sleep(900);
+                assert.deepEqual(opened, [h], "once");
+            }
+        }
+        finally { wv.handleZoteroURI = was; wvT.pointerAway(iw); }
+    };
+
     it("the reader sidebar: a zotero link in an annotation comment gets the card, the annotation its source", async function () {
         const reader = await wvT.openReaderTab(A.id);
         try {
@@ -155,9 +180,11 @@ describe("Weavero — the hover card on links in notes and annotation comments",
             const idoc = reader._iframeWindow.document;
             const span = await wvT.waitFor(() => {
                 try { wv._processReaderSidebar(idoc); } catch (e) {}
-                return idoc.querySelector('[data-sidebar-annotation-id="' + X.key + '"] .wv-md-preview .wv-url-span.wv-link-zotero');
+                const c = '[data-sidebar-annotation-id="' + X.key + '"] ';
+                return idoc.querySelector(c + ".wv-md-preview .wv-url-span.wv-link-zotero") || idoc.querySelector(c + ".annotation-markdown-rendered a.wv-link-zotero");
             }, 30000, 500);
             assert.isOk(span, "X's comment drawn with its zotero link");
+            if (span.closest(".annotation-markdown-rendered")) { await drawnByAM(reader, X.key, ["zotero://select/library/items/" + P2.key]); assert.isNull(shown(), "no card"); return; }
             assert.include(wvT.lib().wvListenKeys(span).map((k) => k.key), "lkcard:enter", "the rows' hover on it");
             assert.isTrue(wv._wvLkHoverCardShow(span, X, span.closest(".wv-md-preview")), "the card");
             const cd = shown();

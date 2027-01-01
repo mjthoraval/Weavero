@@ -105,6 +105,42 @@ describe("Search In: the Chinese sites", function () {
         assert.notOk(entryOf(pop));
     });
 
+    it("a Japanese reference in Chinese characters only: no entry in a list with kana, in the reference's menu and in a row's", async function () {
+        const ID = 987654321, now = wv._wvRefsEntriesNow || (wv._wvRefsEntriesNow = new Map());
+        const ja = { text: "日本食事会(1982):児童生徒健康状況調査報告書", rects: [[1, 10, 50, 50, 60]] };
+        const kana = [{ text: "甲乙(1980):食事のしらべ,1", rects: [[1, 10, 70, 50, 80]] }, { text: "丙丁(1981):こどもの健康,2", rects: [[1, 10, 90, 50, 100]] }];
+        const menus = {
+            card: (entry) => { withAnchor((a, at) => wv._wvRefsWebMenu({ ...ctx(), itemID: ID }, entry, a, at, true)); return opened("wv-refs-menu"); },
+            row: async (entry) => {
+                withAnchor((a, at) => wv._wvRowWebMenu({ ...ctx(), itemID: ID }, entry, a, { at }));
+                const pop = await wvT.waitFor(() => Array.from(win.document.querySelectorAll("menupopup")).find((m) => m.state === "open" && m.querySelector("[data-wv-refs-act='web']")), 5000, 50);
+                assert.ok(pop, "the row's menu opened");
+                return pop;
+            },
+        };
+        const close = async (pop) => { pop.hidePopup(); await wvT.waitFor(() => !pop.isConnected || pop.state === "closed", 5000, 30); };
+        try {
+            for (const [where, open] of Object.entries(menus)) {
+                now.set(ID, [ja, ...kana]);
+                let pop = await open(ja);
+                assert.ok(pop.querySelector("[data-wv-refs-act='web']"), where + ": Open in Browser");
+                assert.notOk(entryOf(pop), where + ": no Chinese sites");
+                await close(pop);
+                now.set(ID, [zhEntry, enEntry]);
+                pop = await open(zhEntry);
+                assert.ok(entryOf(pop), where + ": a Chinese list keeps them");
+                await close(pop);
+            }
+        }
+        finally { now.delete(ID); }
+    });
+
+    it("a scan's spaces between Chinese or Japanese characters: closed in the entry its row, card and searches read", function () {
+        const t = "山 田 花 子(1982):国 民 食 事 の 現 状, 昭 和55年 成 績,41";
+        const doc = { content: [{ type: "heading", content: [{ text: "References" }] }, { type: "list", content: [{ type: "listitem", reference: true, content: [{ text: t }] }] }] };
+        assert.deepEqual(Array.from(Zotero.Weavero.lib.wvRefListFlagged(doc), (e) => e.text), ["山田花子(1982):国民食事の現状, 昭和55年成績,41"]);
+    });
+
     it("a paper you do not have (a researcher's Publications): the entry for a Chinese title, with no DOI too; none for an English one", async function () {
         const work = (title, doi, url) => withAnchor((a, at) => wv._wvAmWorkMenu(win, a, at, { title, doi }, url));
         await sitesAre(() => { assert.ok(work(ZH, "", ""), "a menu"); return opened("wv-am-work-menu"); }, SITES);

@@ -259,9 +259,9 @@ active), then:
       action that Zotero could undo too. With focus in the outline or
       bookmarks, holding Ctrl+Z down undoes one step, not a burst. Library tab → Zotero's own; there, **Add
       Related** / **Remove Related** done from Weavero's relations popup
-      and an annotation comment edited from a bookmark's editor appear as
-      Zotero's own **Undo Add Related** / **Undo Edit of “Comment”**
-      (Zotero 10+).
+      appear as Zotero's own **Undo Add Related** (Zotero 10+). An
+      annotation comment edited from a bookmark's editor has no undo
+      step: Undo offers the one before it.
 - [ ] **ENTRIES TREE** section: **Expand All** and **Collapse All**, their
       shortcuts dimmed at the right (`+` / `−`); "Double-click, " prefixes
       the one the tab's double-click would do now (any entry collapsed →
@@ -813,7 +813,8 @@ default, sessions), then by hand -- what synthetic events cannot show:
       left. A click in the items list or **Escape** closes the panel too.
       With a text in the box: the text and the filtered tree stay while the
       panel is open. Zotero 10 and macOS too when at hand.
-- [ ] Chips: a click shows only (blue), **Alt+click** hides (red slash);
+- [ ] Chips: a click shows only (blue), **Alt+click** hides (red slash), a click
+      on a hidden one brings it back;
       switching direction clears the other chips of the row. The panel
       stays open while chips are clicked.
 - [ ] A chip chosen, then a click in the collection tree (the search closes):

@@ -126,6 +126,8 @@ The `Annotation Source` and `Has Comment` toggles sit beside the Annotation Type
 
 **Has Edited Outline** (the table-of-contents tile with a blue dot, in the attachment section's `Has …` block) keeps attachments with an outline you edited in the reader's Outline tab (renamed entries, your own additions) — Alt+click for those without one. It answers only for *your* outlines, never for a document's own embedded or extracted outline: those can be known only by opening every file, so a tile claiming them would report "no" for anything you had not opened yet. The blue dot is the same marker the Outline tab shows beside *Edited* in its source chip.
 
+**Item Has** (the line under the paperclip: PDF, EPUB, Snapshot, Image, Video, Other File) is a parent-item chip, not an attachment one: it asks what files the item has, where `Attachment File Type` asks what each file is. Although an item can have several kinds of file, its included kinds are alternatives, an exception to the rule above (any one is enough: *a file I can read here*, PDF or EPUB) and its excluded kinds all apply (none of them), and the two lists can be set together: `Item has PDF` + `Item has no EPUB`. An item with a PDF and a snapshot therefore passes `Attachment File Type is not PDF` (by its snapshot) but not `Item has no PDF`. Web links are not files, trashed attachments do not count, and a standalone attachment, having no parent on its spine, passes neither way.
+
 **Standalone Attachment** (the left-bar-and-clip tile beside `Linked File` in the Attachment group) is another such AND'd restriction: it keeps only top-level, parentless attachments — Alt+click: only child attachments — and intersects with `Attachment File Type`, so `Standalone + PDF` means standalone PDFs. It is deliberately *not* an OR pair with the file types.
 
 **Annotation Source** distinguishes annotations *embedded in the PDF* by an outside reader (click) from annotations *made in Zotero Reader* (Alt+click) — something native Advanced Search cannot express. Its attachment-level sibling, **Has Embedded Annotations** (the lock-badged tile in the Attachment group), keeps only attachments that *carry* at least one embedded annotation (Alt+click: none). It filters attachment rows only — it does not filter, reveal, or expand the annotation rows themselves (that's the Source tile's job). While it's set, `Has Annotations` counts only annotations of that source, so `Source = Made in Zotero` + `Has Annotations = Yes` finds the attachments you annotated in Zotero, and `Has Annotations = No` finds the ones you haven't touched yet even if they came with embedded annotations. One caveat: Zotero imports embedded annotations when it first *opens* a PDF — a file annotated elsewhere but never opened in Zotero has no annotation entries yet and counts as un-annotated.
@@ -305,7 +307,7 @@ The smart default target is **annotation** (the only active chip is an annotatio
 Two extra rules on top of the kind check:
 
 - **Ancestors always dim.** A row kept only because a descendant is a real match is greyed out, even if its kind is in the target. Ctrl+A picks what the filter *describes*, not the tree shape kept for readability.
-- **Alt+click** a Selection Target button flips it from include to exclude. With excludes only, the target is "everything except the excluded kinds".
+- **Alt+click** a Selection Target button flips it from include to exclude; a click on an excluded one clears it. With excludes only, the target is "everything except the excluded kinds".
 
 </details>
 

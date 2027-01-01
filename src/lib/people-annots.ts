@@ -140,10 +140,9 @@ export function wvPaLines<R>(works: readonly R[], shown: (r: R) => readonly WvPa
 
 /** Where the lines under a work start, in px from the row's start: a file's twisty one step (16) in from its work's, as in
  *  Zotero's items list; from there the gap to its icon, which stands one step in from its work's: past the mark's column
- *  (18, and the title's padding, 8) while that one is first, and past the Count as My Paper box (19); an annotation's icon
- *  under its file's title. */
-export function wvPaStart(markFirst: boolean, own: boolean): { arrow: number; gap: number; ann: number } {
-    const gap = (markFirst ? 18 + 8 : 0) + (own ? 19 : 0);
+ *  (18, and the title's padding, 8) while that one is first; an annotation's icon under its file's title. */
+export function wvPaStart(markFirst: boolean): { arrow: number; gap: number; ann: number } {
+    const gap = markFirst ? 18 + 8 : 0;
     return { arrow: 16, gap, ann: 16 + 16 + gap + 16 + 4 };
 }
 

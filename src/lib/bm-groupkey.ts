@@ -242,17 +242,28 @@ function decodeEntryKey(k: string, v: unknown, R: WvBmGkResolver, st: WvBmGkStat
  *  computer's number beside one keyed elsewhere): one entry, every node kept,
  *  a node id that is in both kept once. */
 function mergeEntry(into: Rec, from: Rec): void {
-    for (const side of ["local", "global"]) {
-        const a = Array.isArray(into[side]) ? (into[side] as unknown[]).slice() : [];
-        const b = Array.isArray(from[side]) ? (from[side] as unknown[]) : [];
-        const seen = new Set<unknown>();
-        for (const n of a) if (isObj(n) && n.id != null) seen.add(n.id);
-        for (const n of b) {
-            if (isObj(n) && n.id != null && seen.has(n.id)) continue;
-            a.push(n);
+    const at = new Map<unknown, Rec>();   // what `into` has, at any depth
+    const own = (nodes: unknown, depth: number): unknown[] => (Array.isArray(nodes) ? nodes as unknown[] : []).map((n) => {
+        if (!isObj(n)) return n;
+        const c = n.type === "folder" ? Object.assign({}, n) : n;   // the memory's folders stay as they are
+        if (n.id != null && !at.has(n.id) && (n.type !== "folder" || depth < 64)) at.set(n.id, c);
+        if (n.type === "folder" && Array.isArray(n.children) && depth < 64) c.children = own(n.children, depth + 1);
+        return c;
+    });
+    // A folder in both is one, where `into` has it, with what each has in it (that of `from` was dropped with its bookmarks
+    // until 2026-12-30); a bookmark in both stays where `into` has it.
+    const add = (to: unknown[], nodes: unknown, depth: number): void => {
+        for (const n of Array.isArray(nodes) ? nodes as unknown[] : []) {
+            const held = isObj(n) && n.id != null ? at.get(n.id) : undefined;
+            if (!isObj(n) || n.type !== "folder" || depth >= 64) { if (!held) to.push(n); continue; }
+            const f = held && held.type === "folder" ? held : Object.assign({}, n, { children: [] });
+            if (f !== held) to.push(f);
+            if (!Array.isArray(f.children)) f.children = [];
+            add(f.children as unknown[], n.children, depth + 1);
         }
-        into[side] = a;
-    }
+    };
+    for (const side of ["local", "global"]) into[side] = own(into[side], 0);
+    for (const side of ["local", "global"]) add(into[side] as unknown[], from[side], 0);
 }
 
 /** An entry as { local, global }: the plain list of the first builds (bookmarks.ts _bmReaderDoc, which makes the same of

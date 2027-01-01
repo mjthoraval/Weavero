@@ -36,6 +36,9 @@ import { wvPluginApiBatch } from "../lib/plugin-api-batch";
 import { wvStr } from "../lib/l10n";
 import { wvConnHeadBody, wvConnSideBody } from "../lib/link-glyph";
 import { wvPaneHalfIcons } from "./constants";
+import { wvDeckUnseen, wvWhenDeckShown } from "../lib/deck-shown";
+import { wvWhenReaderReady } from "../lib/reader-ready";
+import { wvFit, wvFitNow, wvFitTogether } from "../lib/fit-once";
 import { WV_CONN_BESIDE, WV_CONN_KINDS_CSS, wvConnKindsBar, wvConnKindsFit } from "../lib/conn-kinds";
 import { wvTimeout } from "../lib/timers";
 import { wvListen } from "../lib/listen";
@@ -54,6 +57,7 @@ import type { WvCoList } from "./connections-overview";
 import { wvChosenFit, wvChosenLine } from "./chosen-line";
 import { WV_BL_SECTION, WV_CONN_PANE_ID, WvBacklinkSource, WvBlEnd, WvBlRowOpts, WvLkRow, WvSectionDesc, wvBlAnnText } from "./backlinks";
 import { WV_LK_SECTION } from "./links";
+import { type WvConnAway, wvConnNews, wvConnSight, wvConnTaken, wvConnTurned } from "./connections-away";
 import { WV_CONN_FILL_MOST, type WvConnFillOf, wvConnFillAgain, wvConnFillTo, wvConnFillWant, wvConnLocked } from "./connections-fill";
 import { connHold, connPins } from "./connections-pins";
 import { WV_CS, WV_CS_CSS, wvCsDraw, wvCsDrop, wvCsEnd, wvCsName, wvCsNow, wvCsOfItem } from "./connections-suggested";
@@ -239,10 +243,21 @@ interface ConnOver { cf: WvCfState; item: number; lists: WvCoList[]; got: Return
  *  line came into view, `eye` what watches for that; `page` the PDF page its references are of (_wvConnSecBuild), -1 for
  *  none; `room` its width, `ro` what tells of it; `lists` the whole lists open in it; `hold` the kind whose line stays where it is at the next drawing: its list was
  *  put away there; `fills` the lists with a few rows, for a `locked` section's height. */
-interface ConnBody { fills?: WvConnFillOf[]; locked?: boolean; hold?: string; ro?: ResizeObserver; room?: number; lists: Map<WvConnKind, ConnWhole>; off: () => void; status?: ConnHook["setSectionButtonStatus"]; seen: number; eye: IntersectionObserver | null; due: boolean; page: number }
-const bodies = wvConnBodies as Map<HTMLElement, ConnBody>;
-/** What a body shows (_wvConnSecBuild): the same again is not drawn again. */
-const drawn = new WeakMap<Element, () => string>();
+/** `fitted`: the width the last drawing fitted its lines to and the height it had then (null: not laid out), for the watch on its size, which hears of that drawing next. */
+/** What came by itself: connections-away.ts. `away`: not laid out;
+ *  `owed`: to be drawn once it is shown, `turn` what tells of that for a tab's page or pane (lib/deck-shown.ts). */
+interface ConnBody extends WvConnAway { turn?: (() => void) | null; away?: boolean; owed?: boolean; fills?: WvConnFillOf[]; locked?: boolean; hold?: string; ro?: ResizeObserver; room?: number; fitted?: [number, number] | null; lists: Map<WvConnKind, ConnWhole>; off: () => void; status?: ConnHook["setSectionButtonStatus"]; seen: number; eye: IntersectionObserver | null; page: number }
+const bodies = wvConnBodies as Map<HTMLElement, ConnBody>, rooms: WeakMap<object, number> = new WeakMap(); // rooms: the section's last known width in a pane (the library's, the readers')
+/** The section's buttons and lines in `room` px. */
+function connFit(host: Element, room: number): void {
+    wvFitTogether(() => {
+        for (const bar of host.querySelectorAll(":scope > .wv-conn-show")) wvConnKindsFit(bar, room);
+        for (const line of host.querySelectorAll(".wv-conn-line")) wvShSortFit(line);
+    });
+}
+
+/** What a body shows (_wvConnSecBuild): the same again is not drawn again. `ov`: what its Overview says; when it alone is another, it alone is drawn. */
+const drawn = new WeakMap<Element, { sig: () => string; ov: string }>();
 
 const strPref = (key: string): string => { try { return String((Zotero.Prefs.get(key) as string | undefined) || ""); } catch (e) { return ""; } };
 const connLive = (): (_ConnMixin & ConnHost) | null => wvLivePlugin() as unknown as (_ConnMixin & ConnHost) | null;
@@ -334,7 +349,7 @@ class _ConnMixin {
             this._wvConnSecDrop(body);
             if (wvConnFoldsTake(doc.defaultView!)) this._wvConnSecRefresh();
             // What comes for a file is said of its paper (refs.ts _wvRefsSecRefreshFor).
-            const off = P._wvConnOn((id) => { const lp = connLive(), it = itemOf(body); if (lp && it && (id === null || id === it.id || id === it.parentItemID)) lp._wvConnSecSoon(body); },
+            const off = P._wvConnOn((id) => { const lp = connLive(), it = itemOf(body); if (lp && it && (id === null || id === it.id || id === it.parentItemID)) lp._wvConnSecNews(body); },
                 () => { const it = itemOf(body); return it && connOpen(body) ? it.id : null; });
             bodies.set(body, { lists: new Map(), off, status: setSectionButtonStatus, seen: 0, eye: null, due: false, page: -1 });
         } catch (e) { Zotero.logError(e as Error); }
@@ -349,6 +364,9 @@ class _ConnMixin {
         b.off();
         if (b.eye) b.eye.disconnect();
         if (b.ro) b.ro.disconnect();
+        if (b.sight) b.sight.disconnect();
+        if (b.turn) b.turn();
+        wvConnTaken(b);
         wvConnSortDrop(this, body);
         for (const l of b.lists.values()) l.away();
         wvCsDrop(body);
@@ -373,6 +391,13 @@ class _ConnMixin {
         if (item && doc.defaultView) (this as unknown as ConnHost)._wvConnOpen(doc.defaultView, item);
     }
 
+    /** What came by itself -- a list read, the item changed, a count done --, not by a press: as a tab opens, one comes after the other, and
+     *  each drew the section anew before the page was there. Gathered; out of sight all of it is waited for (connections-away.ts). */
+    _wvConnSecNews(body: HTMLElement) {
+        const b = bodies.get(body), it = (): Zotero.Item | null => (body.isConnected && !this._wvConnSecOwed(body) ? itemOf(body) : null);
+        if (b) wvConnNews(body, b, { there: () => connLive() === (this as unknown) && bodies.get(body) === b, soon: () => this._wvConnSecSoon(body),
+            ahead: () => { const item = it(); return item && this._wvConnSecLines(body, item, "ahead"); }, now: () => { const item = it(); return !!item && !!this._wvConnSecBuild(body, item, "first"); } });
+    }
     /** `body` drawn again, once for all that moved in this task. */
     _wvConnSecSoon(body: HTMLElement) {
         const b = bodies.get(body);
@@ -382,12 +407,21 @@ class _ConnMixin {
             b.due = false;
             if (bodies.get(body) !== b) return;
             if (!body.isConnected) { this._wvConnSecDrop(body); return; }
+            if (this._wvConnSecOwed(body)) return;
             const it = itemOf(body), lp = connLive();
             try { if (it && lp) lp._wvConnSecBuild(body, it); } catch (e) { Zotero.logError(e as Error); }
         }, 0);
     }
+    /** Nobody sees `body`: it is drawn when it is shown again (without a size now: _wvConnSecRoom tells). */
+    _wvConnSecOwed(body: HTMLElement): boolean {
+        const b = bodies.get(body)!, unseen = !!wvDeckUnseen(body);
+        if (!b.away && !unseen) return false;
+        b.owed = true;
+        if (unseen && !b.turn) b.turn = wvWhenDeckShown(body, () => { b.turn = null; const lp = connLive(); if (b.owed && lp) { b.owed = false; lp._wvConnSecSoon(body); } });
+        return true;
+    }
     /** Another order for the few rows whose element is `at` (connections-sort.ts), or it is worked out now. */
-    _wvConnSecSorted(at: Element) { if (at.parentElement) this._wvConnSecSoon(at.parentElement); }
+    _wvConnSecSorted(at: Element) { const body = at.parentElement; if (body) { if (bodies.get(body)?.far) this._wvConnSecNews(body); else this._wvConnSecSoon(body); } }
     _wvConnSecRefresh() {
         for (const body of Array.from(bodies.keys())) this._wvConnSecSoon(body);
         // The pane of several papers has the same buttons and folds.
@@ -416,28 +450,31 @@ class _ConnMixin {
 
     // ---- beside a PDF ----------------------------------------------------------------
 
-    /** The page (its index) being read in `reader`, -1 for what is no open PDF (the library's pane). The section follows
+    /** The page (its index) being read in `reader`, -1 for what is no open PDF (the library's pane), -2 for one still being opened. The section follows
      *  it: one listener for a PDF's page, whatever the sections beside it. */
     _wvConnSecPageOf(reader: unknown): number {
         const r = reader as { wvLib?: boolean; _internalReader?: { _primaryView?: { _iframeWindow?: Window } } } | null;
-        const win = r && !r.wvLib && r._internalReader && r._internalReader._primaryView && r._internalReader._primaryView._iframeWindow;
-        if (!win) return -1;
+        if (!r || r.wvLib) return -1;
+        const win = r._internalReader && r._internalReader._primaryView && r._internalReader._primaryView._iframeWindow;
         const P = this as unknown as ConnHost;
         let due = false;
-        wvListen(win.document, "conn:page", "scroll", () => {
+        if (win) wvListen(win.document, "conn:page", "scroll", () => {
             if (due) return;
             due = true;
             wvTimeout(() => { due = false; const lp = connLive(); if (lp) lp._wvConnSecPaged(); }, PAGE_MS);
         }, { capture: true, passive: true }, P._wvWireTag());
-        return P._wvOutlineCurrentPageIndex(reader);
+        const at = win ? P._wvOutlineCurrentPageIndex(reader) : -1;
+        if (at >= 0) return at;
+        wvWhenReaderReady(r, () => { const lp = connLive(); if (lp) lp._wvConnSecPaged(); });
+        return -2;
     }
 
-    /** A PDF was scrolled: the sections that show another page's references than the one read now are drawn again. */
+    /** A PDF was scrolled, or is open now: the sections that show another page's references than the one read now are drawn again. */
     _wvConnSecPaged() {
         const P = this as unknown as ConnHost;
         for (const [body, b] of Array.from(bodies.entries())) {
-            const item = b.page >= 0 && body.isConnected && connOpen(body) ? itemOf(body) : null;
-            if (item && this._wvConnSecPageOf(P._wvRefsSecReader(body, item, body.ownerDocument)) !== b.page) this._wvConnSecSoon(body);
+            const item = b.page !== -1 && body.isConnected && connOpen(body) ? itemOf(body) : null;
+            if (item && this._wvConnSecPageOf(P._wvRefsSecReader(body, item, body.ownerDocument)) !== b.page) { if (!b.far) this._wvConnSecSoon(body); else if (b.page === -2 || wvConnLocked(body)) this._wvConnSecNews(body); else wvConnTurned(b, () => { const lp = connLive(); if (lp && bodies.get(body) === b) lp._wvConnSecNews(body); }); }
         }
     }
 
@@ -481,12 +518,14 @@ class _ConnMixin {
         this._wvConnSecRefresh();
     }
 
-    /** The four lines of `item`. Drawn again only when what they say changed; the keyboard stays where it was. */
-    _wvConnSecBuild(body: HTMLElement, item: Zotero.Item) {
-        const P = this as unknown as ConnHost;
+    /** The four lines of `item`. Drawn again only when what they say changed; the keyboard stays where it was. `ahead`: all is asked and counted
+     *  for them, nothing is drawn: true, more is to come; null, there is nothing to draw. `first`: the Overview is left for the next time: true, it was. */
+    _wvConnSecBuild(body: HTMLElement, item: Zotero.Item, how?: "first"): boolean | null { let left: boolean | null = null; wvFitTogether(() => { left = this._wvConnSecLines(body, item, how); }); return left; }
+    _wvConnSecLines(body: HTMLElement, item: Zotero.Item, how?: "ahead" | "first"): boolean | null {
+        const P = this as unknown as ConnHost, ahead = how === "ahead";
         const doc = body.ownerDocument, b = bodies.get(body), hold = b && b.hold;
-        if (b) b.hold = undefined;
-        if (!connOpen(body)) return;
+        if (b && !ahead) { b.hold = undefined; wvConnTaken(b); b.owed = false; }
+        if (!connOpen(body)) return null;
         const host = (body.querySelector(".wv-conn") as HTMLElement | null) || wvHtmlEl(doc, "div", "wv-conn", undefined, body) as HTMLElement;
         const room = this._wvConnSecRoom(body, host), locked = wvConnLocked(body);
         if (b) b.locked = locked;
@@ -495,7 +534,7 @@ class _ConnMixin {
         // A note or an annotation has links alone; a file has no citing papers of its own.
         const noted = item.isNote() || isAnn(item);
         const kinds = WV_CONN_KINDS.filter((k) => !!data[k] && (k === "references" ? !noted : k !== "citing" || item.isRegularItem()));
-        const of = item.isRegularItem() ? wvCsOfItem(item) : null, sug = wvCsNow(body, of, () => { const lp = connLive(); if (lp) lp._wvConnSecSoon(body); }, wvConnFillWant(body));
+        const of = item.isRegularItem() ? wvCsOfItem(item) : null, sug = wvCsNow(body, of, () => { const lp = connLive(); if (lp) lp._wvConnSecNews(body); }, wvConnFillWant(body));
         const nothing = !(sug && sug.n) && kinds.every((k) => data[k]!.state === "none" && !data[k]!.offer && !data[k]!.busy);
         // The kinds the buttons show; one asked for alone is unfolded: its rows are what was asked for.
         const papers = kinds.filter((k): k is WvCoList["kind"] => (k === "references" || k === "citing") && connPapers(data[k]!) > 0), over = papers.reduce((n, k) => n + connPapers(data[k]!), 0) >= WV_OV_LEAST;
@@ -540,41 +579,51 @@ class _ConnMixin {
         const lists = b ? b.lists : new Map<WvConnKind, ConnWhole>();
         const stays = (k: WvConnKind): ConnWhole | null => { const w = lists.get(k); return w && w.item === item.id && draw.some((l) => l.kind === k && l.all && l.lone === w.lone) ? w : null; };
         for (const l of draw) { const w = stays(l.kind), ts = connTilesSig(l.st) + l.left; if (w && w.st !== ts) { w.st = ts; w.left = l.left; w.refresh(); } }
-        const lines0 = [item.id, wvConnFilterWrite(st), over, btns.map((x) => x.n).join(), ov ? ov.sig : "", left ? left.sig : "", said1 ? [said1.shown, said1.total, ...co!.lists.map((l) => connTilesSig(l.st))].join("/") : "", said ? said.say + said.word : "", sug ? sug.sig + JSON.stringify(sugAt) : ""].join("|") + "|" + kinds.map((k) => {
+        const lines0 = [item.id, wvConnFilterWrite(st), over, btns.map((x) => x.n).join(), !!ov, left ? left.sig : "", said1 ? [said1.shown, said1.total, ...co!.lists.map((l) => connTilesSig(l.st))].join("/") : "", said ? said.say + said.word : "", sug ? sug.sig + JSON.stringify(sugAt) : ""].join("|") + "|" + kinds.map((k) => {
             const d = data[k]!, l = draw.find((x) => x.kind === k);
             return [k, d.count, d.state, d.part || d.busy, d.offer || d.sourceOff, ...(!l ? [] : [l.open, l.all, l.lone, l.passing, l.count, l.bare, l.few ? l.few.sig : "", l.tiles ? Object.values(l.tiles).join("+") + connTilesSig(l.st) : "", l.page ? l.page.label + "/" + l.page.count : ""])].join(":");
         }).join("|");
         // The rows as many as are there now: more of them than usual in a locked section, which its height decides.
         const sig = (): string => lines0 + draw.map((l) => l.pool.slice(0, Math.max(l.rows.length, b?.fills?.find((f) => f.kind === l.kind)?.els.length || 0)).map((r) => r.key + r.dot + r.unsure + r.ids.join("+") + r.cite + r.title).join("/")).join("|");
         if (b && b.status) b.status("wv-conn-window", { hidden: nothing || !this._wvConnSecWindowOn() });
-        if (drawn.get(host)?.() === sig() && host.firstChild) {
-            drawn.set(host, sig);
+        const was = drawn.get(host), same = !!was && !!host.firstChild && was.sig() === sig(), says = ov ? ov.sig : "";
+        if (ahead) return same && was!.ov === says ? null : kinds.some((k) => data[k]!.busy) || (!!sug && sug.n === null) || (!!co && co.busy) || draw.some((l) => !!l.few && !!l.few.busy) || (!!b && b.page === -2);
+        // The Overview left for the next idle moment stays as it was, in its place: nothing holds what is under the section (connections-away.ts).
+        const half = how === "first" && !!ov && !same, held = half ? host.querySelector(":scope > .wv-conn-over") : null, left1 = half && !(held && was!.ov === says);
+        drawn.set(host, { sig, ov: left1 ? "" : says });
+        if (same && was!.ov === says) {
             if (b && b.fills) wvConnFillAgain(body, host, b.fills, draw);
-            return;
+            return null;
         }
-        const fills: WvConnFillOf[] = [];
+        // `only`: the count is done, or the Overview folded: the lines under it stay as they are, with their rows, their menus and their place.
+        const fills: WvConnFillOf[] = [], only = same && ov ? host.querySelector(":scope > .wv-conn-over") : null;
         // The old lines go once the new ones are there and have the keyboard: the focus of an element taken out is lost now
         // and then on Zotero 10, also when it is given back at once. A whole list that stays open is not made anew.
-        const gone = Array.from(lists.entries()).filter(([k]) => !stays(k)), keep = new Set<Node>(draw.map((l) => stays(l.kind)).filter((w): w is ConnWhole => !!w).map((w) => w.box));
-        const old = Array.from(host.childNodes).filter((n) => !keep.has(n)), isNew = (el: Element): boolean => old.indexOf(el) < 0;
+        const gone = only ? [] : Array.from(lists.entries()).filter(([k]) => !stays(k)), keep = new Set<Node | null>([held, ...draw.map((l) => stays(l.kind)).filter((w): w is ConnWhole => !!w).map((w) => w.box)]);
+        const old = only ? [only] : Array.from(host.childNodes).filter((n) => !keep.has(n)), isNew = (el: Element): boolean => old.indexOf(el) < 0;
         const put = gone.find(([k, w]) => k === hold && w.item === item.id), back = put && wvHoldHead(put[1].box.querySelector(".wv-conn-line") as Element);
         for (const [k] of gone) lists.delete(k);
         const ae = doc.activeElement, had = ae && old.some((n) => n.contains(ae)) ? ae : null, box0 = had && had.closest(".wv-conn-kind, .wv-conn-over");
         const line0 = had && had.closest<HTMLElement>(".wv-chosen"), nth = line0 ? Array.from(line0.querySelectorAll("[tabindex]")).indexOf(had!) : -1;
         const at = had ? { kind: (box0 || had).getAttribute("data-kind") || "", chip: !box0, ring: had.matches(":focus-visible"),
             sel: had.hasAttribute("data-wv-at") ? '[data-wv-at="' + doc.defaultView!.CSS.escape(had.getAttribute("data-wv-at")!) + '"]' : had.matches(".wv-scope-count") ? '.wv-scope-count[data-kind="' + had.getAttribute("data-kind") + '"][tabindex]' : had.matches(".wv-sh-less") ? ".wv-conn-all" : [".wv-conn-all", ".wv-refs-online-go", ".wv-lf-sortdrop", ".wv-lf-sortdir"].find((c) => had.matches(c)) || ".wv-conn-count" } : null;
-        drawn.set(host, sig);
-        if (nothing) wvHtmlEl(doc, "div", "wv-conn-nothing", wvStr("weavero-conn-nothing", null, null), host);
+        const over1 = (before: Node | null): void => {
+            const box = wvHtmlEl(doc, "div", "wv-conn-over") as HTMLElement;
+            host.insertBefore(box, before);
+            // One that fails: the one that was there, or none.
+            if (!half) try { this._wvConnSecOverDraw(box, body, doc, ov!); } catch (e) { Zotero.logError(e as Error); box.remove(); if (only && only.firstChild) old.length = 0; }
+        };
+        if (only) over1(only); else if (nothing) wvHtmlEl(doc, "div", "wv-conn-nothing", wvStr("weavero-conn-nothing", null, null), host);
         else {
             // Before a list that stays, as the lines are.
-            const first = draw.map((x) => stays(x.kind)).find((x) => !!x), at0 = first ? first.box : null;
+            const first = draw.map((x) => stays(x.kind)).find((x) => !!x), at0 = held || (first ? first.box : null);
             if (btns.length > 1) this._wvConnSecShowDraw(host, doc, over ? [{ kind: OVER, name: wvStr("weavero-people-sec-overview", null, null) }, ...btns] : btns, st, at0);
             if (said1) {
                 const line = wvChosenLine(doc, { count: wvStr("weavero-conn-filter-count", said1, null), clearTip: wvStr("weavero-conn-filter-clear-tip", null, null), press: (el) => this._wvConnSecPress(el, () => connLet(body, item)),
                     chosen: wvCoSaid(doc, co!.lists, co!.got, co!.cf, (next) => connSet(body, item.id, next), (k, next) => { const lp = connLive(); if (lp) { connTiles(doc.defaultView!, k, next); lp._wvConnSecRefresh(); } }) });
                 host.insertBefore(line, at0); wvChosenFit(line);
             }
-            if (ov) { const box = wvHtmlEl(doc, "div", "wv-conn-over") as HTMLElement; host.insertBefore(box, at0); this._wvConnSecOverDraw(box, body, doc, ov); }
+            if (ov && !held) over1(at0);
             draw.forEach((l, i) => {
                 const w = stays(l.kind);
                 if (w) { this._wvConnSecSay(w.box, l); return; }
@@ -601,13 +650,18 @@ class _ConnMixin {
             if (el) el.focus({ preventScroll: true, focusVisible: at.ring } as FocusOptions);
         }
         for (const n of old) (n as ChildNode).remove();
-        if (b) { b.fills = fills; wvConnFillTo(body, host, fills); }
+        // All that is new is there: measured now, together (lib/fit-once.ts).
+        if (!only) connFit(host, room);
+        if (b && !only) wvFit(host, { steps: 1, can: () => { b.fitted = host.clientWidth ? [room, host.clientHeight] : null; return false; }, put: () => {}, over: () => false });
+        wvFitNow();
+        if (b && !only) { b.fills = fills; wvConnFillTo(body, host, fills); } else if (b && b.fills) wvConnFillAgain(body, host, b.fills, draw);
         for (const [k, w] of gone) { w.away(); const box = w.item === item.id && boxOf(k); if (box && back && k === hold) back(box.querySelector(".wv-conn-line")); else if (box) connHold(box); }
         // The Overview alone that counts them is where they are looked at.
         const line = (boxOf("citing") || (ov && lines.indexOf("citing") < 0 && st.exc.indexOf("citing") < 0 && kinds.indexOf("citing") >= 0 ? boxOf(OVER) : undefined))?.querySelector(".wv-conn-line");
         // Hidden by its button or folded, it asks nobody.
         if (this._wvConnSecAsks() && (line || (nothing && lines.indexOf("citing") >= 0))) this._wvConnSecWatch(body, line || host, item);
         else if (b && b.eye) { b.eye.disconnect(); b.eye = null; }
+        return left1;
     }
 
     /** What a line's tiles count, the whole list, as its section's own do; null: no tiles (links, or no list). */
@@ -629,39 +683,42 @@ class _ConnMixin {
     /** The width of what is in `body`, and what tells of a new one: the numbers go under the icons, the chart is drawn again. */
     _wvConnSecRoom(body: HTMLElement, host: HTMLElement): number {
         const b = bodies.get(body);
-        const fit = (): number => {
-            const w = host.clientWidth;
-            // Not laid out (a tab in the background): as it was.
-            if (!w) return (b && b.room) || WV_CONN_BESIDE;
-            for (const bar of host.querySelectorAll(":scope > .wv-conn-show")) wvConnKindsFit(bar, w);
-            for (const line of host.querySelectorAll(".wv-conn-line")) wvShSortFit(line);
-            const said = host.querySelector<HTMLElement>(":scope > .wv-chosen");
-            if (said) wvChosenFit(said);
-            return w;
-        };
-        const room = fit();
-        if (!b) return room;
+        // Watched, its width is known: a read here would have the window laid out for lines that are about to go.
+        if (b && b.ro && b.room) return b.room;
+        // A tab's new pane is as wide as the reader's before it; the watch below tells when not, before it is seen.
+        const win = body.ownerDocument.defaultView!, pane = body.closest("#zotero-item-pane, #zotero-context-pane") || win, room = (b && !b.ro && rooms.get(pane)) || host.clientWidth;
+        if (!b) return room || WV_CONN_BESIDE;
         b.room = room;
         if (!b.ro) {
-            b.ro = new body.ownerDocument.defaultView!.ResizeObserver(() => {
-                const was = b.room || 0, now = fit(), lp = connLive();
+            let told = false; b.ro = new win.ResizeObserver(() => {
+                // Not laid out (a tab in the background): as it was.
+                const w = host.clientWidth, was = b.room || WV_CONN_BESIDE, now = w || was, lp = connLive();
+                // Not again what the drawing it hears of has just done: for this width, and at this height, which another text size changes.
+                if (w && !(b.fitted && b.fitted[0] === w && b.fitted[1] === host.clientHeight)) {
+                    connFit(host, w);
+                    const said = host.querySelector<HTMLElement>(":scope > .wv-chosen");
+                    if (said) wvChosenFit(said);
+                }
+                b.fitted = null; b.away = !w; if (w) rooms.set(pane, w);
                 if (!lp) return;
-                b.room = now;
-                if ((was < WV_CO_NARROW) !== (now < WV_CO_NARROW) || !!b.locked !== wvConnLocked(body)) { lp._wvConnSecSoon(body); return; }
+                b.room = now; if (w && b.owed) { b.owed = false; lp._wvConnSecSoon(body); }
+                // At its first word with a width, before the pane is seen: drawn for another width, its lines have other parts.
+                const first = !told; told = told || !!w;
+                if ((was < WV_CO_NARROW) !== (now < WV_CO_NARROW) || !!b.locked !== wvConnLocked(body)) { const it = first && !lp._wvConnSecOwed(body) ? itemOf(body) : null; if (it) lp._wvConnSecBuild(body, it); else lp._wvConnSecSoon(body); return; }
                 if (now !== was) wvCoFit(host, now);
                 if (b.locked && b.fills) wvConnFillTo(body, host, b.fills);
             });
-            b.ro.observe(host);
-            b.ro.observe(body);   // a locked section's height: its divider, the window, another locked one
+            b.sight = wvConnSight(body, b, () => { const lp = connLive(); if (lp) lp._wvConnSecSoon(body); });
+            b.ro.observe(host); b.ro.observe(body);   // a locked section's height: its divider, the window, another locked one
         }
-        return room;
+        return room || WV_CONN_BESIDE;
     }
 
     /** The lists of papers, counted (connections-overview.ts), drawn again once that is done. */
     _wvConnSecCo(body: HTMLElement, item: Zotero.Item, data: WvConnData, st: WvScopeState, papers: WvCoList["kind"][], tiled: Map<WvConnKind, WvConnRow[] | null>): ConnCo {
         const win = body.ownerDocument.defaultView!, on = wvConnOverKinds(st, papers);
         const lists = papers.map((kind): WvCoList => { const d = data[kind]!; return { on: on.indexOf(kind) >= 0, kind, rows: d.rows, pass: tiled.get(kind) || d.rows, st: connTiles(win, kind), count: d.count }; });
-        return { lists: lists.filter((l) => l.on), ...wvCoOf(body, item.id, lists, connMark, () => { const lp = connLive(); if (lp) lp._wvConnSecSoon(body); }) };
+        return { lists: lists.filter((l) => l.on), ...wvCoOf(body, item.id, lists, connMark, () => { const lp = connLive(); if (lp) lp._wvConnSecNews(body); }) };
     }
 
     /** What the Overview is to show of `co`. */
@@ -704,7 +761,7 @@ class _ConnMixin {
             lp._wvConnSecRefresh();
         }, () => { const lp = connLive(); if (lp) { Zotero.Prefs.set(PREF_SHOWN, ""); lp._wvConnSecRefresh(); } });
         host.insertBefore(bar, before);
-        wvConnKindsFit(bar, host.clientWidth);
+        wvConnKindsFit(bar);
     }
 
     /** What a line says: its name and count, and how far its list is known. */
@@ -782,7 +839,7 @@ class _ConnMixin {
         if (n) this._wvConnSecAllDraw(list, body, kind, wvStr("weavero-conn-all", { count: n }, null), true);
         const all = n ? list.lastElementChild as HTMLElement : null, say = (shown: number): void => {
             if (page && l.page) page.textContent = wvStr("weavero-conn-page", { page: l.page.label, count: l.page.count, shown, more: l.page.count > shown ? "yes" : "no" }, null);
-            if (l.tiles && l.passing > 1) wvLfShortTip([name, all], kind === "citing" ? "citedBy" : "references", !!left(shown), d.rows.every((r) => /^\W*\d+\W*$/.test(((r.raw as WvConnRefRaw).entry || {}).label || "")));
+            if (l.few && l.few.put) wvLfShortTip([name, all], under.parentElement!.querySelector(":scope > .head")!);
         };
         say(l.rows.length);
         // One that could not be drawn: the usual ones are all there is.

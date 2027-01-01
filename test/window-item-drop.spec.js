@@ -41,7 +41,7 @@ describe("Weavero — item drags onto notes in reader and note windows", functio
         for (let i = 0; i < 150; i++) {
             for (const ne of w.document.querySelectorAll("note-editor")) {
                 try {
-                    const pm = ne.querySelector("iframe").contentWindow.document.querySelector(".ProseMirror");
+                    const pm = ne.querySelector("iframe#editor-view").contentWindow.document.querySelector(".ProseMirror");
                     if (pm && ne.getBoundingClientRect().width > 0) return pm;
                 } catch (e) {}
             }

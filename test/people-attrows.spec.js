@@ -23,7 +23,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
     const zot = () => ip().querySelector(".wv-pp-ip-zot");
     /** The note's text as its editor in `pane` shows it. */
     const edText = (pane) => { const f = pane() && pane().querySelector("note-editor iframe"); return String((f && f.contentDocument && f.contentDocument.body || {}).textContent || ""); };
-    const edState = (pane, ed) => () => { const e = pane() && pane().querySelector("note-editor"), f = e && e.querySelector("iframe"), d = f && f.contentDocument;
+    const edState = (pane, ed) => () => { const e = pane() && pane().querySelector("note-editor"), f = e && e.querySelector("iframe#editor-view"), d = f && f.contentDocument;
         return JSON.stringify({ same: e === ed, had: ed.isConnected, init: e && e._initialized, gone: e && e._destroyed, inst: !!(e && e._editorInstance), url: d && d.URL, ready: d && d.readyState, html: d && d.body && d.body.innerHTML.slice(0, 300) }); };
     const until = (fn, what) => wvT.waitFor(() => (fn() ? true : null), 8000, 30).then((v) => assert.isOk(v, typeof what === "function" ? what() : what));
     const mouse = (el, type, o = {}) => el.dispatchEvent(new win.MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, button: 0, view: win }, o)));
@@ -302,7 +302,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         await until(() => /periwinkle/.test(edText(pane)), edState(pane, ed));
         await ed.focus();
         await until(() => w.document.activeElement && w.document.activeElement.closest("note-editor") === ed, "the keyboard in the note");
-        const d = ed.querySelector("iframe").contentDocument;
+        const d = ed.querySelector("iframe#editor-view").contentDocument;
         d.getSelection().selectAllChildren(d.querySelector(".ProseMirror").lastElementChild);
         d.getSelection().collapseToEnd();
         typeIn(pane, " heron");
@@ -329,7 +329,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         // A press outside the note: what it asks for comes at once.
         const ed = zot().querySelector("note-editor");
         await ed.focus();
-        mouse(q(".wv-pp-winfo") || table(), "mousedown");
+        mouse(q(".wv-pp-idfig") || table(), "mousedown");
         wv._wvPeopleTabRender(win);
         assert.isFalse(ed.isConnected, "drawn at once");
         await until(() => rowOf(W(1)), "the list again");
@@ -352,7 +352,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
         for (let ms = 550; ms <= 1000; ms += 50) {
             const word = "plover" + ms;
             await until(() => zot() && zot().querySelector("note-editor") && zot().querySelector("note-editor").item === note && /periwinkle/.test(edText(zot)), ms + ": the note's editor");
-            const ed = zot().querySelector("note-editor"), f = ed.querySelector("iframe"), d = f.contentDocument;
+            const ed = zot().querySelector("note-editor"), f = ed.querySelector("iframe#editor-view"), d = f.contentDocument;
             await ed.focus();
             await until(() => doc.activeElement && doc.activeElement.closest("note-editor") === ed, ms + ": the keyboard in the note");
             wvT.pageEval(f.contentWindow, "(function () { const post = window.postMessage; window.postMessage = function (m, ...o) { if (m && m.message && m.message.action === 'update') setTimeout(() => post.call(window, m, ...o), 400); else post.call(window, m, ...o); }; })()");
@@ -389,7 +389,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
             await until(() => zot() && zot().querySelector("note-editor") && zot().querySelector("note-editor").item === note && /periwinkle/.test(edText(zot)), what + ": the note's editor");
             const ed = zot().querySelector("note-editor");
             await ed.focus();
-            const d = ed.querySelector("iframe").contentDocument;
+            const d = ed.querySelector("iframe#editor-view").contentDocument;
             d.getSelection().selectAllChildren(d.querySelector(".ProseMirror").lastElementChild);
             d.getSelection().collapseToEnd();
             return ed;
@@ -401,7 +401,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
             ["an attachment", () => select(plain.id)],
             ["an annotation", () => select(ann.id)],
             ["another row too", () => select(plain.id, { ctrlKey: true })],
-            ["a press that draws the page", () => { mouse(q(".wv-pp-winfo") || table(), "mousedown"); wv._wvPeopleTabRender(win); }],
+            ["a press that draws the page", () => { mouse(q(".wv-pp-idfig") || table(), "mousedown"); wv._wvPeopleTabRender(win); }],
             ["the tab closed", () => wv._wvPeopleTabClose(win)],
         ];
         for (let i = 0; i < ways.length; i++) {
@@ -410,7 +410,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
             if (what === "an annotation" && !rowOf(ann.id)) { await press(pdf.id); await until(() => rowOf(ann.id), "the file's annotation"); }
             typeIn(zot, " " + word);
             // Its editor reads its page just after a key, long before a hand can be elsewhere.
-            await until(() => String(wvT.pageEval(ed.querySelector("iframe").contentWindow, "window._currentEditorInstance._editorCore.view.state.doc.textContent")).includes(word), what + ": typed");
+            await until(() => String(wvT.pageEval(ed.querySelector("iframe#editor-view").contentWindow, "window._currentEditorInstance._editorCore.view.state.doc.textContent")).includes(word), what + ": typed");
             if (ms) await wvT.sleep(ms);   // fixed-wait: part of the second Zotero's editor waits before it saves.
             leave();
             assert.isFalse(ed.isConnected && what !== "the tab closed", what + ": fixture, the editor is gone");
@@ -568,7 +568,7 @@ describe("Weavero — Researchers: a publication's attachments and notes under i
             await until(() => zot() && zot().querySelector("note-editor") && /periwinkle/.test(edText(zot)), "its editor");
             const ed = zot().querySelector("note-editor");
             await ed.focus();
-            wvT.pageEval(ed.querySelector("iframe").contentWindow, "(function () { const v = window._currentEditorInstance._editorCore.view; let at = -1; v.state.doc.descendants((n, p) => { if (n.isText && n.text.includes('periwinkle')) at = p + n.text.indexOf('periwinkle'); }); v.dispatch(v.state.tr.insertText('sparrow', at, at + 10)); })()");
+            wvT.pageEval(ed.querySelector("iframe#editor-view").contentWindow, "(function () { const v = window._currentEditorInstance._editorCore.view; let at = -1; v.state.doc.descendants((n, p) => { if (n.isText && n.text.includes('periwinkle')) at = p + n.text.indexOf('periwinkle'); }); v.dispatch(v.state.tr.insertText('sparrow', at, at + 10)); })()");
             await until(() => /sparrow/.test(note.getNote()), "saved by Zotero");
             await until(() => !lines().includes(note.id), "no longer found");
             await wvT.sleep(200);   // fixed-wait: the redraw that took the row also fills the pane.

@@ -1,6 +1,6 @@
 /* global describe, it, before, assert, Zotero */
 
-// outline2.13 (MJT 2026-11-24 on YX7EPSV9, Barenblatt: "the Extracted outline
+// outline2.13 (MJT 2026-11-24 on a book: "the Extracted outline
 // is worse than the Embedded one. Is it possible to prevent this from
 // happening?"): what needs the plugin. Rule 19 (good bookmarks as Extracted's
 // skeleton), rule 20 (joined heading lines) and the identical-to-Embedded case

@@ -8,7 +8,7 @@ import { wvTitleAfter, wvTitleBefore, wvTitleDiffers, wvTitleWordDiffers } from 
 /** The DOIs of preprint servers. Cold Spring Harbor's prefix is its journals' too ("10.1101/gad.…"): digits alone there. */
 export const WV_PREPRINT_DOI = /^10\.(?:48550\/arxiv\.|(?:1101|64898)\/(?:\d{4}\.\d\d\.\d\d\.)?\d{5,}|26434\/chemrxiv|21203\/rs\.|2139\/ssrn\.|20944\/preprints|31219\/osf|31234\/|31223\/|31224\/|36227\/techrxiv|22541\/)/;
 /** A DOI that a work has beside its journal's: a preprint's, JSTOR's. */
-const second = (d: string): boolean => WV_PREPRINT_DOI.test(d) || d.startsWith("10.2307/");
+export const wvSecondDoi = (d: string): boolean => WV_PREPRINT_DOI.test(d) || d.startsWith("10.2307/");
 
 /** Words a journal's name is abbreviated without. */
 const JOURNAL_SMALL = new Set(["the", "of", "and", "for", "in", "on", "der", "die", "das", "des", "für", "fur", "und", "de", "la", "le", "les", "et", "du", "di", "e", "amp"]);
@@ -46,6 +46,57 @@ function namedAtEnd(raw: string, j: string): boolean {
     return raw.slice(0, 3000).split(/[\d,;:()"“”]+/).map(wvJournalWords).some((w) => w.slice(-js.length).some((_, i, end) => wvJournalAbbreviates(end.slice(i), js)));
 }
 
+// A reference that is a place and nothing else, no title: "3) Ber. dtsch. chem. Ges. 64, 2021 (1931).", the notes of old
+// chemistry papers (refnear369b, 2026-12-30).
+/** The label, and the words a note may start with. */
+const NOTE_HEAD = /^\s*(?:\[\s*\d{1,3}\s*\]|\(\s*\d{1,3}\s*\)|\d{1,3}\s?[.)\]]?)?\s*(?:(?:[Vv]gl|[Cc]f|[Ss])\.\s?|[Ss]iehe\s|[Ss]ee\s)?(?:(?:auch|a\.|hierzu|dazu|also)\s)*\s*/u;
+const BAND = "(?:(?:Bd|Band|[Vv]ol)\\.?\\s*)?(\\d{1,4})", BLATT = "(?:(?:S|pp?)\\.\\s*)?(\\p{L}?\\d{1,7})(?:\\s?[-–—]\\s?(\\d{1,7})|\\s?ff?\\.?)?", JAHR = "((?:1[6-9]|20)\\d\\d)";
+/** Names, a journal and its series ("[2]"); then "64, 2021 (1931)", "64 (1931) 2021" or "1931, 64, 2021", and no more. */
+const NOTE_NAME = "^([^\\d;:[\\]]{4,120}?)(?:\\[\\d\\]|\\(\\d\\))?[\\s,]*", NOTE_END = "\\s*[.,;]?\\s*$";
+const PLACES: ReadonlyArray<{ rx: RegExp; at: [number, number, number, number] }> = [
+    { rx: new RegExp(NOTE_NAME + BAND + "\\s*[,:]\\s*" + BLATT + "\\s*,?\\s*[([]" + JAHR + "[)\\]]" + NOTE_END, "u"), at: [2, 3, 4, 5] },
+    { rx: new RegExp(NOTE_NAME + BAND + "\\s*[([]" + JAHR + "[)\\]]\\s*[,:]?\\s*" + BLATT + NOTE_END, "u"), at: [2, 4, 5, 3] },
+    { rx: new RegExp(NOTE_NAME + JAHR + "\\s*,\\s*" + BAND + "\\s*,\\s*" + BLATT + NOTE_END, "u"), at: [3, 4, 5, 2] },
+];
+/** A section of a journal, its letter: "(A)", ", Abt. B". */
+const SECTION = /\s*(?:,?\s*Abt(?:eilung|\.)?\s*([A-E])|\(([A-E])\))\s*,?\s*$/u;
+/** Words cut inside, not at the end. */
+const CONTRACTED: Record<string, string> = { dtsch: "deutsch", dt: "deutsch", ztschr: "zeitschrift", zschr: "zeitschrift", ztg: "zeitung" };
+
+/** Is `note`, a journal as a note prints it, the journal `name`? Every word of the name there, in order, each cut at its end
+ *  only (or CONTRACTED); two letters or more of one after the first. A word less may be another journal: "J. Chem. Soc." is not
+ *  the American one. Of the name, what stands in brackets and the founder's first name are left out. */
+function sameJournal(note: string, name: string): boolean {
+    const js = wvJournalWords(name.replace(/\([^()]*\)/g, " ")), ws = wvJournalWords(note).filter((w, k) => k === 0 || w !== "d").map((w) => CONTRACTED[w] || w);
+    if (js[0] === "justus" && ws[0] !== "justus") js.shift();
+    if (!js.length || ws.length !== js.length || !ws.every((w, k) => js[k].startsWith(w))) return false;
+    return ws.length === 1 ? ws[0].length >= ONE_WORD : ws.slice(1).some((w) => w.length > 1);
+}
+/** A journal of one word is told by so many letters of it. */
+const ONE_WORD = 7;
+
+/** Is the reference `raw` a place alone, and this one: the journal, the volume, the first page and the year all those of the
+ *  item, with nothing else but the item's own first author? `isFirst`: is this text's first author the item's? Never by page 1,
+ *  where every paper of some journals starts. */
+export function wvPlaceAlone(raw: string, it: { journals: string[]; vol: string; page: string; last: number; years: number[] }, isFirst: (names: string) => boolean): boolean {
+    if (!it.vol || it.page.length < 2 || !it.years.length || raw.length > 200) return false;
+    const t = raw.replace(NOTE_HEAD, "");
+    for (const { rx, at } of PLACES) {
+        const m = rx.exec(t);
+        if (!m) continue;
+        const [vol, page, last, year] = at.map((k) => m[k]);
+        if (vol !== it.vol || page.toLowerCase() !== it.page || !it.years.includes(Number(year)) || (last && it.last && last.length === page.length && Number(last) !== it.last)) continue;
+        const sec = SECTION.exec(m[1]), letter = sec ? sec[1] || sec[2] : "", name = sec ? m[1].slice(0, sec.index) : m[1];
+        const cut = name.replace(/[\s,]+$/, "").lastIndexOf(","), journal = name.slice(cut + 1), names = name.slice(0, Math.max(0, cut));
+        if (names && !isFirst(names)) continue;
+        if (it.journals.some((j) => {
+            const own = /^(.*?)[\s,]*(?:(?:Abteilung|Abt\.|Section|Series|Reihe)\s*)?(?<!\p{L})([A-E])$/u.exec(j.trim());
+            return (own ? own[2] : "") === letter && sameJournal(journal, own ? own[1] : j);
+        })) return true;
+    }
+    return false;
+}
+
 /** The item found, beside the reference. */
 export interface WvFoundItem {
     /** The step that found it: "title", "volpage", "approx". */
@@ -58,6 +109,8 @@ export interface WvFoundItem {
     printed: readonly string[];
     /** Its volume and first page are printed. */
     placed: boolean;
+    /** One of its years is printed, and its first author is the reference's (asked of an item found by "volpage" only). */
+    signed: boolean;
     /** Its journal's names, as written. */
     journals: readonly string[];
     /** Its title found letter for letter (a last bracket of its own may lack): the reference before it, as it is printed
@@ -74,7 +127,7 @@ function alone(a: { before: string; after: string }): boolean {
 /** Two whole DOIs that name two works: none in common, none the start of another (cut at a line's end, or a chapter's
  *  beside its book's). */
 function otherDoi(f: WvFoundItem): boolean {
-    const a = f.dois.filter((d) => !second(d)), b = f.printed.filter((d) => !second(d));
+    const a = f.dois.filter((d) => !wvSecondDoi(d)), b = f.printed.filter((d) => !wvSecondDoi(d));
     return a.length > 0 && b.length > 0 && !a.some((x) => b.some((y) => x.startsWith(y) || y.startsWith(x)));
 }
 
@@ -132,10 +185,12 @@ function titleSays(raw: string, f: WvFoundItem): boolean {
  *  "doi": it prints another DOI. Not with the item's own title standing alone (one paper printed in two journals), nor with
  *  the title and the place both there (a DOI printed wrong).
  *  "title": another title is printed; not where the item's volume and first page are.
- *  "place": found by its volume, first page and name, where another title is printed, in another journal. */
+ *  "place": found by its volume, first page and name, where another title is printed, in another journal. Not with its year and
+ *  its first author there too: the title and the journal were then misread (a translated title, a journal by its initials, no
+ *  title at all, a bad text layer): 13 times of 13 in 194,567 references, the year alone asked (2026-12-30). */
 export function wvRefOtherWork(raw: string, f: WvFoundItem): "" | "doi" | "title" | "place" {
     if (!f.book && otherDoi(f) && !(f.around && (f.placed || alone(f.around)))) return "doi";
     if (!f.placed && titleSays(raw, f)) return "title";
-    if (f.how === "volpage" && f.journals.length && !f.around && !f.journals.some((j) => wvJournalNamed(raw, j) || namedAtEnd(raw, j)) && otherTitle(raw, f.title)) return "place";
+    if (f.how === "volpage" && !f.signed && f.journals.length && !f.around && !f.journals.some((j) => wvJournalNamed(raw, j) || namedAtEnd(raw, j)) && otherTitle(raw, f.title)) return "place";
     return "";
 }

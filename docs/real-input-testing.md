@@ -326,6 +326,17 @@ menu of the section's header.
       spec (`test/refs-dblclick.spec.js`) stubs `ZoteroPane.viewItems`; only
       a real double-click shows Zotero opening the file, the OS's
       double-click interval and the two clicks before it.
+- [ ] In a big library, click a pinned collection and the My Library pin of
+      the Bookmarks Toolbar in turn → the pin looks pressed at once, then the
+      selected row and the list change together; never the new row beside the
+      old list. The My Library pin, then at once a collection's → only the
+      collection comes, never its row beside My Library's list. While My
+      Library loads, click another row of the tree → that row wins, and stays
+      under the pointer. *Code:* `src/modules/jump-room.ts`
+      (`_wvJrGo`, `_wvJrPress`),
+      `src/modules/left-pins.ts` (`lpGoing`). *Why:* the spec
+      (`test/jump-same-place.spec.js`) reads each frame before its paint;
+      only the eye sees what the screen shows, on a library of one's own.
 
 ## Tabs and windows
 

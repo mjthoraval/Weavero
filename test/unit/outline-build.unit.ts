@@ -5,8 +5,8 @@ import { assert, wvT } from "./outline-spec-shim";
 // Weavero's extracted outline (outline2 P2, first cut, 1.3.0-outline2.4;
 // lib/outline-build.ts through the plugin's `_wvOutlineBuild`): Zotero's stored
 // outline corrected with the pack's heading blocks and the parent item's
-// metadata. The main case is IH8CQQBV of MJT's library, rebuilt here as plain
-// data -- Baumeister & Simon 1973, a scan: Zotero's catalog.outline puts the
+// metadata. The main case is a paper of 1973, rebuilt here as plain
+// data, a scan: Zotero's catalog.outline puts the
 // authors at the top, the title's two lines under the second author and
 // "Introduction" under the title, drops "part I--Surface Temperature
 // Criteria", reads "Fart III", and nests "Conclusions" under Part IV. MJT: "It
@@ -23,7 +23,7 @@ describe("Weavero — Weavero's extracted outline (outline2.4)", function () {
         title: "Leidenfrost Temperature—Its Correlation for Liquid Metals, Cryogens, Hydrocarbons, and Water",
         creators: [{ lastName: "Baumeister", firstName: "K. J." }, { lastName: "Simon", firstName: "F. F." }],
     };
-    /** Blocks 0..169 (paragraphs), with the headings of IH8CQQBV at their indexes. */
+    /** Blocks 0..169 (paragraphs), with the headings of that paper at their indexes. */
     function blocks(extra?) {
         const H = Object.assign({
             0: ["K. J. BAUMEISTER", 0, 700], 2: ["F. F. SIMON", 0, 700],

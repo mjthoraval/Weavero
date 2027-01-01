@@ -82,6 +82,20 @@ export function* wvSgRowsSteps(refs: WvSlCited[], names: Map<string, WvSlCited>,
     return l;
 }
 
+/** The suggestions among `rows` that were not among `had`, without those the user has set aside (`out`); of these, the similar and the citing ones. */
+export function* wvSgAddedSteps(had: WvSgRow[], rows: WvSgRow[], out: { has(r: WvSgRow): boolean }): WvCbSteps<{ all: number; near: number; citing: number }> {
+    const clk = wvStepClock(), before: Set<string> = new Set(), n = { all: 0, near: 0, citing: 0 };
+    for (const r of had) { if (clk.due()) { yield; clk.resumed(); } before.add(r.key); }
+    for (const r of rows) {
+        if (clk.due()) { yield; clk.resumed(); }
+        if (before.has(r.key) || out.has(r)) continue;
+        n.all++;
+        if (r.near.length) n.near++;
+        if (r.citing.length) n.citing++;
+    }
+    return n;
+}
+
 // ---- the views --------------------------------------------------------------------------
 
 export const WV_SG_VIEWS = ["best", "new", "classics", "beaten"] as const;
@@ -115,13 +129,14 @@ export function wvSgReasonCounts(rows: WvSgRow[]): Record<WvSgReason, number> {
     return n;
 }
 
-/** Has each been asked for? "never": it has not, and it cannot be. */
-export type WvSgAsked = Record<WvSgReason, "yes" | "no" | "never">;
+/** Has each been asked for? "never": it has not, and it cannot be; "now": it is being asked, and no suggestion comes from it yet. */
+export type WvSgAsked = Record<WvSgReason, "yes" | "no" | "never" | "now">;
 /** Of the suggestions `c`; `todo`: the papers OpenAlex can still be asked for. What cites papers of yours comes from their own reference
- *  lists. Answered for the papers but not for the works it named (the second half was refused), "similar" is still to ask, not 0. */
-export function wvSgAsked(c: { near: number; cites: { size: number }; rows: WvSgRow[] | null } | null, todo: { near: unknown[]; citing: unknown[] }): WvSgAsked {
-    const near = !!c && c.near > 0 && (!todo.near.length || (c.rows || []).some((r) => r.near.length > 0));
-    return { references: "yes", citing: c && c.cites.size ? "yes" : todo.citing.length ? "no" : "never", similar: near ? "yes" : todo.near.length ? "no" : "never" };
+ *  lists. `now`: what is being asked; its answers count once they are in the rows, a 0 before that is not true. Answered for the papers but not for the works it named (the second half was refused), "similar" is still to ask, not 0. */
+export function wvSgAsked(c: { near: number; cites: { size: number }; rows: WvSgRow[] | null } | null, todo: { near: unknown[]; citing: unknown[] }, now?: "near" | "citing"): WvSgAsked {
+    const some = (k: "near" | "citing"): boolean => !!c && (c.rows || []).some((r) => r[k].length > 0), near = !!c && c.near > 0 && (!todo.near.length || some("near"));
+    const wait = (k: "near" | "citing"): boolean => now === k && !some(k);
+    return { references: "yes", citing: wait("citing") ? "now" : c && c.cites.size ? "yes" : todo.citing.length ? "no" : "never", similar: wait("near") ? "now" : near ? "yes" : todo.near.length ? "no" : "never" };
 }
 
 // ---- Not Interested ---------------------------------------------------------------------

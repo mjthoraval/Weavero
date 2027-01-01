@@ -16,7 +16,7 @@ describe("Weavero — note outline: a narrow note window", function () {
     const wins = [];
     const edOf = (w) => w.document.querySelector("note-editor");
     const panel = (w) => edOf(w).querySelector(".wv-note-outline");
-    const btn = (w) => edOf(w).querySelector("iframe").contentDocument.querySelector(".toolbar .start > .wv-nn-outline-toggle");
+    const btn = (w) => edOf(w).querySelector("iframe#editor-view").contentDocument.querySelector(".toolbar .start > .wv-nn-outline-toggle");
     const isOpen = (w) => {
         const p = panel(w), open = !p.hasAttribute("data-wv-closed");
         assert.strictEqual(w.getComputedStyle(p).display !== "none", open, "the panel is drawn as its state says");
@@ -25,7 +25,7 @@ describe("Weavero — note outline: a narrow note window", function () {
     };
     /** How far the window's editor has come, for a failure's message: which step never came says whose it is. */
     const stages = (w) => {
-        const f = () => edOf(w).querySelector("iframe"), page = () => f().contentWindow.wrappedJSObject, d = () => f().contentDocument;
+        const f = () => edOf(w).querySelector("iframe#editor-view"), page = () => f().contentWindow.wrappedJSObject, d = () => f().contentDocument;
         const steps = {
             item: () => edOf(w).item, "Zotero's editor": () => edOf(w)._editorInstance, address: () => d().location.href,
             "the page's editor": () => page()._currentEditorInstance, view: () => page()._currentEditorInstance._editorCore.view,
@@ -134,7 +134,7 @@ describe("Weavero — note outline: a narrow note window", function () {
     // after two runs on Zotero 10 where the first window's outline or button never came).
     it("the page's toolbar comes after Weavero's code: the outline's button comes with it, without an edit", async function () {
         const w = await openAt("a researcher's note window", 400);
-        const d = edOf(w).querySelector("iframe").contentDocument;
+        const d = edOf(w).querySelector("iframe#editor-view").contentDocument;
         const start = d.querySelector(".toolbar .start");
         btn(w).remove();
         start.className = "wv-test-late";   // no `.toolbar .start` yet

@@ -41,7 +41,8 @@ export async function wvAmFindLike(index: Promise<unknown>, load: (id: number) =
         const ix = await index as WvRefIndex | null;
         if (!ix || !text) return null;
         let t = text;
-        for (const d of dois) { const i = d ? t.toLowerCase().indexOf(d.toLowerCase()) : -1; if (i >= 0) t = t.slice(0, i) + t.slice(i + d.length); }
+        // Each time it is printed: "doi:10.1/x https://doi.org/10.1/x".
+        for (const d of dois) if (d) t = t.replace(new RegExp(d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "");
         const m = wvRefMatch(ix, t);
         // `book`: the book a cited chapter is in, not the paper.
         if (!m || m.book) return null;

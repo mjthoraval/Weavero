@@ -311,6 +311,32 @@ describe("Weavero — the Connections window, one thing after another", function
         placed("home");
     });
 
+    // Rolling review of 2026-12-27 (847-3, I2): the places kept did not know that a collection had changed.
+    it("grouped by collection: a paper moved to another one stands with it at once, a new name is the group's", async function () {
+        await home();
+        await choose("pos", "collection");
+        await ask("wide", WIDE);
+        const own = (name) => { const { words, spots } = state().scene, w = words.find((x) => x.text === name); return w ? w.own.map((k) => spots[k].key) : []; };
+        const [a, b] = colls, it = far.find((x) => x.inCollection(a.id)), k = "i" + it.id, name = a.name, put = async (c) => { it.setCollections([c.id]); await it.saveTx({ skipSelect: true }); };
+        assert.include(own(a.name), k, "fixture");
+        try {
+            await put(b);
+            await until(() => own(b.name).includes(k) && !own(a.name).includes(k), "with the other collection");
+            await still();
+            placed("moved");
+            assert.lengthOf(own(b.name), FAR / 2 + 1);
+            a.name = "Rims alone";
+            await a.saveTx();
+            await choose("pos", "linked");
+            await choose("pos", "collection");
+            await until(() => own("Rims alone").length === FAR / 2 - 1, "its new name");
+        }
+        finally { a.name = name; await a.saveTx(); await put(a); }
+        await until(() => own(name).includes(k), "back");
+        await still();
+        await home();
+    });
+
     // From the review of 1.4.0-dev.354: collections have their number on the map in order of coming, which a filter changes.
     it("a collection chosen on the map stays the one chosen, whatever a filter lets in", async function () {
         const said = () => plain($('.wv-conn-said [data-wv-said="group"] .wv-chip-value').textContent), word = (c) => $$(".wv-conn-word").find((e) => plain(e.textContent) === c.name), of = (c, l) => l.filter((it) => it.inCollection(c.id)).map((it) => "i" + it.id);

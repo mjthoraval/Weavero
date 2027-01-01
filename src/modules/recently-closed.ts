@@ -136,6 +136,7 @@ interface WvRcHost {
     _wvTabSplitRecords?(win: Window): unknown[];
     _wvWireTag(): string;
     _wvClosedEntryLive(e: unknown): boolean;
+    _wvClosedPush(e: object): void;
     _wvClosedReopenEntry(e: unknown, win: Window | null): Promise<boolean>;
     _wvClosedPutBack(e: unknown): void;
     _wvReopenBusy(): Set<unknown>;
@@ -264,7 +265,7 @@ class _RecentlyClosedMixin {
         if (!p._wvRcDoc || !p._wvRcLoaded) return Promise.resolve();
         if (p._wvRcReadOnly) {
             Zotero.debug("[Weavero] recently-closed persist skipped: store is read-only");
-            if (!silent) wvUnsavedNotice(p, RC_UNSAVED, p._wvRcReadOnly, RC_TITLE);
+            if (!silent) wvUnsavedNotice(p, RC_UNSAVED, p._wvRcReadOnly, RC_TITLE, null);   // not over the window used last: it can be the one closing
             return Promise.resolve();
         }
         return wvUnsavedAfter(p, RC_UNSAVED, RC_TITLE, !!silent, wvStoreWrite(p._wvRcPath(), p._wvRcDoc, { report: true }));
@@ -326,7 +327,7 @@ class _RecentlyClosedMixin {
         catch (e) { Zotero.debug("[Weavero] recently-closed record err: " + errText(e)); }
     }
 
-    /** A Zotero 10 managed main window closes (window-wiring.ts' unload listener):
+    /** A Zotero 10 main window closes (window-closing.ts):
      *  kept when other main windows stay open, as Zotero 11 keeps one. */
     _wvRcRecordManagedMain(win: Window): void {
         try {
@@ -353,7 +354,9 @@ class _RecentlyClosedMixin {
             };
             // Its splits with it: Zotero 10 ends them as it closes the tabs, before _wvRcTakeSplits is asked.
             const splits = p._wvTabSplitRecords ? p._wvTabSplitRecords(win) : [];
-            p._wvRcAdd("main", custom, docs, splits.length ? { saved, splits: wvRcPlain(splits) } : { saved });
+            const e = p._wvRcAdd("main", custom, docs, splits.length ? { saved, splits: wvRcPlain(splits) } : { saved });
+            // For Ctrl+Shift+T: this entry is reopened, and gone with it (tabs.ts _wvClosedEntryLive).
+            if (e) p._wvClosedPush({ kind: "mainWindow", rcId: e.id, count: docs.length });
         }
         catch (e) { Zotero.debug("[Weavero] recently-closed record (managed) err: " + errText(e)); }
     }
@@ -413,6 +416,12 @@ class _RecentlyClosedMixin {
             return true;
         }
         catch (err) { return false; }
+    }
+
+    /** Entry `id` is still in the list, and can be reopened. */
+    _wvRcHas(id: string | undefined): boolean {
+        const p = host(this), e = p._wvRcDoc && p._wvRcDoc.entries.find((x) => x.id === id);
+        return !!e && p._wvRcLive(e);
     }
 
     /** The list as shown: newest first, reopenable now. */
@@ -1005,7 +1014,7 @@ export function wvRcOnStackTaken(plugin: unknown, entry: unknown): void {
     catch (e) {}
 }
 
-/** window-wiring.ts: a Zotero 10 managed main window unloads. Resolves the live
+/** window-closing.ts: a Zotero 10 main window unloads. Resolves the live
  *  plugin at the event (the listener outlives a reload). */
 export function wvRcOnManagedMainUnload(win: Window): void {
     try { const lp = live(); if (lp) lp._wvRcRecordManagedMain(win); }

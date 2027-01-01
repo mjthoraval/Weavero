@@ -22,6 +22,7 @@ This file is the one instruction file for every coding agent; [CLAUDE.md](CLAUDE
 - Build: `npm run build` (prebuild runs `npm run typecheck`, `check:features` and the ratchets — 0 errors required)
 - Typecheck alone: `npm run typecheck` (`tsc --noEmit`, then `check:nulls`: `src/` again with `strictNullChecks`)
 - Unit tests: `npm run test:unit` (Mocha in Node, no Zotero, seconds)
+- Solved cases in real papers: `npm run test:papers` (Node, no Zotero). It needs a private folder of papers, named by `WV_PAPERS_SET`; without it it says `NOT RUN`, which proves nothing (a gate adds `-- --required`)
 - Mutation testing: `npm run test:mutation -- --files <list>` lists the rules of `src/lib/` that no unit test checks (optional, installed apart, never a gate: [tools/mutation/README.md](tools/mutation/README.md))
 - Feature registry check: `npm run check:features`
 - Size limit: `npm run check:size` (a file of `src/` stays under 1,000 lines, a bigger one does not grow; up to 40 lines pass)

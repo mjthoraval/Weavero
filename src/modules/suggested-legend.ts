@@ -15,9 +15,10 @@ export const WV_SG_LEAST = 12;
 
 export const WV_SG_LEGEND_CSS = `
 /* A line is as high as the text, Zotero's text size too. Its circles growing with the map, the Size line grows (--wv-sg-dot: the largest one
-   then), over the map's lower edge and under its buttons: the map keeps its size, nothing on it moves. */
+   then), over the map's lower edge and under its buttons: the map keeps its size, nothing on it moves. A scroll bar beside the text has its
+   room from the start: the height is the one of the lines as they are (2026-12-28; test/suggested.spec.js "its scroll bar"). */
 .wv-sg-mapbox { --wv-sg-line: max(20px, 1.4em); --wv-sg-dot: 0px; }
-.wv-sg-mapbox > .wv-conn-legend { align-items: start; line-height: var(--wv-sg-line); max-height: 45%; box-sizing: border-box; overflow-y: auto; }
+.wv-sg-mapbox > .wv-conn-legend { align-items: start; line-height: var(--wv-sg-line); max-height: 45%; box-sizing: border-box; overflow-y: auto; scrollbar-gutter: stable; }
 .wv-sg-mapbox > :is(.wv-sg-picked, .wv-conn-legend) { position: relative; z-index: 1; margin-top: calc(-1 * max(0px, var(--wv-sg-dot) - var(--wv-sg-line))); background: var(--material-background, Canvas); }
 .wv-sg-mapbox > .wv-sg-picked:not([hidden]) + .wv-conn-legend { margin-top: 0; }
 .wv-sg-mapbox > .wv-conn-legend > [data-of="size"] { line-height: max(var(--wv-sg-line), var(--wv-sg-dot)); }

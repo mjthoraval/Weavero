@@ -84,22 +84,24 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		open(filePopup);
 		try {
 			const kids = Array.from(filePopup.children);
-			assert.deepEqual(kids.slice(0, 7).map(el => el.dataset.wvMenubar),
-				["newtab", "newreaderwin", "newmainwin", "people", "citing", "suggested", "sep"], "first seven children");
+			assert.deepEqual(kids.slice(0, 8).map(el => el.dataset.wvMenubar),
+				["newtab", "newreaderwin", "newmainwin", "pagesep", "people", "suggested", "libover", "sep"], "first eight children");
 			assert.strictEqual(shown(kids[0]), "New Tab…");
 			assert.strictEqual(kids[0].getAttribute("acceltext"), accel + "T");
 			assert.strictEqual(shown(kids[1]), "New Reader Window…");
 			assert.strictEqual(kids[1].getAttribute("acceltext"), null, "no shortcut for the picker");
 			assert.strictEqual(shown(kids[2]), "New Main Window");
 			assert.strictEqual(kids[2].getAttribute("acceltext"), accel + "N");
-			assert.strictEqual(shown(kids[3]), "Researchers");
-			// Citing my work (pane.ts citingEntry, branch citing), right after Researchers.
-			assert.strictEqual(shown(kids[4]), "Citing My Work");
-			// The Suggested tab (suggested.ts), after the Researchers' entries.
+			// The line above Weavero's pages (file-menu-pages.spec.js).
+			assert.strictEqual(kids[3].localName, "menuseparator");
+			assert.strictEqual(shown(kids[4]), "Researchers");
+			// The Suggested tab (suggested.ts), after Researchers.
 			assert.strictEqual(shown(kids[5]), "Suggested Papers");
-			assert.strictEqual(kids[6].localName, "menuseparator");
-			assert.strictEqual(kids[7].id, "menu_newItem", "Zotero's own New Item follows");
-			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "citing", "suggested", "sep"]);
+			// The Library Overview tab (libover.ts), after it.
+			assert.strictEqual(shown(kids[6]), "Library Overview");
+			assert.strictEqual(kids[7].localName, "menuseparator");
+			assert.strictEqual(kids[8].id, "menu_newItem", "Zotero's own New Item follows");
+			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "pagesep", "people", "suggested", "libover", "sep"]);
 		}
 		finally { close(filePopup); }
 	});
@@ -129,9 +131,9 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		for (let i = 0; i < 3; i++) { open(filePopup); close(filePopup); open(editPopup); close(editPopup); }
 		open(filePopup); open(editPopup);
 		try {
-			assert.strictEqual(mine(filePopup).length, 7, "File: six entries + separator, once");
-			assert.deepEqual(Array.from(filePopup.children).slice(0, 7).map(el => el.dataset.wvMenubar),
-				["newtab", "newreaderwin", "newmainwin", "people", "citing", "suggested", "sep"]);
+			assert.strictEqual(mine(filePopup).length, 8, "File: six entries + two separators, once");
+			assert.deepEqual(Array.from(filePopup.children).slice(0, 8).map(el => el.dataset.wvMenubar),
+				["newtab", "newreaderwin", "newmainwin", "pagesep", "people", "suggested", "libover", "sep"]);
 			assert.strictEqual(mine(editPopup).length, 1, "Edit: one entry, once");
 		}
 		finally { close(filePopup); close(editPopup); }
@@ -141,7 +143,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		Zotero.Prefs.set("weavero.newMainWindow", false);
 		try {
 			open(filePopup); open(editPopup);
-			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "people", "citing", "suggested", "sep"]);
+			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "pagesep", "people", "suggested", "libover", "sep"]);
 			assert.ok(byKey(editPopup, "advsearchwin").hidden, "Advanced Search in New Window hidden");
 			close(filePopup); close(editPopup);
 			// The one switch for a second main window (v0.20.2): the openers
@@ -164,7 +166,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		finally { Zotero.Prefs.set("weavero.newMainWindow", true); }
 		open(filePopup); open(editPopup);
 		try {
-			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "citing", "suggested", "sep"]);
+			assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "pagesep", "people", "suggested", "libover", "sep"]);
 			assert.strictEqual(byKey(editPopup, "advsearchwin").hidden, !z10());
 		}
 		finally { close(filePopup); close(editPopup); }
@@ -174,13 +176,14 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 	// Edit's Advanced Search in New Window is not the tabs menu's: on Zotero 10 it follows
 	// Multiple main windows (its own switch, the test above), on 11 it is Zotero's
 	// own; the migration writes newMainWindow off where the old section was off.
-	it("the tabs menu's switch off hides File's, separator included -- People (its own setting) stays, first; Edit's follows its own switch", () => {
+	it("the tabs menu's switch off hides File's -- People (its own setting) stays, first, with the line under Weavero's pages; Edit's follows its own switch", () => {
 		Zotero.Prefs.set("weavero.tabsMenu", false);
 		try {
 			open(filePopup); open(editPopup);
-			assert.deepEqual(visible(filePopup), ["people", "citing", "suggested"]);
+			// The line under the pages stays with them; the one above would be first in the menu.
+			assert.deepEqual(visible(filePopup), ["people", "suggested", "libover", "sep"]);
 			assert.strictEqual(byKey(editPopup, "advsearchwin").hidden, !z10(), "Edit's entry: Multiple main windows decides");
-			assert.deepEqual(Array.from(filePopup.children).filter(el => !el.hidden).slice(0, 4).map(el => el.dataset.wvMenubar || el.id), ["people", "citing", "suggested", "menu_newItem"],
+			assert.deepEqual(Array.from(filePopup.children).filter(el => !el.hidden).slice(0, 5).map(el => el.dataset.wvMenubar || el.id), ["people", "suggested", "libover", "sep", "menu_newItem"],
 				"nothing else of Weavero's shows above New Item");
 		}
 		finally {
@@ -220,7 +223,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 	// anchorNode: a menu inside #wv-hamburger-popup, vs #fileMenu from the
 	// menubar. A real openPopup is needed for anchorNode; no hamburger in
 	// this window (macOS, or the compact title bar off) skips the case.
-	it("opened from the hamburger, the three File entries and their separator hide", async function () {
+	it("opened from the hamburger, the three File entries hide", async function () {
 		const hp = doc.getElementById("wv-hamburger-popup");
 		if (!hp) this.skip();
 		const anchor = doc.createXULElement("menu");
@@ -231,8 +234,8 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 			filePopup.openPopup(anchor, "after_start", 0, 0, false, false);
 			const ok = await Promise.race([shown.then(() => true), new Promise(r => win.setTimeout(() => r(false), 3000))]);
 			if (!ok) this.skip();   // popups do not open in this runner window
-			assert.deepEqual(visible(filePopup), ["people", "citing", "suggested"], "nothing of Weavero's window entries in the mirrored File (People, Citing My Work and Suggested Papers have no twin there)");
-			assert.strictEqual(mine(filePopup).length, 7, "entries exist, hidden -- not removed");
+			assert.deepEqual(visible(filePopup), ["people", "suggested", "libover", "sep"], "nothing of Weavero's window entries in the mirrored File (People, Suggested Papers and Library Overview have no twin there)");
+			assert.strictEqual(mine(filePopup).length, 8, "entries exist, hidden -- not removed");
 		}
 		finally {
 			try { filePopup.hidePopup(); } catch (e) {}
@@ -242,7 +245,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		// From the menubar (a synthetic showing has no anchor, like the real one
 		// on macOS has #fileMenu): all back.
 		open(filePopup);
-		try { assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "people", "citing", "suggested", "sep"]); }
+		try { assert.deepEqual(visible(filePopup), ["newtab", "newreaderwin", "newmainwin", "pagesep", "people", "suggested", "libover", "sep"]); }
 		finally { close(filePopup); }
 	});
 
@@ -524,7 +527,7 @@ describe("Weavero — File / Edit menubar entries for the window commands", () =
 		open(filePopup); open(editPopup);
 		try {
 			assert.strictEqual(wv._wvMenubarMenuIDs.length, 3);
-			assert.strictEqual(mine(filePopup).length, 7);
+			assert.strictEqual(mine(filePopup).length, 8);
 			assert.strictEqual(mine(editPopup).length, 1);
 		}
 		finally { close(filePopup); close(editPopup); }

@@ -2,7 +2,7 @@
 import { expect } from "chai";
 import { wvCbEntryKeys, wvCbIndexNew, wvCbPut, wvCbRun } from "../../src/lib/ref-citedby";
 import { wvRefCopiesOfItem, wvRefIndexNew, wvRefIndexPut } from "../../src/lib/ref-match";
-import { wvSlRefsSteps, wvSlSetSteps, wvSlWholeSteps } from "../../src/lib/set-lists";
+import { wvSlLinks, wvSlRefsSteps, wvSlSetSteps, wvSlWholeSteps } from "../../src/lib/set-lists";
 import { WV_CD_OUT, wvCdGraphSteps } from "../../src/lib/conn-depth";
 import { wvCgEntryKeys } from "../../src/lib/citegraph-build";
 import { wvTfGetSteps, wvTfMark, wvTfPutSteps } from "../../src/lib/table-file";
@@ -25,7 +25,9 @@ function made(N = 300, each = 20) {
         for (const k of ks) for (const q of wvCgEntryKeys(k, new Set()) as string[]) all.add(q);
     }
     const lib = { itemOf: (id: number) => rix.items.get(id), copiesOf: (id: number) => wvRefCopiesOfItem(rix, id), byDoi: (d: string) => Array.from(rix.byDOI.get(d) || []), prefLib: 1, userLib: 1 } as never;
-    const set = wvCbRun(wvSlSetSteps(ix, Array.from({ length: N }, (_x, i) => BASE + i), lib)), whole = wvCbRun(wvSlWholeSteps(ix, set, (a) => keys.get(a) || null, lib, WV_CD_OUT));
+    const set = wvCbRun(wvSlSetSteps(ix, Array.from({ length: N }, (_x, i) => BASE + i), lib)), links = wvSlLinks(ix, set, lib, false);
+    wvCbRun(links.papers(0, N, (a) => keys.get(a) || null));
+    const whole = wvCbRun(wvSlWholeSteps(links, lib, WV_CD_OUT));
     const table: WvTfTable<{ x: string[] }> = { papers: set.papers, of: set.of, names: whole.names, graph: wvCbRun(wvCdGraphSteps(set, whole.rows)), more: new Map([[-3, { x: ["a “line”\n\twith a tab"] }], [ATT + 2, { x: [] }]]), none: new Set([BASE + 7, BASE + 9]) };
     return { table, all, refs: () => wvCbRun(wvSlRefsSteps(ix, set, (a) => keys.get(a) || null, lib, 1)) };
 }
@@ -78,7 +80,7 @@ describe("table-file: the Connections table on disk", () => {
         }
         const lib = { itemOf: (id: number) => rix.items.get(id), copiesOf: (id: number) => wvRefCopiesOfItem(rix, id), byDoi: () => [], prefLib: 1, userLib: 1 } as never;
         const set = wvCbRun(wvSlSetSteps(ix, Array.from({ length: N }, (_x, i) => BASE + i), lib)), asked: number[][] = [];
-        const of = (shown?: (att: number, entry: number) => number | undefined): WvTfTable<{ x: string[] }> => { const w = wvCbRun(wvSlWholeSteps(ix, set, () => [k], lib, WV_CD_OUT, undefined, shown)); return { papers: set.papers, of: set.of, names: w.names, graph: wvCbRun(wvCdGraphSteps(set, w.rows)), more: new Map(), none: new Set() }; };
+        const of = (shown?: (att: number, entry: number) => number | undefined): WvTfTable<{ x: string[] }> => { const l = wvSlLinks(ix, set, lib, false); wvCbRun(l.papers(0, N, () => [k])); const w = wvCbRun(wvSlWholeSteps(l, lib, WV_CD_OUT, undefined, shown)); return { papers: set.papers, of: set.of, names: w.names, graph: wvCbRun(wvCdGraphSteps(set, w.rows)), more: new Map(), none: new Set() }; };
         const years = (t: WvTfTable<{ x: string[] }>): unknown => Array.from(t.graph.outAt.keys(), (w) => [w.year, w.shown]), back = (t: WvTfTable<{ x: string[] }>): WvTfTable<{ x: string[] }> => wvCbRun(wvTfGetSteps<{ x: string[] }>(wvCbRun(wvTfPutSteps(t, 1, sum)), sum))!.table;
         const t = of((att, entry) => { asked.push([att, entry]); return wvRefShownYear(far); });
         expect(asked, "the entry its box is read from").to.deep.equal([[ATT, 0]]);

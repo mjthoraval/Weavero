@@ -45,7 +45,7 @@ import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { winOf } from "../lib/dom";
 import { wvTimeout } from "../lib/timers";
 import { wvSfBuildTree, wvSfFlatFolders, wvSfChainOf, wvSfIsUnder, WvSfLibStore, WvSfNode, WvSfSearchIn } from "../lib/search-folders";
-import { wvCollMenuRows } from "../lib/coll-menu";
+import { wvCollMenuRefs, wvCollMenuRows } from "../lib/coll-menu";
 
 declare const Zotero: any;
 declare const Services: any;
@@ -667,8 +667,8 @@ class _SearchFoldersMixin {
         } catch (e) { return []; }
     }
 
-    /** "Move to Folder" for saved search `search`, into `popup`. */
-    _wvSfFillMoveMenu(doc: any, win: any, popup: any, search: any) {
+    /** "Move to Folder" for saved search `search`, into `popup`; `all`: every one it moves, of the same library. */
+    _wvSfFillMoveMenu(doc: any, win: any, popup: any, search: any, all: { key: string }[] = [search]) {
         while (popup.firstChild) popup.firstChild.remove();
         const libraryID = search.libraryID;
         const store = this._wvSfLib(libraryID, false);
@@ -679,13 +679,14 @@ class _SearchFoldersMixin {
                 return wvSfBuildTree(searches, store, this._wvSfNamesOn(), true, (a: string, b: string) => Zotero.localeCompare(a, b));
             } catch (e) { return null; }
         })();
-        const chain = tree ? wvSfChainOf(tree, search.key) : null;
-        const here = chain ? chain[chain.length - 1] : null;
+        // Where they are now: null, in no folder; undefined, not all in the same place.
+        const places = all.map((s) => { const chain = tree ? wvSfChainOf(tree, s.key) : null; return (chain && chain[chain.length - 1]) || null; });
+        const here = places.every((x) => x === places[0]) ? places[0] : undefined;
         wvMenuItem(doc, {
             l10n: { id: "weavero-sf-unfiled" },
-            disabled: !here,
+            disabled: here === null,
             attrs: { "data-wv-sf-target": WV_SF_ROOT },
-            onCommand: () => { const p: any = wvLivePlugin(); if (p) p._wvSfAssign([search], WV_SF_ROOT); },
+            onCommand: () => { const p: any = wvLivePlugin(); if (p) p._wvSfAssign(all, WV_SF_ROOT); },
         }, popup);
         if (folders.length) wvMenuSeparator(doc, popup);
         for (const { node, depth } of folders) {
@@ -697,7 +698,7 @@ class _SearchFoldersMixin {
                     const p: any = wvLivePlugin();
                     if (!p) return;
                     const fid = node.fid || p._wvSfEnsurePath(libraryID, node.path);
-                    if (fid) p._wvSfAssign([search], fid);
+                    if (fid) p._wvSfAssign(all, fid);
                 },
             }, popup);
             if (depth) mi.style.paddingInlineStart = (depth * 16) + "px";
@@ -712,7 +713,7 @@ class _SearchFoldersMixin {
                 const name = p._wvSfPromptName(win, "");
                 if (!name) return;
                 const fid = p._wvSfNewFolder(libraryID, name, null);
-                if (fid) p._wvSfAssign([search], fid);
+                if (fid) p._wvSfAssign(all, fid);
             },
         }, popup);
     }
@@ -746,7 +747,11 @@ class _SearchFoldersMixin {
         }
         const sep = wvMenuSeparator(doc, menu);
         sep.id = "wv-sf-colmenu-sep";
-        if (typeof row.isSearch === "function" && row.isSearch() && row.ref) {
+        // One of several selected rows: the entry moves them all, or is not there when they are not all
+        // saved searches of one library.
+        const several = wvCollMenuRows(win).length > 1 && wvCollMenuRows(win).some((r) => r.id === row.id);
+        const all = several ? wvCollMenuRefs(win, "search") : [row.ref];
+        if (typeof row.isSearch === "function" && row.isSearch() && row.ref && all.length && all.every((s) => s.libraryID === row.ref.libraryID)) {
             const search = row.ref;
             const m = doc.createXULElement("menu");
             m.id = "wv-sf-colmenu-move";
@@ -759,7 +764,7 @@ class _SearchFoldersMixin {
             pop.addEventListener("popupshowing", (ev: any) => {
                 if (ev.target !== pop) return;
                 const p: any = wvLivePlugin();
-                if (p) p._wvSfFillMoveMenu(doc, win, pop, search);
+                if (p) p._wvSfFillMoveMenu(doc, win, pop, search, all);
             });
             menu.appendChild(m);
         }

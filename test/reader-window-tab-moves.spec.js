@@ -70,10 +70,23 @@ describe("Weavero — a reader window's tabs: the menus act on the tab shown, a 
         const ids = [...Object.values(pdf), note, loose].filter(Boolean).map((i) => i.id);
         for (const t of [...main.Zotero_Tabs._tabs]) if (t.data && ids.includes(t.data.itemID)) main.Zotero_Tabs.close(t.id);
         await wvT.closeMainWindowsBut([main]);
+        await wvT.collectReaderWindows();
     });
     after(async () => {
         await wvT.sleep(500);   // fixed-wait: the readers' own teardown
         await wvT.erase(...[note, loose, ...Object.values(pdf), ...Object.values(paper)].filter(Boolean));
+    });
+
+    it("Close Other Tabs leaves the pinned tabs; with nothing else to close there is no such entry", async () => {
+        const w = await openWin(pdf.A, pdf.B, pdf.C, pdf.D);
+        tabOf(w, pdf.B).pinned = true;
+        wv._wvWTRenderStrip(w);
+        const label = Zotero.getString("tabs.closeOther");
+        const other = (menu) => [...menu.children].find((e) => e.getAttribute("label") === label);
+        await onMenu(w, pdf.C, (menu) => { assert.isOk(other(menu) && !other(menu).hidden, "fixture: the entry"); return choose(other(menu)); });
+        assert.isOk(await wvT.waitFor(() => tabsOf(w).length <= 2 || null, 10000), "the others closed: " + tabsOf(w).length);
+        assert.sameMembers(tabsOf(w).map((t) => t.itemID), [pdf.B.id, pdf.C.id], "the pinned one and the one of the menu stay");
+        onMenu(w, pdf.C, (menu) => assert.isTrue(!other(menu) || !!other(menu).hidden, "nothing more to close: no entry"));
     });
 
     it("with a note shown, Copy Citation and Copy Bibliography take the note's paper, and Find opens in no other document (G52)", async () => {
@@ -344,5 +357,20 @@ describe("Weavero — a reader window's tabs: the menus act on the tab shown, a 
         }
         assert.strictEqual(hereWhenAsked, true, "a main window was asked for while the document was still open");
         assert.isOk(await wvT.waitFor(() => mainTabs(item()).length && w.closed, 20000), "the document is in the main window, its own window closed");
+    });
+
+    // A second reading of 1.4.0, 2026-12-31 (02-12A n. 3).
+    it("a note's tab moved to the main window leaves the note's own window open", async () => {
+        const noteWin = () => [...Services.wm.getEnumerator("zotero:note")].find((w) => !w.closed && w.name === "zotero-note-" + note.id);
+        await wv._wvNotesOpenStock()(note.id, undefined, { openInWindow: true });
+        const own = await wvT.waitFor(noteWin, 20000);
+        assert.isOk(own, "fixture: the note in a window of its own");
+        try {
+            const w = await openWin(pdf.A, note);
+            wv._wvWTMoveTabToMain(w, tabOf(w, note).id, main);
+            assert.isOk(await wvT.waitFor(() => !tabOf(w, note) && mainTabs(note).length, 20000), "fixture: moved");
+            assert.isFalse(own.closed);
+        }
+        finally { const o = noteWin(); if (o) o.close(); await wvT.waitFor(() => !noteWin(), 10000); }
     });
 });

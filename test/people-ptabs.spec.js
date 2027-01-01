@@ -191,15 +191,15 @@ describe("Weavero — Researchers: the Publications and the Family Tree as tabs 
         }
     });
 
-    it("the figures start the Publications' toolbar (its counts are the chips over the overview, people-scope.spec.js), the field and the funnel end it: one line while it fits, the field on its own line under that, nothing under the table", async function () {
+    it("the Publications' toolbar holds the field and the funnel alone, at its end (the counts are the chips over the overview, people-scope.spec.js; the figures, in it: people-figures.spec.js): on the tabs' line while it fits, nothing under the table", async function () {
         await reset();
-        const info = () => q(".wv-pp-bpane .wv-pp-tinfo > .wv-pp-winfo");
-        assert.isOk(await wvT.waitFor(() => (info() && info().querySelector(".wv-pp-stats") ? true : null), 8000, 50), "on the toolbar");
+        const info = () => q("[data-wv-pp-sec='ids']");
+        assert.isOk(await wvT.waitFor(() => (info() && info().querySelector(".wv-pp-stats") ? true : null), 8000, 50), "on the identifiers' rows");
+        assert.isNull(q(".wv-pp-bpane .wv-pp-stats"), "none over the list");
         assert.isNull(q(".wv-pp-bpane > .wv-pp-sectitle > .wv-pp-muted"), "no counts beside the tabs");
         assert.isFalse(seen(q(".wv-pp-bpane .wv-pp-wcounts")), "no counts sentence");
-        const from = q(".wv-pp-bpane .wv-pp-stat-src");
-        assert.match(from.textContent.replace(/[\u2068\u2069]/g, ""), /^From OpenAlex\s·\s2026-12-22$/, "the source and its date alone");
-        assert.match(from.getAttribute("title").replace(/[\u2068\u2069]/g, ""), /^Computed from the 14 publications listed/, "how, in its tooltip");
+        const from = info().querySelector("[data-wv-pp-metrics] .wv-pp-stat").getAttribute("aria-description").replace(/[\u2068\u2069]/g, "");
+        assert.match(from, /Computed from the 14 publications listed.*2026-12-22/, "how and when, in the tooltip");
         const seenAt = [];
         let m = q(".wv-pp-main[data-wv-pp-record]");
         /** The page `px` wide; again when a store change drew it anew meanwhile, at its full width. */
@@ -215,9 +215,9 @@ describe("Weavero — Researchers: the Publications and the Family Tree as tabs 
             for (const px of [1300, 1000, 800, 761, 600, 480, 400, 340]) {
                 await widthTo(px);
                 const R = (s) => q(".wv-pp-bpane " + s).getBoundingClientRect(), tb = q(".wv-pp-bpane .wv-pp-ptool[data-wv-pp-toolsof='works']");
-                const bar = R(".wv-pp-sectitle"), names = R(".wv-pp-ptabs"), st = R(".wv-pp-winfo > .wv-pp-stats"), f = R("[data-wv-pp-wfunnel]"), t = R(".wv-pp-wtable"), field = q(".wv-pp-bpane [data-wv-pp-wsearch]");
-                const on = tb.parentElement === q(".wv-pp-bpane > .wv-pp-sectitle"), one = st.top < bar.bottom, s = field.getBoundingClientRect();
-                seenAt.push(px + ": " + (on ? "on the tabs' line" : "under it") + ", figures " + (one ? "on it" : "under") + ", field " + Math.round(s.width) + ", to the table " + Math.round(t.top - bar.bottom));
+                const bar = R(".wv-pp-sectitle"), names = R(".wv-pp-ptabs"), f = R("[data-wv-pp-wfunnel]"), t = R(".wv-pp-wtable"), field = q(".wv-pp-bpane [data-wv-pp-wsearch]");
+                const on = tb.parentElement === q(".wv-pp-bpane > .wv-pp-sectitle"), s = field.getBoundingClientRect();
+                seenAt.push(px + ": " + (on ? "on the tabs' line" : "under it") + ", field " + Math.round(s.width) + ", to the table " + Math.round(t.top - bar.bottom));
                 // headwide150: the names too long beside the paper's pane, the row goes over both and ends at the page's end, as its funnel does.
                 const line = q(".wv-pp-bpane > .wv-pp-sectitle"), wide = q(".wv-pp-bpane").hasAttribute("data-wv-pp-hwide");
                 const end = wide ? bar.right - parseFloat(win.getComputedStyle(line).paddingRight) : t.right;
@@ -226,15 +226,10 @@ describe("Weavero — Researchers: the Publications and the Family Tree as tabs 
                 assert.closeTo(f.right, end, 1.5, px + ": the funnel at the end of the " + (wide ? "page" : "list"));
                 assert.isTrue(seen(field) || seen(q(".wv-pp-bpane .wv-pp-ptool[data-wv-pp-toolsof='works'] [data-wv-pp-tfind]")), px + ": the field, or its magnifier");
                 if (seen(field)) assert.isAtLeast(s.width, 146 - 0.5, px + ": the field with its hint whole");
-                assert.isAtMost(st.right, end + 0.5, px + ": the figures inside the row");
-                assert.isAtMost(st.height, 34, px + ": the figures on two lines at most");
-                for (const b of [st, f]) assert.isTrue(b.bottom <= t.top + 0.5 && (b.left >= names.right - 0.5 || b.top >= names.bottom - 0.5), px + ": nothing on the tabs, nothing under the table");
+                for (const b of [f]) assert.isTrue(b.bottom <= t.top + 0.5 && (b.left >= names.right - 0.5 || b.top >= names.bottom - 0.5), px + ": nothing on the tabs, nothing under the table");
                 // taboneline150 (MJT 2026-12-26, "A lot of empty space. Optimize"): no line for the tools alone under the tabs.
-                if (px >= 1300) assert.isTrue(on && one, px + ": all on the line of the tabs");
-                if (one) {
-                    assert.isAtMost(t.top - bar.bottom, 10, px + ": the table right under the tabs");
-                    assert.closeTo(f.top + f.height / 2, st.top + st.height / 2, 2, px + ": centred on one another");
-                }
+                if (px >= 1300) assert.isTrue(on, px + ": on the line of the tabs");
+                assert.isAtMost(t.top - (on ? bar.bottom : tb.getBoundingClientRect().bottom), 10, px + ": the table right under the tools");
             }
         }
         finally {
@@ -251,7 +246,7 @@ describe("Weavero — Researchers: the Publications and the Family Tree as tabs 
         assert.strictEqual(shown(), "tree");
         assert.strictEqual(tabOf("tree").getAttribute("aria-selected"), "true");
         assert.isFalse(seen(q(".wv-pp-bpane .wv-pp-wgrid")), "the list away");
-        assert.isFalse(seen(q(".wv-pp-bpane .wv-pp-winfo > .wv-pp-stats")), "the counts and figures away");
+        assert.isTrue(seen(q(".wv-pp-idfig")), "the figures stay on their rows");
         assert.deepEqual(rowOne(), one, "the tabs and their window buttons have not moved");
         assert.strictEqual(focusKey(), "r:p-pt-1", "on the page's researcher");
         assert.isTrue(seen(q(".wv-pp-bpane .wv-pp-ptool[data-wv-pp-toolsof='tree'] [data-wv-lt-act='zoomin']")), "with its zoom");

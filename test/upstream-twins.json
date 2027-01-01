@@ -1,12 +1,16 @@
 {
-  "about": "What Zotero came to do itself, one line per upstream change (upstream-check skill). `present`: what is there in a Zotero that does it, from the main window down (`source`: also in that function's own text). `weavero`: the wiring entry, or null when it is wired outside the table. `still`: how test/upstream-twins.spec.js sees that Weavero's part still acts beside Zotero's. `forwarders`: the ZoteroPane members that only call the library view's own (zoteroPane.js, Zotero 11): Zotero's code calls the view past them, so a wrap there sees some calls only; `forwarderWraps`: the ones allowed, with the reason, and `behind`: what must stand before it in the code. `noTwin`: a wiring entry Zotero has nothing for, with what was read in which version. `notSaid`: the entries from before 2026-12-26 that have not said yet, a list that only gets shorter (test/unit/upstream-said.unit.ts).",
+  "about": "What Zotero came to do itself, one line per upstream change (upstream-check skill). `present`: what is there in a Zotero that does it, from the main window down (`source`: also in that function's own text; or `selector`: an element of the main window, or `menuIcon`: what wvMenuSqZoteroHas is asked). `from`: the first Zotero with it, when not 11.0. `weavero`: the wiring entry, or null when it is wired outside the table. `still`: how test/upstream-twins.spec.js sees that Weavero's part still acts beside Zotero's. `forwarders`: the ZoteroPane members that only call the library view's own (zoteroPane.js, Zotero 11): Zotero's code calls the view past them, so a wrap there sees some calls only; `forwarderWraps`: the ones allowed, with the reason, and `behind`: what must stand before it in the code. `noTwin`: a wiring entry Zotero has nothing for, with what was read in which version. `notSaid`: the entries from before 2026-12-26 that have not said yet, a list that only gets shorter (test/unit/upstream-said.unit.ts).",
   "twins": [
     { "commit": "a14e76b358", "what": "a right-clicked collection stays unselected, its menu gets the row", "weavero": "collection-tree-gestures",
       "present": { "path": "ZoteroPane.collectionsView.tree.setTargetRow" }, "still": "rightPressSelects" },
     { "commit": "c5b271dd05", "what": "a new collection is selected in the window used last alone", "weavero": "collection-select-guard",
       "present": { "path": "ZoteroPane.collectionsView.notify", "source": "getActiveZoteroPane" }, "still": "newCollectionGuarded" },
     { "commit": null, "what": "items dropped on the tab bar open there (tabs.js _onOpenDrop, tabBar.jsx)", "weavero": null,
-      "present": { "path": "Zotero_Tabs._onOpenDrop" }, "still": "tabBarDragTaken" }
+      "present": { "path": "Zotero_Tabs._onOpenDrop" }, "still": "tabBarDragTaken" },
+    { "commit": "a5bb8a089", "what": "Open in New Tab / Window of the collection menu have their icons", "weavero": "menu-squares", "from": "11.0.1-beta.1",
+      "present": { "selector": "#zotero-collectionmenu > .zotero-menuitem-new-tab" }, "still": "menuIconsGiven" },
+    { "commit": "5a135c454", "what": "a menu entry without an icon has a blank one, no broken picture (Mark Feed as Read)", "weavero": "menu-squares", "from": "11.0.1-beta.1",
+      "present": { "menuIcon": "blank" }, "still": "menuBoxHidden" }
   ],
   "forwarders": [
     "initContainers", "uninitContainers", "initTagSelector", "initCollectionTreeSearch", "toggleTagSelector", "tagSelectorShown",
@@ -37,12 +41,13 @@
     "collection-drop-lib": "Zotero 11.0 (20261221185745): collectionTree.jsx still compares a dragged collection's id with a library's; the part reads canDropCheck and canDropOnTreeRow and installs nothing once Zotero's own repair is in",
     "ext-ann-delete": "Zotero 11.0 (20261221185745): zoteroPane.js canDeleteSelectedItems still has no check for a read-only annotation; the part reads it and installs nothing once it has",
     "page-count": "Zotero 11.0 (20261221185745): the PDF worker's deletePages still leaves the full-text record as it was; the part reads it and installs nothing once it does not",
-    "edit-undo-menu": "Zotero 11.0 (20261221185745): Zotero.UndoHistory lacks Weavero's outline and bookmark steps; where the reader's steps are in that history the menu stays Zotero's unless the newest step is Weavero's",
+    "edit-undo-menu": "Zotero 11.0 (20261221185745): Zotero.UndoHistory lacks Weavero's outline and bookmark steps; where the reader's steps are in that history the menu stays Zotero's unless the newest step is Weavero's, and the reader's arrows (Zotero has none) run that history's newest step",
     "multi-open-consolidation": "Zotero 11.0 (20261221185745): its merge into one reader window is off where Zotero has its own windows; what stays is the default child (no twin) and a Shift+click repair that reads Zotero's source first",
     "merge-newest": "Zotero 11.0 (20261221185745): duplicatesMergePane.js sorts the items oldest first and has no setting for the order",
     "last-view-close-guard": "Zotero 11.0 (20261221185745): tabs.js close notifies the close of each tab, also when another view of the same document stays open; Zotero has nothing that tells the last one",
     "quick-copy-multi-tab": "Zotero 11.0 (20261221185745): zoteroPane.js copySelectedItemsToClipboard takes the active tab's item alone; the multiple selection of tabs is Weavero's",
     "tab-groups-reapply": "Zotero 11.0 (20261221185745): tabs.js has no tab groups; this draws Weavero's again in a window opened later",
+    "tab-group-one-window": "Zotero 11.0.1 (20261230181048): tabs.js moveToWindow moves a tab with its data; Zotero has no tab groups, so nothing takes Weavero's mark off",
     "reopen-closed-shortcut": "Zotero 11.0 (20261221185745): tabs.js undoClose brings back its own closed tabs and windows; Weavero takes the key only when a group of its own was closed last (lib/closed-order.ts)",
     "owed-sections": "Zotero 11.0 (20261221185745): itemDetails.js _handleTabSelect still looks at the pane's own mark alone, not at a section that owes a redraw (itemPaneSectionElementBase.mjs _forceRenderAll)",
     "title-glyph": "Zotero 11.0 (20261221185745): tabs.js writes the tab's title and the app's name as the window's title; nothing in it tells one window from another",
@@ -56,13 +61,13 @@
     "tag-scope-rows": "Zotero 11.0 (20261221185745): libraryView.js setTagScope still reads the collections tree's rows, not the items list's; the part reads it and installs nothing once it does",
     "tag-reshow": "Zotero 11.0 (20261221185745): libraryView.js toggleTagSelector still drops the selector without clearing the tag filter; the part reads it and installs nothing once it does",
     "pane-jump": "Zotero 11.0 (20261221185745): itemBox.js render still lays the table out as a block while the focus is put back; the part reads both and installs nothing once that is gone",
+    "typed-letter": "Zotero 11.0 (20261221185745): itemTree.js getCellText still builds the whole row to answer for one column; the part compares the text of getCellText and _getRowData and installs nothing once it differs",
     "info-rows": "Zotero 11.0 (20261221185745): itemBox.js destroy and init still leave _lastUpdateCustomRows as it was; the part reads them and installs nothing once one resets it",
     "people-cmark": "Zotero 11.0 (20261221185745): itemBox.js marks no author as a person followed; Zotero has no list of researchers",
     "feed-abstract": "Zotero 11.0 (20261221185745): abstractBox.js destroy still keeps a browser taken out of the page; the part reads it and installs nothing once it lets go",
     "feed-abstract-load": "Zotero 11.0 (20261221185745): abstractBox.js _ensureFeedAbstractBrowserExists still waits for a load that never stops once its browser is out of the page; the part reads it and installs nothing once it does not",
     "feed-abstract-discard": "Zotero 11.0 (20261221185745): abstractBox.js _discardFeedAbstractBrowser still leaves the async render record; the part reads it and installs nothing once it is reset",
     "feed-head": "Zotero 11.0 (20261221185745): itemPane.js setReadLabel and setTranslateButton still label a button without looking whether it is there; the part reads both and installs nothing once they look",
-    "menu-squares": "Zotero 11.0 (20261221185745): no style sheet names openInNewTab, openInNewWindow or the mark-as-read entry; the part looks for them in Zotero's sheets and installs nothing for an entry Zotero draws",
     "intro-crash": "Zotero 11.0 (20261221185745): collectionViewItemTree.js _updateIntroText still writes in its window after an await without looking whether it is closed; the part reads it and installs nothing once it looks",
     "adv-search-feed": "Zotero 11.0 (20261221185745): zoteroSearch.js offers every condition in a feed too, those a feed item cannot match included",
     "sidenav-feed": "Zotero 11.0 (20261221185745): itemPaneSidenav.js renderDefaultStatus still lists the same sections with nothing selected, in a feed too; the part reads it and installs nothing once it does not",
@@ -100,7 +105,7 @@
     "overlay-badge": "Zotero 11.0 (20261221185745): nothing in Zotero's code draws on the taskbar button",
     "overlay-focus-follow": "Zotero 11.0 (20261221185745): nothing in Zotero's code draws on the taskbar button; the part keeps Weavero's mark right when a window moves or takes the focus",
     "restore-trace-mark": "Zotero 11.0 (20261221185745): Weavero's own upkeep, nothing of Zotero's: a line of its log",
-    "restore-tracing": "Zotero 11.0 (20261221185745): tabs.js restoreState logs a tab of unknown type and a hook that failed, not what went in and who closed what; the part only writes to Weavero's log",
+    "restore-tracing": "Zotero 11.0 (20261221185745): tabs.js restoreState logs a tab of unknown type and a hook that failed, not what went in and who closed what; the part writes that to Weavero's log and runs its own copy of the loop in Zotero's place, which tries a failed tab once more: compare it with restoreState's loop at each new Zotero",
     "main-window-indicators": "Zotero 11.0 (20261221185745): tabs.js puts the tab's title in the window's title; no mark tells one main window from another",
     "previous-instance-teardown": "Zotero 11.0 (20261221185745): Weavero's own upkeep, nothing of Zotero's: what an earlier Weavero left in the window",
     "styles": "Zotero 11.0 (20261221185745): Weavero's own upkeep, nothing of Zotero's: its style sheet",
@@ -128,7 +133,8 @@
     "note-editor-sweeps": "Zotero 11.0 (20261221185745): Weavero's own upkeep, nothing of Zotero's: its links and styles in the note editors that finish loading late",
     "item-count-breakdown": "Zotero 11.0 (20261221185745): elements/itemPane.js renderMessage shows one number, objectRowCount",
     "set-lists": "Zotero 11.0 (20261221185745): elements/itemPane.js renderMessage shows the number of items and nothing under it",
-    "reader-tip-keys": "Zotero 10.0.11 and 11.0: the reader's toolbar.js gives each button a plain name as its tooltip, no key; the keys themselves are in KeyboardManager and PDFView"
+    "reader-tip-keys": "Zotero 10.0.11 and 11.0: the reader's toolbar.js gives each button a plain name as its tooltip, no key; the keys themselves are in KeyboardManager and PDFView",
+    "section-order": "Zotero 10.0.11 and 11.0: elements/itemDetails.js initPaneOrder prepends every section again as soon as one is out of its place, so each starts anew; the part moves that one alone, and installs nothing once the code is another"
   },
   "notSaid": []
 }

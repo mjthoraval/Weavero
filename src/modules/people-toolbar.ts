@@ -21,9 +21,9 @@
 // window's first view), as the collections-pane toggle does (pane.ts
 // `_wvApplyCollectionsPaneToggle`); hence the wiring entry's `views` + `perView`.
 //
-// Look: the Researchers tab's own person, filled (lib/people-mark.ts WV_PP_ICON_SOLID20) in Zotero's
-// --accent-blue, the colour of the tab's icon and of the Info section's mark
-// (people-cmark.ts); the tab's name as tooltip and accessible name.
+// Look: the Researchers tab's own person, filled (lib/people-mark.ts wvPpSolidBody), its lower half amber as
+// the Bookmarks and Suggested buttons beside it (MJT 2026-12-30 23:30, "Yes"; blue before, as the Info section's
+// mark, people-cmark.ts, which stays blue); the tab's name as tooltip and accessible name.
 //
 // A click: this window's Researchers tab, opened or selected (_wvPeopleTabOpen).
 // The opening modifiers (lib/keys.ts wvOpenWhere, open-where.ts): Ctrl/Cmd+click
@@ -52,7 +52,8 @@ import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvMenuItem } from "../lib/menu";
 import { wvMainWins, wvViewEls } from "../lib/windows";
 import { WvOpenWhere } from "../lib/keys";
-import { WV_PP_ICON_SOLID20 } from "../lib/people-mark";
+import { wvPpSolidBody } from "../lib/people-mark";
+import { WV_AMBER_THEMED, wvAmberHalfIconUri } from "./constants";
 
 declare const Zotero: any;
 
@@ -154,12 +155,12 @@ class _PeopleToolbarMixin {
         const name = wvStr("weavero-people-tab-title", null, null);
         btn.setAttribute("tooltiptext", name);
         btn.setAttribute("aria-label", name);
-        // The tab's person, filled, at the 20 px of Zotero's toolbar icons
-        // (lib/people-mark.ts WV_PP_ICON_SOLID20), `context-fill` in the accent blue (the
-        // tab icon's rule); the icon child inherits both.
-        btn.style.setProperty("list-style-image", 'url("' + WV_PP_ICON_SOLID20 + '")');
-        btn.style.setProperty("-moz-context-properties", "fill");
-        btn.style.setProperty("fill", "var(--accent-blue, #1a73e8)");
+        // The tab's person, filled, at the 20 px of Zotero's toolbar icons: Zotero's ink above, Weavero's
+        // amber below (suggested-toolbar.ts's rule); the icon child inherits both.
+        btn.style.setProperty("list-style-image", 'url("' + wvAmberHalfIconUri(20, "0 0 20 20", (p) => wvPpSolidBody(p, 20), "context-fill", "context-stroke") + '")');
+        btn.style.setProperty("-moz-context-properties", "fill, fill-opacity, stroke");
+        btn.style.setProperty("fill", "currentColor");
+        btn.style.setProperty("stroke", WV_AMBER_THEMED);
         // The toolbar's 8-px rhythm (bookmarks.ts: Zotero's collections-toolbar
         // buttons carry no margin of their own).
         btn.style.setProperty("margin-inline-start", "8px");

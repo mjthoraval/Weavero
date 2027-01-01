@@ -17,8 +17,8 @@ import { wvCdBetween, wvCdCitedSteps, wvCdTogetherSteps, wvCdWay } from "./conn-
 import type { WvCdGraph } from "./conn-depth";
 import { wvCpByRank, wvCpGroupsSteps, wvCpPlaceSteps } from "./conn-places";
 import type { WvCpGraph } from "./conn-places";
-import { wvCvBaseSteps, wvCvHalf, wvCvLayoutSteps } from "./conn-view";
-import type { WvCvAsk, WvCvBase, WvCvLayout } from "./conn-view";
+import { wvCvBaseSteps, wvCvCloserOf, wvCvHalf, wvCvLayoutSteps } from "./conn-view";
+import type { WvCvAsk, WvCvBase, WvCvCloser, WvCvLayout } from "./conn-view";
 import { wvLtHistGone } from "./people-tree";
 import type { WvLtHistory } from "./people-tree";
 
@@ -124,7 +124,8 @@ export function* wvCsStrengthSteps(g: WvCpGraph, seeds: number[], far: boolean):
         for (let i = 0; i < n; i++) if (s[i] > 0 && !center[i]) all[i] += Math.sqrt(s[i] / T);
         if (clk.over()) { yield; clk.resumed(); }
     }
-    for (let i = 0; i < n; i++) all[i] = center[i] ? 0 : all[i] * all[i] * sum / seeds.length + (walk ? 1e-6 * walk[i] : 0);
+    // Those alone that no way of three links leads to: papers linked alike stay as close as each other (conn-places.ts too).
+    for (let i = 0; i < n; i++) all[i] = center[i] ? 0 : all[i] > 0 ? all[i] * all[i] * sum / seeds.length : walk ? 1e-6 * walk[i] : 0;
     return all;
 }
 
@@ -260,8 +261,7 @@ export function wvCsLinks(g: WvCdGraph, seeds: number[], i: number): Array<{ see
     return out.sort((a, b) => b.much - a.much).map(({ seed, way, through }) => ({ seed, way, through }));
 }
 
-/** Of the papers linked directly to a seed, how many are less close than `i`, and how many there are (wvCvCloserThan, for several). */
-export function wvCsCloserThan(g: WvCdGraph, seeds: number[], s: Float64Array, i: number): { n: number; of: number } {
-    const near = Array.from(wvCsDirect(g, seeds).papers.keys()).filter((k) => k !== i);
-    return { n: near.filter((k) => s[k] < s[i]).length, of: near.length };
+/** Of the papers linked directly to a seed (`of`, `i` too when it is one), how many are less close than `i`: wvCvCloserThan, for several. */
+export function wvCsCloserThan(g: WvCdGraph, seeds: number[], s: Float64Array, i: number): WvCvCloser {
+    return wvCvCloserOf(Array.from(wvCsDirect(g, seeds).papers.keys()), s, i);
 }

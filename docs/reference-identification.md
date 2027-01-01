@@ -129,6 +129,10 @@ reads, R1) and adds to the page what Zotero misses
 - a numbered citation ("[2]", "[3, 5-7]", a superscript number in the body text) whose numbers
   are entries of the list, never a number inside a formula, an exponent or an index;
 - an author-year citation whose authors and year are an entry's, across a line break too;
+- the same in the text beside the body -- a figure's caption, a table and its notes -- read by itself,
+  and only where no link of Zotero's stands: a raised number there only after a word, a name or a year
+  (`asideReadings`; [test/unit/cite-aside.unit.ts](../test/unit/cite-aside.unit.ts),
+  [test/cite-caption.spec.js](../test/cite-caption.spec.js));
 - a citation of Zotero's that is not one (an exponent, a variable's index) is hidden from the page;
 - a candidate that crosses one of Zotero's citations is left out, and Zotero's is kept;
 - except where Zotero links the year alone and to a work the names before it are plainly not

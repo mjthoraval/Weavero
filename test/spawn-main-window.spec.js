@@ -108,6 +108,35 @@ describe("Weavero — new main window: one spawn sequence", () => {
         }
     });
 
+    // 1.6 s after its init a clean-up closed every document that was not of the window's own list, the one on screen too.
+    it("documents opened as soon as the window is back stay open, on screen or behind", async function () {
+        if (wvT.nativeWindows()) this.skip();   // version: Zotero 11 opens its windows itself, each with its own tabs
+        this.timeout(wvT.budget(60000));
+        const s0 = snapshot(), mainsBefore = Zotero.getMainWindows(), pdfs = [];
+        try {
+            for (const n of ["own", "behind", "shown"]) pdfs.push(await wvT.createTestPDFItem("wv-spawn-" + n));
+            const [own, behind, shown] = pdfs;
+            const s = wv._wvSpawnMainWindowStart({ tabs: [{ type: "library", title: "My Library", data: {}, selected: true }, { type: "reader", title: "own", data: { itemID: own.id } }] });
+            const w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win });
+            assert.isOk(w, "the window is back");
+            const add = (i) => w.Zotero_Tabs.add({ type: "reader-unloaded", title: "wv " + i.id, data: { itemID: i.id }, select: false }).id;
+            add(behind);
+            w.Zotero_Tabs.select(add(shown));
+            const docs = () => w.Zotero_Tabs._tabs.filter(t => t.type !== "library").map(t => t.data.itemID);
+            const seen = () => { const t = w.Zotero_Tabs._tabs.find(x => x.id === w.Zotero_Tabs.selectedID); return t && t.data && t.data.itemID; };
+            assert.isOk(await wvT.waitFor(() => docs().includes(own.id) || null, 1000, 20), "fixture: its own document is back");
+            assert.sameMembers(docs(), [own.id, behind.id, shown.id], "fixture: all open");
+            assert.strictEqual(seen(), shown.id, "fixture: the one on screen");
+            await wvT.sleep(3000);   // fixed-wait: room for a close that must not come (it came 1.6 s after the init)
+            assert.sameMembers(docs(), [own.id, behind.id, shown.id], "all still open");
+            assert.strictEqual(seen(), shown.id, "the same one on screen");
+        } finally {
+            await wvT.closeMainWindowsBut(mainsBefore);
+            restore(s0);
+            await wvT.erase(...pdfs);
+        }
+    });
+
     it("the tab-state builder: the library tab first, a reader tab (icon by content type) or a note tab per entry, the last one selected; the grouping tail adds the item tabs only", () => {
         const st = wv._wvNewWindowTabState([{ itemID: item.id, isNote: false }, { itemID: note.id, isNote: true }]);
         assert.strictEqual(st.length, 3);

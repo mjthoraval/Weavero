@@ -67,7 +67,7 @@ describe("Weavero — outline fetch without getOutline2 (Zotero 11, issue #54)",
 
     // Zotero 11 publishes in steps: `[]` from a PDF without bookmarks, then the
     // structured-text outline. The takeover must re-read a state-derived result
-    // when the (hidden) native view re-renders -- found live on 39R8QUAL, which
+    // when the (hidden) native view re-renders -- found live on a paper that
     // settled on "No outline" while the reader then held 18 entries.
     async function watchCase(cache) {
         if (typeof wv._wvWatchNativeOutline !== "function") throw new Error("plugin._wvWatchNativeOutline absent");

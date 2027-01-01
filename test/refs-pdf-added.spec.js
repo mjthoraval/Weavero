@@ -117,6 +117,17 @@ describe("Weavero — References after a PDF is attached to the paper in view", 
         await shows("its three references", () => rows().length === 3);
     });
 
+    it("the section in view when the PDF's tab opened: back in the library its references are there with no scroll, nothing chosen", async function () {
+        const it = await paperInView();
+        const att = await attach(it);
+        await readInTab(att);
+        assert.equal(rows().length, 0, "fixture: not drawn while the PDF is in front");
+        win.Zotero_Tabs.select("zotero-pane");
+        assert.equal(win.ZoteroPane.getSelectedItems()[0].id, it.id, "fixture: still selected");
+        await shows("its three references, unscrolled", () => rows().length === 3);
+        assert.isTrue(pane().isPaneVisible(/** @type {any} */ (sec()).dataset.pane), "fixture: the section in view, this test having scrolled nothing: " + state());
+    });
+
     it("the PDF in the trash: its list goes and the section says that there is no PDF; out of it, the list is back; erased, it goes for good", async function () {
         const it = await paperInView(), att = await attach(it);
         await readInTab(att);

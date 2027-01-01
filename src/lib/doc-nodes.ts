@@ -2,6 +2,8 @@
 // mentions and sources, lib/doc-mentions.ts and lib/doc-source.ts): a node's text, its boxes, the
 // lines its letters stand on, the node a path names. Pure.
 import { wvRefListIsTitle } from "./ref-list";
+import { wvStepsNow } from "./steps";
+import type { WvSteps } from "./steps";
 
 /** x1, y1, x2, y2 in the page's points, y up (as pageRects). */
 export type WvDoRect = [number, number, number, number];
@@ -128,15 +130,20 @@ const numbered = (b: Node): boolean => {
 /** Is the block at an index of `root` in the reference list: flagged by Zotero, it or one of its
  *  items, or left out by it between two that are ("– 2000. The birth of the gods" among them).
  *  Where Zotero flagged none: a list numbered "[1]", or what stands under the list's title. */
-export function inRefList(root: unknown[]): (i: number) => boolean {
-    const own = root.map((b) => isObj(b) && (!!b.reference || (b.type === "list" && kids(b).some((k) => isObj(k) && !!k.reference))));
+export function inRefList(root: unknown[]): (i: number) => boolean { return wvStepsNow(inRefListSteps(root)); }
+/** The same, a block at a time. */
+export function* inRefListSteps(root: unknown[]): WvSteps<(i: number) => boolean> {
+    const own: boolean[] = [];
+    for (const b of root) { yield; own.push(isObj(b) && (!!b.reference || (b.type === "list" && kids(b).some((k) => isObj(k) && !!k.reference)))); }
     if (!own.includes(true)) {
         let under = false;
-        root.forEach((b, i) => {
-            if (!isObj(b)) return;
+        for (let i = 0; i < root.length; i++) {
+            yield;
+            const b = root[i];
+            if (!isObj(b)) continue;
             if (b.type === "heading") under = wvRefListIsTitle(textOf(b));
             else own[i] = numbered(b) || (under && (b.type === "paragraph" || b.type === "list"));
-        });
+        }
     }
     /** The next block of text that way is flagged, others of the list's kind passed over. */
     const near = (i: number, by: number): boolean => {

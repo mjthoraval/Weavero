@@ -142,7 +142,7 @@ describe("Weavero — Researchers: the user's OpenAlex key and OpenAlex's daily 
             assert.ok(inp, "bound: the key read from its pref");
             assert.strictEqual(inp.type, "password", "masked, as preferences_account.xhtml's storage-password");
             const blk = inp.closest(".wv-block");
-            assert.strictEqual(blk.getAttribute("data-gated-by"), "enablePeople");
+            assert.isNull(blk.getAttribute("data-gated-by"), "not grey with Researchers off: Citing Papers asks OpenAlex too");
             assert.include(blk.getAttribute("data-wv-in"), "g11-researchers");
             const a = blk.querySelector("a[data-l10n-name='key-page']");
             assert.strictEqual(a.getAttribute("href"), lib.WV_OA_KEY_PAGE);

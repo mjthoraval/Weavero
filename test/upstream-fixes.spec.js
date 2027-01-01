@@ -1064,6 +1064,7 @@ describe("Weavero — upstream fixes", function () {
                 assert.isOk(w, "a second main window");
                 // `collectionsView` is false until the items tree is up (macOS, 2026-12-22: selectLibrary is not a function).
                 assert.isOk(await wvT.waitFor(() => wvT.paneViewsReady(w) || null, 20000), "its pane's views");
+                if (!wvT.nativeWindows()) await wvT.windowSettled(w);
                 // The new window restores the last view: put it on My Library, the one view whose
                 // intro takes the await.
                 await w.ZoteroPane.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
@@ -1094,6 +1095,70 @@ describe("Weavero — upstream fixes", function () {
                 assert.isTrue(await Zotero.Libraries.userLibrary.hasItems() === false, "Zotero still answers after the call");
             }
             finally { await wvT.closeMainWindowsBut(before); }
+        });
+
+        /** A second main window on the view `id` (empty, its intro shown), and its items view. */
+        async function emptyView(id) {
+            let w;
+            if (wvT.nativeWindows()) w = await wvT.openMainWindow(25000);
+            else {
+                const s = wv._wvSpawnMainWindowStart(undefined, { restore: true });
+                w = await wv._wvSpawnMainWindowWait(s, { wait: "init", timeoutMs: 25000, timerWin: win, dropOnTimeout: true });
+            }
+            assert.isOk(w, "a second main window");
+            assert.isOk(await wvT.waitFor(() => wvT.paneViewsReady(w) || null, 20000), "its pane's views");
+            if (!wvT.nativeWindows()) await wvT.windowSettled(w);
+            assert.isOk(await w.ZoteroPane.collectionsView.selectByID(id), "the row " + id + " selected");
+            const iv = await wvT.waitFor(() => (w.ZoteroPane && w.ZoteroPane.itemsView) || null, 10000);
+            await iv.waitForLoad();
+            assert.isOk(await wvT.waitFor(() => iv._introText === true || null, 8000), "the intro shown in the open window first");
+            return { w, iv };
+        }
+        /** Closes `w`, then runs `go`: how many nodes the method asked the closed window's document for. Each is refused
+         *  here, so that a method not guarded makes this fail and does not take Zotero down. */
+        async function askedOnceClosed(w, iv, go) {
+            const doc = iv._ownerDocument;
+            w._wvSavedParkClose = true;
+            w.close();
+            assert.isOk(await wvT.waitFor(() => !doc.defaultView || doc.defaultView.closed || null, 8000), "the window closed");
+            let asked = 0;
+            const ce = doc.createElement;
+            doc.createElement = function (...a) {
+                if (/_updateIntroText/.test(String(new Error().stack))) { asked++; throw new Error("a node asked of a closed window"); }
+                return ce.apply(this, a);
+            };
+            let err = null;
+            try { await go(); } catch (e) { err = e; }
+            finally { try { delete doc.createElement; } catch (e) {} }
+            return { asked, err: err && String(err) };
+        }
+
+        it("My Publications: its text is not written into a window closed before the method is entered", async function () {
+            if (!buggy()) this.skip();
+            const before = mainWins();
+            try {
+                const { w, iv } = await emptyView("P" + Zotero.Libraries.userLibraryID);
+                assert.equal(iv.viewMode, "publications", "the view");
+                assert.deepEqual(await askedOnceClosed(w, iv, () => iv._updateIntroText()), { asked: 0, err: null });
+            }
+            finally { await wvT.closeMainWindowsBut(before); }
+        });
+
+        it("My Library: the window closes while the method waits for hasItems()", async function () {
+            if (!buggy()) this.skip();
+            if (!(await emptyLib())) this.skip();
+            const before = mainWins(), lib = Zotero.Libraries.userLibrary;
+            let letGo = () => {};
+            try {
+                const { w, iv } = await emptyView("L" + Zotero.Libraries.userLibraryID);
+                const held = new Promise((r) => { letGo = () => r(false); });
+                let waits = 0;
+                lib.hasItems = () => { waits++; return held; };
+                const run = iv._updateIntroText();
+                assert.equal(waits, 1, "the method waits, its window open");
+                assert.deepEqual(await askedOnceClosed(w, iv, () => { letGo(); return run; }), { asked: 0, err: null });
+            }
+            finally { letGo(); delete lib.hasItems; await wvT.closeMainWindowsBut(before); }
         });
 
         it("an open window still gets its intro text", async function () {

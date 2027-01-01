@@ -170,6 +170,29 @@ export function wvPlaceOnPages(boxes: Map<number, any>, pages: any) {
     } catch (e) {}
 }
 
+/** Keeps `layer`, which stands among pdf.js's pages in `viewer`, when the pages are put side by side or one by one again: pdf.js empties the
+ *  viewer for that (pdf_viewer.js _updateSpreadMode), between its events "spreadmodechanged" and "updateviewarea", in one step, so nothing is
+ *  painted without it. `place` puts its boxes where the pages then are. Only a layer there at the first event comes back: one its owner took
+ *  away stays away. Gives back what ends it. Guards: outline-marks-near.spec.js, refs-file-change.spec.js. */
+export function wvStayAmongPages(win: Window, viewer: Element, layer: Element, place: () => void): () => void {
+    const Cu = Components.utils, app = (Cu.waiveXrays(win) as unknown as { PDFViewerApplication?: { eventBus?: { on(type: string, f: unknown): void; off(type: string, f: unknown): void } } }).PDFViewerApplication;
+    const bus = app && app.eventBus;
+    if (!bus) return () => {};
+    let there = false;
+    const begins = Cu.exportFunction(() => { there = layer.isConnected; if (!there) off(); }, win);
+    const over = Cu.exportFunction(() => {
+        if (!there) return;
+        there = false;
+        if (layer.isConnected || !viewer.isConnected) return;
+        viewer.append(layer);
+        place();
+    }, win);
+    const off = () => { bus.off("spreadmodechanged", begins); bus.off("updateviewarea", over); };
+    bus.on("spreadmodechanged", begins);
+    bus.on("updateviewarea", over);
+    return off;
+}
+
 /** True if `node` is `container` or lies inside it, INCLUDING native
  *  anonymous content such as the element's own scrollbar. `contains()` stops
  *  at that boundary: a real press on a popup's scrollbar arrives with the XUL

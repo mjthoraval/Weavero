@@ -914,6 +914,45 @@ describe("Weavero — references: the card's button line, the library button and
         finally { wv._wvRefsAct = own; }
     });
 
+    // A key with nowhere to go left the earlier key's retry running: on the row's last button, Left whose move Gecko lost, then
+    // Right (the highlight still on the last one, no button after it), and 50 ms after Left the highlight went to the one before
+    // (2026-12-29). The other rounds lose no move: Right, once or twice, comes while Left's is still on its way, and that one lands after it.
+    it("Left, then Right before the highlight has moved: it stays on the last button, and Enter runs that one", async function () {
+        const own = wv._wvRefsAct, ran = [];
+        try {
+            wv._wvRefsAct = async (_r, act) => { ran.push(act); return true; };
+            for (const [lost, rights] of /** @type {Array<[boolean, number]>} */ ([[true, 1], [false, 1], [false, 2]])) {
+                await wvT.waitFor(() => Services.focus.activeWindow === win || (win.focus(), null), 3000, 50);
+                const m = await openMenu([several]);
+                try {
+                    const line = [attEntry(m, sEpub), ...attBtns(m, sEpub)], name = (lost ? "Left's move lost" : "Left's move on its way") + ", Right x" + rights + ": ";
+                    assert.equal(actOf(line[4]), "viewer", "fixture: the last one");
+                    await highlight(m, line[4]);
+                    await wvT.sleep(150);   // fixed-wait: the fixture's own moves are over
+                    const seen = [], t0 = win.performance.now();
+                    const mo = new win.MutationObserver(() => { const on = line.findIndex((x) => x.hasAttribute("_moz-menuactive")); if (on !== 4) seen.push(on + " at " + Math.round(win.performance.now() - t0) + " ms"); });
+                    for (const x of line) mo.observe(x, { attributes: true, attributeFilter: ["_moz-menuactive"] });
+                    let dropped = 0;
+                    if (lost) line[3].dispatchEvent = function () { dropped++; delete this.dispatchEvent; return true; };
+                    key("ArrowLeft");
+                    assert.isTrue(line[4].hasAttribute("_moz-menuactive"), name + "fixture: not moved yet");
+                    for (let i = 0; i < rights; i++) key("ArrowRight");
+                    await wvT.sleep(800);   // fixed-wait: past the twelve retries of 50 ms
+                    mo.disconnect();
+                    if (lost) assert.equal(dropped, 1, "fixture: one move lost");
+                    assert.isTrue(line[4].hasAttribute("_moz-menuactive"), name + "the last button is highlighted; elsewhere: " + JSON.stringify(seen));
+                    if (lost) assert.deepEqual(seen, [], name + "the highlight never left it");
+                    ran.length = 0;
+                    key("Enter");
+                    await wvT.waitFor(() => ran.length || null, 3000, 20);
+                    assert.deepEqual(ran, ["viewer"], name + "Enter");
+                }
+                finally { await closeMenu(m); }
+            }
+        }
+        finally { wv._wvRefsAct = own; }
+    });
+
     // rc.11 review, minor 1 (2026-12-19): the row's icon lookup had no catch of its own, and a throw
     // there dropped the whole row -- the entry a click opens with it.
     it("an attachment whose icon cannot be read keeps its row: its entry, its buttons, External Viewer under the page icon", async function () {

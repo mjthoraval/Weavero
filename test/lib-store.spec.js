@@ -193,13 +193,13 @@ describe("Weavero — lib/store: one writer, three read answers", () => {
 
     it("every store persists through the helper and no module keeps its own chain", () => {
         const wv = Zotero.Weavero.plugin;
-        for (const name of ["_bmPersist", "_wvOutlinePersist", "_wvOePersist", "_wvTabSessionPersist", "_wvSavedWindowsPersist",
+        for (const name of ["_bmPersist", "_wvOutlinePersist", "_wvTabSessionPersist", "_wvSavedWindowsPersist",
             "_wvWindowStoreWrite", "_wvColStoreSet", "_wvTabGroupsBackupWrite", "_wvTraceFlush"]) {
             const s = String(wv[name]);
             assert.include(s, "wvStoreWrite", name + " writes through lib/store");
             assert.notInclude(s, "IOUtils.writeUTF8", name + " has no private writer");
         }
-        for (const name of ["_bmInit", "_wvOutlineInit", "_wvOeInit", "_wvTabSessionInit", "_wvSavedWindowsInit", "_wvColStoreLoad"]) {
+        for (const name of ["_bmInit", "_wvOutlineInit", "_wvTabSessionInit", "_wvSavedWindowsInit", "_wvColStoreLoad"]) {
             assert.include(String(wv[name]), "wvStoreRead", name + " reads through lib/store");
         }
     });

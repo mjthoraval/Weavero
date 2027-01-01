@@ -8,6 +8,9 @@
 // ===========================================================================
 
 import { wvLinkVars } from "../lib/links";
+import { WV_ON_ACCENT } from "../lib/on-accent";
+import { wvPillCss } from "../lib/pill";
+import { WV_ITEMHAS_CSS } from "./filter-item-has";
 import { WV_BTN_CSS, wvFilterTileRules, wvFilterTagRules, wvTabsTagChipRules, wvFilterSearchWrapRules } from "../lib/style";
 export const STYLE_ID = "weavero-styles";
 export const PANEL_ID = "weavero-panel";
@@ -232,8 +235,10 @@ export const WV_AMBER_THEMED = "light-dark(" + WV_AMBER_LIGHT + ", " + WV_AMBER_
 export const WV_OBJ_THEMED = { section: WV_AMBER_THEMED, figure: "light-dark(#b5305f, #f58fb0)", table: "light-dark(#33691e, #93cf6b)", equation: "light-dark(#6a2fb5, #c4a5ff)" };
 /** The same colours in the PDF's page (outline-marks.ts), whose theme is the page's own, not the window's: on a light
  *  page and on a dark one. The first of each is about 6:1 on white or more: under 4.5:1 with what is painted
- *  behind them, a box a little grey included, the reader leaves the letters as they are. */
-export const WV_OBJ_PAGE = { figure: ["#b5305f", "#f58fb0"], table: ["#33691e", "#93cf6b"], equation: ["#6a2fb5", "#c4a5ff"] } as const;
+ *  behind them, a box a little grey included, the reader leaves the letters as they are. A section's words are a darker amber than its tile:
+ *  #b07400 is under that on white (MJT 2026-12-30 11:36); an orange, since the olive brown it had first (#8a5a00) read as black text on a
+ *  Sepia page (MJT 2026-12-30 21:33: "not enough visible in sepia dark"). 4.75:1 on that page; redder, it comes near a figure's. */
+export const WV_OBJ_PAGE = { figure: ["#b5305f", "#f58fb0"], table: ["#33691e", "#93cf6b"], equation: ["#6a2fb5", "#c4a5ff"], section: ["#ad4a00", WV_AMBER_DARK] } as const;
 /** What the reader is given for an equation's words on a dark page. It turns the colours it is given into light ones there, and a
  *  violet towards pink: #6a2fb5 came out as #f3a0ff, close to a figure's #ff8cbd; this one as #d1aaff (measured on Zotero's
  *  Dark, 2026-12-27). */
@@ -1737,6 +1742,7 @@ export const PLUGIN_CSS = [
     // are the shared set (lib/style.ts wvFilterTileRules); the rules below
     // are the library popup's own.
     ...wvFilterTileRules("", "class"),
+    ...WV_ITEMHAS_CSS,
     // Keyboard-highlighted suggestion (ArrowUp/Down). Accent-tinted so it
     // reads as the active row regardless of mouse hover.
     ".wv-filter-opt.wv-filter-opt-active { background: var(--color-accent-pale, rgba(64,114,229,0.18)); outline: 1px solid var(--color-accent, #4072e5); outline-offset: -1px; }",
@@ -1996,7 +2002,7 @@ export const PLUGIN_CSS = [
     ".cell.library-header .wv-collset-btn[data-excluded=\"true\"] .wv-collset-count { display: inline-block; text-decoration: none; }",
     ".cell.library-header .wv-collset-btn:hover { background: rgba(127,127,127,0.18); }",
     ".cell.library-header .wv-collset-btn[data-selected=\"true\"] {",
-    "  background: var(--color-accent, #4072e5); border-color: var(--color-accent, #4072e5); color: #fff;",
+    "  " + WV_ON_ACCENT,
     "}",
     ".cell.library-header .wv-collset-btn[data-excluded=\"true\"] {",
     "  border-color: #d9534f; color: #d9534f; text-decoration: line-through;",
@@ -2409,15 +2415,14 @@ export const PLUGIN_CSS = [
     "  border-color: rgba(127,127,127,0.85);",
     "}",
     ".wv-tabs-menu-library-tick[data-selected=\"true\"] {",
-    "  background: var(--color-accent, #2ea8e5);",
-    "  border-color: var(--color-accent, #2ea8e5);",
+    "  " + WV_ON_ACCENT,
     "}",
     ".wv-tabs-menu-library-tick[data-selected=\"true\"]::after {",
     "  content: \"\";",
     "  position: absolute;",
     "  left: 3px; top: 1px;",
     "  width: 5px; height: 8px;",
-    "  border: solid #fff;",
+    "  border: solid currentColor;",
     "  border-width: 0 1.5px 1.5px 0;",
     "  transform: rotate(45deg);",
     "}",
@@ -3064,11 +3069,8 @@ export const PLUGIN_CSS = [
     // twice), and a 0 px host put the pill 6 px up over the tree. The host
     // is a XUL box with fixed="true" now (pane.ts), and an important
     // stylesheet rule outranks an inline write should anything else try.
-    ".wv-ts-handle { position: fixed; width: 48px; height: 12px !important; display: flex; align-items: center; justify-content: center;",
-    "  cursor: pointer; z-index: 10; margin: 0; padding: 0; }",
-    ".wv-ts-handle[hidden] { display: none; }",
-    ".wv-ts-handle::before { content: \"\"; width: 32px; height: 4px; border-radius: 2px; background: var(--fill-tertiary); }",
-    ".wv-ts-handle:hover::before { background: var(--fill-secondary); }",
+    ...wvPillCss(".wv-ts-handle"),
+    ".wv-ts-handle { position: fixed; height: 12px !important; z-index: 10; }",
     // Collapsed with the list still filtered by a tag: nothing else says so.
     "#zotero-tags-splitter[wv-handle][data-wv-mark=\"1\"] ~ .wv-ts-handle::before { background: var(--accent-blue); }",
     // The right-hand twins: the item pane's and the reader context pane's

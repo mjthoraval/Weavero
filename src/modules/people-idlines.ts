@@ -22,6 +22,7 @@ import { WvPpScholarAsk, WvPpScholarCheck, wvPpScholarAsks } from "../lib/people
 import { WvPpGsStatus, WvPpLastTry, wvPpLastTry } from "../lib/people-look-two";
 import { WvSfSel, wvSfPass } from "../lib/people-srcfilter";
 import { wvMenuItem } from "../lib/menu";
+import { wvPpFigsCard } from "./people-figures";
 import { wvPpSrcName, wvPpSrcOffNote, wvPpSrcOrder } from "./people-srctip";
 
 declare const Zotero: { debug(s: string): void };
@@ -75,9 +76,10 @@ export const WV_PP_IL_CSS = `
 .wv-pp-fvals > .wv-pp-gsask { flex: 1 0 100%; box-sizing: border-box; margin: 2px 0 4px; }
 /* A very narrow page, or a narrow one with large text (em: the page's own text): the names over the values, which else had
    no room left beside them. */
-@container (max-width: 20em) {
+@container wvpage (max-width: 20em) {
   .wv-pp-main[data-wv-pp-mode="view"] [data-wv-pp-sec="ids"] .wv-pp-facts { grid-template-columns: minmax(0, 1fr); }
   .wv-pp-main[data-wv-pp-mode="view"] [data-wv-pp-sec="ids"] .wv-pp-fvals { margin-bottom: 5px; }
+  .wv-pp-main[data-wv-pp-mode="view"] [data-wv-pp-sec="ids"] .wv-pp-idfig { grid-column: 1; }
 }
 `;
 
@@ -88,7 +90,8 @@ class _PeopleIdLinesMixin {
         const P = this as unknown as IlLive, id = rec.id, mem = P._wvPpCacheMem;
         this._wvPeopleIdLinesDraw(win, sec, id, v);
         // Nothing to show at all: no card.
-        const end = () => { if (sec.hidden) sec.remove(); };
+        // One that waits for the figures of the publications (people-figures.ts) stays, unseen.
+        const end = () => { const c = mem && mem.get(id); if (sec.hidden && !(c && c.works && c.works.length && wvSfPass(P._wvPeopleSrcfOf(win, id), ["openalex"]))) sec.remove(); };
         if (mem && mem.has(id)) { end(); return; }
         P._wvPeopleCacheRead(id).then(() => {
             const lp = live();
@@ -98,6 +101,8 @@ class _PeopleIdLinesMixin {
             // An address being typed in the form keeps the caret. Guard: test/people-profiles.spec.js.
             const focus = wvFocusKeep(sec);
             lp._wvPeopleIdLinesDraw(win, sec, id, v);
+            // An identifier came with the cache: the filter by source has nothing to say over it (_wvPeopleSrcfMissing).
+            if (sec.hasAttribute("data-wv-pp-srcf-none") && sec.querySelector(".wv-pp-vtext")) { sec.removeAttribute("data-wv-pp-srcf-none"); sec.querySelector(":scope > .wv-pp-srcf-none")?.remove(); }
             focus();
             end();
         })
@@ -112,6 +117,7 @@ class _PeopleIdLinesMixin {
         const cache = wvPpCacheOf(rec, (P._wvPpCacheMem && P._wvPpCacheMem.get(id)) || null), sel = P._wvPeopleSrcfOf(win, id);
         this._wvPeopleIdLineScholar(win, grid, rec, cache, v, sel);
         if (wvSfPass(sel, ["s2"])) this._wvPeopleIdLineS2(win, grid, rec, cache, v);
+        wvPpFigsCard(win, this, grid, id);
         if (grid.firstChild) sec.hidden = false;
     }
 

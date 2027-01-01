@@ -84,7 +84,8 @@ interface Host {
     _wvRefsCitesPlaces(doc: Document, parent: Element, ctx: unknown, cites: WvRefCite[]): Element;
     _wvRefsAddIds(ctx: unknown, entry: WvRefsEntry): WvAtIds | null;
     _wvRefsSelfDOIs(ctx: unknown): string[];
-    _wvRefsPrevText(ctx: unknown, entry: WvRefsEntry): string;
+    _wvRefsNearTexts(ctx: unknown, entry: WvRefsEntry): string[];
+    _wvRefsEntriesNow?: Map<number, WvRefsEntry[]> | null;
     _wvRefsWebOpen(ctx: unknown, entry: WvRefsEntry, busy: Element | null): Promise<unknown>;
     _wvRefsReportItem(doc: Document, pop: Element, spec: () => unknown): Element | null;
     _wvRefsReportPlace(ctx: unknown, entry: unknown): unknown;
@@ -370,7 +371,7 @@ class RowMenuMixin {
             const win = ctx && ctx._window;
             if (!win || !win.document || !entry || !entry.text) return;
             const doc = refsMenuDoc(el, win.document) as Document, pop = wvRowMenuPop(doc, WV_ROW_MENU_ID, P._wvWireTag());
-            const link = wvRefWebOwnLink(entry.text, entry.url, P._wvRefsSelfDOIs(ctx), P._wvRefsPrevText(ctx, entry)), hint = wvRefWebCardText(entry.text, entry.label).body;
+            const link = wvRefWebOwnLink(entry.text, entry.url, P._wvRefsSelfDOIs(ctx), P._wvRefsNearTexts(ctx, entry)), hint = wvRefWebCardText(entry.text, entry.label).body;
             const ids = P._wvAmRefIds(ctx, entry, link);
             const web = wvMenuItem(doc, {
                 label: wvStr("weavero-menu-refs-web", null, "label"), attrs: { "data-wv-refs-act": "web" }, iconClass: "zotero-menuitem-view-online",
@@ -382,7 +383,7 @@ class RowMenuMixin {
             }, pop) as Element;
             web.setAttribute("acceltext", link ? wvRefWebShownUrl(link.url) : wvStr("weavero-menu-refs-web-lookup", null, null));
             if (link) web.setAttribute("tooltiptext", link.url);
-            wvSearchInMenu(doc, pop, wvSearchInWork(wvSearchInTitle(entry.text)), true);
+            wvSearchInMenu(doc, pop, wvSearchInWork(wvSearchInTitle(entry.text, P._wvRefsEntriesNow?.get(ctx.itemID as number))), true);
             this._wvRowExtras(doc, pop, o.extra);
             wvMenuSeparator(doc, pop);
             this._wvRowPlaces(doc, pop, ctx, { entry, hit: 0 }, entry);

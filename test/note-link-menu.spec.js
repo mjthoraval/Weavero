@@ -6,6 +6,8 @@
 // 2026-12-25; every older case called the note's menu directly). Contracts:
 //  - a link to an item: Add Citation After Link on top, then a separator, as in the note's own menu; free or greyed with the
 //    reason, as there; none on a web link, not even one that touches a Zotero link, nor with the setting off;
+//  - a link whose words are an address, its own (as Zotero makes of a pasted one) or another: this menu too, and a click opens
+//    the link's address, never its words';
 //  - a note the user only reads: that entry, Edit Link… and Unlink greyed with the reason; Copy Link and Open stay free.
 // And the last two entries greyed without a word: Confirm Type and Reject Type of a related item, relations.json unread.
 // The group is a local one of the runner's throwaway profile (a random id, never a real group's); the runner never syncs.
@@ -22,7 +24,7 @@ describe("Weavero — the right-click menu of a link in a note", function () {
     /** @type {any} */ let note;
     /** @type {any} */ let other;
     /** @type {any} */ let ed;
-    const T = "WV-TEST-LINKMENU", WEB = "https://example.org/wvlm";
+    const T = "WV-TEST-LINKMENU", WEB = "https://example.org/wvlm", SELF = WEB + "-self", SHORT = "https://example.org/short";
     const CITE = "Add Citation After Link", RO = "This note is read-only.";
     const PREF = "weavero.noteLinkCitations";
     const SAVE_MS = 45000;   // why so long: note-link-citation.spec.js
@@ -57,6 +59,8 @@ describe("Weavero — the right-click menu of a link in a note", function () {
         m.hidePopup();
         return got;
     }
+    /** The note's own menu closed: open, it takes the next clicks. */
+    const ownMenuGone = () => { const m = ed.ne.querySelector("#editor-menu"); if (m && m.state && m.state !== "closed") m.hidePopup(); };
     const labels = (list) => list.map((e) => (e === "|" ? e : e[0]));
     const named = (list, label) => list.find((e) => e[0] === label);
     /** Add Citation After Link of the note's OWN menu, asked for the same place: what the rule is. Null: none. */
@@ -74,14 +78,14 @@ describe("Weavero — the right-click menu of a link in a note", function () {
         if ((ZP.getSelectedLibraryIDs ? ZP.getSelectedLibraryIDs()[0] : ZP.getSelectedLibraryID()) !== g.libraryID) await ZP.collectionsView.selectLibrary(g.libraryID);
         await ZP.selectItem(fresh ? other.id : book.id);
         if (fresh) assert.isOk(await wvT.waitFor(() => [...doc.querySelectorAll("note-editor")].some((ne) => {
-            const f = ne.querySelector("iframe"), d = f && f.contentDocument;
+            const f = ne.querySelector("iframe#editor-view"), d = f && f.contentDocument;
             return ne.item && ne.item.id === other.id && d && d.body && d.body.textContent.includes("Another note");
         }), 45000, 50), "fixture: the other note, its page loaded");
         await ZP.selectItem(note.id);
         ed = await wvT.waitFor(() => {
             try { wv._processNoteEditors(); } catch (e) { Zotero.debug("[wv-test] " + e); }
             for (const ne of doc.querySelectorAll("note-editor")) {
-                const f = ne.querySelector("iframe"), d = f && f.contentDocument, wj = f && f.contentWindow && f.contentWindow.wrappedJSObject;
+                const f = ne.querySelector("iframe#editor-view"), d = f && f.contentDocument, wj = f && f.contentWindow && f.contentWindow.wrappedJSObject;
                 if (d && ne.item && ne.item.id === note.id && ne.mode === mode && f.getBoundingClientRect().width > 50 && d.querySelector(".ProseMirror a") && d.body.textContent.includes(T)
                     && wj && typeof wj.__wvZoteroLinks === "function" && wv._noteEditorObservers && wv._noteEditorObservers.has(ne)) return { ne, f, d };
             }
@@ -117,7 +121,8 @@ describe("Weavero — the right-click menu of a link in a note", function () {
         note = /** @type {any} */ (new Zotero.Item("note"));
         note.libraryID = g.libraryID;
         note.setNote('<div data-schema-version="9"><h1>' + T + "</h1><p>First " + a(sel(book), "the book") + ".</p><p>Then " + a(sel(chap), "the chapter") + a(WEB + "-beside", "beside it") + ".</p>"
-            + "<p>From " + a("zotero://select/library/items/" + mine.key, "elsewhere") + ".</p><p>On " + a(WEB, "the web") + ".</p></div>");
+            + "<p>From " + a("zotero://select/library/items/" + mine.key, "elsewhere") + ".</p><p>On " + a(WEB, "the web") + ".</p>"
+            + "<p>Pasted " + a(SELF, SELF) + ".</p><p>Shown as " + a(WEB + "-target", SHORT) + ".</p><p>Bare " + WEB + "-bare here.</p></div>");
         await note.saveTx({ skipSelect: true });
         other = /** @type {any} */ (new Zotero.Item("note"));
         other.libraryID = g.libraryID;
@@ -155,6 +160,51 @@ describe("Weavero — the right-click menu of a link in a note", function () {
         it("a web link right after a Zotero link: not that link's entry", async () => {
             assert.notInclude(labels(await on("beside it", 1)), CITE, "at its first letter");
             assert.include(labels(await on("the chapter")), CITE, "and the Zotero link has its own");
+        });
+        // Review of 1.4.0-trial369.8 (2026-12-31): the address in the words was marked as one of plain text, inside the link, and taken for it.
+        it("a link whose words are its address, or another one: its own menu, also with that address kept as plain text", async () => {
+            const own = ["Copy Link", "|", "Edit Link…", "Unlink"], got = {};
+            for (const text of [SELF, SHORT]) {
+                const menu = await wvT.menuOpen(win, linkMenu, () => rightClick(link(text), 20));
+                if (!menu) { got[text] = "no menu"; ownMenuGone(); continue; }
+                await translated(linkMenu());
+                got[text] = labels([...linkMenu().children].map((e) => (e.localName === "menuseparator" ? "|" : state(e)))).slice(-4);
+                linkMenu().hidePopup();
+            }
+            assert.deepEqual(got, { [SELF]: own, [SHORT]: own });
+            assert.strictEqual(wv._wvPaSet(note, [SELF], true, "menu"), 1, "fixture: kept as plain text");
+            try {
+                assert.deepEqual(labels(await on(SELF, 20)).slice(-4), own, "the link stays one");
+                const r = link(SELF).getClientRects()[0], j = JSON.parse(ed.f.contentWindow.wrappedJSObject.__wvPlainAddrsJSON(JSON.stringify({ mode: "at", x: r.left + 20, y: r.top + r.height / 2 })));
+                assert.deepEqual(j.addrs, [], "a link is not offered as plain text to keep");
+            }
+            finally { wv._wvPaSet(note, [SELF], false, "menu"); }
+        });
+        it("a click on a link whose words are another address opens the link's; an address in plain text opens itself", async () => {
+            const had = Object.prototype.hasOwnProperty.call(wv, "_launchURL"), real = wv._launchURL, got = {};
+            let opened = [], presses = 0;
+            const press = () => { presses++; };
+            wv._launchURL = (u) => { opened.push(String(u)); };
+            ed.f.contentWindow.addEventListener("mousedown", press, true);
+            try {
+                ownMenuGone();
+                const w = ed.f.contentWindow, u = w.windowUtils, bare = await wvT.waitFor(() => [...ed.d.querySelectorAll("[data-wv-href]")].find((e) => e.textContent === WEB + "-bare"), 10000, 50);
+                assert.isOk(bare, "fixture: the plain address is marked");
+                for (const el of [bare, link(SHORT), link(SELF)]) {
+                    opened = []; presses = 0;
+                    el.scrollIntoView({ block: "center" });
+                    const r = el.getClientRects()[0], x = r.left + 20, y = r.top + r.height / 2;
+                    for (const t of ["mousedown", "mouseup"]) {
+                        if (typeof u.sendMouseEvent === "function") u.sendMouseEvent(t, x, y, 0, 1, 0);
+                        else w.synthesizeMouseEvent(t, x, y, { button: 0, clickCount: 1 });
+                    }
+                    await wvT.waitFor(() => opened.length > 0, 5000, 20);
+                    assert.strictEqual(presses, 1, "fixture: the press reached the note, on " + el.textContent);
+                    got[el.textContent] = opened;
+                }
+                assert.deepEqual(got, { [WEB + "-bare"]: [WEB + "-bare"], [SHORT]: [WEB + "-target"], [SELF]: [SELF] });
+            }
+            finally { ed.f.contentWindow.removeEventListener("mousedown", press, true); if (had) wv._launchURL = real; else delete wv._launchURL; }
         });
         it("the setting off: no such entry", async () => {
             Zotero.Prefs.set(PREF, false);

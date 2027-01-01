@@ -127,7 +127,7 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
         };
         G.Zotero = {
             DataDirectory: { dir: "D" }, debug: () => {}, File: { getContentsAsync: async (p: string) => files.get(p) },
-            getMainWindow: () => null, Items: { get: () => false }, Libraries: { userLibraryID: 1 },
+            getMainWindow: () => null, getMainWindows: () => [], Items: { get: () => false }, Libraries: { userLibraryID: 1 },
             Notifier: { registerObserver: () => "x", unregisterObserver() {} },
             Attachments: { getStorageDirectoryByLibraryAndKey: (_l: number, k: string) => ({ path: "S/" + k }) },
             Prefs: { get: () => true, registerObserver: () => "y" },
@@ -285,7 +285,7 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
         const rnd = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed % n; };
         const title = () => { const s: string[] = []; for (let i = 0; i < 10; i++) s.push(w(rnd(8000))); return s.join(" "); };
 
-        it("5,000 changed items against 64 PDFs' filters: no step over 50 ms, and the same PDFs as testing them all at once", async function () {
+        it("5,000 changed items against 64 PDFs' filters: no step longer than a slice, and the same PDFs as testing them all at once", async function () {
             this.timeout(120000);
             seed = 12345;
             const rix: any = wvRefIndexNew();
@@ -311,21 +311,37 @@ describe("modules/cited-by in Node -- passes across sessions, pacing, library ch
                 p._wvCbFilterSet(a, enc);
             }
             await p._wvCbFlush();
+            // The clock goes by the work done, for the module and for this measure: the characters read (a key tested hashes its
+            // words and reads the filter's text) and the items whose keys are made. By the computer's own clock a step was as long
+            // as the computer was busy (86 to 108 ms, three branches that touch none of it, 2026-12-31).
+            const PER_MS = 100000, ITEM = 2000;
+            let work = 0;
+            const realNow = Date.now, from = realNow(), get = rix.items.get;
+            // eslint-disable-next-line @typescript-eslint/unbound-method
+            const read = String.prototype.charCodeAt;
             // What a pass hands it: the module's own pacing, each step timed.
-            let last = Date.now(), maxStep = 0, steps = 0;
+            let last = from, maxStep = 0, steps = 0;
             const pace = async () => {
                 maxStep = Math.max(maxStep, Date.now() - last);
                 steps++;
                 await p._wvCbPace(false);
                 last = Date.now();
             };
-            p._wvCbSliceAt = Date.now();
-            const out: Set<number> = await p._wvCbTargets(rix, ix, ids, pace);
-            maxStep = Math.max(maxStep, Date.now() - last);
+            let out: Set<number>;
+            try {
+                Date.now = () => from + Math.floor(work / PER_MS);
+                String.prototype.charCodeAt = function (i: number) { work++; return read.call(this, i); };
+                rix.items.get = (id: number) => { work += ITEM; return get.call(rix.items, id); };
+                p._wvCbSliceAt = Date.now();
+                out = await p._wvCbTargets(rix, ix, ids, pace);
+                maxStep = Math.max(maxStep, Date.now() - last);
+            }
+            finally { Date.now = realNow; String.prototype.charCodeAt = read; delete rix.items.get; }
+            expect(work / PER_MS, "fixture: far more work than one step may hold").to.be.above(200);
             const keys = ids.map((id) => CB.wvCbItemKeys(rix.items.get(id)));
             const want = Array.from(encs).filter(([, enc]) => { const f = CB.wvCbFilterDecode(enc); return keys.some((k: any) => CB.wvCbMayCite(f, k)); }).map(([a]) => a);
             expect(Array.from(out).sort((x, y) => x - y), "the same PDFs").to.deep.equal(want);
-            expect(maxStep, "the longest step between two paces (" + steps + " steps)").to.be.below(50);
+            expect(maxStep, "the longest step between two paces (" + steps + " steps, " + Math.round(work / PER_MS) + " ms of work)").to.be.below(12);
         });
     });
 

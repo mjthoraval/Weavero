@@ -282,6 +282,96 @@ describe("Weavero — tab-level undo choice", () => {
         wv._wvUndoClear(scopeO);
     });
 
+    it("a move whose other half a later step covers: nothing runs, and the note says which step to undo first, and where", async () => {
+        const reader = mkReader(), LIBS = wv._getShowLibraryBookmarksInReader, own = Object.prototype.hasOwnProperty.call(wv, "_getShowLibraryBookmarksInReader"), scopeWas = wv._wvReaderBmScope;
+        const paper = new Zotero.Item("journalArticle");
+        paper.libraryID = att.libraryID;
+        paper.setField("title", "WV-TEST a paper on drops");
+        await paper.saveTx();
+        const scopeP = "bookmarks:" + att.libraryID + ":" + paper.key, scopeNone = "bookmarks:" + att.libraryID + ":NOSUCHKE", all = [scopeO, scopeD, scopeL, scopeP, scopeNone];
+        const ran = [], note = () => { const n = idoc.querySelector(".wv-readingmode-note"); return n && n.textContent; };
+        const push = (scope, label, ids_) => wv._wvUndoPush(scope, { label, type: "spec.move", data: { ids: ids_, n: label + " in " + scope } });
+        sc.className = "wv-bm-tab-on";
+        wv._wvUndoRun = origRun;
+        wv._wvReaderActivateOutlineTakeover = () => {}; wv._wvReaderSetBmActive = () => {};
+        wv._wvUndoRegisterType("spec.move", { undo(d) { ran.push("undo " + d.n); }, redo(d) { ran.push("redo " + d.n); }, ids: (d) => d.ids });
+        const first = "Cannot undo Move Bookmark yet. ";
+        try {
+            for (const [name, acted, covered, pane, shown, want] of /** @type {any[]} */ ([
+                ["the library's, shown", scopeD, scopeL, "both", true, "First undo Rename Bookmark in the library’s bookmarks."],
+                ["the library's, not shown", scopeD, scopeL, "document", true, "First click Library at the top of the Bookmarks tab, then undo Rename Bookmark there."],
+                ["the library's, never shown here", scopeD, scopeL, "document", false, "First turn on “Show Library bookmarks tab in the reader” in Weavero’s settings, then undo Rename Bookmark in the library’s bookmarks."],
+                ["this document's", scopeL, scopeD, "both", true, "First undo Rename Bookmark in this document’s bookmarks."],
+                ["another document's", scopeD, scopeP, "document", true, "First undo Rename Bookmark in the bookmarks of “WV-TEST a paper on drops”."],
+                ["a document that is gone", scopeD, scopeNone, "document", true, "First undo Rename Bookmark."],
+            ])) {
+                for (const s of all) wv._wvUndoClear(s);
+                wv._wvReaderBmScope = () => pane;
+                wv._getShowLibraryBookmarksInReader = () => shown;
+                await wv._wvUndoBatch(() => { push(acted, "Move Bookmark", ["a"]); push(covered, "Move Bookmark", ["b"]); });
+                push(covered, "Rename Bookmark", ["b"]);
+                ran.length = 0;
+                const pick = { scope: acted, stepId: wv._wvUndoTop(acted, "undo").id };
+                assert.isNull(await wv._wvTabUndoRedo(reader, idoc, "undo", pick), name + ": not done");
+                assert.deepEqual(ran, [], name + ": nothing ran");
+                assert.strictEqual(note(), first + want, name);
+                // From the History menu, where it is ticked alone: the same words, not "Stopped".
+                idoc.querySelector(".wv-readingmode-note").remove();
+                const row = { kind: "weavero", scope: acted, stepId: pick.stepId, label: "Move Bookmark", at: 1 };
+                assert.strictEqual(await wv._wvTabUndoRows(reader, idoc, [row], "undo"), 0, name);
+                assert.strictEqual(note(), first + want, name + ", from the History menu");
+                assert.strictEqual(await wv._wvUndo(covered), "Rename Bookmark");
+                assert.strictEqual(await wv._wvTabUndoRedo(reader, idoc, "undo", pick), "Move Bookmark", name + ": now it runs");
+                assert.lengthOf(ran, 3, name + ": the later step, then both halves");
+                assert.strictEqual(note(), "Undone: Move Bookmark");
+            }
+            // Ctrl+Z itself, and redo: the step undone last comes back first.
+            for (const s of all) wv._wvUndoClear(s);
+            wv._wvReaderBmScope = () => "document"; wv._getShowLibraryBookmarksInReader = () => true;
+            push(scopeL, "Rename Bookmark", ["b"]);
+            await wv._wvUndoBatch(() => { push(scopeD, "Move Bookmark", ["a"]); push(scopeL, "Move Bookmark", ["b"]); });
+            assert.strictEqual(await wv._wvTabUndoRedo(reader, idoc, "undo"), "Move Bookmark");
+            assert.strictEqual(await wv._wvUndo(scopeL), "Rename Bookmark");
+            assert.isNull(await wv._wvTabUndoRedo(reader, idoc, "redo"));
+            assert.strictEqual(note(), "Cannot redo Move Bookmark yet. First click Library at the top of the Bookmarks tab, then redo Rename Bookmark there.");
+        }
+        finally {
+            wv._wvReaderBmScope = scopeWas;
+            if (own) wv._getShowLibraryBookmarksInReader = LIBS; else delete wv._getShowLibraryBookmarksInReader;
+            for (const s of all) wv._wvUndoClear(s);
+            for (const n of idoc.querySelectorAll(".wv-readingmode-note")) n.remove();
+            sc.className = "";
+            await paper.eraseTx();
+        }
+    });
+
+    it("a step that cannot be done: said, and dropped; from the History menu the older ones ticked are left", async () => {
+        const reader = mkReader(), note = () => { const n = idoc.querySelector(".wv-readingmode-note"); return n && n.textContent; };
+        const ran = [], put = (label, type) => wv._wvUndoPush(scopeO, { label, type, data: { ids: [label] } });
+        sc.className = "wv-outline-tab-on";
+        wv._wvUndoRun = origRun;
+        wv._wvReaderActivateOutlineTakeover = () => {};
+        wv._wvUndoClear(scopeO);
+        wv._wvUndoRegisterType("spec.fails", { undo() { throw new Error("WV-TEST not possible"); }, redo() {}, ids: (d) => d.ids });
+        wv._wvUndoRegisterType("spec.runs", { undo(d) { ran.push(d.ids[0]); }, redo() {}, ids: (d) => d.ids });
+        try {
+            put("Old", "spec.runs"); put("New", "spec.fails");
+            assert.isNull(await wv._wvTabUndoRedo(reader, idoc, "undo"));
+            assert.strictEqual(note(), "Stopped: could not undo New");
+            assert.deepEqual(wv._wvUndoList(scopeO, "undo").map((r) => r.label), ["Old"], "dropped: the next Undo takes the older one");
+            put("New", "spec.fails"); put("Newer", "spec.runs");
+            const rows = wv._wvUndoList(scopeO, "undo").map((r, i) => ({ kind: "weavero", scope: scopeO, stepId: r.id, label: r.label, at: 9 - i }));
+            assert.strictEqual(await wv._wvTabUndoRows(reader, idoc, rows, "undo"), 1);
+            assert.deepEqual(ran, ["Newer"], "the old one is left");
+            assert.strictEqual(note(), "Stopped: could not undo New (1 done)");
+        }
+        finally {
+            wv._wvUndoClear(scopeO);
+            for (const n of idoc.querySelectorAll(".wv-readingmode-note")) n.remove();
+            sc.className = "";
+        }
+    });
+
     it("_wvTabUndoRedo reveals the pane, runs the choice and notes it; a pick runs one independent step alone", async () => {
         const reader = mkReader();
         sc.className = "";   // no Weavero pane selected...

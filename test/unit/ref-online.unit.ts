@@ -476,3 +476,16 @@ describe("lib/ref-online -- many papers in one request", () => {
         for (const bad of [null, {}, { message: {} }, "x"]) expect(wvRoLists(bad, dois)).to.equal(null);
     });
 });
+
+describe("lib/ref-online -- years and given names as publishers write them (rolling review M1, M2)", () => {
+    it("a year with its letter is that year; a longer number is none", () => {
+        for (const [given, read] of [["2005a", "2005"], ["2005", "2005"], ["(1998b)", "1998"], ["1998a(2005", "1998"], ["MR1998", ""], ["v1500", ""], ["20051", ""], ["12005", ""], ["in press", ""]]) expect(refs({ author: "Alder", year: given, "journal-title": "J. Drops" })[0].year, given).to.equal(read);
+    });
+    it("every initial is kept", () => {
+        const name = (family: string, given: string) => wvRoNamed(refs(BARE), { message: { items: [{ DOI: "10.5555/physrevtest.9.012345", author: [{ family, given }] }] } })![0].author;
+        for (const [given, read] of [["J.K.", "J. K."], ["J. K.", "J. K."], ["J.K.L.", "J. K. L."], ["JK", "J. K."], ["J.-L.", "J.-L."], ["Jean-Luc", "J.-L."], ["Jean-Luc M.", "J.-L. M."], ["John", "J."], ["J", "J."], ["John K.", "J. K."], ["É.M.", "É. M."], ["J.K.,Jr.", "J. K."]]) {
+            expect(name("Alder", given), given).to.equal("Alder, " + read);
+        }
+        expect(name("ALDER", "JO"), "a name all in capitals: JO may be a whole name").to.equal("ALDER, J.");
+    });
+});

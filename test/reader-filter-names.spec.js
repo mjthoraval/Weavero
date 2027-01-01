@@ -72,7 +72,25 @@ describe("Weavero — the reader's filter popup: Added By, and a tab closed with
         assert.deepEqual(shown(), [theirs]);
         click(chip(OWN), true);
         assert.isTrue(await wvT.waitFor(() => shown().length === 2, 3000, 50), "both again");
+        click(chip(OWN), true);
+        await wvT.waitFor(() => shown().length === 1, 3000, 50);
+        click(chip(OWN));
+        assert.isTrue(await wvT.waitFor(() => shown().length === 2, 3000, 50), "a plain click on the excluded name: both again");
         wv._wvCloseReaderFilterPopup(idoc());
+    });
+
+    // In My Library Zotero keeps no names and such a filter leaves nothing out: reader-panels-review.spec.js.
+    it("the list's filter still names people in a group: who added, who last changed", function () {
+        const st = (patch) => Object.assign(wv._wvAnnPaneBlankState(), patch), state = wv._wvAnnPaneState(reader), was = Object.assign({}, state);
+        try {
+            Object.assign(state, st({ addedBy: [USER] }));
+            assert.deepEqual(wv._wvAnnPaneHiddenKeys(reader), [own], "Added By");
+            Object.assign(state, st({ addedByExcl: [USER] }));
+            assert.deepEqual(wv._wvAnnPaneHiddenKeys(reader), [theirs], "not Added By");
+            Object.assign(state, st({ modifiedBy: ["WV-TEST Someone"] }));
+            assert.sameMembers(wv._wvAnnPaneHiddenKeys(reader), [own, theirs], "Modified By");
+        }
+        finally { Object.assign(state, was); }
     });
 
     it("a search in the bookmarks finds a folder by its name, with what it holds", function () {

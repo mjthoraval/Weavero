@@ -3,6 +3,7 @@
 // of the word that stood on the map: "the top left button is a filter actually? I thought it was only a legend"). Pressed again, it is let go.
 
 import { wvStr } from "../lib/l10n";
+import { wvTriHides } from "../lib/tri-state";
 import { WV_CONN_EDGE, wvConnTopicOff } from "./connections-topic";
 import type { WvConnMap } from "./connections-round";
 import type { WvConnRound } from "./connections-papers";
@@ -23,14 +24,14 @@ export function wvConnEdgeOf(c: Edged): WvConnEdge | null {
     return { here: c.choice.pos !== "time" && c.choice.view !== "missing", none: !count, state, tip: [wvStr("weavero-conn-edge-tip", { part: c.apartOff ? "hidden" : shown < count ? "some" : "all", count, shown }, null), wvStr("weavero-conn-apart-tip", { count: 0 }, null), wvStr("weavero-scope-toggle-hint", { state })].join("\n") };
 }
 
-/** A press on it; `alt`: they are hidden, or shown again. */
+/** A press on it; `alt`: they are hidden. Hidden, either press shows them again, and does not choose them (lib/tri-state.ts). */
 export function wvConnEdgePress(c: Edged, alt: boolean, draw: () => void, select: (key: string) => void): void {
-    if (alt || c.apartOff) {
-        c.apartOff = alt && !c.apartOff;
+    if (wvTriHides(c.apartOff, alt)) {
+        c.apartOff = !c.apartOff;
         if (c.apartOff && c.topic === WV_CONN_EDGE) wvConnTopicOff(c);
         draw();
+        return;
     }
-    if (alt) return;
     // One press lets go of it, also with one of its papers selected, which stays so.
     if (c.topic === WV_CONN_EDGE) { wvConnTopicOff(c); draw(); }
     else select(WV_CONN_EDGE);

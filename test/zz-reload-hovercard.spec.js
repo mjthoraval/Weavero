@@ -27,6 +27,21 @@ describe("Weavero — a bookmark's hover card does not outlive a reload", functi
     const canPoint = () => typeof /** @type {any} */ (win.windowUtils).sendMouseEvent === "function";
     const moveTo = (x, y) => /** @type {any} */ (win.windowUtils).sendMouseEvent("mousemove", x, y, 0, 0, 0);
     const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + Math.min(40, r.width / 2), r.top + r.height / 2]; };
+    /** The cursor moves on the bookmark's row, `dx` px from its place: did the card open? Again only if the list was drawn
+     *  meanwhile: the row moved on is gone then, and the new one waits for a move, by design. The pane does so some 30 ms
+     *  after its first showing, once its files are read (bookmarks-pane.ts), and this case, run alone, moved before
+     *  that: red 11 times of 12 (2026-12-31). */
+    const opensByMove = async (dx) => {
+        for (let i = 0; i < 5; i++) {
+            const row = await wvT.waitFor(() => rowOf("wvhcr-a"), 3000, 20);
+            if (!row) return false;
+            const [x, y] = centre(row);
+            moveTo(x + dx + 2 * (i % 2), y);
+            const got = await wvT.waitFor(() => (cardOpen() ? "open" : row.isConnected ? null : "drawn again"), 4000, 20);
+            if (got !== "drawn again") return got === "open";
+        }
+        return false;
+    };
 
     before(async function () {
         if (!wvT.plugin()) wvT.absent("plugin");
@@ -101,10 +116,9 @@ describe("Weavero — a bookmark's hover card does not outlive a reload", functi
         try {
             const row0 = await wvT.waitFor(() => rowOf("wvhcr-a"), 8000, 50);
             assert.ok(row0, "fixture: the Bookmarks tab shows the bookmark's row");
-            moveTo(...centre(row0));
-            const opened = await wvT.waitFor(() => cardOpen(), 4000, 50);
+            const opened = await opensByMove(0);
             note("hovered");
-            assert.isTrue(!!opened, "fixture: the cursor on the row opens its card (450 ms)");
+            assert.isTrue(opened, "fixture: the cursor on the row opens its card (450 ms)");
 
             /** @type {any} */ (Zotero)._weaveroReady = false;
             await addon.reload();
@@ -120,9 +134,7 @@ describe("Weavero — a bookmark's hover card does not outlive a reload", functi
             rec.quietWhileStill = !cardOpen() && !anyCard();
 
             // A real move of 2 px inside the row: the card opens.
-            const row1 = rowOf("wvhcr-a");
-            if (row1) { const [x, y] = centre(row1); moveTo(x + 2, y); }
-            rec.opensOnMove = !!(await wvT.waitFor(() => cardOpen(), 4000, 50));
+            rec.opensOnMove = await opensByMove(2);
             note("moved 2 px on the row");
 
             moveTo(win.innerWidth - 5, win.innerHeight - 5);

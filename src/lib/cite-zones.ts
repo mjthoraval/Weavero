@@ -293,6 +293,8 @@ type WvCzNear = (box: number[]) => WvCzChar[];
 const CZ_CELL_W = 32, CZ_CELL_H = 6;
 /** More cells than this: a box is kept apart and handed to every query. */
 const CZ_CELLS_MAX = 4096;
+/** A place in cells farther than this: no count one by one there (at 1e17 a number and the next are the same, and the loop never ends). */
+const CZ_FAR = 1e9;
 /** Items of a page by the cells of a grid their boxes ([x1, y1, x2, y2]) meet:
  *  near(box) gives the indices of those whose box meets `box`, ascending -- a
  *  superset of any two boxes that overlap, or of a middle inside a box (every
@@ -305,7 +307,7 @@ function gridIndex(boxes: number[][]): (box: number[]) => number[] {
         const x1 = Math.floor(Math.min(b[0], b[2]) / CZ_CELL_W), x2 = Math.floor(Math.max(b[0], b[2]) / CZ_CELL_W);
         const y1 = Math.floor(Math.min(b[1], b[3]) / CZ_CELL_H), y2 = Math.floor(Math.max(b[1], b[3]) / CZ_CELL_H);
         const n = (x2 - x1 + 1) * (y2 - y1 + 1);
-        return { x1, x2, y1, y2, ok: n > 0, big: !(n <= CZ_CELLS_MAX) };
+        return { x1, x2, y1, y2, ok: n > 0, big: !(n <= CZ_CELLS_MAX) || Math.max(-x1, x2, -y1, y2) > CZ_FAR };
     };
     for (let n = 0; n < boxes.length; n++) {
         const g = range(boxes[n]);
@@ -507,6 +509,37 @@ function onLine(areas: number[][], r: number[]): boolean {
     return areas.some((b) => Math.min(b[3], r[3]) - Math.max(b[1], r[1]) > 0);
 }
 
+/** How far (PDF points) two citations may cross for one of Weavero's to be cut back, and the share of its width or
+ *  height a box may lose in all. */
+export const WV_CZ_HAIR = 2;
+export const WV_CZ_CUT_MAX = 0.25;
+
+/** The citations of a page set apart where they cross by a hair: per area, its rects once cut, or null when it stays as
+ *  it is. Only an area of Weavero's (`ours`: added or reshaped) is cut, at its neighbour's edge; never by more than
+ *  WV_CZ_CUT_MAX, else that crossing stays. The popup zotero/reader#265 prepares gives no hover and no click to a
+ *  citation that crosses another by any area: on 587 papers 209 of ours were in such a pair, nearly all by 1.5 pt or
+ *  less (refpopup359, 2026-12-27). */
+export function wvCiteZonesApart(areas: Array<{ rects: number[][]; ours: boolean }>): Array<number[][] | null> {
+    const now = areas.map((a) => a.ours ? a.rects.map((r) => r.slice()) : a.rects);
+    const cut = areas.map(() => false);
+    areas.forEach((a, i) => {
+        if (!a.ours) return;
+        now[i].forEach((r, n) => {
+            const was = a.rects[n];
+            for (let k = 0; k < now.length; k++) for (const t of k === i ? [] : now[k]) {
+                const w = Math.min(r[2], t[2]) - Math.max(r[0], t[0]), h = Math.min(r[3], t[3]) - Math.max(r[1], t[1]);
+                if (!(w > 0 && h > 0) || Math.min(w, h) > WV_CZ_HAIR) continue;
+                const to = r.slice(), d = w <= h ? 0 : 1;
+                if (r[d] < t[d]) to[d + 2] = t[d]; else to[d] = t[d + 2];
+                if (to[d + 2] - to[d] < (1 - WV_CZ_CUT_MAX) * (was[d + 2] - was[d])) continue;
+                r[d] = to[d]; r[d + 2] = to[d + 2];
+                cut[i] = true;
+            }
+        });
+    });
+    return now.map((rects, i) => cut[i] ? rects : null);
+}
+
 /** Whether the plan may need a character: it lies on an area's line, or within
  *  two heights above it (the name that ends the line above "et al. [n]": lines
  *  are ~1.25 em apart and a box is 1 em at most, so they never overlap). The
@@ -515,10 +548,38 @@ export function wvCiteZonesNear(areas: number[][], r: number[]): boolean {
     return areas.some((b) => Math.min(b[3] + 2 * height(b), r[3]) - Math.max(b[1], r[1]) > 0);
 }
 
-export function wvCiteZonesPlan(ovs: WvCzOverlay[], chars: WvCzChar[]): WvCzPlan {
+/** The page's characters by the height they lie at: those whose height span meets [y1, y2], in the page's order -- one on
+ *  the edge of two rows is in both --, a superset of what each test of the plan asks for, every test still made on them.
+ *  Each citation went through all the characters four times (czread370, 2026-12-30). An answer is kept: citations of one line ask the same. */
+function charsByHeight(chars: WvCzChar[]): (y1: number, y2: number) => WvCzChar[] {
+    const rows = new Map<number, number[]>(), tall: number[] = [], kept = new Map<string, WvCzChar[]>();
+    const row = (y: number) => Math.floor(y / CZ_CELL_H);
+    chars.forEach((ch, n) => {
+        const a = row(Math.min(ch.r[1], ch.r[3])), b = row(Math.max(ch.r[1], ch.r[3]));
+        if (!(b >= a)) return;   // no number: no test passes
+        if (b - a >= 100 || Math.max(-a, b) > CZ_FAR) { tall.push(n); return; }
+        for (let y = a; y <= b; y++) { const l = rows.get(y); if (l) l.push(n); else rows.set(y, [n]); }
+    });
+    return (y1, y2) => {
+        const a = row(Math.min(y1, y2)), b = row(Math.max(y1, y2));
+        if (!(b >= a)) return [];
+        if (b - a >= 1000 || Math.max(-a, b) > CZ_FAR) return chars;
+        const k = a + ":" + b, had = kept.get(k);
+        if (had) return had;
+        const got = new Set<number>(tall);
+        for (let y = a; y <= b; y++) for (const n of rows.get(y) || []) got.add(n);
+        const out = [...got].sort((p, q) => p - q).map((n) => chars[n]);
+        kept.set(k, out);
+        return out;
+    };
+}
+
+/** `whole`: every test over every character, as before charsByHeight, for the tests that compare the two. */
+export function wvCiteZonesPlan(ovs: WvCzOverlay[], chars: WvCzChar[], whole = false): WvCzPlan {
     const plan: WvCzPlan = new Array(ovs.length).fill(undefined);
     const cur: number[][][] = ovs.map((o) => (o.rects || []).map((r) => r.slice()));
-    const lineOf = (box: number[]) => chars.filter((ch) => sameLine(ch.r, box)).sort((a, b) => cx(a.r) - cx(b.r));
+    const atHeight = whole ? () => chars : charsByHeight(chars);
+    const lineOf = (box: number[]) => atHeight(box[1], box[3]).filter((ch) => sameLine(ch.r, box)).sort((a, b) => cx(a.r) - cx(b.r));
 
     // HIDDEN COPY: its areas go before anything is merged or stretched -- MERGE
     // could join a hidden "[13]" to the printed one it touches (2.06 pt), were the
@@ -538,7 +599,7 @@ export function wvCiteZonesPlan(ovs: WvCzOverlay[], chars: WvCzChar[]): WvCzPlan
             const b = cur[i][0];
             const h = Math.min(height(a), height(b));
             const gap = b[0] - a[2];
-            const between = sameLine(a, b) && chars.some((ch) => sameLine(ch.r, a) && cx(ch.r) > a[2] + 0.5 && cx(ch.r) < b[0] - 0.5);
+            const between = sameLine(a, b) && atHeight(a[1], a[3]).some((ch) => sameLine(ch.r, a) && cx(ch.r) > a[2] + 0.5 && cx(ch.r) < b[0] - 0.5);
             if (sameLine(a, b) && gap >= -h && gap <= 1.5 * h && !between) {
                 cur[last][cur[last].length - 1] = union(a, b);
                 for (const r of cur[i].slice(1)) cur[last].push(r);
@@ -557,7 +618,7 @@ export function wvCiteZonesPlan(ovs: WvCzOverlay[], chars: WvCzChar[]): WvCzPlan
         const rects = cur[i];
         if (!rects.length) continue;
         let changed = false;
-        const allIn = rects.flatMap((box) => chars.filter((ch) => sameLine(ch.r, box) && inside(ch.r, box)));
+        const allIn = rects.flatMap((box) => atHeight(box[1], box[3]).filter((ch) => sameLine(ch.r, box) && inside(ch.r, box)));
         if (!allIn.length) continue;
         const fs = allIn.map((ch) => ch.fs).sort((a, b) => a - b)[allIn.length >> 1] || height(rects[0]);
         const space = 0.15 * fs;
@@ -709,7 +770,7 @@ export function wvCiteZonesPlan(ovs: WvCzOverlay[], chars: WvCzChar[]): WvCzPlan
                 let above: number[] | null = null;
                 if (etFirst && lo === lo0) {
                     const x0 = line[pendingConn].r[0], y0 = cy(rects[0]);
-                    const near = chars.filter((ch) => /\S/.test(ch.c) && cy(ch.r) - y0 > 0.6 * fs && cy(ch.r) - y0 < 1.8 * fs && ch.r[2] > x0 - 0.5 * fs);
+                    const near = atHeight(y0 + 0.6 * fs, y0 + 1.8 * fs).filter((ch) => /\S/.test(ch.c) && cy(ch.r) - y0 > 0.6 * fs && cy(ch.r) - y0 < 1.8 * fs && ch.r[2] > x0 - 0.5 * fs);
                     // The nearest line above that starts in this column, a paragraph's
                     // indent allowed (p. 2, "[12]", 2.4 em): a table's other cells
                     // may sit between two lines of one cell (p. 3, "[10]").

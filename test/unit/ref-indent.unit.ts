@@ -44,6 +44,12 @@ describe("lib/ref-indent -- a row that starts where the entries' other lines sta
     joined("the year in brackets, after all the authors", [[70, "Elm, Edith; Oak, Olaf & Pine, G. Paula."]], [[90, "(2009). Wind between houses. Oakville: Pine."]]);
     joined("the address", [[70, "Oakville Alliance for Weather (2010): Country profile."]], [[90, "http://weather.example.org/countries/index.html (12.06.2010)."]]);
     joined("the names of the book's editors after an initial", [[70, "Elm, E. (1986). A synthesis of 43 effects of wind. In G."]], [[90, "Oakley (Ed.), Public weather (pp. 65-133). Oakville: Pine."]]);
+    for (const [h, r] of [["Elm, Edith. 2009. Wind between houses. In", "A. Oak and B. Pine, editors, Public weather, pages 65-133. Oakville Press."], ["Elm, Edith. 2009. Wind between houses. In", "A. B. Oak, C. D. Pine (Hrsg.), Das Wetter (S. 65-133). Oakville: Pine."],
+        ["Elm, Edith. 2009. Wind between houses. The old town. Trans.", "A. Oak and B. Pine. Oakville: Pine Press. 65-133."], ["Elm, Edith. 2009. Wind between houses. The old town.", "J. Fir and K. Elm (Trans.). Oakville: Pine Press."]]) joined("editors or translators, their initials first: " + r, [[70, h]], [[90, r]]);
+    joined("co-authors, the row before cut inside a name's initials", [[70, "Fern, J., Y. Sage, T. Yew, O. Mint, D. Pine, C."]], [[90, "M. Moss, and Z. Zinnia, ‘‘Wetting of Leaves,’’ Phys. Gardens, 7, 236 1995 ."]]);
+    joined("co-authors, the row before cut after a comma", [[70, "Fern, J., Y. Sage, T. Yew,"]], [[90, "O. Mint, and Z. Zinnia, ‘‘Wetting of Leaves,’’ Phys. Gardens, 7, 236 1995 ."]]);
+    joined("at the top of the next column, after a long address that sticks out of its own", [[70, "Elm, Edith. 2009. Wind between houses. Oakville Town Hall."], [90, "http://weather.example.org/oakville/town-hall/reports/2009/wind.html."]], [[320, "Report 12, Oakville.", { page: 1, y: 700 }]], LIST(),
+        [[[300, "Fir, Fred. 2011. Dew on grass. In"], [320, "Invented Weather Papers 14(2): 91-99."]]]);
     joined("at the top of the next column, told by that column's own entries", [[70, "Elm, Edith. 2009. Wind between houses. A comparison."]], [[320, "Zeitschrift for Winds 24(1): 22-43.", { page: 1, y: 700 }]], LIST(),
         [[[300, "Fir, Fred. 2011. Dew on grass. In"], [320, "Invented Weather Papers 14(2): 91-99."]]]);
     joined("a column whose only other entry is one line", [[70, "Elm, Edith. 2009. Wind between houses. A comparison."]], [[320, "Zeitschrift for Winds 24(1): 22-43.", { page: 1, y: 700 }]], LIST(),
@@ -66,6 +72,20 @@ describe("lib/ref-indent -- what stays a row of its own", () => {
         "OWM. (2010). Dew fact sheet.", "Fred Fir and Olaf Oak. 2010. Wind between trees. Oakville: Larch.", "Fir F, Oak O. Dew and doors. Invented Rain. 2010;3:1-9.", "Fir and Oak (2010). Dew and doors. Oakville: Larch.", "Fir et al. 2010. Dew and doors. Oakville: Larch.", "Web sources"]) {
         kept("a whole reference at the indent, the same authors' line lost or the page skewed: " + t, [...LIST(), ELM, [[90, t]], LAST]);
     }
+    // Read after the list's last entry, though they stand higher on the page: the ends of two others (refsemi373).
+    kept("pieces that stand higher on the page than the row before them", [...LIST(), LAST, [[90, "Appl. Geogard. 120, 702-720.", { page: 1, y: 664 }]]]);
+    it("pages alone that stand higher than the row before them are no row; words with them are", () => {
+        for (const t of ["487-498.", "14, 87-130.", "227–281."]) expect(texts([...LIST(), LAST, [[90, t, { page: 1, y: 664 }]]]), t).to.deep.equal([...LIST(), LAST].map(whole));
+        const two = [...LIST(), ...LIST(), LAST, [[90, "227-281.", { page: 1, y: 664 }]], [[90, "422-443.", { page: 1, y: 640 }]]] as Line[][];
+        expect(texts(two), "two of them").to.deep.equal([...LIST(), ...LIST(), LAST].map(whole));
+        for (const t of ["Rain-Garden extinction. Science 208, 1095-1108.", "Springer, 2001."]) expect(texts([...LIST(), LAST, [[90, t, { page: 1, y: 664 }]]]), t).to.include(t);
+        // An entry that stops before its pages takes them, wherever they stand.
+        const open: Line[] = [[70, "Gorse, Greta. 2012. Dew on roofs. In Invented Weather Papers, pages in"]];
+        expect(texts([...LIST(), LAST, open, [[90, "487-498.", { page: 1, y: 664 }]]]).slice(-1)).to.deep.equal([whole(open) + " 487-498."]);
+        // Where they stand under their entry, they are its end.
+        expect(texts([...LIST(), LAST, [[90, "487-498."]]]).slice(-1)).to.deep.equal([whole(LAST) + " 487-498."]);
+    });
+    kept("a line that starts with authors, their initials first: an address under the list", [...LIST(), ELM, [[90, "D. L. Birch, A. P. Lime, and T. C. Weed, Applied Garden"]], LAST]);
     kept("after a piece that stands at neither edge, the end of an earlier line", [...LIST(), ELM, [[285, "(seen on 30.06.2010)."]], [[90, "A report on draughts, Oakville Town Hall."]], LAST]);
     kept("a list that does not hang: every line at one edge", [...LIST(70, 0), ELM, [[90, "Weather in Oakville. The town's report."]], [[70, "Fir, Fred. 2011. Dew on grass. In"], [70, "Invented Weather Papers 14(2): 91-99."]]]);
 

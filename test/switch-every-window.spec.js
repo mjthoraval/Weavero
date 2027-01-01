@@ -27,8 +27,11 @@ describe("Weavero — a switch redraws the rows of every main window", function 
     ];
     const both = async (/** @type {(w: any, s: any) => any} */ on, /** @type {boolean} */ want, /** @type {string} */ what) => {
         const now = () => [on(A, sets[0]), on(B, sets[1])];
-        await wvT.waitFor(() => (now().every((v) => v === want) ? true : null), 5000, 50);
+        // What the wait saw counts, never a second look: Zotero draws a row again a few ms after a switch, and a look between that and
+        // Weavero's own pass, which follows at once, found one window without its mark (25 times in 192 turns, 2026-12-30).
+        if (await wvT.waitFor(() => (now().every((v) => v === want) ? true : null), 5000, 50)) return;
         assert.deepEqual(now(), [want, want], what + " [first window, second window]");
+        assert.fail(what + ": the two windows followed only after the wait of 5 s");
     };
     const mk = async (/** @type {string} */ name) => {
         const coll = new Zotero.Collection({ name: "WV-TEST-SWWIN " + name });

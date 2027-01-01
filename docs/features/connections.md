@@ -8,7 +8,7 @@ description: "A map of the papers around a paper: what it cites, what cites it, 
 
 A paper in the center, and around it the papers that citations link to it: what it cites, what cites it, and those linked through others. Weavero reads the citations from the PDFs of your libraries; what it asks online, and when, is in [What goes online](references.md#online).
 
-The Connections window is still on trial: it is on in the beta versions of Weavero and off in the others. To switch it on or off: *Settings → Weavero → Literature → [Connections and Suggested](references.md#settings-connections)*, *Connections window*.
+The Connections window is on by default. To switch it off, or on again: *Settings → Weavero → Literature → [Connections and Suggested](references.md#settings-connections)*, *Connections window*.
 
 **To open it**: right-click a paper, several papers or a collection, and choose *Show Connections*; or use the window button in the header of the [Connections section](extras.md#item-pane) of the item pane. There is one Connections window: opening another paper shows it there, and *Back* and *Forward* (<kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>→</kbd>) go through the papers you had in the center.
 

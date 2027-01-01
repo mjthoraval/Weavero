@@ -56,6 +56,7 @@ import { wvHtmlEl, winOf, wvDismissTooltip, wvWithin, wvPopupHost } from "../lib
 import { wvAltPress } from "../lib/popup-keys";
 import { wvMenuItem } from "../lib/menu";
 import { wvStr } from "../lib/l10n";
+import type { WvTriHow } from "../lib/tri-state";
 import { wvTimeout } from "../lib/timers";
 import { wvWrapLayers } from "../lib/wrap";
 import { wvListen, wvUnlisten } from "../lib/listen";
@@ -100,7 +101,7 @@ interface WvCfLib { key: string; libraryID: number; name: string; group: boolean
 /** What the panel's handlers call on the live instance. */
 interface WvCfLive {
     _wvCfRenderPanel(win: WvCfWin, panel: WvCfPanel): void;
-    _wvCfChip(win: WvCfWin, row: string, value: string, alt: boolean): Promise<void>;
+    _wvCfChip(win: WvCfWin, row: string, value: string, alt: WvTriHow): Promise<void>;
     _wvCfClear(win: WvCfWin): Promise<void>;
     _wvCfUseAsDefault(win: WvCfWin): Promise<void>;
     _wvCfResetToDefault(win: WvCfWin): Promise<void>;
@@ -495,8 +496,8 @@ class _CollFunnelMixin {
         } catch (e) { return Promise.resolve(); }
     }
 
-    /** A chip: a click shows only, Alt+click hides (the items filter's rule). */
-    _wvCfChip(win: any, row: string, value: string, alt: boolean): Promise<void> {
+    /** A chip: a click shows only, Alt+click hides, either brings a hidden one back (the items filter's rule; lib/tri-state.ts). */
+    _wvCfChip(win: any, row: string, value: string, alt: WvTriHow): Promise<void> {
         const st = this._wvCfState(win);
         const s: WvCfSet = (st as any)[row];
         if (!s) return Promise.resolve();
@@ -1715,7 +1716,7 @@ class _CollFunnelMixin {
             b[kb].classList.add("wv-filter-opt-active");
             try { b[kb].scrollIntoView({ block: "nearest" }); } catch (e) {}
         };
-        const pick = (key: string, alt: boolean) => {
+        const pick = (key: string, alt: WvTriHow) => {
             WV_CF_QUERY.delete(panel);
             const p = cfLive();
             if (!p) return;
@@ -1789,7 +1790,7 @@ class _CollFunnelMixin {
 
         // The picks, as the main funnel's pills: one line, "Any Group Library" before the groups
         // shown only, "Group Library" before the excluded ones (a row never holds both, cfSet).
-        // Alt+click on a pill turns it the other way; its x takes it back.
+        // Alt+click on a pill turns it the other way; its x takes it back, and so does a click on an excluded one.
         const picked = groups.filter((g) => isPicked(g.key));
         if (!picked.length) return;
         const list = wvHtmlEl(doc, "div", "wv-filter-selected-list wv-cf-groups-pills", undefined, inner);
@@ -1811,7 +1812,7 @@ class _CollFunnelMixin {
                 try { e.preventDefault(); e.stopPropagation(); pick(g.key, isExc); } catch (err) {}
             });
             pill.addEventListener("click", (e: MouseEvent) => {
-                try { if (!e.altKey) return; e.preventDefault(); e.stopPropagation(); pick(g.key, !isExc); } catch (err) {}
+                try { if (!e.altKey && !isExc) return; e.preventDefault(); e.stopPropagation(); pick(g.key, e.altKey ? "turn" : false); } catch (err) {}
             });
             pinMenu(pill, g.key);
         }

@@ -3,8 +3,8 @@
 import { assert, wvT, Zotero } from "./outline-spec-shim";
 
 // Weavero's extracted outline, rules 7 and 8 (outline2.6; MJT 2026-11-24, from
-// YUM6RVCJ of his library: Prosperetti & Oguz 1993, "The Impact of Drops on
-// Liquid Surfaces and the Underwater Noise of Rain", Annu. Rev. Fluid Mech., a
+// a review article of 1993 in a journal of
+// Annual Reviews, a
 // scan). Its pack, rebuilt here as plain data: eleven heading blocks, all
 // capitals at one size (6.74 pt boxes) except "ACOUSTICS OF IMPACT" (8.08,
 // OCR'd taller), which Zotero's generator therefore nests under "THEORETICAL
@@ -23,7 +23,7 @@ describe("Weavero — Weavero's extracted outline, rules 7 and 8 (outline2.6)", 
         title: "The Impact of Drops on Liquid Surfaces and the Underwater Noise of Rain",
         creators: [{ lastName: "Prosperetti", firstName: "A." }, { lastName: "Oguz", firstName: "H. N." }],
     };
-    // [block index, page, box height, text]: YUM6RVCJ's heading blocks as Zotero stores them.
+    // [block index, page, box height, text]: that paper's heading blocks as Zotero stores them.
     const HEADS = [
         [2, 0, 62.27, "THE IMPACT OF DROPS ON LIQUID SURFACES AND THE UNDERWATER NOISE OF RAIN"],
         [6, 0, 6.74, "INTRODUCTION"], [37, 4, 6.74, "THE RAIN NOISE PARADOX ..."], [46, 5, 6.74, ". . . AND ITS RESOLUTION"],
@@ -66,7 +66,7 @@ describe("Weavero — Weavero's extracted outline, rules 7 and 8 (outline2.6)", 
     ];
     const flat = (tree?) => { const o = []; const w = (l?, d?) => { for (const n of l || []) { o.push([n.title, d]); w(n.items, d + 1); } }; w(tree, 0); return o; };
     const refsOf = (cat, out = new Set()) => { for (const e of cat) { if (e.ref) out.add(e.ref[0]); refsOf(e.children || [], out); } return out; };
-    /** The full pack for YUM6RVCJ's catalog; for a smaller one, only its own heading blocks. */
+    /** The full pack for that paper's catalog; for a smaller one, only its own heading blocks. */
     const build = (cat?, over?) => wv._wvOutlineBuild(cat, blocks(over, cat === CATALOG ? null : refsOf(cat)), PAGES, META);
 
     before(function () {

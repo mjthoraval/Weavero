@@ -5,10 +5,10 @@ import { assert, wvT } from "./outline-spec-shim";
 // Weavero's extracted outline, rule 12 refined (outline2.9; from the 2.7
 // test-base review): a line ending in a colon is a body sentence only when a
 // verb says so -- "Two possibilities exist:" (Sari & Piran 1995), "Cette journée
-// riche a permis d'aborder :" (Z9H8R8HS), "This chapter should be cited as:"
-// (IPCC). A noun phrase before a colon is a heading: WT4R66P5's bold "Mise en
+// riche a permis d'aborder :", "This chapter should be cited as:"
+// (IPCC). A noun phrase before a colon is a heading: a French text's bold "Mise en
 // œuvre de la méthodologie :" (French typography: a space before the colon,
-// French verbs read), Z9H8R8HS's "Le soldat lowtech (...) :", Schlichting's
+// French verbs read), "Le soldat lowtech (...) :",
 // "Boundary conditions of the first kind:". A line ending in a comma or a
 // semicolon stays a fragment (an index line).
 

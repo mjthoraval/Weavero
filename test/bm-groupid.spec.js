@@ -33,7 +33,13 @@ describe("Weavero — group bookmarks keyed by group ID (DEC-1)", function () {
         const kids = await IOUtils.getChildren(dir);
         return kids.filter((p) => /bookmarks\.json\.groupid-\d+\.bak$/.test(p)).sort();
     }
+    // A group's arrival changes the memory at once and writes the file after a copy of it: a case that waits for the first alone leaves a
+    // write that could land on the next case's file (one red in the suite of 2026-12-30, "not here yet" of a bookmark that was not loaded).
+    /** @type {Promise<unknown>[]} */
+    const arrivals = [];
     async function load(doc) {
+        await Promise.allSettled(arrivals.splice(0));
+        await (wv._bmWriteChain || Promise.resolve());
         await IOUtils.writeUTF8(path, JSON.stringify(doc, null, 2));
         wv._bmInitPromise = null; wv._bmDoc = null; wv._bmReadOnly = false;
         await wv._bmInit();
@@ -55,6 +61,8 @@ describe("Weavero — group bookmarks keyed by group ID (DEC-1)", function () {
         for (const m of ["_bmInit", "_bmPersist", "_bmFilePath", "_bmGroupKeysLoad", "_bmGroupResolver", "_bmTargetMissing"]) {
             if (typeof wv[m] !== "function") wvT.method("plugin." + m);
         }
+        const arrived = wvT.method("_bmGroupArrived");
+        wv._bmGroupArrived = function () { const p = arrived.call(this); arrivals.push(p); return p; };
         await wv._bmInit();
         await (wv._bmWriteChain || Promise.resolve());
         path = wv._bmFilePath();
@@ -70,6 +78,8 @@ describe("Weavero — group bookmarks keyed by group ID (DEC-1)", function () {
 
     after(async function () {
         if (!wv) return;
+        delete wv._bmGroupArrived;
+        await Promise.allSettled(arrivals.splice(0));
         await (wv._bmWriteChain || Promise.resolve());
         try { for (const b of await backups()) await IOUtils.remove(b); } catch (e) {}
         if (saved != null) await IOUtils.writeUTF8(path, saved);
@@ -195,6 +205,7 @@ describe("Weavero — group bookmarks keyed by group ID (DEC-1)", function () {
         doc.bookmarks.push({ id: P + "arr", type: "library", libraryID: next, groupID: id, label: "Three", created: "t" });
         doc.readerBookmarks[next + ":CCCCCCCC"] = { groupID: id, local: [{ id: P + "ap", type: "page", label: "p. 1" }], global: [] };
         await load(doc);
+        assert.isOk(rec(wv._bmDoc, P + "arr"), "fixture: the bookmark is loaded");
         assert.isTrue(wv._bmTargetMissing(rec(wv._bmDoc, P + "arr")), "fixture: not here yet");
         const g3 = new Zotero.Group();
         Object.assign(g3, { id, name: P + "Three", description: "", editable: true, filesEditable: true, version: 1, archived: false });

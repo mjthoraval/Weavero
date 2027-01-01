@@ -124,6 +124,10 @@ describe("Weavero — Remove Built Data (structure data and the caches built fro
         // No Cited by pass in the background while the spec measures and cleans (it writes in
         // cited-by/); the cases that need one stub _wvCbOn on.
         stub("_wvCbOn", () => false);
+        // References' read-ahead (refs.ts _wvRefsPreloadSoon) loads the Cited by index 8 s after References starts: armed by
+        // the file before this one, it can fall just after a cleaning here, and the index forgotten is there again, empty.
+        L.wvClearTimeout(wv._wvRefsPreloadT);
+        wv._wvRefsPreloadT = null;
         // Asserted (dev.99 triage, 2026-11-27): a pass an earlier spec left running for good
         // (refs-fulltext's, two pacing waits on one handle) made every case here wait this
         // minute out and then fail far from its cause.

@@ -42,7 +42,7 @@ describe("Weavero — the note page's bundle does not run in the empty page befo
         ne.mode = "edit";
         ne.viewMode = "library";
         ne.item = note;
-        return ne.querySelector("iframe");
+        return ne.querySelector("iframe#editor-view");
     };
     const drawn = (frame) => wvT.waitFor(() => {
         const d = frame.contentDocument;

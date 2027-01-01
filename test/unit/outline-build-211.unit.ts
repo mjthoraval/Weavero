@@ -2,7 +2,7 @@
 // libs, no Zotero (outline6 P2, outlinefix140 A4, 2026-12-20).
 import { assert, wvT, Zotero } from "./outline-spec-shim";
 
-// outline2.11 (MJT on 4C3CTP2L in 2.10: "Why is the whole line highlighted
+// outline2.11 (MJT on a scan in 2.10: "Why is the whole line highlighted
 // instead of just the outline text?"): a run-in entry sits on the box of its
 // own text -- the bold lead-in's characters up to its period, or the
 // characters before the em dash -- from the block's text map, one rect per

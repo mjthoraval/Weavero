@@ -11,7 +11,7 @@ import { wvPwAxisYears, wvPwBarPath, wvPwChart, wvPwChartSides, wvPwPicks, WV_PW
 import type { WvPwBar } from "../lib/people-works";
 import { wvRichTipHead, wvRichTipKeep } from "../lib/rich-tip";
 import type { WvRichTip } from "../lib/rich-tip";
-import { wvPpCutSay } from "./people-rest";
+import { wvPpCutSay } from "../lib/people-cut-say";
 import { WV_REFS_GREEN, WV_REFS_GREY, wvRefsDrawMark } from "./refs";
 
 /** The line at the works chart's top where the tallest bar's count is written (ppage140, MJT 2026-12-20 21:53 "Peak + 2

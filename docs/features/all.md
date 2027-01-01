@@ -8,7 +8,7 @@ description: "Every feature of Weavero, each with a link to the place that expla
 
 # Every feature
 
-The 110 features of Weavero, by the page that explains them.
+The 113 features of Weavero, by the page that explains them.
 
 ## References and Citing Papers
 
@@ -26,6 +26,10 @@ The 110 features of Weavero, by the page that explains them.
 - [Filter and sort of References and Citing Papers](references.md#the-references-section)
 - [Build Zotero's structure data for all PDFs](references.md#dialog-sdt-build): off until you turn it on
 - [Remove Built Data](references.md#dialog-sdt-clean)
+
+## The Connections window
+
+- [Connections window](connections.md)
 
 ## Reader outline
 
@@ -63,12 +67,17 @@ The 110 features of Weavero, by the page that explains them.
 - [Citations after Zotero links in notes](notes.md#citations-after-zotero-links)
 - [Addresses kept as plain text in notes](notes.md#web-addresses-you-do-not-want-as-links)
 
+## Suggested papers
+
+- [Suggested tab](suggested.md)
+
 ## Researchers and Citing My Work
 
 - [Researchers tab](researchers.md#the-researchers-tab)
 - [Data Sources: the online services Weavero may ask](researchers.md#settings-sources)
 - [Researchers strip at the top of an author search](researchers.md#finding-a-researcher)
 - [Citing My Work](researchers.md#citing-my-work)
+- [Researchers: the Connections tab, the map of a researcher's family and co-authors](researchers.md#people-map)
 
 ## Feeds
 

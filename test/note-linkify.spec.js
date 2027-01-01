@@ -35,7 +35,7 @@ describe("Weavero — note-editor bare-URL decoration", () => {
 
     function editorDoc() {
         for (const ne of doc.querySelectorAll("note-editor")) {
-            const f = ne.querySelector("iframe");
+            const f = ne.querySelector("iframe#editor-view");
             const d = f && f.contentDocument;
             if (d && d.querySelector(".ProseMirror")
                 && (d.body.textContent || "").includes(NEEDLE)) {
@@ -233,7 +233,7 @@ describe("Weavero — note-editor bare-URL decoration", () => {
             await ZP.selectItem(other.id);
             const got = await waitFor(() => {
                 for (const ne of doc.querySelectorAll("note-editor")) {
-                    const f = ne.querySelector("iframe");
+                    const f = ne.querySelector("iframe#editor-view");
                     const d = f && f.contentDocument;
                     // Its own URL: the view before it stays up for a moment,
                     // with the previous note's decorations.

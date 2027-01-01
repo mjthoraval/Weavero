@@ -94,6 +94,11 @@ Walk the high-risk surfaces (each has bitten before):
   triaged already (2026-12-08). A beta of security fixes: compare its delta
   with the maintainer's own security findings list (it matched 4 of 5 items
   at once, 2026-12-17).
+- Then run the maintainer's thread check, when present (the register's header
+  names the command): it lists the Zotero commits that link a thread or issue
+  of the register and that it does not name yet. Write each one there (its
+  sha, and whether it fixes the entry); done when it lists none. A passing gate or a skipped tripwire does not show that
+  Zotero has not fixed the bug.
 - The upstream-bugs register — for each entry, evaluate its "Retire when"
   line against the new version, after checking that the entry's status line
   is current (an entry said a change was not in the tree; it was); retire

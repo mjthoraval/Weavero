@@ -14,7 +14,7 @@ import { wvUnsavedAfter, wvUnsavedNotice } from "../lib/unsaved";
 import { wvRefWebCardText } from "../lib/ref-web";
 import { wvCoRefText } from "../lib/cited-online";
 import type { WvCoWhy, WvCoWork } from "../lib/cited-online";
-import { wvCkFile } from "../lib/cited-keep";
+import { wvCkFile, wvCkUntil } from "../lib/cited-keep";
 import type { WvCbEntryKey, WvCbIndex, WvCbSteps } from "../lib/ref-citedby";
 import type { WvRefIndex } from "../lib/ref-match";
 import { wvPsItemsSteps } from "../lib/paper-set";
@@ -67,7 +67,7 @@ export interface WvSgHost {
     _wvRowMenu(ctx: WvSgCtx, ids: number[], el: Element, o: { at: number[] }): void;
     _wvRowWebMenu(ctx: WvSgCtx, entry: WvRefsEntry, el: Element, o: { at: number[] }): void;
     _wvCbEntKeys(att: number, s: string): Promise<{ x: string[]; k: WvCbEntryKey[] } | null>;
-    _wvCbKeptOf(item: Zotero.Item): Promise<{ works: WvCoWork[]; date: string; part: boolean; unknown: boolean } | null>;
+    _wvCbKeptOf(item: Zotero.Item): Promise<{ works: WvCoWork[]; date: string; part: boolean; unknown: boolean; at: number; count: number } | null>;
     _wvCbOnlineLoad(item: Zotero.Item): Promise<boolean>;
     _wvCbOnlineState(id: number): { limited?: boolean; failed?: boolean; why?: WvCoWhy; unknown?: boolean } | undefined;
     _wvCbOnlineRow(list: Element, w: WvCoWork, draw: WvSgDraw, hit: WvRefsHit | null, opt: WvCbRowAs): HTMLElement;
@@ -88,13 +88,13 @@ export interface WvSgHost {
 }
 export const wvSgLive = (): WvSgHost | null => wvLivePlugin() as WvSgHost | null;
 
-/** What was counted for a set. `key`: which set, with what in it; `sig`: this count of it; what it was made from is in WvSlMade. `dois`: each paper's, "" for none; `cites`: OpenAlex's kept answers, by paper; `mine`: is a work of
+/** What was counted for a set. `key`: which set, with what in it; `sig`: this count of it; what it was made from is in WvSlMade. `dois`: each paper's, "" for none; `cites`: OpenAlex's kept answers, by paper, `until` when (ms); `mine`: is a work of
  *  OpenAlex's in one of the libraries; `day`: of the oldest answer used; `away`: the library whose set-aside papers are
  *  left out (wvSgLibName), `outs`: the rows that are; `own`: of one paper with those linked to it, what it cites or is
  *  cited by, left out. `came`, `merged`: what OpenAlex gave, numbered as it comes in, and the last of it that `rows` have. */
 export interface WvSgCalc extends WvSlMade {
     key: string; sig: string; away: string; refs: WvSlRefs; names: Map<string, WvSlCited>; dois: string[];
-    cites: Map<number, { works: WvCoWork[]; day: string; part: boolean }>; mine: Map<string, boolean>; near: number; left: { papers: number[]; requests: number }; day: string; own: WvSgLess | null;
+    cites: Map<number, { works: WvCoWork[]; day: string; part: boolean; until: number }>; mine: Map<string, boolean>; near: number; left: { papers: number[]; requests: number }; day: string; own: WvSgLess | null;
     texts: Map<string, string>; who: Map<number, { cite: string; whole: string }>; rows: WvSgRow[] | null;
     outs: { rows: WvSgRow[]; no: WvSgOut; out: Set<WvSgRow> } | null; came: number; merged: number;
 }
@@ -241,8 +241,8 @@ export async function wvSgCalc(base: WvSgBase, win: Window, me: Me, was: WvSgCal
 }
 
 /** What cites paper `i`, into `c`: in its rows once they are merged (wvSgMerge). */
-export function wvSgAnswerIn(c: WvSgCalc, i: number, a: { works: WvCoWork[]; date: string; part: boolean }): void {
-    c.cites.set(i, { works: a.works, day: a.date, part: a.part });
+export function wvSgAnswerIn(c: WvSgCalc, i: number, a: { works: WvCoWork[]; date: string; part: boolean; unknown: boolean; at: number; count: number }): void {
+    c.cites.set(i, { works: a.works, day: a.date, part: a.part, until: wvCkUntil(a) });
     c.came++;
 }
 /** OpenAlex's answers kept on disk, those `c` has not: what cites the papers, what is similar to them. */

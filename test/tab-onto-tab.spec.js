@@ -93,8 +93,25 @@ describe("Weavero — a tab dropped on another tab makes a group", function () {
             assert.lengthOf(made, 1, "one new group");
             assert.equal(stamp(a), stamp(b));
             assert.notOk(stamp(items[2]));
+            assert.isAbove(ZT._tabs.indexOf(tabOf(a)), ZT._tabs.indexOf(tabOf(b)), "the dragged one after the other");
             // As before, for the other side.
             ungroup([a, b], made);
         });
     }
+
+    // ChatGPT review 07-01A 8, 2026-12-31. The drop itself, without the pointer: Zotero's own move, at the end of a drag, can hide it.
+    for (const [from, to] of [[0, 1], [0, 2], [2, 0], [2, 1]]) it("tab " + (from + 1) + " of three dropped on tab " + (to + 1) + ": right after it, the third where it was", function () {
+        const had = groups(), row = items.slice().sort((p, q) => ZT._tabs.indexOf(tabOf(p)) - ZT._tabs.indexOf(tabOf(q)));
+        const a = row[from], b = row[to];
+        const want = row.filter((it) => it !== a);
+        want.splice(want.indexOf(b) + 1, 0, a);
+        wv._wvTabGroupCreateFromDrop(win, tabOf(b).id, tabOf(a).id);
+        try {
+            const now = row.slice().sort((p, q) => ZT._tabs.indexOf(tabOf(p)) - ZT._tabs.indexOf(tabOf(q)));
+            assert.deepEqual(now.map((it) => row.indexOf(it) + 1), want.map((it) => row.indexOf(it) + 1), "the tabs' order");
+            assert.isOk(stamp(a));
+            assert.equal(stamp(a), stamp(b), "one group");
+        }
+        finally { ungroup([a, b], groups().filter((g) => !had.includes(g))); }
+    });
 });

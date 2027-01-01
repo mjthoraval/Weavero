@@ -113,6 +113,8 @@ describe("Weavero — bookmark filter: the Kind and Place rows", function () {
         click(bar.querySelector('[data-wv-kind="collection"]'), true);
         assert.deepEqual(listIDs(), ["wvbmk-l1", "wvbmk-l2"], "Alt+click: everything but the collection");
         assert.equal(bar.querySelector('[data-wv-kind="collection"]').getAttribute("data-excluded"), "true");
+        click(bar.querySelector('[data-wv-kind="collection"]'));
+        assert.isFalse(wv._bmChipsOnOf(fs()), "a plain click on the excluded kind takes it off");
         clearChips();
         bar = render();
         assert.isNull(bar.querySelector("[data-selected], [data-excluded]"), "cleared");
@@ -136,6 +138,8 @@ describe("Weavero — bookmark filter: the Kind and Place rows", function () {
         assert.deepEqual(listIDs(), ["wvbmk-g"], "the group only");
         click(bar.querySelector('[data-wv-place="' + G.libraryID + '"]'), true);
         assert.deepEqual(listIDs(), ["wvbmk-c", "wvbmk-l1", "wvbmk-l2"], "Alt+click: all but the group's");
+        click(bar.querySelector('[data-wv-place="' + G.libraryID + '"]'));
+        assert.isFalse(wv._bmChipsOnOf(fs()), "a plain click on the excluded place takes it off");
         clearChips();
     });
 

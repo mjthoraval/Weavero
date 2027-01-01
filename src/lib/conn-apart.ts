@@ -29,7 +29,8 @@ export function wvCaComes(g: Pick<WvCdGraph, "off" | "to" | "way">, apart: Itera
 export const wvCaNear = (comes: Map<number, number>, i: number, n: number): boolean => { const at = comes.get(i); return at !== undefined && at <= n; };
 /** Those of `pass` in the band with the nearest `n` on the map, whatever filters these; and those one looks at, `kept`. As many as are drawn. */
 export function wvCaShown(comes: Map<number, number>, pass: number[], n: number, kept: number[] = []): number[] {
-    const ok = new Set(pass), on = new Set(Array.from(comes.keys()).filter((i) => ok.has(i) && (wvCaNear(comes, i, n) || kept.includes(i))).slice(0, WV_CA_MOST));
+    // What one looks at first: the others leave when they are too many.
+    const ok = new Set(pass), all = Array.from(comes.keys()).filter((i) => ok.has(i)), on = new Set([...new Set([...all.filter((i) => kept.includes(i)), ...all.filter((i) => wvCaNear(comes, i, n))])].slice(0, WV_CA_MOST));
     return pass.filter((i) => on.has(i));
 }
 
@@ -91,23 +92,28 @@ function round(turns: number[], X: number, Y: number, from: number[]): { at: Arr
 }
 
 /** By the years: at `xs` in a band `wide` high from the top, in its middle, in two rows beside it where one would put a dot far from its
- *  year; moved to the right as far as the dots before need. */
-export function wvCaLane(xs: number[], wide: number): Array<[number, number]> {
-    const one = lane(xs, [wide / 2]);
-    return one.late <= LATE * STEP ? one.at : lane(xs, [wide / 2 - HALF, wide / 2 + HALF]).at;
+ *  year; moved to the right as far as the dots before need, and back to the left where the row would leave the map, `w` wide. */
+export function wvCaLane(xs: number[], wide: number, w = Infinity): Array<[number, number]> {
+    const one = lane(xs, [wide / 2], w);
+    return one.late <= LATE * STEP ? one.at : lane(xs, [wide / 2 - HALF, wide / 2 + HALF], w).at;
 }
-function lane(xs: number[], rows: number[]): { at: Array<[number, number]>; late: number } {
-    const end = rows.map(() => -Infinity), at: Array<[number, number]> = xs.map(() => [0, 0]);
-    let late = 0;
+function lane(xs: number[], rows: number[], w: number): { at: Array<[number, number]>; late: number } {
+    const end = rows.map(() => -Infinity), at: Array<[number, number]> = xs.map(() => [0, 0]), row: number[][] = rows.map(() => []), rim = WV_CA_R + 1;
     for (const i of xs.map((_x, k) => k).sort((a, b) => xs[a] - xs[b] || a - b)) {
         let r = end.findIndex((e) => e <= xs[i]);
         if (r < 0) r = end.indexOf(Math.min(...end));
         const x = Math.max(xs[i], end[r]);
         end[r] = x + STEP;
-        late = Math.max(late, x - xs[i]);
         at[i] = [x, rows[r]];
+        row[r].push(i);
     }
-    return { at, late };
+    for (const l of row) {
+        // More than the whole width has room for: closer to each other.
+        const step = Math.min(STEP, (w - 2 * rim) / Math.max(1, l.length - 1));
+        let most = w - rim;
+        for (const i of l.reverse()) { at[i][0] = most = Math.min(at[i][0], most); most -= step; }
+    }
+    return { at, late: Math.max(0, ...xs.map((x, i) => Math.abs(at[i][0] - x))) };
 }
 
 /** Does the box `b` touch the band around the ellipse S? Not when it is wholly inside the band's inner edge or wholly outside its outer one.

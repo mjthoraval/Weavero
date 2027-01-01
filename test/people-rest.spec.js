@@ -255,12 +255,12 @@ describe("Weavero — Researchers: the publications read to the end", function (
         await part();
         const c = await cache();
         assert.deepEqual([c.works.length, c.worksCount, c.worksFrom], [600, TOTAL, 2004]);
-        await until(() => said(), "the line");
+        await until(() => said() && main().querySelector(".wv-pp-wtable"), "the line, and the list under it");
         assert.strictEqual(said(), "600 of 1,000 publications read from OpenAlex, back to 2004");
         assert.include(plain(line().title), "Of 2004, some may be missing too");
         assert.strictEqual(txt(act("rest")), "Read the Rest");
-        const l = line().getBoundingClientRect(), bar = main().querySelector(".wv-pp-wtable").getBoundingClientRect();
-        assert.isTrue(l.left >= bar.left - 1 && l.right <= bar.right + 1 && l.width > 100, "whole, inside the list's width");
+        const l = line().getBoundingClientRect(), bar = line().closest(".wv-pp-overview").getBoundingClientRect();
+        assert.isTrue(l.left >= bar.left - 1 && l.right <= bar.right + 1 && l.width > 100, "whole, inside the Overview's width");
         // The three older papers of the library are listed too: 603.
         assert.deepEqual([words("all"), words("lib"), words("oa")], ["Listed 603", "In Your Libraries 5", "Only Online 598+"]);
         for (const p of ["all", "oa"]) assert.include(plain(chip(p).title), "600 of OpenAlex’s 1,000 publications were read, back to 2004");

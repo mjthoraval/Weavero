@@ -23,7 +23,7 @@ describe("lib/ref-people -- wvRefPeople()", () => {
     });
     it("a long entry that is all names ends", () => {
         const t0 = Date.now(), got = wvRefPeople(Array.from({ length: 400 }, (_, i) => "Smitt" + "abcdefghij"[i % 10] + ", J.").join(", "));
-        expect(got).to.have.length(50);
+        expect(got).to.have.length(120);
         expect(Date.now() - t0).to.be.below(200);
     });
 });

@@ -224,6 +224,46 @@ describe("Weavero — the locked section Connections fills its height", function
         await lock(733);
     });
 
+    it("higher by a little each time, and lower then higher: the same rows, in the same order, as drawn anew at that height", async function () {
+        const keys = () => ["references", "citing"].map((k) => rows(k).map((r) => r.getAttribute("data-wv-conn-row") || text(r)).join("\n")), seen = [];
+        await lock(560);
+        // Drawn anew: a list keeps the heights of the rows it once had, and the cases above had it at 1000 px. Only a row not yet measured shows the fault.
+        host().replaceChildren();
+        wv._wvConnSecBuild(body(), P);
+        const first = rows("references")[0];
+        for (let h = 560; h <= 740; h += 12) { await lock(h); seen.push(["grown to ", h, keys()]); }
+        for (const h of [900, 520, 960, 620]) { await lock(h); seen.push(["then ", h, keys()]); }
+        assert.isAbove(new Set(seen.map((x) => x[2].join())).size, 4, "the rows changed on the way");
+        assert.isTrue(rows("references")[0] === first && first.isConnected, "one list all the way, not drawn anew");
+        for (const [what, h, got] of seen) {
+            await lock(h);
+            host().replaceChildren();
+            wv._wvConnSecBuild(body(), P);
+            assert.deepEqual(got, keys(), what + h);
+        }
+        await lock(733);
+    });
+
+    it("made higher by the hand, on its divider: no row is left out", async function () {
+        const keys = () => ["references", "citing"].map((k) => rows(k).map((r) => r.getAttribute("data-wv-conn-row") || text(r)).join("\n"));
+        await lock(560);
+        host().replaceChildren();   // as when the paper is selected: no row measured yet but its own
+        wv._wvConnSecBuild(body(), P);
+        const first = rows("references")[0], from = rows("references").length + rows("citing").length;
+        const p = sec(), r = box(p), x = r.left + r.width / 2, y = r.top + 2, to = (type, dy, buttons) => (type === "mousedown" ? p : win.document.documentElement).dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, clientX: x, clientY: y + dy }));
+        to("mousedown", 0, 1);
+        for (let dy = -12; dy >= -180; dy -= 12) { to("mousemove", dy, 1); await new Promise((res) => win.requestAnimationFrame(() => win.requestAnimationFrame(res))); }
+        to("mouseup", -180, 0);
+        await wvT.sleep(200);   // fixed-wait: the height is kept.
+        const got = keys(), was = said();
+        assert.isAbove(rows("references").length + rows("citing").length, from, "more rows than before: " + was);
+        assert.isTrue(rows("references")[0] === first && first.isConnected, "one list all the way, not drawn anew");
+        host().replaceChildren();
+        wv._wvConnSecBuild(body(), P);
+        assert.deepEqual(got, keys(), "as drawn anew at that height: " + was);
+        await lock(733);
+    });
+
     it("a height that has no room for the usual rows: those are there, and it scrolls", async function () {
         await lock(160);
         assert.strictEqual(counts(), "4/4");
@@ -297,8 +337,8 @@ describe("Weavero — the locked section Connections fills its height", function
 
     /** How often the section is built, and its lines and rows change, while `run` goes and until nothing has for a second. */
     const work = async (run) => {
-        const own = Object.prototype.hasOwnProperty.call(wv, "_wvConnSecBuild"), was = wv._wvConnSecBuild, n = { builds: 0, rows: 0 };
-        wv._wvConnSecBuild = function (...a) { n.builds++; return was.apply(this, a); };
+        const own = Object.prototype.hasOwnProperty.call(wv, "_wvConnSecBuild"), was = wv._wvConnSecBuild, n = { builds: 0, rows: 0, by: /** @type {string[]} */ ([]) }, t0 = Date.now();
+        wv._wvConnSecBuild = function (...a) { n.builds++; n.by.push((Date.now() - t0) + " ms: " + String(new Error().stack).split("\n").slice(1, 5).map((l) => l.replace(/@.*$/, "")).join(" < ")); return was.apply(this, a); };
         const mo = new win.MutationObserver((l) => { n.rows += l.reduce((k, m) => k + Array.from(m.addedNodes).filter((x) => x.nodeType === 1 && (x.matches(".wv-refs-sec-row, .wv-bl-row, .wv-cs-row") || x.classList.contains("wv-conn-kind"))).length, 0); });
         mo.observe(body(), { childList: true, subtree: true });
         try {
@@ -341,7 +381,7 @@ describe("Weavero — the locked section Connections fills its height", function
         for (const [who, it] of [["many", P], ["few", Q]]) {
             await zp.selectItem(it.id);
             await until(() => rows("references").length >= 3, who);
-            await wvT.sleep(500);   // fixed-wait: what comes after it.
+            await work(async () => {});   // What comes after it: a late answer draws the section once more.
             Zotero.Prefs.clear(HEIGHTS);
             const n = await work(async () => { wv._wvPaneLockSetPref("library", [CONN]); wv._wvPaneLockApplyAll(); });
             const h = box(sec()).height, r = said();
@@ -378,7 +418,7 @@ describe("Weavero — the locked section Connections fills its height", function
             await until(() => counts() === "4/4", "unlocked");
             assert.deepEqual(keys(), now, "its first four");
         }
-        finally { wv._wvLfSetSort("connReferences", was || "mine"); await lock(0); await lit(""); }
+        finally { wv._wvLfSetSort("connReferences", was || "paper"); await lock(0); await lit(""); }
     });
 
     it("the time of one drawing, locked at 733 px, two long lists: written down (section-lock/times-z<major>.json)", async function () {
@@ -404,6 +444,33 @@ describe("Weavero — the locked section Connections fills its height", function
         if (out) { await IOUtils.makeDirectory(PathUtils.join(out, "section-lock"), { createAncestors: true }); await IOUtils.writeUTF8(PathUtils.join(out, "section-lock", "times-z" + String(Services.appinfo.version).split(".")[0] + ".json"), JSON.stringify(took, null, 1)); }
         await lit("");
         assert.isBelow(took["locked, 733 px"].median, 500, JSON.stringify(took));
+    });
+
+    // The master, 2026-12-31: a new pane's first word on its size draws it at once; a locked section too, and once.
+    it("a locked section's new pane, as wide as the last or not: drawn once, once more for another width, then no more", async function () {
+        const got = [], loops = [], loop = (e) => { if (/ResizeObserver/.test(String(e.message))) loops.push(e.message); };
+        await lit("references,citing");
+        await lock(733);
+        win.addEventListener("error", loop);
+        try {
+            for (const [known, w, times] of [[330, 330, 1], [330, 300, 1], [330, 200, 2], [200, 330, 2]]) {
+                const h = host(), b = body(), name = known + " px known, " + w + " there";
+                h.style.width = known + "px";
+                await wvT.sleep(500);   // fixed-wait: the watch on its size.
+                const n = await work(async () => {
+                    wv._wvConnSecInit({ body: b, doc: win.document, setSectionButtonStatus: () => {} });
+                    h.replaceChildren();
+                    h.style.width = w + "px";
+                    wv._wvConnSecBuild(b, P);
+                });
+                assert.strictEqual(n.builds, times, name + ": drawn");
+                assert.match(counts(), /^\d+\/\d+$/, name + ": both lists");
+                assert.deepEqual(loops, [], name + ": said by the window");
+                got.push(known + ">" + w + ": " + n.builds + ", " + said());
+            }
+        }
+        finally { win.removeEventListener("error", loop); host().style.width = ""; await lit(""); await lock(733); }
+        this.test.title += " (" + got.join("; ") + ")";
     });
 
     it("beside a PDF, in a tab and in a window of its own: the same", async function () {

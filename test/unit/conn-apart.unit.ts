@@ -71,6 +71,9 @@ describe("lib/conn-apart", function () {
     it("as many as are drawn, the first to come; those a filter lets in after them move none", function () {
         const comes = new Map(Array.from({ length: 300 }, (_x, i): [number, number] => [i, i + 1])), pass = Array.from({ length: 300 }, (_x, i) => 299 - i);
         assert.sameMembers(wvCaShown(comes, pass, 600), Array.from({ length: WV_CA_MOST }, (_x, i) => i));
+        const one = wvCaShown(comes, pass, 600, [250]);
+        assert.lengthOf(one, WV_CA_MOST);
+        assert.include(one, 250, "what one looks at stays, however late it comes");
         const turns = Array.from({ length: 200 }, (_x, i) => (i * 0.37) % 0.4), few = wvCaRound(turns.slice(0, WV_CA_MOST), 600, 300);
         assert.deepEqual(wvCaRound(turns, 600, 300, WV_CA_MOST).slice(0, WV_CA_MOST), few);
     });
@@ -90,6 +93,22 @@ describe("lib/conn-apart", function () {
         const [X, Y] = [500, 200];
         for (const [x, y] of wvCaRound([0, 0.1, 0.1, 0.35, 0.6, 0.9], X, Y)) assert.closeTo(Math.hypot(x / (X + (WV_CA_FROM + WV_CA_TO) / 2), y / (Y + (WV_CA_FROM + WV_CA_TO) / 2)), 1, 1e-9);
         assert.deepEqual(wvCaLane([10, 200, 205], 30).map((p) => p[1]), [15, 15, 15]);
+    });
+    it("by the years, many of the last ones: wholly inside the map, none on another, in the order of their years", function () {
+        const W = 600, last = 586, inside = (got: Array<[number, number]>, w: number) => { for (const [x] of got) assert.isTrue(x - WV_CA_R - 0.65 > 0 && x + WV_CA_R + 0.65 < w, `${x} in ${w}`); };
+        const clear = (got: Array<[number, number]>) => { for (let i = 0; i < got.length; i++) for (let k = 0; k < i; k++) assert.isAbove(Math.hypot(got[i][0] - got[k][0], got[i][1] - got[k][1]), 2 * WV_CA_R); };
+        const three = wvCaLane([last, last, last], 30, W);
+        inside(three, W); clear(three);
+        const crowd = Array.from({ length: 40 }, (_x, i) => 540 + (i % 5) * 11.5), many = wvCaLane([100, ...crowd], 30, W);
+        inside(many, W); clear(many);
+        assert.strictEqual(many[0][0], 100, "far from them: at its year");
+        for (const y of [...new Set(many.map((p) => p[1]))]) {
+            const row = many.map((p, i) => ({ x: p[0], of: [100, ...crowd][i], y: p[1] })).filter((p) => p.y === y).sort((a, b) => a.x - b.x);
+            for (let i = 1; i < row.length; i++) assert.isAtLeast(row[i].of, row[i - 1].of);
+        }
+        assert.deepEqual(wvCaLane([10, 200, 205], 30, W), wvCaLane([10, 200, 205], 30), "with room, nothing moves");
+        // As many as are drawn, on a narrow map: closer to each other, still all of them on it.
+        inside(wvCaLane(Array.from({ length: WV_CA_MOST }, () => 386), 30, 400), 400);
     });
     it("words touch the band when any part of them does: not inside it, not outside it; at any size", function () {
         const S = { x: 400, y: 300, X: 300, Y: 200 }, box = (x: number, y: number) => ({ x, y, w: 80, h: 18 });

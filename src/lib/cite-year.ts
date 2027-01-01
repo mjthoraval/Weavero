@@ -64,6 +64,12 @@ export function wvYearOfAnother(entry: WvYearEntry, names: WvYearNames): boolean
     if (!keys.every(has)) return true;
     if (!entry.sure || entry.etAl) return false;
     // "Marlo et Orbel (2012)", "Marlo/Orbel (2012)": read as Orbel alone, the entry's first author stands before.
-    if (authors.indexOf(keys[0]) > 0) return !letters(names.before).includes(authors[0]) && !loose(names.before).includes(loose(authors[0]));
-    return names.etAl && authors[0] === keys[0] && authors.length < 3 && !/\.\s?\.\s?\.|…/.test(entry.text) && !authors.some((a) => MANY.test(a));
+    // A year ends another citation: "Marlo et al. 2012; Orbel & Tann 2012", "Marlo (2010, 2012), Orbel (2012)"; a semicolon
+    // alone parts the co-authors of one: "(MARLO; ORBEL, 2012)".
+    const near = names.before.replace(/^[^]*\d[a-z]?\s?[)\];]/u, "");
+    if (authors.indexOf(keys[0]) > 0) return !letters(near).includes(authors[0]) && !loose(near).includes(loose(authors[0]));
+    if (!names.etAl || authors.length > 2 || /\.\s?\.\s?\.|…/.test(entry.text) || authors.some((a) => MANY.test(a))) return false;
+    // "et al." is no work of one author, nor of two -- also where the name is a given name of one of the two:
+    // "Orbel et al." and "Rowan Fenwick and Orbel Tamsin" (27 links of one survey, 2026-12-30).
+    return authors[0] === keys[0] || (authors.length === 2 && !authors.some((a) => loose(a).includes(loose(keys[0]))));
 }

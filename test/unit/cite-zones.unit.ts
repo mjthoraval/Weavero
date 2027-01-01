@@ -14,7 +14,9 @@ import { expect } from "chai";
 // Node's own modules: tsconfig types the Zotero runner's world, without @types/node.
 // @ts-ignore
 import { readFileSync } from "node:fs";
-import { wvCiteZonesHidden, wvCiteZonesNear, wvCiteZonesPlan } from "../../src/lib/cite-zones";
+// @ts-ignore
+import { spawnSync } from "node:child_process";
+import { WV_CZ_CUT_MAX, WV_CZ_HAIR, wvCiteZonesApart, wvCiteZonesHidden, wvCiteZonesNear, wvCiteZonesPlan } from "../../src/lib/cite-zones";
 import type { WvCzChar, WvCzOverlay } from "../../src/lib/cite-zones";
 
 type Cite = [string, "final" | "draft", number, number, number, number];
@@ -41,6 +43,52 @@ function kept(p: FxPage, order: "as-is" | "reversed" = "as-is"): { dropped: stri
     cites.forEach((c, i) => (plan[i] === null ? dropped : left).push(c[0] + " " + c[1] + " @" + Math.round(c[2]) + "," + Math.round(c[3])));
     return { dropped, left };
 }
+
+/** A random page: lines of words at sizes and heights of all kinds (raised marks, two columns, a second copy a few points off, characters of
+ *  no height or no number, their edges on the rows' edges, 6 pt), names, "et al." and citations cut from them in pieces. */
+function randomPage(seed: number): { ovs: WvCzOverlay[]; chars: WvCzChar[] } {
+    let s = seed;
+    const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+    const pick = <T>(l: T[]): T => l[Math.floor(rnd() * l.length)];
+    const names = ["Orbel", "Fenwick", "van", "Le", "Quillop", "Westrim", "O'Tamsin", "D."];
+    const words = ["beads", "in", "the", "tray", "and", "&", "et", "al.", "(2015)", "[7]", "[12,", "13]", "2015", "(", ")", "as"];
+    const chars: WvCzChar[] = [], ovs: WvCzOverlay[] = [];
+    const lines = 6 + Math.floor(rnd() * 30);
+    for (let l = 0; l < lines; l++) {
+        const fs = pick([7, 9, 10, 12, 20]), x0 = pick([50, 310]), y = rnd() < 0.5 ? 6 * Math.floor(rnd() * 120) : 700 * rnd(), fn = pick(["ABCDEF+SerifPro", "GHIJKL+DraftSans", ""]);
+        let x = x0;
+        for (let w = 0; w < 9; w++) {
+            const t = rnd() < 0.45 ? pick(names) : pick(words), from = x, up = rnd() < 0.1 ? fs * 0.4 : 0;
+            for (const c of t) {
+                const h = rnd() < 0.02 ? 0 : rnd() < 0.02 ? -fs : fs;
+                chars.push({ c, r: rnd() < 0.005 ? [NaN, NaN, NaN, NaN] : [x, y + up, x + fs / 2, y + up + h], fs, fn });
+                x += fs / 2;
+            }
+            if (/[\d[(]|al/.test(t) || rnd() < 0.15) {
+                const k = Math.floor(rnd() * 4), cut = rnd() < 0.3 ? fs / 2 : 0;
+                ovs.push({ type: "citation", source: "sdt", sig: "R" + k, rects: [[from, y + up, x - cut, y + up + fs]], refText: pick(["Orbel, D., Fenwick, A. 2015 Beads.", "van Quillop, B. & Westrim, C. 2014 Trays.", "O'Tamsin, D.; Le Orbel, A. (2013) Wax."]), added: rnd() < 0.2 });
+            }
+            if (rnd() < 0.1) ovs.push({ type: "internal-link", source: "annotation", sig: "", rects: [[from, y, x, y + fs]], refText: "" });
+            x += pick([0, fs * 0.1, fs * 0.3, fs * 0.3, fs * 1.4]);
+        }
+    }
+    return { ovs, chars };
+}
+
+describe("lib/cite-zones -- the characters by their height (czread370)", () => {
+    it("250 random pages, and Liu's: the plan is the one made over every character", function () {
+        this.timeout(60000);
+        let cites = 0, moved = 0, gone = 0;
+        const same = (ovs: WvCzOverlay[], chars: WvCzChar[], what: string) => {
+            const now = wvCiteZonesPlan(ovs, chars);
+            expect(now, what).to.deep.equal(wvCiteZonesPlan(ovs, chars, true));
+            ovs.forEach((o, i) => { if (o.type === "citation") { cites++; if (now[i] === null) gone++; else if (now[i]) moved++; } });
+        };
+        for (let k = 1; k <= 250; k++) { const p = randomPage(k); same(p.ovs, p.chars, "page " + k); }
+        for (const p of fx.pages) { const { ovs, chars } = page(p); same(ovs, chars, "Liu, page " + p.pageIndex); }
+        expect(Math.min(moved, gone), "stretched, and merged away: " + [cites, moved, gone].join(" ")).to.be.above(100);
+    });
+});
 
 describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text (WV-TEMP-CITEHIDDEN)", () => {
     it("page 2 of Liu et al. 2021: the draft's boxes on \"-II\" and \"e-II\" go, the printed [13] and [17] stay", () => {
@@ -156,10 +204,12 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
                 chars = chars.concat(P.chars, H.chars);
             }
             wvCiteZonesHidden(ovs, chars);   // the font-name memo filled, as on any page after the first
-            const t0 = Date.now();
-            const got = wvCiteZonesHidden(ovs, chars);
-            const ms = Date.now() - t0;
-            expect(got).to.deep.equal(want, "each hidden copy dropped, each printed citation and link kept");
+            let ms = Infinity;   // the least of ten calls: the first ones, or a busy computer, are slower; a slow check is slow in all
+            for (let k = 0; k < 10; k++) {
+                const t0 = performance.now(), got = wvCiteZonesHidden(ovs, chars);
+                ms = Math.min(ms, performance.now() - t0);
+                expect(got).to.deep.equal(want, "each hidden copy dropped, each printed citation and link kept");
+            }
             expect(ms, "ms for 400 areas and 400 links").to.be.below(40);
         });
 
@@ -817,5 +867,62 @@ describe("lib/cite-zones -- a citation boxed twice by a hidden copy of the text 
             const plan = wvCiteZonesPlan([{ type: "citation", source: "sdt", sig: "R", rects: [area], refText: ref }, link], L);
             expect(plan).to.deep.equal([undefined, undefined]);
         });
+    });
+});
+
+// refpopup359, 2026-12-27: the popup of zotero/reader#265 gives nothing to a citation that crosses another.
+describe("lib/cite-zones -- a page with absurd positions", () => {
+    /** One step of the plan is a loop over places: run in a process of its own, which is stopped when it does not end. */
+    const ends = (what: string, at: number[][]) => {
+        const code = `const Z = await import(${JSON.stringify(new URL("../../src/lib/cite-zones.ts", import.meta.url).href)});
+            const at = ${JSON.stringify(at)}, chars = [..."Orbel (2015) [7]"].map((c, i) => ({ c, r: [40 + 5 * i, 300, 45 + 5 * i, 310], fs: 10, fn: "A" }));
+            for (const r of at) chars.push({ c: "7", r, fs: 10, fn: "A" });
+            const cit = (r) => ({ type: "citation", source: "sdt", sig: "a", rects: [r], refText: "Orbel 2015" });
+            const ovs = [...at.map(cit), cit([105, 300, 120, 310]), { type: "internal-link", source: "annotation", sig: "", rects: [[105, 300, 120, 310]], refText: "" }, ...at.map((r) => ({ type: "internal-link", source: "annotation", sig: "", rects: [r], refText: "" }))];
+            console.log(JSON.stringify(${what}));`;
+        const r = spawnSync((globalThis as unknown as { process: { execPath: string } }).process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8", timeout: 20000 });
+        expect(r.error ? String(r.error.message) : "", what + ": it ends").to.equal("");
+        expect(r.stderr).to.equal("");
+        return JSON.parse(r.stdout);
+    };
+    const FAR = [[0, 1e17, 10, 1e17 + 64], [1e17, 300, 1e17 + 64, 310], [0, -1e17 - 64, 10, -1e17], [1e17, 1e17, 1e17 + 64, 1e17 + 64]];
+    it("the search for a hidden copy ends, and drops nothing", function () {
+        this.timeout(60000);
+        expect(ends("Z.wvCiteZonesHidden(ovs, chars)", FAR).some(Boolean)).to.equal(false);
+    });
+    it("the areas are worked out, as over every character", function () {
+        this.timeout(60000);
+        const [now, whole] = ends("[false, true].map((whole) => Z.wvCiteZonesPlan(ovs, chars, whole).map((x) => (x === undefined ? 0 : x)))", FAR.concat([[0, 1e10, 10, 1e10 + 20], [0, 2e4, 10, 9e4]]));
+        expect(now).to.deep.equal(whole);
+    });
+});
+
+describe("lib/cite-zones -- Weavero's citations set apart from their neighbours", () => {
+    const Z = (...rects: number[][]) => ({ rects, ours: false }), O = (...rects: number[][]) => ({ rects, ours: true });
+    it("a hair over the line below, or the next citation: ours stops at the neighbour's edge, Zotero's is never cut", () => {
+        const a = O([100, 120, 140, 130]), below = Z([90, 109, 150, 121]);
+        expect(wvCiteZonesApart([a, below])).to.deep.equal([[[100, 121, 140, 130]], null]);
+        expect(wvCiteZonesApart([below, a]), "in the other order").to.deep.equal([null, [[100, 121, 140, 130]]]);
+        expect(wvCiteZonesApart([a, Z([138.5, 120, 170, 130])])).to.deep.equal([[[100, 120, 138.5, 130]], null]);
+        expect(a.rects, "what was given stays").to.deep.equal([[100, 120, 140, 130]]);
+        expect(wvCiteZonesApart([Z([0, 0, 50, 10]), Z([49, 0, 90, 10])]), "two of Zotero's").to.deep.equal([null, null]);
+    });
+    it("both ours: one is cut, once; only the line that crosses", () => {
+        expect(wvCiteZonesApart([O([200, 134, 240, 144], [100, 120, 140, 130]), O([100, 109, 140, 121])])).to.deep.equal([[[200, 134, 240, 144], [100, 121, 140, 130]], null]);
+    });
+    it("a real overlap, or one that only touches, is left", () => {
+        expect(wvCiteZonesApart([O([100, 120, 140, 130]), Z([100, 109, 140, 120 + WV_CZ_HAIR + 0.1])])).to.deep.equal([null, null]);
+        expect(wvCiteZonesApart([O([100, 120, 140, 130]), Z([100, 109, 140, 120])])).to.deep.equal([null, null]);
+        expect(wvCiteZonesApart([O([100, 120, 140, 130])])).to.deep.equal([null]);
+    });
+    it("never more than a quarter of the width or height, in all", () => {
+        expect(WV_CZ_CUT_MAX).to.equal(0.25);
+        // 1.5 of 5 is over a quarter; 1.5 of 6 is a quarter.
+        expect(wvCiteZonesApart([O([100, 120, 105, 130]), Z([103.5, 120, 140, 130])])).to.deep.equal([null, null]);
+        expect(wvCiteZonesApart([O([100, 120, 106, 130]), Z([104.5, 120, 140, 130])])).to.deep.equal([[[100, 120, 104.5, 130]], null]);
+        // A neighbour on each side: the second cut would make 3 of 8.
+        expect(wvCiteZonesApart([O([100, 120, 108, 130]), Z([80, 120, 101.5, 130]), Z([106.5, 120, 140, 130])])).to.deep.equal([[[101.5, 120, 108, 130]], null, null]);
+        // A thin box inside ours: its far edge would take most of it.
+        expect(wvCiteZonesApart([O([100, 120, 140, 130]), Z([110, 120, 111, 130])])).to.deep.equal([null, null]);
     });
 });

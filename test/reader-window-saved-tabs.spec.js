@@ -53,6 +53,7 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
         for (const b of win.document.querySelectorAll(".wv-notice-toast")) wvT.lib().wvNoticeClose(b);   // not in the middle of a later spec
         // What the strip going off moved to the main window would come back with it in the next case.
         await wvT.lib().wvStoreRemove(wv._wvMigrationStorePath());
+        await wvT.collectReaderWindows();
     });
 
     after(async function () {
@@ -109,6 +110,24 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
         }
         finally { wv._wvOrphanReaderItemIDs = was.ids; wv._wvOrphanRestored = was.ran; }
         assert.deepEqual(got, want);
+    });
+
+    // A second reading of 1.4.0, 2026-12-31 (02-13A n. 4): the note as a further tab of a window this start has already
+    // brought back is not the saved window that begins with it.
+    it("a saved window whose first tab is a note that another window, back before it, has too: both come back", async function () {
+        const was = { ids: wv._wvOrphanReaderItemIDs, ran: wv._wvOrphanRestored }, want = [[A.id, note.id].sort(), [B.id, note.id].sort()];
+        const w = await openWindow(A);
+        assert.isOk(await wv._wvWTMountTab(w, note.id, { allowDuplicate: true, select: false, await: true }), "fixture: the note in the first window");
+        try {
+            await restoring({ [note.id]: entry(B) }, async () => {
+                wv._wvOrphanReaderItemIDs = [note.id];
+                wv._wvOrphanRestored = false;
+                await wv._wvWindowStoreRestoreOrphanReaderWindows();
+                await settled(deck, want);
+            });
+        }
+        finally { wv._wvOrphanReaderItemIDs = was.ids; wv._wvOrphanRestored = was.ran; }
+        assert.deepEqual(deck(), want);
     });
 
     /** `note` as an item of a library not loaded yet: its text is not in memory either (getAsync brings the
@@ -502,6 +521,21 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
                 });
             }
             finally { wv._wvUnclaimedReaderRestoreRan = was.ran; wv._wvOrphanReaderItemIDs = was.heads; wv._wvWTRestoreLoadPromise = was.load; }
+        });
+
+        it("and with its sidebar as it was saved", async function () {
+            const want = [[B.id, C.id].sort()], gone = 999999999;
+            const sidebar = () => newOnes("zotero:reader").map((w) => { const r = w._wvWT && (w._wvWT.tabs.find((t) => t.native) || {}).reader; return r && r._internalReader ? wv._wvWTReaderSidebar(r) : null; })[0] || {};
+            for (const sb of [{ open: true, width: 311 }, { open: false, width: 288 }]) {
+                await restoring({ [gone]: Object.assign(entry(B, C), { sb }) }, async () => {
+                    await wv._wvWTWindowWithoutHead(gone, wv._wvWTRestoreMap[gone]);
+                    assert.deepEqual(await settled(deck, want), want, "fixture: the window is back");
+                    await wvT.waitFor(() => sidebar().open === sb.open && sidebar().width === sb.width, 5000);
+                    assert.deepEqual(sidebar(), sb);
+                });
+                for (const w of newOnes("zotero:reader")) w.close();
+                await wvT.waitFor(() => !newOnes("zotero:reader").length, 10000);
+            }
         });
 
         it("a window that never comes: its entry is dropped at the limit, not before a disable stopped it", async function () {

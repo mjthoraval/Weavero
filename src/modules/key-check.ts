@@ -7,7 +7,7 @@
 // the answer's words are not shown nor logged.
 import { WV_KEY_CHECKS_PREF, WvKeyAnswer, WvKeyState, WvKeyVerdict, wvKeyAnswer, wvKeyKeep, wvKeyKept } from "../lib/key-check";
 import { WV_KEY_SERVICES, WvKeyService } from "../lib/key-services";
-import { wvHtmlEl } from "../lib/dom";
+import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
 import { wvAccelAny } from "../lib/keys";
 import { wvStr } from "../lib/l10n";
 import { wvLivePlugin } from "../lib/live";
@@ -92,6 +92,18 @@ class _KeyCheckMixin {
 
     /** NASA ADS for Settings: is it offered (in a build of that version), and the requests it says are left today. */
     _wvAdsNow(version?: string): { there: boolean; left: number | null } { return { there: wvAdThere(version), left: wvAdLeftNow() }; }
+    /** SciX in Settings (prefs/index.ts bindNetSources), once a pane: its field and its line in Data Sources are there only
+     *  where it is offered, and that line's words on the key lead to the field. */
+    _wvAdsPane(doc: Document): void {
+        const there = this._wvAdsNow().there, words = doc.getElementById("wv-src-g-ads");
+        for (const el of Array.from(doc.querySelectorAll("[data-wv-ads]"))) wvSetBoolAttr(el, "hidden", !there);
+        if (words) words.addEventListener("click", (e: Event) => {
+            if (!(e.target as Element).closest("a")) return;
+            e.preventDefault();
+            const P = live();   // a reload while Settings is open
+            if (P) P._wvKeyOpen("ads");
+        });
+    }
     /** The last word on the key in Settings now, and when. */
     _wvKeyLast(service: WvKeyService): { at: number; state: WvKeyVerdict } | null { return wvKeyKept(checks(), service, wvServiceKey(service)); }
 

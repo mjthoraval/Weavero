@@ -194,6 +194,34 @@ describe("Weavero — folders for saved searches, kept by Weavero", function () 
         finally { pop.remove(); }
     });
 
+    // Only the one under the pointer moved, the other selected ones stayed, without a word.
+    it("Move to Folder with several saved searches selected moves them all; none where the selection holds something else", async () => {
+        const doc = win.document, real = doc.getElementById("zotero-collectionmenu");
+        const menu = doc.createXULElement("menupopup");
+        doc.documentElement.appendChild(menu);
+        const rows = () => rowsOf().filter(x => x.kind === "search" && [made[1], made[2]].includes(x.r.ref));
+        /** The menu on the first of these rows, all of them selected (coll-menu.ts wvCollMenuRows). */
+        const open = (all) => { real._wvHidMenuRows = all; win._wvSfMenuTarget = { cv, index: rows()[0].i, at: Date.now() }; wv._wvSfColMenuShowing(win, menu); };
+        const entries = () => {
+            const pop = menu.querySelector("#wv-sf-colmenu-move > menupopup");
+            pop.dispatchEvent(new win.Event("popupshowing"));
+            return Array.from(pop.querySelectorAll("menuitem"));
+        };
+        try {
+            assert.lengthOf(rows(), 2, "fixture: Eta and Theta");
+            open(rows().map(x => x.r));
+            entries().find(x => x.getAttribute("label") === P + "Beta").doCommand();
+            await settle(() => { const s = shape(), b = s.indexOf("F1:Beta"); return b >= 0 && s.slice(b + 1, b + 4).join() === "S2:Eta,S2:Theta,S2:Zeta"; }, "both in Beta");
+            open(rows().map(x => x.r));
+            assert.equal(entries().find(x => x.getAttribute("label") === P + "Beta").getAttribute("disabled"), "true", "the folder both are in, greyed");
+            entries().find(x => x.getAttribute("data-wv-sf-target") === "@root").doCommand();
+            await settle(() => shape().includes("S1:Eta") && shape().includes("S1:Theta"), "both back at the top");
+            open([rows()[0].r, cv.getRow(cv.getRowIndexByID("L" + L))]);
+            assert.isNull(menu.querySelector("#wv-sf-colmenu-move"), "a library among them: no entry");
+        }
+        finally { real._wvHidMenuRows = null; win._wvSfMenuTarget = null; menu.remove(); }
+    });
+
     it("a drop of saved searches on a folder files them; on their library takes them out of folders; other drags are Zotero's", async () => {
         const theta = made[2];
         const fake = (ids, row) => ({

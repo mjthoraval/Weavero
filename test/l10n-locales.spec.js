@@ -46,7 +46,6 @@ describe("Weavero — translations: every locale file matches en-US", function (
             "file", "ftp", "msteams", "notion", "obsidian", "slack", "vscode", "zoom"]
             .map(s => ["weavero-pref-links-scheme-" + s + ".label", SCHEME])),
         "weavero-pref-links-scheme-msteams.tooltiptext": "a product name (Microsoft Teams)",
-        "weavero-filter-outline-zotero": "a product name (Zotero's own outline, outline2.4)",
         "weavero-menu-copy-as-bbt-bibtex.label": "Better BibTeX's format name",
         "weavero-menu-copy-as-bbt-biblatex.label": "Better BibTeX's format name",
         "weavero-pref-outline-size-px.label": "a size in pixels: a number and the unit px",
@@ -61,6 +60,8 @@ describe("Weavero — translations: every locale file matches en-US", function (
         "weavero-people-from-dated": "a source's name and a date",
         "weavero-people-s2-tip": "a source's name (Semantic Scholar), a date and an address",
         "weavero-people-ip-doi": "DOI, the same abbreviation (Zotero <locale> itemFields.DOI)",
+        "weavero-lo-lack-pdf": "the file format's name (the column Missing of the Library Overview)",
+        "weavero-lo-lack-doi": "DOI, the same abbreviation (Zotero <locale> itemFields.DOI)",
         "weavero-search-in-site": "the sites' names alone (CNKI, Wanfang, VIP, Baidu Scholar: Search In, chsearch140), as these languages write them",
         "weavero-people-note-window-title": "Zotero's own word for notes, the same in French (Zotero fr-FR pane-notes), and a name",
         "weavero-people-lt-edge-of": "a link's label, translated elsewhere, and a family name",
@@ -93,6 +94,7 @@ describe("Weavero — translations: every locale file matches en-US", function (
         },
         "de": {
             "Extras": "Zotero de menubar.ftl: the Tools menu is Extras",
+            "PDFs": "the file format's name, German writes PDFs too (the facts of the Library Overview)",
             "URLs": "Zotero de itemFields.url (URL)", "Reader:": "Zotero de preferences-reader-title",
             "Editor": "Zotero de zotero.dtd (Editor)", "Text": "Zotero de reader-text-annotation-short",
             "Name": "Zotero de new-collection-name", "Name:": "Zotero de new-collection-name",

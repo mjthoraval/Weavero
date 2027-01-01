@@ -21,6 +21,7 @@ describe("Weavero — the Researchers table goes quietly when the plugin stops",
         const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
         addon = await AddonManager.getAddonByID("weavero@mjthoraval");
         if (!addon) wvT.absent("the Weavero add-on in AddonManager");
+        for (const m of ["_wvLoOpen", "_wvLoViewOf", "_wvLoClose"]) wvT.method(m);
         win = Zotero.getMainWindow();
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         wv()._wvPeopleDB = null;
@@ -45,6 +46,29 @@ describe("Weavero — the Researchers table goes quietly when the plugin stops",
         v.sel = null; v.filter = "all"; v.view = "table"; v.fix = null;
         wv()._wvPeopleTabRender(win);
         assert.isOk(await wvT.waitFor(() => table(), 8000, 50), "fixture: the table shows its row");
+        await reloadedQuietly();
+    });
+
+    // The papers of the Library Overview (libover-papers.ts) are such a table, #wv-lo-ptbl (review of 1.4.0-libover.9, 2026-12-29).
+    it("the same with the papers of the Library Overview", async function () {
+        const it = new Zotero.Item("journalArticle"), file = PathUtils.join(Zotero.DataDirectory.dir, "weavero", "libover-tabs.json");
+        it.setField("title", "Wv a rim on screen");
+        await it.saveTx({ skipSelect: true });
+        try {
+            wv()._wvPeopleTabClose(win);
+            wv()._wvLoOpen(win, { scope: { lib: Zotero.Libraries.userLibraryID } });
+            assert.isOk(await wvT.waitFor(() => { const v = wv()._wvLoViewOf(win); return v && v.box.querySelector(".wv-lo-pvt .row[data-wv-lo-paper]"); }, 30000, 50), "fixture: the papers show");
+            await reloadedQuietly();
+        }
+        finally {
+            if (wv()) wv()._wvLoClose(win);
+            await it.eraseTx();
+            await IOUtils.remove(file, { ignoreAbsent: true });
+        }
+    });
+
+    /** The plugin reloaded: no removeChild error is logged meanwhile. */
+    async function reloadedQuietly() {
         // Heard as they are logged (prefs-pane-unload.spec.js): React reports the error through console.error
         // (the console API: ConsoleAPIStorage's log-event listener -- the old "console-api-log-event"
         // notification is gone from Firefox), a thrown one would reach the console service.
@@ -80,5 +104,5 @@ describe("Weavero — the Researchers table goes quietly when the plugin stops",
             try { if (newApi) storage.removeLogEventListener(apiListener); else Services.obs.removeObserver(apiObs, "console-api-log-event"); } catch (e) {}
         }
         assert.deepEqual(seen, [], "no removeChild error while the plugin stopped");
-    });
+    }
 });

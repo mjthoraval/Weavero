@@ -1,17 +1,23 @@
 // A count chip that filters its section (`.wv-scope-count`, its look in constants.ts): References' and Citing Papers' head
 // (refs.ts _wvRefsChipsDraw), and the one-section design's four kinds (connections.ts). A click shows that kind alone, a
-// click on another adds it, Alt+click hides one, the same gesture again undoes it.
+// click on another adds it, Alt+click hides one, a click brings a hidden one back (lib/tri-state.ts).
 
 import { wvStr } from "./l10n";
+import { wvTriLists } from "./tri-state";
+import type { WvTriHow } from "./tri-state";
 
 /** `inc` the kinds shown alone (none: all), `exc` the hidden ones. */
 export interface WvScopeState { inc: string[]; exc: string[] }
 
 /** The state after a click (`alt`: Alt+click) on the chip of `k`. */
 export function wvScopeNext(cur: WvScopeState, k: string, alt: boolean): WvScopeState {
-    const on = alt ? cur.exc : cur.inc, off = alt ? cur.inc : cur.exc;
-    const next = on.indexOf(k) >= 0 ? { on: on.filter((x) => x !== k), off } : { on: on.concat(k), off: off.filter((x) => x !== k) };
-    return alt ? { inc: next.off, exc: next.on } : { inc: next.on, exc: next.off };
+    return wvTriLists(k, cur.inc, cur.exc, alt);
+}
+
+/** The state after a click on a tile of a filter popup (lib/filter-tile.ts): as above, but never both at once: a value shown alone lets go of all the
+ *  hidden ones, a hidden one of all those shown. As the items filter's (filter.ts _toggleIncludeExclude); `how`: lib/tri-state.ts. */
+export function wvTileNext(cur: WvScopeState, k: string, how: WvTriHow): WvScopeState {
+    return wvTriLists(k, cur.inc, cur.exc, how, true);
 }
 
 /** Does a paper pass the chips? The kinds shown alone are alternatives, a hidden kind is out; "away" (only in another

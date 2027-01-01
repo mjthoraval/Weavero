@@ -5,7 +5,7 @@
 // print. The Latin counterparts stand beside them: what must NOT change.
 import { expect } from "chai";
 import { wvCbTextEntries, wvCbChunks } from "../../src/lib/ref-citedby";
-import { wvRefList, wvRefListTextUnreadable } from "../../src/lib/ref-list";
+import { wvRefList, wvRefListTextUnreadable, wvRefListTextUnreadableSteps } from "../../src/lib/ref-list";
 import { wvOaBeforeNote, wvOaFind, wvOaIsNote, wvOaNotes } from "../../src/lib/ref-other-article";
 import { wvTextAbsent, wvTextUnreadable } from "../../src/lib/text-unreadable";
 import { wvCfDocTargets, wvCfFindTargets, wvCfMatchPage, wvCfPrepare, wvCfStyle } from "../../src/lib/cite-find";
@@ -288,6 +288,17 @@ describe("chinese papers -- a text that cannot be read", () => {
     it("the structure's text is judged the same", () => {
         const doc = (t: string) => ({ content: [{ type: "paragraph", content: [{ text: t }] }] });
         expect([wvRefListTextUnreadable(doc(signs)), wvRefListTextUnreadable(doc(BODY)), wvRefListTextUnreadable(null)]).to.deep.equal([true, false, false]);
+    });
+    // Up to 123 ms in one piece for a long PDF without a list, as it opened (opening374, 2026-12-31).
+    it("a long document is judged with many places to stop, and the same", () => {
+        const words = "The drop spreads on the wall and recoils. ", block = (t: string) => ({ type: "paragraph", content: [{ text: t }] });
+        for (const [t, is] of [[words, false], [signs, true]] as Array<[string, boolean]>) {
+            const s = { content: Array.from({ length: 900 }, () => block(t.repeat(Math.ceil(400 / t.length)))) }, g = wvRefListTextUnreadableSteps(s);
+            let stops = 0, r = g.next();
+            for (; !r.done; r = g.next()) stops++;
+            expect([r.value, wvRefListTextUnreadable(s)]).to.deep.equal([is, is]);
+            expect(stops).to.be.above(18);
+        }
     });
     it("letters lost among the signs are no words: unreadable", () => {
         expect(wvTextUnreadable("a'()*+,-.b /012()3'4c5 d67+89(k ".repeat(60))).to.equal(true);

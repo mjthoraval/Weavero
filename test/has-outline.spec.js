@@ -6,9 +6,8 @@
 // The contract worth locking is the scope of the promise: this filter
 // answers only for outlines the user curated, NEVER for a document's own
 // embedded or extracted outline. Those can only be known by parsing each
-// PDF (the dev outline-eval scan), so a tile claiming them would answer
-// "no" for every unscanned file -- which is why the label says Weavero
-// and the dev facets keep the scanned sources.
+// PDF, so a tile claiming them would answer "no" for every file not yet
+// opened -- which is why the label says Weavero.
 
 describe("Weavero — Has Weavero Outline filter", () => {
     let wv, savedHasCurated;

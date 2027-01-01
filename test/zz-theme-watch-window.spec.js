@@ -8,7 +8,7 @@
 // while a second window was the most recent kept that window, closed, for
 // the session -- and stopped hearing theme changes (end of a full
 // 11.0-beta.4 run: plugin -> _uiThemeMq -> the closed window). Named zz-:
-// it reloads the plugin.
+// it reloads the plugin. Since 2026-12-30 each main window has a watch of its own.
 describe("Weavero — the theme watch is not left on a closed window", function () {
     this.timeout(180000);
     const Cu = Components.utils;
@@ -32,7 +32,7 @@ describe("Weavero — the theme watch is not left on a closed window", function 
     // A case that failed before its own close().
     afterEach(() => wvT.closeMainWindowsBut([A]));
 
-    it("a plugin started while a second window was the most recent moves its theme watch off that window when it closes", async function () {
+    it("a plugin started with two windows open follows the theme in both, and lets go of the one that closes", async function () {
         let B = await wvT.openMainWindow();
         assert.isOk(B, "a second main window");
         await sleep(2000);
@@ -42,16 +42,17 @@ describe("Weavero — the theme watch is not left on a closed window", function 
         await reload();
         const wv = wvT.plugin();
         /** The window the plugin's theme objects belong to: closed or not. */
-        const owners = () => ["_uiThemeMq", "_uiThemeObserver"].map((k) => {
-            const o = wv[k];
+        const owners = () => wv._uiThemeWatches.length === 0 ? ["none"] : wv._uiThemeWatches.flatMap((t) => ["mq", "obs"].map((k) => {
+            const o = t[k];
             if (!o) return k + ":none";
             let g = null;
             try { g = Cu.getGlobalForObject(o); } catch (e) {}
             let closed = null;
             try { closed = !!(g && g.closed); } catch (e) { closed = "dead"; }
             return k + ":" + (closed === true ? "CLOSED window" : closed === "dead" ? "dead" : "open window");
-        });
+        }));
         const before = owners();
+        assert.strictEqual(before.length, 4, "each of the two windows has its own watch, two objects each: " + before.join(", "));
         B._wvSavedParkClose = true;
         B.close();
         assert.isOk(await wvT.waitFor(() => B.closed && Zotero.getMainWindows().length === 1, 10000), "fixture: the second window closed");
@@ -66,5 +67,6 @@ describe("Weavero — the theme watch is not left on a closed window", function 
         const after = owners();
         assert.notInclude(after.join(" "), "CLOSED", "the theme watch holds the closed window (before the close: " + before.join(", ") + "; after: " + after.join(", ") + ")");
         assert.notInclude(after.join(" "), "none", "the theme watch went altogether while a main window is open: " + after.join(", "));
+        assert.strictEqual(after.length, 2, "the window that stays keeps its own watch: " + after.join(", "));
     });
 });

@@ -164,3 +164,71 @@ describe("Weavero — a twisty under the items-list filter keeps the selection",
         assert.deepEqual(selectedIDs(), ids(T), "after the close");
     });
 });
+
+// A twisty BELOW the selected row moves nothing above it, so nothing corrected the name Weavero noted for the selection
+// while Zotero folded the paper under the filter: the next pass selected another paper's row (Zotero 11, 2026-12-31).
+describe("Weavero — a twisty under the filter, then a pass of the filter: the same row is selected", function () {
+    this.timeout(120000);
+    const Z = /** @type {any} */ (Zotero), TAG = "wv twisty tag";
+    let wv, win, iv, rp, coll;
+    const papers = [], kids = new Map();
+    const inWin = (fn) => wv._wvWithFilterWin(win, fn);
+    const at = (id) => Array.from({ length: rp.getRowCount() }, (_, i) => rp.getRow(i)).findIndex((r) => r.ref.id === id);
+    const selected = () => iv.getSelectedItems(true).slice().sort((a, b) => a - b);
+    const resting = async () => {
+        await wvT.waitFor(() => ((win._wvFilterApplying || wv._filterApplying) ? null : true), 5000, 50);
+        await wvT.sleep(900);   // fixed-wait: the re-applies of the list's own watcher (80 and 300 ms) are over
+    };
+
+    before(async function () {
+        papers.length = 0; kids.clear();
+        wv = wvT.plugin(); win = wvT.win();
+        if (!wv) wvT.absent("plugin");
+        for (const m of ["_emptyFilterGroup", "_applyItemsListFilter", "_wvWithFilterWin"]) wvT.method(m);
+        coll = new Zotero.Collection({ name: "Wv twisty pass", libraryID: Zotero.Libraries.userLibraryID });
+        await coll.saveTx();
+        for (let i = 0; i < 12; i++) {
+            const p = await wvT.createItem("journalArticle", { title: "Wv twisty " + String(i).padStart(2, "0") }), own = [];
+            p.addToCollection(coll.id); await p.saveTx();
+            papers.push(p);
+            for (const k of [0, 1, 2]) {
+                const a = await Z.Attachments.linkFromURL({ url: "https://example.org/twisty" + i + "-" + k, parentItemID: p.id, title: "wv kid " + i + "-" + k });
+                // The first four papers do not match, and are hidden: every row below them has another number on screen.
+                if (k === 0 && i > 3) { a.addTag(TAG); await a.saveTx(); }
+                own.push(a.id);
+            }
+            kids.set(p.id, own);
+        }
+        await win.ZoteroPane.collectionsView.selectCollection(coll.id);
+        iv = win.ZoteroPane.itemsView; rp = iv.rowProvider;
+        assert.isOk(await wvT.waitFor(() => rp.getRowCount() >= papers.length, 15000), "fixture: the papers are listed");
+        inWin(() => {
+            const r = wv._wvRecentlyAddedItemIDs; if (r) r.clear();
+            const g = wv._emptyFilterGroup(); g.annotationTag = [TAG];
+            wv._filterState = { groups: [g], activeGroupIndex: 0 }; wv._renderFilterBar();
+            wv._applyItemsListFilter({ cascade: true, deliberate: true });
+        });
+        await resting();
+        assert.isBelow(at(papers[0].id), 0, "fixture: a paper without the tag is hidden");
+        assert.isAtLeast(at(papers[4].id), 0, "fixture: one with it is shown");
+    });
+    after(async function () {
+        try { inWin(() => wv._clearAllFilters()); } catch (e) { Zotero.logError(/** @type {Error} */ (e)); }
+        for (const p of papers) if (Zotero.Items.exists(p.id)) await p.eraseTx();
+        if (coll) await coll.eraseTx();
+        await wvT.sleep(500);   // fixed-wait: the erased items' last redraws
+    });
+
+    it("a paper folded and opened by its twisty, then a pass of the filter: the same row is selected", async function () {
+        const child = kids.get(papers[7].id)[0], below = papers[9].id, pass = async () => { inWin(() => wv._applyItemsListFilter({ cascade: true })); await resting(); };
+        await iv.selectItem(child); await resting();
+        assert.deepEqual(selected(), [child], "fixture");
+        for (const how of ["folded", "opened"]) {
+            await rp.toggleOpenState(at(below)); await resting();
+            assert.equal(rp.getRow(at(below)).isOpen, how === "opened", "fixture: " + how);
+            assert.deepEqual(selected(), [child], how);
+            await pass();
+            assert.deepEqual(selected(), [child], how + ", then a pass");
+        }
+    });
+});

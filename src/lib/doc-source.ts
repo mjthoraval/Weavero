@@ -16,6 +16,8 @@ import type { SdtNode, WvDoPlace } from "./doc-nodes";
 import { endAfter, STOPS } from "./ref-cites";
 import { wvRefsLinkNames } from "./ref-dest";
 import { wvRefListLabel } from "./ref-list";
+import { wvStepsNow } from "./steps";
+import type { WvSteps } from "./steps";
 
 /** An entry of the paper's reference list: its path in the structure, its text, its first box. */
 export interface WvDoSourceEntry { path: number[]; text: string; place: WvDoPlace | null }
@@ -93,21 +95,23 @@ function entryAt(root: unknown[], listed: Listed, path: unknown): WvDoSourceEntr
 /** The list of one reading of a paper (one `listed`), read once for all its captions. */
 const lists = new WeakMap<Listed, WvDoSourceEntry[]>();
 
-/** Every entry of the reference list. */
-function entriesOf(root: unknown[], listed: Listed): WvDoSourceEntry[] {
+/** Every entry of the reference list, one at a time. */
+function* entriesOf(root: unknown[], listed: Listed): WvSteps<WvDoSourceEntry[]> {
     const had = lists.get(listed);
     if (had) return had;
     const out: WvDoSourceEntry[] = [];
-    lists.set(listed, out);
-    root.forEach((b, i) => {
-        if (!isObj(b) || !listed(i)) return;
-        for (const p of b.type === "list" ? kids(b).map((_k, j) => [i, j]) : [[i]]) { const e = entryAt(root, listed, p); if (e) out.push(e); }
-    });
+    for (let i = 0; i < root.length; i++) {
+        yield;
+        const b = root[i];
+        if (!isObj(b) || !listed(i)) continue;
+        for (const p of b.type === "list" ? kids(b).map((_k, j) => [i, j]) : [[i]]) { yield; const e = entryAt(root, listed, p); if (e) out.push(e); }
+    }
+    lists.set(listed, out);   // whole: one left in the middle is none
     return out;
 }
 
 /** The works named in [a, b) of the caption. */
-function citesIn(root: unknown[], listed: Listed, t: string, links: Link[], a: number, b: number): Link[] {
+function* citesIn(root: unknown[], listed: Listed, t: string, links: Link[], a: number, b: number): WvSteps<Link[]> {
     const out: Link[] = [];
     for (const l of links) {
         if (l.b <= a || l.a >= b) continue;
@@ -125,10 +129,16 @@ function citesIn(root: unknown[], listed: Listed, t: string, links: Link[], a: n
         let x = a + m.index, z = x + m[0].length;
         if (out.some((l) => x < l.b && z > l.a)) continue;
         if (m[0].endsWith(")") && !m[0].includes("(")) z--;
-        const w = t.slice(x, z), list = all || (all = entriesOf(root, listed));
+        const w = t.slice(x, z), list: WvDoSourceEntry[] = all || (all = yield* entriesOf(root, listed));
         const nums = re === NUMBERED ? (w.match(/\d+/g) || []).map(Number) : [];
         const year = (/\d{4}/.exec(w) || [""])[0];
-        const hit = nums.length ? list.filter((e) => { const l = wvRefListLabel(e.text); return !!l && nums.includes(l.n); }) : list.filter((e) => e.text.includes(year) && wvRefsLinkNames({ text: e.text, rects: [] }, w));
+        const hit: WvDoSourceEntry[] = [];
+        // A book's list has thousands.
+        for (const e of list) {
+            yield;
+            const l = nums.length ? wvRefListLabel(e.text) : null;
+            if (nums.length ? !!l && nums.includes(l.n) : e.text.includes(year) && wvRefsLinkNames({ text: e.text, rects: [] }, w)) hit.push(e);
+        }
         out.push({ a: x, b: z, entries: hit.length === (nums.length || 1) ? hit : [] });
     }
     return out.sort((p, q) => p.a - q.a);
@@ -160,7 +170,9 @@ function panelsOf(t: string): Array<{ p: string; a: number; b: number }> {
 }
 
 /** The sources the caption `cap` states, after its label of `len` characters, in its order. */
-export function wvDoSources(root: unknown[], cap: SdtNode, len: number, listed: Listed = inRefList(root)): WvDoSource[] {
+export function wvDoSources(root: unknown[], cap: SdtNode, len: number, listed: Listed = inRefList(root)): WvDoSource[] { return wvStepsNow(wvDoSourcesSteps(root, cap, len, listed)); }
+/** The same, an entry of the list at a time. */
+export function* wvDoSourcesSteps(root: unknown[], cap: SdtNode, len: number, listed: Listed): WvSteps<WvDoSource[]> {
     // Few captions say one: the rest is not read.
     if (!TAKEN.test(textOf(cap))) return [];
     const { t, links } = read(root, listed, cap);
@@ -178,7 +190,7 @@ export function wvDoSources(root: unknown[], cap: SdtNode, len: number, listed: 
         said.push({ from: m.index, verb: m.index + m[0].length, of: label ? letterList(label[1]) : "" });
     }
     // The work first, then the permission.
-    for (const l of links.length ? citesIn(root, listed, t, links, len, t.length) : []) {
+    for (const l of links.length ? yield* citesIn(root, listed, t, links, len, t.length) : []) {
         const m = l.entries.length ? ALLOWED.exec(t.slice(l.b)) : null;
         // "(Grosman et al. 2017), with ...": the bracket is closed before the permission.
         const from = t[l.b] === ")" && t[l.a - 1] === "(" ? l.a - 1 : l.a;
@@ -202,7 +214,7 @@ export function wvDoSources(root: unknown[], cap: SdtNode, len: number, listed: 
         if (nextPanel) end = nextPanel.a;
         const other = COMPARED.exec(t.slice(verb, end));
         if (other) end = verb + other.index;
-        const cites = citesIn(root, listed, t, links, verb, end).filter((c) => c.b <= end + 1);
+        const cites = (yield* citesIn(root, listed, t, links, verb, end)).filter((c) => c.b <= end + 1);
         if (!cites.length) continue;
         end = Math.max(end, cites[cites.length - 1].b);
         while (end > from && /[\s.,;]/.test(t[end - 1]) && !/\bal\.$/.test(t.slice(from, end))) end--;

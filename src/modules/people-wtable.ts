@@ -25,8 +25,9 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvStr } from "../lib/l10n";
 import { wvHtmlEl, wvSetBoolAttr, wvTitleInto, wvTitlePlain } from "../lib/dom";
-import { wvMenuItem } from "../lib/menu";
-import { WvPpWorkRowLike, wvPpMarkDraw, wvPpRtOf, wvPpWorkRowOf } from "./people-ipane";
+import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
+import { wvAtIdentifier, type WvAtIds, type WvAtTarget } from "../lib/add-target";
+import { WvPpWorkRowLike, wvPpAddIds, wvPpMarkDraw, wvPpRtOf, wvPpWorkRowOf } from "./people-ipane";
 import { wvRtMarkEl, wvRtNow } from "./retraction";
 import { wvPpSplitName } from "../lib/people-record";
 import { wvPpLibPick } from "../lib/people-pick";
@@ -38,6 +39,7 @@ import { WvPaWork, wvPaLibs, wvPaRefresher, wvPaShownOf } from "./people-wannots
 import { wvPpAttOf, wvPpAttRank } from "./people-wkids";
 import { wvRefWhere, wvRefWhereText } from "../lib/ref-line";
 import { PmReact, PmReactDom, PmRoot, PmState, wvPmMount } from "./people-mount";
+import { wvVtScrollTake } from "../lib/scroll-keep";
 
 /** What the row's tooltip reads of an item and its attachments. */
 interface WtItem {
@@ -96,7 +98,6 @@ const holds = (l: WvPaLine<WvPpWtRow>): boolean => (l.a || l.none ? false : l.c 
 /** A row's publication plus what the list draws of it (people.ts WvPpWorkRow). */
 export interface WvPpWtRow extends WvPpWorkRowLike {
     icon: string;
-    own?: { on: boolean; rec: string };
     /** How many annotations its copies in your libraries hold (annrows140), and how many attachments and notes. */
     annN?: number;
     kidN?: number;
@@ -154,7 +155,7 @@ interface WtHost {
     _wvPeopleWorkMenu(win: Window, row: HTMLElement, at: number[] | null): void;
     _wvPeopleIpMulti(win: Window, ip: HTMLElement, count: number): void;
     _wvPeopleMenuAt(win: Window, id: string, anchor: Element | null, x: number, y: number, fill: (pop: Element) => void): Element | null;
-    _wvCitingOwnToggle(rec: string, w: WvPpWtRow["w"], on: boolean): Promise<unknown>;
+    _wvCitingOwnEntries(doc: Document, pop: Element, rows: ReadonlyArray<WvPpWorkRowLike>): void;
     _wvPaToggle(wk: object, r: WvPaWork, c: WvPaKid | null, draw: () => void, open?: boolean): Promise<boolean>;
     _wvPaToggleAll(wk: object, rows: readonly WvPaWork[], open: boolean, draw: () => void): Promise<void>;
     _wvPaRowDraw(doc: Document, div: HTMLElement, a: WvPaRow): void;
@@ -166,6 +167,10 @@ interface WtHost {
     _wvPpAttCell(doc: Document, cell: HTMLElement, ids: readonly number[] | null): void;
     _wvPpAttLook(rows: ReadonlyArray<{ ids: number[] | null }>): Promise<boolean>;
     _wvPpKidMenu(win: Window, ids: number[], x: number, y: number): Promise<Element | null>;
+    _wvAmTarget(win: Window): WvAtTarget;
+    _wvAmTargetName(t: WvAtTarget): string;
+    _wvAmEntryImage(win: Window): string;
+    _wvAmAddMany(win: Window, list: Array<{ ids: WvAtIds | null; hint: string }>): Promise<unknown>;
 }
 type WtLive = WtHost & _PeopleWtableMixin;
 const live = (): WtLive | null => wvLivePlugin() as WtLive | null;
@@ -464,14 +469,11 @@ export const WV_PP_WT_CSS = `
 .wv-pp-wtable .virtualized-table-header .cell.lib:first-child + .cell > .resizer { pointer-events: none; }
 .wv-pp-wtable .row .cell.title { gap: 4px; }
 .wv-pp-wtable .row .cell.title > .wv-pp-wicon { flex: none; width: 16px; height: 16px; margin: 0; align-self: center; }
-.wv-pp-wtable .row .cell.title > .wv-pp-wown { flex: none; box-sizing: border-box; width: 13px; height: 13px; margin: 0; margin-inline-end: 2px; }
 /* The word "Title" starts over the titles' text, not over what stands before it (MJT 2026-12-22 12:41: "Improve the
    title column header alignement, same as in the library tab"). Zotero gives the header's FIRST cell the room of the
    icon (itemTree.jsx firstColumnExtraWidth 16 + 4, _virtualized-table.scss .cell:first-child > :first-child); here on
-   the title's own cell, wherever the user drags it: the icon and the gap, and on the You record's page (Count as My
-   Paper) the checkbox, its margin and a gap. */
+   the title's own cell, wherever the user drags it: the icon and the gap. */
 .wv-pp-wtable { --wv-pp-wtlead: calc(16px + 4px); }
-.wv-pp-wtable[data-wv-pp-wown] { --wv-pp-wtlead: calc(13px + 2px + 4px + 16px + 4px); }
 .wv-pp-wtable .virtualized-table-header .cell.title > .label { padding-inline-start: var(--wv-pp-wtlead); }
 /* A work with something under it: the twisty's 16 px at the start of the first cell, whatever its column, and of its title
    (MJT 2026-12-26: "The expand arrows should always stay to the left, same as in the library tab"; virtualized-table.jsx
@@ -498,10 +500,12 @@ export const WV_PP_WT_CSS = `
    gives .wv-pp-wtitle the link look of the lists whose title a click opens. */
 .wv-pp-wtable .row .wv-pp-wtitle { color: inherit; cursor: default; }
 .wv-pp-wtable .row .wv-pp-wtitle:hover { text-decoration: none; }
-/* "Not in OpenAlex" after the title (popwin140 cut 2): kept whole, the title cut first; Zotero's secondary ink, a
-   selected row's own ink (the items list's greyed cells take it too). */
-.wv-pp-wtable .row .cell.title > .wv-pp-wnooa { flex: none; color: var(--fill-secondary, GrayText); font-size: 0.92em; }
-.wv-pp-wtable .row.selected .cell.title > .wv-pp-wnooa { color: inherit; }
+/* "Not in OpenAlex" after the title (popwin140 cut 2), and "not counted" on the You record's: kept whole, the title cut
+   first; Zotero's secondary ink, a selected row's own ink (the items list's greyed cells take it too). */
+.wv-pp-wtable .row .cell.title > :is(.wv-pp-wnooa, .wv-pp-wout) { flex: none; color: var(--fill-secondary, GrayText); font-size: 0.92em; }
+.wv-pp-wtable .row.selected .cell.title > :is(.wv-pp-wnooa, .wv-pp-wout) { color: inherit; }
+/* A paper you said is not yours: its whole row in that ink. */
+.wv-pp-wtable .row[data-wv-pp-wout]:not(.selected) > .cell { color: var(--fill-secondary, GrayText); }
 /* The mark column's title: the References' grey ring, the rows' own mark at the same size. */
 .wv-pp-wthmark { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--fill-secondary, GrayText); vertical-align: middle; }
 `;
@@ -518,6 +522,7 @@ class _PeopleWtableMixin {
         const tag = P._wvWireTag();
         let st = wtables.get(win);
         if (st && (st.tag !== tag || st.rec !== rec)) { wvPpWtableDrop(win); st = undefined; }
+        if (st) wvVtScrollTake(st.tree);
         const fresh = !st;
         if (!st) {
             const host = wvHtmlEl(doc, "div", "wv-pp-wlist wv-pp-wtable", undefined) as HTMLElement;
@@ -533,7 +538,6 @@ class _PeopleWtableMixin {
         // drawn again and its table lose them). Guard: test/people-works-focus.spec.js.
         if (st.host.parentElement !== body) body.appendChild(st.host);
         st.host.setAttribute("data-wv-pp-wshown", String(rows.length));
-        wvSetBoolAttr(st.host, "data-wv-pp-wown", rows.some((r) => !!r.own));
         wvSetBoolAttr(st.host, "data-wv-pp-wtree", !!wk && rows.some((r) => !!r.kidN));
         if (rows.length) st.host.removeAttribute("data-wv-pp-wempty"); else st.host.setAttribute("data-wv-pp-wempty", "true");
         this._wvPeopleWtSize(win);
@@ -716,17 +720,18 @@ class _PeopleWtableMixin {
         div.classList.toggle("wv-pp-wkid", !!(line && line.c && !line.a));
         div.classList.toggle("wv-pp-wdim", !!(line && line.dim));
         div.setAttribute("aria-level", String(line ? wvPaLevel(line) + 1 : 1));
-        for (const a of ["data-wv-pp-wannot", "data-wv-pp-wkid", "aria-label", "aria-expanded", "draggable"]) div.removeAttribute(a);
+        for (const a of ["data-wv-pp-wannot", "data-wv-pp-wkid", "data-wv-pp-wout", "aria-label", "aria-expanded", "draggable"]) div.removeAttribute(a);
         if (!r || !st || !line) { div.removeAttribute("data-wv-pp-work"); div.removeAttribute("title"); return div; }
-        if (line.a) { this._wvPeopleWtAnnRow(win, st, div, line.r, line.a, index, selection, columns); return div; }
+        if (line.a) { this._wvPeopleWtAnnRow(win, div, line.r, line.a, index, selection, columns); return div; }
         if (line.c) { this._wvPeopleWtKidRow(win, st, div, line.r, line.c, index, selection, columns); return div; }
         const w = r.w;
         div.setAttribute("data-wv-pp-work", w.id);
         div.setAttribute("data-in", r.ids ? "true" : "false");
+        wvSetBoolAttr(div, "data-wv-pp-wout", !!r.own && r.own.out);
         if (r.type) div.setAttribute("data-wv-pp-wtype", r.type); else div.removeAttribute("data-wv-pp-wtype");
         // What a double-click opens, one line through Gecko's tooltip (design §4.6; ptable140 cut 1, MJT 2026-12-20
-        // 22:55: "there is no tooltip to say it"); a cell with words of its own (the mark, the type icon, Cited, the
-        // Count as My Paper box) shows those instead.
+        // 22:55: "there is no tooltip to say it"); a cell with words of its own (the mark, the type icon, Cited, a
+        // tag after the title) shows those instead.
         const how = wvOpenHow(r);
         div.setAttribute("data-wv-pp-wopen", how);
         if (how) div.setAttribute("title", wvOpenTip(how));
@@ -751,23 +756,6 @@ class _PeopleWtableMixin {
                 case "year": wvHtmlEl(doc, "span", "wv-pp-wyear", w.year ? String(w.year) : "", cell); break;
                 case "title": {
                     cell.classList.add("primary");
-                    // Count as My Paper (citing.ts), on the You record's rows: a press on it is the box's, not the row's.
-                    if (r.own) {
-                        const own = r.own;
-                        const cb = wvHtmlEl(doc, "input", "wv-pp-wown", undefined, cell) as HTMLInputElement;
-                        cb.setAttribute("type", "checkbox");
-                        cb.setAttribute("tabindex", "-1");
-                        cb.checked = own.on;
-                        cb.setAttribute("data-wv-pp-own", own.on ? "true" : "false");
-                        const tip = wvStr("weavero-citing-own-tip", null, null);
-                        cb.setAttribute("title", tip);
-                        cb.setAttribute("aria-label", tip);
-                        cb.addEventListener("click", (e: MouseEvent) => {
-                            e.stopPropagation();
-                            const lp = live();
-                            if (lp) lp._wvCitingOwnToggle(own.rec, w, !own.on).catch((er: unknown) => Zotero.debug("[Weavero] citing own err: " + wvPpWtErr(er)));
-                        });
-                    }
                     const ic = wvHtmlEl(doc, "span", r.icon ? "icon icon-css icon-item-type wv-pp-wicon" : "wv-pp-wicon", undefined, cell);
                     if (r.icon) {
                         ic.setAttribute("data-item-type", r.icon);
@@ -785,6 +773,11 @@ class _PeopleWtableMixin {
                         const tag = wvHtmlEl(doc, "span", "wv-pp-wnooa", wvStr(r.unread ? "weavero-people-works-unread" : "weavero-people-works-nooa", null, null), cell);
                         tag.setAttribute("data-wv-pp-nooa", "true");
                         wvPpOwnTip(tag, r.unread && !r.unread.total ? wvStr("weavero-people-works-unread-some", { from: r.epmc ? "epmc" : "name" }, null) : r.unread ? wvStr(r.epmc ? "weavero-people-works-unread-tip-epmc" : "weavero-people-works-unread-tip", { ...r.unread }, null) : wvStr(r.epmc ? "weavero-people-works-nooa-tip-epmc" : "weavero-people-works-nooa-tip", null, null));
+                    }
+                    if (r.own && r.own.out) {
+                        const tag = wvHtmlEl(doc, "span", "wv-pp-wout", wvStr("weavero-citing-out", null, null), cell);
+                        tag.setAttribute("data-wv-pp-out", "true");
+                        wvPpOwnTip(tag, wvStr("weavero-citing-out-tip", null, null));
                     }
                     break;
                 }
@@ -838,12 +831,12 @@ class _PeopleWtableMixin {
     }
 
     /** What the lines under a work share: no work's marks, the selection, where they start (lib/people-annots.ts wvPaStart). */
-    _wvPeopleWtSubRow(st: WtState, div: HTMLElement, index: number, selection: VtSelection | null, columns: VtColumn[]) {
+    _wvPeopleWtSubRow(div: HTMLElement, index: number, selection: VtSelection | null, columns: VtColumn[]) {
         for (const k of ["data-wv-pp-work", "data-in", "data-wv-pp-wtype"]) div.removeAttribute(k);
         div.classList.toggle("selected", !!(selection && selection.isSelected(index)));
         div.classList.toggle("focused", !!(selection && selection.focused === index));
         const first = (columns || []).find((c) => c && !c.hidden);
-        const at = wvPaStart(!!(first && first.dataKey === "lib"), st.host.hasAttribute("data-wv-pp-wown"));
+        const at = wvPaStart(!!(first && first.dataKey === "lib"));
         for (const k of ["arrow", "gap", "ann"] as const) div.style.setProperty("--wv-pp-wsub-" + k, at[k] + "px");
     }
 
@@ -851,7 +844,7 @@ class _PeopleWtableMixin {
      *  work's title, its twisty before it. */
     _wvPeopleWtKidRow(win: Window, st: WtState, div: HTMLElement, r: WvPpWtRow, c: WvPaKid, index: number, selection: VtSelection | null, columns: VtColumn[]) {
         const P = this as unknown as WtLive;
-        this._wvPeopleWtSubRow(st, div, index, selection, columns);
+        this._wvPeopleWtSubRow(div, index, selection, columns);
         div.setAttribute("data-wv-pp-wkid", String(c.id));
         div.setAttribute("data-wv-pp-wopen", c.kind);
         div.setAttribute("title", wvTitlePlain(c.title));
@@ -861,8 +854,8 @@ class _PeopleWtableMixin {
     }
 
     /** The line of an annotation `a` of the work `r` (people-wannots.ts draws its cells): its icon under its file's title. */
-    _wvPeopleWtAnnRow(win: Window, st: WtState, div: HTMLElement, r: WvPpWtRow, a: WvPaRow, index: number, selection: VtSelection | null, columns: VtColumn[]) {
-        this._wvPeopleWtSubRow(st, div, index, selection, columns);
+    _wvPeopleWtAnnRow(win: Window, div: HTMLElement, r: WvPpWtRow, a: WvPaRow, index: number, selection: VtSelection | null, columns: VtColumn[]) {
+        this._wvPeopleWtSubRow(div, index, selection, columns);
         div.setAttribute("data-wv-pp-wannot", String(a.id));
         div.setAttribute("data-wv-pp-wopen", "annotation");
         div.setAttribute("title", wvStr("weavero-people-ann-open-tip", null, null));
@@ -870,15 +863,10 @@ class _PeopleWtableMixin {
         (this as unknown as WtLive)._wvPaRowDraw(win.document, div, a);
     }
 
-    /** A row's own listeners, once per element: a press on the Count as My Paper box is the box's (kept from the
-     *  table's selection and activation); a middle-click opens the work, as the list's rows did. */
+    /** A row's own listeners, once per element: a middle-click opens the work, as the list's rows did. */
     _wvPeopleWtRowWire(win: Window, div: HTMLElement) {
-        const own = (e: Event) => { const t = e.target as Element | null; return !!(t && t.closest && t.closest(".wv-pp-wown")); };
-        for (const type of ["mousedown", "mouseup", "dblclick"]) {
-            div.addEventListener(type, (e: Event) => { if (own(e)) e.stopPropagation(); }, true);
-        }
         div.addEventListener("auxclick", (e: MouseEvent) => {
-            if (e.button !== 1 || own(e)) return;
+            if (e.button !== 1) return;
             const d = wvPpWorkRowOf.get(div);
             if (d) d.open(e);
         });
@@ -1050,7 +1038,12 @@ class _PeopleWtableMixin {
             void P._wvPpKidMenu(win, lines.map((l) => (l.c as WvPaKid).id), x, y).catch((e: unknown) => Zotero.debug("[Weavero] people attachment menu err: " + wvPpWtErr(e)));
             return;
         }
-        if (sel.count > 1) { this._wvPeopleWtMultiMenu(win, x, y); return; }
+        if (sel.count > 1) {
+            const pop = this._wvPeopleWtMultiMenu(win, x, y);
+            // On your own page: which of them are your papers (citing.ts).
+            if (pop) P._wvCitingOwnEntries(win.document, pop, this._wvPeopleWtPicked(win));
+            return;
+        }
         const i = sel.focused;
         const row = i >= 0 ? win.document.getElementById(WV_PP_WTABLE_ID + "-row-" + i) : null;
         if (row && wvPpWorkRowOf.get(row)) P._wvPeopleWorkMenu(win, row, [x, y]);
@@ -1147,18 +1140,31 @@ class _PeopleWtableMixin {
     }
 
     /** The menu of several rows (a right-click on the selection, issue #86): Show in Library, Zotero's entry for the
-     *  items list's selection (zoteroPane.js buildItemContextMenu `showInLibrary`, general-show-in-library). */
+     *  items list's selection (zoteroPane.js buildItemContextMenu `showInLibrary`, general-show-in-library); then Add N to
+     *  “<target>”, as References' (refs-multi.ts): those none of your libraries holds; one without a DOI or a PubMed number
+     *  is counted as skipped (MJT 2026-12-31 06:36, "Build A & B"). Guard: test/people-addmany.spec.js. */
     _wvPeopleWtMultiMenu(win: Window, x: number, y: number): Element | null {
         const P = this as unknown as WtLive;
         const picked = this._wvPeopleWtPicked(win);
         const ids = wvPpWtLibPick(picked);
+        const parts = picked.filter((r) => !r.ids || !r.ids.length).map((r) => ({ ids: wvPpAddIds(r), hint: String(r.w.title || "") }));
+        const count = new Set(parts.map((p) => { const i = wvAtIdentifier(p.ids); return i ? i.key + ":" + i.value : ""; }).filter(Boolean)).size;
         return P._wvPeopleMenuAt(win, WV_PP_WMULTI_MENU, null, x, y, (pop: Element) => {
             wvMenuItem(win.document, {
                 l10n: { id: "weavero-people-wtable-show-lib" },
+                iconClass: "zotero-menuitem-show-in-library",
                 disabled: !ids.length,
                 attrs: { "data-wv-pp-wmenu": "show-lib" },
                 onCommand: () => { const lp = live(); if (lp) lp._wvPeopleWtShowInLib(win, ids).catch(() => {}); },
             }, pop as unknown as Parameters<typeof wvMenuItem>[2]);
+            if (!count) return;
+            wvMenuSeparator(win.document, pop);
+            wvMenuItem(win.document, {
+                label: wvStr("weavero-addmiss-entry-many", { count, target: P._wvAmTargetName(P._wvAmTarget(win)) }, "label"),
+                image: P._wvAmEntryImage(win) || undefined,
+                attrs: { "data-wv-pp-wmenu": "add" },
+                onCommand: () => { const lp = live(); if (lp) void lp._wvAmAddMany(win, parts).catch((e: unknown) => Zotero.debug("[Weavero] people works add err: " + wvPpWtErr(e))); },
+            }, pop);
         });
     }
 
@@ -1249,6 +1255,9 @@ class _PeopleWtableMixin {
         if (!st || !tree || !tree._jsWindow || !st.host.isConnected) return;
         try { if (typeof tree.rerender === "function") tree.rerender(); else tree.invalidate(); } catch (e) {}
     }
+
+    /** Before its page is taken out: where the list is scrolled (lib/scroll-keep.ts). */
+    _wvPeopleWtScrollTake(win: Window): void { const st = wtables.get(win); if (st) wvVtScrollTake(st.tree); }
 
     /** The table's state, for the specs: the rows shown (their work ids) and the selected index. */
     _wvPeopleWtProbe(win: Window): { ids: string[]; sel: number; tree: boolean; picked: string[]; items: number[][]; noOa: string[]; lines: Array<string | number> } | null {

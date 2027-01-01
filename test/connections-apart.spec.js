@@ -233,6 +233,12 @@ describe("Weavero — the Connections window, papers whose references are not kn
         alt();
         await still("shown again");
         assert.strictEqual(own(), count);
+        alt();
+        await still("hidden");
+        press(edge());
+        await still("shown again by a plain click");
+        assert.strictEqual(own(), count);
+        assert.deepEqual([now().sel, edge().hasAttribute("data-selected"), edge().hasAttribute("data-excluded")], ["", false, false], "not shown only");
         assert.lengthOf(scene().spots, n);
     });
 
@@ -602,6 +608,30 @@ describe("Weavero — the Connections window, papers whose references are not kn
         esc();
         await still();
         assert.strictEqual(now().sel, "");
+    });
+    it("by the years: no paper's name on the name of their row, however wide the map", async function () {
+        const w = now().win, box = (el) => el.getBoundingClientRect(), hits = [], seen = [];
+        await view("time");
+        try {
+            for (const [W, H] of [[1300, 860], [620, 760], [480, 760]]) {
+                w.resizeTo(W, H);
+                await wvT.sleep(700);   // fixed-wait: the window's new size.
+                await still();
+                await until(() => !now().map.moving && state().names.length > 0, "names written at " + W);
+                const row = box($('.wv-conn-word[data-apart="lane"]')), lane = box($(".wv-conn-apart")), names = $$("text.wv-conn-name").map((el) => ({ text: el.textContent, b: box(el) }));
+                assert.isAbove(row.width, 60, "fixture: the row says its name");
+                seen.push(...names.filter((n) => n.b.top < lane.bottom && n.b.bottom > lane.top));
+                hits.push(...names.filter((n) => n.b.left < row.right && n.b.right > row.left && n.b.top < row.bottom && n.b.bottom > row.top).map((n) => `${W}: ${n.text}`));
+            }
+            assert.isAbove(seen.length, 0, "fixture: papers of the row have names in it");
+            assert.deepEqual(hits, []);
+        }
+        finally {
+            w.resizeTo(1300, 860);
+            await wvT.sleep(500);   // fixed-wait: the size before.
+            await still();
+            await view("matters");
+        }
     });
     it("by the years: a band of their own above the others, at their year; none in What I Am Missing", async function () {
         await view("time");

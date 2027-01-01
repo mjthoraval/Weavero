@@ -12,7 +12,7 @@ describe("Weavero — a researcher's note: addresses kept plain, citations from 
     const A = "https://example.org/wvpnl-a";
     let wv, lib, win, saved, group, item;
     const ed = () => { const t = wv._wvPeopleTabOf(win); return t && win.document.getElementById(t.id).querySelector(":scope > .wv-pp-notehost > note-editor"); };
-    const frame = () => { const e = ed(); return e && e.querySelector("iframe"); };
+    const frame = () => { const e = ed(); return e && e.querySelector("iframe#editor-view"); };
     const page = (code) => wvT.pageEval(frame().contentWindow, "(function () { const v = window._currentEditorInstance._editorCore.view; " + code + " })()");
     const deco = () => [...frame().contentDocument.querySelectorAll(".wv-note-linkified")].filter((s) => s.getAttribute("data-wv-href") === A).length;
     const link = (href) => frame().contentDocument.querySelector('.ProseMirror a[href="' + href + '"]');

@@ -33,7 +33,7 @@ interface Host {
     _wvToast(title: string | null, text: string, o: object): unknown;
     _wvRefsOnlineURL(item: Zotero.Item): string | null;
     _wvRefsSelfDOIs(reader: unknown): string[];
-    _wvRefsPrevText(reader: unknown, entry: WvRefsEntry): string;
+    _wvRefsNearTexts(reader: unknown, entry: WvRefsEntry): string[];
     _wvRefsWebTarget(reader: unknown, entry: WvRefsEntry): Promise<WvRefWebTarget>;
 }
 const live = (): Host | null => wvLivePlugin() as unknown as Host | null;
@@ -51,7 +51,7 @@ export function wvRmWebPlan(rows: WvRmWebRow[]): WvOmPlan {
         if (!e || !e.text) return { url: r.web && r.web.url };
         let own = self.get(r.reader);
         if (!own) self.set(r.reader, own = P._wvRefsSelfDOIs(r.reader));
-        const link = wvRefWebOwnLink(e.text, e.url, own, P._wvRefsPrevText(r.reader, e));
+        const link = wvRefWebOwnLink(e.text, e.url, own, P._wvRefsNearTexts(r.reader, e));
         return link ? { url: link.url } : { lookup: wvRefWebBare(e.text) };
     }));
 }

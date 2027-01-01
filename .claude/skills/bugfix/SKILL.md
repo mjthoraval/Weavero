@@ -41,12 +41,6 @@ when they ask (or when the report clearly requests one).
 - A rule quoted in a brief ("no runner on this machine", "not allowed
   here") is checked at its source file before it stops a repro
   (2026-12-06: a local repro was refused on a misquoted rule).
-- Gecko behaviour a fix or review relies on (an event that never reaches
-  the DOM: widget code; where a popup is kept on screen) is read in
-  Firefox's source and quoted file:line: `git show HEAD:<path>` in the
-  mirror reads files outside its checkout, or fetch the raw upstream file
-  (2026-12-06/12). Synthesized input cannot replay such an event: the
-  guard checks what the fix sets, plus a real-input protocol entry.
 - A bug in text read from a PDF: reproduce it offline first, from a
   read-only copy ([probes.md](probes.md) says how).
 
@@ -64,16 +58,13 @@ when they ask (or when the report clearly requests one).
   same cases first): diff it against the guard before reading its green as
   evidence -- a 300-ms pause hid the race behind a crash (2026-12-07).
 - Measure before naming a cause, a live probe cleans up its listeners, a
-  measurement run checks its preconditions first: [probes.md](probes.md),
-  read before the first probe.
+  measurement run checks its preconditions first; a filter bug, Gecko's own
+  behaviour, a red that needs an earlier spec, a red of your own new spec, an
+  empty failure message: [probes.md](probes.md), read before the first probe.
 - **Intermittent + user-reported = bake a persistent ring buffer into the
   build at FIRST report.** Instance tracers die on reload; the user should
   never hit a bug three times before anything records it.
 - Log via `Zotero.debug("[Weavero] …")`; read with `zotero_read_logs`.
-- Filter bugs: suspect GENERATION MISMATCH first (state from one apply read
-  during another). Verify across TWO consecutive applies, never one. Measure
-  through `rowProvider` (`iv.rowCount`/`getRow` bypass the filter patch).
-  After any filter change, verify open-container hashes, not just row counts.
 
 ## Step 3: Locate the true cause
 
@@ -83,6 +74,17 @@ when they ask (or when the report clearly requests one).
   first-failure or boundary log. After a third, report the hypotheses tried
   and their evidence to the maintainer (or get a second opinion) before a
   fourth.
+- **Before patching, write one line: "`<file:line>` assumes X; false when
+  Y"** (every `src/` fix but a heuristic measured on a gold set). While the
+  answer is an event, a timer or "Zotero does it", ask once more what
+  produces it. The fix goes on that line; elsewhere only with the reason (the
+  line is Zotero's or Gecko's, a build users already run, ...).
+- A regression, a second fix on one promise, or a fix that removes or
+  reverses a value somebody chose: find the commit that brought it
+  (`git log -S`, `git blame`), read what it meant to do, and name it in
+  the fix commit.
+- A style, attribute or call without effect since a platform jump: look
+  for a RENAME in the new source first.
 - "What removed it?" and "what should have put it back?" are different
   questions — when teardown looks clean, check the restore path.
 - A signal that pattern-matches a known failure may have a different cause —
@@ -98,30 +100,21 @@ when they ask (or when the report clearly requests one).
   what Weavero didn't cause (fix in Weavero only what Weavero caused). One
   pass proves it: remove Weavero from the profile and repeat the steps (a
   finding settled upstream that way, 2026-12-13; without Weavero the
-  menubar shifts the layout 36 px).
+  menubar shifts the layout 36 px). Before a stand-in: look for the fix on
+  Zotero's `main`, tell the maintainer the next beta may bring it, and ask:
+  wait, or work around it now? Data lost, work blocked, or a stable
+  Zotero with the bug: propose the stand-in at once.
 - A geometry red, or a red that differs between machines: the checks in
   [probes.md](probes.md) (what sits above, the environment the code reads,
   the window's screen place).
-- A red that needs an earlier spec: a leak (state or a hidden element left
-  behind) is proven by the leaking spec then the victim, red on the old
-  tree and green on the fixed one; the leaking spec's `after()` removes
-  only what it made (2026-12-09/11). With no leak, look for a deferred
-  upstream action the test does not wait for (a post-load focus on a
-  timer; log focus moves with stacks, 2026-12-08).
 - A "race" fix first proves the late event ever arrives: log the wait's
   outcome in the first trial run. A 20-s wait for the first filter apply saw
   none at all (2/2 Windows Z10): the marks were lazy runtime state, not a
   race (2026-12-12).
-- A failure with an EMPTY message: suspect the assertion helper first
-  (chai builds its message eagerly; inspecting a chrome window throws, so
-  the assert threw while the code was right, 2026-12-11).
 - A fix that clears the guard's check while the symptom stays: a second
   cause hid behind the first (2026-12-07). Look for a second cause before
   fixing the first: two stacked in one PDF bug (accents mapped to U+FFFD,
   every line-end hyphen dropped, 2026-12-11).
-- A red from a spec written for this fix: read its assertion against the
-  design before calling it a code bug -- the spec can be the wrong one (it
-  expected a ranking the design applies to typed text only, 2026-12-12).
 
 ## Step 4: Fix minimally, comment the invariant
 
@@ -131,16 +124,29 @@ knows why the code refuses to be simplified.
 A UI change (anything a user sees): INVOKE the `design` skill before the fix
 and tick its checklist in the report.
 
-A change that retires, re-scopes or moves a decision lists every path that
-reaches it (grep every caller of the old path): a retired pref's observers
-(a switch no longer read still reloaded every pane tree on each change,
-2026-12-10); every refresh path of a predicate moved into Zotero's draw
-pass (popup refresh, chips, Clear, header ticks -- a regroup of drawn rows
-only hides them, the arrow keys still reach them, 2026-12-12). A guard the
-fix relies on (a blur guard) is installed where the surface opens, not on
-the one path that was tested (2026-12-12). A check that compares before
-and after a delay first proves it still reads the same object: a closed
-editor read as "all links gone" (2026-12-18).
+**List before the patch** (every `src/` fix but a wording, or a heuristic with
+a gold set: verify skill §5); "one place" is a valid list. Each entry is fixed,
+left (its reason) or already right; the commit body or report names the first two:
+
+- every place with the same fault: grep all of `src/` for the FORM of the wrong
+  line (its comparison, its call), not its names; callers of one function are
+  one place;
+- every path that can break the same promise, failures included (a file that
+  cannot be read, a window closing, two callers at once);
+- every job of a condition you change, and what starts to run now; for a
+  decision retired or moved, every caller of the old path (its observers,
+  every refresh path);
+- data the bug already wrote: repaired (safe to run twice), or left, and said;
+- a race: fixed by order, an `await`, one shared promise or a readiness
+  signal; a timer or retry says why none is possible, and never counts on
+  another clock's order (`wvTimeout` and a window's `setTimeout` keep none).
+
+**Second fix on one promise within 7 days: stop.** A promise is the sentence a
+user would say ("a session switch loses no tab"); a shared spec file is not
+enough. The earlier fix: `git blame` on the lines you change. List the paths and
+settle them in one series before the branch is merged; builds and installs go on.
+
+Where a guard is installed, a check across a delay: [guards.md](guards.md).
 
 ## Step 5: Verify like it's release day
 
@@ -178,13 +184,8 @@ editor read as "all links gone" (2026-12-18).
   a fix that cured the two reported cases left 53 of 101 links wrong on
   the other major (2026-12-11). Keep it only if no earlier sample gains a
   wrong answer; an adversarial review of the diff before the commit finds
-  what the scores miss (2026-12-15). A focus or close fix is tested in the
-  real press order: a real mousedown focuses an HTML button before its
-  click, while a synthetic `click()` moves no focus and passes anyway --
-  record the state at the mousedown and test both orders (2026-12-12). On
-  Zotero 11 (no `sendMouseEvent`), send each scripted event to
-  `elementFromPoint` at that moment and the click to the common ancestor of
-  the down and up targets, as Gecko does (2026-12-17).
+  what the scores miss (2026-12-15). A focus or close fix: the real press
+  order ([guards.md](guards.md)).
 - Related reds the fix is said to clear: run each of those specs at the
   pre-fix commit too, alone -- full-suite reds can be order-dependent
   (2026-12-06). A change to init or wiring order also runs the
@@ -240,8 +241,8 @@ editor read as "all links gone" (2026-12-18).
    line; personal preference/state → agent memory. Prune anything the new
    text supersedes.
 3. **The `fix:` commit names its guard** — "Guard: test/popups.spec.js" or
-   "Guard: manual-only, docs/taskbar-overlay-testing.md" — so /release can
-   audit coverage without archaeology. A spec guard also records its Step 5
+   "Guard: manual-only, docs/taskbar-overlay-testing.md". `npm run check:fixes`
+   reads it at the merge and at the release. A spec guard also records its Step 5
    red: "Guard: test/x.spec.js, red on pre-fix, green after" -- written
    only once that spec ran green in Zotero: a scroll fix committed unrun
    moved the same 264 px as the old code. A red with the SAME number on
@@ -264,7 +265,6 @@ summary (a wrong "before the merge" was reported on, 2026-12-08).
 - The agent can make trusted gestures itself: manual-only guards become live
   checks, and Step 1's "scripts can't reproduce gestures" weakens.
 - Zotero rewrites the items tree's row model or merges search into the main
-  pane (zotero/zotero#5658): Step 2's filter notes (generation mismatch,
-  `rowProvider`) are re-checked.
+  pane (zotero/zotero#5658): [probes.md](probes.md)'s filter notes are re-checked.
 
 Eval: [../../skill-evals/bugfix/](../../skill-evals/bugfix/) -- run it after editing this file.

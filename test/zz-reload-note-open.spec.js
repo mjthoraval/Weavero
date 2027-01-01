@@ -13,7 +13,7 @@ describe("Weavero — a note open while Weavero is reloaded", function () {
     const lib = () => win.Zotero_Tabs._tabs.find((t) => /^library/.test(t.type)).id;
     const inTab = () => { const t = win.Zotero_Tabs._tabs.find((x) => x.data && x.data.itemID === note.id); return t ? win.document.getElementById(t.id).querySelector("note-editor") : null; };
     const inPane = (n = note) => Array.from(win.document.querySelectorAll("item-pane note-editor, #zotero-note-editor")).find((e) => e.item && e.item.id === n.id && e.getClientRects().length) || null;
-    const page = (ed) => ed.querySelector("iframe").contentWindow;
+    const page = (ed) => ed.querySelector("iframe#editor-view").contentWindow;
     // The page of the editor Zotero has now: the item pane shows the page of the one before for a moment, its text the same when it
     // is the same note's, and what goes in there is lost with it (Zotero 10.0.11, 0.14 s on a busy machine; 27 Dec).
     const core = (ed) => { const i = ed && page(ed).wrappedJSObject._currentEditorInstance, own = i && ed._editorInstance; return own && own.instanceID === i.instanceID ? i._editorCore : null; };

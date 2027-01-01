@@ -64,6 +64,24 @@ describe("Weavero — a bookmark of a saved search", function () {
         assert.deepEqual(wv._wvLinkToBookmarkRec(url, NAME), { type: "url", url, label: NAME });
     });
 
+    // Review of 1.4.0-trial369.8 (2026-12-31): the reader's Bookmarks tab was searched by the name of before.
+    it("a collection renamed after its bookmark: the search of the reader's Bookmarks tab finds it by the name it shows", async () => {
+        const c = /** @type {any} */ (new Zotero.Collection());
+        c.libraryID = Zotero.Libraries.userLibraryID;
+        c.name = "wv-bmsearch Old name";
+        await c.saveTx();
+        try {
+            const bm = { id: "wv-bms-c", type: "collection", libraryID: c.libraryID, collectionKey: c.key, label: c.name, originalLabel: c.name };
+            const by = (q) => [...wv._wvBmFilterCombined([bm], q, null).visible];
+            assert.deepEqual([by("old name"), by("fresh")], [["wv-bms-c"], []], "before");
+            c.name = "wv-bmsearch Fresh words";
+            await c.saveTx();
+            assert.equal(wv._bmShownLabel(bm), c.name, "fixture: the row shows the new name");
+            assert.deepEqual([by("fresh"), by("old name")], [["wv-bms-c"], []], "after");
+        }
+        finally { await c.eraseTx(); }
+    });
+
     it("one stored as an item before: at the next start it is the search's, in its place, and stays so in the file", async () => {
         const old = (id, more = {}) => Object.assign({ id, type: "item", libraryID: Zotero.Libraries.userLibraryID, itemKey: S.key, label: "" }, more);
         await IOUtils.writeUTF8(path, JSON.stringify({ version: 2, bookmarks: [old("wv-bms-1"), { id: "wv-bms-f", type: "folder", name: "F", children: [old("wv-bms-2", { label: "Mine", renamed: true })] }] }));

@@ -34,6 +34,7 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { wvRowsRefresh } from "../lib/rows-refresh";
 import { wvHtmlEl, wvPopupHost } from "../lib/dom";
 import { wvFocusRow } from "../lib/pane-hold";
 import { wvOnRealHover } from "../lib/hover";
@@ -62,6 +63,7 @@ import { wvItemsEditable, wvItemsLock, wvItemsLockedTip, wvItemsSave } from "../
 import { wvConnMoved } from "./connections-api";
 import { wvConnOrderKnow } from "./connections-switch";
 import type { WvOpenWhere } from "../lib/keys";
+import { wvSectionPaper } from "../lib/section-paper";
 
 declare const Zotero: any;
 
@@ -483,6 +485,8 @@ export interface WvLkOut {
     group: number | null;
     /** The key as written. */
     key: string;
+    /** `libraryID/key` of the annotation it names, not here yet: it stands at the annotation's file until then. */
+    awaits?: string;
 }
 
 /** A Links row as read now: the entry, its target resolved at read time
@@ -555,8 +559,9 @@ export function wvBlInternalMark(doc: any, owner: string): any {
     return el;
 }
 
-/** What a broken reference names, as `brokenByKey` keys it. */
+/** What a broken reference names, as `brokenByKey` keys it; for one that stands at the file, the annotation it waits for. */
 function blBrokenKey(o: WvLkOut): string | null {
+    if (o.awaits) return o.awaits;
     if (!o.broken || !o.key) return null;
     return (o.lib != null ? String(o.lib) : "g" + o.group) + "/" + o.key;
 }
@@ -601,12 +606,15 @@ function stripTags(s: string): string {
 
 const isWordCode = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
 
+/** `s` in lower case, each letter at its place: "İ" alone becomes two in lower case, and every place after it was one too far. */
+const blLower = (s: string): string => s.replace(/\u0130/g, "\u0131").toLowerCase();
+
 /** The label of every `<a …>label</a>` in a note's HTML, as [start, end) --
  *  what `/<a\b[^>]*>([\s\S]*?)<\/a>/gi` finds, in one pass: that pattern
  *  scanned the rest of the note from every anchor left open (quadratic). */
 function anchorLabelRanges(text: string): Array<[number, number]> {
     const out: Array<[number, number]> = [];
-    const lower = text.toLowerCase();
+    const lower = blLower(text);
     let i = 0;
     for (;;) {
         i = lower.indexOf("<a", i);
@@ -777,7 +785,7 @@ export function wvBlExtractRefs(html: string): WvBlRef[] {
     // matching (blTags): a pattern that retried the rest of the note at every
     // tag left open, and a depth count re-run to the end for every unclosed
     // span, were quadratic on crafted HTML.
-    const lower = html.toLowerCase();
+    const lower = blLower(html);
     const tags = blTags(lower);
     const closeOf = new Map<number, number>();
     const stack: number[] = [];
@@ -2052,7 +2060,7 @@ class _BacklinksMixin {
                 delete ix.missed;
                 delete ix.groupGone;
                 delete ix.parents;
-                this._wvBlChanged();
+                this._wvBlChanged(true);
             }
         })();
         return ix.building;
@@ -2204,7 +2212,7 @@ class _BacklinksMixin {
         // with its own context and page; only a target named twice by ONE
         // reference (a citation cluster citing it twice) is one.
         const seen = new Set<string>();
-        const add = (target: WvBlSpot, entry: WvBacklinkSource) => {
+        const add = (target: WvBlSpot, entry: WvBacklinkSource, awaits?: string) => {
             const tKey = this._wvBlKey(target.libraryID, target.key);
             const sk = tKey + "|" + entry.ref + "|" + entry.at;
             if (seen.has(sk)) return;
@@ -2228,8 +2236,11 @@ class _BacklinksMixin {
             list.push(entry);
             ix.byTarget.set(tKey, list);
             if (targets.indexOf(tKey) < 0) targets.push(tKey);
-            outs.push({ entry, tKey, lib: target.libraryID, group: null, key: target.key });
+            outs.push({ entry, tKey, lib: target.libraryID, group: null, key: target.key, ...(awaits ? { awaits } : {}) });
         };
+        // An annotation that is not here yet (a sync brings a note before the annotations it quotes): the reference stands at the file,
+        // and the source is read again when the annotation comes.
+        const awaited = (item: WvBlSpot, key: string | null | undefined): string | undefined => (key && !this._wvBlSpot(item.libraryID, key) ? this._wvBlKey(item.libraryID, key) : undefined);
         // A broken reference is a row per written reference too, as a
         // resolved one is.
         const broken = (entry: WvBacklinkSource, why: "library" | "missing", lib: number | null, group: number | null, key: string) => {
@@ -2256,7 +2267,7 @@ class _BacklinksMixin {
                 const item = blSpotOfKey(self, lib, rawKey) || this._wvBlSpot(lib, rawKey);
                 if (!item) { broken(entryFor(), "missing", lib, null, rawKey); continue; }
                 const ann = parsed.annotationKey ? this._wvBlSpot(item.libraryID, parsed.annotationKey) : null;
-                add(ann && blIsAnn(ann) ? ann : item, entryFor());
+                add(ann && blIsAnn(ann) ? ann : item, entryFor(), awaited(item, parsed.annotationKey));
             }
         }
         // A URI's library, then its item: `getURIItemLibraryKey` answers
@@ -2310,7 +2321,7 @@ class _BacklinksMixin {
             const entry: WvBacklinkSource = { srcID, kind, ref: "quote", url: "annotation:" + r.annotationKey, excerpt, page: null, locator: cite ? cite.locator : null, at: r.at, len, label };
             if (cite) { entry.joined = true; i++; }
             if (!quoted) { brokenURI(entry, r.attachmentURI || "", got); continue; }
-            add(quoted, entry);
+            add(quoted, entry, ann || !got.item ? undefined : awaited(got.item, r.annotationKey));
         }
         if (targets.length) ix.bySource.set(srcID, targets);
         outs.sort((a, b) => a.entry.at - b.entry.at);
@@ -2413,7 +2424,7 @@ class _BacklinksMixin {
     /** The rolled-up count, memoised per item until the index changes. */
     _wvBlCount(item: any): number {
         const self: any = this;
-        if (!item || item.id == null) return 0;
+        if (!(item instanceof Zotero.Item) || item.id == null) return 0;   // a deleted collection's row can have an item's number (G-20261228-43)
         const ix = this._wvBl();
         const cache: Map<number, { seq: number; n: number }> = self._wvBlCountCache || (self._wvBlCountCache = new Map());
         const hit = cache.get(item.id);
@@ -2584,7 +2595,7 @@ class _BacklinksMixin {
      *  index changes; a broken one never counts. */
     _wvLkCount(item: any): number {
         const self: any = this;
-        if (!item || item.id == null) return 0;
+        if (!(item instanceof Zotero.Item) || item.id == null) return 0;   // a deleted collection's row can have an item's number (G-20261228-43)
         const ix = this._wvBl();
         const cache: Map<number, { seq: number; n: number }> = self._wvLkCountCache || (self._wvLkCountCache = new Map());
         const hit = cache.get(item.id);
@@ -2680,7 +2691,7 @@ class _BacklinksMixin {
      *  the enabled schemes change. */
     _wvExtCount(item: any): number {
         const self: any = this;
-        if (!item || item.id == null) return 0;
+        if (!(item instanceof Zotero.Item) || item.id == null) return 0;   // a deleted collection's row can have an item's number (G-20261228-43)
         const ix = this._wvBl();
         let alt = "";
         try { alt = String(self.URL_SCHEME_ALT || ""); } catch (e) {}
@@ -2817,12 +2828,14 @@ class _BacklinksMixin {
 
     /** The consumers after the index moved: live section bodies re-render,
      *  the trees repaint when the column is on, the filter re-applies when
-     *  the chip is set. Debounced: an edit fires several notifications. */
-    _wvBlChanged() {
+     *  the chip is set. Debounced. `built`: just built, a row that keeps its 0 is right. */
+    _wvBlChanged(built = false) {
         const self: any = this;
+        self._wvBlJustBuilt = built && (!self._wvBlChangedT || !!self._wvBlJustBuilt);
         wvClearTimeout(self._wvBlChangedT);
         self._wvBlChangedT = wvTimeout(() => {
-            self._wvBlChangedT = null;
+            const justBuilt = !!self._wvBlJustBuilt;
+            self._wvBlChangedT = null; self._wvBlJustBuilt = false;
             if (self._wvDestroyed) return;
             this._wvBlRefreshBodies();
             // The children's own counts (Backlinks part 2): the Attachments
@@ -2830,18 +2843,15 @@ class _BacklinksMixin {
             for (const w of wvMainWins()) { try { self._wvBlDecorateAttRows(w.document); } catch (e) {} }
             try { self._wvBlRefreshReaders(); } catch (e) {}
             try {
-                if (self._weaveroColumnKeys && self._weaveroColumnKeys.some((k: string) => String(k).indexOf(WV_BL_COLUMN_KEY) >= 0 || String(k).indexOf(WV_LK_COLUMN_KEY) >= 0 || String(k).indexOf(WV_EXT_COLUMN_KEY) >= 0)) {
+                const cols: string[] = ((self._weaveroColumnKeys || []) as string[]).filter((k) => [WV_BL_COLUMN_KEY, WV_LK_COLUMN_KEY, WV_EXT_COLUMN_KEY].some((c) => String(k).includes(c)));
+                if (cols.length) {
                     for (const w of wvMainWins()) {
                         try {
                             const iv = w.ZoteroPane && w.ZoteroPane.itemsView;
                             if (!iv || !iv.tree) continue;
-                            // Zotero caches each row's column values until
-                            // that row's item changes: a repaint alone reuses
-                            // the count from before the change -- a row drawn
-                            // before the build kept its 0 (MJT 2026-10-26, "4
-                            // Backlinks in the section, but 0 in the column").
-                            // Zotero's own pattern for a pref that changes a
-                            // column (showAttachmentFilenames, itemTree.jsx).
+                            if (justBuilt && wvRowsRefresh(iv, cols, (item, k) => Zotero.ItemTreeManager.getCustomCellData(item as Zotero.Item, k)) >= 0) continue;
+                            // A repaint alone reuses the numbers Zotero kept (lib/rows-refresh.ts); both, as Zotero
+                            // does for its own columns (showAttachmentFilenames, itemTree.jsx).
                             if (typeof iv.invalidateRowCache === "function") iv.invalidateRowCache(true);
                             iv.tree.invalidate();
                         } catch (e) {}
@@ -3505,9 +3515,10 @@ class _BacklinksMixin {
     async _wvBlHookAsyncRender({ body, item, doc, setL10nArgs }: any) {
         try {
             if (!item) return;
+            const shown = wvSectionPaper(body), of = shown();
             await this._wvBlEnsure();
             await this._wvBlLoadFor(item, "backlinks");
-            if (!body.isConnected) return;
+            if (!body.isConnected || shown() !== of) return;
             this._wvBlHeader(body, doc, setL10nArgs, item, this._wvBlRenderBody(body, item, doc));
         } catch (e) {}
     }
@@ -3916,7 +3927,7 @@ class _BacklinksMixin {
             if (ra) return cmp(String(a.annotationSortIndex || ""), String(b.annotationSortIndex || "")) || a.id - b.id;
             return cmp(titleOf(a), titleOf(b)) || a.id - b.id;
         };
-        const heading = (box: any, it: any, title: string, open: () => any, owner: any) => {
+        const heading = (box: any, it: any, title: string, open: (from: Element) => any, owner: any) => {
             const head = wvHtmlEl(doc, "div", "wv-bl-owner", undefined, box);
             head.appendChild(this._wvBlIcon(doc, it));
             wvHtmlEl(doc, "span", "wv-bl-title", title, head);
@@ -3924,7 +3935,7 @@ class _BacklinksMixin {
             head.title = title + (chip ? " · " + chip : "");
             head.addEventListener("click", (ev: any) => {
                 ev.stopPropagation();
-                try { const p = open(); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (e) {}
+                try { const p = open(head); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (e) {}
             });
             head.addEventListener("contextmenu", (ev: any) => { ev.preventDefault(); ev.stopPropagation(); self._wvBlOpenMenu(ev, it, owner, item); });
         };
@@ -3945,7 +3956,7 @@ class _BacklinksMixin {
                     rowParent = wvHtmlEl(doc, "div", "wv-bl-src", undefined, box);
                     let title = "";
                     try { title = self._wvCountSourceLabel(srcItem, g.owner) || ""; } catch (e) {}
-                    heading(rowParent, srcItem, title || wvStr("weavero-common-untitled"), () => self._wvBlOpenSource(srcItem, null), g.owner);
+                    heading(rowParent, srcItem, title || wvStr("weavero-common-untitled"), (from) => self._wvBlOpenSource(srcItem, null, { from }), g.owner);
                 }
                 const rows = (g.srcs.get(srcItem.id) || []).sort((a, b) => (a.src.at || 0) - (b.src.at || 0));
                 for (const r of rows) {
@@ -4578,8 +4589,11 @@ class _BacklinksMixin {
     }
 
     /** A click on a source: a note opens in a tab (the note-tab invariant:
-     *  ZoteroPane.openNote with openInWindow false); an annotation opens its
-     *  file at that annotation through the same path a link click takes. */
+     *  ZoteroPane.openNote with openInWindow false), in the window of the row
+     *  clicked (`opts.from`): Zotero's current one passes over a window
+     *  without a library (guard: test/note-other-window.spec.js); an
+     *  annotation opens its file at that annotation through the same path a
+     *  link click takes. */
     async _wvBlOpenSource(srcItem: any, src: WvBacklinkSource, opts: { newWindow?: boolean; where?: WvOpenWhere | null; from?: any } = {}) {
         const self: any = this;
         try {
@@ -4590,17 +4604,19 @@ class _BacklinksMixin {
             const where: WvOpenWhere = opts.where || (opts.newWindow ? "window" : "here");
             const placed = async () => (where === "beside" || where === "background")
                 && !!(await self._wvOpenTarget(null, { item: srcItem }, where, opts.from));
+            const win = self._wvOpenActWin(opts.from);
             const reveal = async (inst: any) => {
-                try { await this._wvBlRevealInNote(inst, srcItem, src && src.url, (src && src.ref) || "link", (src && src.nth) || 0, !!(src && src.joined)); } catch (e) {}
+                try { await this._wvBlRevealInNote(inst, srcItem, src && src.url, (src && src.ref) || "link", (src && src.nth) || 0, !!(src && src.joined), win); } catch (e) {}
             };
             if (srcItem.isNote && srcItem.isNote()) {
                 // Beside: the note's tab next to the row's, scrolled to the
                 // reference; in the background it is not on screen to scroll.
                 if (await placed()) { if (where === "beside") await reveal(null); return; }
-                const win = Zotero.getMainWindow();
                 if (win && win.ZoteroPane && typeof win.ZoteroPane.openNote === "function") {
                     // A tab, or a note window; either way scrolled to the reference.
                     const inst = wvOpenedInstance(await win.ZoteroPane.openNote(srcItem.id, { openInWindow: where === "window" }));
+                    // From a window without tabs (a PDF's own, Zotero 10) the tab is in another one.
+                    if (where !== "window") { try { win.focus(); } catch (e) {} }   // ignored: a window that closes
                     if (inst || where !== "window") await reveal(inst);
                 }
                 return;
@@ -4625,7 +4641,7 @@ class _BacklinksMixin {
      *  a citation is found in the editor's model (wvBlFindInModel: the
      *  editor draws them without the attributes the index read, GitHub #80,
      *  2026-12-11), the attribute search kept as the fallback. */
-    async _wvBlRevealInNote(inst: any, note: any, url: string | null, ref: WvBacklinkSource["ref"] = "link", nth = 0, joined = false): Promise<boolean> {
+    async _wvBlRevealInNote(inst: any, note: any, url: string | null, ref: WvBacklinkSource["ref"] = "link", nth = 0, joined = false, openedIn: Window | null = null): Promise<boolean> {
         if (!url) return false;
         const self = this as unknown as { _wvLkOut?(n: Zotero.Item): WvLkRow[] };
         const want = String(url);
@@ -4650,7 +4666,7 @@ class _BacklinksMixin {
                 iwin = inEd && inEd._iframeWindow;
                 if (!iwin) {
                     // A tab opened another way: its note-editor element.
-                    const win = Zotero.getMainWindow();
+                    const win = openedIn || Zotero.getMainWindow();
                     const tabID = win && win.Zotero_Tabs && win.Zotero_Tabs.getTabIDByItemID(note.id);
                     const ed = tabID && win.document.getElementById(tabID) && win.document.getElementById(tabID).querySelector("note-editor");
                     inEd = ed && ed._editorInstance;

@@ -5,8 +5,9 @@
 //
 // - Who "you" are: the Researchers record marked "This Is Me" (`self`, people.ts
 //   _wvPeopleSetFlag), its works counted as your papers by OpenAlex's type unless you
-//   said otherwise (`own`; lib/citing.ts wvCtCounted) -- on each Publications row of
-//   You, or the item menu's "Count as My Paper" / "Not My Paper".
+//   said otherwise (`own`; lib/citing.ts wvCtCounted) with "Count as My Paper" / "Not
+//   My Paper", in the right-click menu of one or several Publications rows of You, or of
+//   an item. No box on the rows (MJT 2026-12-30 23:40, "What are these blue marks?").
 // - Who cites you: the works of your libraries whose reference lists cite a counted
 //   paper's item, from Cited by's LOCAL index (cited-by.ts; read only, nothing asked
 //   of the network), one row per work, in idle slices, kept on the two indexes'
@@ -17,8 +18,8 @@
 // - The store: <data dir>/weavero/citing/<recordId>.json, the seen state. A DATA store
 //   (lib/backup.ts), never removed by Remove Built Data (MJT's Q6).
 // - The view: a "Citing Works" section on the You record's page, after Publications,
-//   with the Publications toolbar's pieces (search, Sort, Weavero's funnel); File ->
-//   Citing My Work opens it.
+//   with the Publications toolbar's pieces (search, Sort, Weavero's funnel). No entry of
+//   its own in the File menu since 1.4.0 (MJT 2026-12-31: "it is part of the researcher profile").
 // - Nothing is written to any library.
 
 import { wvLivePlugin } from "../lib/live";
@@ -27,15 +28,16 @@ import { wvHtmlEl, wvSetBoolAttr, wvTitlePlain } from "../lib/dom";
 import { wvRefCite, wvRefYear } from "../lib/ref-line";
 import { wvRefDraw, wvRefOfItem, wvRefTitle } from "./ref-line";
 import { wvFilterIconTile, wvFilterTileFocus, wvTypeIconNamed } from "../lib/filter-tile";
+import { wvTriLists } from "../lib/tri-state";
 import { wvDismissOff, wvOutsideClick } from "../lib/dismiss";
 import { wvPopupFocus, wvPopupKeys, wvPopupKeysOff } from "../lib/popup-keys";
-import { wvMMRegister, wvMenuItem, wvMMUnregister } from "../lib/menu";
+import { wvMMRegister, wvMenuAlign, wvMenuItem, wvMenuSeparator, wvMMUnregister } from "../lib/menu";
 import { wvMainWins } from "../lib/windows";
 import { wvTimeout } from "../lib/timers";
 import { wvStoreDir, wvStoreRead, wvStoreWrite, wvStoreRemove } from "../lib/store";
 import { wvPrErrText } from "../lib/prefs-reset";
 import { wvFunnelStemEl } from "./constants";
-import { wvPpMarkDraw } from "./people-ipane";
+import { type WvPpOwn, wvPpMarkDraw } from "./people-ipane";
 import { wvOpenHow, wvOpenTip } from "../lib/open-how";
 import { refsIxKey } from "../lib/ref-ix-key";
 import { WvCbIndex, WvCbWorkItem } from "../lib/ref-citedby";
@@ -52,8 +54,6 @@ declare const Zotero: any;
 
 /** What the module reads of a main window beyond the DOM's Window. */
 type CtWin = Window & { ZoteroPane?: { selectItem(id: number): unknown } };
-/** The Researchers tab's view (people.ts WvPpView), as far as the help line reads it. */
-interface CtChooseView { tabID: string; sel: string | null; view?: string; q?: string; choose?: { q: string } | null }
 /** A Zotero item, as far as the item menu reads it. */
 interface CtItem { id: number; libraryID: number; key: string; isRegularItem(): boolean }
 /** MenuManager's context for an entry (xpcom/pluginAPI/menuManager.js). */
@@ -82,7 +82,6 @@ const SLICE_MS = 8;
  *  and the You row: Zotero's unread weight (`.unread { font-weight: 600 }`,
  *  scss/components/_virtualized-table.scss). */
 export const WV_CT_CSS = `
-.wv-ct-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .wv-pp-unread .wv-pp-tnametext { font-weight: 600; }
 .wv-ct-row { cursor: default; }
 .wv-ct-row.wv-ct-new .wv-ref-what { font-weight: 600; }
@@ -97,7 +96,6 @@ export const WV_CT_CSS = `
 .wv-ct-new .wv-ct-seen { opacity: 0.55; }
 .wv-ct-seen:hover { background: var(--fill-quinary, rgba(127,127,127,.18)); opacity: 1; }
 .wv-ct-secmenu { margin-inline-start: auto; }
-.wv-pp-wown { flex: none; align-self: center; margin: 0 0 0 6px; }
 `;
 
 /** Each main window's view of the section (search, sort, funnel): kept off the
@@ -204,22 +202,49 @@ class _CitingMixin {
         return out;
     }
 
-    /** "Count as My Paper" set on (`on`) or off for work `w` of record `id`; saved,
-     *  then the citers looked at again (a newly counted paper's are stamped now). */
+    /** "Count as My Paper" set on (`on`) or off for work `w` of record `id`. */
     async _wvCitingOwnToggle(id: string, w: CtWork, on: boolean): Promise<void> {
+        await this._wvCitingOwnSet(id, [w], on);
+    }
+
+    /** The same for several works: saved once, then the citers looked at again (a newly counted paper's are stamped now). */
+    async _wvCitingOwnSet(id: string, works: readonly CtWork[], on: boolean): Promise<void> {
         await this._wvPeopleLoad();
         const rec: WvPpRecord | null = this._wvPeopleGetRec(id);
-        if (!rec) return;
-        const items: string[] = [];
-        if (!on && !w.id.startsWith("item:") && wvCtOwnItems(rec.own).length) {
-            const m: Map<string, number[]> = await this._wvPeopleWorksInLib([w]);
+        if (!rec || !works.length) return;
+        const listed = on || !wvCtOwnItems(rec.own).length ? [] : works.filter((w) => !w.id.startsWith("item:"));
+        const m: Map<string, number[]> = listed.length ? await this._wvPeopleWorksInLib(listed) : new Map();
+        let own = rec.own;
+        for (const w of works) {
+            const items: string[] = [];
             for (const n of m.get(w.id) || []) { const k = Zotero.Items.getLibraryAndKeyFromID(n); if (k) items.push("item:" + k.libraryID + "/" + k.key); }
+            own = wvCtToggle(own, w, on, items);
         }
-        const own = wvCtToggle(rec.own, w, on, items);
-        if (own.add.length || own.drop.length) rec.own = own;
+        if (own && (own.add.length || own.drop.length)) rec.own = own;
         else delete rec.own;
         await this._wvPeopleSave([rec]);
         this._wvCitingAfterPass().catch(() => {});
+    }
+
+    /** "Count as My Paper" / "Not My Paper" at the end of a menu `pop` of the publications `rows`: nothing on another
+     *  researcher's page. Several rows: how many each entry changes, both when some count and some do not. Guard:
+     *  test/citing-self.spec.js. */
+    _wvCitingOwnEntries(doc: Document, pop: Element, rows: ReadonlyArray<{ w: CtWork; own?: WvPpOwn }>): void {
+        const last = pop.lastElementChild;
+        let first = !!last && last.localName !== "menuseparator";
+        for (const on of [true, false]) {
+            const list = rows.filter((r) => r.own && r.own.on !== on), own = list.length ? list[0].own : undefined;
+            if (!own) continue;
+            if (first) wvMenuSeparator(doc, pop);
+            first = false;
+            const id = on ? "weavero-citing-menu-count" : "weavero-citing-menu-uncount";
+            wvMenuItem(doc, {
+                l10n: rows.length > 1 ? { id: id + "-many", args: { count: list.length } } : { id },
+                attrs: { "data-wv-citing-own": on ? "count" : "uncount" },
+                onCommand: () => { const lp = live(); return lp ? lp._wvCitingOwnSet(own.rec, list.map((r) => r.w), on) : null; },
+            }, pop);
+        }
+        wvMenuAlign(pop);
     }
 
     /** The item menu's command: the work of the You record that `item` is (by the
@@ -268,6 +293,7 @@ class _CitingMixin {
         if (held && got) return got;
         if (held) { no.set(id, held); return wvCtStoreNorm(null); }
         no.delete(id);
+        if (this._wvCitingNobody(id)) return wvCtStoreNorm(null);
         if (!mem.has(id)) mem.set(id, wvCtStoreNorm(doc));
         return mem.get(id) as WvCtStore;
     }
@@ -283,12 +309,19 @@ class _CitingMixin {
     /** Write record `id`'s store (lib/store.ts, the only writer of the stores), then
      *  every window's section and table show it. False: not written. */
     async _wvCitingStoreWrite(id: string, doc: unknown): Promise<boolean> {
-        if (this._wvCitingHeld && this._wvCitingHeld.has(id)) return false;
+        if ((this._wvCitingHeld && this._wvCitingHeld.has(id)) || this._wvCitingNobody(id)) return false;
         const st = wvCtStoreNorm(doc);
         this._wvCitingMemMap().set(id, st);
         const p = wvStoreWrite(this._wvCitingStorePath(id), st, { pretty: null, report: true });
         this._wvCitingRepaint();
         return (await p).ok;
+    }
+
+    /** Record `id` was removed: what was still at work on its store (a read, a pass) keeps nothing of it and writes no file. Not while
+     *  the records are not read. */
+    _wvCitingNobody(id: string): boolean {
+        const db = (this as unknown as { _wvPeopleDB?: { people?: Array<{ id: string }> } | null })._wvPeopleDB;
+        return !!db && Array.isArray(db.people) && !db.people.some((r) => r.id === id);
     }
 
     /** The record's store gone with the record (people.ts _wvPeopleRemove). */
@@ -427,6 +460,10 @@ class _CitingMixin {
         const dated: Array<{ key: string; date: string; cites: number[]; dois: string[] }> = [];
         const st: CtStat = P._wvCitingStat || { slices: 0, maxSliceMs: 0, workMs: 0, citers: agg.list.length };
         const rix: CtRix | null = P._wvRefsIx || null;
+        // The day of one not known yet decides whether it is new: a library not loaded has none to say, and it stayed seen for good.
+        const known = (await this._wvCitingStoreRead(rec.id)).citers;
+        await this._wvCitingLibsReady(agg.list.filter((c) => !known[c.key]));
+        if ((P._wvCbEpoch || 0) !== ep || P._wvDestroyed) return;
         let t0 = Date.now();
         for (const c of agg.list) {
             if (Date.now() - t0 >= SLICE_MS) {
@@ -451,7 +488,7 @@ class _CitingMixin {
         const store = now();
         const ix: WvCbIndex | null = P._wvCbIx || null;
         const r = wvCtDiff(store, dated, new Date(), ix ? ix.seq : 0, agg.cited);
-        const same = !!store.base && !r.added.length && !r.gone.length && !r.back.length && !r.moved.length && store.cited.join(",") === agg.cited.join(",");
+        const same = !!store.base && !r.added.length && !r.gone.length && !r.back.length && !r.moved.length && !r.named && store.cited.join(",") === agg.cited.join(",");
         if (same) return;
         await this._wvCitingStoreWrite(rec.id, r.store);
     }
@@ -889,14 +926,10 @@ class _CitingMixin {
                     }
                     b.addEventListener("click", (e: MouseEvent) => {
                         e.stopPropagation();
-                        // Weavero's tri-state tile: a click includes or clears, Alt+click
-                        // excludes or clears (Since: one value at a time, no exclusion).
+                        // Weavero's tri-state tile, lib/tri-state.ts (Since: one value at a time, no exclusion).
                         const alt = !!e.altKey && !single;
-                        const was = inc ? "in" : exc ? "out" : null;
-                        const ni = single ? [] : (v.inc[key] || []).filter((x) => x !== value);
-                        const ne = (v.exc[key] || []).filter((x) => x !== value);
-                        if (alt) { if (was !== "out") ne.push(value); }
-                        else if (was !== "in") ni.push(value);
+                        const had = v.inc[key] || [];
+                        const { inc: ni, exc: ne } = wvTriLists(value, single ? had.filter((x) => x === value) : had, v.exc[key] || [], alt);
                         if (ni.length) v.inc[key] = ni;
                         else delete v.inc[key];
                         if (ne.length) v.exc[key] = ne;
@@ -983,77 +1016,6 @@ class _CitingMixin {
             }
             catch (e) {}
         }
-    }
-
-    /** File -> Citing My Work: the window's Researchers tab on You, scrolled to the
-     *  section; without a You record, on the table, a line saying how to choose it. */
-    async _wvCitingOpenFromMenu(win: CtWin): Promise<void> {
-        await this._wvPeopleLoad();
-        const rec = this._wvCitingSelf();
-        if (!rec) {
-            this._wvPeopleTabOpen(win, {});
-            this._wvCitingNotice(win);
-            return;
-        }
-        this._wvPeopleTabOpen(win, { personID: rec.id });
-        const scroll = (n: number) => wvTimeout(() => {
-            try {
-                const lp = live();
-                if (!lp) return;
-                const root = lp._wvPeopleRootOf(win);
-                const s = root && root.querySelector("[data-wv-pp-sec='citing']");
-                if (s) s.scrollIntoView({ block: "start" });
-                else if (n > 0) scroll(n - 1);
-            }
-            catch (e) {}
-        }, 150);
-        scroll(20);
-    }
-
-    /** No You record yet: how to choose one, on top of the table. The tab's view wants the line (`choose`) and every
-     *  draw of the table draws it (_wvCitingChooseDraw), until the user does something there: a researcher opened, a
-     *  search, another screen, the tab left, themselves chosen as You. Put in once by a timer, the next redraw took it
-     *  away before it could be read (the library's count, 10 to 40 ms later: the full suite on dev.257, 2026-12-23).
-     *  Guard: test/citing-notice.spec.js. */
-    _wvCitingNotice(win: CtWin) {
-        const v: CtChooseView | null = this._wvPeopleViewOf(win);
-        if (!v) return;
-        this._wvCitingChooseEnd(win, v);
-        v.sel = null;
-        v.view = "table";
-        v.choose = { q: v.q || "" };
-        this._wvPeopleTabRender(win);
-        // Said to a screen reader once: from a region beside what is drawn again, its text set once it is there.
-        const box = win.document.getElementById(v.tabID);
-        if (!box) return;
-        const say = wvHtmlEl(win.document, "div", "wv-ct-say", undefined, box);
-        say.setAttribute("role", "status");
-        wvTimeout(() => { if (say.isConnected) say.textContent = wvStr("weavero-citing-choose", null, null); }, 100);
-        // The line itself is there to be read: not twice.
-        wvTimeout(() => say.remove(), 5000);
-    }
-
-    /** At each draw of the tab: is the line still wanted? */
-    _wvCitingChooseKeep(win: CtWin, v: CtChooseView) {
-        if (v.choose && (v.sel || (v.view && v.view !== "table") || (v.q || "") !== v.choose.q || this._wvCitingSelf())) this._wvCitingChooseEnd(win, v);
-    }
-
-    /** The line no longer wanted, and gone. */
-    _wvCitingChooseEnd(win: CtWin, v: CtChooseView | null) {
-        if (!v || !v.choose) return;
-        v.choose = null;
-        const box = win.document.getElementById(v.tabID);
-        if (box) for (const el of box.querySelectorAll("[data-wv-ct-notice], .wv-ct-say")) el.remove();
-    }
-
-    /** The line, drawn after the table's toolbar, where the table's own hints go (people-table.ts _wvPeopleRenderTable):
-     *  the toolbar's negative margins (-12px -18px 8px, it spans the pane's padding) drew it over a line put before it,
-     *  and the line was unreadable (GUI exploration A1, linux-a station, 2026-12-13). */
-    _wvCitingChooseDraw(win: CtWin, main: Element, v: CtChooseView) {
-        if (!v.choose) return;
-        const n = wvHtmlEl(win.document, "div", "wv-pp-status", wvStr("weavero-citing-choose", null, null), main);
-        n.setAttribute("data-wv-ct-notice", "true");
-        n.setAttribute("data-kind", "info");
     }
 
     // ---- the item menu ----------------------------------------------------------------

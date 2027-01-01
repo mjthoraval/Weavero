@@ -114,7 +114,7 @@ describe("Weavero — a greyed menu entry keeps the tooltip that says why", func
         const open = () => wvT.waitFor(() => {
             try { wv._processNoteEditors(); } catch (e) { Zotero.debug("[wv-test] " + e); }
             for (const ne of doc.querySelectorAll("note-editor")) {
-                const f = ne.querySelector("iframe"), d = f && f.contentDocument, wj = f && f.contentWindow && f.contentWindow.wrappedJSObject;
+                const f = ne.querySelector("iframe#editor-view"), d = f && f.contentDocument, wj = f && f.contentWindow && f.contentWindow.wrappedJSObject;
                 if (d && ne.item && ne.item.id === note.id && ne.mode === "view" && d.querySelector(".ProseMirror a") && d.body.textContent.includes(T) && wj && typeof wj.__wvZoteroLinks === "function") return { ne, f, d };
             }
             return null;

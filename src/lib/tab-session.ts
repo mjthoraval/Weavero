@@ -13,8 +13,9 @@
 
 import { wvPageMoving } from "./page-tabs";
 
-/** The tab types Weavero adds to Zotero's tab list: the Researchers tab (people.ts), the Suggested tab (suggested.ts). */
-export const WV_ONLY_TAB_TYPES: readonly string[] = ["wvpeople", "wvsuggested"];
+/** The tab types Weavero adds to Zotero's tab list: the Researchers tab (people.ts), the Suggested tab (suggested.ts), the Library Overview tab
+ *  (libover.ts). */
+export const WV_ONLY_TAB_TYPES: readonly string[] = ["wvpeople", "wvsuggested", "wvlibover"];
 
 /** The tab types Zotero itself restores (tabs.js tabHooks.restoreState). */
 export const WV_ZOTERO_TAB_TYPES: readonly string[] = ["library", "reader", "note"];

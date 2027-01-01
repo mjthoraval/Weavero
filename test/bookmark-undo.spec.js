@@ -115,15 +115,144 @@ describe("Weavero — bookmark undo steps", () => {
         assert.isUndefined(tree().local.find(x => x.id === src.id), "removed from the document");
         const sd = wv._wvUndoTop(scopeD, "undo"), sl = wv._wvUndoTop(scopeL, "undo");
         assert.ok(sd && sl && sd.groupId && sd.groupId === sl.groupId, "twins share a group");
-        assert.deepEqual([sd.label, sl.label], ["Delete Bookmark", "Add Bookmark"]);
-        assert.strictEqual(await wv._wvUndo(scopeL), "Add Bookmark", "undo from the library side...");
+        assert.deepEqual([sd.label, sl.label], ["Move Bookmark", "Move Bookmark"]);
+        assert.strictEqual(await wv._wvUndo(scopeL), "Move Bookmark", "undo from the library side...");
         assert.strictEqual(wv._bmRootArray().length, libBefore, "...takes the library copy away");
         assert.ok(tree().local.find(x => x.id === src.id), "...and puts the document's bookmark back (the twin ran)");
-        assert.deepEqual([wv._wvUndoPeek(scopeD).redo, wv._wvUndoPeek(scopeL).redo], ["Delete Bookmark", "Add Bookmark"]);
-        assert.strictEqual(await wv._wvRedo(scopeD), "Delete Bookmark", "redo from the document side...");
+        assert.deepEqual([wv._wvUndoPeek(scopeD).redo, wv._wvUndoPeek(scopeL).redo], ["Move Bookmark", "Move Bookmark"]);
+        assert.strictEqual(await wv._wvRedo(scopeD), "Move Bookmark", "redo from the document side...");
         assert.strictEqual(wv._bmRootArray().length, libBefore + 1, "...re-copies into the library (the twin ran)");
         await wv._wvUndo(scopeD);
         wv._wvUndoClear(scopeD); wv._wvUndoClear(scopeL);
+    });
+
+    // Undone from the document, the bookmark came back there and stayed in the library too (2026-12-29).
+    it("moved to the library, then renamed there: undone from the document only once the new name is undone", async () => {
+        wv._wvUndoClear(scopeD); wv._wvUndoClear(scopeL);
+        const src = await add("Moved, then renamed", 3), libBefore = wv._bmRootArray().length;
+        await wv._wvBmTransferDocToLib({ id: src.id, libraryID: att.libraryID, itemKey: att.itemKey }, true, null, null);
+        const there = wv._bmRootArray()[libBefore];
+        assert.isOk(there, "fixture: copied into the library");
+        await wv._bmRenameBookmark(there.id, "newer name");
+        const here = () => !!tree().local.find((x) => x.id === src.id), inLib = () => wv._bmRootArray().find((x) => x.id === there.id);
+        try {
+            assert.deepEqual([wv._wvUndoPeek(scopeD).undo, wv._wvUndoPeek(scopeL).undo], ["Move Bookmark", "Rename Bookmark"], "fixture");
+            assert.isNull(await wv._wvUndo(scopeD), "not done");
+            assert.deepEqual([here(), inLib() && inLib().label], [false, "newer name"], "in the library only, as it was");
+            assert.deepEqual([wv._wvUndoPeek(scopeD).undo, wv._wvUndoPeek(scopeL).undo], ["Move Bookmark", "Rename Bookmark"], "both steps are still there");
+            assert.strictEqual(await wv._wvUndo(scopeL), "Rename Bookmark");
+            assert.strictEqual(await wv._wvUndo(scopeD), "Move Bookmark", "now the move");
+            assert.deepEqual([here(), !!inLib()], [true, false], "in the document only");
+        }
+        finally {
+            if (inLib()) await wv._bmRemove(there.id);
+            if (here()) await wv._bmReaderRemove(att.libraryID, att.itemKey, src.id);
+            wv._wvUndoClear(scopeD); wv._wvUndoClear(scopeL);
+        }
+    });
+
+    // The document's half said "Delete Bookmark" and the library's "Add Bookmark": the user moved, and deleted nothing (2026-12-29).
+    describe("a move between the document and the library says so in both lists", () => {
+        const TO_LIB = "document to library", TO_DOC = "library to document";
+        const page = (label, i) => ({ type: "position", label, location: { pageIndex: i }, position: { pageIndex: i, rects: [[0, 0, 1, 1]] } });
+        const ofDoc = (rec) => Object.assign(rec, { srcLibraryID: att.libraryID, srcItemKey: att.itemKey });
+        const web = (label) => ({ type: "url", label, url: "https://example.org/" + label });
+        const folder = (children) => ({ type: "folder", name: "WV Undo Spec moved", children });
+        const peek = () => [wv._wvUndoPeek(scopeD), wv._wvUndoPeek(scopeL)];
+        let made, n = 0;
+        const withIds = (rec) => Object.assign(rec, { id: "wv-undospec-" + (++n) }, rec.children ? { children: rec.children.map(withIds) } : {});
+
+        beforeEach(() => { made = wv._bmRootArray().map((x) => x.id); });
+        afterEach(async () => {
+            for (const x of wv._bmRootArray().filter((x) => !made.includes(x.id)).map((x) => x.id)) await wv._bmRemove(x);
+            // Its folders too: _bmReaderList names what is in them, and an empty one stayed for the case after.
+            for (const x of [...tree().local, ...tree().global]) await wv._bmReaderRemove(att.libraryID, att.itemKey, x.id);
+            wv._wvUndoClear(scopeD); wv._wvUndoClear(scopeL);
+        });
+
+        /** `recs` put in the list the gesture starts from, then each moved (or copied) to the other list, as one gesture. */
+        const gesture = async (way, recs, isMove) => {
+            const ids = [];
+            for (const rec of recs.map(withIds)) {
+                ids.push(rec.id);
+                if (way === TO_LIB) await wv._bmReaderAdd(att.libraryID, att.itemKey, rec);
+                else { wv._bmDoc.bookmarks.push(rec); await wv._bmPersist(); }
+            }
+            wv._wvUndoClear(scopeD); wv._wvUndoClear(scopeL);
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvReaderAtt"), orig = wv._wvReaderAtt;
+            wv._wvReaderAtt = () => att;
+            try {
+                await wv._wvUndoBatch(async () => {
+                    for (const id of ids) {
+                        if (way === TO_LIB) await wv._wvBmTransferDocToLib({ id, libraryID: att.libraryID, itemKey: att.itemKey }, isMove, null, null);
+                        else await wv._wvBmTransferLibToDoc(id, isMove, null, null);
+                    }
+                });
+            }
+            finally { if (own) wv._wvReaderAtt = orig; else delete wv._wvReaderAtt; }
+        };
+
+        for (const way of [TO_LIB, TO_DOC]) {
+            const rec = (i) => (way === TO_LIB ? page("P" + i, i) : ofDoc(page("P" + i, i)));
+            const moves = [
+                { what: "a bookmark", recs: () => [rec(1)], label: "Move Bookmark" },
+                { what: "two bookmarks", recs: () => [rec(1), rec(2)], label: "Move 2 Bookmarks" },
+                { what: "a folder and what is in it", recs: () => [folder([rec(1), rec(2), folder([rec(3)])])], label: "Move Folder" },
+            ];
+            for (const { what, recs, label } of moves) {
+                it(way + ", " + what + ": \"" + label + "\" in both, undone and redone too", async () => {
+                    await gesture(way, recs(), true);
+                    assert.deepEqual(peek(), [{ undo: label, redo: null }, { undo: label, redo: null }]);
+                    assert.strictEqual(await wv._wvUndo(scopeD), label);
+                    assert.deepEqual(peek(), [{ undo: null, redo: label }, { undo: null, redo: label }]);
+                    assert.strictEqual(await wv._wvRedo(scopeL), label);
+                    assert.deepEqual(peek(), [{ undo: label, redo: null }, { undo: label, redo: null }]);
+                });
+            }
+
+            it(way + ", copied: one step, where the copy is, and it stays an add", async () => {
+                const to = way === TO_LIB ? scopeL : scopeD, from = way === TO_LIB ? scopeD : scopeL;
+                for (const { recs, label } of [{ recs: [rec(1)], label: "Add Bookmark" }, { recs: [rec(1), rec(2)], label: "Add 2 Bookmarks" }, { recs: [folder([rec(1), rec(2)])], label: "Add Folder" }]) {
+                    await gesture(way, recs, false);
+                    assert.deepEqual([wv._wvUndoPeek(to).undo, wv._wvUndoPeek(from).undo], [label, null]);
+                }
+            });
+        }
+
+        // Its page of this document and its web page go to two sections: two folders arrive, one was moved.
+        it("library to document, a folder that becomes two there: \"Move Folder\" in both", async () => {
+            await gesture(TO_DOC, [folder([ofDoc(page("P1", 1)), web("w1")])], true);
+            assert.deepEqual([tree().local.length, tree().global.length], [1, 1], "fixture: one in each section");
+            assert.deepEqual(peek().map((x) => x.undo), ["Move Folder", "Move Folder"]);
+        });
+
+        // The row is on screen until the first drop has written: the second one added another copy (2026-12-29).
+        for (const way of [TO_LIB, TO_DOC]) it(way + ", the same row dropped twice at once: moved once, one copy, \"Move Bookmark\" in both; moved again later all the same", async () => {
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvReaderAtt"), orig = wv._wvReaderAtt;
+            const there = () => [wv._bmRootArray().filter((x) => !made.includes(x.id)).length, tree().local.length + tree().global.length];
+            const [, had] = there(), rec = withIds(way === TO_LIB ? page("P1", 1) : ofDoc(page("P1", 1)));
+            if (way === TO_LIB) await wv._bmReaderAdd(att.libraryID, att.itemKey, rec);
+            else { wv._bmDoc.bookmarks.push(rec); await wv._bmPersist(); }
+            wv._wvUndoClear(scopeD); wv._wvUndoClear(scopeL);
+            const drop = () => (way === TO_LIB ? wv._wvBmTransferDocToLib({ id: rec.id, libraryID: att.libraryID, itemKey: att.itemKey }, true, null, null) : wv._wvBmTransferLibToDoc(rec.id, true, null, null));
+            const moved = way === TO_LIB ? [1, had] : [0, had + 1];
+            wv._wvReaderAtt = () => att;
+            try {
+                await Promise.all([drop(), drop()]);
+                assert.deepEqual(there(), moved, "in the library, in the document");
+                assert.deepEqual(peek().map((x) => x.undo), ["Move Bookmark", "Move Bookmark"]);
+                await wv._wvUndo(scopeD);
+                await drop();
+                assert.deepEqual(there(), moved, "the same row, once the first move is over");
+            }
+            finally { if (own) wv._wvReaderAtt = orig; else delete wv._wvReaderAtt; }
+        });
+
+        it("a bookmark deleted right after a move is a delete", async () => {
+            await gesture(TO_LIB, [page("P1", 1)], true);
+            await wv._bmRemove(wv._bmRootArray().find((x) => !made.includes(x.id)).id);
+            assert.deepEqual(peek().map((x) => x.undo), ["Move Bookmark", "Delete Bookmark"]);
+        });
     });
 
     it("the automatic label sync writes silently: labels may change, no step is recorded", async () => {

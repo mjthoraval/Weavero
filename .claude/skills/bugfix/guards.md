@@ -1,7 +1,7 @@
-# Guards for special cases (bugfix Step 6.1)
+# Guards for special cases (bugfix Steps 4, 5 and 6.1)
 
-Moved out of SKILL.md (2026-12-18 folds) to keep it under 270 lines; the moved text is unchanged. Read when the
-guard is one of these cases.
+Moved out of SKILL.md (2026-12-18 and 2026-12-29 folds) to keep it under 270 lines; the moved text is unchanged.
+Read when the fix or its guard is one of these cases.
 
 - A guard over many rules: its red proof needs no branch. One copy of the
   spec per broken rule, each overriding one method on the live plugin after
@@ -31,3 +31,20 @@ guard is one of these cases.
   shown one draws nothing (2026-12-17).
 - A wrap whose teardown is in `destroy()`'s list is already guarded by
   `test/zz-stale-instance-calls.spec.js` (2026-12-14).
+- A focus or close fix is tested in the
+  real press order: a real mousedown focuses an HTML button before its
+  click, while a synthetic `click()` moves no focus and passes anyway --
+  record the state at the mousedown and test both orders (2026-12-12). On
+  Zotero 11 (no `sendMouseEvent`), send each scripted event to
+  `elementFromPoint` at that moment and the click to the common ancestor of
+  the down and up targets, as Gecko does (2026-12-17).
+- (Step 4) A change that retires, re-scopes or moves a decision lists every path that
+  reaches it (grep every caller of the old path): a retired pref's observers
+  (a switch no longer read still reloaded every pane tree on each change,
+  2026-12-10); every refresh path of a predicate moved into Zotero's draw
+  pass (popup refresh, chips, Clear, header ticks -- a regroup of drawn rows
+  only hides them, the arrow keys still reach them, 2026-12-12). A guard the
+  fix relies on (a blur guard) is installed where the surface opens, not on
+  the one path that was tested (2026-12-12). A check that compares before
+  and after a delay first proves it still reads the same object: a closed
+  editor read as "all links gone" (2026-12-18).

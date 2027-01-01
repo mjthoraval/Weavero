@@ -9,7 +9,7 @@ describe("Weavero — a child note in the item pane while Weavero is reloaded", 
     const wv = () => /** @type {any} */ (wvT.plugin());
     const lib = () => win.Zotero_Tabs._tabs.find((t) => /^library/.test(t.type)).id;
     const inPane = (n) => Array.from(win.document.querySelectorAll("item-pane note-editor, #zotero-note-editor")).find((e) => e.item && e.item.id === n.id && e.getClientRects().length) || null;
-    const page = (ed) => ed.querySelector("iframe").contentWindow;
+    const page = (ed) => ed.querySelector("iframe#editor-view").contentWindow;
     // The editor Zotero has now, not the one before (zz-reload-note-open.spec.js).
     const core = (ed) => { const i = ed && page(ed).wrappedJSObject._currentEditorInstance, own = i && ed._editorInstance; return own && own.instanceID === i.instanceID ? i._editorCore : null; };
     const until = async (f, what, ms = 15000) => { const v = await wvT.waitFor(() => { try { return f() || null; } catch (e) { return null; } }, ms, 50); assert.isOk(v, what); return v; };
@@ -50,7 +50,7 @@ describe("Weavero — a child note in the item pane while Weavero is reloaded", 
         win.Zotero_Tabs.select(lib());
         await win.ZoteroPane.selectItem(child.id);
         const ed = await until(() => (core(inPane(child)) ? inPane(child) : null), "the child note", 30000);
-        const pane = ed.closest("item-pane"), frame = ed.querySelector("iframe");
+        const pane = ed.closest("item-pane"), frame = ed.querySelector("iframe#editor-view");
         // Zotero puts the focus in its own place a moment after the library tab is chosen (tabs.js refocus): until it stays.
         const patience = wvT.budget(15000);
         for (let still = 0; still < 10 && !patience.over(); still++) {

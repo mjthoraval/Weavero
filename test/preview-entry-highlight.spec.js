@@ -50,6 +50,7 @@ describe("Weavero — a link preview tints the whole reference entry", function 
             p2 += line(72, y, 9, label);
             for (const t of lines) { p2 += line(90, y, 9, t); y -= 11; }
         }
+        p2 += line(90, 60, 9, "Set in Helvetica.");   // Zotero trims the picture to what is on the page: as high as one
         const objs = [
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
@@ -151,7 +152,7 @@ describe("Weavero — a link preview tints the whole reference entry", function 
             }, 5000, 50);
             if (again(zone)) continue;
             return {
-                image: String(st.image), width: Number(st.width), height: Number(st.height), x: Number(st.x), y: Number(st.y),
+                image: String(st.image), width: Number(st.width), height: Number(st.height), x: Number(st.x), y: Number(st._wvPlY ?? st.y),   // cut to its room, it is told another (preview-figure.ts)
                 cw: img.clientWidth,
                 zone: zone ? { left: parseFloat(zone.style.left), top: parseFloat(zone.style.top), width: parseFloat(zone.style.width), height: parseFloat(zone.style.height) } : null,
             };
@@ -418,13 +419,78 @@ describe("Weavero — a link preview tints the whole reference entry", function 
         const w = pv._iframeWindow.innerWidth;
         wv._wvPrevFigPlace(reader, pv, Cu.cloneInto({ _wvFigure: true, rect: [2, 300, 12, 310], width: w / 2, height: 60 }, pv._iframeWindow));
         assert.isOk(sheet(), "fixture: a preview at the view's edge moves its arrow");
+        const was = sheet().textContent;
         // Words that name nothing and a point: handed on as Zotero made it.
         wv._wvPrevHlFigure = () => null;
         try {
             await open({ type: "internal-link", source: "annotation", position: { pageIndex: 0, rects: [[128, 697, 140, 709]] }, destinationPosition: { pageIndex: 1, rects: [[72, 713, 72, 713]] } });
-            assert.isNull(sheet(), "Zotero's own arrow");
+            assert.notEqual(sheet() && sheet().textContent, was, "an arrow of its own");
         }
         finally { delete wv._wvPrevHlFigure; await close(); }
+    });
+
+    // MJT 2026-12-30 22:19, on a link to a section: "Still coming on top of the mouse position". Zotero puts a preview with no room under nor
+    // over the link beside it, then back into the view: on the link, and on the pointer.
+    it("a preview higher than the room under and over its link is not on the link: near the left, in the middle, near the right; one place, one size", async function () {
+        const rwin = reader._iframeWindow, D = rwin.document, says = {};
+        // The link half-way down the view, where neither side has the 60 % of it a preview may take.
+        const clientOf = (r) => Array.from(pv.getClientRect(Cu.cloneInto(r, rwin), 0)).map(Number), half = pv._iframeWindow.innerHeight / 2;
+        let y = 780;
+        while (y > 20 && clientOf([72, y, 80, y + 12])[1] < half - 8) y -= 4;
+        const box = (el) => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }, meet = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+        try {
+            for (const [name, x] of /** @type {Array<[string, number]>} */ ([["left", 60], ["middle", 290], ["right", 500]])) for (const kind of ["entry", "point"]) {
+                const link = [x, y, x + 60, y + 12], to = kind === "entry" ? AREA : [72, 713, 72, 713], seen = [];
+                await close();
+                let on = true;
+                const step = () => { if (!on) return; const p = D.querySelector(".preview-popup"), s = p ? box(p).map(Math.round).join() : ""; if (s && seen[seen.length - 1] !== s) seen.push(s); rwin.requestAnimationFrame(step); };
+                rwin.requestAnimationFrame(step);
+                let got;
+                try { got = await open({ type: "internal-link", source: kind === "entry" ? "sdt" : "annotation", position: { pageIndex: 0, rects: [link] }, destinationPosition: { pageIndex: 1, rects: [to] } }); await wvT.sleep(300); /* fixed-wait: a second placing would have come */ }
+                finally { on = false; }
+                const pop = D.querySelector(".preview-popup"), inner = pop.querySelector(".inner"), f = pv._iframeWindow.frameElement.getBoundingClientRect(), c = clientOf(link), at = [c[0] + f.left, c[1] + f.top, c[2] + f.left, c[3] + f.top], b = box(pop), who = name + " " + kind;
+                const room = Math.max(at[1] - f.top, f.bottom - at[3]);
+                says[who] = { link: at.map(Math.round), popup: b.map(Math.round), view: [f.left, f.top, f.right, f.bottom].map(Math.round), image: Math.round(got.height), scroll: inner.scrollTop, y: got.y, seen };
+                const all = JSON.stringify(says[who]);
+                assert.isAbove(Math.min(got.height, 0.6 * f.height), room, who + ": fixture, too high for either side " + all);
+                assert.isFalse(meet(b, at), who + ": off its link " + all);
+                assert.isTrue(b[0] >= f.left - 1 && b[1] >= f.top - 1 && b[2] <= f.right + 1 && b[3] <= f.bottom + 1, who + ": in the view " + all);
+                assert.isAbove(b[3] - b[1], 0.8 * (room - 20), who + ": as high as the room " + all);
+                const target = got.y - inner.scrollTop;
+                assert.isTrue(target >= 0 && target <= inner.clientHeight / 2, who + ": the place it leads to near its top, at " + target + " " + all);
+                assert.lengthOf(seen, 1, who + ": one place, one size " + all);
+            }
+        }
+        finally { await close(); }
+    });
+
+    // Review of the placing, 2026-12-30: one box round both parts left a preview 68 px, or 18.
+    it("a link broken over two columns, or two pages: its preview is clear of the part under the pointer, at its size", async function () {
+        const rwin = reader._iframeWindow, D = rwin.document, clientOf = (r, p) => Array.from(pv.getClientRect(Cu.cloneInto(r, rwin), p)).map(Number), H = pv._iframeWindow.innerHeight;
+        /** The PDF height whose client top is about `at` of the view. */
+        const yAt = (at) => { let y = 780; while (y > 20 && clientOf([72, y, 80, y + 12], 0)[1] < at * H) y -= 4; return y; };
+        const low = [60, yAt(0.8), 200, yAt(0.8) + 12], high = [330, yAt(0.1), 430, yAt(0.1) + 12];
+        const viewer = pv._iframeWindow.PDFViewerApplication.pdfViewer, top = viewer.container.scrollTop;
+        try {
+            for (const [name, position, on, page] of /** @type {Array<[string, any, number[], number]>} */ ([
+                ["the foot of a column", { pageIndex: 0, rects: [low, high] }, low, 0], ["the head of the next", { pageIndex: 0, rects: [low, high] }, high, 0],
+                ["the next page", { pageIndex: 0, rects: [low], nextPageRects: [[60, 700, 120, 712]] }, [60, 700, 120, 712], 1]])) {
+                await close();
+                if (page) {
+                    // The foot of page 1 and the head of page 2, both in view.
+                    viewer.container.scrollTop = viewer._pages[1].div.offsetTop - 0.5 * H;
+                    await wvT.sleep(300);   // fixed-wait: the view follows its scroll
+                    position.rects = [[60, yAt(0.2), 200, yAt(0.2) + 12]];
+                }
+                // As Zotero asks at each move of the pointer.
+                pv._getSelectableOverlay(Cu.cloneInto({ pageIndex: page, rects: [[on[0] + 5, on[1] + 5, on[0] + 5, on[1] + 5]] }, pv._iframeWindow));
+                await open({ type: "internal-link", source: "sdt", position, destinationPosition: { pageIndex: 1, rects: [AREA] } });
+                const b = D.querySelector(".preview-popup").getBoundingClientRect(), f = pv._iframeWindow.frameElement.getBoundingClientRect(), c = clientOf(on, page), at = [c[0] + f.left, c[1] + f.top, c[2] + f.left, c[3] + f.top], all = name + " " + JSON.stringify({ popup: [b.left, b.top, b.right, b.bottom].map(Math.round), at: at.map(Math.round) });
+                assert.isFalse(b.left < at[2] && b.right > at[0] && b.top < at[3] && b.bottom > at[1], "off it: " + all);
+                assert.isAbove(b.height, 0.5 * H, "as high as a preview is: " + all);
+            }
+        }
+        finally { pv._getSelectableOverlay(Cu.cloneInto({ pageIndex: 0, rects: [[5, 5, 5, 5]] }, pv._iframeWindow)); await close(); viewer.container.scrollTop = top; }
     });
 
     it("the PDF's own link on an entry: tinted in time though the figures are not read yet", async function () {
@@ -660,13 +726,15 @@ describe("Weavero — a link preview tints the whole reference entry", function 
                     "TRIPWIRE: Zotero still picks the PDF link at the citation's edge; if this fails, Zotero fixed forum 134867 -- retire WV-TEMP-134867");
             }
             // What the edge opens, the PDF link's popup: Weavero shows the card.
+            // `persistent`: what zotero/reader#265 puts on a popup a click keeps open.
             await close();
-            await fire(linkOverlay);
+            await fire({ ...linkOverlay, persistent: true });
             const st = await wvT.waitFor(() => { const s = state(); return s && s.type ? s : null; }, 15000, 50);
             assert.equal(st && st.type, "citation", "the card, not the page picture");
             assert.lengthOf(Array.from(st.references || []), 1, "the card's reference");
             assert.equal(st.references[0].text, text, "its text");
             assert.notOk(st.image, "no picture left on the popup");
+            assert.isTrue(st.persistent, "still kept open");
             const shown = await wvT.waitFor(() => rwin.document.querySelector(".citation-popup"), 5000, 50);
             assert.ok(shown, "the card is drawn");
             // A link going elsewhere (the card's reference not on the link's destination

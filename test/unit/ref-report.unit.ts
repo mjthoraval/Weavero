@@ -103,3 +103,15 @@ describe("lib/ref-report -- a cut inside a character of two units", () => {
 		expect(wvRefReportCut("a".repeat(67) + "\u{1D465} flows", 70)).to.equal("a".repeat(67) + "\u{1D465}…");
 	});
 });
+
+describe("lib/ref-report -- a long reference in another script (rolling review M4)", () => {
+	it("is cut to what the address holds, not to the floor", () => {
+		for (const [name, one] of [["Chinese", "雨落在路上"], ["Cyrillic", "дождь "], ["Latin", "rain on "], ["mixed", "rain 雨 "]]) {
+			const long = one.repeat(3000), url = wvRefReportUrl(REPO, Object.assign({}, base, { reference: long })), kept = new URL(url).searchParams.get("reference")!;
+			expect(url.length, name).to.be.at.most(WV_REF_REPORT_MAX_URL);
+			const whole = wvRefReportUrl(REPO, Object.assign({}, base, { reference: long }), 1e6);
+			if (whole.length > WV_REF_REPORT_MAX_URL) expect(url.length, name + ", " + kept.length + " kept").to.be.above(WV_REF_REPORT_MAX_URL * 0.9);
+			else expect(url, name).to.equal(whole);
+		}
+	});
+});

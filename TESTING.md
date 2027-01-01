@@ -45,6 +45,7 @@ Each takes seconds.
 | `npm run check:any` | a new `any` type (ratchet) |
 | `npm run check:sync-io` | a new file read that blocks Zotero's main thread (ratchet) |
 | `npm run check:ignored` | a new error swallowed without a stated reason (ratchet) |
+| `npm run check:circles` | a new import that closes or joins a circle of files (ratchet) |
 | `npm run check:size` | a file of `src/` that passes 1,000 lines, or a bigger one that grows, by more than 40 lines (ratchet) |
 | `npm run check:lint` | a new lint finding in `src/`, or a new fixed wait in `test/` (ratchet) |
 | `npm run check:waits` | a text given where a wait expects a time |
@@ -53,7 +54,7 @@ Each takes seconds.
 A **ratchet** compares a count per file with a baseline kept in
 `scripts/*-baseline.json`: the count may go down, never up. When it goes down,
 lower the baseline with the script's `--update` and commit it. In CI,
-`check:lint` and `check:ignored` also fail on a baseline that was not lowered.
+`check:lint`, `check:ignored` and `check:circles` also fail on a baseline that was not lowered.
 
 After the build, `npm run check:atlas` reads the built add-on and applies the
 code checks of the [Zotero Plugins Atlas](https://zoteroplugins.org/p/weavero):

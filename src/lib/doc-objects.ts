@@ -18,11 +18,11 @@
 // - EQUATIONS: math blocks that end in a number, or have one beside them as a block of its own.
 import { wvHanCaption } from "./cite-find";
 import { wvObjSeriesStart } from "./ref-dest";
-import { boxesOf, hull, inRefList, isObj, kids, linesAt, linesOf, one, textOf } from "./doc-nodes";
+import { boxesOf, hull, isObj, kids, linesAt, linesOf, one, textOf } from "./doc-nodes";
 import type { SdtNode as Node, WvDoPlace, WvDoRect } from "./doc-nodes";
-import { wvDocMentions } from "./doc-mentions";
+import { wvDmWhole, wvDocMentionsSteps } from "./doc-mentions";
 import type { WvDoMention, WvDoOwn } from "./doc-mentions";
-import { wvDoSources } from "./doc-source";
+import { wvDoSourcesSteps } from "./doc-source";
 import type { WvDoSource } from "./doc-source";
 
 export type WvDoKind = "figure" | "table" | "equation";
@@ -54,7 +54,11 @@ export interface WvDocObject {
     /** The works its caption says it is taken from (lib/doc-source.ts); absent for none. */
     source?: WvDoSource[];
 }
-export interface WvDocObjects { figures: WvDocObject[]; tables: WvDocObject[]; equations: WvDocObject[] }
+/** What the text names and the page marks: these, and the document's sections (lib/doc-sections.ts wvDocSectionObjs). */
+export type WvDoMarked = Omit<WvDocObject, "kind"> & { kind: WvDoKind | "section" };
+/** `sections`: those the text names; absent until the document's outline is read (modules/outline-sections.ts). */
+export interface WvDocObjects { figures: WvDocObject[]; tables: WvDocObject[]; equations: WvDocObject[]; sections?: WvDoMarked[] }
+export const wvDoAll = (objs: WvDocObjects): WvDoMarked[] => [...objs.figures, ...objs.tables, ...objs.equations, ...(objs.sections || [])];
 
 /** A block's box on one page. */
 interface Box { page: number; r: WvDoRect; type: string; n: number; excluded: boolean; node: Node; at: number; path: string }
@@ -212,9 +216,10 @@ interface Eq { b: Box; nums: string[]; rect: WvDoRect; guess?: true; maths?: Box
 /** The equations whose number is a block of its own (`bare`): the math beside it at its height, with
  *  the lines of the same equation above and below; else, on a scan that lost the equation, the free
  *  strip of the column the number closes, `guess`. `on`: the page's blocks. */
-function bareEqs(bare: Array<{ b: Box; nums: string[] }>, on: (page: number) => Box[], numbered: Eq[], pageOf: (page: number) => WvDoRect): Eq[] {
+function* bareEqs(bare: Array<{ b: Box; nums: string[] }>, on: (page: number) => Box[], numbered: Eq[], pageOf: (page: number) => WvDoRect): Generator<void, Eq[]> {
     const out: Eq[] = [], own = new Set(numbered.map((e) => e.b)), marks = new Set(bare.map((x) => x.b));
     for (const { b, nums } of bare) {
+        yield;
         const B = b.r, view = pageOf(b.page), all = on(b.page).filter((x) => x !== b && !x.excluded);
         if (numbered.some((e) => e.b.page === b.page && e.nums.some((n) => nums.includes(n)))) continue;
         // The number closes its line: nothing of the column to its right.
@@ -406,7 +411,10 @@ function placeOf(pg: Page, c: Cap, at: (page: number) => Page): WvDoPic | null {
 
 /** Every figure, table and numbered equation of the structure `s` (lib/sdt.ts
  *  wvSdtMaterializeSteps), in the document's order. */
-export function wvDocObjects(s: unknown): WvDocObjects {
+export function wvDocObjects(s: unknown): WvDocObjects { return wvDmWhole(wvDocObjectsSteps(s)); }
+/** The same, a block, a page, a caption or a place at a time: whoever reads a document that is open gives the thread back between
+ *  (modules/preview-figure.ts _wvDocKnown). */
+export function* wvDocObjectsSteps(s: unknown): Generator<void, WvDocObjects> {
     const out: WvDocObjects = { figures: [], tables: [], equations: [] };
     const root = isObj(s) && Array.isArray(s.content) ? (s.content as unknown[]) : null;
     if (!root) return out;
@@ -453,8 +461,9 @@ export function wvDocObjects(s: unknown): WvDocObjects {
             if (nums.length) bare.push({ b, nums });
         }
     };
-    root.forEach((n, i) => walk(n, i, String(i)));
+    for (let i = 0; i < root.length; i++) { walk(root[i], i, String(i)); yield; }
     for (const c of loose) {
+        yield;
         if (caps.some((x) => x.l.kind === c.l.kind && x.l.num === c.l.num)) continue;
         caps.push(c);
         for (const b of blocks) if (b.node === c.b.node) b.type = "caption";
@@ -466,6 +475,7 @@ export function wvDocObjects(s: unknown): WvDocObjects {
     const capNodes = new Map<Node, Cap>();
     const kept: typeof caps = [];
     for (const c of caps) {
+        yield;
         // One caption read twice over the same place, or printed in two languages (Chinese, then English).
         const twin = kept.find((k) => k.l.kind === c.l.kind && k.l.num === c.l.num && k.b.page === c.b.page
             && (yo(k.b.r, c.b.r) > 0 || (/\p{Script=Han}/u.test(k.o.label) !== /\p{Script=Han}/u.test(c.o.label) && Math.abs(k.b.r[1] - c.b.r[3]) < 40)) && xo(k.b.r, c.b.r) > 0);
@@ -490,10 +500,15 @@ export function wvDocObjects(s: unknown): WvDocObjects {
     const lines: Array<{ pg: Page; r: WvDoRect; sure?: false }> = [];
     // A line on the top of an image block, no text of the paper's flow: the figure's first row, left
     // out, with what else stands in that row.
-    const first = blocks.filter((b) => b.type === "paragraph" && b.node.flowClass === "auxiliary" && b.n < 80 && h(b.r) < 14
-        && blocks.some((x) => x.type === "image" && x.page === b.page && b.r[1] >= x.r[3] - 2 && b.r[1] - x.r[3] < 20 && b.r[0] >= x.r[0] - 5 && b.r[2] <= x.r[2] + 5));
+    const first: Box[] = [];
+    for (const b of blocks) {
+        yield;
+        if (b.type === "paragraph" && b.node.flowClass === "auxiliary" && b.n < 80 && h(b.r) < 14
+            && blocks.some((x) => x.type === "image" && x.page === b.page && b.r[1] >= x.r[3] - 2 && b.r[1] - x.r[3] < 20 && b.r[0] >= x.r[0] - 5 && b.r[2] <= x.r[2] + 5)) first.push(b);
+    }
     const onTop = (b: Box) => first.some((x) => x === b || (x.page === b.page && b.type === "paragraph" && b.n < 20 && yo(x.r, b.r) > 0.5 * h(x.r)));
     for (const b of blocks) {
+        yield;
         const pg = pageAt(b.page);
         if (b.type === "image" || b.type === "table") {
             // The first page's logo, a rule, an icon: no figure.
@@ -524,6 +539,7 @@ export function wvDocObjects(s: unknown): WvDocObjects {
     const inside: Array<{ o: WvDocObject; at: number }> = [], inner: WvDoOwn[] = [];
     const cuts: Array<{ b: Box; r: WvDoRect }> = [];
     for (const pg of pages.values()) for (const b of pg.tables) {
+        yield;
         const text = one(textOf(b.node));
         const m = /(?:^|\s)((?:Table|TABLE)\s\d{1,3}\s?[:|].*)$/u.exec(text) || /^((?:Table|TABLE)\s\d{1,3}\.\s\p{Lu}.*)$/u.exec(text);
         const l = m ? wvDoLabel(m[1]) : null;
@@ -544,6 +560,7 @@ export function wvDocObjects(s: unknown): WvDocObjects {
     }
 
     for (const [i, pg] of pages) {
+        yield;
         const figs = pg.caps.filter((c) => c.o.kind === "figure"), tabs = pg.caps.filter((c) => c.o.kind === "table");
         const images = i === 0 ? pg.images.filter((b) => h(b.r) >= 90 || figs.length > 0) : pg.images.slice();
         const tables = pg.tables.slice();
@@ -558,6 +575,7 @@ export function wvDocObjects(s: unknown): WvDocObjects {
     // Nothing on its own page: a picture nobody named on the page before (the caption then starts
     // its page), or after (the caption then ends it).
     for (const c of kept) {
+        yield;
         if (c.side) continue;
         const pg = pageAt(c.b.page);
         const wall = (up: boolean) => pg.text.concat(pg.caps.filter((x) => x !== c).map((x) => x.b.r)).some((t) => (up ? t[1] >= c.b.r[3] - 3 : t[3] <= c.b.r[1] + 3) && xo(t, c.b.r) > 0);
@@ -573,7 +591,7 @@ export function wvDocObjects(s: unknown): WvDocObjects {
             break;
         }
     }
-    for (const c of kept) { c.o.pic = picOf(pageAt(c.b.page), c, pageAt); c.o.body = [...new Set(c.got.map((p) => p.path))]; }
+    for (const c of kept) { yield; c.o.pic = picOf(pageAt(c.b.page), c, pageAt); c.o.body = [...new Set(c.got.map((p) => p.path))]; }
     for (const c of kept) for (const x of cuts) {
         if (c.got.length !== 1 || c.got[0] !== x.b) continue;
         const b = x.b.r, under = c.b.r[3] < x.r[1];
@@ -592,12 +610,13 @@ export function wvDocObjects(s: unknown): WvDocObjects {
     out.figures = order(named.filter((x) => x.o.kind === "figure"));
     out.tables = order(named.filter((x) => x.o.kind === "table").concat(inside));
     // One "(1)" alone may be anything; a paper that numbers its equations has more.
-    if (maths.length + bare.length > 2) maths.push(...bareEqs(bare, (page) => blocks.filter((b) => b.page === page), maths, (page) => pageAt(page).view));
+    if (maths.length + bare.length > 2) maths.push(...yield* bareEqs(bare, (page) => blocks.filter((b) => b.page === page), maths, (page) => pageAt(page).view));
     // Numbers of the other kind among them: "(1)" in a paper whose equations read "(2.3)". Counted with those just added: a paper whose
     // numbers are mostly blocks of their own lost all its equations (2026-12-29).
     const plain = maths.filter((m) => /^\d+[a-z]?$/.test(m.nums[m.nums.length - 1])).length;
     const eqs: typeof inside = [];
     for (const { b, nums, rect, guess, maths: own } of maths) {
+        yield;
         if (plain * 4 <= maths.length && /^\d+[a-z]?$/.test(nums[nums.length - 1])) continue;
         const o: WvDocObject = {
             kind: "equation", num: nums.join(" "), label: "(" + nums[0] + ")" + (nums.length > 1 ? "–(" + nums[nums.length - 1] + ")" : ""), title: "", caption: one(textOf(b.node)),
@@ -607,10 +626,10 @@ export function wvDocObjects(s: unknown): WvDocObjects {
         inner.push({ node: b.node, o, len: 0 });
     }
     out.equations = order(eqs);
-    wvDocMentions(root, own.concat(inner), [...out.figures, ...out.tables, ...out.equations]);
-    const listed = inRefList(root);
-    for (const c of kept) {
-        const from = wvDoSources(root, c.b.node, c.l.len, listed);
+    const listed = yield* wvDocMentionsSteps(root, own.concat(inner), [...out.figures, ...out.tables, ...out.equations]);
+    for (const c of listed ? kept : []) {
+        yield;
+        const from = yield* wvDoSourcesSteps(root, c.b.node, c.l.len, listed as NonNullable<typeof listed>);
         if (from.length) c.o.source = from;
     }
     return out;
@@ -634,7 +653,9 @@ export interface WvDoLayout {
 
 const bareText = (s: string) => s.replace(/&[a-z]+;/gi, "").normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 
-export function wvDoLayout(s: unknown): WvDoLayout {
+export function wvDoLayout(s: unknown): WvDoLayout { return wvDmWhole(wvDoLayoutSteps(s)); }
+/** The same, a block at a time. */
+export function* wvDoLayoutSteps(s: unknown): Generator<void, WvDoLayout> {
     const root = isObj(s) && Array.isArray(s.content) ? (s.content as unknown[]) : [];
     const cat = isObj(s) ? (s as { catalog?: { pages?: unknown } }).catalog : undefined;
     const views = cat && Array.isArray(cat.pages) ? (cat.pages as Array<{ viewRect?: unknown } | null>) : [];
@@ -659,7 +680,7 @@ export function wvDoLayout(s: unknown): WvDoLayout {
         list.push({ t: bareText(textOf(n).slice(0, 200)).slice(0, 60), at: [r[0], r[3] - 1, r[0], r[3]] });
         starts.set(bs[0].page, list);
     };
-    root.forEach((n, i) => walk(n, String(i)));
+    for (let i = 0; i < root.length; i++) { walk(root[i], String(i)); yield; }
     const says = (t: [number, number, number]) => (t[0] > 40 && t[1] > 40 && t[0] + t[1] > 0.5 * t[2] ? 1 : t[2] > t[0] + t[1] ? -1 : 0);
     // A page that does not say (a figure's) is as most of the others.
     let vote = 0;

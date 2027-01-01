@@ -7,22 +7,22 @@ import { wvHtmlEl } from "./dom";
 import { wvStr } from "./l10n";
 import { WvPpRecord, wvPpDisplayName } from "./people-record";
 
-/** The same person, FILLED and drawn to the full box, for the Researchers tab's
- *  icon and the Info section's author mark (16 px, people-cmark.ts) and the
+/** The same person, FILLED and drawn to the full box, for the Info section's author mark (16 px, people-cmark.ts),
+ *  all blue, and, its lower half amber, for the Researchers tab's icon and File's entry (16 px) and the
  *  collections-toolbar button (20 px, the size of Zotero's toolbar icons). MJT
  *  2026-11-27, on the thin outline at 9 x 12 px: "Not enough visible. Can it be
  *  larger? Or filled maybe?" -> "Larger and filled"; then, of the Info mark left
- *  in outline: "You forgot to fix this one". */
-function wvPpSolid(size: 16 | 20): string {
-    const s = size === 20
-        ? '<circle cx="10" cy="6" r="3.75"/><path d="M2.5 18.5C2.5 13.8 5.9 11 10 11C14.1 11 17.5 13.8 17.5 18.5Z"/>'
-        : '<circle cx="8" cy="4.75" r="3"/><path d="M1.5 15.5C1.5 11.4 4.4 8.9 8 8.9C11.6 8.9 14.5 11.4 14.5 15.5Z"/>';
-    return "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size
-        + '" viewBox="0 0 ' + size + ' ' + size + '"><g fill="context-fill">' + s + '</g></svg>')
-        .replace(/\(/g, "%28").replace(/\)/g, "%29");
+ *  in outline: "You forgot to fix this one".
+ *  Every edge on a whole pixel, each size on its own grid (MJT 2026-12-30 23:13): at 16 px the head is y 1-7 and the
+ *  body y 9-15, x 2-14; at 20 px y 2-10 and y 11-18, x 2-18. The middle, where an icon of Weavero's in Zotero's menus
+ *  turns amber (constants.ts wvAmberHalfIconUri), falls between the head and the body in both. */
+export function wvPpSolidBody(paint: string, size: 16 | 20 = 16): string {
+    return '<g fill="' + paint + '">' + (size === 20
+        ? '<circle cx="10" cy="6" r="4"/><path d="M2 18C2 13.9 5.4 11 10 11C14.6 11 18 13.9 18 18Z"/>'
+        : '<circle cx="8" cy="4" r="3"/><path d="M2 15C2 11.2 4.6 9 8 9C11.4 9 14 11.2 14 15Z"/>') + "</g>";
 }
-export const WV_PP_ICON_SOLID = wvPpSolid(16);
-export const WV_PP_ICON_SOLID20 = wvPpSolid(20);
+export const WV_PP_ICON_SOLID = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
+    + wvPpSolidBody("context-fill") + "</svg>").replace(/\(/g, "%28").replace(/\)/g, "%29");
 
 export const WV_PP_MARK = "wv-pp-cmark";
 

@@ -129,7 +129,7 @@ describe("the choice of papers of a researcher's page", () => {
         expect(wvScPress("lib", { inc: ["web", "pdf"], exc: [] }, "in", false), "all have a PDF, chosen in the funnel").to.deep.equal(["pdf"]);
         expect(wvScPress("lib", { inc: ["pdf"], exc: [] }, "in", true), "hidden instead").to.deep.equal(["pdf", "nopdf"]);
         expect(wvScPress("lib", { inc: [], exc: ["nopdf"] }, "out", true)).to.deep.equal(["nopdf"]);
-        expect(wvScPress("lib", { inc: [], exc: ["nopdf"] }, "out", false)).to.deep.equal(["pdf", "nopdf"]);
+        expect(wvScPress("lib", { inc: [], exc: ["nopdf"] }, "out", false), "a click on the hidden part: what is hidden back, nothing chosen").to.deep.equal(["nopdf"]);
     });
 
     describe("the item types beside it (typescope141)", () => {

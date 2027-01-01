@@ -51,7 +51,8 @@ import { wvPaKept } from "./lib/plain-addrs";
     // 2026-12-17): `__wvPlainAddrs` and `__wvPlainAddrsJSON`.
     // 17: no citation in a monospaced block or a formula (2026-12-27).
     // 18: the folds stay by the text of their heading; none hides anything with folding off (2026-12-27).
-    const INJECT_V = 18;
+    // 19: an address in the words of a link is not marked (2026-12-31).
+    const INJECT_V = 19;
 
     /** CROSS-BUNDLE DecorationSet interop (issue #37 -- "Search in notes
      *  does not find anything", root-caused 2026-08-27).
@@ -285,8 +286,12 @@ import { wvPaKept } from "./lib/plain-addrs";
         const decos: any[] = [];
         const re = currentRe();
         const plain = plainAddrs();
+        const linkType: unknown = doc.type.schema.marks.link;
         doc.descendants((node: any, pos: number) => {
             if (!node.isText) return;
+            // The words of a real link: the link says where it goes. Marked too, the mark was inside the <a> and taken for it
+            // (note-editor.ts findAnchor): no menu of the link, and a click opened the words' address (2026-12-31).
+            if (linkType && (node as PaNode).marks.some((k) => k.type === linkType)) return;
             // A text run is scanned up to WV_NOTE_SCAN_MAX characters.
             const full: string = node.text || "";
             const text = full.length > WV_NOTE_SCAN_MAX ? full.slice(0, WV_NOTE_SCAN_MAX) : full;

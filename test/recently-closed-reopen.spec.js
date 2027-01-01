@@ -277,6 +277,74 @@ describe("Weavero -- Recently Closed: an entry goes only once its window is ther
             assert.notInclude(wv._wvClosedInSeries, series, "its note is gone: closed again before a quit, it came back twice");
         });
 
+        /** A second main window with both documents, as the first one is: not one that Weavero opened. */
+        const firstLike = async () => {
+            const w = await wvT.openMainWindow();
+            assert.isOk(w, "fixture: a second main window");
+            w._wvSpawned = false;
+            for (const it of [a, b]) w.Zotero_Tabs.add({ type: "reader-unloaded", title: it.getField("title"), data: { itemID: it.id }, select: false });
+            return w;
+        };
+        const mainsListed = () => entries().filter((x) => x.kind === "main");
+        const closeIt = async (w) => { w.close(); await wvT.closedMainWindowsGone(); await wvT.sleep(200); };   // fixed-wait: its teardown.
+        const reopenedWith = (n) => wvT.waitFor(() => Zotero.getMainWindows().find((x) => x !== win && !x.closed && x.Zotero_Tabs && itemsOf(x).length === n), 20000);
+
+        // G-20261228-58: only the windows that Weavero opened were recorded.
+        it("Zotero 10: the first main window, closed with another still open, is listed too, once", async () => {
+            await closeIt(await firstLike());
+            assert.lengthOf(mainsListed(), 1);
+            assert.deepEqual(mainsListed()[0].tabs.map((t) => t.itemID).sort(), both());
+            assert.isTrue(await wv._wvRcReopen(mainsListed()[0].id, win), "reopened");
+            assert.isOk(await reopenedWith(2), "with both documents");
+        });
+
+        it("Zotero 10: the first main window closed before Zotero put its tabs back is not listed with half of them", async () => {
+            const w = await firstLike(), pane = w.ZoteroPane, was = pane.progressWindow;
+            assert.isTrue("progressWindow" in pane && was !== false, "fixture: Zotero's own sign that the tabs came");
+            pane.progressWindow = false;   // as until its tabs come (lib/windows.ts wvTabsToCome)
+            w.addEventListener("unload", () => { pane.progressWindow = was; });
+            await closeIt(w);
+            assert.lengthOf(mainsListed(), 0);
+        });
+
+        // G-20261228-60: Weavero's list for Ctrl+Shift+T held reader windows and groups only.
+        it("Zotero 10: Ctrl+Shift+T brings a closed main window back, whichever it was, and it leaves the list", async () => {
+            for (const open of [firstLike, () => wvT.openMainWindow()]) {   // one at a time: each round closes every other window
+                const w = await open();
+                if (!itemsOf(w).length) for (const it of [a, b]) w.Zotero_Tabs.add({ type: "reader-unloaded", title: it.getField("title"), data: { itemID: it.id }, select: false });
+                const spawned = w._wvSpawned;
+                for (const x of Zotero.getMainWindows()) if (x !== win && x !== w) { x._wvNoClosedPush = true; await closeIt(x); }
+                await closeIt(w);
+                assert.lengthOf(mainsListed(), 1, "fixture: listed, opened by Weavero: " + spawned);
+                assert.deepEqual(wv._wvClosedTopL10n(win), { id: "weavero-menu-tab-reopen-closed-window", args: { count: 2 } }, "the menu says so");
+                assert.isTrue(wv._wvClosedReopenLast(win), "the key is Weavero's");
+                assert.isOk(await reopenedWith(2), "both documents are back");
+                assert.isOk(await wvT.waitFor(() => !mainsListed().length && !wv._wvReopenBusy().size, 8000), "it left the list");
+                assert.isNull(wv._wvClosedPeek(), "nothing left for the key");
+            }
+        });
+
+        it("Zotero 10: a main window reopened or removed from the list does not come again with Ctrl+Shift+T; one that does not open stays", async () => {
+            const tabs = [{ type: "library", title: "My Library", data: {}, selected: true }, { type: "reader", title: "A", data: { itemID: a.id } }];
+            const listedMain = () => { wv._wvRcRecordManagedMain({ Zotero_Tabs: { getState: () => tabs }, closed: true }); return mainsListed()[0]; };
+            let n = 0, comes = true;
+            stub(wv, "_wvWindowGeom", () => null);
+            stub(wv, "_wvTabSessionCaptureMainState", () => undefined);
+            stub(wv, "_wvTabSplitRecords", () => []);
+            stub(wv, "_wvSpawnMainWindowStart", () => { n++; return comes ? {} : null; });
+            stub(wv, "_wvSavedMainDress", async () => {});
+            assert.isTrue(await wv._wvRcReopen(listedMain().id, win), "from the list");
+            assert.isFalse(wv._wvClosedReopenLast(win), "the key has nothing");
+            await wv._wvRcRemoveEntry(listedMain().id);
+            assert.isFalse(wv._wvClosedReopenLast(win), "nor after Remove");
+            assert.strictEqual(n, 1);
+            comes = false;
+            listedMain();
+            assert.isTrue(wv._wvClosedReopenLast(win));
+            assert.isOk(await wvT.waitFor(() => wv._wvClosedPeek(), 5000), "no window came: back on the stack");
+            assert.lengthOf(mainsListed(), 1, "and in the list");
+        });
+
         it("Zotero 10: at a quit, a window just closed stays listed unless the next start brings it back", () => {
             const doc = (id) => ({ type: "reader", title: "T", data: { itemID: id } });
             const closed = (ids) => ({ kind: "main-dev", tabs: [{ type: "library", data: {} }, ...ids.map(doc)], wvWinId: null });

@@ -118,13 +118,13 @@ export interface WvPpTagEntry { name: string; color: string | null; position: nu
  *  first, by position, shown even when no researcher in `scope` has them
  *  (then disabled); then the tags of the researchers in `scope`, by name; the
  *  filter case- and accent-insensitive. A selected tag stays listed. */
-export function wvPpTagList(scope: WvPpRecord[], colors: WvPpTagColor[], selected: string[], search?: string): WvPpTagEntry[] {
+export function wvPpTagList(scope: WvPpRecord[], colors: WvPpTagColor[], selected: string[], search?: string, sort?: (names: string[]) => string[]): WvPpTagEntry[] {
     const inScope = wvPpTagCounts(scope);
     const sel = new Set(selected || []);
     const colored = new Map(colors.map((c, i) => [c.name, { color: c.color, position: i }]));
     const out: WvPpTagEntry[] = [];
     colors.forEach((c, i) => out.push({ name: c.name, color: c.color, position: i, selected: sel.has(c.name), disabled: !inScope.has(c.name), count: inScope.get(c.name) || 0 }));
-    const rest = Array.from(new Set([...inScope.keys(), ...sel])).filter((n) => !colored.has(n)).sort(byName);
+    const plain = Array.from(new Set([...inScope.keys(), ...sel])).filter((n) => !colored.has(n)), rest = sort ? sort(plain) : plain.sort(byName);
     for (const n of rest) out.push({ name: n, color: null, position: null, selected: sel.has(n), disabled: !inScope.has(n), count: inScope.get(n) || 0 });
     const f = wvPpFold(search || ""), signs = f ? "" : signsOf(search || "");
     return f ? out.filter((t) => wvPpFold(t.name).includes(f)) : signs ? out.filter((t) => t.name.toLowerCase().includes(signs)) : out;
@@ -144,6 +144,14 @@ export function wvPpTagToggle(records: WvPpRecord[], name: string): { on: boolea
     if (!t || !records.length) return { on: false, changed: [] };
     const all = records.every((r) => wvPpTagsOf(r).includes(t));
     return all ? { on: false, changed: wvPpTagSet(records, t, false) } : { on: true, changed: wvPpTagSet(records, t, true) };
+}
+
+/** The tags of a typed or pasted text: one per line (tagsBox.js saveTag), cleaned, the empty lines left out. */
+export function wvPpTagLines(text: string): string[] { return String(text || "").split(/\r\n?|\n/).map(wvPpTagClean).filter(Boolean); }
+
+/** `tags` with `from` changed to the names `to`, in its place, each name once; none: `from` goes. */
+export function wvPpTagSwap(tags: string[], from: string, to: string[]): string[] {
+    return Array.from(new Set(tags.flatMap((t) => (t === from ? to : [t]))));
 }
 
 /** The tag added to (on) or removed from (off) each record; the records changed. */

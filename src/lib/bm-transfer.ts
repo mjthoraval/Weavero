@@ -22,6 +22,16 @@ export interface WvBmDocRef { libraryID: number; itemKey: string }
 
 export type WvBmSection = "local" | "global";
 
+const moving = new Set<string>();
+/** `move` run, not while another of the same bookmark (`key`) is under way: its row is on screen until the first has written, and a
+ *  second drop of it left two copies in the other list. "": a copy, which always adds one. */
+export async function wvBmMoveOnce(key: string, move: () => Promise<void>): Promise<void> {
+    if (!key) return move();
+    if (moving.has(key)) return;
+    moving.add(key);
+    try { await move(); } finally { moving.delete(key); }
+}
+
 /** A record that is a place INSIDE a document (a page, a pin, a selection). */
 function isPlace(n: WvBmNode): boolean {
     return n.type === "position" || n.type === "page" || n.type === "text";

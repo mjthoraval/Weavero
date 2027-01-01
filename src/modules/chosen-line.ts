@@ -2,8 +2,10 @@
 // of that one alone; what does not fit is a number, "+2", with the names in its tooltip; Clear at its end. One pattern for every surface
 // whose filters are pressed on something else than a chip (MJT 2026-12-27, "I cannot see that I have filtered by a year", then of the Connections
 // window "the way to remove the filter is not in the same place, which makes it very confusing"): the Connections section, its window.
+// Where all of it must be within reach (the Library Overview's bar), "+2" is a button: its menu is the surface's own (WvChosenRest).
 import { wvHtmlEl } from "../lib/dom";
 import { wvFilterChipShort } from "../lib/filter-chip";
+import { WV_FUNNEL_ARROW_URL } from "../lib/funnel";
 import { wvStr } from "../lib/l10n";
 import { wvFilterStateRules } from "../lib/style";
 import { wvCfDrop, wvCfPicks } from "../lib/conn-filter";
@@ -16,6 +18,10 @@ export const WV_CHOSEN_CSS = `
 .wv-chosen-n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 2px; }
 .wv-chosen-clear, .wv-chosen-more { flex: none; }
 .wv-chosen-more { color: var(--fill-secondary, GrayText); }
+.wv-chosen-more[role="button"] { display: inline-flex; align-items: center; gap: 4px; padding: 1px 5px; border: 1px solid rgba(127,127,127,.4); border-radius: 4px; line-height: 1.25; cursor: default; }
+.wv-chosen-more[role="button"]::after { content: ""; width: 8px; height: 8px; background: url("${WV_FUNNEL_ARROW_URL}") center / 8px no-repeat; -moz-context-properties: fill; fill: currentColor; }
+.wv-chosen-more[role="button"]:is(:hover, [aria-expanded="true"]) { color: var(--fill-primary, CanvasText); background: rgba(127,127,127,.12); }
+.wv-chosen-more[role="button"]:focus-visible { outline: 2px solid var(--color-focus-outer, Highlight); }
 .wv-chosen > .wv-filter-chip { display: inline-flex; align-items: stretch; flex: 0 1 auto; box-sizing: border-box; min-width: 0; max-width: 14em; overflow: hidden; border: 1px solid rgba(127,127,127,.4); border-radius: 4px; font-size: inherit; line-height: 1.25; cursor: default; user-select: none; }
 .wv-chosen > .wv-filter-chip[hidden], .wv-chosen-more[hidden] { display: none; }
 .wv-chosen .wv-chip-seg { padding: 1px 4px; border: none; }
@@ -47,9 +53,14 @@ export function wvChosenOf(doc: Document, cf: WvCfState, nameOf: (p: WvCfPick) =
     });
 }
 
+/** "+2" as a button: `most` chips at most stand before it; `name` says for a screen reader what `n` more are; `el` is the button, the surface's own,
+ *  which outlives the line, so that its menu stays under it. */
+export interface WvChosenRest { most: number; name: (n: number) => string; el: HTMLElement }
+const rests: WeakMap<HTMLElement, WvChosenRest> = new WeakMap();
+
 /** The line. `count`: its first words; `clearTip`: what Clear does; `press` makes a button of Clear (its role, name and place in the
  *  Tab order are set). In the document, call wvChosenFit, and again at each new width. */
-export function wvChosenLine(doc: Document, o: { count: string; chosen: WvChosen[]; clearTip: string; press: (clear: HTMLElement) => void }): HTMLElement {
+export function wvChosenLine(doc: Document, o: { count: string; chosen: WvChosen[]; clearTip: string; press: (clear: HTMLElement) => void; rest?: WvChosenRest }): HTMLElement {
     const line = wvHtmlEl(doc, "div", "wv-chosen") as HTMLElement;
     (wvHtmlEl(doc, "span", "wv-chosen-n", o.count, line) as HTMLElement).title = o.count;
     for (const s of o.chosen) {
@@ -58,7 +69,8 @@ export function wvChosenLine(doc: Document, o: { count: string; chosen: WvChosen
         chip.setAttribute("data-wv-said", s.key);
         line.append(chip);
     }
-    (wvHtmlEl(doc, "span", "wv-chosen-more", undefined, line) as HTMLElement).hidden = true;
+    if (o.rest) { const { el } = o.rest; el.classList.add("wv-chosen-more"); el.setAttribute("role", "button"); el.setAttribute("tabindex", "0"); line.append(el); el.hidden = true; rests.set(line, o.rest); }
+    else (wvHtmlEl(doc, "span", "wv-chosen-more", undefined, line) as HTMLElement).hidden = true;
     const clear = wvHtmlEl(doc, "span", "wv-chosen-clear", wvStr("weavero-people-filter-clear-all", null, null), line) as HTMLElement;
     clear.title = o.clearTip;
     clear.setAttribute("role", "button");
@@ -79,16 +91,22 @@ export function wvChosenFit(line: HTMLElement): void {
     count.style.flexShrink = "0";
     more.hidden = true;
     for (const c of chips) { c.hidden = false; c.style.flexShrink = "0"; c.style.minWidth = ""; }
-    const own = chips.map((c) => c.offsetWidth);
-    for (let i = chips.length - 1; i >= 0 && over(); i--) {
+    const own = chips.map((c) => c.offsetWidth), rest = rests.get(line), least = Math.min(chips.length, rest ? rest.most : Infinity);
+    /** The chips from `i` on are behind the number. */
+    const fold = (i: number): void => {
+        chips[i].hidden = true;
+        more.hidden = false;
+        more.textContent = "+" + (chips.length - i);
+        more.title = chips.slice(i).map((x) => x.title).join("\n");
+        if (rest) more.setAttribute("aria-label", rest.name(chips.length - i));
+    };
+    for (let i = chips.length - 1; i >= least; i--) fold(i);
+    for (let i = least - 1; i >= 0 && over(); i--) {
         const c = chips[i];
         c.style.flexShrink = "1";
         c.style.minWidth = Math.min(i ? CUT : ALONE, own[i]) + "px";
         if (!i || !over()) break;
-        c.hidden = true;
-        more.hidden = false;
-        more.textContent = "+" + (chips.length - i);
-        more.title = chips.slice(i).map((x) => x.title).join("\n");
+        fold(i);
     }
     // Narrower still: the count too.
     if (over()) count.style.flexShrink = "";

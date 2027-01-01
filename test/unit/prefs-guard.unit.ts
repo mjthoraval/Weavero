@@ -8,7 +8,7 @@ import { WV_PREFS, WV_PREF_VALUES } from "../../src/modules/prefs-table";
 describe("lib/prefs-guard -- the settings a file never brings", () => {
     it("the update settings, app links and their schemes, the skipped question, links to files", () => {
         for (const k of ["updates.beta", "updates.betaUrl", "updates.releaseUrl", "updates.auto", "updates.lastRun", "updates.somethingNew", "updates"]) expect(wvPgGroup(k), k).to.equal("updates");
-        for (const k of ["enableAppLinks", "enableFileScheme", "enableVscodeScheme", "enableZoomScheme", "enableSomethingNewScheme", "appLinkHandlersSkipped"]) expect(wvPgGroup(k), k).to.equal("app-links");
+        for (const k of ["enableAppLinks", "enableFileScheme", "enableVscodeScheme", "enableZoomScheme", "enableSomethingNewScheme", "appLinkHandlersSkipped", "appLinkPromptsSkipped"]) expect(wvPgGroup(k), k).to.equal("app-links");
         for (const k of ["enableAppLinksSkipConfirm", "appLinksOpened"]) expect(wvPgGroup(k), k).to.equal("skip-confirm");
         for (const k of ["remoteFileLinks", "remoteFileLinksOpened", "localFileLinksOpened"]) expect(wvPgGroup(k), k).to.equal("file-links");
     });
@@ -45,6 +45,6 @@ describe("lib/prefs-guard -- what a dialog names", () => {
         expect(wvPgRefused({ enableAppLinks: false }, here({ enableAppLinks: true }))).to.deep.equal(["app-links"]);
     });
     it("this installation's own records are held without a word", () => {
-        expect(wvPgRefused({ "updates.lastCheck": "1", "updates.lastResult": "ok", "updates.lastRun": "1.3.0", appLinkHandlersSkipped: "x" }, here({}))).to.deep.equal([]);
+        expect(wvPgRefused({ "updates.lastCheck": "1", "updates.lastResult": "ok", "updates.lastRun": "1.3.0", appLinkHandlersSkipped: "x", appLinkPromptsSkipped: "x" }, here({}))).to.deep.equal([]);
     });
 });

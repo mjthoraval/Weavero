@@ -13,3 +13,10 @@ export function wvAbsFold(lines: number, open: boolean, max: number): WvAbsFold 
     if (lines <= max) return "";
     return open ? "whole" : "cut";
 }
+
+/** A line of the widest item pane there is holds fewer letters than this. */
+const LINE_LETTERS = 200;
+/** Does `text` surely take more than `max` lines, whatever the pane's width? By its length and its own line breaks, nothing measured. */
+export function wvAbsSurelyOver(text: string, max: number): boolean {
+    return text.length > max * LINE_LETTERS || text.split("\n", max + 1).length > max;
+}

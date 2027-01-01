@@ -23,7 +23,7 @@
 // cited book, same title and year, author Squire -- refused by the author
 // check), 41.9 (another APS paper), 36.4 (a made-up reference).
 
-import { wvRefCleanDOI, wvRefDePUA, wvRefYears, wvRefFirstAuthorIs, WV_REF_DOI_BODY } from "./ref-match";
+import { wvDoiSlashed, wvRefCleanDOI, wvRefDePUA, wvRefYears, wvRefFirstAuthorIs, WV_REF_DOI_BODY } from "./ref-match";
 import { buildUrlRegex, joinSchemeAlt, schemeAltPart } from "./links";
 import { wvRefWebBare, wvRefWebTitle, wvRefWords as words } from "./ref-title";
 import { wvRefSure, type WvSure, type WvSureWork } from "./ref-sure";
@@ -167,10 +167,14 @@ function addressOf(url: string): string {
  *    one: on Zotero 10.0.10 the structure gives an entry the PREVIOUS entry's address
  *    with the entry's own number glued on ("…/gb-2004-5-10-r8015" on entry 15). The
  *    probe of ten PLOS papers (refweb 2026-12-11) counted 101 wrong links there, 3 on
- *    11.0-beta.8, which gives the PDF's own links.
+ *    11.0-beta.8, which gives the PDF's own links;
+ *  - an address the entry does not print and one beside it does: the neighbour's, the PDF's link lying over words of
+ *    both ("TM" of the entry below), or the neighbour's with this entry's first word glued on ("…-0733-yAndrade");
+ *    78 references in 10 of 2,562 papers (2026-12-31). A neighbour that is an address alone is the
+ *    rest of this very reference.
  *  A link the entry prints whole, or does not print at all with no number glued on (a
  *  publisher's "[CrossRef]"), keeps its place before the written one (refs-read-4). */
-function pdfLinkOk(p: string, written: WvRefWebTarget | null, raw: string, self: Set<string>, prev: string): boolean {
+function pdfLinkOk(p: string, written: WvRefWebTarget | null, raw: string, self: Set<string>, beside: readonly string[]): boolean {
     let dec = p;
     try { dec = decodeURIComponent(p); } catch (e) {}
     const d = wvRefCleanDOI(dec);
@@ -189,6 +193,8 @@ function pdfLinkOk(p: string, written: WvRefWebTarget | null, raw: string, self:
     const seen = [printedAs(raw, a), isDoi && d ? printedAs(raw, d) : "absent"];
     if (seen.indexOf("whole") >= 0) return true;
     if (seen.indexOf("cut") >= 0) return false;
+    // Read only for a link the entry does not print itself.
+    const near = beside.map((t) => joinCutAddresses(String(t || ""))), prev = near[0] || "";
     // A number glued on only with evidence: the address before it is one this entry or the
     // previous one prints. An unprinted link that merely ends in the entry's digits is the
     // publisher's (a "[CrossRef]" on entry 9 ending in "9"), and an author-year entry starting
@@ -211,11 +217,24 @@ function pdfLinkOk(p: string, written: WvRefWebTarget | null, raw: string, self:
             }
         }
     }
+    const works = near.filter((t) => /\p{L}{2}/u.test(t.replace(/\bhttps?:\/\/\S+|\bdoi\s*:\s*\S+/giu, "")));
+    const prints = (ts: string[], s: string): boolean => {
+        const sd = isDoi ? wvRefCleanDOI(s) : null;
+        return ts.some((t) => printedAs(t, s) === "whole" || (!!sd && printedAs(t, sd) === "whole"));
+    };
+    if (prints(works, a)) return false;
+    for (const t of [raw, ...works]) {
+        const word = (/\p{L}[\p{L}-]+/u.exec(t) || [""])[0].toLowerCase();
+        for (let len = word.length; len > 1; len--) if (a.endsWith(word.slice(0, len))) { if (prints([raw, ...works], a.slice(0, -len))) return false; break; }
+    }
     return true;
 }
 
 /** Longer than any address a reference prints. */
 const ADDR_MAX = 2048;
+
+/** `s` without what printedAs reads over: white space, hyphens and case. */
+const flatAddr = (s: string): string => s.replace(/[\s-]+/g, "").toLowerCase();
 
 /** How `raw` prints `addr`: "whole" -- its characters in order, white space between
  *  them (a line break may cut an address anywhere) or a hyphen of it missing (the text
@@ -229,6 +248,8 @@ const ADDR_MAX = 2048;
 function printedAs(text: string, addr: string): "whole" | "cut" | "absent" {
     const a = String(addr || "").trim().replace(/\/$/, "");
     if (a.length < 4 || a.length > ADDR_MAX) return "absent";
+    // Most texts do not hold the address at all: seen without making a pattern (rows of 300 publisher links, 2026-12-31).
+    if (!flatAddr(text).includes(flatAddr(a))) return "absent";
     const raw = text.replace(/\s+/g, " ");
     let pat = "", tight = true;
     for (const [c] of a.matchAll(/-+|\s+|[^\s-]/gu)) {
@@ -250,12 +271,50 @@ function printedAs(text: string, addr: string): "whole" | "cut" | "absent" {
  *  "http://repository/handle/1" is one (third review, 2026-12-11). */
 const HAS_HOST = /^https?:\/\/[^\s/.]+(?:\.[^\s/.][^\s/]*|\/\S)/i;
 
+/** What a publisher's address goes on with after the DOI in it, one part: the page's kind ("/full", "/abstract"), ".pdf",
+ *  bioRxiv's version with it ("v1.full"). Known limit: a DOI that itself ends so ("10.5555/rep12.pdf"), printed at a
+ *  publisher's address, loses that end: nothing there tells the two apart. */
+const PAGE_KIND = /(?:\/(?:full|abs|abstract|pdf|epdf|pdfdirect|fulltext|meta|summary|html|epub|references)\/?|(?:\/?v\d{1,2})?\.(?:full|abstract)(?:-text)?|\.pdf(?:\+html)?)$/i;
+
+/** The host of the address that goes on up to `at` in `raw`, lower case; "" when none does. The last address, of one
+ *  written in another ("...?url=https://doi.org/"). */
+function hostBefore(raw: string, at: number): string {
+    const s = raw.slice(Math.max(0, at - ADDR_MAX), at).toLowerCase(), from = Math.max(s.lastIndexOf("http://"), s.lastIndexOf("https://"));
+    const m = from < 0 ? null : /^https?:\/\/\s{0,3}([^\s/"<>]+)\/[^\s"<>]*$/.exec(s.slice(from));
+    return m ? m[1].replace(/^.*@/, "").replace(/:\d+$/, "") : "";
+}
+
+/** The DOI `d`, found at `at` in `raw`: printed inside a publisher's address, without the end of that address, which
+ *  doi.org does not know (rolling review 12271909-1 I1, 2026-12-27). At doi.org or the handle server the address is the DOI's. */
+function doiOfPage(raw: string, at: number, d: string): string {
+    const host = hostBefore(raw, at);
+    if (!host || /(?:^|\.)(?:doi\.org|handle\.net)$/.test(host)) return wvRefCleanDOI(d);
+    // The "#" that ends a SICI ("...3.0.CO;2-#") is its own. In a query ("?id=10.1/x&type=pdf") the next field goes too.
+    const query = /\?[^\s]*$/.test(raw.slice(Math.max(0, at - 80), at));
+    let cut = wvRefCleanDOI(d.replace(query ? /(?:[?&]|(?<!;2-)#).*$/ : /(?:\?|(?<!;2-)#|;jsessionid=).*$/i, ""));
+    for (let turn = 0; turn < 4; turn++) {
+        const less = wvRefCleanDOI(cut.replace(PAGE_KIND, ""));
+        if (!less || less === cut) break;
+        cut = less;
+    }
+    return cut;
+}
+
+/** The first DOI `text` writes that is none of `self`'s (lower case); "" when none. `join`: what a line break cut off it
+ *  joined to it (doiJoinCut), which can take a number that follows. */
+export function wvRefWrittenDOI(text: string, self: Set<string>, join = false): string {
+    const raw = wvDoiSlashed(text);
+    for (const m of raw.matchAll(DOI_ANY)) {
+        const whole = join ? doiJoinCut(raw, m) : m[0], d = doiOfPage(raw, m.index || 0, whole);
+        if (d && !self.has(d) && !self.has(wvRefCleanDOI(whole))) return d;
+    }
+    return "";
+}
+
 /** The DOI, else the URL, the entry writes; null when none. */
 function writtenLink(raw: string, self: Set<string>): WvRefWebTarget | null {
-    for (const m of raw.matchAll(DOI_ANY)) {
-        const d = wvRefCleanDOI(doiJoinCut(raw, m));
-        if (d && !self.has(d)) return { url: wvRefDoiUrl(d), how: "doi" };
-    }
+    const d = wvRefWrittenDOI(raw, self, true);
+    if (d) return { url: wvRefDoiUrl(d), how: "doi" };
     const u = raw.match(HTTP_URL);
     if (u) {
         const url = wvTrimTrailing(u[0], ".,;:");
@@ -270,14 +329,14 @@ function writtenLink(raw: string, self: Set<string>): WvRefWebTarget | null {
  *  refs-read-4 (code review 2026-12-02): the publisher put it on the entry,
  *  where the text's DOI may be cut by the layout or misread -- unless it is
  *  Zotero's own misreading of the entry's text (pdfLinkOk, refweb 2026-12-11).
- *  `prevText`: the previous entry's text in the list, the evidence for an address
- *  of its carried onto this entry with this entry's number glued on. */
-export function wvRefWebOwnLink(text: any, pdfUrl?: string | null, selfDOIs?: string[], prevText?: string | null): WvRefWebTarget | null {
+ *  `near`: the texts of the entries beside it in the list, the one before it first (refs.ts
+ *  _wvRefsNearTexts), the evidence for an address of theirs carried onto this entry. */
+export function wvRefWebOwnLink(text: any, pdfUrl?: string | null, selfDOIs?: string[], near?: string | readonly string[] | null): WvRefWebTarget | null {
     const raw = joinCutAddresses(String(text || ""));
     const self = new Set((selfDOIs || []).map((d) => String(d).toLowerCase()));
     const written = writtenLink(raw, self);
     const p = String(pdfUrl || "");
-    if (HAS_HOST.test(p) && pdfLinkOk(p, written, raw, self, joinCutAddresses(String(prevText || "")))) return { url: p, how: "pdf" };
+    if (HAS_HOST.test(p) && pdfLinkOk(p, written, raw, self, typeof near === "string" ? [near] : near || [])) return { url: p, how: "pdf" };
     return written;
 }
 

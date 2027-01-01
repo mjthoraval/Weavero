@@ -579,4 +579,33 @@ describe("Weavero — popup infrastructure", () => {
             expect(wv._wvPanelTooltipVeto(doc, doc.documentElement), "the popup closed").to.equal(false);
         });
     });
+
+    // Review of dev.358, 2026-12-27 (M5): the popup that follows its anchor was kept inside the size the
+    // window had when it opened.
+    describe("an open popup when its window gets smaller", () => {
+        it("it is moved inside the window's new size", async function () {
+            const main = Zotero.getMainWindow(), doc = main.document;
+            const own = /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(main, "innerWidth")), full = main.innerWidth;
+            const anchor = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+            anchor.style.cssText = "position:fixed;top:120px;right:4px;width:10px;height:10px;";
+            doc.documentElement.appendChild(anchor);
+            /** @type {any} */
+            let panel = null;
+            try {
+                wv.openCommentPopup("WV-TEST an invented comment", { anchorNode: anchor });
+                panel = doc.getElementById("weavero-panel");
+                const right = () => panel.getBoundingClientRect().right;
+                expect(right(), "fixture: at the right edge").to.be.within(full - 60, full);
+                Object.defineProperty(main, "innerWidth", { configurable: true, get: () => full - 200 });
+                main.dispatchEvent(new main.Event("resize"));
+                await wvT.waitFor(() => right() <= full - 200, 3000);
+                expect(right(), "inside the smaller window").to.be.at.most(full - 200);
+            }
+            finally {
+                Object.defineProperty(main, "innerWidth", own);
+                if (panel) panel.hidePopup();
+                anchor.remove();
+            }
+        });
+    });
 });

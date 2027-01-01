@@ -225,128 +225,173 @@ function printed(k: WvCbEntryKey, it: WvCbWorkItem): boolean {
 }
 
 /** A work as the lists give it. `w`: that of the libraries' items, null for one in none, whose key is then number `n`; `by`: the papers
- *  that cite it, ascending; `ks`: its entries' keys, `ds` the DOI (a key's number, 0 for none) each of them prints. */
-interface Linked { w: { key: string; ids: number[]; inSet: boolean } | null; n: number; by: number[]; att: number; entry: number; says: number; ks: WvCbEntryKey[]; ds: number[] }
-interface Links { works: Linked[]; of: Array<Linked | undefined>; keyed: ReturnType<typeof wvSwKeys>; unsure: number; unnamed: number; asked: WvSlAsked }
+ *  that cite it, ascending; `ks`: its entries, by their place among those met. */
+interface Linked { w: { key: string; ids: number[]; inSet: boolean } | null; n: number; by: number[]; att: number; entry: number; ks: number[] }
+/** `n` works, in the order they are first met: a library has hundreds of thousands, so each is made when it is asked for (`at`) and not held.
+ *  `of`: a key's number -> its work's place, from 1, when that number stands for the joined keys (keyed.find). */
+interface Links { n: number; at: (i: number) => Linked; of: Int32Array; keyed: ReturnType<typeof wvSwKeys>; words: (s: number) => string[]; doi: (s: number) => string; unsure: number; unnamed: number; asked: WvSlAsked }
 type Keys = (att: number) => WvCbEntryKey[] | null;
 
 /** How much an entry says of its work: its DOI, its title, its year. */
 const says = (k: WvCbEntryKey): number => (k[3] ? 4 : 0) + (k[2] ? 2 : 0) + (k[1] ? 1 : 0);
 
-/** Entries met: of paper `by`, the item each names, or the keys it is told apart by. A field each: a library has a million. And so many at
- *  most in one: seven lists of a million that grow are copied together, 50 ms in one go. */
-interface Seen { by: number[]; att: number[]; entry: number[]; item: number[]; gks: Array<number[] | null>; ks: Array<WvCbEntryKey | null>; ds: number[] }
-const SEEN = 16384;
+/** The entries met, WIDE numbers each: a library has a million, and the lists they were read from take ten times as much. A number each:
+ *  its list; its place there, times 8, with what it says of its work (`says`); the item it names (its place among those met, from 1), or below
+ *  zero the words its keys do not give; its keys, three at most, 0 for none; the DOI it prints, a key's number. In pieces: one list that grows
+ *  is copied in one go. */
+const WIDE = 7, PIECE = 16384, NONE: readonly number[] = [];
+class Met {
+    private pieces: Int32Array[] = [];
+    n = 0;
+    add(list: number, entry: number, item: number, keys: readonly number[], doi: number): void {
+        const at = (this.n++ % PIECE) * WIDE;
+        if (!at) this.pieces.push(new Int32Array(PIECE * WIDE));
+        const p = this.pieces[this.pieces.length - 1];
+        p[at] = list; p[at + 1] = entry; p[at + 2] = item; p[at + 6] = doi;
+        for (let i = 0; i < keys.length; i++) p[at + 3 + i] = keys[i];
+    }
+    at(s: number, what: number): number { return this.pieces[Math.floor(s / PIECE)][(s % PIECE) * WIDE + what]; }
+    /** Its keys, in `into`. */
+    keys(s: number, into: number[]): number[] {
+        into.length = 0;
+        for (let i = 3; i < 6; i++) { const k = this.at(s, i); if (k) into.push(k); }
+        return into;
+    }
+}
 /** The keys awaited of a paper with a list: a library whose papers print 57 references each has 62. */
 const KEYS = 64;
+/** A work of more entries than this takes long enough to look at the clock after it alone. */
+const MANY = 512;
 /** After so many papers it is told how far it is. */
 const TOLD = 64;
 
-/** The entries of the papers of `set`, made works. `of`: the work whose keys are joined under a number. `ask`: what was looked up
- *  in the libraries is noted. */
-function* linkSteps(ix: WvCbIndex, set: WvSlSet, keys: Keys, lib: WvSlLib, ask: boolean, tick?: (done: number) => void): WvCbSteps<Links> {
-    const clk = wvStepClock();
+/** The entries of the papers of `set`, made works: `papers` takes the lists of some papers, in their order, and holds none of them; then `works`,
+ *  once. `of`: the work whose keys are joined under a number. `ask`: what was looked up in the libraries is noted. */
+export function wvSlLinks(ix: WvCbIndex, set: WvSlSet, lib: WvSlLib, ask: boolean) {
+    const clk = wvStepClock(), met = new Met(), by: number[] = [], att: number[] = [], own: string[][] = [];
     let unsure = 0, unnamed = 0;
     const askedIds = new Set<number>(), askedDois = new Set<string>();
     const carry = (doi: string): number[] => { if (ask) askedDois.add(doi); return lib.byDoi(doi); };
-    const seen: Seen[] = [];
-    let q: Seen | null = null;
-    const see = (b: number, a: number, e: number, id: number, gk: number[] | null, k: WvCbEntryKey | null, d: number): void => {
-        if (!q || q.by.length === SEEN) seen.push(q = { by: [], att: [], entry: [], item: [], gks: [], ks: [], ds: [] });
-        q.by.push(b); q.att.push(a); q.entry.push(e); q.item.push(id); q.gks.push(gk); q.ks.push(k); q.ds.push(d);
+    const named: number[][] = [], touched = new Map<number, number>(), keyed = wvSwKeys(KEYS * set.papers.filter((p) => p.atts.length).length), none = new Set<string>();
+    const touch = (id: number): number => { let n = touched.get(id); if (!n) touched.set(id, n = touched.size + 1); return n; };
+    /** Its first author, year and title, as its keys have them: "t:author|year|title", "v:author|year|..." when it has no title. */
+    const words = (s: number): string[] => {
+        const mine = met.at(s, 2);
+        if (mine < 0) return own[-mine - 1];
+        const k = keyed.text(met.at(s, 4) && keyed.text(met.at(s, 3)).startsWith("d:") ? met.at(s, 4) : met.at(s, 3)), a = k.indexOf("|"), b = k.indexOf("|", a + 1);
+        return [k.slice(2, a), k.slice(a + 1, b), k.startsWith("t:") ? k.slice(b + 1) : ""];
     };
-    const named: number[][] = [], touched = new Set<number>(), keyed = wvSwKeys(KEYS * set.papers.filter((p) => p.atts.length).length), none = new Set<string>();
-    for (let b = 0; b < set.papers.length; b++) {
-        if (tick && b % TOLD === 0) tick(b);
-        for (const a of set.papers[b].atts) {
-            const rec = ix.recs.get(a);
-            if (!rec) continue;
-            const doubt = new Set(rec.u || []), chapter = new Set(rec.b || []), done = new Set<number>();
-            for (const m of rec.c || []) {
-                if (clk.due()) { yield; clk.resumed(); }
-                if (chapter.has(m[0])) continue;
-                done.add(m[0]);
-                if (doubt.has(m[0])) { unsure++; continue; }
-                if (ask) for (let i = 1; i < m.length; i++) askedIds.add(m[i]);
-                const ids = m.slice(1).filter((id) => !!lib.itemOf(id));
-                // Its item is gone: read by its keys below, as a work in no library.
-                if (!ids.length) { done.delete(m[0]); continue; }
-                // Its own copy in another library: no citation.
-                if (ids.some((id) => set.of.get(id) === b)) continue;
-                for (const id of ids) touched.add(id);
-                if (ids.length > 1) named.push(ids);
-                see(b, a, m[0], ids[0], null, null, 0);
-            }
-            const l = keys(a) || [];
-            for (let i = 0; i < l.length; i++) {
-                if (clk.due()) { yield; clk.resumed(); }
-                if (done.has(i)) continue;
-                let gk = wvCgEntryKeys(l[i], none) as string[], d = gk.length && gk[0].startsWith("d:") ? gk[0] : "";
-                // A chapter that writes its book's DOI: that one names the book.
-                if (d && chapter.has(i) && carry(d.slice(2)).length) gk = gk.slice(1);
-                if (!gk.length) { unnamed++; continue; }
-                // Its DOI is an item's though the matcher did not name it: that item's work, when the entry has its first author or its
-                // year (as the matcher asks, ref-match.ts doiNames) and the DOI is one work's. Else the DOI is a wrong one: left out.
-                const has = gk[0].startsWith("d:") ? carry(gk[0].slice(2)).filter((id) => !!lib.itemOf(id)) : [];
-                if (has.length) {
-                    if (has.some((id) => set.of.get(id) === b)) continue;
-                    const mine = has.filter((id) => printed(l[i], lib.itemOf(id) as WvCbWorkItem));
-                    if (mine.some((x) => wvSwOther(lib.itemOf(x) as WvCbWorkItem, lib.itemOf(mine[0]) as WvCbWorkItem))) { unsure++; continue; }
-                    if (mine.length) {
-                        for (const id of mine) touched.add(id);
-                        see(b, a, i, mine[0], null, null, 0);
-                        continue;
-                    }
-                    gk.shift();
-                    d = "";
-                    if (!gk.length) { unnamed++; continue; }
+    return {
+        *papers(from: number, to: number, keys: Keys): WvCbSteps<void> {
+            clk.resumed();
+            for (let b = from; b < to; b++) for (const a of set.papers[b].atts) {
+                const rec = ix.recs.get(a), at = by.length;
+                if (!rec) continue;
+                by.push(b);
+                att.push(a);
+                const doubt = new Set(rec.u || []), chapter = new Set(rec.b || []), done = new Set<number>();
+                for (const m of rec.c || []) {
+                    if (clk.due()) { yield; clk.resumed(); }
+                    if (chapter.has(m[0])) continue;
+                    done.add(m[0]);
+                    if (doubt.has(m[0])) { unsure++; continue; }
+                    if (ask) for (let i = 1; i < m.length; i++) askedIds.add(m[i]);
+                    const ids = m.slice(1).filter((id) => !!lib.itemOf(id));
+                    // Its item is gone: read by its keys below, as a work in no library.
+                    if (!ids.length) { done.delete(m[0]); continue; }
+                    // Its own copy in another library: no citation.
+                    if (ids.some((id) => set.of.get(id) === b)) continue;
+                    for (const id of ids) touch(id);
+                    if (ids.length > 1) named.push(ids);
+                    met.add(at, m[0] * 8, touch(ids[0]), NONE, 0);
                 }
-                const nk = gk.map(keyed.num);
-                keyed.add(nk);
-                see(b, a, i, 0, nk, has.length ? [l[i][0], l[i][1], l[i][2], "", l[i][4]] : l[i], d ? (gk[0] === d ? nk[0] : keyed.num(d)) : 0);
+                const l = keys(a) || [];
+                for (let i = 0; i < l.length; i++) {
+                    if (clk.due()) { yield; clk.resumed(); }
+                    if (done.has(i)) continue;
+                    let gk = wvCgEntryKeys(l[i], none) as string[], d = gk.length && gk[0].startsWith("d:") ? gk[0] : "";
+                    // A chapter that writes its book's DOI: that one names the book.
+                    if (d && chapter.has(i) && carry(d.slice(2)).length) gk = gk.slice(1);
+                    if (!gk.length) { unnamed++; continue; }
+                    // Its DOI is an item's though the matcher did not name it: that item's work, when the entry has its first author or its
+                    // year (as the matcher asks, ref-match.ts doiNames) and the DOI is one work's. Else the DOI is a wrong one: left out.
+                    const has = gk[0].startsWith("d:") ? carry(gk[0].slice(2)).filter((id) => !!lib.itemOf(id)) : [];
+                    if (has.length) {
+                        if (has.some((id) => set.of.get(id) === b)) continue;
+                        const mine = has.filter((id) => printed(l[i], lib.itemOf(id) as WvCbWorkItem));
+                        if (mine.some((x) => wvSwOther(lib.itemOf(x) as WvCbWorkItem, lib.itemOf(mine[0]) as WvCbWorkItem))) { unsure++; continue; }
+                        if (mine.length) {
+                            for (const id of mine) touch(id);
+                            met.add(at, i * 8, touch(mine[0]), NONE, 0);
+                            continue;
+                        }
+                        gk.shift();
+                        d = "";
+                        if (!gk.length) { unnamed++; continue; }
+                    }
+                    const nk = gk.map(keyed.num), [first, year, head] = l[i], given = !gk[gk.length - 1].startsWith("d:") && !first.includes("|") && !year.includes("|");
+                    keyed.add(nk);
+                    met.add(at, i * 8 + (has.length ? says(l[i]) & 3 : says(l[i])), given ? 0 : -own.push([first, year, head]), nk, d ? (gk[0] === d ? nk[0] : keyed.num(d)) : 0);
+                }
             }
-        }
-    }
-    if (tick) tick(set.papers.length);
-    for (const { gks } of seen) for (const gk of gks) {
-        if (clk.due()) { yield; clk.resumed(); }
-        if (gk) keyed.join(gk);
-    }
-    const workOf = new Map<number, Linked>(), works: Linked[] = [], of: Links["of"] = [];
-    const start = (w: Linked["w"], n: number): Linked => ({ w, n, by: [], att: 0, entry: 0, says: 0, ks: [], ds: [] });
-    yield;
-    for (const g of yield* foldSteps(Array.from(touched).sort((a, b) => a - b), lib.itemOf, named)) {
-        if (clk.due()) { yield; clk.resumed(); }
-        const ids = best(g, lib), x = start({ key: "i" + ids[0], ids, inSet: g.some((id) => set.of.has(id)) }, 0);
-        for (const id of g) workOf.set(id, x);
-    }
-    // By number from 1, each there: a list with holes is slow.
-    for (let n = keyed.size; n >= 0; n--) { if (clk.due()) { yield; clk.resumed(); } of.push(undefined); }
-    for (const { by, att, entry, item, gks, ks, ds } of seen) for (let s = 0; s < by.length; s++) {
-        if (clk.due()) { yield; clk.resumed(); }
-        const gk = gks[s], k = ks[s];
-        let x: Linked;
-        if (gk) { const n = keyed.of(gk); x = of[n] || (of[n] = start(null, n)); }
-        else x = workOf.get(item[s]) as Linked;
-        if (!x.by.length) { works.push(x); x.att = att[s]; x.entry = entry[s]; }
-        if (k) {
-            // The entry shown for a work in no library: the one that says most (its DOI, its title).
-            const m = says(k);
-            if (x.ks.length && m > x.says) { x.att = att[s]; x.entry = entry[s]; }
-            x.says = Math.max(x.says, m);
-            x.ks.push(k);
-            x.ds.push(ds[s]);
-        }
-        // The papers come in their order.
-        if (x.by[x.by.length - 1] !== by[s]) x.by.push(by[s]);
-    }
-    return { works, of, keyed, unsure, unnamed, asked: { ids: Array.from(askedIds), dois: Array.from(askedDois) } };
+        },
+        /** `tick`: told of how many papers the works are made. */
+        *works(tick?: (done: number) => void): WvCbSteps<Links> {
+            const ks: number[] = [];
+            if (tick) tick(0);
+            clk.resumed();
+            for (let s = 0; s < met.n; s++) {
+                if (clk.due()) { yield; clk.resumed(); }
+                keyed.join(met.keys(s, ks));
+            }
+            // The libraries' works, from 1; `workOf`: a touched item's.
+            const held: Array<NonNullable<Linked["w"]>> = [], workOf = new Int32Array(touched.size + 1);
+            yield;
+            for (const g of yield* foldSteps(Array.from(touched.keys()).sort((a, b) => a - b), lib.itemOf, named)) {
+                if (clk.due()) { yield; clk.resumed(); }
+                const ids = best(g, lib);
+                held.push({ key: "i" + ids[0], ids, inSet: g.some((id) => set.of.has(id)) });
+                for (const id of g) workOf[touch(id)] = held.length;
+            }
+            // Each work's place, from 1, as it is first met: under its keys' number, or that of the libraries' work. `is`: of the work at a place, that
+            // number, below zero for the libraries'; `from`: where its entries begin in `mine`, all of them by work.
+            const of = new Int32Array(keyed.size + 1), heldAt = new Int32Array(held.length + 1), work = new Int32Array(met.n), is: number[] = [0], many: number[] = [0];
+            for (let s = 0, told = 0; s < met.n; s++) {
+                if (clk.due()) { yield; clk.resumed(); }
+                const b = by[met.at(s, 0)], n = met.at(s, 3) ? keyed.of(met.keys(s, ks)) : 0, h = n ? 0 : workOf[met.at(s, 2)];
+                if (tick && b >= told + TOLD) tick(told = b);
+                // Its item was erased since its list was gone through.
+                if (!n && !h) continue;
+                const places = n ? of : heldAt, x = places[n || h] || (places[n || h] = many.push(0) - 1);
+                is[x] = n || -h;
+                many[x]++;
+                work[s] = x;
+            }
+            const from = new Int32Array(many.length + 1), mine = new Int32Array(met.n);
+            for (let x = 1; x < many.length; x++) { if (clk.due()) { yield; clk.resumed(); } from[x + 1] = from[x] + many[x]; many[x] = from[x]; }
+            for (let s = 0; s < met.n; s++) { if (clk.due()) { yield; clk.resumed(); } if (work[s]) mine[many[work[s]]++] = s; }
+            const at = (i: number): Linked => {
+                const n = is[i + 1], x: Linked = { w: n < 0 ? held[-n - 1] : null, n: Math.max(n, 0), by: [], ks: [], att: 0, entry: 0 };
+                for (let k = from[i + 1], most = -1; k < from[i + 2]; k++) {
+                    const s = mine[k], l = met.at(s, 0), m = n > 0 ? met.at(s, 1) & 7 : 0;
+                    // The entry shown for a work in no library: the one that says most (its DOI, its title). For another, the first.
+                    if (m > most) { most = m; x.att = att[l]; x.entry = met.at(s, 1) >> 3; }
+                    x.ks.push(s);
+                    // The papers come in their order.
+                    if (x.by[x.by.length - 1] !== by[l]) x.by.push(by[l]);
+                }
+                return x;
+            };
+            if (tick) tick(set.papers.length);
+            return { n: many.length - 1, at, of, keyed, words, doi: (s) => { const d = met.at(s, 6); return d ? keyed.text(d).slice(2) : ""; }, unsure, unnamed, asked: { ids: Array.from(askedIds), dois: Array.from(askedDois) } };
+        },
+    };
 }
 
 /** What a work in no library is said to be: each field as most of its entries write it. */
-function saidOf(x: Linked, text: (n: number) => string): Pick<WvSlCited, "doi" | "first" | "year" | "head"> {
-    const doi = (i: number): string => (x.ds[i] ? text(x.ds[i]).slice(2) : "");
-    if (x.ks.length === 1) return { first: x.ks[0][0], year: Number(x.ks[0][1]) || 0, head: x.ks[0][2], doi: doi(0) };
+function saidOf(x: Linked, L: Links): Pick<WvSlCited, "doi" | "first" | "year" | "head"> {
+    const ws = x.ks.map(L.words);
+    if (ws.length === 1) return { first: ws[0][0], year: Number(ws[0][1]) || 0, head: ws[0][2], doi: L.doi(x.ks[0]) };
     const most = (f: (i: number) => string, whole = false): string => {
         const n = new Map<string, number>();
         for (let i = 0; i < x.ks.length; i++) { const v = f(i); if (v) n.set(v, (n.get(v) || 0) + 1); }
@@ -356,12 +401,12 @@ function saidOf(x: Linked, text: (n: number) => string): Pick<WvSlCited, "doi" |
         for (const [v, c] of n) if (c > bn || (c === bn && v < b)) { b = v; bn = c; }
         return b;
     };
-    return { first: most((i) => x.ks[i][0]), year: Number(most((i) => x.ks[i][1])) || 0, head: most((i) => x.ks[i][2]), doi: most(doi, true) };
+    return { first: most((i) => ws[i][0]), year: Number(most((i) => ws[i][1])) || 0, head: most((i) => ws[i][2]), doi: most((i) => L.doi(x.ks[i]), true) };
 }
 function rowOf(x: Linked, L: Links, lib: WvSlLib): WvSlCited {
     const it = x.w ? lib.itemOf(x.w.ids[0]) as WvCbWorkItem : null;
     return { key: x.w ? x.w.key : L.keyed.text(x.n), ids: x.w ? x.w.ids : [], by: x.by, inSet: !!x.w && x.w.inSet, att: x.att, entry: x.entry,
-        ...(it ? { first: it.first, year: Number(it.year) || 0, head: it.ct, doi: it.dois[0] || "" } : saidOf(x, L.keyed.text)) };
+        ...(it ? { first: it.first, year: Number(it.year) || 0, head: it.ct, doi: it.dois[0] || "" } : saidOf(x, L)) };
 }
 const byMost = (a: WvSlCited, b: WvSlCited): number => b.by.length - a.by.length || b.year - a.year || (a.key < b.key ? -1 : 1);
 
@@ -369,33 +414,37 @@ const byMost = (a: WvSlCited, b: WvSlCited): number => b.by.length - a.by.length
  *  kept (its works in no library are then not known). `names`, when given: every key of a work in no library -> its row,
  *  for wvSlNamed. */
 export function* wvSlRefsSteps(ix: WvCbIndex, set: WvSlSet, keys: Keys, lib: WvSlLib, min = 1, names: Map<string, WvSlCited> | null = null): WvCbSteps<WvSlRefs> {
-    const L = yield* linkSteps(ix, set, keys, lib, true), clk = wvStepClock(), rows: WvSlCited[] = [], at: Map<Linked, WvSlCited> = new Map();
-    for (const x of L.works) {
-        if (clk.due()) { yield; clk.resumed(); }
+    const links = wvSlLinks(ix, set, lib, true);
+    yield* links.papers(0, set.papers.length, keys);
+    const L = yield* links.works(), clk = wvStepClock(), rows: WvSlCited[] = [], at: Array<WvSlCited | undefined> = [];
+    for (let i = 0; i < L.n; i++) {
+        const x = L.at(i);
+        if (x.ks.length > MANY ? clk.over() : clk.due()) { yield; clk.resumed(); }
+        if (names) at.push(undefined);
         if (x.by.length < min) continue;
         const row = rowOf(x, L, lib);
         rows.push(row);
-        if (names && !x.w) at.set(x, row);
+        if (names && !x.w) at[i] = row;
     }
     if (names) for (let n = 1; n <= L.keyed.size; n++) {
         if (clk.due()) { yield; clk.resumed(); }
         // Under no key that says nothing of which work it is: that one is joined to none.
-        const x = L.of[L.keyed.find(n)], row = x && at.get(x);
+        const row = at[L.of[L.keyed.find(n)] - 1];
         if (row) names.set(L.keyed.text(n), row);
     }
     // In steps: a library's papers cite tens of thousands of works.
     return { rows: yield* wvSlSortSteps(rows, byMost), unsure: L.unsure, unnamed: L.unnamed, asked: L.asked };
 }
 
-/** The same for a whole library, whose papers cite hundreds of thousands of works: the rows are those of works in the libraries or that
- *  `out` papers or more cite, the others stand in `names` alone, packed. `tick`: told of how many papers the lists were gone through; no count of what comes after.
+/** The same for a whole library, whose lists `links` has taken and whose papers cite hundreds of thousands of works: the rows are those of works in the libraries or that
+ *  `out` papers or more cite, the others stand in `names` alone, packed. `tick`: told of how many papers the works are made; no count of what comes after.
  *  `shown`: the year an entry is shown with, asked for the rows in no library alone: on the map they stand there. */
-export function* wvSlWholeSteps(ix: WvCbIndex, set: WvSlSet, keys: Keys, lib: WvSlLib, out: number, tick?: (done: number) => void, shown?: (att: number, entry: number) => number | undefined): WvCbSteps<{ rows: WvSlCited[]; names: WvSlPacked }> {
-    const L = yield* linkSteps(ix, set, keys, lib, false, tick), clk = wvStepClock(), rows: WvSlCited[] = [], pack = new WvSlPacker(L.keyed.size), at: number[] = [];
-    for (let n = L.keyed.size; n >= 0; n--) { if (clk.due()) { yield; clk.resumed(); } at.push(0); }
-    for (const x of L.works) {
-        if (clk.due()) { yield; clk.resumed(); }
-        if (!x.w && x.by.length < out) { at[x.n] = pack.part({ by: x.by, att: x.att, entry: x.entry, ...saidOf(x, L.keyed.text) }); continue; }
+export function* wvSlWholeSteps(links: ReturnType<typeof wvSlLinks>, lib: WvSlLib, out: number, tick?: (done: number) => void, shown?: (att: number, entry: number) => number | undefined): WvCbSteps<{ rows: WvSlCited[]; names: WvSlPacked }> {
+    const L = yield* links.works(tick), clk = wvStepClock(), rows: WvSlCited[] = [], pack = new WvSlPacker(L.keyed.size), at = new Int32Array(L.keyed.size + 1);
+    for (let i = 0; i < L.n; i++) {
+        const x = L.at(i);
+        if (x.ks.length > MANY ? clk.over() : clk.due()) { yield; clk.resumed(); }
+        if (!x.w && x.by.length < out) { at[x.n] = pack.part({ by: x.by, att: x.att, entry: x.entry, ...saidOf(x, L) }); continue; }
         const row = rowOf(x, L, lib), year = !x.w && shown ? shown(x.att, x.entry) : undefined;
         if (year !== undefined) row.shown = year;
         rows.push(row);
@@ -575,4 +624,11 @@ export function wvSlNumbers(most: number): { of(key: string): number; size(): nu
         size: () => held.size,
         clear: () => held.clear(),
     };
+}
+
+/** Whether the paper of a row (`ids`: its copies) is in collection `coll` by a filing that is not over (`filing`: "collection:item"
+ *  of each on its way). The lists are counted again before a slow one ends, and the row left the list of what is missing and
+ *  came back without the keys (2026-12-28). */
+export function wvSlComing(filing: Set<string>, coll: { id: number } | null | undefined, r: { ids: number[]; inSet: boolean }): boolean {
+    return r.inSet && !!coll && r.ids.some((id) => filing.has(coll.id + ":" + id));
 }

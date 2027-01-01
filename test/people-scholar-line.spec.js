@@ -92,76 +92,43 @@ describe("Weavero — Researchers: Google Scholar's question and Semantic Schola
         try { const ZT = win.Zotero_Tabs; ZT.select(ZT._tabs.find((t) => String(t.type).startsWith("library")).id); } catch (e) {}
     });
 
-    it("over the Publications: the figures' row at most, at every width", async function () {
+    it("over the Publications: nothing between the tools and the list, at every width", async function () {
         await someone("wvGlFewAAAAA", check("wvGlFewAAAAA"));
         await until(() => q("[data-wv-pp-gsq='wvGlFewAAAAA']"), "asked");
         const got = {};
         for (const w of [1700, 1100, 700, 560]) {
             await wide(w);
             await shot("ask", w);
+            // The tools' own row under the tabs, in a page too narrow for them.
             const rows = works().querySelector(".wv-pp-tslot[data-wv-pp-toolsof='works']").getBoundingClientRect().height;
-            got[w] = [Math.round(over() - rows), works().querySelectorAll("[data-wv-pp-gsq], .wv-pp-wstatus").length];
+            got[w] = [Math.round(over() - rows), works().querySelectorAll("[data-wv-pp-gsq], .wv-pp-wstatus, .wv-pp-stats, .wv-pp-wread").length];
         }
         await wide(0);
-        for (const w of Object.keys(got)) { assert.isAtMost(got[w][0], 12, "nothing under the toolbar at " + w + " px"); assert.strictEqual(got[w][1], 0, "no question, no empty line there at " + w + " px"); }
+        for (const w of Object.keys(got)) { assert.isAtMost(got[w][0], 12, "nothing under the toolbar at " + w + " px"); assert.strictEqual(got[w][1], 0, "no question, no figure, no empty line there at " + w + " px"); }
         await wide(1700);
-        assert.isAtMost(over(), 34, "one row at most");
+        assert.isAtMost(over(), 12, "the list right under the tabs");
         await wide(0);
     });
 
-    it("the figures' place follows the width alone: the same while the page narrows and while it widens", async function () {
-        await someone("wvGlFewAAAAA", check("wvGlFewAAAAA"));
-        await until(() => q(".wv-pp-tinfo .wv-pp-stats"), "the figures");
-        const at = async (w) => {
-            const b = box();
-            b.style.width = b.style.maxWidth = w + "px";
-            await wvT.sleep(150);   // fixed-wait: the watch on the line's width answers.
-            const el = q(".wv-pp-tinfo"), tb = q(".wv-pp-ptool[data-wv-pp-toolsof='works']");
-            return el.closest(".wv-pp-tslot") ? "under" : tb.getAttribute("data-wv-pp-tinfo");
-        };
-        const down = {}, up = {}, W = [];
-        for (let w = 1700; w >= 1100; w -= 15) W.push(w);
-        await wide(1700);
-        for (const w of W) down[w] = await at(w);
-        for (const w of W.slice().reverse()) up[w] = await at(w);
-        await wide(0);
-        assert.isAbove(new Set(Object.values(down)).size, 1, "their place changes between these widths: " + JSON.stringify(down));
-        assert.deepEqual(up, down);
-    });
-
-    // With people-rest.ts's line ("40 of 1,400 publications read ... Read the Rest"), the only other thing in that row.
-    it("the figures, how far the list was read and Semantic Scholar's figures: one row in a wide page, nothing over another in a narrow one", async function () {
+    // With people-rest.ts's line ("40 of 1,400 publications read ... Read the Rest"), under the count of publications.
+    it("the count and how far the list was read: in the Overview, at every width, nothing over another", async function () {
         const u = "wvGlReadAAAA", d = "2026-12-22T11:00:00.000Z";
         await someone(u, check(u), "wikidata", "suggested", { worksCount: 1400, worksFrom: 2012, s2: { id: "88160001", h: 17, cites: 804, date: d.slice(0, 10) } });
-        await until(() => q(".wv-pp-wread > button") && q(".wv-pp-winfo > .wv-pp-s2"), "the reading line and the figures");
-        const tall = {}, first = Math.ceil(1700 * wvT.fontWide(win)), sec = works, part = (x) => sec().querySelector(x);
-        const TOOLS = ".wv-pp-ptool[data-wv-pp-toolsof='works']", on = (el) => !!el && el.getClientRects().length > 0;
+        await until(() => q(".wv-pp-wread > button") && q(".wv-pp-idfig.wv-pp-s2"), "the reading line and the figures");
+        const first = Math.ceil(1700 * wvT.fontWide(win)), sec = () => q(".wv-pp-overview"), rb = (x) => sec().querySelector(x).getBoundingClientRect();
         for (const w of [first, 1100, 700, 560]) {
             await wide(w);
             await shot("read", w);
-            const list = part(".wv-pp-wtable").getBoundingClientRect(), tabs = part(".wv-pp-ptabs").getBoundingClientRect();
-            tall[w] = Math.round(over());
-            const rb = (x) => part(x).getBoundingClientRect(), say = rb(".wv-pp-wread-text"), b = rb(".wv-pp-wread > button");
-            assert.isTrue(b.left >= say.right - 1 && b.top < say.bottom && b.bottom > say.top, "Read the Rest beside its words at " + w + " px");
-            const field = on(part("search-textbox"));
-            if (field) assert.isAtLeast(rb("search-textbox").width, 145.5, "room to type in the filter at " + w + " px");
-            else assert.isTrue(on(part(TOOLS + " [data-wv-pp-tfind]")), "or its magnifier at " + w + " px");
-            // headwide150: with the names too long beside the paper's pane the row goes over both; what stands on it may go to its end,
-            // what is under it stays in the list's column.
-            const wide1 = sec().hasAttribute("data-wv-pp-hwide"), end = (x) => (wide1 && part(x).closest(".wv-pp-sectitle") ? rb(".wv-pp-sectitle").right : list.right);
-            const paper = part(".wv-pp-ip"), under = paper && on(paper) ? [["the paper's pane", paper.getBoundingClientRect()]] : [];
-            const parts = [".wv-pp-stats", ".wv-pp-wread-text", ".wv-pp-wread > button", field ? "search-textbox" : TOOLS + " [data-wv-pp-tfind]", "[data-wv-pp-wfunnel]", ".wv-pp-s2"].map((x) => [x, rb(x)]);
+            const say = rb(".wv-pp-wread-text"), b = rb(".wv-pp-wread > button"), box = sec().getBoundingClientRect();
+            assert.isTrue(b.left >= say.right - 1 || b.top >= say.bottom - 1, "Read the Rest after its words at " + w + " px");
+            const parts = [".wv-pp-wkhead", ".wv-pp-wread-text", ".wv-pp-wread > button"].map((x) => [x, rb(x)]);
             parts.forEach(([x, r], i) => {
-                assert.isTrue(r.width > 0 && r.left >= list.left - 1 && r.right <= end(x) + 1 && r.bottom <= list.top + 1, x + " over the list, inside its column or the row over the paper's pane, at " + w + " px");
-                for (const [y, o] of [["the tabs", tabs], ...under, ...parts.slice(i + 1)]) assert.isFalse(r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 1 && o.top < r.bottom - 1, x + " over " + y + " at " + w + " px");
+                assert.isTrue(r.width > 0 && r.right <= box.right + 1 && r.left >= box.left - 16, x + " in the Overview at " + w + " px");
+                for (const [y, o] of parts.slice(i + 1)) assert.isFalse(r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 1 && o.top < r.bottom - 1, x + " over " + y + " at " + w + " px");
             });
         }
         await wide(0);
-        Zotero.debug("[wv-test] gsq toolbar heights " + JSON.stringify(tall));
-        // 35 px on GitHub's Mac, with its letters; a second line would add about 30.
-        assert.isAtMost(tall[first], Zotero.isMac ? 36 : 34, "one thin line at most in a wide page: " + JSON.stringify(tall));
-        // Two lines of figures, the reading line on two, the field: 103 px (the toolbar alone was allowed 130 before).
-        assert.isAtMost(tall[560], 106, "in a narrow one: " + JSON.stringify(tall));
+        assert.include(plain(q(".wv-pp-bpane [data-wv-pp-ptabof='works']").title), "1,400", "the list's tab says it too, the Overview folded away or not");
     });
 
     it("on the line of the profile: the id, not confirmed, Open Profile, Yes, No; the rest opened in place, closed at first", async function () {
@@ -323,7 +290,7 @@ describe("Weavero — Researchers: Google Scholar's question and Semantic Schola
                 wv._wvPeopleRenderAll();
                 await wide(w);
                 await until(() => q(".wv-pp-wtable .row") && !s2row("88160001") && !q(".wv-pp-s2") && !q("[data-wv-pp-two]"), "not asked yet");
-                moved.push([w, ...await reading(async () => { look(); await until(() => s2row("88160001") && q("[data-wv-pp-sec='works'] .wv-pp-s2"), "known at " + w); })]);
+                moved.push([w, ...await reading(async () => { look(); await until(() => s2row("88160001") && q(".wv-pp-idfig.wv-pp-s2"), "known at " + w); })]);
                 await shot("s2", w);
             }
             await wide(0);
@@ -338,7 +305,7 @@ describe("Weavero — Researchers: Google Scholar's question and Semantic Schola
             launched.length = 0;
             link.click();
             assert.deepEqual(launched.splice(0), [S2 + "Thoranel/88160001"]);
-            assert.strictEqual(q("[data-wv-pp-sec='works'] .wv-pp-s2").getAttribute("data-wv-pp-s2"), "17", "the figures over the Publications");
+            assert.strictEqual(q(".wv-pp-idfig.wv-pp-s2").getAttribute("data-wv-pp-s2"), "17", "the figures on its row");
             assert.deepEqual(moved.map((m) => [m[0], Math.abs(m[1]) <= 1]), [[1700, true], [1100, true], [700, true], [560, true]], "[width, the publication moved by, the height over the list grew by] " + JSON.stringify(moved));
         }
         finally { post = get = null; delete wv._wvPeopleRefresh; }

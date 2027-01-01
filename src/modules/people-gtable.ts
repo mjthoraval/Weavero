@@ -34,6 +34,7 @@ import { WV_PP_GF_CSS, wvPpGfilterDrop, wvPpGtKindText, wvPpGtKindTip, wvPpGtYea
 import { wvPpToolsFit, wvPpToolsInfo, wvPpToolsOf, wvPpToolsPlace } from "./people-ptools";
 import { wvSecHeadClear, wvSecHeadDraw, wvSecHeadProps, wvSecHeadRooms } from "./table-sections";
 import { PmReact, PmReactDom, PmRoot, PmState, wvPmMount } from "./people-mount";
+import { wvVtScrollTake } from "../lib/scroll-keep";
 
 declare const Zotero: { debug(s: string): void; locale: string; Prefs: { get(k: string): unknown; set(k: string, v: unknown): void } };
 
@@ -215,7 +216,7 @@ class _PeopleGtableMixin {
         const { rows, cut, sel } = this._wvPpGtData(win, id);
         const st = tables.get(win), sec = pane.closest<HTMLElement>(".wv-pp-bpane") || pane, had = wvPpToolsOf(sec, "grants");
         // The search being typed in stays; the rest is drawn again around it.
-        for (const el of Array.from(pane.children)) if (!el.classList.contains("wv-pp-tslot") && !(st && el === st.host)) el.remove();
+        for (const el of Array.from(pane.children)) if (!el.matches(".wv-pp-tslot, .wv-pp-tfoot") && !(st && el === st.host)) el.remove();
         pane.setAttribute("data-wv-pp-gtdrawn", "true");
         const tb = had || P._wvPpGtTools(win, id), info = wvPpToolsInfo(tb), group = tb.querySelector<HTMLElement>(".wv-pp-wsgroup");
         info.textContent = "";
@@ -233,6 +234,8 @@ class _PeopleGtableMixin {
         none.setAttribute("role", "status");
         bar.after(none);
         this._wvPpGtShow(win, pane, id);
+        // What the list says, at its foot when it is there: after the table, for the keys too.
+        wvPpToolsFit(tb);
     }
 
     /** Drawn again after the search, the funnel, a sort or a group's twisty: the lines, what says that none is left. */
@@ -249,6 +252,7 @@ class _PeopleGtableMixin {
         const P = this as unknown as GtLive, doc = win.document, tag = P._wvWireTag(), gv = this._wvPpGtView(win, id);
         let st = tables.get(win);
         if (st && (st.tag !== tag || st.rec !== id)) { wvPpGtableDrop(win); st = undefined; }
+        if (st) wvVtScrollTake(st.tree);
         const fresh = !st;
         if (!st) {
             st = { host: wvHtmlEl(doc, "div", "wv-pp-gtable wv-sectable", undefined) as HTMLElement, root: null, tree: null, rec: id, tag, lines: [], hidden: "", acts: 0, width: 0, watch: null };
@@ -572,6 +576,9 @@ class _PeopleGtableMixin {
         colsSave(s);
         try { if (st && st.tree) { st.hidden = this._wvPpGtHiddenKey(win); st.tree._resetColumns(); } } catch (e) { Zotero.debug("[Weavero] people grants columns err: " + errOf(e)); }
     }
+
+    /** Before its page is taken out: where the list is scrolled (lib/scroll-keep.ts). */
+    _wvPpGtScrollTake(win: Window): void { const st = tables.get(win); if (st) wvVtScrollTake(st.tree); }
 
     /** The table's state, for the specs. */
     _wvPpGtProbe(win: Window): { lines: string[]; sel: number; mounted: boolean } | null {

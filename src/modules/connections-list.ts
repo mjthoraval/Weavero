@@ -158,7 +158,9 @@ ${wvRefsMarkColorCSS(".wv-conn-dot")}
 .wv-conn-part-head > .wv-scope-counts { margin: 0; }
 .wv-conn-part-end { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; font-weight: 400; color: var(--fill-secondary, GrayText); font-variant-numeric: tabular-nums; }
 /* What gives way first: what the tooltip of the name says too. */
-.wv-conn-part-head[data-short] :is(.wv-conn-here, .wv-conn-part-of), .wv-conn-part-head[data-short="more"] .wv-conn-part-clear { display: none; }
+.wv-conn-part-head[data-short] :is(.wv-conn-here, .wv-conn-part-of), .wv-conn-part-head:is([data-short="more"], [data-short="most"]) .wv-conn-part-clear { display: none; }
+/* Then the room between them: the name whole, the tiles as they are. */
+.wv-conn-part-head[data-short="most"] { gap: 4px; padding-inline-end: 8px; }
 .wv-conn-part-note { padding: 2px 30px 8px; color: var(--fill-secondary, GrayText); }
 .wv-conn-part-all { margin: 2px 30px 8px; color: var(--fill-secondary, GrayText); }
 .wv-conn-same-head { display: flex; align-items: center; gap: 8px; min-height: 26px; padding-inline: 11px 12px; }
@@ -421,12 +423,12 @@ export class WvConnListView {
     /** The same paper's card, of which something else is known now. */
     cardNew(c: WvConnCard): void { if (this.last && this.last.card && this.last.card.key === c.key) { this.last.card = c; this.cardDraw(c, this.last.name, false); } }
     private cardStop(): void { if (this.cardTimer !== null) wvClearTimeout(this.cardTimer); this.cardTimer = null; }
-    /** Where a head has no room for all it says, what its name's tooltip says too goes; then Clear: the tile pressed again does it. */
+    /** Where a head has no room for all it says, what its name's tooltip says too goes; then Clear: the tile pressed again does it; then the room between them. */
     private fit(): void {
         for (const h of Array.from(this.card.querySelectorAll<HTMLElement>(".wv-conn-part-head"))) {
             h.removeAttribute("data-short");
             const n = h.querySelector(".wv-conn-part-name");
-            for (const less of ["some", "more"]) if (n && h.clientWidth && (wvConnCut(n) || h.scrollWidth > h.clientWidth)) h.setAttribute("data-short", less);
+            for (const less of ["some", "more", "most"]) if (n && h.clientWidth && (wvConnCut(n) || h.scrollWidth > h.clientWidth)) h.setAttribute("data-short", less);
         }
     }
     /** The head of a list of the card: its name, the tiles, how many are on the map or pass, and what folds it. The rows that pass. */

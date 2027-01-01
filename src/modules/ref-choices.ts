@@ -27,7 +27,7 @@
 import { wvLivePlugin } from "../lib/live";
 import { wvStorePath, wvStoreRead, wvStoreWrite } from "../lib/store";
 import { wvStr } from "../lib/l10n";
-import { wvUnsavedNotice, wvUnsavedOver } from "../lib/unsaved";
+import { wvCommandWin, wvUnsavedNotice, wvUnsavedOver } from "../lib/unsaved";
 import { wvNdLibKey, wvNdLibraryIDOf } from "./nondup";
 import { wvRefDittoTexts, wvRefMatch, wvRefSelfOf, WvRefIndex } from "../lib/ref-match";
 import type { WvRefEntry } from "../lib/ref-list";
@@ -66,7 +66,7 @@ interface WvRcHost {
     _wvUndoPush(scope: string, step: { label: string; type: string; data: unknown }): void;
     _wvRcStoreGet(): Promise<WvRcStore>;
     _wvRcSave(): Promise<boolean>;
-    _wvRcNotSaved(): void;
+    _wvRcNotSaved(win?: Window | null): void;
     _wvRcResolve(): Promise<WvRcNow>;
     _wvRcSwap(next: WvRcNow): number[];
     _wvRcSigOf(ids: readonly number[]): string;
@@ -116,8 +116,8 @@ class _RefChoicesMixin {
      *  READ_ONLY), said to the user: the card shows it as made, it holds for the session, and it
      *  is gone at the next start (refrev141). Once, not at every choice (lib/unsaved.ts), until
      *  a write succeeds: it carries them all. */
-    _wvRcNotSaved(this: WvRcHost): void {
-        wvUnsavedNotice(this, "rc", "weavero-refs-choice-not-saved");
+    _wvRcNotSaved(this: WvRcHost, win = wvCommandWin()): void {
+        wvUnsavedNotice(this, "rc", "weavero-refs-choice-not-saved", "", win);
     }
 
     /** For the spec: the store in memory forgotten, the file read again at the next use. */
@@ -276,7 +276,8 @@ class _RefChoicesMixin {
 
     /** The store as it is now: written, resolved, every open list drawn again, the Cited by records it changes matched again. */
     async _wvRcTake(this: WvRcHost, then?: () => void): Promise<void> {
-        void this._wvRcSave().then((ok) => { if (ok) wvUnsavedOver(this, "rc"); else this._wvRcNotSaved(); }).catch((e: unknown) => Zotero.debug("[Weavero] reference choices write err: " + ((e as Error | null)?.message ?? "?")));
+        const win = wvCommandWin();   // where the choice was made
+        void this._wvRcSave().then((ok) => { if (ok) wvUnsavedOver(this, "rc"); else this._wvRcNotSaved(win); }).catch((e: unknown) => Zotero.debug("[Weavero] reference choices write err: " + ((e as Error | null)?.message ?? "?")));
         const moved = this._wvRcSwap(await this._wvRcResolve());
         // Every answer is cached on the index's state (_wvRefsMatchText, _wvRefsDocRows).
         if (this._wvRefsIx) this._wvRefsIx.seq++;

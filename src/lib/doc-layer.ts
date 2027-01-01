@@ -277,7 +277,7 @@ export interface WvDlComputeInput {
     /** The components to compute. */
     want: WvDlComp[];
     meta: WvOlMeta;
-    /** The PDF's hash now (attachmentHash): a pack of another file is not read. */
+    /** The PDF's hash now (lib/file-md5.ts): a pack of another file is not read. */
     hash: string;
     /** This Zotero's pack format (lib/sdt.ts wvSdtMeta). */
     format: { pack: number; schema: string };

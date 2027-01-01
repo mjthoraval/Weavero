@@ -21,6 +21,20 @@ import type { WvCbRec } from "../../src/lib/ref-citedby";
 import { wvRefIndexNew, wvRefIndexPut, wvRefMatch, wvRefArxivIds, wvRefCompact, wvRefDOIs } from "../../src/lib/ref-match";
 import type { WvRefItem } from "../../src/lib/ref-match";
 
+/** The longest step, in ms, of a work cut by COUNT, which makes the same steps at each run: the least time of each step in
+ *  five runs, then the longest of those. A computer busy for a moment lengthens one step of one run; a long step is long in all. */
+function longestStep(steps: () => Generator<unknown, unknown, unknown>): number {
+    const least: number[] = [];
+    let n = 0;
+    for (let run = 0; run < 5; run++) {
+        const g = steps();
+        let k = 0;
+        for (let done = false; !done; k++) { const t0 = performance.now(); done = !!g.next().done; const ms = performance.now() - t0; least[k] = run ? Math.min(least[k], ms) : ms; }
+        expect(k, "the same steps at each run").to.equal(n = n || k);
+    }
+    return Math.max(...least);
+}
+
 const rec = (c: number[][], s = "sdt:1:1"): WvCbRec => ({ s, src: "sdt", p: 0, l: 1, g: 1, c });
 
 describe("lib/ref-citedby -- the reverse index", () => {
@@ -518,11 +532,11 @@ describe("lib/ref-citedby -- the full text's list ends at the appendix (a thesis
         expect(read(t).length).to.be.above(500);
         expect(performance.now() - t0).to.be.below(1500);
     });
-    it("many short lines before many such lines: no long step", () => {
+    it("many short lines before many such lines: no long step", function () {
+        this.timeout(20000);   // five runs of the whole text, some 2 s together
         const head = [1, 2, 3, 4].map((k) => `PELT${"ABCD"[k - 1]} (A.), Rain on roof ${k}, Journal of Rain ${k}, 200${k}.`).join("\n"), t = short + "References\n" + head + "\n" + ("1999)\n".repeat(100) + "Appendix A\n").repeat(200);
         read(t);
-        const worst = () => { const it = wvCbSectionsSteps(t); let w = 0; for (;;) { const t0 = performance.now(), r = it.next(); w = Math.max(w, performance.now() - t0); if (r.done) return w; } };
-        expect(Math.min(worst(), worst(), worst())).to.be.below(15);
+        expect(longestStep(() => wvCbSectionsSteps(t))).to.be.below(15);
     });
     it("works with no year, no page and no initials are kept in a list by author and year", () => {
         const films = Array.from({ length: 12 }, (_x, k) => `Roberta Tullo and Marcus Pell, invented films of kind ${"ABCDEFGHIJKL"[k]} between plates, manuscript in preparation, Nowhere.`);
@@ -548,15 +562,10 @@ describe("lib/ref-citedby -- a list with long blank runs in it", () => {
     const blanks = ["\n", " ", " \n", "\n\f"].map((b) => b.repeat(100000 / b.length));
     it("is cut in short steps: 100,000 blank characters after it", () => {
         for (const l of [n(1, 9), by]) for (const b of blanks) {
-            let longest = 0, at = performance.now();
-            const g = wvCbChunksSteps(l.join("\n") + b);
-            for (let r = g.next(); ; r = g.next()) {
-                longest = Math.max(longest, performance.now() - at);
-                if (r.done) { expect(r.value).to.deep.equal(l); break; }
-                at = performance.now();
-            }
+            const t = l.join("\n") + b;
+            expect(wvCbRun(wvCbChunksSteps(t))).to.deep.equal(l);
             // Some 500 ms each before; the bound is 15 in Zotero, wide here for a busy machine.
-            expect(longest, JSON.stringify(b.slice(0, 2))).to.be.below(100);
+            expect(longestStep(() => wvCbChunksSteps(t)), JSON.stringify(b.slice(0, 2))).to.be.below(100);
         }
     });
     it("is found in a short time, wherever it stands, and its text has every entry", () => {

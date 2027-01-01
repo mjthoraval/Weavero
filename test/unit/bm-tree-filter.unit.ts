@@ -13,6 +13,10 @@ describe("a search in the bookmark tree (lib/bm-tree-filter.ts)", () => {
     it("a folder in a folder: the outer one dimmed", () => assert.deepEqual(got("setup"), ["FGb", "F"]));
     it("an empty folder by its name", () => assert.deepEqual(got("empty"), ["E", ""]));
     it("a label stored as a number", () => assert.deepEqual([...wvBmTreeFilter([{ id: "n", label: 2024 }], "20", null).visible], ["n"]));
+    it("found by the name shown, not by the stored one it had before", () => {
+        const now = (n: { id: string }) => (n.id === "c" ? "Drops" : null), by = (q: string) => [...wvBmTreeFilter(tree, q, null, now).visible].join("");
+        assert.deepEqual([by("drops"), by("of others"), by("p. 3")], ["c", "", "aF"]);
+    });
     it("nothing found", () => assert.deepEqual(got("zz"), ["", ""]));
     it("chips choose among what the folder found holds, and folders are dimmed", () => {
         assert.deepEqual(got("methods", (n) => n.id === "a"), ["Fa", "F"]);

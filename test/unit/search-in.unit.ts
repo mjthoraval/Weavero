@@ -36,6 +36,26 @@ describe("search in -- a Chinese reference's title", () => {
     });
 });
 
+describe("search in -- a Japanese reference in Chinese characters only", () => {
+    const entry = "日本食事会(1982):児童生徒健康状況調査報告書";
+    const kana = ["甲乙(1980):食事のしらべ,1", "丙丁(1981):こどもの健康,2", "戊己(1979):みその研究,3"];
+    const chinese = ["甲乙. 液滴撞击壁面的试验[J]. 试验学报, 2019, 41(2): 10-20.", "丙丁. 液滴的铺展[J]. 试验学报, 2015(5): 45-52.", "戊己. 流体力学[M]. 北京: 某出版社, 2001."];
+    it("alone, nothing tells it from Chinese: the sites", () => { expect(wvSearchInTitle(entry)).to.not.equal(""); });
+    it("in a Japanese list: none", () => {
+        expect(wvSearchInTitle(entry, [entry, ...kana].map((text) => ({ text })))).to.equal("");
+        expect(wvSearchInTitle(entry, [entry, "己庚(1978):国民栄養調査", ...kana.slice(1), "Doe J. Drops on a wall. J. Tests 12, 34 (2019)."].map((text) => ({ text })))).to.equal("");
+    });
+    it("in a Chinese list, one Japanese reference in it: the sites stay", () => {
+        for (const e of chinese) expect(wvSearchInTitle(e, [...chinese, kana[0]].map((text) => ({ text })))).to.equal(wvSearchInTitle(e)).and.not.equal("");
+    });
+    it("a Chinese list with a quarter of Japanese references: the sites stay", () => {
+        const list = [...chinese, ...chinese, kana[0], kana[1]].map((text) => ({ text }));
+        for (const e of chinese) expect(wvSearchInTitle(e, list)).to.equal(wvSearchInTitle(e)).and.not.equal("");
+    });
+    it("one other reference, and it has kana: Japanese", () => { expect(wvSearchInTitle(entry, [entry, kana[0]].map((text) => ({ text })))).to.equal(""); });
+    it("a list at hand with nothing in it: as without one", () => { expect(wvSearchInTitle(entry, [])).to.equal(wvSearchInTitle(entry)); });
+});
+
 describe("search in -- the addresses", () => {
     it("a work: four sites, its title in each address", () => {
         const q = encodeURIComponent("液滴的铺展");

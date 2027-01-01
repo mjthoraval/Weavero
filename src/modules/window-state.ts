@@ -15,7 +15,7 @@
 // Guards: test/window-transfer.spec.js, and the real update (an older Zotero's
 // profile started on the new build) in the z6035 live check.
 
-import { wvIsLibraryTabID, wvLibraryViews, wvMainWins, wvLibraryViewHooks, wvNativeWindows, wvPaneOpenSettingNames, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvTransferItemIDs, wvWindowLeaving, wvWinType, WV_WINDOW_STATE_PREF } from "../lib/windows";
+import { wvIsLibraryTabID, wvLibraryViews, wvMainWins, wvLibraryViewHooks, wvNativeWindows, wvPaneOpenSettingNames, wvPaneSizesRead, wvPaneSizesWrite, wvPlanWindowTransfer, wvStoreHasTransfer, wvTransferItemIDs, wvWindowLeaving, wvWinType, WV_WINDOW_STATE_PREF } from "../lib/windows";
 import type { WvStoreReadResult } from "../lib/store";
 import { wvSleep } from "../lib/timers";
 import { wvUnwrap, wvWrap } from "../lib/wrap";
@@ -506,7 +506,7 @@ class _WindowStateMixin {
             // same, its windows never came to Zotero's (review j7-upgrade 3, 2026-12-24).
             if (r.status === "io-error") return;
             Zotero.Prefs.set(WV_TRANSFERRED_PREF, stamp);
-            if (doc && Array.isArray(doc.windows) && doc.windows.length) await this._wvWindowsTransfer(doc, { focus: true });
+            if (wvStoreHasTransfer(doc)) await this._wvWindowsTransfer(doc, { focus: true });
         }
         catch (e) { Zotero.debug("[Weavero] _wvWindowsTransferOnce err: " + e); }
     }

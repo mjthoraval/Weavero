@@ -1,6 +1,6 @@
 // lib/people-tags.ts: one spelling, the search and the order of the researchers' tags (review 12271328-2, M2 to M4).
 import { expect } from "chai";
-import { wvPpTagList, wvPpTagSpelling, wvPpTagSuggest } from "../../src/lib/people-tags";
+import { wvPpTagLines, wvPpTagList, wvPpTagSpelling, wvPpTagSuggest, wvPpTagSwap } from "../../src/lib/people-tags";
 
 const rec = (...tags: string[]) => ({ id: "r", tags }) as unknown as Parameters<typeof wvPpTagList>[0][number];
 const listed = (tags: string[], search?: string) => wvPpTagList([rec(...tags)], [], [], search).map((t) => t.name);
@@ -54,5 +54,22 @@ describe("lib/people-tags -- the order by name", () => {
     });
     it("two that differ by their case or accents alone: always the same order", () => {
         expect(listed(["peche", "pêche", "Peche"])).to.deep.equal(listed(["Peche", "pêche", "peche"]));
+    });
+});
+
+describe("lib/people-tags -- several lines, one tag each", () => {
+    it("whatever ends a line; the empty ones left out, a comma kept", () => {
+        expect(wvPpTagLines(" one\r\ntwo  words\r\n\n three, four\rfive \n")).to.deep.equal(["one", "two words", "three, four", "five"]);
+        expect(wvPpTagLines(" \n ")).to.deep.equal([]);
+    });
+});
+
+describe("lib/people-tags -- a tag changed in its row", () => {
+    it("takes its place, each name once; none given, it goes", () => {
+        expect(wvPpTagSwap(["a", "b", "c"], "b", ["x"])).to.deep.equal(["a", "x", "c"]);
+        expect(wvPpTagSwap(["a", "b", "c"], "b", ["c"]), "one it has").to.deep.equal(["a", "c"]);
+        expect(wvPpTagSwap(["a", "b"], "a", []), "emptied").to.deep.equal(["b"]);
+        expect(wvPpTagSwap(["a", "b"], "a", ["x", "y", "x"]), "several").to.deep.equal(["x", "y", "b"]);
+        expect(wvPpTagSwap(["a"], "z", ["x"]), "not there").to.deep.equal(["a"]);
     });
 });

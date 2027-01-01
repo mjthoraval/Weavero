@@ -318,7 +318,7 @@ describe("lib/tab-session — the restoreState calls that run in a window", () =
 
 describe("lib/tab-session — Weavero's own tab types", () => {
     it("known loaded or not; Zotero's are none of them", () => {
-        for (const t of ["wvpeople", "wvsuggested"]) for (const x of [t, t + "-unloaded", t + "-loading"]) expect(wvOnlyTabType(x), x).to.equal(true);
+        for (const t of ["wvpeople", "wvsuggested", "wvlibover"]) for (const x of [t, t + "-unloaded", t + "-loading"]) expect(wvOnlyTabType(x), x).to.equal(true);
         for (const x of ["library", "reader", "reader-unloaded", "note", "", null, undefined]) expect(wvOnlyTabType(x), String(x)).to.equal(false);
     });
 });

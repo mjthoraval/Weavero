@@ -90,7 +90,7 @@ import { WvRefEntry, wvRefWorksOf } from "../lib/ref-list";
 // one copy, imported here and re-exported under their old names.
 import {
     WV_NOT_CITE_BEFORE as NOT_CITE_BEFORE, wvRect4 as rect4, wvPosRects as rectsOf, wvRefsNumbered as isNumbered,
-    wvRefEntryPosition as entryPosition, wvRefsCardGroupEntries, wvRefsCardResolve, wvRefsCardEntryFor, wvRefsLinkSure,
+    wvRefEntryPosition as entryPosition, wvRefShown, wvRefsCardGroupEntries, wvRefsCardResolve, wvRefsCardEntryFor, wvRefsLinkSure,
 } from "../lib/ref-dest";
 export { wvRefsCardNumbers, wvRefsCardGroupEntries, wvRefsCardNumberLike, wvRefsCardEntryFor, wvRefsCardResolve } from "../lib/ref-dest";
 export type { WvRefsCardOpts } from "../lib/ref-dest";
@@ -405,7 +405,7 @@ class _RefsCardsMixin {
                 for (const x of works) {
                     if (seen.has(x)) continue;
                     seen.add(x);
-                    out.push(wvCloneFor({ position: entryPosition(x), text: x.text, chars: Array.from(x.text).map((c) => ({ c })) }, rwin));
+                    out.push(wvCloneFor(wvRefShown(x), rwin));
                 }
             }
             if (more) w.references = out;
@@ -431,19 +431,14 @@ class _RefsCardsMixin {
             if (!found) return false;
             const e = found.entry;
             // Every entry of the citation's group, as Zotero lists its own ("[14,18,19]").
-            const list: any[] = [];
-            for (const g of found.entries) {
-                const position = entryPosition(g);
-                if (!position) continue;
-                const text = String(g.text);
-                list.push({ position, text, chars: Array.from(text).map((c) => ({ c })) });
-            }
+            const list = (found.entries as WvRefEntry[]).map(wvRefShown).filter((x) => !!x);
             if (!list.length) return false;
             const rwin = reader._iframeWindow;
             const refs = wvCloneFor(list, rwin);
             // Zotero's own keys of a card: the link's position and the rect
-            // Zotero placed the popup at; the picture goes.
-            for (const k of Object.keys(w)) if (k !== "rect" && k !== "position") delete w[k];
+            // Zotero placed the popup at, and whether a click keeps it open
+            // (zotero/reader#265 `persistent`); the picture goes.
+            for (const k of Object.keys(w)) if (k !== "rect" && k !== "position" && k !== "persistent") delete w[k];
             w.type = "citation";
             w.references = refs;
             w._wvRefsCard = true;

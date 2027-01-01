@@ -8,7 +8,8 @@
 // row is gone until a row is registered or unregistered, or Zotero restarts. A plugin that
 // registers an item-pane section while the Info box is drawn makes Zotero re-order the panes
 // (Weavero at its start, enable or update). This spec registers an Info row of its own (no
-// Better BibTeX), so it shows the bug with any plugin.
+// Better BibTeX), so it shows the bug with any plugin. Zotero's own re-order all through: src/lib/section-order.ts, which
+// leaves the Info section in its place, is taken off here (test/section-order.spec.js has it).
 describe("Weavero — #92: plugins' Info rows survive a move of the Info section", function () {
     this.timeout(120000);
     let wv, win, ZT, M, key = null, key2 = null, A = null, B = null, order0 = null;
@@ -63,6 +64,7 @@ describe("Weavero — #92: plugins' Info rows survive a move of the Info section
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         win = Zotero.getMainWindow(); ZT = win.Zotero_Tabs;
+        assert.isTrue(wv._wvUnwireMainEntry(win, "section-order"), "fixture: Zotero's own re-order");
         M = Zotero.ItemPaneManager;
         if (!M || typeof M.registerInfoRow !== "function") wvT.absent("Zotero.ItemPaneManager.registerInfoRow");
         A = await wvT.createItem("book", { title: "WV-92 info rows A" });
@@ -83,6 +85,7 @@ describe("Weavero — #92: plugins' Info rows survive a move of the Info section
 
     after(async function () {
         await restoreOrder();
+        if (wv && win) wv._wvWireMainEntry(win, "section-order");
         try { if (key) M.unregisterInfoRow(key); } catch (er) {}
         try { if (key2) M.unregisterInfoRow(key2); } catch (er) {}
         try { if (A) await A.eraseTx(); } catch (er) {}

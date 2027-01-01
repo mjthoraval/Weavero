@@ -7,7 +7,7 @@
 import { expect } from "chai";
 import { wvCbIndexNew, wvCbPut, WvCbWorkItem, WV_STEP_MS, wvStepClock } from "../../src/lib/ref-citedby";
 import {
-    WV_CT_NEW_DAYS, wvCtTypeDefault, wvCtCounted, wvCtToggle, wvCtNeedsRefresh, wvCtCountedOf, wvCtAggregate, wvCtAggregateSteps, wvCtDiff, wvCtStoreNorm,
+    WV_CT_NEW_DAYS, wvCtTypeDefault, wvCtCounted, wvCtOut, wvCtToggle, wvCtNeedsRefresh, wvCtCountedOf, wvCtAggregate, wvCtAggregateSteps, wvCtDiff, wvCtStoreNorm,
     wvCtGroupKey, wvCtGroups, wvCtPublished, wvCtIsSelf, wvCtFilter, wvCtSort, WvCtRow, WvCtView, wvCtViewNew, wvCtMarkSeen, wvCtNewCount, wvCtSlice, wvCtFiltersOn, wvCtOwnItems, wvCtOwnNorm,
 } from "../../src/lib/citing";
 
@@ -85,6 +85,17 @@ describe("lib/citing -- which works count as my papers", () => {
         own = wvCtToggle(own, ds, true);
         expect(own).to.deep.equal({ add: ["W2"], drop: [] });
         expect(wvCtCounted(ds, own)).to.equal(true);
+    });
+
+    it("taken out by hand, then OpenAlex changes its type: still out, still said; counted again by hand, it counts under any type", () => {
+        const as = (oaType: string) => ({ id: "W1", oaType });
+        let own = wvCtToggle(null, as("article"), false);
+        expect(own).to.deep.equal({ add: [], drop: ["W1"] });
+        for (const t of ["article", "dataset", "preprint"]) expect([wvCtCounted(as(t), own), wvCtOut(as(t), own)], t).to.deep.equal([false, true]);
+        own = wvCtToggle(own, as("dataset"), true);
+        expect(own, "a departure from the type it has now").to.deep.equal({ add: ["W1"], drop: [] });
+        for (const t of ["dataset", "article"]) expect([wvCtCounted(as(t), own), wvCtOut(as(t), own)], t).to.deep.equal([true, false]);
+        expect(wvCtOut(as("dataset"), null), "not counted by its type alone: not out").to.equal(false);
     });
 
     it("the probe's mix of 87 works: 44 counted (33 + 1 + 1 + 3 + 6)", () => {
@@ -189,6 +200,15 @@ describe("lib/citing -- a citing work whose best copy changes", () => {
         expect([r.added, r.gone, r.back, r.moved]).to.deep.equal([[], [], [], ["L1/ABCD2345"]]);   // moved: the store is to be written
         expect(Object.keys(r.store.citers)).to.deep.equal(["L1/ABCD2345"]);
         expect(r.store.citers["L1/ABCD2345"].seen).to.equal(true);
+    });
+    it("its DOI is added later: said, so that the store is written, and a copy is then the same work", () => {
+        const bare = { key: "L7/ABCD2346", date: daysAgo(3), cites: [5], dois: [] as string[] }, s = wvCtDiff(wvCtStoreNorm(null), [bare], NOW, 1, [5]).store;
+        s.citers["L7/ABCD2346"].seen = true;
+        const r = wvCtDiff(s, [work("L7/ABCD2346")], NOW, 2, [5]);
+        expect([r.named, r.added, r.moved]).to.deep.equal([true, [], []]);
+        expect(wvCtDiff(r.store, [work("L7/ABCD2346")], NOW, 3, [5]).named, "once").to.equal(false);
+        const c = wvCtDiff(r.store, [work("L1/ABCD2345")], NOW, 3, [5]);
+        expect([c.added, c.store.citers["L1/ABCD2345"].seen]).to.deep.equal([[], true]);
     });
     it("gone, then back under another key: back, as it was", () => {
         const left = wvCtDiff(seen(), [], NOW, 2, [5]).store, r = wvCtDiff(left, [work("L1/ABCD2345")], NOW, 3, [5]);

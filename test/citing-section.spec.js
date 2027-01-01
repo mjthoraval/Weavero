@@ -6,8 +6,8 @@
 // LOCAL Cited by index, newest first by month, new ones bold (Zotero's unread weight);
 // Mark as Seen on a row, Mark All as Seen on what the funnel and the search show; the
 // Publications toolbar's pieces (search, Sort, Weavero's funnel: New, Self -- Alt+click
-// hides --, Type, Since); 60 rows then "N more"; the empty states; File -> Citing My
-// Work; two main windows (each its own view, the seen state shared).
+// hides --, Type, Since); 60 rows then "N more"; the empty states; the
+// page opened; two main windows (each its own view, the seen state shared).
 //
 // The fixture: one paper of mine, M (counted by its library key: no OpenAlex cache, no
 // matcher involved), and 65 citing items in My Library -- C0 a thesis and C1 an article
@@ -20,6 +20,10 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
     this.timeout(180000);
     let wv, lib, win, you, M, cits = [], ixSaved, passedSaved, ix;
     const made = [];
+    /** The reads of the store under way. */
+    const reading = new Set();
+    /** The store's memory emptied, once no read is under way: one begun before the file changed would fill it with the old content. */
+    const forget = async () => { while (reading.size) await Promise.allSettled([...reading]); wv._wvCitingMem = null; };
     const storePath = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "people.json");
     const citingDir = () => PathUtils.join(Zotero.DataDirectory.dir, "weavero", "citing");
     const rootOf = (w) => wv._wvPeopleRootOf(w);
@@ -50,8 +54,10 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
     before(async function () {
         wv = wvT.plugin();
         lib = wvT.lib();
-        for (const m of ["_wvCitingRenderSec", "_wvCitingAfterPass", "_wvCitingStoreRead", "_wvCitingStoreRemove", "_wvCitingMarkSeen", "_wvCitingMarkAllSeen", "_wvCitingOpenFromMenu"]) wvT.method(m);
+        for (const m of ["_wvCitingRenderSec", "_wvCitingAfterPass", "_wvCitingStoreRead", "_wvCitingStoreRemove", "_wvCitingMarkSeen", "_wvCitingMarkAllSeen"]) wvT.method(m);
         if (typeof lib.wvCbIndexNew !== "function") wvT.absent("lib.wvCbIndexNew");
+        const read = wv._wvCitingStoreRead;
+        wv._wvCitingStoreRead = function () { const p = read.apply(this, arguments), over = () => reading.delete(p); reading.add(p); p.then(over, over); return p; };
         win = Zotero.getMainWindow();
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         try { await IOUtils.remove(citingDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
@@ -107,6 +113,7 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
         wv._wvCbIx = ixSaved; wv._wvCbPassedGen = passedSaved;
         delete wv._wvCbPass;
         delete wv._wvCitingAfterPass;
+        delete wv._wvCitingStoreRead;
         try { for (const r of wv._wvPeopleAllSync().slice()) await wv._wvPeopleRemove(r.id); } catch (e) {}
         try { await IOUtils.remove(storePath(), { ignoreAbsent: true }); } catch (e) {}
         try { await IOUtils.remove(citingDir(), { recursive: true, ignoreAbsent: true }); } catch (e) {}
@@ -128,7 +135,7 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             const p = wv._wvCitingStorePath(you.id), line = (s) => s.querySelector(":scope > [data-wv-ct-held][role='status']");
             await IOUtils.makeDirectory(PathUtils.parent(p), { ignoreExisting: true, createAncestors: true });
             await IOUtils.writeUTF8(p, JSON.stringify({ v: 2, later: true }));
-            wv._wvCitingMem = null;
+            await forget();   // the case before may still be drawing
             try {
                 const s = await redraw();
                 assert.isOk(line(s), "said");
@@ -136,7 +143,7 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
                 assert.include(line(s).textContent, "newer Weavero");
                 assert.isTrue(line(s).getClientRects().length > 0, "to be seen");
             }
-            finally { await IOUtils.remove(p, { ignoreAbsent: true }); wv._wvCitingMem = null; }
+            finally { await IOUtils.remove(p, { ignoreAbsent: true }); await forget(); }
             assert.isNull(line(await redraw()), "gone with the reason");
         });
         it("the library still being read (no full Cited by pass yet): no diff, the section says so", async function () {
@@ -295,11 +302,15 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             assert.strictEqual(rows().length, 3, "New: the 3 new ones");
             tile("new", "1").click();
             await wvT.waitFor(() => rows().length > 3, 5000);
+            const n = rows().length;   // the first page: excluding one brings the next paper in, the count stays
             const alt = new win.MouseEvent("click", { bubbles: true, altKey: true });
             tile("self", "1").dispatchEvent(alt);
             await wvT.waitFor(() => !q("[data-wv-ct-row='" + keyOf(cits[3]) + "']"), 5000);
             assert.isNotOk(q("[data-wv-ct-row='" + keyOf(cits[3]) + "']"), "Alt+click on Self hides self-citations");
-            tile("self", "1").dispatchEvent(new win.MouseEvent("click", { bubbles: true, altKey: true }));
+            tile("self", "1").click();
+            await wvT.waitFor(() => q("[data-wv-ct-row='" + keyOf(cits[3]) + "']"), 5000);
+            assert.isOk(q("[data-wv-ct-row='" + keyOf(cits[3]) + "']"), "a plain click on the excluded tile brings them back");
+            assert.strictEqual(rows().length, n, "not they alone");
             // Type: theses only, then Mark All as Seen: the two theses seen, the article C1 stays new.
             // A type is the items filter's icon tile (funicon140): the name in its tooltip, beside the icon while it is on.
             const thesis = String(Zotero.ItemTypes.getLocalizedString("thesis"));
@@ -412,16 +423,14 @@ describe("Weavero — Citing my work: the Citing Works section", function () {
             }
         });
 
-        it("File -> Citing My Work: the tab on You, at the section", async function () {
+        it("the You record's page opened from nothing has the section", async function () {
             wv._wvPeopleTabClose(win);
-            await wv._wvCitingOpenFromMenu(win);
+            wv._wvPeopleTabOpen(win, { personID: you.id });
             const s = await wvT.waitFor(() => sec(), 15000);
             assert.isOk(s, "the section");
             assert.strictEqual(wv._wvPeopleViewOf(win).sel, you.id, "on You");
             const t = wv._wvPeopleTabOf(win);
             assert.strictEqual(win.Zotero_Tabs.selectedID, t.id, "the tab selected");
-            const menus = wv._wvMenubarMenus && wv._wvMenubarMenus.file;
-            assert.isOk(menus && menus.some((m) => m.l10nID === "weavero-menu-file-citing"), "the File menu's entry");
         });
 
         it("two main windows: each its own view of the section, the seen state shared", async function () {

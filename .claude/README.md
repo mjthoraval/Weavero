@@ -49,8 +49,8 @@ The part that keeps the system improving: every bug fix must end by
    entry — that would have failed on the pre-fix code;
 2. the lesson routed to its ONE home (a rules file, a skill step, a root
    AGENTS.md invariant, or the upstream-bugs register);
-3. the `fix:` commit names its guard, and the release skill audits that
-   every fix since the last tag names one.
+3. the `fix:` commit names its guard, and `npm run check:fixes` lists, at each
+   merge and release, the fixes with neither a test nor a named guard.
 
 So bugs converge: each one leaves the process stronger, and nothing depends
 on anyone remembering.
@@ -102,6 +102,7 @@ skill uses it, and when.
 | Mutation testing | rules of `src/lib/` that could disappear with every unit test still green | `npm run test:mutation -- --files <list>` or `--since <commit>`, installed apart ([tools/mutation](../tools/mutation/README.md)) | none has to: a list to read when writing tests, never a gate or a grade |
 | In-Zotero specs | the plugin in a real Zotero: UI, menus, popups, Zotero data, the wiring | `npm test`; `npm run test:pick -- --list` names a change's specs, `npm run test:fast` the merge tier's | day to day, the picked specs on Zotero 11 and 10; at a merge, the merge tier on Zotero 11; the full suite once a day on the dev line and at a release (`skills/verify` §5, `skills/branch` §3) |
 | Weakened tests | tests and assertions a branch removed or relaxed | `npm run test:diff` | every merge (`skills/branch` §3) |
+| Fixes without a guard | `fix:` commits that change code with neither a test nor a `Guard:` line | `npm run check:fixes` | every merge and release (`skills/branch` §3, `skills/release` §3) |
 | Companions | Weavero beside other plugins (pinned XPIs) | `npm run test:compat`; `test:compat:check` verifies the pins, `test:compat:bump` moves them | a change to a surface other plugins also touch; a release (`skills/release` §3) |
 | Upgrade, quit | the user's data across an update of Weavero, and across a quit during a save | `npm run test:upgrade`, `npm run test:quit` | a change to a store; the upgrade test at every release (`skills/release` §3) |
 | Live / bridge, manual | what only a real library or real hands show: filter cascades on real data, multi-window, restart, gestures, trusted events | `test/live/run-all.js` in a running dev-profile Zotero through the MCP bridge; the protocols in `docs/*-testing.md`; a bridge check of the change itself (`skills/verify` §4) | filter / search / reader-filter machinery; anything a spec cannot drive |

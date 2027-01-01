@@ -100,6 +100,44 @@ describe("Weavero — Researchers: the publications list drawn again leaves the 
         field.dispatchEvent(new win.Event("input", { bubbles: true }));
     });
 
+    // Found by reading (31 Dec 2026): Zotero's list hears of a scroll at the next frame, and a redraw in that same frame wrote
+    // the place before it back: a wheel notch just after a word typed was lost.
+    it("a scroll and a redraw in the same frame: the list stays where it was scrolled, its rows drawn there", async function () {
+        const there = async (why, act) => {
+            body().scrollTop = 0;
+            await wvT.sleep(100);   // fixed-wait: the list hears of it.
+            body().scrollTop = 400;
+            assert.closeTo(body().scrollTop, 400, 1, "fixture: it scrolls");
+            act();
+            await wvT.sleep(100);   // fixed-wait: the next frames.
+            assert.isOk(await wvT.waitFor(() => (host() && host().isConnected && ids().length === N && body().clientHeight > 0 ? true : null), 15000, 50), "fixture: the list, " + why);
+            await wvT.sleep(300);   // fixed-wait: whatever the page still draws.
+            assert.closeTo(body().scrollTop, 400, 1, why);
+            const v = body().getBoundingClientRect(), y = v.top + v.height / 2;
+            assert.isTrue(Array.from(host().querySelectorAll(".row")).some((r) => { const b = r.getBoundingClientRect(); return b.top <= y && b.bottom >= y; }), why + ": a row in the middle");
+        };
+        await open();
+        await there("the list drawn again", () => wv._wvPeopleWtSortSet(win, "year", -1));
+        await there("the page drawn again", () => wv._wvPeopleTabRender(win));
+        // The other way round: a list hidden for a while, or taken out and put in again, can come back at 0; the redraw gives it
+        // its place. What it read before the redraw is in this case's name.
+        const read = [];
+        for (const [why, lose] of /** @type {[string, (h: any) => Promise<void> | void][]} */ ([
+            ["hidden and shown again", async (h) => { h.style.display = "none"; await wvT.sleep(100); h.style.display = ""; }],   // fixed-wait: frames without it.
+            ["taken out and put in again", (h) => { const p = h.parentNode, next = h.nextSibling; h.remove(); p.insertBefore(h, next); }],
+        ])) {
+            body().scrollTop = 400;
+            await wvT.sleep(100);   // fixed-wait: the list hears of it.
+            assert.closeTo(body().scrollTop, 400, 1, "fixture: scrolled");
+            await lose(host());
+            read.push(why + ": " + Math.round(body().scrollTop));
+            wv._wvPeopleWtSortSet(win, "year", -1);
+            await wvT.sleep(100);   // fixed-wait: the next frames.
+            assert.closeTo(body().scrollTop, 400, 1, why);
+        }
+        this.test.title += " [read before the redraw: " + read.join("; ") + "]";
+    });
+
     it("the search field with a publication far down selected: the page does not leave the field", async function () {
         await open();
         vt().focus();

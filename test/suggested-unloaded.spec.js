@@ -167,7 +167,9 @@ describe("Weavero — Suggested on a group library not loaded yet", function () 
     it("fixture: Zotero's own observers are answered while the group is held; one that is not Zotero's is refused, and said", async function () {
         hold();
         const id = Zotero.Notifier.registerObserver({ notify: () => { Items.get(papers[0].id); } }, ["item"], "wv-test-away");
-        try { await Zotero.Notifier.trigger("modify", "item", [papers[0].id], { [papers[0].id]: { changed: {} } }); } finally { Zotero.Notifier.unregisterObserver(id); }
+        // The last argument, `force`: told now. While a transaction is open, anybody's, trigger() only puts the event aside
+        // (xpcom/notifier.js), and the observer is gone before it is told (na4y, 2026-12-29).
+        try { await Zotero.Notifier.trigger("modify", "item", [papers[0].id], { [papers[0].id]: { changed: {} } }, true); } finally { Zotero.Notifier.unregisterObserver(id); }
         assert.lengthOf(errors, 1);
         assert.match(errors[0], new RegExp("^Item " + papers[0].id + " not yet loaded, asked by notify@suggested-unloaded\\.spec\\.js"));
     });

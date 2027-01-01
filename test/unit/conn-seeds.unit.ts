@@ -235,6 +235,15 @@ describe("lib/conn-seeds -- one paper and the seeds", () => {
         expect(wvCsLinks(g, seeds, 0), "seen from the seed: it is cited").to.deep.equal([{ seed: 1, way: 2, through: [4] }]);
         expect(wvCsLinks(graph(4, [[0, 1]]), [0], 3)).to.deep.equal([]);
     });
+    it("papers linked alike to a seed are as close as each other, when those farther away have a place in the order too", () => {
+        // 2 to 6 cite the seed 0, 7 cites the seed 1; 3 is cited by 8, that by 9, and so on.
+        const h = graph(12, [[2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [7, 1], [8, 4], [9, 8], [10, 9], [11, 10]]), s = strength(h, [0, 1], true), near = strength(h, [0, 1]);
+        for (const i of [2, 3, 5, 6]) expect(s[i], String(i)).to.equal(near[i]);
+        expect(s[2]).to.equal(s[3]);
+        expect(near[11], "fixture: no way of three links").to.equal(0);
+        expect(s[11]).to.be.above(0);
+        expect(s[11]).to.be.below(Math.min(...[2, 3, 4, 5, 6, 7, 8].map((i) => s[i])));
+    });
     it("the lines of the map, and those from seed to seed once", () => {
         const { papers, among } = wvCsDirect(g, seeds);
         expect(papers.get(4)).to.deep.equal([{ seed: 0, way: 2 }, { seed: 1, way: 2 }]);
@@ -243,8 +252,10 @@ describe("lib/conn-seeds -- one paper and the seeds", () => {
     });
     it("closer than how many of those linked directly", () => {
         const s = Float64Array.from([0, 0, 0, 5, 9, 6, 1, 2, 3, 0]);
-        expect(wvCsCloserThan(g, seeds, s, 5)).to.deep.equal({ n: 4, of: 5 });
-        expect(wvCsCloserThan(g, seeds, s, 4), "itself not counted").to.deep.equal({ n: 4, of: 4 });
+        expect(wvCsCloserThan(g, seeds, s, 5)).to.deep.equal({ n: 4, of: 5, place: "some" });
+        expect(wvCsCloserThan(g, seeds, s, 4), "one of the five, as the legend counts them").to.deep.equal({ n: 4, of: 5, place: "first" });
+        s[5] = 10;
+        expect(wvCsCloserThan(g, seeds, s, 5), "linked to none directly").to.deep.equal({ n: 5, of: 5, place: "all" });
     });
     it("the set: one more at the end, never twice, not over the most; the last one stays", () => {
         expect([wvCsAdd([1], 2), wvCsAdd([1, 2], 1), wvCsDrop([1, 2, 3], 2), wvCsDrop([1], 1), wvCsDrop([1, 2], 5)]).to.deep.equal([[1, 2], [1, 2], [1, 3], [1], [1, 2]]);

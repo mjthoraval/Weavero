@@ -1,0 +1,136 @@
+class ItemTree {
+  getCellText(index, column) {
+    return this._getRowData(index)[column];
+  }
+
+  _getRowData(index) {
+    var treeRow = this.getRow(index);
+    if (!treeRow) {
+      throw new Error(`Attempting to get row data for a non-existant tree row ${index}`);
+    }
+    var itemID = treeRow.id;
+
+    // If value is available, retrieve immediatelly
+    if (this._rowCache[itemID]) {
+      return this._rowCache[itemID];
+    }
+
+    let row = {
+      id: itemID,
+      // Not a collection or search in the trash
+      isItem: treeRow.ref instanceof Zotero.Item
+    };
+
+    // Mark items not matching search as context rows, displayed in gray
+    if (row.isItem && this._searchMode && !this._searchItemIDs.has(itemID)) {
+      row.contextRow = true;
+    }
+
+    row.hasAttachment = "";
+    // Style unread items in feeds
+    if (treeRow.ref.isFeedItem && !treeRow.ref.isRead) {
+      row.unread = true;
+    }
+
+    row.itemType = treeRow.getTypeLabel();
+    // Year column is just date field truncated
+    row.year = treeRow.getField('date', true).substr(0, 4);
+    if (row.year) {
+      // Don't show anything for unparsed year
+      if (row.year === "0000") {
+        row.year = "";
+      }
+      // Show pre-1000 year without leading zeros
+      else if (row.year < 1000) {
+        row.year = parseInt(row.year);
+      }
+    }
+    row.numNotes = treeRow.numNotes() || "";
+    row.feed = treeRow.ref.isFeedItem && Zotero.Feeds.get(treeRow.ref.libraryID).name || "";
+    row.lastRead = row.isItem ? treeRow.ref.getItemLastRead() : "";
+    row.addedBy = row.isItem ? treeRow.getAddedBy() : "";
+    row.lastModifiedBy = row.isItem ? treeRow.getLastModifiedBy() : "";
+    row.title = treeRow.getDisplayTitle();
+
+    const columns = this.getColumns();
+    for (let col of columns) {
+      let key = col.dataKey;
+      let val = row[key];
+      if (val === undefined) {
+        let customRowValue = this.props.getExtraField(treeRow.ref, key);
+        if (customRowValue !== undefined) {
+          val = customRowValue;
+        } else
+        {
+          val = treeRow.getField(key);
+        }
+      }
+
+      switch (key) {
+        // Format dates as short dates in proper locale order and locale time
+        // (e.g. "4/4/07 14:27:23")
+        case 'dateAdded':
+        case 'dateModified':
+        case 'accessDate':
+          if (val) {
+            let date = Zotero.Date.sqlToDate(val, true);
+            if (date) {
+              // If no time, interpret as local, not UTC
+              if (Zotero.Date.isSQLDate(val)) {
+                date = Zotero.Date.sqlToDate(val);
+                val = date.toLocaleDateString();
+              } else
+              {
+                val = date.toLocaleString();
+              }
+            } else
+            {
+              val = '';
+            }
+          }
+          break;
+        case 'lastRead':
+          if (val) {
+            let date = new Date(val * 1000);
+            val = date.toLocaleString();
+          }
+          break;
+      }
+      row[key] = val;
+    }
+    return this._rowCache[itemID] = row;
+  }
+}
+
+class CollectionViewItemTree extends ItemTree {
+  _getRowData(index) {
+    var treeRow = this.getRow(index);
+    if (!treeRow) {
+      throw new Error(`Attempting to get row data for a non-existant tree row ${index}`);
+    }
+    let itemID = treeRow.id;
+
+    // If value is available, retrieve immediately
+    if (this._rowCache[itemID]) {
+      return this._rowCache[itemID];
+    }
+
+    let row = super._getRowData(index);
+    // Don't change the format of date in feeds
+    if (this.isFeedsOrFeed() && row.date) {
+      let val;
+      let customRowValue = this.props.getExtraField(treeRow.ref, 'date');
+      if (customRowValue !== undefined) {
+        val = customRowValue;
+      } else
+      {
+        val = treeRow.getField('date');
+      }
+      row.date = val;
+    }
+    this._rowCache[itemID] = row;
+    return row;
+  }
+}
+
+return CollectionViewItemTree;

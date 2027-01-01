@@ -491,7 +491,7 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         finally { wvT.pageWidth(win, 0); }
     });
 
-    it("the lower pane's row of tabs folds nothing: no twisty, a click on its empty part or its figures leaves the page as it is", async function () {
+    it("the lower pane's row of tabs folds nothing: no twisty, a click on its empty part or on a figure over it leaves the page as it is", async function () {
         await fresh();
         wv._wvPeoplePsplitSet(win, "");
         const head = pubs().querySelector(".wv-pp-sectitle");
@@ -499,8 +499,8 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         assert.isTrue(head.firstElementChild.classList.contains("wv-pp-ptabs"), "the tabs first");
         await click(head);
         assert.isFalse(page().hasAttribute("data-wv-pp-pstate"), "its empty part");
-        const tile = pubs().querySelector(".wv-pp-winfo > .wv-pp-stats .wv-pp-stat");
-        assert.isOk(tile, "the figures as tiles on the toolbar");
+        const tile = top().querySelector(".wv-pp-idfig .wv-pp-stat");
+        assert.isOk(tile, "the figures, on the identifiers' rows");
         await click(tile);
         assert.isFalse(page().hasAttribute("data-wv-pp-pstate"), "a tile");
         // Folded, from the state: kept for the window, a redraw keeps it.
@@ -600,7 +600,7 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         assert.isFalse(help.hasAttribute("title"), "one tooltip, not two");
         tip = await tipOn(help);
         const lines = Array.from(tip.querySelectorAll(".wv-tip-hint")).map((e) => e.textContent);
-        assert.deepEqual(lines.slice(0, 2), ["Click: show only these publications (again: show all)", "Alt+click: hide these publications (again: show them)"], "one gesture a line");
+        assert.deepEqual(lines.slice(0, 2), ["Click: show only these publications (again: show all)", "Alt+click: hide these publications (a click on hidden ones: show them)"], "one gesture a line");
         assert.include(lines[2], Zotero.isMac ? "⌘-click" : "Ctrl+click");
         assert.isOk(lines.some((l) => l.startsWith("Shift+click")) && lines.some((l) => l.startsWith("Right-click")), "Shift+click, Right-click");
         for (const h of lines) assert.notInclude(h, " · ", "no joins");

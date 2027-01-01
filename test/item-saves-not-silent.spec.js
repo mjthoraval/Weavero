@@ -20,7 +20,11 @@ describe("Weavero — a command on items that Zotero refuses is not passed over 
     /** @type {string[]} */ let logged = [];
     const STORES = ["related", "defatt", "comment"];
     const toast = (store) => win.document.getElementById("wv-" + store + "-unsaved-toast");
-    const closeAll = () => { for (const s of STORES) { const t = toast(s); if (t) t.click(); } };
+    const closeAll = () => {
+        for (const s of STORES) { const t = toast(s); if (t) t.click(); }
+        // Left open, it lay over the page of a later file (letter-ink.spec.js, 2026-12-30).
+        /** @type {any} */ (win.document.querySelector(".wv-relations-popup")?.closest(".wv-popup-overlay"))?.hidePopup?.();
+    };
     const put = (o, k, v) => {
         const had = Object.prototype.hasOwnProperty.call(o, k), prev = o[k];
         o[k] = v;
@@ -160,6 +164,51 @@ describe("Weavero — a command on items that Zotero refuses is not passed over 
         assert.deepEqual(await related(ann, A), NO);
     });
 
+    // A second reading of 1.4.0, 2026-12-31 (02-11A n. 8): the popup came back over what the user did next.
+    describe("a relation taken off in the popup, saved late", () => {
+        const box = () => win.document.querySelector(".wv-relations-popup")?.closest(".wv-popup-overlay");
+        const shows = () => (box() && box().style.display !== "none" ? box().querySelectorAll(".wv-rel-row").length : null);
+        const open = (of) => wv.openRelationsPopup(of, { win, anchorScreen: { x: win.screenX + 60, y: win.screenY + 60 } });
+        /** @type {any} */
+        let other = null, go = () => {};
+        before(async () => {
+            other = /** @type {any} */ (new Zotero.Item("annotation"));
+            for (const k of ["libraryID", "parentID"]) other[k] = ann[k];
+            for (const [k, v] of Object.entries({ annotationType: "highlight", annotationText: "wv-say other", annotationColor: "#ffd400", annotationSortIndex: "00000|000500|00000", annotationPosition: JSON.stringify({ pageIndex: 0, rects: [[100, 290, 400, 302]] }) })) other[k] = v;
+            await other.saveTx();
+            await wv._wvBlAddRelated(other, B, win);
+        });
+        beforeEach(async () => {
+            await wv._wvBlAddRelated(ann, A, win);
+            const real = wv._removeRelatedItem, held = new Promise((r) => { go = () => r(undefined); });
+            put(wv, "_removeRelatedItem", async function (...a) { await held; return real.apply(wv, a); });
+            open(ann);
+            assert.equal(shows(), 1, "fixture: the popup");
+            box().querySelector(".wv-rel-remove").click();
+        });
+        const saved = async () => {
+            go();
+            assert.isOk(await wvT.waitFor(() => !ann.relatedItems.includes(A.key), 5000, 20), "fixture: taken off");
+            await wvT.sleep(300);   // fixed-wait: the popup would be drawn by then
+        };
+        it("the popup closed meanwhile stays closed", async () => {
+            box().hidePopup();
+            assert.isNull(shows(), "fixture: closed");
+            await saved();
+            assert.isNull(shows());
+        });
+        it("another annotation's popup opened meanwhile stays", async () => {
+            open(other);
+            assert.equal(shows(), 1, "fixture: the other's");
+            await saved();
+            assert.equal(shows(), 1);
+        });
+        it("still open: its row goes", async () => {
+            await saved();
+            assert.equal(shows(), 0);
+        });
+    });
+
     it("Add Relation ▸ Part Of…: said, and the type is not kept", async () => {
         refuse(A);
         let err = null;
@@ -192,6 +241,20 @@ describe("Weavero — a command on items that Zotero refuses is not passed over 
         again();
         await wv._wvAnnMoveRelated(reader, ann.libraryID, ann.key, [A.key], []);
         assert.deepEqual([said(), await related(ann, A)], [null, YES]);
+    });
+
+    it("related only to one converted with it, and not saved: said too, with its name", async () => {
+        const reader = { _window: win, _instanceID: "wv-test-say", _iframeWindow: null }, said = () => toast("moved-" + ann.key);
+        const run = () => wv._wvAnnMoveRelated(reader, ann.libraryID, ann.key, ["WVPAIR01"], [], new Map([["WVPAIR01", A.key]]));
+        const again = refuse(ann);
+        await run();
+        undo.push(() => said()?.click());
+        assert.ok(said(), "said");
+        assert.match(said().textContent, /WV-TEST-SAY one/, "what to relate again");
+        said().click();
+        again();
+        await run();
+        assert.deepEqual([said(), ann.relatedItems, A.relatedItems.includes(ann.key)], [null, [A.key], false], "saved the next time, its own side only");
     });
 
     it("a converted annotation the database saves late still gets the related items", async () => {

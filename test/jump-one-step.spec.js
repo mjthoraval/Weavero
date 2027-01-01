@@ -6,8 +6,9 @@
 // the items list had loaded, so it was drawn in three places.
 //
 // What the two panes show is read in every animation frame, before its paint: the rows drawn in the tree (text, place,
-// selected), and the items list (its message, its rows, its column titles). The left pane must change once, and before the
-// items are there; the center must change once, from the old list to the final one.
+// selected), and the items list (its message, its rows, its column titles). The left pane must change once, never after the
+// center; the center must change once, from the old list to the final one. That both do so in the same frame (MJT
+// 2026-12-29 09:39) is test/jump-same-place.spec.js's.
 //
 // No network, no real library: invented collections, a made-up group, dead feeds, invented papers.
 // WV_JUMP_FEEDS / WV_JUMP_ITEMS: another size of fixture, for a measure (default 20 feeds of 100 items).
@@ -49,7 +50,11 @@ describe("Weavero — a section jump moves the two panes in one step", function 
         }
         return out.sort((a, b) => a[1] - b[1]);
     };
-    const left = () => ({ rows: drawn(body(), ".row"), top: Math.round(body().scrollTop) });
+    /** The tree as the user sees it: the still copy over it while the new place loads (src/lib/list-hold.ts), else itself. */
+    const left = () => {
+        const held = cv.domEl.querySelector(":scope > .wv-list-held"), box = (held && held.querySelector(".virtualized-table-body")) || body();
+        return { rows: drawn(box, ".row"), top: Math.round(box.scrollTop) };
+    };
     const center = () => {
         // The still copy over the list while another loads (src/lib/list-hold.ts) is what the user sees.
         const root = iv().domEl.querySelector(":scope > .wv-list-held") || iv().domEl, msg = root.querySelector(".items-tree-message"), tb = root.querySelector(".virtualized-table-body");
@@ -86,17 +91,17 @@ describe("Weavero — a section jump moves the two panes in one step", function 
     /** A line in the run's log (the runner page's own debug, as the suite's lines). */
     const line = (t) => { try { globalThis.debug("[wv-jump1] " + t); } catch (e) {} };
     const say = (what, r) => line(what + " " + brief(r));
-    /** One change on the left, `id`'s row drawn at the top (or `y`), before the center's last; one change in the center. */
+    /** One change on the left, `id`'s row drawn at the top (or `y`), not after the center's; one change in the center. */
     const oneStep = (r, id, what) => {
         const text = what + ": " + brief(r);
         assert.isAtMost(r.L.length, 1, "the left pane takes its final place in one step -- " + text);
-        // A list that takes longer than the hold (a disk held by others: Zotero writes its columns first) shows Zotero's
-        // message after all, by design (list-hold.ts LIST_HOLD_MS).
-        const slow = r.C.length && r.C[r.C.length - 1].ms > 1000;
+        // A list that takes longer than the two panes stand still (a disk held by others: Zotero writes its columns first)
+        // shows Zotero's message after all, by design (jump-room.ts JR_STILL_MS).
+        const slow = r.C.length && r.C[r.C.length - 1].ms > 400;
         if (slow) line("slow machine, the center's one step not judged: " + text);
         else assert.equal(r.C.length, 1, "the center goes from the old list to the final one in one step -- " + text);
         assert.isAtLeast(r.C.length, 1, "the center changed -- " + text);
-        if (r.L.length) assert.isAtMost(r.L[0].ms, r.C[0].ms, "the left pane does not wait for the items -- " + text);
+        if (r.L.length) assert.isAtMost(r.L[0].ms, r.C[0].ms, "the left pane is not behind the center -- " + text);
         atTop(id, text);
     };
     const atTop = (id, what) => {
@@ -257,6 +262,17 @@ describe("Weavero — a section jump moves the two panes in one step", function 
         say("only feeds", r);
         oneStep(r, "F1", "Show Only Feeds");
         assert.isFalse(cv.isContainerOpen(idx("L" + LIB())), "My Library folded");
+    });
+
+    it("Show Only My Library, its search longer than the two panes stand still: selected before the others are folded", async () => {
+        await from("F1", 1e6);
+        const P = /** @type {any} */ (Zotero.Search.prototype), orig = P.search;
+        P.search = async function () { const r = await orig.apply(this, arguments); await wvT.sleep(900); return r; };   // fixed-wait: a slow disk, on purpose.
+        let r;
+        try { r = await record(() => command(jump("lib"), true), loaded("L" + LIB())); } finally { P.search = orig; }
+        say("only my library, slow", r);
+        assert.isAtMost(r.L.length, 1, "the left pane in one step -- " + brief(r));
+        assert.deepEqual([focusedID(), cv.isContainerOpen(idx("L" + LIB())), cv.isContainerOpen(idx("F1"))], ["L" + LIB(), true, false], "selected, open, Feeds folded");
     });
 
     it("a library bookmark that puts its row at the top: a collection, one under a folded parent, a feed", async () => {

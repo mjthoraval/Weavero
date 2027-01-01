@@ -19,6 +19,7 @@
 //
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
+import { wvSectionPaper } from "../lib/section-paper";
 import { wvHtmlEl, wvPopupHost, winOf } from "../lib/dom";
 import { wvMenuItem, wvMenuSeparator } from "../lib/menu";
 import { wvItemsTreeEls, wvMainWins } from "../lib/windows";
@@ -148,9 +149,10 @@ class _LinksMixin {
         const self: any = this;
         try {
             if (!item) return;
+            const shown = wvSectionPaper(body), of = shown();
             await self._wvBlEnsure();
             await self._wvBlLoadFor(item, "links");
-            if (!body.isConnected) return;
+            if (!body.isConnected || shown() !== of) return;
             this._wvLkRenderBody(body, item, doc);
             this._wvLkHeader(body, doc, setL10nArgs, item);
         } catch (e) {}
@@ -553,7 +555,7 @@ class _LinksMixin {
                 wvHtmlEl(doc, "span", "wv-lk-group-n", String(count), head);
                 head.addEventListener("click", (ev: any) => {
                     ev.stopPropagation();
-                    try { const p = self._wvBlOpenSource(src, null); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (e) {}
+                    try { const p = self._wvBlOpenSource(src, null, { from: head }); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (e) {}
                 });
                 head.addEventListener("contextmenu", (ev: any) => { ev.preventDefault(); ev.stopPropagation(); self._wvBlOpenMenu(ev, src, self._wvBlOwnerOf(src) || src, item); });
                 return box;
@@ -655,7 +657,7 @@ class _LinksMixin {
     _wvLkOpenMenu(ev: any, r: WvLkRow) {
         const self: any = this;
         try {
-            const doc = ev.target.ownerDocument;
+            const from = ev.target, doc = from.ownerDocument;   // the row: Show in Source opens in its window
             const tag = self._wvWireTag();
             let menu: any = doc.getElementById(LK_MENU_ID);
             if (menu && menu.getAttribute("data-wv-tag") !== tag) { menu.remove(); menu = null; }
@@ -675,7 +677,7 @@ class _LinksMixin {
             }, menu);
             wvMenuItem(doc, {
                 l10n: { id: "weavero-menu-ref-show-in-source" },
-                onCommand: () => { try { const p = self._wvBlOpenSource(r.src, r.entry); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (e) {} },
+                onCommand: () => { try { const p = self._wvBlOpenSource(r.src, r.entry, { from }); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (e) {} },
             }, menu);
             const owner = self._wvBlOwnerOf(r.src) || r.src;
             wvMenuSeparator(doc, menu);

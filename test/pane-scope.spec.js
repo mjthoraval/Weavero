@@ -109,6 +109,8 @@ describe("Weavero — item-pane sections widen to the children and annotations",
         await wvT.erase(S, P, P2, R1, R2, T1, T2);
     });
     after(async function () { this.timeout(30000); if (fourBack) await fourBack(); });
+    // Left open, the relations popup lies over what a later file looks at.
+    after(() => { /** @type {any} */ (Zotero.getMainWindow().document.querySelector(".wv-relations-popup")?.closest(".wv-popup-overlay"))?.hidePopup?.(); });
 
     // The header button (dev.98-111) widened a whole section; the counts
     // beside the title list each level now (MJT 2026-10-29, "I feel that the
@@ -682,6 +684,12 @@ describe("Weavero — item-pane sections widen to the children and annotations",
         // Again: no filter, everything.
         press(cnt(ts, "ann"), true);
         assert.isOk(await wvT.waitFor(() => { const x = block("tags-box"); return x && heads(x).length === 3 || null; }, 5000), "all three parts");
+        // Hidden, a plain click on it: the same.
+        press(cnt(ts, "ann"), true);
+        assert.isOk(await wvT.waitFor(() => state(cnt(ts, "ann")) === "hide" || null, 5000));
+        press(cnt(ts, "ann"));
+        assert.isOk(await wvT.waitFor(() => { const x = block("tags-box"); return x && heads(x).length === 3 || null; }, 5000), "a plain click on a hidden count: all three parts");
+        assert.deepEqual([state(cnt(ts, "own")), state(cnt(ts, "ann"))], ["", ""]);
         // Kept while the window moves between items, as the items list's.
         press(cnt(ts, "note"));
         assert.isOk(await wvT.waitFor(() => { const x = block("tags-box"); return x && heads(x).length === 1 || null; }, 5000));

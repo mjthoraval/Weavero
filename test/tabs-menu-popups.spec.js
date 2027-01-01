@@ -58,6 +58,9 @@ describe("Weavero — tabs-menu popups: one builder for the main window and the 
                 assert.notStrictEqual(pop.querySelector(".wv-filter-clear-btn").style.visibility, "hidden", "something filters: the clear bar shows");
                 click(pop.querySelectorAll(".wv-filter-opt-icon")[1], true);
                 assert.isTrue(wv._tabsMenuFileTypeFilter.exclude.has(types()[1].value), "Alt+click excludes");
+                click(pop.querySelectorAll(".wv-filter-opt-icon")[1]);
+                assert.deepEqual([[...wv._tabsMenuFileTypeFilter.include], [...wv._tabsMenuFileTypeFilter.exclude]], [[types()[0].value], []], "a plain click on an excluded type brings it back");
+                click(pop.querySelectorAll(".wv-filter-opt-icon")[1], true);
                 assert.isFunction(wv._wvFileTypeOutsideClose, "the dismisser's teardown is stashed");
                 wv._toggleTabsMenuFileTypePopup(win, host, anchor);
                 assert.isNull(host.querySelector("#wv-tabs-menu-filetype-popup"), "toggled closed");

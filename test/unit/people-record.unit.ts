@@ -418,6 +418,15 @@ describe("lib/people-record -- the rules: merge, keep, reject, edit", () => {
         expect(wvPpEdit(r, "profile.other", "ExampleNet: 900-1", "2026-11-29")).to.equal(true);
         expect(wvPpNormId("profile.other", " ExampleNet: 900-1 ")).to.equal("ExampleNet: 900-1");
     });
+    it("a link's name written better for the same person: the ids stay, and the new spelling is the one shown, over the user's line and over a source's (2026-12-31)", () => {
+        const ref = { openalex: "A5000000011" }, shown = (r: WvPpRecord) => wvPpShown(r, "link.advisor").map((x) => [x.value, x.ref]);
+        for (const source of ["me", "wikidata"] as const) {
+            const r = fresh();
+            r.lines.push(L("link.advisor", "Alma Nube", source, { ref: { ...ref }, status: source === "me" ? "chosen" : "suggested" }));
+            expect(wvPpEdit(r, "link.advisor", "Alma Nubbe", "2026-12-31", { replace: "Alma Nube", replaceRef: { ...ref }, ref: { ...ref } })).to.equal(true);
+            expect(shown(r), source).to.deep.equal([["Alma Nubbe", ref]]);
+        }
+    });
     it("wvPpRename: the user's name is theirs, no source changes it again", () => {
         const r = fresh();
         expect(wvPpRename(r, "Quill", "Ada", "orcid")).to.equal("ok");

@@ -47,13 +47,14 @@ class _WindowClosingMixin {
         w._wvClosingNoted = true;
         // Saved and closed: a quit must not open it beside its own record (2026-07-27).
         if (w._wvSavedParkClose) return;
-        // Recently Closed (it skips quits, moves and parks): a window Weavero opened, closed while others stay open.
-        if (w._wvSpawned) wvRcOnManagedMainUnload(win);
-        // Its documents went to another window or session.
-        if (w._wvNoClosedPush || p._wvWindowStoreFrozen) return;
         // Not filled yet, the main window: what the file has of it is right. One that Weavero opened, or that a session is
         // put into: what comes into it (`_wvDevComing`).
         const filling = wvRestoreRunning(win) || wvTabsToCome(win) || !!(w._wvSpawned && !w._wvDevInitDone);
+        // Recently Closed (it skips quits, moves and parks): closed while others stay open, the first window too, once its
+        // tabs are there.
+        if (w._wvSpawned || !filling) wvRcOnManagedMainUnload(win);
+        // Its documents went to another window or session.
+        if (w._wvNoClosedPush || p._wvWindowStoreFrozen) return;
         if (!p._wvWindowStoreTaken() || (filling && !w._wvSpawned && !w._wvDevComing)) return;
         // The last to go: one closed whose unload has not come yet is still listed, and will be noted itself.
         const last = !wvMainWins().some((x) => x !== win && !wvWindowLeaving(x)), kind = last ? "main-anchor" : "main-dev";

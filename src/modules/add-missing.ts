@@ -58,8 +58,9 @@
 
 import type { WvCrFailed, WvCrGroup, WvCrState } from "../lib/crossref-gate";
 import type { WvRecord } from "../lib/record-fit";
+import { wvAmMarksSoon } from "./add-marks";
 import { wvAmInsteadEnd } from "./add-instead";
-import { wvAmSaveRecord } from "./add-record";
+import { wvAmFileOf, wvAmFilesOf, wvAmSaveRecord } from "./add-record";
 import { wvAmFindLike, type WvAmLike } from "./add-like";
 import { wvAmAskedLine, wvAmAxOffer, wvAmNext, type WvAmAx } from "./add-arxiv";
 import { WV_AM_CR_CSS, type WvAddCrossref, type WvAmHow } from "./add-crossref";
@@ -79,8 +80,10 @@ import { wvClearTimeout, wvSleep, wvTimeout } from "../lib/timers";
 import { wvMainWins } from "../lib/windows";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvNoticeClose } from "../lib/notice";
+import { wvOfflineWords } from "../lib/zotero-offline";
 import { wvPwDoi } from "../lib/people-works";
-import { wvRefDOIs, wvRefArxivIds } from "../lib/ref-match";
+import { wvRefArxivIds, wvRefCleanDOI } from "../lib/ref-match";
+import { wvRefWrittenDOI } from "../lib/ref-web";
 import { WV_AP_WATCH_MS, WvApPdf, WvApWatch, wvApWatchEntry, wvApPrune, wvApMatch, wvApBrowserUrl, wvApSqlUtcMs } from "../lib/add-pdf";
 import {
     WvAtIds, WvAtIdentifier, WvAtTarget, WvAtRow, wvAtDefaultTarget, wvAtIdentifier, wvAtAddable, wvAtLookupText, wvAtRefText, wvAtParseTags, wvAtTagEdit, WvAtTyped,
@@ -88,6 +91,7 @@ import {
 } from "../lib/add-target";
 import { WvPvPub } from "../lib/pubver";
 import { wvPvForAdd } from "./pubver";
+import { wvPmidsOf } from "../lib/pmid";
 import { WV_AM_LIST_MAX_H, WV_AM_TREE_CSS, wvAmTakes, wvAmTreeClose, wvAmTreeDrop, wvAmTreeFlush, wvAmTreeIsOpen, wvAmTreeLetGo, wvAmTreeOpen, wvAmTreeSync } from "./add-tree";
 
 // ---- what is read of Zotero ------------------------------------------------------------
@@ -214,8 +218,6 @@ export interface WvAmHost extends WvAddCrossref, AddMissingMixin {
     _wvSelectedLibraryID?(win?: Window): number | null;
     _wvOpenHostWin?(from: unknown): WvAmWin | null;
     _wvRefsIndexEnsure?(): Promise<{ items: Map<number, unknown> } | null>;
-    _wvPeopleViewOf?(win: Window): { works: Map<string, unknown> } | null;
-    _wvPeopleRenderAll?(): void;
     _wvRefsSelfDOIs?(reader: unknown): string[];
     _wvRefsItemLoad?(id: number): Promise<WvAmItem | null>;
     _wvRefsCrossrefDoi?(text: string, not?: readonly string[] | null, how?: WvAmHow): Promise<{ doi: string; error: boolean; failed?: WvCrFailed; said?: string; doubt?: boolean }>;
@@ -271,12 +273,16 @@ export interface WvAmJob {
     cr?: WvCrState | null;
     who?: string;
     busy?: boolean;
+    /** Ends the wait for arXiv's answer, which Zotero's own request cannot be told to (add-crossref.ts); there while it can be ended. */
+    quit?: () => void;
     retry?: boolean;
     cancel?: boolean;
-    crGroup?: WvCrGroup;
-    /** The reference whose DOI is looked up, as printed: what the DOI gives is compared with it (`other`: the title of another
-     *  paper it gave), and it is looked up itself when the DOI gives nothing. */
+    crGroups?: { [who: string]: WvCrGroup };
+    /** The reference whose DOI or arXiv number is looked up, as printed: what that gives is compared with it (`other`: the title of
+     *  another paper it gave), and it is looked up itself when the DOI gives nothing. `beside`: the number looked up is the one
+     *  printed beside such a DOI. */
     printed?: string;
+    beside?: boolean;
     text?: string;
     like?: WvAmLike;
     maybe?: string; onArxiv?: WvAmAx;
@@ -295,7 +301,7 @@ export interface WvAmJob {
      *  popup draws several items -- a line each -- under the one target and Tags field. The batch's
      *  own `ident`, `item` and `state` are its first paper's and its progress. */
     parts?: WvAmJob[];
-    /** The selected references that give nothing to look up (no identifier, no text): skipped,
+    /** The selected papers that give nothing to look up (no identifier, no text or too short a one): skipped,
      *  counted in the batch's report. */
     skipped?: number;
     /** Its line in `going`, kept at the library its item is in. */
@@ -310,6 +316,8 @@ export interface WvAmJob {
     pub?: WvPvPub;
     cites?: { ids: WvAtIds; hint: string };
     kept?: boolean;
+    /** The preprint itself is asked for: never the journal's paper in its place. */
+    preprint?: boolean;
     instead?: { job: WvAmJob; was?: string };
     /** The end of its save, before the PDF step. */
     ran?: Promise<void>;
@@ -324,15 +332,18 @@ export interface WvAmJob {
 /** An identifier as one word: the same for every spelling of it. */
 const identKey = (i: WvAtIdentifier): string => i.key + ":" + i.value.toLowerCase();
 
+/** A library search that failed where another look follows, or the item is saved already: as "not there", and logged. */
+const unsure = (e: unknown): null => { Zotero.debug("[Weavero] add-missing duplicate check err: " + errText(e)); return null; };
+
 /** A new job's first fields for `ids`: the identifier, else the text Crossref is asked about.
  *  Null: nothing to add by. */
-function jobStart(ids: WvAtIds | null | undefined, hint: string): Pick<WvAmJob, "ident" | "ref" | "selfDois" | "hint" | "pub" | "cites" | "printed" | "text"> | null {
+function jobStart(ids: WvAtIds | null | undefined, hint: string): Pick<WvAmJob, "ident" | "ref" | "selfDois" | "hint" | "pub" | "cites" | "printed" | "text" | "preprint"> | null {
     const words = String(hint || ""), pub = wvPvForAdd(ids);
     if (pub && ids) return { ident: { key: "DOI", value: pub.doi }, ref: "", selfDois: ids.selfDois || null, hint: pub.title, pub, cites: { ids: { ...ids, cited: true }, hint: words } };
     const ident = wvAtIdentifier(ids);
     const ref = ident ? "" : wvAtLookupText(ids);
     if (!ident && !ref) return null;
-    return { ident, ref, selfDois: ids && ids.selfDois ? ids.selfDois : null, hint: words, text: wvAtRefText(ids), printed: ident && ident.key === "DOI" ? wvAtRefText(ids) : "" };
+    return { ident, ref, selfDois: ids && ids.selfDois ? ids.selfDois : null, hint: words, text: wvAtRefText(ids), printed: ident && (ident.key === "DOI" || ident.key === "arXiv") ? wvAtRefText(ids) : "", preprint: !!(ids && ids.cited) };
 }
 
 /** One paper of a batch: its identifiers and the words the user saw. */
@@ -490,12 +501,12 @@ class AddMissingMixin {
             if (!entry || !entry.text) return null;
             const selfDois = (typeof this._wvRefsSelfDOIs === "function" ? this._wvRefsSelfDOIs(reader) : []).map((d) => String(d).toLowerCase());
             const self = new Set(selfDois);
-            let doi = "";
-            const fromOwn = own ? wvPwDoi(String(own.doi || "")) || wvPwDoi(String(own.url || "")) : "";
-            if (fromOwn && !self.has(fromOwn)) doi = fromOwn;
+            // The link's without what the sentence put after it, as a DOI the text writes: the citing paper's own is known by it.
+            const fromOwn = own ? wvPwDoi(String(own.doi || "")) || wvRefCleanDOI(wvPwDoi(String(own.url || ""))) : "";
+            let doi = self.has(fromOwn) ? "" : fromOwn;
             // Never the PDF's raw link (`entry.url`): `own` holds it when it passes the check (lib/ref-web.ts
             // pdfLinkOk); refused, it can be the entry before's, another paper's DOI (safe140, 2026-12-22).
-            if (!doi) for (const d of wvRefDOIs(entry.text)) { const n = wvPwDoi(d); if (n && !self.has(n)) { doi = n; break; } }
+            if (!doi) doi = wvPwDoi(wvRefWrittenDOI(entry.text, self));
             const ax = wvRefArxivIds(entry.text)[0] || "";
             const ids: WvAtIds = { doi, arxiv: ax, ref: entry.text, selfDois };
             return wvAtAddable(ids) ? ids : null;
@@ -671,13 +682,18 @@ class AddMissingMixin {
     }
 
     /** An item with `doi` in `libraryID` (not in the trash, not `exceptID`), or null: brief rule 3. */
-    _wvAmFindDoi(this: WvAmHost & AddMissingMixin, libraryID: number, doi: string, exceptID?: number): Promise<WvAmItem | null> {
-        return this._wvAmFindWhere(libraryID, doi ? ["DOI", "contains", doi] : null, (it) => wvPwDoi(it.getField("DOI")) === doi, exceptID);
+    async _wvAmFindDoi(this: WvAmHost & AddMissingMixin, libraryID: number, doi: string, exceptID?: number): Promise<WvAmItem | null> {
+        // A dot or a comma of the sentence after it, on either side: a library's DOI, and a record's (arXiv gives its authors' as typed).
+        const bare = (s: string) => s.replace(/[.,]+$/, "");
+        doi = bare(doi);
+        const by = (part: string) => this._wvAmFindWhere(libraryID, ["DOI", "contains", part], (it) => bare(wvPwDoi(it.getField("DOI"))) === doi, exceptID);
+        // The second: a DOI kept as an address writes it ("10.1017%2Fjfm.2014.1").
+        return doi ? await by(doi) || await by(doi.split("/")[0] + "%2F") : null;
     }
 
     /** `job`'s paper in `libraryID`, or null: by its DOI, else by the ISBN or PMID it is looked up by, which had no
-     *  check (safe141, 2026-12-23). The ISBN: a book's own, a chapter carries it too. The PMID: a line of Extra, where
-     *  Zotero's PubMed translator writes it. */
+     *  check (safe141, 2026-12-23). The ISBN: a book's own, a chapter carries it too. The PMID: the field its PubMed translator
+     *  writes, or a line of Extra (lib/pmid.ts); in Extra alone, a paper without a DOI got a second copy (2026-12-31). */
     _wvAmFindJob(this: WvAmHost & AddMissingMixin, libraryID: number, job: WvAmJob, exceptID?: number): Promise<WvAmItem | null> {
         const doi = this._wvAmJobDoi(job), id = job.ident;
         if (doi || !id) return this._wvAmFindDoi(libraryID, doi, exceptID);
@@ -686,34 +702,34 @@ class AddMissingMixin {
             const want = isbn(id.value);
             return this._wvAmFindWhere(libraryID, want ? ["itemType", "is", "book"] : null, (it) => isbn(it.getField("ISBN")) === want, exceptID);
         }
-        if (id.key === "PMID") return this._wvAmFindWhere(libraryID, ["extra", "contains", id.value], (it) => it.getField("extra").split("\n").some((l) => /^\s*PMID:\s*(\d+)\s*$/i.exec(l)?.[1] === id.value), exceptID);
+        const by = (field: string) => this._wvAmFindWhere(libraryID, [field, "contains", id.value], (it) => wvPmidsOf(it.getField("PMID"), it.getField("extra")).includes(id.value), exceptID);
+        if (id.key === "PMID") return by("PMID").then((it) => it || by("extra"));
         return Promise.resolve(null);
     }
 
     /** The first item of `libraryID` found by the search condition `cond` that `is` accepts. A group's items load when it
      *  is first opened, and Zotero.Items.get throws until then: loaded here, else the check answered "not there" for a
-     *  group not opened yet, and it got a second copy (safe141). Guard: test/add-missing.spec.js. */
+     *  group not opened yet, and it got a second copy (safe141). Guard: test/add-missing.spec.js.
+     *  A search that fails throws: whoever asks says what that means (`unsure`, and the last look of add-crossref.ts). */
     async _wvAmFindWhere(this: WvAmHost & AddMissingMixin, libraryID: number, cond: [string, string, string] | null, is: (it: WvAmItem) => boolean, exceptID?: number): Promise<WvAmItem | null> {
-        try {
-            if (!cond) return null;
-            const s = new Zotero.Search();
-            s.libraryID = libraryID;
-            s.addCondition(...cond);
-            for (const id of (await s.search()) || []) {
-                if (exceptID && id === exceptID) continue;
-                const it = typeof this._wvRefsItemLoad === "function" ? await this._wvRefsItemLoad(id) : Zotero.Items.get(id);
-                if (it && !it.deleted && it.isRegularItem() && is(it)) return it;
-            }
-        }
-        catch (e) {
-            Zotero.debug("[Weavero] add-missing duplicate check err: " + errText(e));
+        if (!cond) return null;
+        const s = new Zotero.Search();
+        s.libraryID = libraryID;
+        s.addCondition(...cond);
+        for (const id of (await s.search()) || []) {
+            if (exceptID && id === exceptID) continue;
+            const it = typeof this._wvRefsItemLoad === "function" ? await this._wvRefsItemLoad(id) : Zotero.Items.get(id);
+            if (it && !it.deleted && it.isRegularItem() && is(it)) return it;
         }
         return null;
     }
 
+    /** The longest wait for the file a record names, shorter in the suite. */
+    declare _wvAmFileMost?: number;
+
     /** Zotero's Add Item by Identifier for one identifier (lookup.js), the record first, then its save (add-record.ts): the
      *  items saved. `found`: told once the record is there. `fits`: asked of it before the save. `lead`: given the lookup before it starts. */
-    async _wvAmLookup(ident: WvAtIdentifier, t: WvAtTarget, found?: () => void, fits?: (r: WvRecord) => boolean, lead?: (tr: object) => void): Promise<WvAmItem[]> {
+    async _wvAmLookup(ident: WvAtIdentifier, t: WvAtTarget, found?: () => void, fits?: (r: WvRecord) => Promise<boolean>, lead?: (tr: object) => void): Promise<WvAmItem[]> {
         const tr = new Zotero.Translate.Search();
         if (lead) lead(tr);
         tr.setIdentifier({ [ident.key]: ident.value });
@@ -722,9 +738,9 @@ class AddMissingMixin {
         if (!translators || !translators.length) return [];
         tr.setTranslator(translators);
         const [r] = ((await tr.translate({ libraryID: false, collections: false, saveAttachments: false })) || []) as WvRecord[];
-        if (!r || (fits && !fits(r))) return [];
+        if (!r || (fits && !await fits(r))) return [];
         if (found) found();
-        return await wvAmSaveRecord(r, t);
+        return await wvAmSaveRecord(r, t, this._wvAmFileMost);
     }
 
     /** The click on an Add entry or button: the popup at once, then the duplicate check and
@@ -871,13 +887,7 @@ class AddMissingMixin {
                 // Another library chosen in its popup during the wait: that one is asked for.
                 if (lib !== job.target.libraryID) { lib = job.target.libraryID; continue; }
                 const there = it && Zotero.Items.get(it.id) === it && !it.deleted && it.libraryID === lib ? it : null;
-                if (there) {
-                    job.state = "duplicate";
-                    job.item = there;
-                    if (!this._wvDestroyed) this._wvAmRender(job);
-                    if (select) await this._wvAmSelect(job, there, true);
-                    return;
-                }
+                if (there) { await this._wvAmThere(job, there, select); return; }
                 // Gone from this library, or never there; one that went to another library stays known there.
                 if (g.lib === lib) going = going.filter((x) => x !== g);
             }
@@ -900,7 +910,10 @@ class AddMissingMixin {
         // The printed DOI gave nothing: the reference is looked up as one that writes none (addsure149, 2026-12-26).
         // Guard: test/add-crossref.spec.js.
         if (job.state !== "saving" || !job.printed) return;
-        Object.assign(job, wvAmNext(job, ident));
+        const next = wvAmNext(job, ident);
+        // By its words the published version would be found.
+        if (job.preprint && !next.ident) { this._wvAmLost(job, ident); return; }
+        Object.assign(job, next);
         if (!this._wvDestroyed) this._wvAmRender(job);
         await this._wvAmRun(job, select);
         if ((job as WvAmJob).state === "nomatch" && !job.retry) this._wvAmLost(job, ident);
@@ -920,31 +933,27 @@ class AddMissingMixin {
     async _wvAmSave(this: WvAmHost & AddMissingMixin, job: WvAmJob, ident: WvAtIdentifier, select: boolean): Promise<boolean> {
         try {
             const lib = job.target.libraryID;
-            const dup = await this._wvAmFindJob(lib, job);
+            const dup = await this._wvAmFindJob(lib, job).catch(unsure);
             if (job.target.libraryID !== lib) return true;
-            if (dup) {
-                job.state = "duplicate";
-                job.item = dup;
-                this._wvAmRender(job);
-                if (select) await this._wvAmSelect(job, dup, true);
-                return false;
-            }
+            if (dup) { await this._wvAmThere(job, dup, select); return false; }
             // Not by its DOI: by what the reference says of it, when the item has none (add-like.ts).
             const like = job.anyway || !job.text || !this._wvRefsIndexEnsure ? null
                 : await wvAmFindLike(this._wvRefsIndexEnsure(), async (id) => await this._wvRefsItemLoad?.(id) || null, lib, job.text, [ident.value, ...(job.selfDois || [])]);
             if (job.target.libraryID !== lib) return true;
             if (like) { Object.assign(job, { state: "asked", like }); this._wvAmRender(job.owner || job); return false; }
             const asked = job.target;
-            const { items, failed } = await this._wvAmAsk(job, ident, asked);
+            const { items, failed, there } = await this._wvAmAsk(job, ident, asked);
+            if (there && job.target.libraryID !== lib) return true;
+            if (there) { await this._wvAmThere(job, there, select); return false; }
             const item = (items || []).find((x) => x && typeof x.isRegularItem === "function" && x.isRegularItem()) || (items || [])[0] || null;
             job.going?.land(item);
             if (!item && failed) this._wvAmFail(job, failed);
             else if (!item && job.other) {
                 job.state = "failed";
-                job.error = wvStr("weavero-addmiss-other", { title: wvTitlePlain(job.other) }, null);
+                job.error = wvStr(ident.key === "arXiv" ? "weavero-addmiss-other-arxiv" : "weavero-addmiss-other", { title: wvTitlePlain(job.other) }, null);
             }
-            // With a text to look up, _wvAmRun goes on with that.
-            else if (!item) { if (!job.printed) this._wvAmLost(job, ident); }
+            // With a text to look up, _wvAmRun goes on with that: after a DOI, not after an arXiv number printed alone.
+            else if (!item) { if (!job.printed || (ident.key === "arXiv" && !job.beside)) this._wvAmLost(job, ident); }
             else {
                 job.state = "saved";
                 job.item = item;
@@ -952,7 +961,11 @@ class AddMissingMixin {
                 job.placed = asked.collectionID != null && item.getCollections().includes(asked.collectionID) ? asked.collectionID : null;
                 // A target or tags changed while Zotero was saving: applied now (saveSession.js addItems).
                 const t0 = wvAtTargetId(job.target);
-                if (t0 !== wvAtTargetId(asked) || item.libraryID !== job.target.libraryID || job.tags.length || !this._wvAmInTarget(item, job.target)) await this._wvAmApply(job);
+                if (t0 !== wvAtTargetId(asked) || item.libraryID !== job.target.libraryID || job.tags.length || !this._wvAmInTarget(item, job.target)) {
+                    const put = this._wvAmApply(job);
+                    // To another library it goes with its file, which the popup does not wait for.
+                    if (wvAmFilesOf(item) === null || item.libraryID === job.target.libraryID) await put;
+                }
                 this._wvAmRemember(t0);
                 if (select) await this._wvAmSelect(job, job.item, false);
                 this._wvAmMarksSoon(job.item ? job.item.id : 0);
@@ -964,7 +977,7 @@ class AddMissingMixin {
             Zotero.logError(e);
             job.state = "failed";
             job.retry = true;
-            job.error = wvStr("weavero-addmiss-failed", { kind: ident.key, id: ident.value }, null);
+            job.error = wvOfflineWords() || wvStr("weavero-addmiss-failed", { kind: ident.key, id: ident.value }, null);
         }
         if (!this._wvDestroyed) this._wvAmRender(job);
         return false;
@@ -1037,7 +1050,11 @@ class AddMissingMixin {
         const gone = () => !!Zotero.Items.exists && !Zotero.Items.exists((item as WvAmItem).id);
         if (gone()) return true;
         let r = this._wvAmResolve(job.target);
-        if (r && item.libraryID !== r.library.libraryID && job.finding != null) {
+        const coming = wvAmFilesOf(item);
+        if (r && item.libraryID !== r.library.libraryID && (job.finding != null || coming !== null)) {
+            await job.finding;
+            // What its record names (add-record.ts), then the search that follows its file.
+            await coming;
             await job.finding;
             if (gone()) return true;
             r = this._wvAmResolve(job.target);
@@ -1100,7 +1117,7 @@ class AddMissingMixin {
                 const it = await x.landed;
                 if (it && Zotero.Items.get(it.id) === it && !it.deleted && it.libraryID === lib) return { dup: it, moved };
             }
-            const dup = await this._wvAmFindJob(lib, job, item.id);
+            const dup = await this._wvAmFindJob(lib, job, item.id).catch(unsure);
             if (dup) return { dup, moved };
             const old = item.id;
             moved = await item.moveToLibrary(lib);
@@ -1177,29 +1194,8 @@ class AddMissingMixin {
         return false;
     }
 
-    /** After an add or a move: the Researchers page's "in your libraries" answers redone once the
-     *  References index holds the item (its notifier flushes 400 ms after the save). */
-    _wvAmMarksSoon(this: WvAmHost & AddMissingMixin, itemID: number) {
-        void (async () => {
-            try {
-                for (let i = 0; i < 30; i++) {
-                    await wvSleep(200);
-                    const lp = live();
-                    if (!lp || lp._wvDestroyed) return;
-                    const ix = typeof lp._wvRefsIndexEnsure === "function" ? await lp._wvRefsIndexEnsure() : null;
-                    if (!ix || !itemID || (ix.items && ix.items.has(itemID))) break;
-                }
-                const lp = live();
-                if (!lp) return;
-                for (const w of wvMainWins() as Window[]) {
-                    const v = typeof lp._wvPeopleViewOf === "function" ? lp._wvPeopleViewOf(w) : null;
-                    if (v && v.works) v.works.clear();
-                }
-                if (typeof lp._wvPeopleRenderAll === "function") lp._wvPeopleRenderAll();
-            }
-            catch (e) {}
-        })();
-    }
+    /** After an add or a move: the Researchers page's "in your libraries" answers redone (add-marks.ts). */
+    _wvAmMarksSoon(itemID: number) { wvAmMarksSoon(itemID); }
 
     // ---- the popup ----------------------------------------------------------------------
 
@@ -1530,6 +1526,18 @@ class AddMissingMixin {
      *  browser button, and the Connector's copy is watched for (brief rules 1-3). */
     _wvAmPdfStep(this: WvAmHost & AddMissingMixin, job: WvAmJob): Promise<void> {
         const redraw = () => { const lp = live(); if (lp && !lp._wvDestroyed) lp._wvAmRender(job.owner || job); };
+        // Its record's own first (arXiv's PDF): Zotero is downloading it. Then the rest, as for a paper that named none.
+        const file = job.item ? wvAmFileOf(job.item) : null;
+        if (file !== null) {
+            job.pdf = Zotero.Prefs.get("downloadAssociatedFiles") ? "looking" : "";
+            return file.then(async () => {
+                const lp = live();
+                const rest = lp && !lp._wvDestroyed && job.state === "saved" && job.item && (!Zotero.Items.exists || Zotero.Items.exists(job.item.id)) ? lp._wvAmPdfStep(job) : null;
+                if (rest === null) job.pdf = "";
+                redraw();
+                await rest;
+            });
+        }
         const has = this._wvAmPdfOf(job.item);
         if (has) {
             job.pdf = "attached";
@@ -2204,9 +2212,9 @@ class AddMissingMixin {
     /** The Publications list's right-click on a paper in none of your libraries: the Add entry and
      *  Open in Browser (until now such a row had no menu, people-ipane.ts _wvPeopleWorkMenu). */
     _wvAmWorkMenu(this: WvAmHost & AddMissingMixin & { _wvRowAddTo(doc: Document, pop: Element, win: unknown, ids: WvAtIds | null, hint: string): unknown; _wvPeopleMenuAt?(win: Window, id: string, anchor: Element | null, x: number, y: number, fill: (pop: Element) => void): Element | null },
-        win: WvAmWin, row: Element, at: number[] | null, w: { doi?: string; title?: string }, url: string): boolean {
+        win: WvAmWin, row: Element, at: number[] | null, w: { doi?: string | null; pmid?: string | null; title?: string }, url: string): boolean {
         try {
-            const ids: WvAtIds = { doi: w.doi || "" };
+            const ids: WvAtIds = { doi: w.doi || "", pmid: w.pmid || "" };
             const has = !!wvAtIdentifier(ids);
             // A paper whose title is Chinese: Search In, the Chinese sites (chpdf140; lib/search-in.ts).
             const sites = wvSearchInWork(String(w.title || ""));

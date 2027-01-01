@@ -439,10 +439,26 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
                 let want = "";
                 try { want = String(/** @type {any} */ (Zotero).ftl.formatValueSync("pane-abstract") || ""); } catch (e) {}
                 assert.equal(cap.textContent, want || "Abstract", "Zotero's own word");
-                const cs = iw.getComputedStyle(cap);
+                const cs = iw.getComputedStyle(cap), ic = cap.firstElementChild, ir = ic && ic.getBoundingClientRect();
+                assert.isTrue(!!ic && ic.matches(".wv-refs-head-icon"), "its icon, before the word");
+                assert.isNull(cap.querySelector("svg, img"), "by plain boxes");
+                assert.deepEqual([Math.round(ir.width), Math.round(ir.height)], [16, 12], "at its size");
+                assert.equal(iw.getComputedStyle(ic).borderTopColor, "rgb(102, 173, 255)", "in Zotero's azure, which the reader's page has not");
+                const as = iw.getComputedStyle(abs);
+                assert.deepEqual([cs.fontWeight, cs.fontSize], ["600", as.fontSize], "a heading as the menus' and the item pane's: semibold, at the text's size");
+                assert.notEqual(cs.color, as.color, "muted");
                 assert.equal(cs.borderTopStyle, "solid", "the line");
                 assert.approximately(cap.getBoundingClientRect().width, card.getBoundingClientRect().width, 0.5, "across the card");
                 assert.isFalse(card.querySelector(".wv-refs-card-more").hidden, "a cut abstract: its More");
+                // Under its heading as Zotero's item pane has it (MJT 2026-12-31 07:14): the inset of the field that holds it there.
+                const zw = Zotero.getMainWindow(), field = zw.document.querySelector("abstract-box editable-text > .input"), fs = field && zw.getComputedStyle(field);
+                assert.isOk(fs, "fixture: Zotero's abstract field");
+                const inset = parseFloat(fs.borderLeftWidth) + parseFloat(fs.paddingLeft), text = abs.ownerDocument.createRange(), ar = abs.getBoundingClientRect();
+                assert.isAbove(inset, 2, "fixture: its inset, " + inset);
+                text.selectNodeContents(abs);
+                assert.approximately(Math.min(...Array.from(text.getClientRects()).map((r) => r.left)) - ir.left, inset, 1, "the text's start from the icon's");
+                assert.approximately(card.querySelector(".wv-refs-card-more").getBoundingClientRect().left - ir.left, inset, 1, "its More's");
+                assert.approximately(cap.getBoundingClientRect().right - (ar.right - parseFloat(iw.getComputedStyle(abs).paddingRight)), inset, 1, "the text's end from the card's");
                 const pop = card.closest(".citation-popup").getBoundingClientRect();
                 assert.isAtLeast(pop.top, -0.5, key + ": the popup whole, its top");
                 assert.isAtMost(pop.bottom, iw.innerHeight + 0.5, key + ": its bottom");
@@ -493,6 +509,9 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
         const cont = pv._iframeWindow.PDFViewerApplication.pdfViewer.container;
         const top0 = cont.scrollTop;
         let early = null, side = null;
+        // Where the citation is, from the page: the popup's own `rect` says its foot is at the view's
+        // once its card stands over it (preview-figure.ts _wvPrevFigCard).
+        const at = linkOverlay("1-low").position, words = () => Array.from(pv.getClientRect(at.rects[0], at.pageIndex)).map(Number);
         const mo = new iw.MutationObserver(() => {
             try {
                 if (early) return;
@@ -515,7 +534,7 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
             pc.style.display = "";
             if (ctl) ctl.style.display = "";
             const vh = p0.parentNode.getBoundingClientRect().height;
-            const r0 = Array.from(st0.rect).map(Number);
+            const r0 = words();
             await close();
             // The citation's foot where the popup fits under it without the card, not with it.
             const target = vh - 10 - (hSmall + hBig) / 2;
@@ -524,8 +543,8 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
             cont.scrollTop = top0 + (r0[3] - target);
             await wvT.sleep(400);
             mo.observe(doc(), Cu.cloneInto({ childList: true, subtree: true }, iw));
-            const st = await hover(linkOverlay("1-low"));
-            const r = Array.from(st.rect).map(Number);
+            const st = await hover(linkOverlay("1-low")), r = words();
+            assert.equal(st && st.type, "citation", "the low [1] shows its card again");
             assert.isBelow(r[3] + hSmall + 10, vh, "fixture: without the card it fits under the citation");
             assert.isAtLeast(r[3] + hBig + 10, vh, "fixture: with the card it does not");
             assert.ok(await wvT.waitFor(() => early, 15000, 20), "the card came in");
@@ -575,11 +594,19 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
     });
 
     it("a range link names every entry of its range: \"4-5\" shows [4] and [5]", async function () {
-        const st = await hover(linkOverlay("4-5"));
+        // `persistent`: what zotero/reader#265 puts on a popup a click keeps open.
+        const link = linkOverlay("4-5");
+        link.persistent = true;
+        let st;
+        try { st = await hover(link); }
+        finally { delete link.persistent; }
         assert.equal(st && st.type, "citation");
+        assert.isTrue(st.persistent, "still kept open, the card in it");
         assert.equal(st.references.length, 2, "two references");
         assert.match(String(st.references[0].text), /^\[4\] S\. Garcia/);
         assert.match(String(st.references[1].text), /^\[5\] V\. Jones/);
+        const keys = Array.from(st.references, r => String(r.sourceKey));
+        assert.isTrue(keys.every(k => k.startsWith("wv:")) && keys[0] !== keys[1], "a key each (zotero/reader#265): " + keys);
         await close();
     });
 

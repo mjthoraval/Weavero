@@ -119,8 +119,8 @@ const KEPT = 20000;
 
 /** Under what a paper is kept: with all its items, for it can get another copy while the window is open, whose collections and tags are its
  *  own too. A reference in no library, or that several works fit, is named by its place in the list of the paper in the center: so with
- *  its printed words, or the next center's would be taken for it. */
-export const wvConnFactKey = (n: WvConnNode): string => [n.key, n.dot, n.ids.join(), ...(n.key.startsWith("references:") ? [(n.raw as WvConnRefRaw).entry.text] : [])].join("|");
+ *  its printed words, or the next center's would be taken for it. Uncertain is the citation, not the paper: another center, another answer. */
+export const wvConnFactKey = (n: WvConnNode): string => [n.key, n.dot, n.unsure ? "?" : "", n.ids.join(), ...(n.key.startsWith("references:") ? [(n.raw as WvConnRefRaw).entry.text] : [])].join("|");
 
 export class WvConnFacts {
     readonly names: WvConnNames = new Map();
@@ -137,6 +137,8 @@ export class WvConnFacts {
     private rev = 0;
     private later: unknown = null;
     private obs = "";
+    /** How often a paper went into a collection or out of one, or a collection changed: the groups by collection are looked at again. */
+    colls = 0;
 
     /** `rest`: is nothing being worked out or moving? `also`: other papers that the numbers are of, the similar ones, and which
      *  they are (their list is made anew at a draw); `told`: what was waited for is there. */
@@ -286,13 +288,23 @@ export class WvConnFacts {
 
     /** What Zotero says changed. */
     private moved(event: string, type: string, ids: Array<number | string>): void {
-        if (!this.known.size || event === "redraw" || event === "refresh") return;
+        if (event === "redraw" || event === "refresh") return;
+        if (type === "collection" || type === "collection-item") this.colls++;
+        if (!this.known.size) return;
         const drop = (id: number): boolean => { const l = this.of.get(id); for (const k of l || []) this.stale.add(k); return !!l; };
         if (type === "collection") {
             // Its name, or the path of those in it; one that is gone, or in the trash, is left by its papers.
             const gone = new Set(ids.map(String).filter((id) => { const c = Zotero.Collections.get(Number(id)) as Zotero.Collection | false; return !c || c.deleted; }));
             for (const k of Array.from(this.names.keys())) { const c = k.startsWith("collection:") && (Zotero.Collections.get(Number(k.slice(11))) as Zotero.Collection | false); if (c) collName(c, this.names); }
             for (const [k, x] of gone.size || event !== "add" ? this.known : []) if (x.f.of.collection?.some((c) => gone.has(c))) this.stale.add(k);
+            // Out of the trash again: Zotero says so of the collection alone, and its papers, read meanwhile, do not have it.
+            for (const x of event === "modify" ? ids : []) {
+                const c = Zotero.Collections.get(Number(x)) as Zotero.Collection | false;
+                if (!c || c.deleted) continue;
+                let l: number[] = [];
+                try { l = c.getChildItems(true) as number[]; } catch (e) { continue; }   // ignored: its library is not loaded, so none of its papers was read
+                for (const id of l) for (const k of this.of.get(id) || []) if (!this.known.get(k)?.f.of.collection?.includes(String(x))) this.stale.add(k);
+            }
         }
         // "collection-item" and "item-tag": "of-item" and "item-tag", two numbers.
         else for (const x of ids) {

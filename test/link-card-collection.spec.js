@@ -37,7 +37,7 @@ describe("Weavero — a collection link's hover card; the address tooltip where 
     const names = (c) => [...c.querySelectorAll(".wv-lk-coll .wv-bl-card-node-main")].map((e) => e.textContent);
     const editorDoc = () => {
         for (const ne of doc.querySelectorAll("note-editor")) {
-            const f = ne.querySelector("iframe");
+            const f = ne.querySelector("iframe#editor-view");
             const d = f && f.contentDocument;
             if (d && d.querySelector(".ProseMirror") && (d.body.textContent || "").includes(NEEDLE)) return d;
         }
@@ -268,6 +268,31 @@ describe("Weavero — a collection link's hover card; the address tooltip where 
         wv._wvLkHoverCardHide(aC);
     });
 
+    /** The comment of annotation `key` drawn by Annotation Markdown, which leaves no preview to Weavero: each address in `hrefs` is a link one can
+     *  see, in Weavero's colour, and one press opens it once, through Weavero. No hover card there yet (2026-12-31). */
+    const drawnByAM = async (reader, key, hrefs) => {
+        const iw = reader._iframeWindow, link = (h) => [...iw.document.querySelectorAll('[data-sidebar-annotation-id="' + key + '"] .annotation-markdown-rendered a.wv-link-zotero')].find((a) => a.getAttribute("href") === h) || null;
+        const opened = [], was = wv.handleZoteroURI;
+        wv.handleZoteroURI = (u) => { opened.push(String(u)); return Promise.resolve(); };
+        try {
+            for (const h of hrefs) {
+                const a = await wvT.waitFor(() => link(h), 10000, 100);
+                assert.isOk(a, "a link drawn by Annotation Markdown: " + h);
+                a.scrollIntoView({ block: "nearest" });
+                const r = a.getClientRects()[0];
+                assert.isTrue(!!r && r.width > 5 && r.height > 5, "one can see it: " + h);
+                assert.notInclude(wvT.lib().wvListenKeys(a).map((k) => k.key), "lkcard:enter", "no hover card on it: " + h);
+                opened.length = 0;
+                wvT.realClick(iw, { getBoundingClientRect: () => r });   // its first line: a long address takes two
+                assert.isOk(await wvT.waitFor(() => opened.length || null, 5000, 50), "a press opens it: " + h);
+                // fixed-wait: longer than the 600 ms in which a second opening would come from the press's own click.
+                await wvT.sleep(900);
+                assert.deepEqual(opened, [h], "once");
+            }
+        }
+        finally { wv.handleZoteroURI = was; wvT.pointerAway(iw); }
+    };
+
     it("the reader sidebar: the collection link in a comment gets its card; a gone one and a search keep their address tooltip", async function () {
         const reader = await wvT.openReaderTab(A.id);
         try {
@@ -275,10 +300,13 @@ describe("Weavero — a collection link's hover card; the address tooltip where 
             const idoc = reader._iframeWindow.document;
             const spans = await wvT.waitFor(() => {
                 try { wv._processReaderSidebar(idoc); } catch (e) {}
-                const s = [...idoc.querySelectorAll('[data-sidebar-annotation-id="' + X.key + '"] .wv-md-preview .wv-url-span.wv-link-zotero')];
-                return s.length >= 4 ? s : null;
+                const c = '[data-sidebar-annotation-id="' + X.key + '"] ', s = [...idoc.querySelectorAll(c + ".wv-md-preview .wv-url-span.wv-link-zotero")];
+                if (s.length >= 4) return s;
+                const am = [...idoc.querySelectorAll(c + ".annotation-markdown-rendered a.wv-link-zotero")];
+                return am.length >= 4 ? am : null;
             }, 30000, 500);
             assert.isOk(spans, "X's comment drawn with its four zotero links");
+            if (spans[0].closest(".annotation-markdown-rendered")) { await drawnByAM(reader, X.key, [hrefColl(), hrefGone(), hrefSearch(), hrefBinned()]); assert.isNull(shown(), "no card"); return; }
             const by = (h) => spans.find((s) => s.getAttribute("data-href") === h);
             const sC = by(hrefColl()), sX = by(hrefGone()), sS = by(hrefSearch()), sT = by(hrefBinned());
             assert.isOk(sC && sX && sS && sT, "each by its address");

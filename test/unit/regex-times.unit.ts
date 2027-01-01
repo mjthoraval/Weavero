@@ -6,7 +6,7 @@
 import { expect } from "chai";
 import { patternsOf, worstOf } from "../../scripts/regex-times.mjs";
 
-const FILES = ["ref-list", "ref-note-marks", "ref-after-list", "ref-strays", "ref-cut-signs", "ref-pointers", "ref-match", "ref-endnotes", "sdt-run-text", "ref-cites", "ref-cites-found", "cite-zones", "cite-find", "cite-year", "sole-author", "ref-web", "doc-mentions", "doc-source", "doc-nodes", "doc-objects", "olv-lines", "olv-views", "sdt-dom", "link-glyph"].map((f) => "src/lib/" + f + ".ts");
+const FILES = ["ref-list", "ref-note-marks", "ref-after-list", "ref-strays", "ref-cut-signs", "ref-own-year", "ref-pointers", "ref-match", "ref-endnotes", "sdt-run-text", "ref-cites", "ref-cites-found", "cite-zones", "cite-find", "cite-stream", "cite-ref-texts", "cite-year", "cite-fit", "cite-copies", "sole-author", "ref-web", "doc-mentions", "doc-source", "doc-nodes", "doc-objects", "olv-lines", "olv-views", "sdt-dom", "link-glyph"].map((f) => "src/lib/" + f + ".ts");
 
 /** Patterns made of a word of the document at run time, which cannot be read from the file: the word is escaped, or a number.
  *  A new one is looked at by hand, then counted here (cite-zones.ts, the fourth: a surname with a hyphen, escaped, one space run before it

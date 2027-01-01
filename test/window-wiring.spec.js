@@ -127,7 +127,11 @@
 //     the mark of one Weavero opened (`_wvSpawned`, window-wiring.ts), the same way
 //     (wo359a, 2026-12-28). And with the watch on Zotero's own selection of a list
 //     update (`ownSelect` on the items view's handleRowModelUpdate, filter-own-select.ts;
-//     by hand from the Zotero 10 run's received object, fo359a, 2026-12-28). Set
+//     by hand from the Zotero 10 run's received object, fo359a, 2026-12-28). And with
+//     the count of Zotero's own redraws of a list (`redraw`, beside it, filter-redraw.ts;
+//     edited by hand, 2026-12-31). And with each row taken out once (`rowsOnce` on the row
+//     provider's _removeRows, lib/rows-once.ts; by hand, 2026-12-31). And with what
+//     each row on the screen shows (`redraw` on the items view's _renderItem, filter-redraw.ts; by hand, 2027-01-01). Set
 //     WV_WIRING_RECORD=<path> to dump a new recording instead of comparing.
 //     A deliberate change edits the affected lines here, in the same commit,
 //     with the reason.
@@ -481,16 +485,16 @@ const WIRING_EXPECTED = {
             "_wvResetColumnsWrapVer", "_wvSelChangeWired", "_wvSetFilterWrapped",
             // Feeds (feeds.ts `feeds-sort`): the feed views' sort.
             "wrap _handleColumnSort:feeds",
-            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
-            "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap _renderItem:redraw", "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
+            "wrap getCellText:typedLetter", "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
+            "wrap handleRowModelUpdate:ownSelect+redraw", "wrap handleRowModelUpdate:stuckDropRow",
             "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
             "_wvExpandMatchParentsPatched", "_wvNotifyForFilterPatched", "_wvOrigNotifyForFilter",
             "_wvOrigRefreshForChevronCompute", "_wvRefreshChevronComputePatched",
             // WV-TEMP-132551 (`countRedraw`): an expand / collapse redraws the item count.
-            "wrap collapseAllRows:countRedraw", "wrap collapseRows:countRedraw",
+            "wrap _removeRows:rowsOnce", "wrap collapseAllRows:countRedraw", "wrap collapseRows:countRedraw",
             "wrap expandAllRows:countRedraw", "wrap expandRows:countRedraw",
             "wrap toggleOpenState:userOpenTracking+countRedraw",
         ],
@@ -669,14 +673,14 @@ const WIRING_EXPECTED = {
         itemsView: [
             "_wvColIsolated", "_wvColKey", "_wvCollChangeWrapped", "_wvIsSelectableOrig",
             "_wvSetFilterWrapped", "wrap _handleColumnSort:feeds",
-            "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
-            "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
-            "wrap handleRowModelUpdate:ownSelect", "wrap handleRowModelUpdate:stuckDropRow",
+            "wrap _renderItem:redraw", "wrap _restoreScrollPosition:scrollAnchor6023", "wrap _saveScrollPosition:scrollAnchor6023", "wrap _storeColumnPrefs:feeds",
+            "wrap getCellText:typedLetter", "wrap getSortDirection:feeds", "wrap getSortField:feeds", "wrap getSortFields:feeds",
+            "wrap handleRowModelUpdate:ownSelect+redraw", "wrap handleRowModelUpdate:stuckDropRow",
             "wrap notify:scrollAnchor6023", "wrap selectItems:filterParity",
         ],
         rowProvider: [
             "_wvExpandMatchParentsPatched",
-            "wrap collapseAllRows:countRedraw", "wrap collapseRows:countRedraw",
+            "wrap _removeRows:rowsOnce", "wrap collapseAllRows:countRedraw", "wrap collapseRows:countRedraw",
             "wrap expandAllRows:countRedraw", "wrap expandRows:countRedraw",
             "wrap toggleOpenState:userOpenTracking+countRedraw",
         ],

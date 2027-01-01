@@ -31,3 +31,14 @@ export function wvNextTask(): Promise<void> {
         try { Services.tm.dispatchToMainThread(() => resolve()); } catch (e) { setTimeout(resolve, 0); }
     });
 }
+
+/** nsIRunnablePriority.PRIORITY_MEDIUMHIGH (Firefox 140, xpcom/threads/nsIRunnable.idl): over the ordinary tasks (4), under input (6) and a paint (7). */
+const SOON = 5;
+
+/** wvNextTask before the ordinary tasks that wait: input and a paint that are due still go first. For short work in slices that something shown
+ *  waits for: behind a tab switch's other work, 81 ms of it took 352 ms (one computer, Zotero 11, 2026-12-30). */
+export function wvNextTaskSoon(): Promise<void> {
+    return new Promise((resolve) => {
+        try { Services.tm.dispatchToMainThread(() => resolve(), SOON); } catch (e) { setTimeout(resolve, 0); }
+    });
+}

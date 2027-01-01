@@ -96,6 +96,23 @@ describe("session-keep: what a change of session keeps", () => {
             expect(found([pair("reader:1/B", "reader:1/A")]), "the sides changed over").to.equal(null);
             expect(found([pair("reader:1/A", "reader:1/B"), { dock: 1, l: "lib", r: "", side: "left", k: 0, ratio: 0.3 }]), "a locked tab").to.equal(null);
         });
+        it("a session of 1.3 names no place among the copies of a document, and has it once in an open group: still the same", () => {
+            const now = (split: object, keys: string[]) => wvKeepSame([win(["A", "A", "B"], { splits: [split] })], [group("g1", keys, { saved: false })], [old, fresh]);
+            const old = { id: "old", windows: [win(["A", "A", "B"], { splits: [pair("reader:1/A", "reader:1/B")] })], tabGroups: [group("g1", ["A"], { saved: false })] };
+            const fresh = { id: "fresh", windows: [win(["A", "A", "B"], { splits: [pair("reader:1/A", "reader:1/B", { lk: 0 })] })], tabGroups: [group("g1", ["A", "A"], { saved: false })] };
+            expect(now(pair("reader:1/A", "reader:1/B", { lk: 1 }), ["A", "A"]), "old").to.equal(old);
+            expect(now(pair("reader:1/A", "reader:1/B", { lk: 0 }), ["A", "A"]) !== null, "either").to.equal(true);
+            expect(wvKeepSame([win(["A", "A", "B"], { splits: [pair("reader:1/A", "reader:1/B", { lk: 1 })] })], [group("g1", ["A", "A"], { saved: false })], [fresh]), "a place that differs").to.equal(null);
+            const lock = (l: string, k?: number) => [win(["A", "A"], { splits: [{ dock: 1, l, r: "", side: "left", ...(k === undefined ? {} : { k }) }] })];
+            const locked = { id: "l", windows: lock("reader:1/A") };
+            expect(wvKeepSame(lock("reader:1/A", 1), [], [locked]), "a locked document").to.equal(locked);
+            expect(wvKeepSame(lock("lib", 1), [], [{ id: "l", windows: lock("lib", 0) }]), "another library tab locked: its place was always there").to.equal(null);
+        });
+        it("a closed group with one more copy of a document is not the same: its members are all that says so", () => {
+            const s = { id: "s", windows: [win(["B"])], tabGroups: [group("g1", ["A"])] };
+            expect(wvKeepSame([win(["B"])], [group("g1", ["A", "A"])], [s])).to.equal(null);
+            expect(wvKeepSame([win(["B"])], [group("g1", ["A"])], [s])).to.equal(s);
+        });
         it("a session of before, with none of the two, is still the same as a window with none", () => {
             const s = { id: "s", windows: [win(["A"])] };
             expect(wvKeepSame([win(["A"], { splits: [], libraryTabs: [] })], [], [s])).to.equal(s);

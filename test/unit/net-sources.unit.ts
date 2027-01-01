@@ -9,7 +9,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 // @ts-ignore
 import { fileURLToPath } from "node:url";
-import { WV_NET_TODAY_PREF, wvNetCounts, wvNetOffIds, wvNetOffOf, wvNetOffUrl, wvNetOn, wvNetPref, wvNetRequest, wvNetWithin } from "../../src/lib/net-gate";
+import { WV_NET_TODAY_PREF, wvCrossref, wvNetCounts, wvNetOffIds, wvNetOffOf, wvNetOffUrl, wvNetOn, wvNetPref, wvNetRequest, wvNetWithin } from "../../src/lib/net-gate";
 import { WV_NET_GAP_MS, WV_NET_IDS, WV_NET_PEOPLE, WV_NET_SOURCES, wvNetMoved, wvNetName, wvNetOf, wvNetTally, wvNetToday } from "../../src/lib/net-sources";
 import { WV_PREFS } from "../../src/modules/prefs-table";
 
@@ -174,6 +174,31 @@ describe("lib/net-gate -- what passes", () => {
         await wvNetRequest("GET", "https://theses.fr/3", {});
         expect(Date.now() - t0, "5 s after the first").to.be.at.least(5000);
         expect(asked).to.have.length(2);
+    });
+
+    // Found in review, 2026-12-29: the turn was given back first, and the next in line was asked before the wait was set.
+    it("Crossref refuses, saying how long or not: who waits for a turn is not asked before the wait is over", async function () {
+        this.timeout(9000);
+        for (const after of ["2", null]) {
+            wvCrossref.clear();
+            asked = [];
+            let refuse = (_e: Error) => {};
+            (g.Zotero as { HTTP: object }).HTTP = { request: (_m: string, u: string) => { asked.push(u); return u.endsWith("/first") ? new Promise((_ok, no) => { refuse = no; }) : Promise.resolve({ status: 200 }); } };
+            const first = wvNetRequest("GET", "https://api.crossref.org/works/first", {}).then(() => 0, (e: { status: number }) => e.status);
+            let want = true;
+            const second = wvNetRequest("GET", "https://api.crossref.org/works/second", {}, undefined, { off: () => !want }).then(() => "", (e: Error) => e.message);
+            await new Promise((r) => { setTimeout(r, 300); });   // the pause between two records is over
+            expect(asked, "fixture: one at a time").to.have.length(1);
+            refuse(Object.assign(new Error("HTTP 429"), { status: 429, xmlhttp: { getResponseHeader: () => after } }));
+            expect(await first).to.equal(429);
+            await new Promise((r) => { setTimeout(r, 700); });
+            expect(asked, "Retry-After " + after).to.have.length(1);
+            expect(wvCrossref.held() - Date.now()).to.be.within(after ? 1 : 3000, after ? 2000 : 5000);
+            want = false;
+            wvCrossref.poke();
+            expect(await second).to.equal("given up");
+        }
+        wvCrossref.clear();
     });
 
     // refsonline141d (independent review of 2026-12-23, finding 2): the limit counted the wait for the turn, so the later ones of

@@ -100,6 +100,11 @@ describe("Weavero — the saved windows move to Zotero's own (zotero#6035)", () 
             assert.notProperty(old.windows[0].settings.prefs, "pinnedPane", "a record with no field: Zotero's shared pin, as before");
         });
 
+        it("a saved window's pinned document and note come back pinned", () => {
+            const p = plan({ windows: [{ kind: "main-dev", tabs: [library(), reader(1, { pinned: true }), { type: "note-unloaded", data: { itemID: 4 }, pinned: true }, reader(2)] }] });
+            assert.deepEqual(p.windows[0].tabs.map(t => !!t.pinned), [false, true, true, false]);
+        });
+
         it("a library tab that knows its collection keeps it", () => {
             const state = { collections: ["L1"], focusedCollection: "L1" };
             const p = plan({ windows: [{ kind: "main-dev", tabs: [library({ data: { state } })], wvMainState: { collection: "C5" } }] });
@@ -273,6 +278,19 @@ describe("Weavero — the saved windows move to Zotero's own (zotero#6035)", () 
             assert.lengthOf(calls, 0);
             await start(1);
             assert.lengthOf(calls, 1);
+        });
+
+        // The first window's entry is left out of the store when it holds only its library tab; its settings are there.
+        it("the only window had only its library tab: its settings go with it; with none, nothing to do", async () => {
+            for (const [own, n] of /** @type {Array<[object, number]>} */ ([
+                [{ anchorHidden: { 1: ["C1"] } }, 1], [{ anchorTitle: "WV mine" }, 1], [{ anchorPaneSizes: { coll: 240 } }, 1], [{ anchorTagsAuto: false }, 1],
+                [{ anchorGeom: { x: 5 } }, 0], [{ anchorHidden: {} }, 0], [{}, 0]])) {
+                await reset();
+                await IOUtils.writeUTF8(path, JSON.stringify(Object.assign({ version: 4, windows: [] }, own)));
+                await start(1);
+                assert.lengthOf(calls, n, JSON.stringify(own));
+                Zotero.Prefs.set(PREF, mark || "");
+            }
         });
 
         it("no store, or a broken one: nothing opens", async () => {

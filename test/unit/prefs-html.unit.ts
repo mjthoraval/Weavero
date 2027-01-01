@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { expect } from "chai";
 import { xmlFault } from "../../scripts/check-prefs-html-lib.mjs";
+import { WV_PREFS, prefsTableMethods } from "../../src/modules/prefs-table";
 
 const PAGE = readFileSync("src/prefs.html", "utf8");
 
@@ -25,4 +26,24 @@ describe("src/prefs.html is well formed", () => {
     const bad = ["<a>", "</a>", "<a></b>", "<A></a>", "a & b", "&nbsp;", "&#0;", "<a b=\"1\" b=\"2\"/>", "<a b=\"1\"c=\"2\"/>", "<a b/>", "<a b=1/>", "<a b=\"<\"/>", "<a b=\"&\"/>",
         "<!-- a -- b -->", "<!-- a", "<a", "< a/>", "<svg:a/>", "<a x:b=\"1\"/>", "]]>", "\u0001", "<?x ?>", "<!DOCTYPE a>"];
     for (const s of bad) it("refused: " + JSON.stringify(s), () => { expect(xmlFault(s)).to.not.equal(null); });
+});
+
+// A group's box is half ticked when some of its switches are off. A switch on trial (devOnly) is on in a development build and off
+// in a release: counted, it half ticks the box of everybody who installs the release, and nobody unticked anything.
+describe("the group boxes of Settings count no switch on trial", () => {
+    const groups = [...PAGE.matchAll(/data-l10n-id="weavero-pref-g5-(\w+)"\s+data-wv-switches="([^"]*)"/g)].map((m) => ({ id: m[1], keys: m[2].split(/\s+/).filter(Boolean) }));
+    const def = (key: string, version: string): boolean => prefsTableMethods._wvPrefDefault.value.call({}, key, version);
+
+    it("the five groups, each with its switches, all in the table", () => {
+        expect(groups.map((g) => g.id)).to.deep.equal(["reading", "linksfiles", "literature", "library", "tabswin"]);
+        expect((PAGE.match(/data-wv-switches=/g) || []).length).to.equal(5);
+        for (const g of groups) for (const k of g.keys) expect(k in WV_PREFS, g.id + ": " + k).to.equal(true);
+    });
+
+    for (const g of groups) {
+        it(g.id + ": the same switches on in a release as in a development build", () => {
+            expect(g.keys.filter((k) => WV_PREFS[k].devOnly), "on trial").to.deep.equal([]);
+            for (const v of ["1.4.0", "1.4.0-beta.1"]) expect(g.keys.filter((k) => !def(k, v)), v).to.deep.equal(g.keys.filter((k) => !def(k, "1.4.0-dev.1")));
+        });
+    }
 });

@@ -376,6 +376,7 @@ describe("Weavero — Add, a DOI's record is the one Zotero alone makes", functi
         Zotero.HTTP.request = async (method, url, options = {}) => {
             // The runner's own report of each case goes to this computer.
             if (!/^https:/.test(url)) return origRequest.call(Zotero.HTTP, method, url, options);
+            if (Services.io.offline) throw new /** @type {any} */ (Zotero.HTTP).BrowserOfflineException();
             asked.push({ url, options: { ...options } });
             const a = answers[decodeURIComponent(url.replace(/^https:\/\/doi\.org\//, ""))];
             if (during) await during();
@@ -487,6 +488,23 @@ describe("Weavero — Add, a DOI's record is the one Zotero alone makes", functi
             assert.isNotOk(job.item, k);
             assert.lengthOf(asked, 2, k + ": once each");
         }
+    });
+
+    it("Zotero set offline: said in Zotero's words, for a DOI, an arXiv ID and a reference without either; Try Again adds the paper once it is back", async function () {
+        answers = { [DOI("article")]: ARTICLE };
+        const was = Services.io.offline, words = Zotero.getString("general.browserIsOffline", Zotero.appName), to = { libraryID: MY, collectionID: null }, jobs = [];
+        assert.include(words, Zotero.appName, "fixture: Zotero's sentence");
+        Services.io.offline = true;
+        try {
+            for (const ids of [{ doi: DOI("article"), arxiv: "" }, { doi: "", arxiv: "2101.00031" },
+                { doi: "", arxiv: "", ref: "Rivera NK, Zhang Y, Okafor A. 2011. Effect of chamber pressure on the breakup of a liquid sheet. Exp. Fluids 51:483-91" }]) jobs.push(await wv._wvAmAdd(win, ids, "", to));
+        }
+        finally { Services.io.offline = was; }
+        assert.deepEqual(jobs.map((j) => [j.error, !!j.retry]), jobs.map(() => [words, true]));
+        assert.lengthOf(asked, 0);
+        await wv._wvAmAgain(jobs[0]);
+        if (jobs[0].item) made.push(jobs[0].item);
+        assert.equal(jobs[0].state, "saved", jobs[0].error);
     });
 
     it("a fault of ours in the asking: Zotero asks by itself, and the paper is added", async function () {

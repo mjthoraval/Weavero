@@ -12,8 +12,8 @@ paths:
 Every `fix:` commit message states which regression guard now covers the
 behaviour ("Guard: test/popups.spec.js", "Guard: live suite greyPairs
 census", "Guard: manual-only — docs/taskbar-overlay-testing.md") or the
-written exemption. /release audits this; /bugfix Step 6 is where the guard
-gets created.
+written exemption and its reason. `npm run check:fixes` audits this at the merge
+and at the release; /bugfix Step 6 is where the guard gets created.
 
 ## Style
 

@@ -3,7 +3,7 @@
 // pack's heading blocks and the parent item's metadata. Pure: the caller reads
 // the pack (lib/outline-sdt.ts) and passes plain data.
 //
-// Rules (MJT 2026-11-24, from his library: IH8CQQBV, Baumeister & Simon 1973,
+// Rules (MJT 2026-11-24, on a scanned paper of 1973:
 // "It uses author names as headers", "missing Part I", "Conclusions should be a
 // top level outline item"; plan work/outline-extraction-plan-notes-2026-11-23.md):
 //  1. a heading that is the item's creators (last names, initials and caps
@@ -24,16 +24,16 @@
 //     becomes a child: Zotero's generator nests a heading whose style is new
 //     on its stack under the previous one (document-worker outline.js
 //     buildOutline, `depth = stack.length`), and a scan's taller OCR box
-//     makes a new style (MJT 2026-11-24, YUM6RVCJ, Prosperetti & Oguz 1993:
+//     makes a new style (MJT 2026-11-24, a scanned review article:
 //     "ACOUSTICS OF IMPACT" under "THEORETICAL ASPECTS"); a real sub-heading
 //     is smaller or styled otherwise. Any label ("4.1.Results", "(a)", "§2",
 //     "1B.4", a bullet) on either side keeps Zotero's nesting;
 //  8. entries that only open a web page (the PDF's own URL bookmarks that
 //     Zotero appends to the outline it generates: "Annual Reviews Online"...)
 //     have no place in the document: left out, a parent of nothing else too;
-//     they stay in Zotero's source (MJT 2026-11-24, YUM6RVCJ);
-//  9. numbering sequences (outline2.7, MJT 2026-11-24: ZHRASH52, Medwin et al.
-//     1992, a scan; S426KUSL, Tsai et al. 2011, born-digital): Roman sections
+//     they stay in Zotero's source (MJT 2026-11-24);
+//  9. numbering sequences (outline2.7, MJT 2026-11-24: one paper of
+//     1992, a scan; one of 2011, born-digital): Roman sections
 //     (I., II., ...) with lettered subsections (A., B., ... starting again
 //     under each Roman) -- Roman at the top, letters one level down, Arabic
 //     numbers and lower-case letters further down, unnumbered headings at the
@@ -41,7 +41,7 @@
 //     is repaired when, and only when, the sequence expects it there; the text
 //     after it is never touched;
 // 10. a numbered entry out of its sequence ("4. Silvervessel" between 2 and 3:
-//     a figure legend, 5XHMXMSG) whose letter case is not the sequence's is
+//     a figure legend, in a scan) whose letter case is not the sequence's is
 //     left out; one signal alone keeps it (a note says so). A number missing
 //     from the sequence ("1. In tro duction" in a paragraph, issue #41's
 //     Sari & Piran arXiv) comes back from the blocks between its neighbours;
@@ -54,12 +54,12 @@
 //     starts with a decimal glued to a word ("8.7and12.1m/s..."), or it reads as
 //     a sentence ("Two possibilities exist:"); a section word never is;
 // 13. a reference-list entry taken for a heading (initials, a year, volume and
-//     page: "MARQUENIE L., Instrum. Pract. 1962 16 45.", 5XHMXMSG), or any
+//     page: "ORBEL L., Invent. Pract. 1962 16 45.", in a scan), or any
 //     unnumbered entry with a year after the references heading, is left out;
 //     a references title Zotero did not list as a heading (a paragraph line)
 //     comes back;
-// 14. run-in headings (outline2.8, MJT 2026-11-24: 4C3CTP2L, Blech 1983, an
-//     ASME scan; FDAZTHDH, Dixit et al. 2026, PRL): a paragraph that starts
+// 14. run-in headings (outline2.8, MJT 2026-11-24: an
+//     ASME scan, a born-digital letter): a paragraph that starts
 //     with a bold lead-in of 2-15 words ending in "." ":" or a dash ("Annular
 //     Plates in a Tilting Mode."), or with a short capitalized phrase and an
 //     em dash ("Phenomenology—We first examine..."), followed by 40+
@@ -71,11 +71,11 @@
 //     first line;
 // 15. cleaned bookmarks (MJT 2026-11-24): a PDF whose heading blocks give no
 //     section but whose own bookmarks are usable (not all labelled alike, as
-//     S426KUSL's) gets them as Extracted -- a single wrapper entry that is
+//     that paper of 2011's) gets them as Extracted -- a single wrapper entry that is
 //     the paper's title removed (its children come up), web links out. The
 //     Embedded source keeps them exactly as the file has them;
 // 16. a reference list with no references heading before it (APS prints
-//     none; 5XHMXMSG's scan lost it) gets a top-level "References" entry
+//     none; a scan lost it) gets a top-level "References" entry
 //     (`meta.labels.references`, the UI's language) at its first entry: a run
 //     of 4+ entries in the second half of the document -- bracketed or
 //     numbered with a year, or a citation's shape -- most of them with a year
@@ -94,7 +94,7 @@
 //     is otherwise the heading's (outline2.10, MJT 2026-11-24);
 // 18. a book's printed Contents page (outline2.12, MJT 2026-11-24: "Ok to
 //     rebuild the Contents-page chapters with the rule above", after
-//     YX7EPSV9, Barenblatt, opened at its Contents page): in a document of
+//     a book opened at its Contents page): in a document of
 //     more than 60 pages, a "Contents" title in its first 15 % of pages and
 //     the "title .... page" entries after it (full section numbers kept;
 //     "CHAPTER 2" joined with its title line; a line without a page number
@@ -122,11 +122,11 @@
 //     where the PDF has GOOD bookmarks of its own (rule 19: theirs win). Each entry
 //     sits on the block showing its title (the block's box when the block is
 //     about the title's length or a heading, else its first line), else on
-//     the page top;
+//     the page top; a title in pieces or misread: wvTocLate;
 // 19. GOOD bookmarks are Extracted's skeleton (outline2.13, MJT 2026-11-24 on
-//     YX7EPSV9, Barenblatt: "the Extracted outline is worse than the Embedded
-//     one. Is it possible to prevent this from happening?", and QCTQJ9ZR,
-//     Burke et al.): bookmarks are good when not all one label, fewer than
+//     a book: "the Extracted outline is worse than the Embedded
+//     one. Is it possible to prevent this from happening?", and
+//     another book): bookmarks are good when not all one label, fewer than
 //     20 % of them anchor names ("s1", "d3"), not page or block marks (a
 //     scan's "Page 2", "Page 3" ... or one on every paragraph: no outline at
 //     all, rules 14-15 neither; refkeys K3 2026-12-15), at least two with a page, in
@@ -141,11 +141,12 @@
 //     none before the first bookmark, none in front matter (Title page,
 //     Copyright, Contents, Preface...), only appendices and back matter after
 //     References or in an Index, none that is the bookmark's own heading or
-//     an unlabeled piece of it ("of Caffeine in Sport"). Embedded stays the
+//     an unlabeled piece of it ("of Caffeine in Sport"; a scan's lost spaces:
+//     wvOlTitleAlike). Embedded stays the
 //     file's; the 2.8 cleaned bookmarks (rule 15) are the case with no
 //     heading to fill in; rule 18 applies only without good bookmarks;
 // 20. a heading line that goes on with the one above it is joined to it
-//     (outline2.13, QCTQJ9ZR: "Finding Caffeine" / "in Our Diets"): the next
+//     (outline2.13, a book's "Finding Caffeine" / "in Our Diets"): the next
 //     heading block on the same page, just below, the same line height (15 %),
 //     unlabeled, starting in lower case or with a connector ("of", "in",
 //     "and"...), or the line above ending with one, an article or a comma;
@@ -153,7 +154,7 @@
 //     is no entry, nor two lower-case letters (OCR's "kk"), nor a heading
 //     whose very text stands in the top or bottom 10 % of a page within two
 //     pages of the same text there, not taller (a chapter's running header,
-//     YX7EPSV9's "0. Introduction");
+//     a book's "0. Introduction");
 //  plus page furniture: a heading text repeated in the top or bottom 18% of a
 //  page on >= 30% of pages (at least 3), or on >= 50% of pages anywhere, is a
 //  running header (the repetition rule of zotero-TOC, MIT licence,
@@ -166,7 +167,7 @@
 
 import { wvRefListIsTitle } from "./ref-list";
 import { wvOutlineURL } from "./links";
-import { romanValue, toRoman, wvTocAfter, wvTocOwnNumber, wvTocResumes, wvTocAround, wvTocMissed, ENTRY_START, wvTocKind, wvTocBeside, wvTocWrapped, PAGE_AT_END, wvOlOwnSection, NUM_WORDS } from "./outline-numbers";
+import { romanValue, toRoman, wvOlAlike, OWN_NUMBER, wvOlNumberOf, wvOlTitleAlike, wvTocLate, wvTocAfter, wvTocOwnNumber, wvTocResumes, wvTocAround, wvTocMissed, ENTRY_START, wvTocKind, wvTocBeside, wvTocWrapped, PAGE_AT_END, wvOlOwnSection, NUM_WORDS } from "./outline-numbers";
 import type { WvTocLines } from "./outline-numbers";
 
 /** One outline node, as the Outline panel renders it. */
@@ -368,7 +369,7 @@ export function wvOlLead(b: any): { lead: string; style: string; line: number[] 
             if (!/\S/.test(runs[k].text)) { lead += runs[k].text; continue; }
             // Rule 2.15 (a): a bold lead goes on over bold-italic runs -- the
             // maths inside a section title, SIAM's "3. Asymptotic solution for
-            // *t* 1: Structure and matching." (KLAIR2XT). A lead that starts
+            // *t* 1: Structure and matching."). A lead that starts
             // bold-italic still stops at the change (the 2.8 case, "P =").
             if (kind(runs[k]) !== style && !(style === "b" && kind(runs[k]) === "bi")) break;
             lead += runs[k].text;
@@ -753,6 +754,8 @@ export interface WvOlTocEntry {
     /** The page index the printed page maps to (null: none). */
     pageIndex: number | null;
     landed: boolean;
+    /** Landed on a title in pieces or misread (wvTocLate): shown, but not counted for the choice of the source. */
+    late?: boolean;
     position: { pageIndex: number; rects: number[][] } | null;
 }
 
@@ -823,7 +826,7 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
         }
         const t = String(b.text || "").trim();
         // A heading that ends the Contents (List of figures, Preface...); the
-        // Contents title again is its running header on the next page (8A6JDUIL).
+        // Contents title again is its running header on the next page.
         if ((b.type === "heading" || b.type === "paragraph") && t.length <= 40 && !/\d\s*$/.test(t)) {
             if (TOC_END.test(wvOlNorm(t))) { if (raw.length || buf.length) break; continue; }
             if (TOC_TITLES.test(wvOlNorm(t))) continue;
@@ -835,7 +838,7 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
             // spaced; then (after a line without a page number is joined
             // with this one) a label's numeral tied to its word, never a page.
             // OCR's "Chapter I V." / "VII I." read as one numeral when it is one;
-            // its "1. 5 The Second Variation" as 1.5 (FETCAYWF).
+            // its "1. 5 The Second Variation" as 1.5.
             let s = String(it || "").replace(/(\p{L})[¬­]\s*(\p{L})/gu, "$1$2")
                 .replace(/^(\s*\d{1,2})\.\s(\d{1,2})(?=\s+\p{Lu})/u, "$1.$2")
                 .replace(/\b(chapter|chapitre|part|partie)\s+([IVX]{1,3})\s([IVX]{1,3})(?=\s?[.:])/gi, (m0, w, a, b) => romanValue(a + b) ? w + " " + a + b : m0)
@@ -848,8 +851,8 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
             let joined = 0;
             if (pending && !startsLabel(s)) { s = pending + " " + s; joined = pendLines; }
             // A labeled line without a page number before the next labeled one
-            // ("Chapter 3 Kinematics" / "1. Introduction 50", XUQSXZPJ; "5 Single
-            // drop impingement..." / "5.1 ... 107", 8A6JDUIL): the next one's page
+            // ("Chapter 3 Kinematics" / "1. Introduction 50"; "5 Single
+            // drop impingement..." / "5.1 ... 107"): the next one's page
             // (the landing check decides).
             else if (pending && startsLabel(pending + " ") && /\p{L}{3}/u.test(pending)) head = pending;
             pending = ""; pendLines = 0;
@@ -910,19 +913,19 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
     }
     if (buf.length) flush();
     // Too few letters ("Line ...••••36" keeps "Line": the landing decides).
-    // The Contents' running header ("8 CONTENTS", AHB28M8B) is no entry.
+    // The Contents' running header ("8 CONTENTS") is no entry.
     const parsedAll = raw.filter((e) => e.title.replace(/[^\p{L}]/gu, "").length >= 3 && !TOC_TITLES.test(wvOlNorm(e.title.replace(TOC_LABEL, ""))));
     if (parsedAll.length < 3) return { contentsPage: titlePage, parsed: parsedAll.length, landed: 0, mapping: "", pass: false, entries: [] };
 
     // Labels and levels.
     const ks = parsedAll.map((e) => wvTocKind(e.title));
-    // "B Comparison of..." before "B.1 ...": an appendix (8A6JDUIL, K7IKEXJK).
+    // "B Comparison of..." before "B.1 ...": an appendix.
     for (let j = 0; j < ks.length; j++) {
         const m = /^\s*([A-Z])\s+\p{Lu}/u.exec(parsedAll[j].title);
         const nx = ks.slice(j + 1).find((k) => k.kind !== "none");
         if ((ks[j].kind === "none" || ks[j].kind === "roman") && m && nx && nx.kind === "num" && nx.parts[0] === m[1]) ks[j] = { kind: "appendix", parts: [m[1]] };
     }
-    // "C." after "B." is a letter, not Roman 100 (EV2CTTQD: A. B. C. under II.).
+    // "C." after "B." is a letter, not Roman 100 (A. B. C. under II.).
     let lastLetter = "";
     for (let j = 0; j < ks.length; j++) {
         const lab = (/^\s*([A-Za-z])[.)]\s/.exec(parsedAll[j].title) || [])[1] || "";
@@ -939,7 +942,7 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
     for (const k of ks) if (k.kind === "num" && k.parts.length === 1) { const v = Number(k.parts[0]); if (v <= lastSingle) restarts++; lastSingle = v; }
     const numUnder = (chapterWords && ks.some((k, j) => j > firstChapter && k.kind === "num" && k.parts.length === 1)) || restarts >= 2;
     const romanUnder = chapterWords && ks.some((k, j) => j > firstChapter && k.kind === "roman" && k.parts.length === 1);
-    // Roman chapters without "Chapter" (rule 9's order): Roman > letters > Arabic (EV2CTTQD: VIII. > A. > 1.).
+    // Roman chapters without "Chapter" (rule 9's order): Roman > letters > Arabic (VIII. > A. > 1.).
     const romanDoc = !chapterWords && ks.filter((k) => k.kind === "roman" && k.parts.length === 1).length >= 2;
     const repeated = new Map<string, number>();
     for (let j = 0; j < parsedAll.length; j++) if (ks[j].kind === "none") { const n = wvOlNorm(parsedAll[j].title); repeated.set(n, (repeated.get(n) || 0) + 1); }
@@ -1051,7 +1054,7 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
     // Only when the best offset stands for something on its own (DRIFT_MIN_HIT
     // entries and DRIFT_MIN_SHARE of the numbered ones): a Contents whose page
     // numbers are all wrong has a "best" offset landing one entry by chance, and
-    // landing the rest near it passed the 60 % gate (M23V7W4X's guard, dv21a,
+    // landing the rest near it passed the 60 % gate (a book's guard, dv21a,
     // 2026-12-16). Measured on the outline keys, the ztb and OA packs: the
     // books that drift land 56 % or more on their best offset alone (r4books-33
     // 28 / 50 the lowest).
@@ -1083,7 +1086,8 @@ export function wvOlContents(blocks: WvOlBlock[], pages: any[]): WvOlToc | null 
             }
         }
     }
-    const till = Math.min(titlePage + 21, ...entries.map((e) => (e.landed && e.pageIndex != null && e.pageIndex > titlePage ? e.pageIndex : Infinity)));
+    wvTocLate(entries, byPage, normB, (e) => wvOlNorm(e.title.replace(TOC_LABEL, "")), (rects) => wvOlPosFromPageRects(rects, pageCount));
+    const till = Math.min(titlePage + 21, ...entries.map((e) => (e.landed && !e.late && e.pageIndex != null && e.pageIndex > titlePage ? e.pageIndex : Infinity)));
     const said = all.of.filter((_l, k) => k >= ti && all.page[k] < till).flat().map((x) => wvOlNorm(x.replace(/[^\p{L}\p{N}]+/gu, " "))).join(" | ");
     return { contentsPage: titlePage, parsed: entries.length, landed, mapping: useLabels ? "page labels" : "offset " + best.off,
         pass: entries.length >= 3 && landed >= 0.6 * entries.length, entries, said };
@@ -1094,7 +1098,7 @@ const SHORT_WORDS = new Set(["a", "i", "o", "e", "y", "à", "an", "am", "as", "a
     "of", "on", "or", "so", "to", "up", "us", "we", "la", "le", "de", "du", "en", "et", "un", "au", "ce", "il", "ne", "se", "sa", "es", "el", "al",
     "im", "zu", "um", "da", "ab", "ou", "où", "ni", "ma", "mi", "tu", "va", "vs"]);
 
-/** Rule 21 (outline2.14, MJT 2026-11-24, 9UZMEV2M: "III. R esult s and
+/** Rule 21 (outline2.14, MJT 2026-11-24, a scan's "III. R esult s and
  *  Discussion"): a space inside a word closed. Up to three pieces, one of
  *  them one or two letters long and not a word of its own (SHORT_WORDS), are
  *  one word when the document's own paragraphs write that word (`vocab`,
@@ -1260,7 +1264,7 @@ export function wvOlCleanLabel(t: string): string {
 }
 
 /** Rule 19: front and back matter a publisher's bookmark may name: Weavero's
- *  headings are never filled into their pages (QCTQJ9ZR: "Human Kinetics"
+ *  headings are never filled into their pages (a book's "Human Kinetics"
  *  under Title page). */
 const NO_FILL = /^(?:cover|front ?matter|half ?title( page)?|title( page)?|copyright( page)?|imprint|dedication|epigraph|frontispiece|series( page| list)?|praise( for)?.*|contents|table of contents|brief contents|detailed contents|preface|foreword|prologue|list of (?:figures|tables|abbreviations|symbols|illustrations|contributors)|about the authors?|about this book|back ?matter|end ?matter)$/;
 /** Rule 19: a reference list or an index: only appendices and back matter are filled in after it. */
@@ -1313,7 +1317,7 @@ export function wvOlGoodBookmarks(items: any[], pageCount: number, pageOfRef?: (
     w(items);
     if (flat.length > 1 && flat.every((it) => wvOlNorm(it.title) === wvOlNorm(flat[0].title))) return false;
     // Labels that are the PDF's internal anchors ("s1", "d3", "s3B1", "f2":
-    // YX2VNV67, E7GR9W3T, 3FGNK2WV) are no outline: not good with 20 % of them.
+    // in three papers) are no outline: not good with 20 % of them.
     // A publisher's in capitals too ("SEC1", "T1", "S3B1", "Table1"): only its own words, since a paper on genes has
     // a fifth of its sections named "CYP1A2", "ABCG2" (2026-12-27).
     const anchor = (t: string) => wvOlIdLabel(t) || /^(?:(?:SEC(?:T|TION)?|FIG(?:URE)?|TAB(?:LE)?|TBL|EQU?|BIB|REF|CR|PAR|FN|(?:DATA|F)?LINK)\d[\w.:-]*|(?:[SFTBCDR]\d+)+[A-Z]?)$/i.test(t.trim());
@@ -1334,6 +1338,23 @@ export function wvOlGoodBookmarks(items: any[], pageCount: number, pageOfRef?: (
     return ordered >= 0.9 * (pages.length - 1) && lo <= 0.2 * pageCount && hi - lo + 1 >= 0.5 * pageCount;
 }
 
+/** A bookmark with those under it. */
+interface Mark extends WvOlMarkItem { children?: Mark[] }
+
+/** The bookmark whose place `it` has: its own, else the first one's under it. A bookmark that only groups others ("Part Two", no
+ *  destination) was left out, and its chapters went under the last one before it (2026-12-31). Null: none has a place, or it
+ *  groups the names of the pages only ("Article Contents" over "p. 23", a supplier's), which says nothing. */
+function placedMark(it: Mark, page: (it: Mark) => number | null): Mark | null {
+    if (page(it) != null) return it;
+    const kids: Mark[] = (it && it.children) || [], names = kids.map((c) => String((c && c.title) || "").replace(/[[\]]/g, "").trim().toLowerCase());
+    if (names.every((t) => { const m = /^(\p{L}+)\.?\s*(?:\d+|[ivxlc]+)$/u.exec(t); return t === "unnumbered" || (!!m && PAGE_WORDS.test(m[1])); })) return null;
+    // Numbers alone: the pages' where they go up by one, each on the page of the one before or on the next; else chapters'.
+    const at = kids.map(page), by1 = (k: number) => Number(names[k]) - Number(names[k - 1]) === 1 && at[k] != null && at[k - 1] != null && [0, 1].includes((at[k] as number) - (at[k - 1] as number));
+    if (kids.length > 2 && names.every((t, k) => /^\d+$/.test(t) && (!k || by1(k)))) return null;
+    for (const c of kids) { const p = placedMark(c, page); if (p) return p; }
+    return null;
+}
+
 /** Rule 18: the Contents' kept entries as an outline -- a section whose chapter
  *  was not kept, or is missing from the Contents (its sections numbered from 1
  *  again), goes up one level; a level is never skipped. */
@@ -1343,10 +1364,10 @@ function tocTree(toc: WvOlToc): WvOlNode[] {
     let prev = -1, cur: { num: string | null; kept: boolean } | null = null, lastSec = 0, partUp = 0;
     for (const e of toc.entries) {
         const kept = e.landed && !!e.position;
-        // Under a Part that was not kept, everything goes up one level (QAH788DY).
+        // Under a Part that was not kept, everything goes up one level.
         if (e.kind === "part") { partUp = kept ? 0 : 1; cur = null; }
         // An unkept chapter-level line repeating the kept chapter's number
-        // (OCR's "3. I Constants of Motion" for 3.1, FETCAYWF) is not a new chapter.
+        // (OCR's "3. I Constants of Motion" for 3.1) is not a new chapter.
         if (e.chapter && !(!kept && cur && cur.kept && cur.num && e.parts[0] === cur.num)) { cur = { num: e.parts[0] || null, kept }; lastSec = 0; }
         else if (e.kind === "letter") lastSec = 0;
         else if ((e.kind === "num" || e.kind === "roman") && e.parts.length === 1 && e.level > 0) {
@@ -1358,7 +1379,7 @@ function tocTree(toc: WvOlToc): WvOlNode[] {
         let level = e.kind === "part" ? e.level : Math.max(0, e.level - partUp);
         if (!e.chapter && level > 0 && e.kind !== "part") {
             // (An unnumbered chapter -- an edited volume's "INTEGRATION OF ...
-            // Rolf Isermann" -- takes the sections after it, W65XGWST.)
+            // Rolf Isermann" -- takes the sections after it.)
             const orphan = !cur || ((e.kind === "num" || e.kind === "roman") && e.parts.length > 1 ? !(cur.kept && (cur.num === e.parts[0] || cur.num === null)) : !cur.kept);
             if (orphan) level--;
         }
@@ -1442,7 +1463,7 @@ const CONNECTORS = new Set(["and", "et", "und", "y", "e", "with", "mit", "avec",
 const JOIN_START = new Set(["of", "in", "and", "for", "to", "on", "with", "from", "by", "at", "as", "or", "&", "into", "under", "over", "between", "within", "versus", "vs",
     "de", "du", "des", "et", "en", "au", "aux", "und", "von", "im", "zur", "zum"]);
 const JOIN_END = new Set(["a", "an", "the", "la", "le", "les", "der", "die", "das", "ein", "eine"]);
-/** Entries that are only a connector ("or" @18, "and" @38 in YX7EPSV9: OCR fragments). */
+/** Entries that are only a connector ("or" @18, "and" @38 in one book: OCR fragments). */
 const CONNECTOR_ONLY = /^(?:or|and|of|the|in|on|for|to|a|an|with|by|at|as|et|ou|und|oder|de|la|le|les|du|des)$/;
 const ROMAN = /^[ivxlcdm]+$/i;
 
@@ -1452,7 +1473,7 @@ const ROMAN = /^[ivxlcdm]+$/i;
  *  OCR's doubled period after one ("1.2.. Vérification", an old French scan)
  *  is one period. Only a number with a dot and a capitalised word of three
  *  letters or more: "3D", "2.5Ga", "1.2kV" stay as they are (refkeys K3,
- *  2026-12-15: 25 headings of X9433XXJ, 7 of r5old-158). */
+ *  2026-12-15: 25 headings of one thesis, 7 of an old paper). */
 export function wvOlFixOcr(title: string): string {
     return String(title)
         .replace(/^(\s*)[pf]art(\s+)([ivxlcdm]+)(?=$|[^a-z])/i, (_m, a, sp, r) => a + "Part" + sp + String(r).toUpperCase())
@@ -1536,8 +1557,8 @@ let buildFp = "";
 export function wvOutlineBuildFp(): string {
     if (buildFp) return buildFp;
     const src = [wvOutlineBuild, wvOlFixOcr, wvOlNumbering, wvOlIsSectionWord, wvOlNorm, wvOlBlockText, wvOlPosFromPageRects, partChapter,
-        romanValue, toRoman, wvTocAfter, wvTocOwnNumber, wvTocResumes, wvTocAround, wvTocMissed, ENTRY_START, wvTocKind, wvTocBeside, wvTocWrapped, PAGE_AT_END, wvOlOwnSection, caseOfText, labelTok, isSentence, isCitation, VERBS_EN, VERBS_FR, VERBS_DE, wvRefListIsTitle, wvOlLead, wvOlRunIns, wvOlRunningHeaders, wvOlCharBoxes, wvOlLostSpaces, glyphGaps, wvOlRefListStart, wvOlRefListStartOf, KERN_PAIRS,
-        wvOlItems, wvOlContents, tocNeedle, tocTree, TOC_TITLES, TOC_END, TOC_LABEL, BOOK_BACK,
+        romanValue, toRoman, wvOlAlike, OWN_NUMBER, wvOlNumberOf, wvOlTitleAlike, wvTocLate, wvTocAfter, wvTocOwnNumber, wvTocResumes, wvTocAround, wvTocMissed, ENTRY_START, wvTocKind, wvTocBeside, wvTocWrapped, PAGE_AT_END, wvOlOwnSection, caseOfText, labelTok, isSentence, isCitation, VERBS_EN, VERBS_FR, VERBS_DE, wvRefListIsTitle, wvOlLead, wvOlRunIns, wvOlRunningHeaders, wvOlCharBoxes, wvOlLostSpaces, glyphGaps, wvOlRefListStart, wvOlRefListStartOf, KERN_PAIRS,
+        wvOlItems, wvOlContents, tocNeedle, placedMark, tocTree, TOC_TITLES, TOC_END, TOC_LABEL, BOOK_BACK,
         wvOlGoodBookmarks, wvOlPageMarkBookmarks, PAGE_WORDS, wvOlFileLabel, wvOlCleanLabel, wvOlIdLabel, NO_FILL, REFS_RANGE, CONNECTOR_ONLY, JOIN_START, JOIN_END,
         wvOlSpaceGaps, wvOlCloseSpaces, wvOlOcrWords, OCR_SHORT, OCR_LOOK, wvOlCutGarble, SHORT_WORDS,
         wvOlSectionLabel, runInStopEnv, wvOlRunInChain, APPENDIX_RUNIN, CREDIT_ROLE, PUBLISHER_BADGE, wvOlGlyphWidths,
@@ -1732,11 +1753,11 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     }
 
     // Rule 20: a heading line that goes on with the previous one (outline2.13,
-    // MJT 2026-11-24, QCTQJ9ZR: "Finding Caffeine" / "in Our Diets") is joined
+    // MJT 2026-11-24, a book's "Finding Caffeine" / "in Our Diets") is joined
     // to it: the next block on the same page, just below it, the same line
     // height, unlabeled, and starting in lower case or with a connector -- or
     // the line before ending with one ("... BY DEPOSITION OF" / "DROPLETS ON A
-    // SURFACE", EHBJ246M).
+    // SURFACE").
     const boxOf = (e: Entry): number[] | null => {
         const b = e.ref == null ? null : byIdx.get(e.ref);
         const pr = b && b.type === "heading" && Array.isArray(b.pageRects) && b.pageRects[0];
@@ -1754,7 +1775,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         const ha = pa[4] - pa[2], hc = pc[4] - pc[2];
         if (!(ha > 0 && hc > 0 && Math.abs(ha - hc) <= 0.15 * Math.max(ha, hc) && pc[4] <= pa[2] + 0.2 * ha && pa[2] - pc[4] <= 1.2 * ha)) continue;
         if (partChapter(c.title) || wvOlNumbering(c.title).length || labelTok(c.title) || /[.:;!?]$/.test(a.title) || isSentence(a.title + " " + c.title)) continue;
-        // A credit line under a heading is no part of it (R6WPQD9Y: "6.1 Cloques
+        // A credit line under a heading is no part of it ("6.1 Cloques
         // mouillées" / "réalisé avec Sébastien Réau et Benoît Roman").
         if (/^(?:r[ée]alis[ée]e?s?|en collaboration|in collaboration|joint work|work done)(?![\p{L}])/iu.test(c.title)) continue;
         const first = (c.title.split(/\s+/)[0] || ""), last = (a.title.split(/\s+/).pop() || "");
@@ -1775,7 +1796,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     }
 
     // Running headers: the same text near the top or bottom of many pages;
-    // and (outline2.13, YX7EPSV9's "0. Introduction" at the top of pages 28
+    // and (outline2.13, a book's "0. Introduction" at the top of pages 28
     // and 30) a heading whose very text stands in the top or bottom 10 % of
     // two pages or more.
     const running = wvOlRunningHeaders(blocks, pages);
@@ -1912,7 +1933,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     }
 
     // Rule 9: OCR's "1." for the first Roman section, the entry just before
-    // "II." (outline2.14, 9UZMEV2M: "1. Introduction" / "II. Experimental
+    // "II." (outline2.14, a scan's "1. Introduction" / "II. Experimental
     // Procedures"), read "I." when no "I." exists.
     {
         const k2 = entries.findIndex((e) => !e.drop && /^\s*II\.\s/.test(e.title));
@@ -2115,9 +2136,9 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         const base = wrapper ? ownFlat.filter((x) => x.it !== wrapper).map((x) => ({ it: x.it, depth: x.depth - 1 })) : ownFlat;
         entries.length = 0;
         for (const { it, depth } of base) {
-            const pos = it.target && it.target.position;
-            if (!(pos && Number.isInteger(pos.pageIndex) && pos.pageIndex >= 0 && pos.pageIndex < pageCount)) continue;        // rule 8
-            const e = mk(it.title, null, it.target, null, depth, false);
+            const by = placedMark(it, (x) => { const pos = x && x.target && x.target.position; return !!pos && Number.isInteger(pos.pageIndex) && (pos.pageIndex as number) >= 0 && (pos.pageIndex as number) < pageCount ? pos.pageIndex as number : null; });
+            if (!by) continue;        // rule 8
+            const e = mk(it.title, null, by.target, null, depth, false);
             e.title = e.title.replace(/\s+/g, " ").trim();
             e.level = depth;
             entries.push(e);
@@ -2290,7 +2311,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         (parents[e.level] || root).push(node);
         parents[e.level + 1] = node.items;
     }
-    // Rule 19 (outline2.13, MJT 2026-11-24 on YX7EPSV9: "the Extracted
+    // Rule 19 (outline2.13, MJT 2026-11-24 on a book: "the Extracted
     // outline is worse than the Embedded one. Is it possible to prevent this
     // from happening?"): GOOD bookmarks (wvOlGoodBookmarks) are Extracted's
     // skeleton, at the publisher's own destinations. A file-name label takes
@@ -2345,19 +2366,57 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         // "2 Methods" low in the left one; review 2026-12-23).
         const before = (s: Sk, e: Entry, page: number, y: number): boolean => s.page < page
             || (s.page === page && (sideBySide(s, e) ?? s.y >= y - 2));
+        // A heading that says a bookmark's title, the label aside; the bookmark's label alone ("Part Two"): one that starts with it.
+        const says = (mark: string, head: string): boolean => {
+            const sn = wvOlNorm(mark.replace(TOC_LABEL, "")), en = wvOlNorm(head.replace(TOC_LABEL, "")), mn = wvOlNorm(mark), hn = wvOlNorm(head);
+            return !!mn && (mn === hn || (sn ? sn === en || wvOlTitleAlike(mark, head, sn, en, wvOlNorm) : hn.startsWith(mn + " ")));
+        };
+        const taken = new Set<number>();   // headings a bookmark without a place took: never filled in as well
         for (const { it, depth } of base) {
-            const ref = Array.isArray(it.ref) && Number.isInteger(it.ref[0]) ? it.ref[0] : null;
+            const refOf = (x: Mark): number | null => (Array.isArray(x.ref) && Number.isInteger(x.ref[0]) ? x.ref[0] : null);
             // Its destination, else (Zotero 10.0.8) the heading block Zotero found for it.
-            const dp = it.target && it.target.position && Number.isInteger(it.target.position.pageIndex) ? it.target.position.pageIndex : ref != null ? pageOfBlock(ref) : null;
-            if (dp == null || dp < 0 || dp >= pageCount) continue;              // rule 8
+            const pageAt = (x: Mark): number | null => { const r = refOf(x); return x.target && x.target.position && Number.isInteger(x.target.position.pageIndex) ? x.target.position.pageIndex as number : r != null ? pageOfBlock(r) : null; };
+            const paged = (x: Mark): number | null => { const p = x ? pageAt(x) : null; return p != null && p >= 0 && p < pageCount ? p : null; };
+            const by = placedMark(it, paged);
+            if (!by) continue;              // rule 8
+            // One without a place whose title is a heading between the bookmark before it and its first chapter (a page with the
+            // part's title alone) has that one's: it stood there once more, under the chapter before. After that bookmark in the
+            // text, and never its own heading ("Results", then a part "Results").
+            const last = sk.length ? sk[sk.length - 1] : null;
+            const after = (k: Entry): boolean => { const p = last && posOf(k), y = p && p.rects[0] ? p.rects[0][3] : Infinity; return !last || (last.at != null ? (k.ref as number) > last.at : before(last, k, k.page as number, y) && !(k.page === last.page && says(last.node.title, k.title))); };
+            // The title can stand in two headings that follow each other. The last one that says it, never on a page that names its
+            // first chapter too: the contents'. None: the place its first bookmark finds in the same way.
+            const first = pageAt(by) as number, chapter = wvOlNorm(String(by.title).replace(TOC_LABEL, "")), contents = new Map<number, boolean>();
+            const isContents = (p: number): boolean => {
+                if (p === first || !chapter) return false;
+                let c = contents.get(p);
+                if (c === undefined) contents.set(p, c = (blocks || []).some((b) => !!b && pageOfBlock(b.i) === p && (" " + wvOlNorm(b.text) + " ").includes(" " + chapter + " ")));
+                return c;
+            };
+            const headOf = (x: Mark): Entry | undefined => {
+                if (x === by) return undefined;
+                const t = String(x.title), can = (k: Entry | undefined): k is Entry => !!k && k.ref != null && k.page != null && k.page <= first;
+                for (let i = kept.length - 1; i >= 0; i--) {
+                    const k = kept[i], n = kept[i + 1];
+                    if (!can(k) || !after(k)) continue;
+                    const both = !says(t, k.title) && can(n) && n.page === k.page && says(t, k.title + " " + n.title);
+                    if ((!both && !says(t, k.title)) || isContents(k.page as number)) continue;
+                    if (x === it) { taken.add(k.ref as number); if (both) taken.add(n.ref as number); }
+                    return k;
+                }
+                const next = (x.children || []).find((c) => placedMark(c, paged));
+                return next ? headOf(next) : undefined;
+            };
+            const head = headOf(it);
+            const ref = head ? head.ref : refOf(by), target = head ? head.target : by.target, dp = head ? head.page as number : pageAt(by) as number;
             const pos0 = { pageIndex: dp };
             if (wvOlIdLabel(it.title) && !(it.children && it.children.length)) continue;   // an anchor's name ("datalink4"); never a parent, whose entries would go under the one before
             let title = String(it.title).replace(/\s+/g, " ").trim();
-            let e = mk(title, ref, it.target, null, depth, false);
+            let e = mk(title, ref, target, null, depth, false);
             // A bookmark without its section's number, the heading on its page
             // with it ("Governing equations..." / "2.1. Governing equations..."):
-            // the number goes before the publisher's words (USVAWUW3, PI9N9C6W).
-            const NUM = /^\s*((?:\d+(?:\.\d+)*\.?|[IVXLC]+\.|[A-Z]\.)(?:\s+|(?=\p{Lu})))/u;   // glued too: "1.1Motivations" (X9433XXJ)
+            // the number goes before the publisher's words.
+            const NUM = /^\s*((?:\d+(?:\.\d+)*\.?|[IVXLC]+\.|[A-Z]\.)(?:\s+|(?=\p{Lu})))/u;   // glued too: "1.1Motivations"
             if (!wvOlFileLabel(title) && !NUM.test(title) && !partChapter(title)) {
                 const bn = wvOlNorm(title);
                 const h = kept.find((k) => k.page != null && Math.abs(k.page - pos0.pageIndex) <= 1 && NUM.test(k.title) && wvOlNorm(k.title.replace(NUM, "")) === bn);
@@ -2371,7 +2430,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
                     const pb = byIdx.get(h.i - 1);
                     const lab = pb && pb.type === "heading" && pageOfBlock(pb.i) === pageOfBlock(h.i) && /^\s*(?:(?:chapter|part|appendix)\s+)?(?:\d+|[IVXLC]+|[A-Z])\.?\s*$/i.test(pb.text) ? pb.text.trim() + " " : "";
                     title = lab + String(h.text).replace(/\s+/g, " ").trim();
-                    e = mk(title, h.i, it.target, null, depth, false);
+                    e = mk(title, h.i, target, null, depth, false);
                 }
                 else title = clean || title;
             }
@@ -2380,20 +2439,20 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             const node: WvOlNode = { title, url: null, position: p, href: null, items: [] };
             const own = wvOlNorm(wvOlFileLabel(it.title) ? wvOlCleanLabel(it.title) : it.title);
             // After back matter (Acknowledgements, References...) what is filled
-            // in goes beside it, not under it (YCHBKLJ4's appendices).
+            // in goes beside it, not under it (a paper's appendices).
             sk.push({ node, depth, page: p ? p.pageIndex : pos0.pageIndex, y: p && p.rects[0] ? p.rects[0][3] : Infinity, at: headAt(title, pos0.pageIndex),
                 nofill: REFS_RANGE.test(own) ? "refs" : NO_FILL.test(own) ? "front" : "", flat: REFS_RANGE.test(own) || BACK_MATTER.has(own), after: [], fill: [] });
         }
         let filled = 0;
         for (const e of kept) {
             const p = posOf(e);
-            if (!p) continue;
+            if (!p || (e.ref != null && taken.has(e.ref))) continue;
             const y = p.rects[0] ? p.rects[0][3] : Infinity;
             let owner = -1;
             for (let k = 0; k < sk.length; k++) if (before(sk[k], e, p.pageIndex, y)) owner = k;
             if (owner < 0 || sk[owner].nofill === "front") continue;
             // After References or in an index: an appendix and back matter
-            // only, never the list's own lines (YCHBKLJ4's annexes).
+            // only, never the list's own lines (a paper's annexes).
             if (sk[owner].nofill === "refs" && !(labeled(e.title) || wvOlIsSectionWord(e.title) || BACK_MATTER.has(wvOlNorm(e.title)) || /^\s*(?:annex|appendi|declaration|supplement)/i.test(e.title))) continue;
             // The bookmark's own heading (its title, label aside), or an
             // unlabeled piece of it ("of Caffeine in Sport"); a numbered
@@ -2403,7 +2462,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
             if (!en || sk.some((s) => {
                 if (Math.abs(s.page - p.pageIndex) > 1) return false;
                 const sn = wvOlNorm(s.node.title.replace(TOC_LABEL, ""));
-                return sn === en || (piece && (" " + wvOlNorm(s.node.title) + " ").includes(" " + en + " "));
+                return sn === en || wvOlTitleAlike(s.node.title, e.title, sn, en, wvOlNorm) || (piece && (" " + wvOlNorm(s.node.title) + " ").includes(" " + en + " "));
             })) continue;
             sk[owner].fill.push({ title: e.title, pos: p, level: e.level });
             filled++;
@@ -2441,8 +2500,8 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
     }
 
     // Rule 18: the book's Contents page, when it finds more of the book's
-    // chapters than Extracted does, and at least 60 % of them (EZ97CKA6, Bird
-    // et al.: 2 of 5 kept, the rest of the book lost). The book's chapters: the Contents'
+    // chapters than Extracted does, and at least 60 % of them (one
+    // textbook: 2 of 5 kept, the rest of the book lost). The book's chapters: the Contents'
     // chapter-level entries with an Arabic page number -- only the numbered
     // ones (Chapter N, N, Roman; appendices aside) when there are two or
     // more. The
@@ -2456,12 +2515,12 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
         if (toc && toc.pass) {
             const all = toc.entries.filter((c) => c.chapter && !c.roman && c.pageIndex != null);
             // (Appendices are not what makes chapters numbered: an edited volume's
-            // unnumbered chapters with Appendix A and B, W65XGWST.)
+            // unnumbered chapters with Appendix A and B.)
             const numbered = all.filter((c) => c.kind === "chapter" || c.kind === "num" || c.kind === "roman");
             const chapters = numbered.length >= 2 ? numbered : all;
             const tops: WvOlNode[] = [];
             // (Under a Part, or under a bare "Chapter 3" whose title Zotero
-            // nested under it: 8A6JDUIL, IZTMRPH2.)
+            // nested under it.)
             for (const n of root) {
                 tops.push(n);
                 if (/^\s*(?:part|partie|teil)\b/i.test(n.title) || /^\s*(?:chapter|chapitre|kapitel)\s*(?:\d+|[ivxlcdm]+|[a-z]+)\s*[.:]?\s*$/i.test(n.title)) tops.push(...n.items);
@@ -2474,7 +2533,7 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
                 const [s, l] = x.length <= y.length ? [x, y] : [y, x];
                 return l.startsWith(s + " ") && s.length >= 0.8 * l.length;
             };
-            const byToc = chapters.filter((c) => c.landed).length;
+            const byToc = chapters.filter((c) => c.landed && !c.late).length;
             const matched = new Set<WvOlNode>();
             let byEx = 0;
             for (const c of chapters) {
@@ -2482,15 +2541,15 @@ export function wvOutlineBuild(catOutline: any[], blocks: WvOlBlock[], pages: an
                 if (n) { matched.add(n); byEx++; }
             }
             // Extracted's own "Chapter N <title>" entries not matched above count
-            // too: chapters the Contents lost or did not land (8A6JDUIL's
+            // too: chapters the Contents lost or did not land (one book's
             // chapters 6, 7, 9; Sedov's VII, VIII, X).
             for (const n of tops) {
                 if (matched.has(n) || !/^\s*(?:chapter|chapitre|kapitel)\s*(?:\d+|[ivxlcdm]+|[a-z]+)\b/i.test(n.title) || bare(n.title).replace(/[^\p{L}]/gu, "").length < 3) continue;
                 byEx++;
             }
             // And the chapters after its last page that its own lines name and its entries do not have.
-            const lastPage = Math.max(-1, ...toc.entries.map((c) => (c.landed && c.pageIndex != null ? c.pageIndex : -1)));
-            byEx += wvTocMissed(tops.filter((n) => !matched.has(n) && !wvOlIsSectionWord(n.title) && !BOOK_BACK.test(wvOlNorm(n.title))), lastPage, toc.said || "", (n) => bare(n), toc.entries.filter((c) => !c.chapter).map((c) => bare(c.title)));
+            const lastPage = Math.max(-1, ...toc.entries.map((c) => (c.landed && !c.late && c.pageIndex != null ? c.pageIndex : -1)));
+            byEx += wvTocMissed(tops.filter((n) => !matched.has(n) && !wvOlIsSectionWord(n.title) && !BOOK_BACK.test(wvOlNorm(n.title))), lastPage, toc.said || "", (n) => bare(n), toc.entries);
             // Its chapters must land too (>= 60 % of them, as its entries): a
             // skeleton with most chapters missing is no chapter level.
             const use = byToc > byEx && byToc >= 0.6 * chapters.length;

@@ -49,6 +49,7 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvLivePlugin } from "../lib/live";
+import { WV_ACCENT_FILL, WV_ACCENT_INK } from "../lib/on-accent";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvInjectStyle, wvRemoveStyle } from "../lib/style";
 import { wvSvgEl } from "../lib/svg";
@@ -264,12 +265,12 @@ interface LfState {
 /** The dropdown chip's tooltip: "Sort order", the field, then what there is to say of the relevance (_wvLfRelNotes). */
 const sortTip = (field: string, notes: string[] = []): string => [wvStr("weavero-lf-sort-button", null, "title"), wvStr("weavero-lf-sort", { field }, "label"), ...notes].join("\n");
 
-/** The tooltip of `els`, at a few rows of the list `kind`, yours first (connections.ts): their order, and with `all` (there is a
- *  "Show All") the whole list's, read when it is pointed at: it can be sorted anew meanwhile. `numbered`: its entries have numbers. */
-export function wvLfShortTip(els: Array<Element | null>, kind: "references" | "citedBy", all: boolean, numbered: boolean): void {
+/** The tooltip of `els`, at a few rows of a list (connections.ts): their order, the whole list's too, as the control in `head`
+ *  says it when it is pointed at. */
+export function wvLfShortTip(els: Array<Element | null>, head: Element): void {
     for (const el of els) {
         if (!el) continue;
-        const say = (): void => { const lp = wvLivePlugin() as unknown as { _wvLfShortTip(k: string, a: boolean, n: boolean): string } | null; if (lp) el.setAttribute("title", lp._wvLfShortTip(kind, all, numbered)); };
+        const say = (): void => { const drop = head.querySelector("." + SORT_DROP), tip = drop && dropTips.get(drop); if (tip) el.setAttribute("title", tip); };
         say();
         el.addEventListener("mouseenter", say);
     }
@@ -427,8 +428,8 @@ collapsible-section > .head > .${WV_LF_SORTBOX}[hidden] { display: none; }
 .wv-lf-chips:empty { display: none; }
 .wv-lf-chip { padding: 1px 8px; border-radius: 10px; background: var(--fill-quinary, rgba(128,128,128,0.15)); font-size: 0.88em; white-space: nowrap; cursor: default; }
 .wv-lf-chip:hover { background: var(--fill-quarternary, rgba(128,128,128,0.25)); }
-.wv-lf-chip[aria-pressed="true"] { background: var(--color-accent, Highlight); color: var(--accent-white, HighlightText); }
-.wv-lf-chip > .wv-lf-chip-n { margin-inline-start: 4px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.wv-lf-chip[aria-pressed="true"] { background: ${WV_ACCENT_FILL}; color: ${WV_ACCENT_INK}; --wv-lf-n: 1; }
+.wv-lf-chip > .wv-lf-chip-n { margin-inline-start: 4px; opacity: var(--wv-lf-n, 0.7); font-variant-numeric: tabular-nums; }
 mark.wv-lf-hl { background: color-mix(in srgb, var(--color-accent, Highlight) 28%, transparent); color: inherit; border-radius: 2px; }
 .wv-lf-none { padding: 2px 4px; color: var(--fill-secondary, GrayText); }
 .wv-lf-none > .wv-lf-clear { border-radius: 3px; text-decoration: underline; cursor: default; }
@@ -555,15 +556,6 @@ class _ListFilterMixin {
         try { v = String(Zotero.Prefs.get("weavero.listSort." + list.kind) || ""); } catch (e) {}
         const s = wvLfSortParse(v);
         return s && list.sorts.indexOf(s.field) >= 0 ? s : this._wvLfFirstOf(list);
-    }
-
-    /** wvLfShortTip's words. The fields and the own order are those of refs.ts _wvRefsLfList and cited-by.ts _wvCbLfList. */
-    _wvLfShortTip(kind: "references" | "citedBy", all: boolean, numbered: boolean): string {
-        const P = this as unknown as { _wvFdOn(): boolean }, refs = kind === "references";
-        const sorts = WV_LF_FIELDS.filter((f) => (f === "paper" ? refs : f === "cited" ? this._wvLfCitesOn() : f === "relevance" ? P._wvFdOn() : f !== "set"));
-        const s = this._wvLfSortOf({ kind, sorts, natural: refs ? "paper" : { field: "year", dir: "desc" } } as unknown as WvLfList);
-        const how = !all ? "none" : s.field === "paper" ? (numbered ? "numbered" : "paper") : s.field === "year" && s.dir === "desc" ? "newest" : "sorted";
-        return wvStr("weavero-conn-order", { all: how, field: wvStr("weavero-lf-sort", { field: s.field }, "label"), order: wvStr("weavero-lf-sort-dir", { order: this._wvLfDirWord(s) }, "title") }, null);
     }
 
     /** The chips a computation may apply: none while their interface is off

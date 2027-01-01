@@ -40,9 +40,14 @@ import { wvAccelAny } from "../lib/keys";
 import { wvMainWins } from "../lib/windows";
 import { WvPpRecord } from "../lib/people-record";
 import { WV_PP_TABLE_ID } from "./people-table";
+import { wvPpKeep } from "./people-kept";
+import { wvTtCompare } from "../lib/tabs-tags";
+import type { WvTtChip } from "../lib/tabs-tags";
+import { wvPpTagLabel, wvPpTagPastedLines, wvPpTagSplit } from "./people-tagrow";
+import type { WvPpTagEditing } from "./people-tagrow";
 import {
     WV_PP_TAG_PALETTE, WvPpTagColor,
-    wvPpTagClean, wvPpTagColorRename, wvPpTagColorSet, wvPpTagCounts, wvPpTagList, wvPpTagPaint, wvPpTagSet, wvPpTagSpelling,
+    wvPpTagClean, wvPpTagColorRename, wvPpTagColorSet, wvPpTagCounts, wvPpTagLines, wvPpTagList, wvPpTagPaint, wvPpTagSet, wvPpTagSpelling, wvPpTagSwap,
     wvPpTagSuggest, wvPpTagToggle, wvPpTagsOf,
 } from "../lib/people-tags";
 
@@ -53,6 +58,14 @@ const live = (): any => wvLivePlugin();
 const MENU_TAG = "wv-pp-tagmenu";
 const MENU_TAGSEL = "wv-pp-tagsel-menu";
 const MENU_BULKTAG = "wv-pp-bulktag-menu";
+/** Tag names in the order of Zotero's own lists: the coloured by position, the emoji, then its collation. Zotero.Tags.compareTagsOrder
+ *  itself takes the colours of a LIBRARY, never the researchers': its two parts are Zotero's, put together by lib/tabs-tags.ts.
+ *  Sorted plainly first: two names its collation holds equal ("pêche", "péché") keep one order in every list. */
+function inZoteroOrder(names: string[], colors: WvPpTagColor[]): string[] {
+    const U = Zotero.Utilities.Internal, coll = Zotero.getLocaleCollation(), at = new Map(colors.map((c, i): [string, number] => [c.name, i]));
+    const chips = names.slice().sort().map((name): WvTtChip => ({ name, count: 0, colors: [], position: at.get(name) ?? null, emoji: !!(U.containsEmoji && U.containsEmoji(name)) }));
+    return chips.sort((a, b) => wvTtCompare(a, b, (x, y) => coll.compareString(1, x, y))).map((c) => c.name);
+}
 /** The items' tag names are read again after this long (a suggestion's source). */
 const ITEM_TAGS_TTL = 60000;
 const FILTER_ICON = "chrome://zotero/skin/16/universal/filter.svg";
@@ -105,7 +118,8 @@ export const WV_PP_TAGS_CSS = `
 .wv-pp-tagchip > button { appearance: none; font: inherit; line-height: 1; border: none; background: transparent; color: inherit; padding: 0 2px; margin: 0; border-radius: 6px; cursor: default; }
 .wv-pp-tagchip > button:hover { background: var(--fill-quinary, rgba(127,127,127,.25)); }
 .wv-pp-tagadd { margin-top: 6px; max-width: 22em; }
-.wv-pp-tagadd input { width: 100%; box-sizing: border-box; }
+.wv-pp-tagadd :is(input, textarea) { width: 100%; box-sizing: border-box; }
+.wv-pp-tagadd textarea { display: block; resize: none; }
 /* The right pane's Tags (_wvPeoplePaneTags): Zotero's own collapsible-section draws the header and the fold
    (scss/elements/_collapsibleSection.scss); the body takes tags-box's rows, whose rules Zotero keys on the element
    name tags-box (scss/elements/_tagsBox.scss), so they are written here with its values: the body 16 px in, a row
@@ -123,8 +137,7 @@ export const WV_PP_TAGS_CSS = `
 .wv-pp-tagrow > .wv-pp-tagicon { grid-column: 1; width: 12px; height: 12px; -moz-context-properties: fill;
   background: url("chrome://zotero/skin/tag.svg") center no-repeat; fill: var(--tag-color, var(--accent-blue)); }
 .wv-pp-tagrow.colored > .wv-pp-tagicon { background-image: url("chrome://zotero/skin/tag-fill.svg"); }
-.wv-pp-tagrow > .wv-pp-taglabel { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: var(--editable-text-tight-padding-block, 1px) var(--editable-text-tight-padding-inline, 3px); border: 1px solid transparent; }
+.wv-pp-tagrow > .wv-pp-taglabel { grid-column: 2; min-width: 0; }
 .wv-pp-tagrow.colored > .wv-pp-taglabel { font-weight: 600; }
 .wv-pp-tagrow > toolbarbutton { grid-column: 3; margin-inline-start: auto; }
 .wv-pp-tagrow > toolbarbutton > image { visibility: hidden; }
@@ -134,11 +147,11 @@ export const WV_PP_TAGS_CSS = `
    the tight padding; unfocused transparent, the quinary fill on hover; focused the material background and the
    1-px accent ring Zotero draws on every platform: its Windows rule, and focus-ring(true) elsewhere), not the
    native field, which stood taller than the rows. */
-.wv-pp-tagrow > .wv-pp-tagadd input { appearance: none; margin: 0; font: inherit; line-height: inherit; color: inherit;
+.wv-pp-tagrow > .wv-pp-tagadd :is(input, textarea) { appearance: none; margin: 0; font: inherit; line-height: inherit; color: inherit;
   padding: var(--editable-text-tight-padding-block, 1px) var(--editable-text-tight-padding-inline, 3px);
   border: 1px solid transparent; border-radius: 5px; background: transparent; outline: none; }
-.wv-pp-tagrow > .wv-pp-tagadd input:hover:not(:focus) { background: var(--fill-quinary); box-shadow: 0 0 0 1px var(--fill-quinary); }
-.wv-pp-tagrow > .wv-pp-tagadd input:focus { background: var(--material-background, Field); box-shadow: 0 0 0 1px var(--color-accent, AccentColor); }
+.wv-pp-tagrow > .wv-pp-tagadd :is(input, textarea):hover:not(:focus) { background: var(--fill-quinary); box-shadow: 0 0 0 1px var(--fill-quinary); }
+.wv-pp-tagrow > .wv-pp-tagadd :is(input, textarea):focus { background: var(--material-background, Field); box-shadow: 0 0 0 1px var(--color-accent, AccentColor); }
 `;
 
 class _PeopleTagsMixin {
@@ -210,6 +223,32 @@ class _PeopleTagsMixin {
         return changed;
     }
 
+    /** What is typed in a tag field added to ONE researcher: a tag, or one per line; saved once. */
+    async _wvPeopleTagTyped(_win: Window, id: string, text: string): Promise<void> {
+        await this._wvPeopleLoad();
+        const rec: WvPpRecord | null = this._wvPeopleGetRec(id);
+        let changed = false;
+        if (rec) for (const line of wvPpTagLines(text)) if (wvPpTagSet([rec], this._wvPeopleTagSpell(line), true).length) changed = true;
+        if (changed) await this._wvPeopleSave([rec]);
+    }
+
+    /** ONE researcher's tag `from` changed to what is typed, empty: removed (tagsBox.js saveTag, item.replaceTag); saved. One spelling:
+     *  as another researcher or an item has it; the only one with it may change its accents. False: nothing changed. */
+    async _wvPeopleTagEdit(_win: Window, id: string, from: string, text: string): Promise<boolean> {
+        await this._wvPeopleLoad();
+        const rec: WvPpRecord | null = this._wvPeopleGetRec(id), tags = wvPpTagsOf(rec);
+        if (!rec || !tags.includes(from)) return false;
+        const shared = (this._wvPeopleAllSync() as WvPpRecord[]).some((r) => r.id !== id && wvPpTagsOf(r).includes(from));
+        const names = this._wvPeopleTagNames().filter((n) => shared || n !== from), items = this._wvPeopleItemTagsSync();
+        const to: string[] = [];
+        for (const line of wvPpTagLines(text)) to.push(wvPpTagSpelling(line, [...to, ...names], items, shared ? undefined : from));
+        const next = wvPpTagSwap(tags, from, to);
+        if (next.length === tags.length && next.every((t, i) => t === tags[i])) return false;
+        if (next.length) rec.tags = next; else delete rec.tags;
+        await this._wvPeopleSave([rec]);
+        return true;
+    }
+
     /** One spelling (MJT's choice): as a researcher's tag first, else as an item's. */
     _wvPeopleTagSpell(name: string): string {
         return wvPpTagSpelling(name, this._wvPeopleTagNames(), this._wvPeopleItemTagsSync());
@@ -225,7 +264,7 @@ class _PeopleTagsMixin {
         const sel = new Set<string>(v.tagSel || []);
         if (sel.has(name)) sel.delete(name); else sel.add(name);
         v.tagSel = Array.from(sel);
-        if (v.sel || (v.view && v.view !== "table")) { v.sel = null; v.view = "table"; v.editing = null; v.nameEdit = null; v.evEdit = null; v.evForm = null; v.pageEdit = false; v.pageEditFor = null; }
+        if (v.sel || (v.view && v.view !== "table")) { wvPpKeep(win, v); v.sel = null; v.view = "table"; v.editing = null; v.nameEdit = null; v.evEdit = null; v.evForm = null; v.pageEdit = false; v.pageEditFor = null; }
         this._wvPeopleTabRender(win);
     }
 
@@ -267,7 +306,7 @@ class _PeopleTagsMixin {
         const doc = win.document;
         const scope: WvPpRecord[] = this._wvPeopleTableRows(win);
         const colors = this._wvPeopleTagColors();
-        const entries = wvPpTagList(scope, colors, v.tagSel || [], v.tagQ || "");
+        const entries = wvPpTagList(scope, colors, v.tagSel || [], v.tagQ || "", (names) => inZoteroOrder(names, []));
         // The tags of the selected researchers, marked.
         const hl = new Set<string>();
         for (const id of this._wvPeopleTagTargets(win)) for (const t of wvPpTagsOf(this._wvPeopleGetRec(id))) hl.add(t);
@@ -461,7 +500,7 @@ class _PeopleTagsMixin {
         const doc = win.document;
         const colors = this._wvPeopleTagColors();
         const names = this._wvPeopleTagNames();
-        const order = [...colors.map((c) => c.name).filter((n) => names.includes(n)), ...names.filter((n) => !colors.some((c) => c.name === n)).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))];
+        const order = inZoteroOrder(names, colors);
         const recs = ids.map((id) => this._wvPeopleGetRec(id)).filter(Boolean) as WvPpRecord[];
         return this._wvPeopleMenuAt(win, MENU_BULKTAG, anchor, 0, 0, (pop: any) => {
             for (const n of order) {
@@ -500,15 +539,8 @@ class _PeopleTagsMixin {
 
     // ---- the page -------------------------------------------------------------------------
 
-    /** The tags of `rec` in the order every Tags list shows them: the
-     *  coloured first, by position, then by name. */
-    _wvPeopleTagsSorted(rec: WvPpRecord): string[] {
-        const tags = wvPpTagsOf(rec).slice();
-        const colors = this._wvPeopleTagColors();
-        const pos = (n: string) => { const i = colors.findIndex((c) => c.name === n); return i < 0 ? 99 : i; };
-        tags.sort((a, b) => pos(a) - pos(b) || a.toLowerCase().localeCompare(b.toLowerCase()));
-        return tags;
-    }
+    /** The tags of `rec` in the order every Tags list shows them, as the item pane's Tags. */
+    _wvPeopleTagsSorted(rec: WvPpRecord): string[] { return inZoteroOrder(wvPpTagsOf(rec), this._wvPeopleTagColors()); }
 
     /** The page's Tags: a chip each (coloured first, by position); in the edit
      *  mode a remove button on each and a field adding one, with suggestions
@@ -555,20 +587,20 @@ class _PeopleTagsMixin {
     _wvPeopleTagField(win: Window, parent: Element, rec: WvPpRecord, inPane: boolean): HTMLElement {
         const doc = win.document;
         const box: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-pickbox wv-pp-tagadd", undefined, parent);
-        const inp: HTMLInputElement = wvHtmlEl(doc, "input", undefined, undefined, box);
-        inp.setAttribute("type", "text");
+        const view: { tagDraft?: { id: string; pane: boolean; text: string } | null } | null = this._wvPeopleViewOf(win);
+        const draft = view && view.tagDraft && view.tagDraft.id === rec.id && view.tagDraft.pane === inPane ? view.tagDraft.text : "";
+        // Several lines pasted (below): shown on several, one tag each, as Zotero's makeMultiline. Enter is then a new line.
+        const lines = draft.split("\n").length, multi = lines > 1;
+        const inp: HTMLInputElement = wvHtmlEl(doc, multi ? "textarea" : "input", undefined, undefined, box);
+        if (multi) inp.setAttribute("rows", String(Math.min(lines + 1, 8))); else inp.setAttribute("type", "text");
         inp.setAttribute("data-wv-pp-focus", "tagadd");
         inp.setAttribute("aria-label", wvStr("weavero-people-tag-add", null, "placeholder"));
-        inp.setAttribute("role", "combobox");
-        inp.setAttribute("aria-autocomplete", "list");
-        inp.setAttribute("aria-expanded", "false");
+        if (!multi) for (const [k, x] of [["role", "combobox"], ["aria-autocomplete", "list"], ["aria-expanded", "false"]]) inp.setAttribute(k, x);
         // What was typed before a redraw of the tab took the field away (the
         // view's tagDraft): the new field starts from it. The redraw gives the
         // focus and the caret back (people.ts _wvPeopleTabRender), and the
         // focus opens the suggestions again.
-        const view: { tagDraft?: { id: string; pane: boolean; text: string } | null } | null = this._wvPeopleViewOf(win);
-        const draft = view && view.tagDraft;
-        if (draft && draft.id === rec.id && draft.pane === inPane) inp.value = draft.text;
+        if (draft) inp.value = draft;
         const keepDraft = () => {
             const lp = live(); const vv = lp && lp._wvPeopleViewOf(win);
             if (vv) vv.tagDraft = inp.value ? { id: rec.id, pane: inPane, text: inp.value } : null;
@@ -584,12 +616,12 @@ class _PeopleTagsMixin {
         const choose = (name: string) => {
             close();
             const lp = live();
-            if (!lp) return;
-            const t = lp._wvPeopleTagSpell(name);
-            if (!t) return;
+            if (!lp || !name.trim()) return;
             inp.value = "";
             keepDraft();
-            lp._wvPeopleTagApply(win, [rec.id], t, true).catch(() => {});
+            lp._wvPeopleTagTyped(win, rec.id, name).catch((e: unknown) => Zotero.logError(e as Error));
+            // Back to one line, also when nothing was new.
+            if (multi) lp._wvPeopleTabRender(win);
         };
         const fill = () => {
             const lp = live();
@@ -598,7 +630,7 @@ class _PeopleTagsMixin {
             opts = [];
             active = -1;
             wvActiveOption(inp, pick, null);
-            if (!inp.value.trim()) { close(); return; }
+            if (multi || !inp.value.trim()) { close(); return; }
             const list: Array<{ name: string; from: string }> = wvPpTagSuggest(inp.value, lp._wvPeopleTagNames(), lp._wvPeopleItemTagsSync(), wvPpTagsOf(lp._wvPeopleGetRec(rec.id)));
             for (const s of list) {
                 const o: HTMLElement = wvHtmlEl(doc, "div", "wv-pp-pickopt", undefined, pick);
@@ -620,8 +652,25 @@ class _PeopleTagsMixin {
         });
         inp.addEventListener("blur", () => { try { close(); } catch (e) {} });
         inp.addEventListener("input", () => { try { keepDraft(); fill(); } catch (e) {} });
+        inp.addEventListener("paste", (e: ClipboardEvent) => {
+            const lp = live(), vv = lp && lp._wvPeopleViewOf(win);
+            if (multi || !vv) return;
+            const text = wvPpTagPastedLines(e, inp);
+            if (text === null) {
+                const split = wvPpTagSplit(win, e, inp);
+                // Its answer is saved at once; closed without one, what was typed before the paste stays.
+                if (split) choose(split);
+                return;
+            }
+            e.preventDefault();
+            vv.tagDraft = { id: rec.id, pane: inPane, text };
+            lp._wvPeopleTabRender(win);
+            const r = lp._wvPeopleRootOf(win), f: HTMLTextAreaElement | null = r && r.querySelector("textarea[data-wv-pp-focus='tagadd']");
+            if (f) { f.focus(); f.setSelectionRange(text.length, text.length); }
+        });
         inp.addEventListener("keydown", (e: KeyboardEvent) => {
             try {
+                if (multi && (e.key === "ArrowDown" || e.key === "ArrowUp" || (e.key === "Enter" && !e.shiftKey))) { e.stopPropagation(); return; }
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                     e.preventDefault();
                     if (pick.hidden) { fill(); if (opts.length) setActive(e.key === "ArrowDown" ? 0 : opts.length - 1); return; }
@@ -633,12 +682,20 @@ class _PeopleTagsMixin {
                     e.stopPropagation();
                     if (!pick.hidden && opts[active]) choose(opts[active].name);
                     else if (inp.value.trim()) choose(inp.value);
-                    // The pane's field, empty: put away, as Zotero's empty new
-                    // row goes on Enter (tagsBox.js handleKeyDown -> saveTag).
-                    else if (inPane) {
-                        const lp = live();
-                        if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, false);
+                    // The pane's field, empty: put away and the focus to the list, as Zotero's empty new
+                    // row goes on Enter (tagsBox.js handleKeyDown -> saveTag); with Shift it stays (addNew).
+                    // Not by a key held down: its repeats would then act on the list (Enter opens the page).
+                    else if (inPane && !e.shiftKey) {
+                        const lp = e.repeat ? null : live();
+                        if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, false, "list");
                     }
+                }
+                // The pane's field, a tag typed: added, and the field stays for the next one, as Zotero's does when the focus
+                // leaves it by the key (tagsBox.js saveTag). Empty: Tab goes on.
+                else if (e.key === "Tab" && inPane && inp.value.trim() && !wvAccelAny(e) && !e.altKey) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    choose(!pick.hidden && opts[active] ? opts[active].name : inp.value);
                 }
                 else if (e.key === "Escape" && !pick.hidden) {
                     e.preventDefault();
@@ -648,12 +705,12 @@ class _PeopleTagsMixin {
                 // The pane's field: Escape puts it away, what was typed with it --
                 // Zotero's editable-text goes back to its first value (empty for a
                 // new row, editableText.js) and the empty new row goes
-                // (tagsBox.js saveTag).
+                // (tagsBox.js saveTag), the focus to the list.
                 else if (e.key === "Escape" && inPane) {
                     e.preventDefault();
                     e.stopPropagation();
-                    const lp = live();
-                    if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, false);
+                    const lp = e.repeat ? null : live();
+                    if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, false, "list");
                 }
             }
             catch (err) {}
@@ -683,7 +740,7 @@ class _PeopleTagsMixin {
      *  _wvPeopleTagApply), as the page's. */
     _wvPeoplePaneTags(win: Window, pane: Element, rec: WvPpRecord) {
         const doc = win.document;
-        const v: { paneTagAdd?: string | null; paneTagsOpen?: boolean; tagDraft?: { id: string; pane: boolean; text: string } | null } | null = this._wvPeopleViewOf(win);
+        const v: { paneTagAdd?: string | null; paneTagsOpen?: boolean; tagDraft?: { id: string; pane: boolean; text: string } | null; tagEdit?: WvPpTagEditing | null } | null = this._wvPeopleViewOf(win);
         if (v && v.paneTagAdd && v.paneTagAdd !== rec.id) {
             // Another researcher shown with the field open: what was typed is
             // added to the one it was typed for, as Zotero saves an open tag
@@ -692,11 +749,16 @@ class _PeopleTagsMixin {
             // any blur.
             const d = v.tagDraft;
             if (d && d.pane && d.id === v.paneTagAdd && d.text.trim()) {
-                const t = this._wvPeopleTagSpell(d.text);
-                if (t) this._wvPeopleTagApply(win, [d.id], t, true).catch(() => {});
+                this._wvPeopleTagTyped(win, d.id, d.text).catch((e: unknown) => Zotero.logError(e as Error));
             }
             v.paneTagAdd = null;
             if (v.tagDraft && v.tagDraft.pane) v.tagDraft = null;
+        }
+        // The same for a tag's name being changed (people-tagrow.ts); the tag gone meanwhile, nothing is.
+        const ed = v && v.tagEdit;
+        if (v && ed && (ed.id !== rec.id || !wvPpTagsOf(rec).includes(ed.name))) {
+            v.tagEdit = null;
+            if (ed.id !== rec.id) this._wvPeopleTagEdit(win, ed.id, ed.name, ed.text).catch((e: unknown) => Zotero.logError(e as Error));
         }
         const adding = !!(v && v.paneTagAdd === rec.id);
         const tags = this._wvPeopleTagsSorted(rec);
@@ -754,9 +816,9 @@ class _PeopleTagsMixin {
             r.setAttribute("data-wv-pp-tag", name);
             const c = colors.find((x) => x.name === name);
             if (c) { r.classList.add("colored"); r.setAttribute("data-color", c.color); r.style.setProperty("--tag-color", wvPpTagPaint(c.color)); }
-            const lab: HTMLElement = wvHtmlEl(doc, "span", "wv-pp-taglabel", name, r);
-            lab.setAttribute("title", name);
-            const del = minus(r);
+            const back = wvPpTagLabel(win, r, rec, name), del = minus(r);
+            // Pressed while the name is being changed: the tag goes, it is not saved under what was typed.
+            del.addEventListener("mousedown", (e: Event) => { if (!(e as MouseEvent).button) back(); });
             del.setAttribute("data-wv-pp-tagdel", "true");
             del.setAttribute("data-wv-pp-focus", "tagdel-" + name);
             // The row goes with its minus, and the focus with it: it goes to the
@@ -787,7 +849,8 @@ class _PeopleTagsMixin {
             // 2026-12-02: it stayed typed and unsaved, and went with the next
             // researcher), and the row goes. Not when the window only loses
             // the focus (the field stays the document's active element) nor
-            // when a redraw took the field away (the draft is kept); the focus
+            // when a redraw took the field with the focus in it (the draft is
+            // kept); the focus
             // gone to the section's own buttons (Tab to the minus) comes back
             // to "+", as the redraw replaces them.
             const nr = row(null);
@@ -795,17 +858,25 @@ class _PeopleTagsMixin {
             const cancel = minus(nr);
             cancel.setAttribute("data-wv-pp-tagcancel", "true");
             cancel.addEventListener("command", () => { const lp = live(); if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, false); });
-            const inp = box.querySelector("input");
+            const inp = box.querySelector<HTMLInputElement>("[data-wv-pp-focus='tagadd']");
             if (inp) {
-                inp.addEventListener("blur", () => {
+                inp.addEventListener("blur", (e: FocusEvent) => {
+                    // Read now: a redraw may come before the step below. It took the field, not what the focus began by
+                    // leaving it: until 1.4.0 an empty field then stayed open, and a tag typed was not saved.
+                    const left = inp.isConnected && doc.activeElement !== inp;
+                    const toOurs = wrap.contains((e.relatedTarget as Element | null) || doc.activeElement);
                     win.setTimeout(() => {
                         try {
-                            if (!inp.isConnected || doc.activeElement === inp) return;
+                            const ae = doc.activeElement, gone = !inp.isConnected;
+                            if (ae === inp || (gone && !left)) return;
                             const lp = live();
                             const vv = lp && lp._wvPeopleViewOf(win);
                             if (!vv || vv.paneTagAdd !== rec.id) return;
-                            const back = wrap.contains(doc.activeElement);
-                            const t = inp.value.trim() ? lp._wvPeopleTagSpell(inp.value) : "";
+                            const now = gone ? ae && ae.closest(".wv-pp-tagsbox") : wrap;
+                            // The field drawn since has the focus: in use again, as when it never left.
+                            if (gone && now && ae && ae.getAttribute("data-wv-pp-focus") === "tagadd") return;
+                            const back = !!now && now.contains(ae) || (gone && toOurs && (!ae || ae === doc.body || ae === doc.documentElement));
+                            const t = inp.value.trim();
                             if (!t) { lp._wvPeoplePaneTagAdd(win, rec.id, false, back); return; }
                             // Put away first, so the save's redraw draws no field.
                             vv.paneTagAdd = null;
@@ -830,7 +901,7 @@ class _PeopleTagsMixin {
                                     || !!(ae.closest && ae.closest(".wv-pp-tagsbox") && !ae.closest("[data-wv-pp-tagdel]"));
                                 lp2._wvPeoplePaneTagAdd(win, rec.id, false, back && ours && v2.tagBack === mine);
                             };
-                            lp._wvPeopleTagApply(win, [rec.id], t, true).then(done, done);
+                            lp._wvPeopleTagTyped(win, rec.id, t).then(done, done);
                         }
                         catch (e) {}
                     }, 0);
@@ -849,7 +920,17 @@ class _PeopleTagsMixin {
             // it (gate m119f123, Z11, 2026-12-05: "the focus back on '+'").
             add.setAttribute("data-wv-pp-focus", "tagplus");
         }
-        sec.addEventListener("add", () => { const lp = live(); if (lp) lp._wvPeoplePaneTagAdd(win, rec.id, true); });
+        // As Zotero's "+" (tagsBox.js _handleAddButtonClick: the open field saved, then a new one). A press on it leaves the
+        // focus in the field (collapsibleSection.js _handleMouseDown), so no blur saves what is typed: until 1.4.0 it was lost.
+        // The new field does not wait for the write: the save's redraw keeps it, with its focus and what is typed in it meanwhile.
+        sec.addEventListener("add", () => {
+            const lp = live();
+            if (!lp) return;
+            const vv = lp._wvPeopleViewOf(win), d = vv && vv.paneTagAdd === rec.id ? vv.tagDraft : null;
+            const t = d && d.pane && d.id === rec.id && d.text.trim();
+            if (t) lp._wvPeopleTagTyped(win, rec.id, t).catch((e: unknown) => Zotero.logError(e as Error));
+            lp._wvPeoplePaneTagAdd(win, rec.id, true);
+        });
         sec.addEventListener("toggle", () => {
             const lp = live();
             const vv = lp && lp._wvPeopleViewOf(win);
@@ -878,8 +959,9 @@ class _PeopleTagsMixin {
     /** The pane's tag field opened (`on`, the section open with it) or put
      *  away for the researcher `id`; the focus goes to the field, or back to
      *  "+" -- unless `focus` is false (the field put away because the focus
-     *  went elsewhere). */
-    _wvPeoplePaneTagAdd(win: Window, id: string, on: boolean, focus = true) {
+     *  went elsewhere) or "list" (to the researchers' list, where Zotero's goes
+     *  to the items'). */
+    _wvPeoplePaneTagAdd(win: Window, id: string, on: boolean, focus: boolean | "list" = true) {
         try {
             const v = this._wvPeopleViewOf(win);
             if (!v) return;
@@ -892,7 +974,8 @@ class _PeopleTagsMixin {
             this._wvPeoplePaneFill(win);
             if (kept) kept();
             if (!focus) return;
-            const el: HTMLElement | null = r ? r.querySelector(on ? ".wv-pp-pane [data-wv-pp-focus='tagadd']" : ".wv-pp-pane [data-wv-pp-act='tag-add']") : null;
+            const list: HTMLElement | null = r && !on && focus === "list" ? r.querySelector("#" + WV_PP_TABLE_ID) : null;
+            const el: HTMLElement | null = list || (r ? r.querySelector(on ? ".wv-pp-pane [data-wv-pp-focus='tagadd']" : ".wv-pp-pane [data-wv-pp-act='tag-add']") : null);
             if (el) el.focus();
         }
         catch (e) { Zotero.debug("[Weavero] people pane tag add err: " + (e instanceof Error ? e.message : "")); }

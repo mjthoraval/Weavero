@@ -14,7 +14,8 @@
 //  - unwrapping an inner layer re-applies the outer ones on the native;
 //  - unwrapping the last layer restores the member exactly.
 // `make(orig)` returns the wrapper for the function below it; inside, use
-// `orig.apply(this, arguments)` (or `.call(host, ...)`) and resolve the
+// `orig.call(this, ...args)`, never `apply` with a list (a function of the
+// reader's page cannot read a list of ours, issue #53), and resolve the
 // live plugin with `wvLivePlugin()`, never a captured `this`.
 //
 // THE SLOT HOLDS A STUB, NEVER THE CHAIN. Another plugin may wrap a member over

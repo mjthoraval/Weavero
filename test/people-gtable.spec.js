@@ -366,6 +366,26 @@ describe("Weavero — Researchers: the Grants tab of the bottom pane", function 
         await until(() => Math.abs(body().scrollTop - 1500) < 40 && rows("papers").some((e) => Number(e.id.split("-row-").pop()) > 60), () => "at " + body().scrollTop);
     });
 
+    // Zotero's list hears of a scroll at the next frame (people-works-scroll.spec.js).
+    it("a scroll and a redraw in the same frame: the list stays where it was scrolled", async function () {
+        await fresh(MANY);
+        wv._wvPpGtToggle(win, 2);
+        await until(() => rows("papers").length > 5, "open");
+        const body = () => q(".wv-pp-gtable .virtualized-table-body");
+        for (const [why, act] of /** @type {[string, () => void][]} */ ([["the list drawn again", () => wv._wvPpGtAgain(win)], ["the page drawn again", () => wv._wvPeopleTabRender(win)]])) {
+            body().scrollTop = 0;
+            await wvT.sleep(100);   // fixed-wait: the list hears of it.
+            body().scrollTop = 1500;
+            assert.closeTo(body().scrollTop, 1500, 1, "fixture: it scrolls");
+            act();
+            await wvT.sleep(100);   // fixed-wait: the next frames.
+            await until(() => seen(body()) && rows("papers").length > 5, "fixture: the list, " + why);
+            await wvT.sleep(300);   // fixed-wait: whatever the page still draws.
+            assert.closeTo(body().scrollTop, 1500, 1, why);
+            assert.isTrue(rows("papers").some((e) => Number(e.id.split("-row-").pop()) > 60), why + ": its rows drawn there");
+        }
+    });
+
     it("a narrow page: the number, then the funder, give their room; nothing is cut", async function () {
         await fresh(FEW);
         try {

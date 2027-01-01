@@ -247,6 +247,8 @@ const fdPath = (file: string) => PathUtils.join(wvStoreDir(), FD_DIR, file);
 interface FdDoc { id: number; lib: number; key: string; title: string; abs: string; doi: string; pub: string; date: string; cr: Array<{ lastName: string; firstName: string }> }
 
 interface FdIndex {
+    /** When it was made. */
+    at?: number;
     sig: string;
     corpus: WvFdCorpus;
     own: Array<{ id: number; vec: WvFdVec }>;
@@ -1508,6 +1510,7 @@ class _FeedsMixin {
         if (!rebuild && had && had.sig === sig) return had;
         const ix = await this._wvFdBuild(sig);
         if (!ix || P._wvDestroyed || !this._wvFdOn()) return null;
+        ix.at = Date.now();
         P._wvFdIx = ix;
         // The abstracts Citing Papers received while there was none.
         void P._wvCbRelText();
@@ -1830,6 +1833,7 @@ class _FeedsMixin {
     async _wvFdLibCheck(): Promise<boolean> {
         const P = this;
         const ids = Array.from((P._wvFdLibIds || []) as Set<number>);
+        const first: number = P._wvFdLibFirst || 0;
         P._wvFdLibIds = null;
         P._wvFdLibFirst = 0;
         // Before the first signature of this start, its count and last change
@@ -1837,13 +1841,16 @@ class _FeedsMixin {
         if (!ids.length || !this._wvFdOn() || P._wvFdLibBase == null) return false;
         const ix: FdIndex | null = P._wvFdIx;
         // No index to compare with (scores reused from the last session), or too
-        // many items to read by id: taken as changed.
-        let changed = !ix || ids.length > 400;
+        // many items to read by id: taken as changed. So is one built since the first of these changes: it can hold them already, and
+        // the feed items scored before it do not know them.
+        const since = (x: FdIndex): boolean => !!first && (x.at || 0) >= first;
+        let changed = !ix || ids.length > 400 || since(ix);
         if (!changed) {
             const docs = await this._wvFdRead(LIB_LIBS, ids);
             if (P._wvDestroyed || !this._wvFdOn()) return false;
             const cur: FdIndex = P._wvFdIx || ix;
-            for (const id of ids) {
+            if (since(cur)) changed = true;
+            else for (const id of ids) {
                 const d = docs.get(id);
                 if ((d ? wvFdDocPrint(d) : undefined) !== cur.fp.get(id)) { changed = true; break; }
             }

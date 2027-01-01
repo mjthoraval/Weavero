@@ -43,6 +43,7 @@
 //   operation of the instance.
 
 import { wvStoreDir, wvStoreSetGate, wvStoreSetReadGate, wvStoreRetry } from "../lib/store";
+import { WvBkStarting, wvBkStartOver, wvBkBadFile, wvBkBefore, wvBkBeforeLate, wvBkDropDamaged, wvBkFree, wvBkKeep, wvBkKept, wvBkLeftCopy, wvBkSettingsBack, wvBkTakeOut, wvBkUnkeep, wvBkWhyNot } from "./backups-keep";
 import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvStr } from "../lib/l10n";
@@ -51,7 +52,7 @@ import {
     WvBkClass, WV_BK_SCHEMA, WV_BK_FORMAT, WV_BK_EXPORT_FORMAT, WV_BK_SETTINGS_FORMAT, WV_BK_FILE_CAP, WV_BK_TOTAL_CAP,
     WV_BK_MAX_FILES, wvBkClassify, wvBkSkipDir, wvBkValidRel, wvBkUpdateReason, wvBkIsUpdate, wvBkValidReason, wvBkFolderName, wvBkParseName,
     wvBkLocalDay, wvBkKeepDaily, wvBkNewer, wvBkRetention, wvBkPrefExcluded, wvBkRecords, wvBkDiffRecords, wvBkSettingsRecords,
-    wvBkSha256, wvBkSha256Sync, wvBkUtf8, wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind,
+    wvBkSha256, wvBkSha256Sync, wvBkUtf8, wvBkFromUtf8, wvBkToBase64, wvBkFromBase64, wvBkErrorKind, wvBkPendingOver,
 } from "../lib/backup";
 import { WvPgGroup, wvPgGroup, wvPgSplit, wvPgRefused } from "../lib/prefs-guard";
 
@@ -65,7 +66,7 @@ const PREF_BRANCH = "extensions.zotero.weavero.";
 const BK_DIR = "backups";
 const STATE_FILE = "state.json";
 const PENDING_FILE = "restore-pending.json";
-/** The settings of before a staged restore, while it is applied (_wvBkPrefsBefore). */
+/** The settings of before a staged restore, while it is applied (backups-keep.ts wvBkBefore). */
 const BEFORE_FILE = "restore-before.json";
 /** A small file of a staged restore, read in the synchronous part of the start, before anything reads the settings. */
 const readNow = (p: string): string => String(Zotero.File.getContents(Zotero.File.pathToFile(p)));
@@ -75,13 +76,15 @@ const SETTINGS = "settings.json";
 const PARTIAL = ".partial-";
 /** The first daily check this long after startup (Zotero's own start first). */
 const DAILY_FIRST_MS = 60 * 1000;
+/** How much earlier than the clock a disk may date a file (FAT: two seconds). */
+const FILE_TIME_MS = 2000;
 const DAILY_EVERY_MS = 60 * 60 * 1000;
 /** The startup gate opens after this whatever the copy is doing: Weavero
  *  without its stores is worse than an update backup cut short. */
 const GATE_TIMEOUT_MS = 20000;
 /** The startup's update copy reads these first: the Researchers tab's record and its
  *  data (people.ts), which a reload brings back at once (ptab140). */
-const WV_BK_BOOT_FIRST = ["people-tabs.json", "suggested-tabs.json", "people.json"];
+const WV_BK_BOOT_FIRST = ["people-tabs.json", "suggested-tabs.json", "libover-tabs.json", "people.json"];
 
 /** Which files the startup's update copy has taken (read into the copy, skipped, absent):
  *  a read of one of them may go (store.ts `gate: "file"`); `end()` releases every file. */
@@ -321,7 +324,7 @@ class _BackupsMixin {
         const { state, held } = await this._wvBkStateGet();
         // Not written over a file that could not be read: what it records was lost (until 2026-12-26). But for the
         // record that a restore is over: without it the next start restores again, over the changes made since.
-        if (held && !("pendingDone" in patch)) return;
+        if (held && !("pendingDone" in patch || "pendingOffBefore" in patch)) return;
         await this._wvBkStateWrite(Object.assign(state, patch));
     }
 
@@ -584,6 +587,9 @@ class _BackupsMixin {
         return out;
     }
 
+    _wvBkKeep(dir: string, stagedAt: number): Promise<void> { return wvBkKeep(dir, stagedAt); }
+    _wvBkDropDamaged(dir: string): Promise<"gone" | "kept" | "held"> { return wvBkDropDamaged(dir); }
+
     /** Remove what is damaged or past retention, and partial folders a dead
      *  backup left. `keep`: the backup just written stays. */
     async _wvBkPruneNow(keep?: string): Promise<string[]> {
@@ -605,14 +611,20 @@ class _BackupsMixin {
         const list = await this._wvBkList();
         for (const e of list) {
             if (e.name === keep || e.valid || !e.damaged) continue;
-            try { await IOUtils.remove(e.dir, { recursive: true, ignoreAbsent: true }); removed.push(e.name); } catch (x) {}
+            if (await this._wvBkDropDamaged(e.dir) === "gone") removed.push(e.name);
         }
         const valid = list.filter((e) => e.valid);
-        // The one to be restored at the next start is needed there.
-        const staged = await this._wvBkPendingRead();
-        for (const name of wvBkRetention(valid, this._wvBkKeepDaily(), keep)) {
+        // The one to be restored at the next start is needed there. Not known which, its file held by another program: none goes now.
+        let staged: { name?: string } | null = null, held = false;
+        try { staged = await this._wvBkPendingRead(true); }
+        catch (e) { Zotero.logError(e as Error); held = true; }
+        for (const name of held ? [] : wvBkRetention(valid, this._wvBkKeepDaily(), keep)) {
             if (staged && staged.name === name) continue;
-            try { await IOUtils.remove(PathUtils.join(root, name), { recursive: true, ignoreAbsent: true }); removed.push(name); } catch (x) {}
+            try {
+                if (await wvBkKept(PathUtils.join(root, name))) continue;
+                await IOUtils.remove(PathUtils.join(root, name), { recursive: true, ignoreAbsent: true });
+                removed.push(name);
+            } catch (x) {}
         }
         if (removed.length) Zotero.debug("[Weavero] backups: removed " + removed.join(", "));
         return removed;
@@ -679,7 +691,13 @@ class _BackupsMixin {
         let pending: any = null, unread = false;
         try { pending = this._wvBkPendingReadSync(); } catch (e) { Zotero.logError(e as Error); unread = true; }
         if (pending && pending.settings) {
-            const s = this._wvBkSettingsReadSync(pending.name);
+            const s = this._wvBkSettingsReadSync(pending.name), here = prefsNow;
+            // Those of before the restore: an earlier start may have replaced them, whether this one can read the backup's or not.
+            let g5Done = false;
+            try { g5Done = P._wvSettingsG5Done(); } catch (e) {}
+            pending.here = here;
+            pending.before = wvBkBefore(PathUtils.join(bkDir(), BEFORE_FILE), pending, s.ok ? { prefs: here, g5Done } : null, readNow);
+            if (pending.before) prefsNow = pending.before.prefs;
             if (s.ok) {
                 // The defaults now, before init registers them: without one, a setting the backup
                 // does not hold passed for a name Gecko could not create again, and kept the value
@@ -688,12 +706,10 @@ class _BackupsMixin {
                 // migration wrote off would stay off, and the preview counts it as removed.
                 // Guard: test/backups.spec.js "a restore at a start of Zotero".
                 try { P._wvRegisterTableDefaults(); } catch (e) {}
-                const before = this._wvBkPrefsBefore(pending, prefsNow);
-                try { pending.applied = wvBkPrefsApply(s.prefs, prefsNow, pending.kind === "import" || s.imported); } catch (e) { pending.settingsProblem = "apply"; }
-                prefsNow = before.prefs;
+                try { pending.applied = wvBkPrefsApply(s.prefs, here, pending.kind === "import" || s.imported); } catch (e) { pending.settingsProblem = "apply"; }
                 // Settings from before the G5 Settings: init's migration phase runs on
                 // them (settings-migrate.ts, "again after a restore").
-                if (pending.applied) { try { pending.g5Done = before.g5Done; P._wvSettingsG5Rearm(s.prefs); } catch (e) {} }
+                if (pending.applied) { try { P._wvSettingsG5Rearm(s.prefs); } catch (e) {} }
             }
             else pending.settingsProblem = s.problem;
         }
@@ -728,6 +744,9 @@ class _BackupsMixin {
         let gateT: any = null;
         const work = this._wvBkBootAsync({ version: String(version || ""), reason, prefsNow, chains, pending, claim, unread });
         P._wvBkBootPromise = work;
+        const restoring = P._wvBkBootRestoring = pending || unread ? { work, pending } : null;
+        const over = () => { if (P._wvBkBootRestoring === restoring) P._wvBkBootRestoring = null; };
+        work.then(over, over);
         const timeout = new Promise<void>((r) => {
             gateT = wvTimeout(() => {
                 // The files are being put back: a store opened now would read the old ones, and write them over the
@@ -746,29 +765,6 @@ class _BackupsMixin {
         const gate = Promise.race([work, timeout]);
         gate.then(() => { taken.end(); wvStoreSetReadGate(null); }, () => { taken.end(); wvStoreSetReadGate(null); });
         wvStoreSetGate(gate);
-    }
-
-    /** The settings the staged restore `pending` replaces, for its undo copy (_wvBkApplyPending): on the disk
-     *  before the first one changes. Zotero killed between that and the copy, the next start took the restored
-     *  settings for the user's own, and the undo gave those back (review j7-upgrade 4, 2026-12-24). A few KB,
-     *  written once per restore; the file goes with the staged restore. */
-    _wvBkPrefsBefore(pending: { name: string; stagedAt: number }, prefs: Record<string, unknown>): { prefs: Record<string, unknown>; g5Done: boolean } {
-        const P = this as unknown as { _wvSettingsG5Done(): boolean };
-        const now = { v: 1, name: pending.name, stagedAt: pending.stagedAt, prefs, g5Done: false };
-        try { now.g5Done = P._wvSettingsG5Done(); } catch (e) {}
-        try {
-            const path = PathUtils.join(bkDir(), BEFORE_FILE), f = Zotero.File.pathToFile(path);
-            if (f.exists()) {
-                const text = readNow(path);   // refused: not written over either
-                try {
-                    const d = JSON.parse(text);
-                    if (d && d.v === 1 && d.name === now.name && d.stagedAt === now.stagedAt && d.prefs && typeof d.prefs === "object") return { prefs: d.prefs, g5Done: !!d.g5Done };
-                } catch (e) {}   // cut short: nothing was changed yet
-            }
-            Zotero.File.putContents(f, JSON.stringify(now));
-        }
-        catch (e) { Zotero.debug("[Weavero] backups: the settings of before the restore neither read nor written: " + (e instanceof Error ? e.message : "?")); }
-        return now;
     }
 
     /** The startup's per-file read hold over: for the files `rels` (taken by the copy), or
@@ -810,7 +806,7 @@ class _BackupsMixin {
             // start; 2026-12-26). undefined: taken out. Guard: test/hidden-collections.spec.js.
             const mine: Record<string, unknown> = {};
             const record = () => this._wvBkSerial(() => this._wvBkStatePatch(mine));
-            if (o.unread) await this._wvBkPendingUnread(mine, state.pendingDone);
+            if (o.unread) await this._wvBkPendingUnread(mine, state, o.prefsNow);
             // o.claim: { from } = this start claimed the version (take the
             // copy); null = already recorded (nothing to take); undefined = no
             // claim made (decide from the state, as before the claim existed).
@@ -821,20 +817,30 @@ class _BackupsMixin {
             if (o.pending || !changed || !this._wvBkAuto()) this._wvBkBootTakenEnd();
             if (o.pending) {
                 const res = await this._wvBkApplyPending(o.pending, o.prefsNow, changed ? from : null, o.version);
-                mine.lastRestore = res;
+                mine.lastRestore = o.pending.res = res;
                 // Its file could not be removed: recorded, or the next start restores it again, over the changes made since.
-                if (!(await this._wvBkPendingGone())) mine.pendingDone = o.pending.stagedAt;
+                const gone = await this._wvBkPendingGone();
+                if (!gone) mine.pendingDone = o.pending.stagedAt;
                 if (!P._wvDestroyed) this._wvBkNotifyRestore(res);
+                // What a start after this one, ended before here, goes on with: the copy marked to stay, the settings of before.
+                if (!gone) await record();
+                await wvBkFree(o.pending.held ? null : PathUtils.join(bkDir(), BEFORE_FILE), o.pending.over);
             }
             else if (changed && this._wvBkAuto()) {
                 // The NEWEST backup already the copy before the update to this
                 // version (a start that decided without the claim, after one
                 // that took it): reuse it. Only the newest: X -> Y -> X again
-                // has "update to Y" newest, and takes a fresh copy.
+                // has "update to Y" newest, and takes a fresh copy. And only
+                // one not yet recorded: a start records its copy and its
+                // version in one write, so with the copy recorded and another
+                // version there, that one ran since (automatic backups off:
+                // no copy made then), and what it wrote is in no copy
+                // (2026-12-30).
                 let valid: any[] = [];
                 try { valid = (await this._wvBkList()).filter((e: any) => e.valid); } catch (e) {}
                 const newest = valid[0];
-                const reuse = newest && wvBkIsUpdate(newest.reason) && newest.toVersion === o.version;
+                const reuse = newest && wvBkIsUpdate(newest.reason) && newest.toVersion === o.version
+                    && (state.lastBackup as { name?: string } | null | undefined)?.name !== newest.name;
                 const why = wvBkUpdateReason(from, o.version, valid.map((e) => e.reason));
                 if (reuse) this._wvBkBootTakenEnd();
                 const r: WvBkResult = reuse
@@ -889,20 +895,20 @@ class _BackupsMixin {
         return { v: 1, name: d.name, kind: d.kind, data: d.data !== false, settings: d.settings !== false, stagedAt: d.stagedAt || 0 };
     }
 
-    async _wvBkPendingRead(): Promise<any> {
+    /** The restore staged for the next start, or null. `sure`: throws when its file is there and cannot be read. */
+    async _wvBkPendingRead(sure?: boolean): Promise<any> {
         try {
             const d = JSON.parse(await IOUtils.readUTF8(this._wvBkPendingPath()));
-            if (d && d.v === 1 && wvBkParseName(d.name) && !(d.stagedAt && (await this._wvBkStateRead()).pendingDone === d.stagedAt)) return d;
-        } catch (e) {}
+            if (d && d.v === 1 && wvBkParseName(d.name) && !wvBkPendingOver(await this._wvBkStateRead(), d.stagedAt)) return d;
+        } catch (e) { if (sure && !isNotFound(e)) throw e; }
         return null;
     }
 
     /** Whether state.json says the restore staged at `stagedAt` is over. */
     _wvBkPendingDoneSync(stagedAt: unknown): boolean {
-        if (!stagedAt) return false;
         try {
             const p = PathUtils.join(bkDir(), STATE_FILE);
-            return Zotero.File.pathToFile(p).exists() && JSON.parse(readNow(p)).pendingDone === stagedAt;
+            return Zotero.File.pathToFile(p).exists() && wvBkPendingOver(JSON.parse(readNow(p)), stagedAt);
         }
         catch (e) { Zotero.logError(e as Error); return false; }
     }
@@ -916,17 +922,30 @@ class _BackupsMixin {
 
     /** The staged restore could not be read as this start began, so it did not run: called off, and said. Left
      *  there, it ran at a later start, over what was done since (2026-12-26). `mine`: what the start records. */
-    async _wvBkPendingUnread(mine: Record<string, unknown>, done: unknown): Promise<void> {
-        const p = this._wvBkPendingPath();
+    async _wvBkPendingUnread(mine: Record<string, unknown>, state: Record<string, unknown>, here: Record<string, unknown>): Promise<void> {
+        const p = this._wvBkPendingPath(), now = Date.now();
         let d: { name?: string; kind?: string; stagedAt?: number } | null = null;
         try { await wvStoreRetry("backups: staged restore read", p, async () => { d = JSON.parse(await IOUtils.readUTF8(p)); }); }
         catch (e) { Zotero.logError(e as Error); }
         const was: { name?: string; kind?: string; stagedAt?: number } = d || {};
         const gone = await this._wvBkPendingGone();
-        if (was.stagedAt && was.stagedAt === done) return;   // over before this start
+        if (was.stagedAt && wvBkPendingOver(state, was.stagedAt)) return;   // over before this start
         if (was.stagedAt && !gone) mine.pendingDone = was.stagedAt;
-        const res = { ok: false, at: Date.now(), name: was.name || "?", kind: was.kind || "restore", problem: "read " + PENDING_FILE };
+        // Not known which one it is: all those staged until now (it ran at the next start that could read it; 2026-12-29), or
+        // until the file was written, when the computer's clock was set back since.
+        else if (!gone) {
+            const at = await IOUtils.stat(p).then((x) => x.lastModified || 0, (e: unknown) => { Zotero.logError(e as Error); return 0; });
+            mine.pendingOffBefore = Math.max(now, (Number(state.pendingOffBefore) || 0) + 1, Math.ceil(at) + FILE_TIME_MS);
+        }
+        // Begun by an earlier start: the files may be half that backup's, and its settings in place of the user's own.
+        const left = await wvBkLeftCopy(await this._wvBkList(), was.stagedAt), path = PathUtils.join(bkDir(), BEFORE_FILE);
+        const before = await wvBkBeforeLate(path, was);
+        if (before && before !== "held") this._wvBkSettingsBack(before, here);
+        const res = { ok: false, at: Date.now(), name: was.name || "?", kind: was.kind || "restore", problem: "read: " + PENDING_FILE, ...((left || before === "held") && { half: true, pre: left && left.name }) };
         mine.lastRestore = res;
+        // Recorded before it is said: Zotero may be closed before this start's record.
+        await this._wvBkSerial(() => this._wvBkStatePatch(Object.assign({}, mine)));
+        if (was.stagedAt && before !== "held") await wvBkFree(path, []);
         if (!(this as unknown as { _wvDestroyed?: boolean })._wvDestroyed) this._wvBkNotifyRestore(res);
     }
 
@@ -965,14 +984,18 @@ class _BackupsMixin {
      *  its data files written, each current data file it lacks removed, the
      *  caches made from a changed one removed. Session state and caches stay. Changed sessions
      *  come back with none current (`sessions`: there are some to open), saved windows marked as put back, but with `asIs`.
-     *  Throws before the first write when a file here cannot be read (_wvBkCollect). */
-    async _wvBkPutData(dir: string, manifest: any, asIs?: boolean): Promise<{ written: number; removed: number; sessions: boolean }> {
+     *  Throws before the first write when a file here cannot be read (_wvBkCollect), or one to be written over is in no copy (but with `asIs`).
+     *  `changed`: the files changed so far, for a caller whose call throws. */
+    async _wvBkPutData(dir: string, manifest: any, asIs?: boolean, changed = new Set<string>()): Promise<{ written: number; removed: number; sessions: boolean }> {
         const want = new Map<string, any>();
         for (const f of manifest.files || []) if (wvBkClassify(f.path) === "data") want.set(f.path, f);
         const cur = await this._wvBkCollect(["data"], {});
+        // Too large for a backup, so the undo copy has it not: written over, it would be lost (2026-12-29).
+        // Not when that copy itself is put back (`asIs`): it must always go back.
+        const large = asIs ? undefined : cur.skipped.find((f) => want.has(f.path));
+        if (large) throw Object.assign(new Error("not in the copy made before: " + large.path + " (" + large.why + ")"), large.why === "too-large" ? { large: large.path } : {});
         const curHash = new Map(cur.files.map((f) => [f.rel, f.sha256] as [string, string]));
         let written = 0, removed = 0, sessions = false;
-        const changed = new Set<string>();
         for (const [rel, f] of want) {
             if (curHash.get(rel) === f.sha256) continue;
             const b: Uint8Array = await IOUtils.read(relPath(PathUtils.join(dir, "data"), rel));
@@ -1000,51 +1023,103 @@ class _BackupsMixin {
         return { written, removed, sessions };
     }
 
+    _wvBkSettingsBack(before: { prefs: Record<string, unknown>; g5Done: boolean }, here: Record<string, unknown>): void {
+        wvBkSettingsBack(before, here, wvBkPrefsApply, (was, own) => { (this as unknown as { _wvSettingsG5PutBack(w: boolean, o: boolean): void })._wvSettingsG5PutBack(was, own); });
+    }
+
     /** The staged restore, behind the startup gate (module comment). */
     async _wvBkApplyPending(pending: any, prefsNow: Record<string, any>, fromVersion: string | null, version: string): Promise<any> {
         const P: any = this;
         const res: any = { ok: false, at: Date.now(), name: pending.name, kind: pending.kind, data: !!pending.data, settings: !!pending.settings };
+        // The settings of before were refused as this start began (wvBkBefore): now with time to wait. Still refused: their file stays.
+        if (pending.held) {
+            const late = await wvBkBeforeLate(PathUtils.join(bkDir(), BEFORE_FILE), pending);
+            pending.held = late === "held";
+            if (late && late !== "held") pending.before = late;
+            if (pending.before) prefsNow = pending.before.prefs;
+        }
         const putPrefsBack = () => {
-            if (!pending.applied) return;
-            try { wvBkPrefsApply(prefsNow, prefsNow); } catch (e) {}
-            // The G5 Settings flag is the profile's, not among these prefs: back with them.
-            try { if (typeof pending.g5Done === "boolean") P._wvSettingsG5PutBack(pending.g5Done); } catch (e) {}
+            if (pending.held) res.half = true;   // the user's own are not known here
+            else if (pending.before) this._wvBkSettingsBack(pending.before, pending.here);
         };
-        const done = async () => {
-            // The staged restore's own file: _wvBkBootAsync, next. This one is read for the same staged restore only.
-            try { await IOUtils.remove(PathUtils.join(bkDir(), BEFORE_FILE), { ignoreAbsent: true }); } catch (e) { Zotero.logError(e as Error); }
+        const over: Array<string | null> = pending.over = [];   // copies that need not stay once the staged restore is gone (_wvBkBootAsync)
+        const dir = PathUtils.join(bkDir(), pending.name);
+        // Begun by an earlier start already, and Zotero ended meanwhile: the copy from before it. The stores wait from here on
+        // (_wvBkBoot's limit), as the files may be half that backup's. `left`: it is whole.
+        const first = pending.data ? await wvBkLeftCopy(await this._wvBkList(), pending.stagedAt) : null;
+        if (first && !P._wvBkBootTimedOut) P._wvBkBootPutting = true;
+        const left = first && (await this._wvBkValidate(first.dir, true)).ok ? first : null;
+        let pre: WvBkResult | null = left;
+        const changed = new Set<string>();
+        const said = (x: unknown) => String((x as WvBkThrown | null)?.error || x);
+        // The files as they were: from the undo copy; with nothing there before, so no copy, what was written is removed (by this start:
+        // what an earlier one wrote, ended by Zotero, stays; it is the backup's, and nothing of the user's was there).
+        const putBack = async () => {
+            let back = false;
+            try {
+                if (pre && pre.dir) {
+                    const pv = await this._wvBkValidate(pre.dir, true);
+                    if (pv.ok) { await this._wvBkPutData(pre.dir, pv.manifest, true); back = true; }
+                    else res.problem += "; put back: " + pv.problem;
+                }
+                else { await wvBkTakeOut([...changed].map((rel) => relPath(wvStoreDir(), rel))); back = true; }
+            } catch (e) { res.problem += "; put back: " + said(e); }
+            // Not put back: said (_wvBkNotDoneText), and the undo copy stays, whatever is wrong with it.
+            const need = !back && !!(changed.size || left);
+            if (need || first && !left) res.half = true;
+            if (!need) over.push(pre && pre.dir);
+        };
+        /** Not restored, nothing written by this start. */
+        const no = async (problem: string, error?: string) => {
+            putPrefsBack();
+            res.problem = problem;
+            if (error) res.error = error;
+            if (first) {
+                res.pre = first.name;
+                // Past its time the plugin runs already, on these files: left as they are, and said.
+                if (!left || P._wvBkBootTimedOut) res.half = true;
+                else await putBack();
+            }
             return res;
         };
-        const dir = PathUtils.join(bkDir(), pending.name);
-        if (pending.settings && pending.settingsProblem) { res.problem = "settings: " + pending.settingsProblem; return done(); }
+        if (pending.settings && pending.settingsProblem) return no("settings: " + pending.settingsProblem);
         const v = await this._wvBkValidate(dir, true);
-        if (!v.ok) { putPrefsBack(); res.problem = v.problem; return done(); }
-        // The undo point: what is here now, with the prefs as they were.
-        const pre = await this._wvBkCreateNow(pending.kind === "import" ? "pre-import" : "pre-restore",
-            { prefs: prefsNow, note: pending.name, fromVersion, toVersion: fromVersion ? version : null, skipEmpty: true });
-        if (!pre.ok) { putPrefsBack(); res.problem = "backup first: " + pre.kind; res.error = pre.error; return done(); }
-        res.pre = pre.name;
-        if (P._wvBkBootTimedOut) { putPrefsBack(); res.problem = "timeout"; return done(); }
+        if (!v.ok) return no(v.problem || "");
+        if (!left) {
+            // The undo point: what is here now, with the prefs as they were. Read again before anything is written over.
+            pre = await this._wvBkCreateNow(pending.kind === "import" ? "pre-import" : "pre-restore",
+                { prefs: prefsNow, note: pending.name, fromVersion, toVersion: fromVersion ? version : null, skipEmpty: true });
+            if (!pre.ok) return no("backup first: " + pre.kind, pre.error);
+            if (pre.dir && pending.data) {
+                const pv = await this._wvBkValidate(pre.dir, true);
+                if (!pv.ok) return no("backup first: " + pv.problem);
+                try { await this._wvBkKeep(pre.dir, Number(pending.stagedAt)); }
+                catch (e) { return no("backup first: keep: " + said(e)); }
+            }
+        }
+        // The copy of an earlier start not whole: a new one, of files half that backup's; the first stays, and is the one named.
+        res.pre = (first || pre || {}).name;
+        if (P._wvBkBootTimedOut) {
+            if (!left) await wvBkUnkeep(pre && pre.dir);
+            return no("timeout");
+        }
         if (pending.data) {
             P._wvBkBootPutting = true;
-            try { Object.assign(res, await this._wvBkPutData(dir, v.manifest)); }
+            try { Object.assign(res, await this._wvBkPutData(dir, v.manifest, false, changed)); }
             catch (e) {
-                // Half written: put the files back as they were.
-                res.problem = "write: " + ((e && (e as WvBkThrown).error) || e);
-                if (pre.dir) {
-                    try {
-                        const pv = await this._wvBkValidate(pre.dir, true);
-                        if (pv.ok) await this._wvBkPutData(pre.dir, pv.manifest, true);
-                    } catch (e2) { res.problem += "; put back: " + String((e2 as WvBkThrown | null)?.error || e2); }
-                }
+                res.problem = "write: " + said(e);
+                res.large = (e as { large?: string }).large;
+                await putBack();
                 putPrefsBack();
-                return done();
+                return res;
             }
+            // Done: neither the undo copy nor the backup now restored, if it was itself such a copy, is kept beyond the others.
+            over.push(pre && pre.dir, dir);
         }
         res.ok = true;
         if (pending.applied) res.prefs = { set: pending.applied.set, cleared: pending.applied.cleared, kept: pending.applied.kept.length, failed: pending.applied.failed.length };
         Zotero.debug("[Weavero] backups: restored " + pending.name + " (" + JSON.stringify(res) + ")");
-        return done();
+        return res;
     }
 
     // ---- staging a restore ---------------------------------------------------------
@@ -1056,22 +1131,35 @@ class _BackupsMixin {
         const dir = PathUtils.join(bkDir(), name);
         const v = await this._wvBkValidate(dir, true);
         if (!v.ok) {
-            if (v.damaged) { try { await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true }); } catch (e) {} }
-            return { ok: false, problem: v.newer ? "newer" : "damaged" };
+            return { ok: false, problem: await wvBkWhyNot(v, () => this._wvBkDropDamaged(dir)) };
         }
-        const p = this._wvBkPendingPath();
-        await IOUtils.writeUTF8(p, JSON.stringify({ v: 1, name, kind, data, settings, stagedAt: Date.now() }), { tmpPath: p + ".tmp" });
+        const p = this._wvBkPendingPath(), off = Number((await this._wvBkStateRead()).pendingOffBefore) || 0;
+        // After the last one called off, the computer's clock set back since or not.
+        await IOUtils.writeUTF8(p, JSON.stringify({ v: 1, name, kind, data, settings, stagedAt: Math.max(Date.now(), off + 1) }), { tmpPath: p + ".tmp" });
         return { ok: true };
+    }
+
+    /** _wvBkSerial, once a start still restoring is over: it takes away the staged restore's file as it ends, one staged
+     *  meanwhile with it. Waited for before the chain, which that start needs. */
+    async _wvBkAfterStart<T>(fn: () => Promise<T>): Promise<T | { ok: false; problem: string }> {
+        if (!await wvBkStartOver(this._wvBkBootRestoring)) return { ok: false, problem: "starting" };
+        return this._wvBkSerial(fn);
     }
 
     /** Stage backup `name` for the next start. `opts`: { data, settings }. */
     _wvBkStageRestore(name: string, opts?: any): Promise<{ ok: boolean; problem?: string }> {
-        return this._wvBkSerial(() => this._wvBkStage(name, "restore", opts));
+        return this._wvBkAfterStart(() => this._wvBkStage(name, "restore", opts));
     }
 
     /** Cancel the staged restore. False: it is still to come, neither its file removed nor state.json
-     *  written (Settings says so; it answered nothing, and the next start restored it). */
-    _wvBkCancelPending(): Promise<boolean> {
+     *  written (Settings says so; it answered nothing, and the next start restored it). While a start is restoring it
+     *  (it was said cancelled, and came back; 2026-12-30): its end is waited for, `limit` ms at most, "starting" after that;
+     *  `restored`, the backup, when it came back all the same. */
+    async _wvBkCancelPending(limit?: number): Promise<boolean | "starting" | { restored: string }> {
+        const start: WvBkStarting | null = this._wvBkBootRestoring || null;
+        const over = await wvBkStartOver(start, limit), was = start?.pending;
+        if (was?.res?.ok) return { restored: was.name };
+        if (was ? !was.res : !over) return "starting";
         return this._wvBkSerial(async () => {
             if (await this._wvBkPendingGone()) return true;
             let at: unknown = null;
@@ -1090,8 +1178,7 @@ class _BackupsMixin {
         const dir = PathUtils.join(bkDir(), name);
         const v = await this._wvBkValidate(dir, true);
         if (!v.ok) {
-            if (v.damaged) { try { await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true }); } catch (e) {} }
-            return { ok: false, problem: v.newer ? "newer" : "damaged" };
+            return { ok: false, problem: await wvBkWhyNot(v, () => this._wvBkDropDamaged(dir)) };
         }
         const files = new Map<string, Uint8Array>();
         for (const f of v.manifest.files) {
@@ -1131,7 +1218,7 @@ class _BackupsMixin {
     async _wvBkPreview(src: any, opts?: any): Promise<any> {
         const data = !opts || opts.data !== false, settings = !opts || opts.settings !== false;
         const given: Map<string, Uint8Array> | null = opts && opts.current ? opts.current : null;
-        const out: any = { stores: [], settings: null, tabGroups: null, lines: [], changes: 0 };
+        const out: any = { stores: [], settings: null, tabGroups: null, lines: [], changes: 0, blocked: false }, left = new Set<string>();
         const parse = (b: Uint8Array | undefined) => {
             if (!b) return undefined;
             const t = wvBkFromUtf8(b);
@@ -1146,6 +1233,7 @@ class _BackupsMixin {
             else {
                 const cur = await this._wvBkCollect(["data"], {});
                 for (const f of cur.files) curFiles.set(f.rel, f);
+                for (const f of cur.skipped) left.add(f.path);   // here, but in no copy: _wvBkPutData stops at it
             }
             const rels = [...new Set([...curFiles.keys(), ...(src.files as Map<string, Uint8Array>).keys()])].sort();
             for (const rel of rels) {
@@ -1157,8 +1245,9 @@ class _BackupsMixin {
                     Object.assign(row, wvBkDiffRecords(wvBkRecords(rel, da), wvBkRecords(rel, db)));
                     if (!row.added && !row.removed && !row.changed) row.whole = "changed";
                 }
-                else row.whole = !a ? "added" : !b ? "removed" : "changed";
+                else row.whole = left.has(rel) ? "not-copied" : !a ? "added" : !b ? "removed" : "changed";
                 out.stores.push(row);
+                if (row.whole === "not-copied") out.blocked = true;
             }
         }
         if (settings && src.prefs) {
@@ -1180,9 +1269,7 @@ class _BackupsMixin {
     }
 
     _wvBkChangesText(r: any): string {
-        if (r.whole === "added") return wvStr("weavero-backups-diff-file-added", null, null);
-        if (r.whole === "removed") return wvStr("weavero-backups-diff-file-removed", null, null);
-        if (r.whole === "changed") return wvStr("weavero-backups-diff-file-changed", null, null);
+        if (r.whole) return wvStr("weavero-backups-diff-file-" + r.whole, null, null);   // added, removed, changed, not-copied
         const parts: string[] = [];
         if (r.added) parts.push(wvStr("weavero-backups-diff-added", { count: r.added }, null));
         if (r.removed) parts.push(wvStr("weavero-backups-diff-removed", { count: r.removed }, null));
@@ -1292,7 +1379,7 @@ class _BackupsMixin {
 
     /** An import, confirmed: written as a backup ("import"), then staged. */
     _wvBkStageImport(src: any, opts?: any): Promise<{ ok: boolean; problem?: string; name?: string | null }> {
-        return this._wvBkSerial(async () => {
+        return this._wvBkAfterStart(async () => {
             const files: WvBkFile[] = [];
             let total = 0;
             for (const [rel, b] of src.files as Map<string, Uint8Array>) {
@@ -1374,6 +1461,9 @@ class _BackupsMixin {
         if (p === "newer") return wvStr("weavero-backups-import-newer", null, null);
         if (p === "not-weavero") return wvStr("weavero-backups-import-not-weavero", null, null);
         if (p === "damaged") return wvStr("weavero-backups-damaged", null, null);
+        if (p === "unreadable") return wvStr("weavero-backups-unreadable", null, null);
+        if (p === "starting") return wvStr("weavero-backups-starting", null, null);
+        if (p === "damaged-kept") return wvStr("weavero-backups-damaged-kept", null, null);
         return wvStr("weavero-backups-failed-other", { error: p }, null);
     }
 
@@ -1395,6 +1485,14 @@ class _BackupsMixin {
         try { Zotero.uiReadyPromise.then(() => wvTimeout(show, 2000)); } catch (e) {}
     }
 
+    /** What is said of a restore `res` that was not done; halfway, and not undone: what it leaves behind. `date`: its backup's. */
+    _wvBkNotDoneText(res: { half?: boolean; large?: string; pre?: string | null; problem?: string }, date: string, problem = String(res.problem || "")): string[] {
+        if (!res.half && res.large) return [wvStr("weavero-backups-restore-too-large", { date, file: res.large }, null)];
+        const file = wvBkBadFile(res.problem);
+        if (!res.half) return [wvStr("weavero-backups-restore-failed", { date }, null), file ? wvStr("weavero-backups-restore-file", { file }, null) : problem];
+        return [wvStr("weavero-backups-restore-half", { date }, null), ...(res.pre ? [wvStr("weavero-backups-restore-half-kept", { folder: res.pre }, null)] : []), problem];
+    }
+
     _wvBkNotifyRestore(res: any) {
         const P: any = this;
         const show = () => {
@@ -1409,7 +1507,7 @@ class _BackupsMixin {
                         [wvStr("weavero-backups-restored", { date }, null), ...(choose ? [wvStr("weavero-backups-restored-sessions", null, null)] : [])],
                         { id: "wv-bk-toast", accent: "info", ...(choose ? {} : { autoCloseMs: 15000 }) });
                 }
-                else this._wvToast(wvStr("weavero-backups-restore-failed-title", null, null), [wvStr("weavero-backups-restore-failed", { date }, null), String(res.problem || "")], { id: "wv-bk-toast" });
+                else this._wvToast(wvStr("weavero-backups-restore-failed-title", null, null), this._wvBkNotDoneText(res, date), { id: "wv-bk-toast" });
             } catch (e) {}
         };
         try { Zotero.uiReadyPromise.then(() => wvTimeout(show, 2500)); } catch (e) {}

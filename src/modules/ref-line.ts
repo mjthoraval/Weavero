@@ -59,6 +59,11 @@ export function wvRefOfItem(it: Zotero.Item): WvRefWords {
     };
 }
 
+/** When the item with this id last changed, for the signature of a row that draws its words: changed since, drawn again. */
+export function wvItemSaid(id: number): string {
+    try { const it = Zotero.Items.get(id); return "@" + (it ? it.dateModified : ""); } catch (e) { return "@"; }   // ignored: a library not loaded yet
+}
+
 /** Full names as Zotero's Creator column says them: one, "A and B", "A et al.". */
 export function wvRefWho(names: string[]): string {
     const type = Zotero.CreatorTypes.getID("author") as number;

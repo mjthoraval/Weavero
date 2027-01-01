@@ -185,7 +185,7 @@ describe("lib/ref-cites-found -- the card shows what the reader shows (citefp cu
         assert.deepEqual(cites(entries, "Liu Y"), [["Liu et al. 2013", true]]);
     });
 
-    // Wu et al. 2026's case, numbered: Zotero links the bare word "Reynolds" to the entry whose
+    // A paper's case, numbered: Zotero links the bare word "Reynolds" to the entry whose
     // title holds it; the reader hides it, so the entry's "Cited on" loses it too.
     const numDoc = () => ({
         content: [
@@ -379,6 +379,7 @@ describe("lib/ref-cites-found -- the accuracy rules on found places", () => {
         assert.isTrue(wvRefYearAfterEtAl("1983b", "laboratory drops [Doeet al., 1980, 1982, "));
         assert.isTrue(wvRefYearAfterEtAl("1986", "drops (Doe etal., 1982,1983b, "));
         assert.isTrue(wvRefYearAfterEtAl("(1990)", "as Doe et al. (1988, "));
+        assert.isTrue(wvRefYearAfterEtAl("1986", "drops [Doe et al . 1982, "), "the stop apart (etal368)");
         // Not a bare year: the named citation itself.
         assert.isFalse(wvRefYearAfterEtAl("Doe et al., 1982", "drops ["));
         // A year after a group with no "et al.".

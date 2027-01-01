@@ -478,9 +478,30 @@ describe("Weavero — Researchers: the tools on the line of the lower part's tab
             // Under a window's title bar the list is a row shorter, and draws the last section's head only once scrolled to.
             const body = q(".wv-pp-gtable .virtualized-table-body");
             await until(() => { body.scrollTop = body.scrollHeight; return head("papers"); }, "the last section's head");
-            const s = head("papers").querySelector(".wv-sechead-say"), b = R(head("papers").querySelector(".wv-sechead-band")), w = head("papers").querySelector(".cell-text");
-            if (text(s).width + text(w).width + 80 > b.width) assert.isAtLeast(R(s).top, b.bottom - 0.6, "no room: what it means goes first");
-            assert.isAtMost(w.scrollWidth, w.clientWidth + 1, "its words whole");
+            const b = head("papers").querySelector(".wv-sechead-band"), name = b.querySelector(".wv-sechead-name"), s = b.querySelector(".wv-sechead-say"), w = b.querySelector(".cell-text"), cs = win.getComputedStyle(b);
+            assert.deepEqual(Array.from(b.children), [name, s], "fixture: its words, what it means");
+            // What the two take side by side: each at its own width, whatever the font, and the gap the page's own rule keeps between them.
+            const px = (p) => parseFloat(cs[p]) || 0, gap = px("columnGap"), sides = px("paddingLeft") + px("paddingRight") + px("borderLeftWidth") + px("borderRightWidth");
+            for (const e of [name, s]) e.style.flex = "none";
+            const need = R(name).width + gap + R(s).width;
+            for (const e of [name, s]) e.style.flex = "";
+            assert.isAbove(gap, 0, "fixture: a gap");
+            const stands = (what) => {
+                const B = R(b), N = R(name), S = R(s), room = B.width - sides, under = S.top >= B.bottom - 0.6, at = what + ": " + need.toFixed(2) + " px in " + room.toFixed(2);
+                assert.strictEqual(under, need > room + 0.02, at + (under ? ", there was room for what it means" : ", no room: what it means goes first"));
+                assert.isAtMost(w.scrollWidth, w.clientWidth + 1, at + ": its words whole");
+                assert.isTrue(N.left >= B.left - 0.6 && N.right <= B.right + 0.6, at + ": they and the count in the band");
+                if (under) return;
+                assert.closeTo(S.top, N.top, 0.6, at + ": on one line");
+                assert.isAtLeast(S.left - N.right, gap - 0.6, at + ": nothing over another");
+                assert.isAtMost(s.scrollWidth, s.clientWidth + 1, at + ": what it means whole");
+                assert.isAtMost(S.right, B.right + 0.6, at + ": and in the band");
+            };
+            stands("480 px");
+            // Both sides of the limit, in any font: a pixel more than the two take, a pixel less.
+            b.style.flex = "none";
+            try { for (const more of [1, -1]) { b.style.width = need + sides + more + "px"; stands("the band " + (more > 0 ? "a pixel wider" : "a pixel narrower")); } }
+            finally { b.style.flex = ""; b.style.width = ""; }
             await shot("narrow");
         }
         finally { await widthTo(0); }
@@ -512,7 +533,8 @@ describe("Weavero — Researchers: the tools on the line of the lower part's tab
 
     it("the tiles stand on Weavero's gray card, one for the sections, one for the years; chosen and left out have their own ground; light, dark and in forced colors; the two of Connections look the same", async function () {
         await fresh("grants");
-        const media = (m) => win.matchMedia(m).matches, cs = (k) => win.getComputedStyle(tile(k)), clear = (c) => /^(transparent|rgba\(.*, 0\))$/.test(c);
+        // Weavero's own class for the dark theme follows the setting a moment later (reader.ts, the main window's root).
+        const media = (m) => win.matchMedia(m).matches, inDark = () => win.document.documentElement.classList.contains("wv-ui-dark"), cs = (k) => win.getComputedStyle(tile(k)), clear = (c) => /^(transparent|rgba\(.*, 0\))$/.test(c);
         press(tile("sure"));
         await until(() => tile("sure").dataset.selected, "chosen");
         mouse(tile("probable"), "click", { altKey: true });
@@ -520,7 +542,7 @@ describe("Weavero — Researchers: the tools on the line of the lower part's tab
         try {
             for (const dark of [0, 1]) {
                 Services.prefs.setIntPref(DARK, dark);
-                await until(() => media("(prefers-color-scheme: dark)") === !!dark, "the theme " + dark);
+                await until(() => media("(prefers-color-scheme: dark)") === !!dark && inDark() === !!dark, "the theme " + dark);
                 const what = (dark ? "dark" : "light") + ": ", rest = cs("papers");
                 assert.isTrue(clear(rest.backgroundColor), what + "at rest no ground of its own");
                 for (const k of ["papers", "now"]) assert.isFalse(clear(win.getComputedStyle(tile(k).parentNode).backgroundColor), what + "its card's, " + k);
@@ -541,7 +563,7 @@ describe("Weavero — Researchers: the tools on the line of the lower part's tab
         const PROPS = ["backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "paddingInlineStart", "paddingTop", "columnGap", "fontSize", "color"];
         const look = (e) => PROPS.map((p) => p + " " + win.getComputedStyle(e)[p]), of = (on, off) => ({ on: look(on), off: look(off), card: look(off.parentNode), high: Math.round(R(off.parentNode).height) });
         // Both in the light theme, and in it for good: the one before was dark, and a theme changes a moment after its setting.
-        const light = async () => { Services.prefs.setIntPref(DARK, 0); await until(() => !media("(prefers-color-scheme: dark)") && !media("(forced-colors: active)"), "the light theme"); };
+        const light = async () => { Services.prefs.setIntPref(DARK, 0); await until(() => !media("(prefers-color-scheme: dark)") && !inDark() && !media("(forced-colors: active)"), "the light theme"); };
         await light();
         const grants = of(tile("sure"), tile("papers"));
         wv._wvPpGtSet(win, ID, { part: { inc: [], exc: [] } });

@@ -17,7 +17,6 @@ describe("Weavero — init() is a driver over its phases", () => {
         P("_wvInitEarlyHooks", false, "_wvWireEarlyRestoreTracing"),
         P("_wvInitSettingsG5", true, "_wvSettingsG5Migrate"),
         P("_wvInitEarly", false, "_wvRegisterDefaultPrefs"),
-        P("_wvInitPrefMigration", false, "enablePdfReader"),
         P("_wvInitStyles", false, "injectStyles"),
         P("_wvInitReaderEvents", false, "registerEventListener"),
         P("_wvInitReaderNotifier", false, "Zotero.Notifier.registerObserver"),

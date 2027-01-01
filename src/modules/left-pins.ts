@@ -151,6 +151,11 @@ const LP_ZOTERO_DRAGS = ["zotero/item", "zotero/collection", "zotero/search", "w
 const LP_JUMP_ICON = (s: WvLjSection, dark: boolean) =>
     "chrome://zotero/skin/collection-tree/16/" + (dark ? "dark" : "light") + "/" + (s === "lib" ? "library" : s === "groups" ? "groups" : "feed-library") + ".svg";
 
+/** On the pin last pressed, from the press until its place is on show (MJT 2026-12-29 09:39). */
+const LP_GOING = "data-wv-going";
+/** The bookmarks that go to a row of the collections pane. */
+const LP_PLACES = ["collection", "library", "treerow"];
+
 /** Row 1's pin rules (appended to left-tabs.ts LT_CSS, after LJ_CSS). The box takes the room the row
  *  leaves (flex 1 from 0, so it never pushes a sibling); the pins inside start at its start. A pin row 1
  *  cannot show carries `data-wv-pin-over` (`hidden` is the jumps' "no such section", left-jumps.ts). */
@@ -165,6 +170,8 @@ export const LP_CSS = `
 .wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin[data-wv-pin-letter] { stroke: ${WV_COLLECTION_BLUE}; }
 .wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin[data-wv-pin-letter][data-wv-pin-kind="search"] { stroke: ${WV_SEARCH_FOLDER_THEMED}; }
 .wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin[data-wv-pin-letter] > .toolbarbutton-icon { width: 20px; height: 20px; }
+/* Its place is loading, both panes still on the old one: Zotero's pressed look stays (_toolbarbutton.scss :active). */
+.wv-lt-bar .${LP_BOX_CLS} > toolbarbutton.wv-lt-pin[${LP_GOING}] { background-color: var(--fill-quarternary); }
 .wv-lt-bar[data-wv-pins-over] > toolbarbutton[id^="wv-pp-tb-button"],
 .wv-lt-bar[data-wv-pins-first] > toolbarbutton[id^="wv-sg-tb-button"] { display: none; }
 `;
@@ -184,6 +191,16 @@ interface WvPinFoldRec { pin: string; open: Set<string>; groupsFolded: boolean |
 const LP_FOLDS: WeakMap<object, WvPinFoldRec> = new WeakMap();
 /** The Alt+click under way on a tree, for the next one to follow (_wvTbPinFolds). */
 const LP_FOLDING: WeakMap<object, Promise<void>> = new WeakMap();
+
+/** `btn` stays pressed while `went`, its click's work, is under way; one pin at a time, the last one pressed. */
+function lpGoing(btn: Element, went: Promise<unknown>): void {
+    for (const b of Array.from(btn.parentElement ? btn.parentElement.children : [])) b.removeAttribute(LP_GOING);
+    const mark = String(++lpGoingN);
+    btn.setAttribute(LP_GOING, mark);
+    const end = () => { if (btn.getAttribute(LP_GOING) === mark) btn.removeAttribute(LP_GOING); };
+    went.then(end, end);
+}
+let lpGoingN = 0;
 
 /** One seeding at a time (two windows' rows can ask together). */
 let lpSeeding: Promise<boolean> | null = null;
@@ -557,11 +574,13 @@ class _LeftPinsMixin {
                             const alt = !!(ev as Event & { altKey?: boolean }).altKey;
                             const e = loc.entry;
                             // A default: its section's jump; Alt: its Show Only (left-jumps.ts).
-                            if (e.jump) { p._wvTbPinJump(e, { target: btn, altKey: alt }, win).catch(() => {}); return; }
+                            if (e.jump) { lpGoing(btn, p._wvTbPinJump(e, { target: btn, altKey: alt }, win)); return; }
                             const col = lpColPane(win, btn);
                             if (alt && e.type === "collection" && col) { p._wvTbPinFolds(win, col, e).catch(() => {}); return; }
                             // Alt+click on another pin is its plain click (Q3 W1).
-                            Promise.resolve(p._bmActivateBookmark(e, alt ? { target: btn } : ev, win)).catch(() => {});
+                            const went = Promise.resolve(p._bmActivateBookmark(e, alt ? { target: btn } : ev, win));
+                            if (LP_PLACES.indexOf(e.type) >= 0) lpGoing(btn, went);
+                            else went.catch(() => {});   // ignored: _bmActivateBookmark says its own errors
                         } catch (e) {}
                     });
                 }

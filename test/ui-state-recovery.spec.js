@@ -90,6 +90,7 @@ describe("Weavero — UI-state recovery invariants", function () {
             reconciled: p._wvAnchorReconciled,
             guardOn: p._wvBootSelGuardOn,
             reason: p._wvStartupReason,
+            managed: p._wvManagedReconciled,
         };
         try {
             // The guard is there at Zotero's own start only (test/zz-update-selection.spec.js).
@@ -122,11 +123,18 @@ describe("Weavero — UI-state recovery invariants", function () {
                 .to.equal(r.tabID);
         }
         finally {
+            // The guard also has the window watched until the start's last repair (lib/user-acted.ts), which never comes here:
+            // its three listeners stayed, and zz-reload-listeners.spec.js, later in the same part, called them lost (2026-12-31).
+            p._wvManagedReconciled = false;
+            p._wvBootWindowStoreDoc = { windows: [] };
+            await p._wvReconcileManagedWindows();
+            p._wvManagedReconciled = saved.managed;
             p._wvBootWindowStoreDoc = saved.doc;
             p._wvBootUserActed = saved.acted;
             p._wvAnchorReconciled = saved.reconciled;
             p._wvBootSelGuardOn = saved.guardOn;
             p._wvStartupReason = saved.reason;
         }
+        expect(win._wvUserActed, "the window is no longer watched").to.equal(undefined);
     });
 });

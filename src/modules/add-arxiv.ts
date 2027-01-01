@@ -50,7 +50,7 @@ export async function wvAmAxAdd(P: Host, part: WvAmJob): Promise<void> {
 /** The printed DOI `ident` gave nothing: the arXiv number printed beside it is next, then the reference's words. */
 export function wvAmNext(job: WvAmJob, ident: WvAtIdentifier): Partial<WvAmJob> {
     const ax = ident.key === "DOI" ? wvRefArxivIds(job.printed)[0] : "", selfDois = [...(job.selfDois || []), ident.value];
-    return ax ? { ident: { key: "arXiv", value: ax }, selfDois } : { ident: null, ref: job.printed, printed: "", selfDois };
+    return ax ? { ident: { key: "arXiv", value: ax }, selfDois, beside: true } : { ident: null, ref: job.printed, printed: "", selfDois };
 }
 
 /** The line of a paper the user is asked about: maybe in the library already, or maybe another paper (add-like.ts), or on arXiv only. */

@@ -102,12 +102,19 @@ decision (reuse / extend / coexist / conflict to resolve) -- and give every
 "coexist" row a spec in the test plan that exercises the two features
 together.
 
+**How it fails**, one line in the plan for each thing done without a click (a
+write, a match, something hidden or moved): what the user sees, and what it
+costs, when it does nothing and when it does the wrong thing. The default is
+the cheaper mistake; at like cost, the one that shows. A wrong action nobody
+sees that can change or lose the user's data: the maintainer decides.
+
 ## Step 3: Plan checkpoint
 
-Present a short plan: files touched, approach, the interactions table (Step 2),
-invariants at risk (check the "Hard invariants" list in the root AGENTS.md),
-test plan, and anything that deviates from a standing convention. Wait for
-approval. After it, only Step 4's look at a first visible step.
+Present a short plan: files touched, approach, the interactions table and how
+it fails (Step 2), invariants at risk (check the "Hard invariants" list in the
+root AGENTS.md), test plan, and anything that deviates from a standing
+convention. Wait for approval. After it, only Step 4's look at a first visible
+step.
 
 - [ ] Atlas grade: name each new network address, setting write, install,
   eval or native call the feature brings; one that `npm run check:atlas`

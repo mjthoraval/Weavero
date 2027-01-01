@@ -94,10 +94,11 @@ newer -- never a branch or commit inventory (the maintainer, 2026-12-11).
 - Live suites (`test/live/*.js`) if filter/search machinery changed since they
   last ran green — reset `search.quicksearch-mode` to the user's default
   (`fields`) before AND after; a polluted pref produces phantom failures.
-- **Guard audit**: `git log <last-tag>..HEAD --oneline --grep "^fix"` — every
-  `fix:` commit names its regression guard or its written exemption (the
-  /bugfix lock-it-in convention). A fix with neither goes back through
-  /bugfix Step 6 before the release proceeds. For a candidate cut from the
+- **Guard audit**: `npm run check:fixes -- <last-tag>..HEAD` — every `fix:`
+  commit that changes code has a test in it, or names its guard or its written
+  exemption (the /bugfix lock-it-in convention). A row its merge report already
+  answers is cited with that answer; any other goes back through /bugfix Step 6
+  before the release proceeds. For a candidate cut from the
   dev line, that range also lists the dev line's history from before the
   tag's squash: range from the dev line's merge of the tag instead
   (`git log --merges --grep "<last-tag>" devline`).

@@ -13,7 +13,8 @@ const OUT = /^const OUTSIDE = \/(\[\^.+\])\/;$/m.exec(readFileSync("src/lib/shor
 const OUTSIDE = new RegExp(OUT[1]);
 for (let c = 0; c <= 0xffff; c++) if ((c < 0xd800 || c > 0xdfff) && !OUTSIDE.test(String.fromCharCode(c))) DOMAIN.push(String.fromCharCode(c));
 
-describe("patterns in two forms (lib/short-rx.ts)", () => {
+describe("patterns in two forms (lib/short-rx.ts)", function () {
+    this.timeout(20000);   // each character there is, read by both forms: 0.8 s on a quiet computer, over 2 s on a busy one
     for (const name of Object.keys(SHORT_CLASSES)) {
         it("\\p{" + name + "}: the short list holds the characters the engine puts in the class", () => {
             for (const p of ["\\p{" + name + "}", "[\\p{" + name + "}]", "[^\\p{" + name + "}]"]) {

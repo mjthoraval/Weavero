@@ -20,6 +20,22 @@ export function wvRowStop(list: Element, row?: Element | null): void {
     if (to.getAttribute("tabindex") !== "0") to.setAttribute("tabindex", "0");
 }
 
+/** Called before `list` is drawn again: which row has the keys, by its `keyOf`. The function it returns, called after, puts them
+ *  on the row of that key, or on the one that took its place when it left the list (test/set-lists.spec.js "a filing slow"): a
+ *  paper's row always, the nearest one before that place where something else stands there. */
+export function wvRowFocusKeep(list: Element, keyOf: (row: Element) => string | undefined): () => void {
+    const doc = list.ownerDocument, ae = doc.activeElement, key = ae && ae.parentElement === list ? keyOf(ae) : undefined;
+    if (!ae || key === undefined) return () => {};
+    const n = Array.from(list.children).indexOf(ae);
+    return () => {
+        const all = Array.from(list.children) as HTMLElement[], rows = all.filter((x) => x.hasAttribute("data-wv-lf-row"));
+        const to = rows.find((x) => keyOf(x) === key) || rows.filter((x) => all.indexOf(x) <= n).pop() || rows[0];
+        if (!to || to === doc.activeElement) return;
+        if (!to.hasAttribute("tabindex")) to.setAttribute("tabindex", "-1");   // without one it cannot take the focus
+        to.focus();
+    };
+}
+
 /** The stop follows the focus: the row last used is where Tab comes back. */
 export function wvRowStopWire(list: Element): void {
     list.addEventListener("focusin", (e: Event) => {

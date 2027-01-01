@@ -55,6 +55,7 @@ type Say = (id: string, args?: Record<string, string>) => string;
 export function wvTipKeyName(k: WvTipKey, mac: boolean, say: Say = wvStr): string {
     const names: Record<string, () => string> = {
         Left: () => (mac ? "←" : say("weavero-key-left")),
+        Right: () => (mac ? "→" : say("weavero-key-right")),
         Up: () => (mac ? "↑" : say("weavero-key-up")),
         Down: () => (mac ? "↓" : say("weavero-key-down")),
         PageUp: () => say("weavero-key-page-up"),

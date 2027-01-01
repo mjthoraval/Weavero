@@ -18,9 +18,10 @@
  *  then slash `name://`). Keep in sync with the SCHEMES list in
  *  prefs.js and the grid in prefs.html. */
 import { wvTopBox } from "../lib/top-box";
-import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvLinkReadable, wvLinkShown, wvRemoteFileHost, wvURLText, wvRemoteFileTarget, wvFileURLAsRead } from "../lib/links";
+import { schemeAltPart, joinSchemeAlt, buildUrlRegex, urlLinkClass, wvIsWebURL, wvLinkReadable, wvLinkShown, wvRemoteFileHost, wvURLText, wvRemoteFileTarget, wvFileURLAsRead, wvFileURLParts } from "../lib/links";
+import { wvAppLinkPromptSync, wvAppLinkPromptsGet, wvAppLinkPromptsSet } from "../lib/app-link-prompts";
 import { wvTimeout } from "../lib/timers";
-import { wvInPane } from "../lib/reader-pane-at";
+import { wvInPane, wvReadingAt } from "../lib/reader-pane-at";
 import { wvCloneFor } from "../lib/xray";
 import { wvL10n, wvStr } from "../lib/l10n";
 import { wvListen } from "../lib/listen";
@@ -80,7 +81,7 @@ export const URL_SCHEMES = [
 // BibLaTeX" submenu entries, which are only shown when BBT is active.
 // Wire version for the ZoteroPane.loadURI hook. BUMP on any change to the
 // wrapped closure -- a reload must unhook the stale copy and re-hook.
-export const WV_LOADURI_WIRE_V = 4;   // 2: also the paper-key open links (0.22.3-dev.49); 3: note-heading select links; 4: note links (1.0.0-beta.4)
+export const WV_LOADURI_WIRE_V = 5;   // 2: also the paper-key open links (0.22.3-dev.49); 3: note-heading select links; 4: note links (1.0.0-beta.4); 5: items named with a collection (1.4.0)
 
 // Wire version for the Zotero.CommandLineIngester.ingest wrap (stolen-focus
 // fix). Same bump discipline as WV_LOADURI_WIRE_V.
@@ -175,8 +176,12 @@ type WvUrlThis = { [k: string]: any };
 
 /** What _wvClickPage reads of a reader: its panes and the page each is at. */
 interface WvClickReader {
-    _internalReader?: { _secondaryView?: Parameters<typeof wvInPane>[0]; _state?: { primaryViewStats?: { pageIndex?: number }; secondaryViewStats?: { pageIndex?: number } } };
+    _internalReader?: { _secondaryView?: Parameters<typeof wvInPane>[0]; _secondarySDTView?: Parameters<typeof wvInPane>[0]; _state?: { primaryViewStats?: { pageIndex?: number }; secondaryViewStats?: { pageIndex?: number } } };
 }
+
+/** Whether Zotero finds `it` in a select link that names `col`: directly in it, and not in the Trash. */
+const wvDirectlyIn = (col: Zotero.Collection, it: Zotero.Item | false) =>
+    !!it && it.libraryID === col.libraryID && !it.deleted && col.hasItem(it.id);
 
 export const urlMethods = {
     /** Source string for the alternation between the always-on schemes
@@ -325,18 +330,44 @@ export const urlMethods = {
      *  `zotero://select/<lib>/collections/<collKey>/items/<itemKey>` —
      *  Zotero navigates to that collection (expanding its ancestors)
      *  before selecting the item. Only the leaf collection key fits in
-     *  the URL; the full path is reconstructed on click. */
-    _currentCollectionScope(win?) {
+     *  the URL; the full path is reconstructed on click.
+     *  Null unless EVERY one of `items` is directly in the collection and not in the Trash:
+     *  Zotero looks for a link's items only among the collection's own (xpcom/api.js,
+     *  Collection.getChildItems), so for a child, or a paper shown from a subcollection, the
+     *  link found nothing on a computer without Weavero; of several, it selected the direct
+     *  ones only (2026-12-30). hasItem alone still says yes for an item in the Trash. */
+    _currentCollectionScope(win, items: Zotero.Item[]) {
         try {
             const zp = (win || Zotero.getMainWindow())?.ZoteroPane;
             if (!zp) return null;
             const col = this._wvSelectedCollection(win);
-            if (!col || !col.key) return null;
+            if (!col || !col.key || !items.length) return null;
+            if (!items.every((it) => wvDirectlyIn(col, it))) return null;
             return {
                 scope: this._zoteroLibPrefix(col.libraryID) + "/collections/" + col.key,
                 libraryID: col.libraryID,
             };
         } catch (e) { return null; }
+    },
+
+    /** Whether `uri` names items with a collection and Zotero alone would not select them all: one is not
+     *  directly in the collection, or the collection is gone. A link Zotero follows well stays its own: on
+     *  Zotero 11 it picks the library tab that shows the link's library, handleZoteroURI the one in use. */
+    _wvIsStrayCollectionLink(uri: string): boolean {
+        const m = /^zotero:\/\/select\/(?:library|groups\/(\d+))\/collections\/([^/?#]+)\/items(?:[/?]|$)/i.exec(uri);
+        if (!m) return false;
+        try {
+            const u = new URL(uri);
+            const lib = m[1] ? Zotero.Groups.getLibraryIDFromGroupID(Number(m[1])) : Zotero.Libraries.userLibraryID;
+            const col = lib && Zotero.Collections.getByLibraryAndKey(lib, m[2]);
+            if (!col || col.deleted) return true;
+            const one = /\/items\/([^/]+)/.exec(u.pathname);
+            const keys = one ? [one[1]] : (u.searchParams.get("itemKey") || "").split(",").filter(Boolean);
+            return !keys.length || !keys.every((k) => wvDirectlyIn(col, Zotero.Items.getByLibraryAndKey(lib, k)));
+        } catch (e) {
+            Zotero.logError(e as Error);
+            return true;   // a link that cannot be judged: handleZoteroURI says what is wrong with it
+        }
     },
 
     /** `zotero://select/…/items/<key>` for any item, or null.
@@ -764,6 +795,14 @@ export const urlMethods = {
                         Promise.resolve(plugin.handleZoteroURI(uri)).catch(() => {});
                         return;
                     }
+                    // Items named with a collection: Zotero finds only those directly in
+                    // it, and none once it is gone; links copied before 1.4.0 name it for
+                    // any item (_currentCollectionScope). handleZoteroURI finds the item.
+                    if (plugin && typeof uri === "string" && plugin._wvIsStrayCollectionLink(uri)) {
+                        plugin._wvLinkRing("loadURI: intercepted select link with a collection");
+                        Promise.resolve(plugin.handleZoteroURI(uri)).catch((e) => Zotero.logError(e));
+                        return;
+                    }
                     // A note link: Better Notes' own, unless it names a heading
                     // (the id is Weavero's) or that plugin is not there to
                     // take it, when Zotero has no handler for the link at all.
@@ -903,7 +942,7 @@ export const urlMethods = {
      *  Resolves the page from the clicked element, then converts through that
      *  page's viewport (`convertToPdfPoint` expects coordinates relative to the
      *  page div, hence the rect subtraction). Null when the click wasn't over a
-     *  rendered page. */
+     *  rendered page, or was over Reading Mode's text. */
     _wvClickPointToPdf(reader: any, event: any): any {
         try {
             const ir = reader && reader._internalReader;
@@ -923,7 +962,7 @@ export const urlMethods = {
             const win = pv && pv._iframeWindow;
             const app = win && (win.PDFViewerApplication
                 || (win.wrappedJSObject && win.wrappedJSObject.PDFViewerApplication));
-            if (!app || !app.pdfViewer) return null;
+            if (!app || !app.pdfViewer || wvReadingAt(ir, cx, cy)) return null;
             // COORDINATE SPACES: the menu's x/y are in the READER's space,
             // while page rects come from the nested pdf.js iframe. Comparing
             // them directly shifted every point by the iframe's offset, so
@@ -963,7 +1002,7 @@ export const urlMethods = {
             const pt = this._wvClickPointToPdf(reader, event);
             if (pt) return pt.pageIndex;
             const ir = reader && reader._internalReader, st = ir && ir._state, p = (event && event.params) || {};
-            const stats = st && (p.x !== undefined && p.y !== undefined && wvInPane(ir._secondaryView, p.x, p.y) ? st.secondaryViewStats : st.primaryViewStats);
+            const stats = st && (p.x !== undefined && p.y !== undefined && wvInPane(ir._secondarySDTView || ir._secondaryView, p.x, p.y) ? st.secondaryViewStats : st.primaryViewStats);
             if (stats && typeof stats.pageIndex === "number" && stats.pageIndex >= 0) return stats.pageIndex;
         } catch (e) {}
         return null;
@@ -1109,6 +1148,7 @@ export const urlMethods = {
             const pv = ir && (ir._primaryView || ir._lastView);
             const rects = position && position.rects;
             const pageIndex = (position && position.pageIndex) || 0;
+            if (!n && Array.isArray(rects) && rects.length) this._wvReaderPlaceOff(itemID);
             // READING MODE arrival. The PDF view is hidden there -- its pages
             // may never render, and the base-view highlight/pin would paint
             // into a view the user cannot see, so a link opening into an
@@ -1239,36 +1279,6 @@ export const urlMethods = {
         });
     },
 
-    /** The CURRENT text selection as `{position, text}` in PDF space, for
-     *  link building -- Reading-Mode-aware.
-     *
-     *  In RM the selection lives in the SDT overlay, so the PDF-side reader
-     *  returns null -- and the old `_wvLastSelection` fallback then served a
-     *  selection made BEFORE entering RM, producing a link to the wrong text
-     *  (review bug, 2026-08-02). Here RM selections are mapped back through
-     *  `sdtv.toSelector()` (the same mapping the RM add-from-selection flow
-     *  uses, so the stored position works in the base view too), and the
-     *  stale fallback is never consulted while RM is active. */
-    _wvReadSelectionForLink(reader: any): any {
-        try {
-            if (this._wvReadingModeActive(reader)) {
-                const sdtv = this._wvOutlineRmView(reader);
-                const iwin = sdtv && (Components as any).utils.waiveXrays(sdtv._iframeWindow);
-                const selObj = iwin && iwin.getSelection && iwin.getSelection();
-                if (!selObj || selObj.isCollapsed || !selObj.rangeCount) return null;
-                const pos: any = sdtv.toSelector(selObj.getRangeAt(0));
-                if (!pos || !Number.isInteger(pos.pageIndex)
-                    || !Array.isArray(pos.rects) || !pos.rects.length) return null;
-                return {
-                    position: { pageIndex: pos.pageIndex,
-                                rects: pos.rects.map((r: number[]) => [r[0], r[1], r[2], r[3]]) },
-                    text: String(selObj.toString() || ""),
-                };
-            }
-            return this._wvOutlineReadSelection(reader) || (reader._wvLastSelection || null);
-        } catch (e) { return null; }
-    },
-
     /** The 16-char context around a SHORT selection, read from the page's own
      *  text layer: `{prefix, suffix}` or null. Both the page text and the
      *  selection are whitespace-normalised the same way before matching, since
@@ -1278,9 +1288,8 @@ export const urlMethods = {
      *  are an enhancement, never a requirement. */
     async _wvSelectionContext(reader: any, position: any, text: string): Promise<any> {
         try {
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
-            const iw: any = pv && pv._iframeWindow;
+            const here = this._wvReaderPanes(reader)[0];   // the pane selected in has its page loaded
+            const iw: any = here && here.view && here.view._iframeWindow;
             const app = iw && (iw.PDFViewerApplication
                 || (iw.wrappedJSObject && iw.wrappedJSObject.PDFViewerApplication));
             const pageView = app && app.pdfViewer && app.pdfViewer._pages
@@ -1885,8 +1894,9 @@ export const urlMethods = {
      *  user's own library: a link of a group library, or of a place that
      *  cannot be told, asks once (`_wvOpenAppLinkOnce`).
      *
-     *  `libraryID`: the library the link comes from (`_wvLinkLibrary`). */
-    _launchURL(url, libraryID?: number | null) {
+     *  `libraryID`: the library the link comes from (`_wvLinkLibrary`); `from`: a
+     *  node beside or in the link, whose window a link to a note opens in. */
+    _launchURL(url, libraryID?: number | null, from?: unknown) {
         if (!url) return undefined;
         // Read as the system will read it: every rule below sees the address that opens.
         url = wvURLText(url);
@@ -1911,7 +1921,7 @@ export const urlMethods = {
             // zotero://select / zotero://open / zotero://note paths
             // directly into ZoteroPane / Reader / openNote.
             if (url.startsWith("zotero://")) {
-                this.handleZoteroURI(url);
+                this.handleZoteroURI(url, from ? { from } : undefined);
                 return undefined;
             }
             const cls = this._urlLinkClass(url);
@@ -2363,10 +2373,7 @@ export const urlMethods = {
 
     /** A file: URL as Zotero reads it before it is opened (lib/links.ts). */
     _wvFileURLRead(url: string): string {
-        return wvFileURLAsRead(url, (u) => {
-            const uri = Services.io.newURI(u, null, null);
-            return { spec: uri.spec, path: String(uri.QueryInterface(Components.interfaces.nsIFileURL).file.path) };
-        });
+        return wvFileURLAsRead(url, (u) => wvFileURLParts(Services.io.newURI(u, null, null).QueryInterface(Components.interfaces.nsIFileURL)));
     },
 
     /** The path on this computer a file: URL names, or null (no file: URL, a
@@ -2573,8 +2580,10 @@ export const urlMethods = {
             // (alignment review 2026-11-11, survey §2 #29).
             const mine = wvAppLinkSkippedGet();
             const mineBefore = mine.join(",");
+            // The same for the prompt pref (lib/app-link-prompts.ts wvAppLinkPromptSync).
+            const kept = wvAppLinkPromptsGet(), prompts = kept || [];
+            const promptsBefore = prompts.join(",");
             for (const def of URL_SCHEMES) {
-                const prefName = "network.protocol-handler.warn-external." + def.name;
                 let enabledThis = false;
                 try { enabledThis = !!Zotero.Prefs.get("weavero." + def.pref); }
                 catch (e) {}
@@ -2587,15 +2596,7 @@ export const urlMethods = {
 
                 // ---- (1) warn-external pref --------------------------------
                 try {
-                    if (shouldSkip) {
-                        Services.prefs.setBoolPref(prefName, false);
-                    } else if (Services.prefs.prefHasUserValue(prefName)) {
-                        // Only clear if the override is our own FALSE —
-                        // never clobber an explicit TRUE the user may
-                        // have set themselves.
-                        const cur = Services.prefs.getBoolPref(prefName, true);
-                        if (cur === false) Services.prefs.clearUserPref(prefName);
-                    }
+                    wvAppLinkPromptSync(prompts, !kept, def.name, shouldSkip, WV_ALWAYS_ASK_SCHEMES.includes(def.name));
                 } catch (e) {
                     Zotero.debug("[Weavero] warn-external sync ("
                         + def.name + ") err: " + e);
@@ -2635,6 +2636,7 @@ export const urlMethods = {
                 }
             }
             if (mine.join(",") !== mineBefore) wvAppLinkSkippedSet(mine);
+            if (!kept || prompts.join(",") !== promptsBefore) wvAppLinkPromptsSet(prompts);
         } catch (e) {
             Zotero.debug("[Weavero] _applyAppLinkConfirmPref err: " + e);
         }

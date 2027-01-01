@@ -1,8 +1,10 @@
+import { withoutVersion } from "./pick-units-lib.mjs";
+
 // The decision part of scripts/pick-specs.mjs, free of I/O so that
 // test/unit/pick-specs.unit.ts runs it on fixtures. pick-specs.mjs gathers the
 // diff and the files from git and prints what `pickSpecs` returns.
 
-export const COMMON = 12;
+export const COMMON = 25;
 
 export const BASE = [
   "test/popups.spec.js",          // popup contracts (CLAUDE.md hard invariant)
@@ -14,8 +16,8 @@ export const BASE = [
 
 /** @type {Array<[RegExp, (s: string) => boolean, string]>} */
 export const FILE_RULES = [
-  [/^src\/locale\//, (s) => /^(menus-l10n|prefs-l10n)\.spec\.js$/.test(s), "strings changed"],
-  [/^src\/(prefs\.html|prefs\/|modules\/prefs)/, (s) => /^prefs-/.test(s), "Settings changed"],
+  [/^src\/locale\//, (s) => /^(menus-l10n|prefs-l10n|l10n-code|l10n-locales)\.spec\.js$/.test(s), "strings changed"],
+  [/^src\/(prefs\.html|prefs\/|modules\/prefs)/, (s) => /^(prefs|settings)-/.test(s), "Settings changed"],
   [/^src\/(index\.ts|bootstrap\.js)$/, (s) => /^(init-phases|window-wiring|window-wiring-table|destroyed-instance-wiring|zz-reload-listeners|zzz-disable-leftovers)\.spec\.js$/.test(s), "startup / wiring changed"],
   [/^src\/modules\/tab-split/, (s) => /^split-/.test(s), "split view changed"],
   [/^src\/modules\/tab-groups/, (s) => /^tab-group/.test(s), "tab groups changed"],
@@ -32,19 +34,97 @@ export function parseCutList(text) {
  *  registry (data; its guard is `npm run check:features`, which
  *  `npm run test:unit` runs too).
  *  @type {RegExp[]} */
-export const NO_RUNTIME = [/^src\/features\.ts$/];
+export const NO_RUNTIME = [/^src\/features\.ts$/, /^src\/.+\.d\.ts$/];
 
 /** Changed files the picker cannot follow: the run needs the full suite.
  *  @type {Array<[RegExp, string]>} */
 const FULL_FILES = [
-  [/^src\/index\.ts$/, "src/index.ts changed: it wires every module"],
   [/^zotero-plugin\.config\.ts$/, "the scaffold config changed: it shapes every run"],
+  [/^scripts\/(short-rx-build|update-url)\.mjs$/, "a script of the build changed"],
+  [/^package(-lock)?\.json$/, "the packages changed: they build and run everything"],
+  [/^test\/000-/, "a helper of every spec changed"],
 ];
+
+/** src/index.ts: does this change of it stay in what the picker can follow? What it says when not (the start, the stop,
+ *  a window's load, any line outside a definition), "" when it does: an import, a name given to the tests in WV_LIB, a
+ *  module's bundle put on the class, or the inside of one private method (`_...`), followed as any other method. */
+export function indexChange(rows, lines) {
+  for (const l of lines) {
+    const t = l.text.trim(), i = Math.min(rows.length - 1, Math.max(0, l.line - 1));
+    if (!t || isComment(l.text) || /^[}\])][}\]);,]*$/.test(t) || rows[i].imp || /^import\b/.test(t)) continue;
+    if (/^(?:Object\.defineProperties\($|WeaveroPlugin\.prototype,$|[\w$]+Methods,$)/.test(t)) continue;
+    const d = enclosingDef(rows, i) ?? (i > 0 ? enclosingDef(rows, i - 1) : null);
+    if (d === "WV_LIB" || (d && /^_/.test(d))) continue;
+    return d ? `${d}() of src/index.ts changed` : "src/index.ts changed outside its methods";
+  }
+  return "";
+}
+
+/** src/features.ts as text -> Map(source file -> Set(spec file names)): the specs of the features that name the file. */
+export function featureSpecs(text) {
+  const out = new Map();
+  for (const m of String(text || "").matchAll(/^\s*modules: \[([^\]]*)\][\s\S]*?^\s*specs: \[([^\]]*)\]/gm)) {
+    const list = (x) => [...x.matchAll(/"([^"]+)"/g)].map((y) => y[1]);
+    for (const f of list(m[1])) { const k = "src/" + f, had = out.get(k) || new Set(); for (const s of list(m[2])) had.add(s); out.set(k, had); }
+  }
+  return out;
+}
+
+/** The specs named after a source file: people-table.ts -> people-table.spec.js, people-table-*.spec.js. */
+export function namesakes(file, specNames) {
+  const base = file.split("/").pop().replace(/\.\w+$/, "");
+  return base === "index" ? [] : specNames.filter((s) => s === base + ".spec.js" || s.startsWith(base + "-"));
+}
+
+/** What a Fluent file's changed lines no longer say, as a spec would quote it: { runs: three words in a row, or a whole
+ *  text of two; quoted: a text of one word }. A spec can hold the words of a string and not its identifier. */
+export function wordsGone(lines) {
+  const said = (sign) => {
+    const runs = new Set(), quoted = new Set();
+    for (const l of lines) {
+      if (l.sign !== sign || /^\s*#/.test(l.text)) continue;
+      const value = l.text.replace(/^(?:-?[A-Za-z][\w-]*\s*=|\s+\.[\w-]+\s*=|\s*\*?\[[^\]]+\])/, "");
+      for (const piece of value.split(/\{[^{}]*\}|[{}]/)) {
+        const w = plainWords(piece).split(" ").filter(Boolean);
+        if (w.length === 1 && w[0].length > 3) quoted.add(piece.trim());
+        if (w.length === 2) runs.add(w.join(" "));
+        for (let i = 0; i + 3 <= w.length; i++) runs.add(w.slice(i, i + 3).join(" "));
+      }
+    }
+    return { runs, quoted };
+  };
+  const was = said("-"), is = said("+");
+  return { runs: [...was.runs].filter((x) => !is.runs.has(x)), quoted: [...was.quoted].filter((x) => !is.quoted.has(x)) };
+}
+const plainWords = (t) => t.replace(/\\[nrt]/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ");
+
+/** Did package.json, or the lock file, change nothing that a run uses: the add-on's own version, the npm scripts?
+ *  The caller then leaves it out of `changed`. */
+export function sameRun(path, before, after) {
+  if (path === "package-lock.json") return withoutVersion(path, before) === withoutVersion(path, after);
+  const used = (t) => { const { version, scripts, ...rest } = JSON.parse(t); return JSON.stringify(rest); };
+  try { return used(before) === used(after); } catch { return false; }
+}
+
+/** The messages of a Fluent file that `lines` (parseDiff's) add, change or take out: their identifiers. */
+export function changedMessages(text, lines) {
+  const rows = String(text).split(/\r?\n/), out = new Set();
+  const idOf = (t) => (/^(-?[A-Za-z][\w-]*)\s*=/.exec(t) || [])[1];
+  for (const l of lines) {
+    if (!l.text.trim() || /^#/.test(l.text)) continue;
+    let id = idOf(l.text);
+    for (let i = Math.min(rows.length, l.line) - 1; !id && i >= 0; i--) id = idOf(rows[i]);   // an attribute, a variant, a second line
+    if (id) out.add(id);
+  }
+  return out;
+}
 
 // Weavero's prefixed names, and a workaround's WV-TEMP marker (its tripwire spec names it).
 const IDENT_RE = /\b_wv[A-Za-z0-9_]{3,}\b|\bwv-[a-z0-9-]{3,}\b|\bweavero\.[A-Za-z0-9_.]{3,}\b|\bweavero-[a-z0-9-]{3,}\b|\bWV-TEMP-[A-Za-z0-9]+\b/g;
 // A changed line that points at its guard ("Guard: test/foo.spec.js").
 const SPEC_REF_RE = /\btest\/([\w.-]+\.spec\.js)\b/g;
+// A line that puts something on a window for as long as the add-on runs: test/window-wiring.spec.js holds the list.
+const WIRED = /\b(?:_wvWireTag|wvInjectStyle)\b|["'`]wv-[\w-]*styles?["'`]/;
 const KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "function", "return", "with", "do", "else", "try",
   "finally", "new", "typeof", "await", "yield", "super", "constructor", "delete", "void", "throw", "case"]);
 
@@ -227,7 +307,8 @@ const nameable = (n) => n.length >= 6 && /^(_|wv[A-Z]|WV_)/.test(n);
  *   specs: Map(file name -> text)   test/*.spec.js, the 000- files left out
  *   entries: string[]               the build's entry points (nobody imports them)
  * }
- * returns { picked: Map(spec path -> reason), full: string[], common: string[], graph: string[] }
+ * returns { picked: Map(spec path -> reason), full: string[], common: string[], graph: string[], reaches: boolean }
+ *   (`reaches`: something changed that a run in Zotero has in it, the specs themselves aside)
  */
 export function pickSpecs({ changed, diff, src, specs, entries }) {
   const runtime = (f) => !NO_RUNTIME.some((re) => re.test(f));
@@ -255,6 +336,7 @@ export function pickSpecs({ changed, diff, src, specs, entries }) {
     if (!file.startsWith("src/")) continue;
     for (const l of lines) {
       for (const m of l.text.matchAll(IDENT_RE)) if (!idents.has(m[0])) idents.set(m[0], file);
+      if (WIRED.test(l.text) && !isComment(l.text)) for (const s of specNames) if (/^window-wiring/.test(s)) pick("test/" + s, `what a window is given changed (${file})`, file);
       for (const m of l.text.matchAll(SPEC_REF_RE)) if (specs.has(m[1])) pick("test/" + m[1], `named by a changed line of ${file}`, file);
     }
   }
@@ -302,6 +384,47 @@ export function pickSpecs({ changed, diff, src, specs, entries }) {
     });
   };
 
+  let plain = null;   // spec -> its words alone, made when a string changed
+  // A string: what shows it, in the language the runner has (en-US).
+  for (const f of changed) if (/^src\/locale\/en-US\/.+\.ftl$/.test(f) && src.has(f)) {
+    const ids = changedMessages(src.get(f), diff.get(f) || []);
+    for (const id of ids) for (const s of usersOf(id, false)) pick("test/" + s, `names the string ${id}`, f);
+    const gone = wordsGone(diff.get(f) || []);
+    if (gone.runs.length || gone.quoted.length) {
+      plain ||= new Map(specNames.map((s) => [s, ` ${plainWords(specs.get(s))} `]));
+      const saying = [...gone.runs.map((x) => ({ x, held: (s) => plain.get(s).includes(` ${x} `) })),
+        ...gone.quoted.map((x) => ({ x, held: (s) => [`"${x}"`, `'${x}'`, `\`${x}\``].some((q) => specs.get(s).includes(q)) }))];
+      for (const { x, held } of saying) {
+        const users = specNames.filter(held);
+        if (users.length > COMMON) common.push(`"${x}" (${users.length})`);
+        else for (const s of users) pick("test/" + s, `says "${x}", no longer in ${f}`, f);
+      }
+    }
+    if (ids.size) for (const [p, { rows }] of info) rows.forEach((r, i) => {
+      if (r.imp || isComment(r.text)) return;
+      for (const m of r.text.matchAll(/[A-Za-z][\w-]*-[\w-]+/g)) if (ids.has(m[0])) { const d = enclosingDef(rows, i); if (d != null) taint(p, d, f); }
+    });
+  }
+  // Any other file of the add-on (a picture, the manifest): the specs that name it.
+  for (const f of changed) if (/^src\//.test(f) && !/\.(?:ts|ftl)$/.test(f) && !led.has(f)) {
+    for (const s of usersOf(f.split("/").pop(), true)) pick("test/" + s, `names ${f}`, f);
+    if (!led.has(f)) full.push(`${f}: no spec names it`);
+  }
+
+  // src/index.ts, followed as the other files are where it can be.
+  const INDEX = "src/index.ts";
+  if (changed.includes(INDEX) && info.has(INDEX)) {
+    const why = indexChange(info.get(INDEX).rows, diff.get(INDEX) || []);
+    if (why) full.push(why);
+    // A name the tests are given, or no longer: the specs that say it, however many.
+    const { rows } = info.get(INDEX);
+    for (const l of diff.get(INDEX) || []) {
+      if (isComment(l.text) || enclosingDef(rows, Math.min(rows.length - 1, Math.max(0, l.line - 1))) !== "WV_LIB") continue;
+      const other = (diff.get(INDEX) || []).filter((x) => x.sign !== l.sign).map((x) => x.text).join("\n");
+      for (const m of l.text.matchAll(/[A-Za-z_$][\w$]*/g)) if (m[0] !== "const" && m[0] !== "WV_LIB" && !wordRe(m[0]).test(other)) for (const s of usersOf(m[0], false)) pick("test/" + s, `names ${m[0]} (given to the tests in ${INDEX})`, INDEX);
+    }
+  }
+
   const changedTs = [...changed].filter((f) => /^src\/.+\.ts$/.test(f) && !FULL_FILES.some(([re]) => re.test(f)));
   const effective = new Set();   // changed source files with a line that does something
   for (const f of changedTs) {
@@ -326,6 +449,7 @@ export function pickSpecs({ changed, diff, src, specs, entries }) {
         if (removedTop && indentOf(l.text) > 0) continue;
       }
       let d = enclosingDef(rows, i);
+      if (f === INDEX && (d == null || d === "WV_LIB")) continue;   // told above
       if (d == null && l.sign === "-" && i > 0) d = enclosingDef(rows, i - 1);
       if (d == null) topLevel = true; else taint(f, d, f);
     }
@@ -385,13 +509,51 @@ export function pickSpecs({ changed, diff, src, specs, entries }) {
     for (const s of users) { for (const v of vias) led.add(v); pick("test/" + s, `names ${n} (${at})`); }
   }
 
-  // A changed source file whose change led to no spec at all: not followed.
+  // Names do not lead to a spec that works the page as a user does. So always, for a changed source file, the specs named
+  // after it and those of the features it belongs to in the registry; a file led to no spec at all is not followed.
+  const ofFeature = featureSpecs(src.get("src/features.ts"));
   for (const f of changedTs) {
-    if (!effective.has(f) || led.has(f) || full.some((x) => x.startsWith(f + ":"))) continue;
+    if (!effective.has(f) || f === INDEX) continue;
+    for (const s of namesakes(f, specNames)) pick("test/" + s, `named after ${f}`, f);
+    for (const s of ofFeature.get(f) || []) if (specs.has(s)) pick("test/" + s, `a spec of the feature ${f} belongs to`, f);
+    if (led.has(f) || full.some((x) => x.startsWith(f + ":"))) continue;
     full.push(`${f}: its change reaches no spec the picker can name`);
   }
 
   for (const b of BASE) if (specs.has(b.slice(5))) pick(b, "base set");
   if (picked.size > specNames.length / 2) full.push(`more than half of the suite picked (${picked.size} of ${specNames.length})`);
-  return { picked, full: [...new Set(full)], common: [...new Set(common)], graph };
+  return { picked, full: [...new Set(full)], common: [...new Set(common)], graph, reaches: changed.some(REACHES_RUN) };
+}
+
+// ---- what was green, and has not changed since ------------------------------------
+
+/** A run to remember, from its WV_TEST_TIMES record: { commit, zotero, as, at, green: [file names] }, a file green when no
+ *  suite of it had a failure. Null when the record does not say (a tree from before the count). `as`: the companion
+ *  plugins it ran with, in the caller's words. */
+export function greenRun(rec, commit, as) {
+  const suites = (rec.suites || []).filter((s) => s && s.file && !/^000-/.test(s.file));
+  if (!rec.zotero || !suites.length || suites.some((s) => typeof s.failed !== "number")) return null;
+  const bad = new Set(suites.filter((s) => s.failed).map((s) => s.file));
+  return { commit, zotero: String(rec.zotero), as, at: rec.at || "", green: [...new Set(suites.map((s) => s.file))].filter((f) => !bad.has(f)).sort() };
+}
+
+/** Does a changed file reach a run in Zotero at all: the add-on, what builds it, or a spec? */
+const REACHES_RUN = (f) => /^src\//.test(f) || FULL_FILES.some(([re]) => re.test(f));
+
+/** Of `specs`, those to run: Map(file name -> why). `runs`: greenRun's, the last one first, all of the Zotero asked about.
+ *  `picksSince(commit)`: what pickSpecs gives for the change since that commit. A file is left out
+ *  when ONE of its green runs has nothing after it that leads to the file. */
+export function notGreen(specs, runs, picksSince) {
+  const out = new Map(specs.map((s) => [s, "no green run on this Zotero"]));
+  for (const run of runs) {
+    const mine = run.green.filter((s) => out.has(s));
+    if (!mine.length) continue;
+    const { picked, full, reaches } = picksSince(run.commit);
+    for (const s of mine) {
+      const why = full.length ? `everything since ${run.commit.slice(0, 9)}: ${full[0]}` : picked.get("test/" + s);
+      if (!why || (why === "base set" && !reaches)) out.delete(s);
+      else if (out.get(s) === "no green run on this Zotero") out.set(s, `green on ${run.commit.slice(0, 9)}; since then: ${why}`);
+    }
+  }
+  return out;
 }

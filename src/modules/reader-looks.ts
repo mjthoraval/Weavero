@@ -105,7 +105,7 @@ export class ReaderLooksMixin {
             wvWrap(view, "_openOverlayPopup", "looksPreviews", this._wvWireTag(), (orig: (this: HoverView, ...a: unknown[]) => unknown) => function (this: HoverView, ...args: unknown[]) {
                 const lp = wvLivePlugin() as ReaderLooksMixin | null;
                 // `view`, not `this`: the reader calls it on its own side's object, whose focus is not seen from here.
-                return lp && !lp._wvLooksPreview(view, args[0]) ? undefined : orig.apply(this, args);
+                return lp && !lp._wvLooksPreview(view, args[0]) ? undefined : orig.call(this, ...args);
             });
         }
     }

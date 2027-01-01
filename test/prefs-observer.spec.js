@@ -312,7 +312,7 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.enableMsteamsScheme": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableMsteamsScheme\")", "_applyAppLinkConfirmPref()", "_refreshAllNoteEditorStyles()", "_refreshNoteLinkifyRegex()", "_stripRightPane()", "_applySurfacePref(\"itemsList\")", "_applySurfacePref(\"rightPane\")", "_applySurfacePref(\"readerSidebar\")", "_applySurfacePref(\"readerView\")"],
         "extensions.zotero.weavero.enableNotes": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableNotes\")", "_applySurfacePref(\"notes\")", "_refreshNoteLinkifyRegex()"],
         "extensions.zotero.weavero.enableNotesList": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableNotesList\")", "_markCellLinks()"],
-        "extensions.zotero.weavero.enableNotesPane": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableNotesPane\")", "_applySurfacePref(\"notes\")"],
+        "extensions.zotero.weavero.enableNotesPane": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableNotesPane\")", "_applySurfacePref(\"notes\")", "_refreshNoteLinkifyRegex()"],
         "extensions.zotero.weavero.enableNotionScheme": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableNotionScheme\")", "_applyAppLinkConfirmPref()", "_refreshAllNoteEditorStyles()", "_refreshNoteLinkifyRegex()", "_stripRightPane()", "_applySurfacePref(\"itemsList\")", "_applySurfacePref(\"rightPane\")", "_applySurfacePref(\"readerSidebar\")", "_applySurfacePref(\"readerView\")"],
         "extensions.zotero.weavero.enableObsidianScheme": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableObsidianScheme\")", "_applyAppLinkConfirmPref()", "_refreshAllNoteEditorStyles()", "_refreshNoteLinkifyRegex()", "_stripRightPane()", "_applySurfacePref(\"itemsList\")", "_applySurfacePref(\"rightPane\")", "_applySurfacePref(\"readerSidebar\")", "_applySurfacePref(\"readerView\")"],
         "extensions.zotero.weavero.enableOpenExternalViewer": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.enableOpenExternalViewer\")", "_setupItemsListContextMenu()"],
@@ -458,6 +458,7 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         "extensions.zotero.weavero.readerOutlineTakeover": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.readerOutlineTakeover\")"],
         "extensions.zotero.weavero.readerUndoButtons": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.readerUndoButtons\")"],
         "extensions.zotero.weavero.recolorAmLinks": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.recolorAmLinks\")"],
+        "extensions.zotero.weavero.referencesAuthorCard": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesAuthorCard\")"],
         "extensions.zotero.weavero.referencesBibliographyMarks": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesBibliographyMarks\")"],
         "extensions.zotero.weavero.referencesBuildStructure": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesBuildStructure\")"],
         "extensions.zotero.weavero.referencesBuildStructurePaused": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.referencesBuildStructurePaused\")"],
@@ -486,6 +487,8 @@ describe("Weavero — pref observer dispatch (characterization)", () => {
         // change calls nothing.
         "extensions.zotero.weavero.splitViewFollow": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.splitViewFollow\")"],
         "extensions.zotero.weavero.splitViewFooter": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.splitViewFooter\")", "_wvTabSplitDrawLayer(win:navigator:browser)"],
+        // The tab's own watch (libover.ts) acts on it.
+        "extensions.zotero.weavero.libraryOverview": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.libraryOverview\")"],
         "extensions.zotero.weavero.suggestedTab": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.suggestedTab\")"],
         // Its button: the tab's own watch (suggested.ts) acts on it.
         "extensions.zotero.weavero.suggestedToolbarButton": ["_dbg(\"[Weavero] pref changed at path: extensions.zotero.weavero.suggestedToolbarButton\")"],

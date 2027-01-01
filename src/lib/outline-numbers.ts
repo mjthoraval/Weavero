@@ -4,7 +4,7 @@
 //
 // Part of the outline's code: named in zotero-plugin.config.ts (__WV_DL_OL_SRC__) and in wvOutlineBuildFp.
 
-import type { WvOlToc, WvOlTocEntry } from "./outline-build";
+import type { WvOlBlock, WvOlToc, WvOlTocEntry } from "./outline-build";
 
 /** The lines of the Contents' blocks, in reading order. */
 export interface WvTocLines {
@@ -114,7 +114,7 @@ export function wvTocOwnNumber(title: string, v: number, after: string, mark: st
 }
 
 /** A list of its own inside the Contents, not after it (the boxes of a chapter under its sections, then "3 The solid 61",
- *  BBEQZWZG): one of the next lines is the chapter after the last one read (`titles`), on a page after the pages read. */
+ *  in one book): one of the next lines is the chapter after the last one read (`titles`), on a page after the pages read. */
 export function wvTocResumes(titles: string[], max: number, l: WvTocLines, k: number, j: number): boolean {
     const CHAPTER = /^\s*(?:(?:chapter|chapitre|kapitel)\s+)?(\d{1,3})[.:]?\s+\p{L}/iu;
     const num = (t: string) => Number((CHAPTER.exec(t) || [])[1] || 0);
@@ -152,19 +152,36 @@ export function wvOlOwnSection(heading: string, title: string, first: boolean, n
 /** What stands before an entry in the Contents' own lines (wvTocMissed). */
 export const ENTRY_START = new RegExp("(?:\\| |\\d )(?:(?:chapter|chapitre|kapitel|chap|part|partie|teil|lecture|section) )?(?:(?:[ivxlc]+|[a-z]|\\d+|" + NUM_WORDS.join("|") + ") )?$");
 
+/** Do the Contents' own lines (`said`) name the title `t` with a page? With `right`: is that page right? (null: its line has none, as where a scan's
+ *  pages stand in a column of their own, read apart.) */
+function tocNames(said: string, t: string, right?: (page: number | null) => boolean): boolean {
+    for (let k = said.indexOf(t + " "); t && k >= 0; k = said.indexOf(t + " ", k + 1)) {
+        // A whole entry: after a line's start or a page, and its label; "water" is no entry in "weirs and fresh water 33".
+        const after = said.slice(k + t.length + 1, k + t.length + 12), m = /^(\| )?(\d+)/.exec(after), next = after.startsWith("| ");
+        // (A number that begins the next line is its label, "| 1 crests 61", unless it stands there alone.)
+        // (A page's digits read apart, "40" as "4 0": one number where nothing else follows on its line.)
+        const split = right && /^(?:\| )?(\d+(?: \d+)+)(?= \||$)/.exec(said.slice(k + t.length + 1));
+        const ok = right ? (split && right(Number(split[1].replace(/ /g, "")))) || (m && !(m[1] && !/^\| \d+(?: \||$)/.test(after)) ? right(Number(m[2])) : next && right(null)) : !!m;
+        if (ok && ENTRY_START.test("| " + said.slice(0, k).slice(-40))) return true;
+    }
+    return false;
+}
+
 /** The chapters among the headings (`heads`) after the Contents' last page that the Contents names with a page (`said`: its
  *  own lines, " | " between them) and its reading does not have: a list read to its middle only is not better than headings that go on (review
- *  2026-12-27). A heading it does not name is a section of its last chapter; one it has as a section (`sections`) too. */
-export function wvTocMissed(heads: Node[], lastPage: number, said: string, bare: (t: string) => string, sections: string[]): number {
-    const named = (t: string) => {
-        for (let k = said.indexOf(t + " "); t && k >= 0; k = said.indexOf(t + " ", k + 1)) {
-            // A whole entry: after a line's start or a page, and its label; "water" is no entry in "weirs and fresh water 33".
-            if (/^(?:\| )?\d/.test(said.slice(k + t.length + 1, k + t.length + 4)) && ENTRY_START.test("| " + said.slice(0, k).slice(-40))) return true;
-        }
-        return false;
+ *  2026-12-27). A heading it does not name is a section of its last chapter; one it has as a section (among its `entries`) too, and
+ *  one with a label of its sections ("§ 6", "6." under "Chapter IX"): they made a Contents read to its middle lose its chapters
+ *  to a list of sections (2026-12-30). */
+export function wvTocMissed(heads: Node[], lastPage: number, said: string, bare: (t: string) => string, entries: WvOlTocEntry[]): number {
+    const sections = entries.filter((c) => !c.chapter).map((c) => bare(c.title));
+    // A label's kind: a number ("6.", "§ 6"), a Roman number, a number in parts ("6.1"); "" without one.
+    const kind = (l: { kind: string; parts: string[] }) => (l.parts.length > 1 ? "parts" : l.kind === "sect" || l.kind === "num" ? "num" : l.kind === "roman" ? "roman" : "");
+    const below = (t: string) => {
+        const k = kind(wvTocKind(t)), of = entries.filter((c) => !c.roman && kind(c) === k);
+        return !!k && of.length > 0 && !of.some((c) => c.chapter);
     };
     return heads.filter((h) => h.position && h.position.pageIndex > lastPage && !/^\s*(?:chapter|chapitre|kapitel)\b/i.test(h.title)
-        && !sections.includes(bare(h.title)) && named(bare(h.title))).length;
+        && !below(h.title) && !sections.includes(bare(h.title)) && tocNames(said, bare(h.title))).length;
 }
 
 /** The Contents' `tree` with what the headings (`root`) have and it does not give: the pages before it (Abstract,
@@ -186,5 +203,100 @@ export function wvTocAround<N extends Node>(tree: N[], root: N[], toc: WvOlToc, 
         const at = out.findIndex((x) => pageOf(x) >= pageOf(n));
         out.splice(at < 0 ? out.length : at, 0, plain(n));
     });
+    tocTail(out, root, toc, plain, norm);
     return [...root.filter(front).map(plain), ...out];
+}
+
+/** After the last page the Contents was read to (a scan's last lines, misread: the outline ended there, 2026-12-31), the headings (`root`) that go
+ *  on with it: "Chapter N" with a number above the last chapter's, and a section numbered as the Contents' own are, its number above the
+ *  last one. Each only where the Contents' lines name it, and on the page they print: a running head says a title pages later. A number that starts again without a chapter's heading before it belongs to a chapter that
+ *  was not found: its sections would stand under the wrong one, and stay out. */
+function tocTail<N extends Node>(out: N[], root: N[], toc: WvOlToc, plain: (n: N) => N, norm: (t: string) => string): void {
+    const kids = (n: N) => (n as N & { items?: N[] }).items || [], es = toc.entries.filter((e) => e.landed && !e.roman && e.pageIndex != null);
+    const last = Math.max(-1, ...es.map((e) => e.pageIndex as number)), at = es.map((e) => e.chapter).lastIndexOf(true), chapter = es[at];
+    let no = chapter ? Number(chapter.parts[0]) || 0 : 0, list = out;
+    if (!no) return;
+    while (list.length && wvTocKind(list[list.length - 1].title).kind === "part") list = kids(list[list.length - 1]);
+    let into: N | null = list.length && list[list.length - 1].title === chapter.title ? list[list.length - 1] : null;
+    // A section's label, "§ 6" and "6." alike: its kind and its number in parts.
+    const label = (s: string) => wvTocKind(s.replace(/^\s*§\s*(?=\d)/, "")), num = (s: string[]) => Number(s[s.length - 1]) || 0;
+    const own = es.map((e, i) => ({ i, k: e.chapter ? null : label(e.title) })).filter((s) => s.k && (s.k.kind === "num" || s.k.kind === "roman") && s.k.parts.length < 3);
+    const as = own.length ? own[own.length - 1].k : null;
+    const off = es.filter((e) => /^\d+$/.test(e.printed)).map((e) => (e.pageIndex as number) - Number(e.printed)).pop();
+    let sec = Math.max(0, ...own.filter((s) => s.i > at).map((s) => num(s.k ? s.k.parts : [])));
+    const walk = (ns: N[]): void => {
+        for (const n of ns) {
+            const k = label(n.title), v = num(k.parts), title = norm(n.title.replace(TAIL_LABEL, ""));
+            const p = n.position ? n.position.pageIndex : -1;
+            if (p > last && off != null && /\p{L}{3}/u.test(title) && tocNames(toc.said || "", title, (page) => (page == null ? k.kind === "chapter" : page + off === p))) {
+                if (k.kind === "chapter" && v > no) { into = plain(n); list.push(into); no = v; sec = 0; }
+                else if (as && k.kind === as.kind && k.parts.length === as.parts.length && (k.parts.length === 1 || Number(k.parts[0]) === no)) {
+                    if (v <= sec) into = null;
+                    if (into) { kids(into).push(plain(n)); sec = v; }
+                }
+            }
+            walk(kids(n));
+        }
+    };
+    walk(root);
+}
+/** The label of a heading after the Contents' last page (tocTail). */
+const TAIL_LABEL = /^\s*(?:(?:chapter|chapitre|kapitel|lecture|chap\.?)\s*(?:\d+|[ivxlc]+)|§?\s*(?:\d+(?:\.\d+)*|[IVXLC]+(?=[.)])))[.:)]?\s*/iu;
+
+/** The section number a title begins with ("2.1.3", also glued to its title; a scan's "2. 1.3" too, never "2. 3D"), else nothing. */
+export const OWN_NUMBER = /^\s*(\d+(?:\.\d+|\.\s\d{1,2}(?![\p{L}\d]))*)/u;
+export const wvOlNumberOf = (t: string): string => ((OWN_NUMBER.exec(t) || [])[1] || "").replace(/\s/g, "");
+
+/** One less the share of letters to change between two titles, spaces aside (0 when their lengths alone say under 0.8). */
+export function wvOlAlike(a: string, b: string): number {
+    const x = a.replace(/ /g, ""), y = b.replace(/ /g, ""), n = Math.max(x.length, y.length);
+    if (x === y) return n ? 1 : 0;
+    if (Math.min(x.length, y.length) < 0.8 * n) return 0;
+    let row = Array.from({ length: y.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= x.length; i++) {
+        const next = [i];
+        for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+        row = next;
+    }
+    return 1 - row[y.length] / n;
+}
+
+/** Rule 19: a bookmark and a heading of its page that say the same title (`an`, `bn`: normalized, the label aside), read
+ *  apart: a scan's lost spaces stand at other places in the two, and so do its misread letters where both have the
+ *  same section number of two parts or more ("1. 5.1 Weirs", "1.5.1 Weirs": the titles after it). Not so alike with two
+ *  numbers (the caller takes the very same words for one title before, whatever their numbers). */
+export function wvOlTitleAlike(a: string, b: string, an: string, bn: string, norm: (t: string) => string): boolean {
+    const na = wvOlNumberOf(a), nb = wvOlNumberOf(b), after = (t: string) => norm(t.replace(OWN_NUMBER, ""));
+    if (!na || na !== nb) return !(na && nb) && wvOlAlike(an, bn) === 1;
+    const v = wvOlAlike(after(a), after(b));
+    return v === 1 || (na.includes(".") && v >= 0.8);
+}
+
+/** Rule 18: a Contents entry that found nothing on its page lands on the heading there that says its title in two or three
+ *  blocks (a long title on two lines), or with a few letters misread, never on another number: its own, or one in the
+ *  title ("Experiment 2"). Not a second chapter with the number of the one before it: a section whose number the scan
+ *  misread ("4. I Waves"), which would take the sections after it. */
+export function wvTocLate(entries: WvOlTocEntry[], byPage: Map<number, WvOlBlock[]>, normB: (b: WvOlBlock) => string, normE: (e: WvOlTocEntry) => string,
+    pos: (rects: number[][]) => { pageIndex: number; rects: number[][] } | null): void {
+    const digits = (t: string) => t.replace(/\D/g, "");
+    let before: WvOlTocEntry | null = null;
+    for (const e of entries) {
+        const again = e.chapter && !!e.parts[0] && !!before && before.parts[0] === e.parts[0];
+        if (e.chapter || e.kind === "part") before = e.chapter ? e : null;
+        if (again || e.landed || e.roman || e.pageIndex == null) continue;
+        const want = normE(e), num = wvOlNumberOf(e.title), on = byPage.get(e.pageIndex) || [];
+        if (want.replace(/ /g, "").length < 8) continue;
+        for (let i = 0; i < on.length && !e.landed; i++) {
+            const nb = wvOlNumberOf(on[i].text);
+            if (on[i].type !== "heading" || !normB(on[i]) || (num && nb && num !== nb)) continue;
+            let said = "", rects: number[][] = [];
+            for (let k = i; k < Math.min(on.length, i + 3) && on[k].type === "heading"; k++) {
+                said += normB(on[k]); rects = rects.concat(on[k].pageRects || []);
+                if (wvOlAlike(said, want) < 0.8 || (/\d/.test(said) && /\d/.test(want) && digits(said) !== digits(want))) continue;
+                const p = pos(rects);
+                if (p && p.pageIndex === e.pageIndex) { e.position = p; e.landed = true; e.late = true; }
+                break;
+            }
+        }
+    }
 }

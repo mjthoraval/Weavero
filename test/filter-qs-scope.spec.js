@@ -66,6 +66,37 @@ describe("Weavero — the quick search's row kinds count only while a search is 
         assert.strictEqual(wv._filterState.groups[0].quickSearchScope.parent, false, "the choice is kept");
     });
 
+    // Zotero empties the field itself, with no typing event, when another collection is chosen and on Escape: the arrow
+    // stayed over an empty field and took 26 px of it (2026-12-31).
+    it("the arrow goes with the text, whoever empties the field", async function () {
+        const shown = () => { const a = sb.querySelector(".wv-qs-scope-btn"); return !!a && a.style.display !== "none"; };
+        const typed = async () => {
+            await search(rnd);
+            sb.dispatchEvent(new win.Event("input", { bubbles: true }));
+            assert.isTrue(shown(), "fixture: the arrow beside a typed text");
+        };
+        const gone = async () => !!(await wvT.waitFor(() => !shown(), 5000, 100));
+        wv._clearAllFilters();
+        const coll = new Zotero.Collection({ name: "Wv arrow", libraryID: Zotero.Libraries.userLibraryID });
+        await coll.saveTx({ skipSelect: true });   // Zotero chooses a new collection by itself: choosing it again would change nothing
+        try {
+            await ZP.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+            await iv.waitForLoad();
+            await typed();
+            sb.value = ""; await ZP.search();   // what Zotero does on Escape in the field
+            const escape = await gone();
+            await typed();
+            await ZP.collectionsView.selectCollection(coll.id);
+            assert.isOk(await wvT.waitFor(() => sb.value === "", 8000, 50), "fixture: Zotero emptied the field");
+            assert.deepEqual({ escape, collection: await gone() }, { escape: true, collection: true }, "the arrow is gone");
+        }
+        finally {
+            await ZP.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+            await iv.waitForLoad();
+            await coll.eraseTx();
+        }
+    });
+
     it("an OR group holding only the choice is not dropped as empty", function () {
         const a = Object.assign(wv._emptyFilterGroup(), { hasDOI: true });
         const b = Object.assign(wv._emptyFilterGroup(), { quickSearchScope: { parent: false, attachment: true, note: true, annotation: true } });

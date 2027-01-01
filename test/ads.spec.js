@@ -313,6 +313,110 @@ describe("Weavero — SciX (NASA ADS), a source with the user's own key", functi
         assert.notInclude(kept(), "refused");
     });
 
+    // ---- the one section and the window (adsconn359, the master 2026-12-27: with "one section" a user with a key got nothing from SciX) ----
+    const now = () => wv._wvConnNow(), $ = (sel) => now().win.document.querySelector(sel), states = () => $('.wv-conn-states > [data-kind="citing"]:not([hidden])');
+    /** The works of the round that SciX alone listed; the button under the list with these words. */
+    const theirs = () => (now() && now().round ? now().round.base.order.map((i) => now().round.node(i)).filter((n) => n.raw && n.raw.co && n.raw.co.id.startsWith("ads:")) : []), button = (t) => states() && Array.from(states().querySelectorAll("button")).find((b) => b.textContent === t);
+    const shut = async () => { if (now()) now().win.close(); await until(() => !now(), "closed"); };
+    /** A PDF chosen in the main window, whose own Citing Papers asks too, for the paper it shows: for a PDF the section is hidden. (With
+     *  nothing chosen it is not: the pane's other pages keep their size under the message, and the section counts as in view.) */
+    const alone = async () => {
+        const pdf = items.hub.getAttachments()[0], at = () => win.ZoteroPane.getSelectedItems(true);
+        await win.ZoteroPane.selectItem(pdf);
+        await until(() => at().length === 1 && at()[0] === pdf && sec() && sec().hidden, "a PDF chosen behind the window").catch((e) => { throw new Error(e.message + ": chosen " + at() + ", not " + pdf + "; the section " + (sec() ? (sec().hidden ? "hidden" : "shown") : "absent")); });
+    };
+    const open = async (what) => { assert.isOk(wv._wvConnOpen(win, what, "citing"), "a window"); await until(() => now() && now().map && now().round && now().round.whole, "its round", 60000); };
+
+    it("the Connections section, its few rows: asked as Citing Papers does, once, for the paper in view; its works among the rows, SciX named; no more than OpenAlex: one request", async function () {
+        const PREF = "weavero.itemPaneConnections", was = Zotero.Prefs.get(PREF), conn = () => det() && det().querySelector('item-pane-custom-section[data-pane$="weavero-connections"]');
+        const kind = () => conn() && conn().querySelector('.wv-conn-kind[data-kind="citing"]'), count = () => bare(kind() && kind().querySelector(".wv-conn-count").textContent);
+        const seen = async (it) => { await win.ZoteroPane.selectItem(items.pad.id); await win.ZoteroPane.selectItem(it.id); await until(() => { if (kind()) kind().scrollIntoView({ block: "center" }); return /Citing/.test(count()); }, "the line of citing papers"); };
+        try {
+            Zotero.Prefs.set(PREF, "one");
+            await until(() => conn() && !sec(), "one section");
+            await wv._wvCbKeptForget();
+            start();
+            await seen(items.star);
+            await until(() => { kind().scrollIntoView({ block: "center" }); return count() === "4 Citing Papers"; }, "four").catch((e) => { throw new Error(e.message + ", not " + count() + "; asked " + asked.length + ", OpenAlex " + calls.length); });
+            assert.lengthOf(papers(), 1); assert.lengthOf(citing(), 1); assert.lengthOf(asked, 2);
+            assert.isTrue(asked.every((u) => u.includes('"' + WORK.star.doi + '"')), "this paper alone");
+            const few = await until(() => { const l = Array.from(kind().querySelectorAll(".wv-refs-sec-row")); return l.length >= 3 && l; }, "its few rows"), first = few.find((r) => r.textContent.includes("Quennell") && /Shocks/.test(r.textContent));
+            assert.isOk(first, "one of SciX's among them");
+            assert.include(bare(first.getAttribute("title")), "SciX (NASA ADS)");
+            for (let i = 0; i < 3; i++) wv._wvConnSecRefresh();
+            await wvT.sleep(400);   // fixed-wait: long enough for a request, to see that none is made.
+            assert.lengthOf(asked, 2, "drawn again, not asked again");
+            await shot(win, "one-section");
+            await seen(items.quiet);
+            await until(() => asked.length === 3 && papers().length === 2, "the next paper: how many");
+            await until(() => count() === "2 Citing Papers", "OpenAlex's two");
+            assert.lengthOf(citing(), 1, "and no list");
+        }
+        finally {
+            Zotero.Prefs.set(PREF, was);
+            await until(() => sec() && !conn(), "the sections as they were");
+        }
+    });
+
+    it("the Connections window: the same for the paper in the center; SciX's works on the map, named with the day, linked to their pages; Ask Again asks both", async function () {
+        await alone();
+        await wv._wvCbKeptForget();
+        start();
+        try {
+            await open(items.star);
+            await until(() => theirs().length === 2 && !now().busy, "two more", 60000).catch((e) => { throw new Error(e.message + ", not " + theirs().length + "; asked " + asked.length); });
+            assert.lengthOf(papers(), 1); assert.lengthOf(citing(), 1);
+            await until(() => states() && bare(states().textContent).includes("SciX (NASA ADS): 2 more (" + today() + ")."), "said under the list").catch((e) => { throw new Error(e.message + ", not " + bare(states() && states().textContent)); });
+            const n = theirs().find((x) => x.raw.co.id === "ads:2020Made....3"), s = await until(() => now().map.state.scene.spots.find((x) => x.key === n.key), "on the map"), b = now().map.box.getBoundingClientRect(), w = now().win;
+            now().map.box.dispatchEvent(new w.MouseEvent("mousemove", { bubbles: true, cancelable: true, clientX: b.left + s.x, clientY: b.top + s.y }));
+            await until(() => !$(".wv-conn-tip").hidden, "the hover");
+            assert.include(bare($(".wv-conn-tip").getAttribute("aria-label")), "Source: SciX (NASA ADS)");
+            const urls = [];
+            wv._launchURL = (u) => { urls.push(u); };
+            try { wv._wvConnAct(n.key, "web", now().map.box); } finally { delete wv._launchURL; }
+            assert.lengthOf(urls, 1);
+            assert.match(urls[0], /^https:\/\/ui\.adsabs\.harvard\.edu\/abs\/2020Made/, "its page there");
+            await shot(w, "window");
+            asked = []; calls = [];
+            (await until(() => button("Ask Again"), "Ask Again")).click();
+            await until(() => papers().length === 1 && citing().length === 1 && calls.some((u) => /cites/.test(decodeURIComponent(u))), "both asked");
+            await until(() => theirs().length === 2 && !now().busy, "and there");
+        }
+        finally { await shut(); }
+    });
+
+    it("several papers in the center: none of them is asked for", async function () {
+        await alone();
+        await wv._wvCbKeptForget();
+        start();
+        try {
+            await open([items.star, items.quiet]);
+            await until(() => calls.filter((u) => /cites:/.test(decodeURIComponent(u))).length === 2 && !now().busy, "OpenAlex asked about both", 60000);
+            await wvT.sleep(600);   // fixed-wait: long enough for a request, to see that none is made.
+            // The map asks for the lists of references of the papers without a PDF, several in a request (online-lists.ts): that alone may be asked.
+            assert.deepEqual(asked.filter((u) => !/fl=doi,reference&|q=references\(/.test(u)), [], "SciX, who cites them");
+        }
+        finally { await shut(); }
+    });
+
+    it("the window with automatic requests off: SciX by a press, after OpenAlex's", async function () {
+        await alone();
+        Zotero.Prefs.set(AUTO, false);
+        await wv._wvCbKeptForget();
+        start();
+        try {
+            await open(items.star);
+            (await until(() => states() && states().querySelector("button:not([disabled])"), "OpenAlex's press")).click();
+            const press2 = await until(() => button("Also ask SciX (NASA ADS)"), "then SciX's");
+            assert.lengthOf(papers(), 0);
+            press2.click();
+            await until(() => theirs().length === 2, "two more");
+            await until(() => !button("Also ask SciX (NASA ADS)"), "nothing more to press");
+            assert.lengthOf(papers(), 1);
+        }
+        finally { await shut(); Zotero.Prefs.set(AUTO, true); }
+    });
+
     it("the map: the list OpenAlex does not have, by two requests, its source on the hover, kept", async function () {
         const now = () => wv._wvConnNow(), $ = (s) => now().win.document.querySelector(s), R = () => now().round;
         const at = () => R().base.order.find((i) => R().g.ids[i].includes(items.lone.id));
@@ -376,7 +480,8 @@ describe("Weavero — SciX (NASA ADS), a source with the user's own key", functi
         assert.notInclude(await text(), "2020Made....3", "the removed one is not back");
     });
 
-    it("Settings: its line and its key, the tick greyed without one, what is left today, where to make a key", async function () {
+    // Where its key is, with the two others: prefs-keys.spec.js.
+    it("Settings: its line, the tick greyed without a key, what is left today", async function () {
         const FOLDS = [BR + "_prefsOpenG5", BR + "_prefsOpenG11"], saved = FOLDS.map((p) => (Services.prefs.prefHasUserValue(p) ? Services.prefs.getStringPref(p) : null));
         try {
             for (const there of [false, true]) {
@@ -399,10 +504,8 @@ describe("Weavero — SciX (NASA ADS), a source with the user's own key", functi
                     assert.strictEqual(q("#wv-src-n-ads").textContent, "SciX (NASA ADS)");
                     assert.match(bare(q("#wv-src-n-ads").parentElement.querySelector(".wv-src-today").textContent), /^\d+ today, 4,?990 left$/);
                     assert.isFalse(q("#wv-src-c-ads").disabled || q("#wv-src-c-ads").getAttribute("disabled") === "true", "a key is there");
-                    assert.include(bare(q("#wv-ads-key-get").textContent), "Get a key at scixplorer.org (Settings > API Token)");
-                    assert.strictEqual(q("#wv-ads-key-get a[data-l10n-name='key-page']").getAttribute("href"), "https://ui.adsabs.harvard.edu/user/settings/token");
                     assert.strictEqual(q("#wv-ads-key").type, "password", "masked");
-                    q("#wv-ads-key").scrollIntoView({ block: "center" });
+                    q("#wv-src-n-ads").scrollIntoView({ block: "center" });
                     await shot(pw, "settings");
                     wvT.key("ads", "");
                     await until(() => q("#wv-src-c-ads").getAttribute("disabled") === "true", "greyed without one");

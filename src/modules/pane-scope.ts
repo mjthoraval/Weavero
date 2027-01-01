@@ -44,6 +44,7 @@ import { wvMainWins } from "../lib/windows";
 import { wvLivePlugin } from "../lib/live";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvLinkGlyphEl, wvRefMarkGlyphEl } from "../lib/link-glyph";
+import { wvTriFlag, wvTriLists } from "../lib/tri-state";
 import { WV_SCOPE_CELLS, wvScopeDefaults, wvScopeDefaultNamedCells } from "../lib/pane-scope-defaults";
 import { wvBlBodyRefreshIn } from "./backlinks";
 import { wvL10n, wvStr } from "../lib/l10n";
@@ -506,7 +507,8 @@ class _PaneScopeMixin {
 
     /** A count's press, the funnel's: a click shows its level alone (a
      *  second one: either), an Alt+click hides it, the same gesture again
-     *  undoes it, one direction at a time (filter.ts _toggleIncludeExclude);
+     *  undoes it, a click brings a hidden one back, one direction at a time
+     *  (lib/tri-state.ts);
      *  the internal links' count: only them / none. Then `kind`'s sections
      *  in that window redraw, and the one pressed opens if it was folded --
      *  without saving that open state (collapsibleSection.js _saveOpenState
@@ -516,22 +518,19 @@ class _PaneScopeMixin {
         try { win = sec.ownerDocument.defaultView; } catch (e) { win = null; }
         if (!win) return;
         const f = this._wvScopeFilterFor(win, kind, inOne(sec));
-        if (key === "loop") f.loop = alt ? (f.loop === -1 ? 0 : -1) : (f.loop === 1 ? 0 : 1);
-        else if (key === "broken") f.broken = alt ? (f.broken === -1 ? 0 : -1) : (f.broken === 1 ? 0 : 1);
+        const flip = (v: number): number => { const to = wvTriFlag(v === 1 ? true : v === -1 ? false : null, alt); return to === null ? 0 : to ? 1 : -1; };
+        if (key === "loop") f.loop = flip(f.loop);
+        else if (key === "broken") f.broken = flip(f.broken);
         // Links and Zotero's references are one state: only the links is
         // hiding Zotero's, and the other way round.
         else if (key === "link" || key === "zotero") {
             const only = key === "link" ? 1 : -1;
-            f.ref = alt ? (f.ref === -only ? 0 : -only) : (f.ref === only ? 0 : only);
+            f.ref = flip(f.ref * only) * only;
         }
         else {
-            const mine = alt ? f.exc : f.inc;
-            const i = mine.indexOf(key);
-            if (i >= 0) mine.splice(i, 1);
-            else {
-                mine.push(key);
-                if (alt) f.inc = []; else f.exc = [];
-            }
+            const next = wvTriLists(key, f.inc, f.exc, alt, true);
+            f.inc = next.inc;
+            f.exc = next.exc;
         }
         const open = () => {
             try {

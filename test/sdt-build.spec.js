@@ -576,7 +576,7 @@ describe("Weavero — Build Zotero's structure data for all PDFs (citations M5)"
         fixtureOnly();
         let answer = false, prompted = 0;
         stub("_wvSbPrompt", async () => { prompted++; return answer; });
-        const LIT = ["enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy", "enableFeeds", "enablePeople"];
+        const LIT = ["enableReferences", "referencesBibliographyMarks", "referencesSection", "referencesCitedBy", "connectionsWindow", "suggestedTab", "enableFeeds", "enablePeople"];
         const MEM = "weavero._g5AggOn";
         const saved = LIT.map(k => [k, Zotero.Prefs.get("weavero." + k)]);
         const savedMem = Zotero.Prefs.get(MEM);

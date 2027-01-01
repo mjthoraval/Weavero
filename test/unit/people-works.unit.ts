@@ -34,6 +34,9 @@ describe("lib/people-works -- wvPwDoi()", () => {
         expect(wvPwDoi(wvRefDoiUrl(old)), "References' address").to.equal(old);
         expect(wvPwDoi("https://doi.org/10.5555/50%off"), "no escape").to.equal("10.5555/50%off");
         expect(wvPwDoi("10.5555/a%23")).to.equal("10.5555/a%23");
+        // Kept as an address writes it, its "/" with it: the DOI (refpopup359).
+        for (const s of ["10.5555%2Fa.2014.1", "10.5555%2fA.2014.1", "doi:10.5555%2Fa.2014.1"]) expect(wvPwDoi(s), s).to.equal("10.5555/a.2014.1");
+        expect(wvPwDoi("10.5555%2F")).to.equal("");
         expect(wvPwDoi("")).to.equal("");
     });
 });

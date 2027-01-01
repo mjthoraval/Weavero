@@ -8,7 +8,6 @@
 // Its funnel is suggested-filter.ts; the search, the count and where they stand, suggested-head.ts.
 // The rows are Citing Papers' (cited-by.ts _wvCbOnlineRow), the map the Connections window's (connections-round.ts).
 
-import { wvCbAskOne } from "./cited-ask";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvSvgEl } from "../lib/svg";
 import { wvStr } from "../lib/l10n";
@@ -30,9 +29,9 @@ import { wvOvNameOf } from "../lib/overview";
 import { WV_CK_MAX_FILES } from "../lib/cited-keep";
 import { WV_CB_FIRST_ROWS, WV_CB_PAGE_ROWS, wvStepClock } from "../lib/ref-citedby";
 import type { WvCbSteps } from "../lib/ref-citedby";
-import { wvSiAskWorks } from "../lib/similar";
+import { wvOaAskLine, wvOaAskStep, wvOaAskTip } from "../lib/oa-ask";
 import { wvPvAsk, wvPvInto, wvPvKept, wvPvNow, wvPvUnknown } from "./pubver";
-import { WV_SG_ALONE, WV_SG_VIEWS, WV_SG_NEW_YEARS, WV_SG_CLASSIC_YEARS, WV_SG_CLASSIC_LEAST, wvSgCounts, wvSgHide, wvSgIn, wvSgIsOut, wvSgKeysOf, wvSgDirsSteps, wvSgLinks, wvSgMapAt, wvSgRadius, wvSgAsked, wvSgAskRelated, wvSgUnhide, wvSgWantSteps } from "../lib/suggest";
+import { WV_SG_ALONE, WV_SG_VIEWS, WV_SG_NEW_YEARS, WV_SG_CLASSIC_YEARS, WV_SG_CLASSIC_LEAST, wvSgCounts, wvSgHide, wvSgIn, wvSgIsOut, wvSgKeysOf, wvSgDirsSteps, wvSgLinks, wvSgMapAt, wvSgRadius, wvSgAsked, wvSgUnhide } from "../lib/suggest";
 import { WV_CP_MOST } from "../lib/conn-places";
 import type { WvSgDirs, WvSgRow, WvSgView } from "../lib/suggest";
 import type { WvRefsEntry, WvRefsHit } from "./refs";
@@ -40,8 +39,10 @@ import { WvConnMap } from "./connections-round";
 import { wvSgBaseName, wvSgBaseWhole, wvSgIsOne, wvSgPaperID, wvSgSameBase } from "./suggested-base";
 import { wvSgBaseMenu } from "./suggested-base-menu";
 import type { WvSgBase } from "./suggested-base";
-import { WV_SG_LAST, WV_SG_WAYS, wvSgAnswerIn, wvSgAnswers, wvSgAway, wvSgAwayAt, wvSgAwayRead, wvSgAwayWatch, wvSgAwayWrite, wvSgCalc, wvSgCite, wvSgDoiItem, wvSgLibName, wvSgLive, wvSgMerge, wvSgNo, wvSgOuts, wvSgPaper, wvSgSimilar, wvSgSimilarKeep, wvSgSimilarNow, wvSgTexts, wvSgWho, wvSgWhy, wvSgWithout } from "./suggested-count";
+import { WV_SG_LAST, WV_SG_WAYS, wvSgAnswers, wvSgAway, wvSgAwayAt, wvSgAwayRead, wvSgAwayWatch, wvSgAwayWrite, wvSgCalc, wvSgCite, wvSgLibName, wvSgLive, wvSgMerge, wvSgNo, wvSgOuts, wvSgPaper, wvSgSimilarNow, wvSgTexts, wvSgWho, wvSgWhy, wvSgWithout } from "./suggested-count";
 import type { WvSgCalc, WvSgCtx, WvSgDraw, WvSgHost, WvSgWay } from "./suggested-count";
+import { wvSgAskCiting, wvSgAskNear, wvSgAskedAll, wvSgEnded } from "./suggested-ask";
+import type { WvSgAsking, WvSgSaid } from "./suggested-ask";
 import { WV_SG_FILTER_CSS, WvSgFunnel } from "./suggested-filter";
 import { wvRsClick, wvRsEmpty } from "../lib/row-select";
 import { wvSgKeys } from "./suggested-keys";
@@ -60,7 +61,7 @@ export type WvSgMode = "map" | "both" | "list";
  *  part of the whole, as it was kept while the list was the first of the two (until 1.4.0-dev.348). */
 export interface WvSgSaved { base: WvSgBase; view: WvSgView | "hidden"; mode: WvSgMode; side: boolean; split?: number; list?: number; last?: WvSgBase[] }
 /** All that the tab shows, for the window it moves to (page-tabs.ts): what is kept, and what is not. */
-export interface WvSgCarried extends WvSgSaved { funnel: WvCfState; now: { q: string; max: number; sel: string; open: { key: string; way: WvSgWay; all: boolean } | null; undo: Set<string>; sideNarrow: boolean; near: number } }
+export interface WvSgCarried extends WvSgSaved { funnel: WvCfState; now: { q: string; max: number; sel: string; open: { key: string; way: WvSgWay; all: boolean } | null; undo: Set<string>; sideNarrow: boolean; near: number; said: WvSgSaid | null } }
 /** Under this width (px) the left pane folds and the list and the map take turns; under the second the search folds too. */
 const NARROW = 760, TIGHT = 620;
 /** The toolbar has the reasons, the search field and the whole count from this width on; the left pane's width. */
@@ -106,6 +107,7 @@ export const WV_SG_CSS = `${WV_SPLIT_CSS}${WV_SG_FILTER_CSS}${WV_SG_REASONS_CSS}
 .wv-sg-tool:hover { background: var(--fill-quinary, rgba(127,127,127,.15)); }
 .wv-sg-h { flex: none; padding: 10px 16px 4px; font-weight: 600; color: var(--fill-secondary, GrayText); }
 .wv-sg-bar > .wv-conn-choice { height: max(19px, 1.45em); }
+.wv-sg .wv-sg-bar > .wv-conn-choice[aria-disabled] { opacity: 0.55; background: var(--material-background, Canvas); }
 .wv-sg-side > .wv-conn-choice { align-self: stretch; margin: 0 12px; height: max(26px, 1.6em); min-width: 0; }
 .wv-sg .wv-sg-base { min-width: 0; flex-shrink: 1; }
 .wv-sg-side > .wv-sg-base { flex: none; }
@@ -175,8 +177,9 @@ export class WvSgTabView {
     private read = { done: 0, all: 0 };
     private wrong: "" | "off" | "noindex" | "failed" = "";
     /** Papers OpenAlex is being asked for. */
-    private ask: { way: "near" | "citing"; done: number; all: number; stop: boolean } | null = null;
-    private said = "";
+    private ask: WvSgAsking | null = null;
+    /** What came of it: said until it is asked again or another set is shown. */
+    private said: WvSgSaid | null = null;
     /** The words looked for; and those typed, their rows' own being folded still. */
     private q = "";
     private typed = "";
@@ -237,14 +240,14 @@ export class WvSgTabView {
         wvSgAwayWatch.add(this.away);
     }
     saved(): WvSgSaved { return { base: this.base, view: this.view, mode: this.mode, side: this.side, split: this.split, list: this.listWide, last: this.last.length ? this.last : undefined }; }
-    carried(): WvSgCarried { return { ...this.saved(), funnel: this.funnel.state, now: { q: this.typed, max: this.max, sel: this.sel, open: this.open, undo: this.undo, sideNarrow: this.sideNarrow, near: this.near } }; }
+    carried(): WvSgCarried { return { ...this.saved(), funnel: this.funnel.state, now: { q: this.typed, max: this.max, sel: this.sel, open: this.open, undo: this.undo, sideNarrow: this.sideNarrow, near: this.near, said: this.said } }; }
     /** The page of a tab of another window, in this one: its set is counted again from what is kept, at once for one just counted. */
     take(c: WvSgCarried): void {
         this.halt();
         this.tags.close();
         this.finds.stop = true;
         if (this.ask) this.ask.stop = true;
-        Object.assign(this, { base: c.base, view: c.view, mode: c.mode, side: c.side, split: c.split, listWide: c.list, last: c.last || [], ask: null, calc: null, said: "", typed: c.now.q, ...c.now });
+        Object.assign(this, { base: c.base, view: c.view, mode: c.mode, side: c.side, split: c.split, listWide: c.list, last: c.last || [], ask: null, calc: null, typed: c.now.q, ...c.now });
         this.funnel.take(c.funnel);
         this.shown.sig = this.shown.base = "";
         this.lineAt();
@@ -285,7 +288,7 @@ export class WvSgTabView {
         if (this.ask) this.ask.stop = true;
         this.ask = null;
         if (!wvSgSameBase(this.base, b)) this.last = [this.base, ...this.last].filter((x, i, l) => !wvSgSameBase(x, b) && l.findIndex((y) => wvSgSameBase(x, y)) === i).slice(0, WV_SG_LAST);
-        Object.assign(this, { base: b, calc: null, said: "", q: "", typed: "", sel: "", open: null, max: WV_CB_FIRST_ROWS });
+        Object.assign(this, { base: b, calc: null, said: null, q: "", typed: "", sel: "", open: null, max: WV_CB_FIRST_ROWS });
         this.undo.clear();
         this.head.empty();
         this.funnel.reset();
@@ -373,27 +376,30 @@ export class WvSgTabView {
         const P = wvSgLive(), c = this.calc;
         if (!P || !c || this.ask) return;
         // A count under way would put its own list, made without the answers, over this one: it begins again after them.
-        const again = !!this.going;
-        let ok = false;
+        let again = !!this.going, fail = "", end: WvSgSaid | null = null;
         this.halt();
-        const todo = this.toAsk()[way].slice(0, way === "citing" ? ASK_MOST : undefined), me = this.ask = { way, done: 0, all: way === "near" ? c.left.requests : todo.length, stop: false };
-        this.said = "";
+        const todo = this.toAsk()[way].slice(0, way === "citing" ? ASK_MOST : undefined), tick = (): void => this.top();
+        const me: WvSgAsking = this.ask = { way, papers: todo.length, done: 0, all: way === "near" ? c.left.requests : todo.length, stop: false, adding: false, at: Date.now(), took: 0, todo, had: c.rows || [] };
+        this.said = null;
         this.top();
-        try { if (way === "near") await this.askNear(P, c, todo, me); else await this.askCiting(P, c, todo, me); ok = !me.stop; }
+        try { if (way === "near") await wvSgAskNear(P, c, me, this.win, tick); else await wvSgAskCiting(P, c, me, tick); }
         catch (e) {
             const x = e as { wvOa?: string; wvWhy?: WvCoWhy | null; wvLimited?: boolean } | null, why = (x && x.wvWhy) || wvCoWhy(e);
-            // Stopped, or another set is shown: that one was not asked for.
-            if (!me.stop) this.said = wvStr(...wvCoFailed(why, !!(x && (x.wvOa || x.wvLimited)), wvNetOn("openalex")), null);
+            // Stopped: that is what is said.
+            if (!me.stop) fail = wvStr(...wvCoFailed(why, !!(x && (x.wvOa || x.wvLimited)), wvNetOn("openalex")), null);
             Zotero.debug("[Weavero] suggested: OpenAlex did not answer (" + why.text + ")");
         }
-        finally {
-            // Busy until what came is in the list: a count that began meanwhile would put the rows of before over it.
-            try { if (!this.gone && this.calc === c) { await wvSgAnswers(c, { stop: false }, this.win); await wvSgMerge(c, { stop: false }, this.win); } }
-            finally { if (this.ask === me) this.ask = null; }
-            if (!this.gone && this.calc === c) this.draw();
-            if (ok) void this.askPublished(c).catch(log);
-            if (again && !this.gone) this.show();
-        }
+        // Busy until what came is in the list: a count that began meanwhile would put the rows of before over it. Another set shown: not said there.
+        me.adding = true;
+        me.took = Date.now() - me.at;
+        if (this.ask === me) this.top();
+        try { if (!this.gone && this.calc === c) { await wvSgAnswers(c, { stop: false }, this.win); if (await wvSgMerge(c, { stop: false }, this.win)) end = await wvSgEnded(c, me, fail, this.win); } }
+        // Counted again: that says what is wrong.
+        catch (e) { log(e); again = true; }
+        if (this.ask === me) { this.ask = null; this.said = end || (fail ? { text: fail, tip: fail } : null); }
+        if (!this.gone && this.calc === c) this.draw();
+        if (!me.stop && !fail) void this.askPublished(c).catch(log);
+        if (again && !this.gone) this.show();
     }
     /** After that press, one request more, not with the switch off (pubver.ts): which of the first suggestions that are preprints were published since. */
     private async askPublished(c: WvSgCalc): Promise<void> {
@@ -406,48 +412,6 @@ export class WvSgTabView {
     private printed(c: WvSgCalc, r: WvSgRow): string {
         const t = r.work ? wvCoRefText(r.work) : c.texts.get(r.key) || "";
         return r.doi && !t.toLowerCase().includes(r.doi) ? t + " https://doi.org/" + r.doi : t;
-    }
-
-    private async askNear(P: WvSgHost, c: WvSgCalc, todo: number[], me: { done: number; all: number; stop: boolean }): Promise<void> {
-        const s = await wvSgSimilar(), dois = todo.map((i) => c.dois[i]).filter((d) => !s.papers.has(d)), get = (url: string): Promise<unknown> => P._wvCbOaGet(url);
-        try {
-            await wvSgAskRelated(get, dois, () => !me.stop, (got) => {
-                for (const [d, ids] of got) s.papers.set(d, { at: Date.now(), ids });
-                me.done++;
-                this.top();
-            });
-            const near: Map<string, string[]> = new Map();
-            for (const d of c.dois) { const p = d && s.papers.get(d); if (p) near.set(d, p.ids); }
-            const want = await P._wvSlSteps(wvSgWantSteps(near, { has: (id) => s.works.has(id) || s.gone.has(id) }), me, this.win);
-            if (!want) return;
-            me.all = me.done + Math.ceil(want.length / 100);
-            for (let i = 0; i < want.length && !me.stop; i += 100) {
-                const part = want.slice(i, i + 100), works = await wvSiAskWorks(get, part);
-                for (const w of works) s.works.set(w.id, w);
-                for (const id of part) if (!s.works.has(id)) s.gone.add(id);
-                me.done++;
-                this.top();
-            }
-        }
-        // What came stays, also when the rest did not.
-        finally { wvSgSimilarKeep(s); }
-    }
-
-    /** One paper after the other, on Citing Papers' own path: its pace, its limits, its answers kept 30 days. */
-    private async askCiting(P: WvSgHost, c: WvSgCalc, todo: number[], me: { done: number; all: number; stop: boolean }): Promise<void> {
-        for (const i of todo) {
-            if (me.stop || P._wvDestroyed) return;
-            const item = await P._wvRefsItemLoad(wvSgDoiItem(c, i));
-            if (item) {
-                await wvCbAskOne(P, item, () => me.stop);
-                const now = P._wvCbOnlineState(item.id), a = await P._wvCbKeptOf(item);
-                if (a) wvSgAnswerIn(c, i, a);
-                // Turned off in Settings meanwhile: said, not passed over paper by paper.
-                else if ((now && now.failed) || !wvNetOn("openalex")) throw Object.assign(new Error("no answer"), { wvWhy: now && now.why, wvLimited: !!now && now.limited });
-            }
-            me.done++;
-            this.top();
-        }
     }
 
     // ---- which rows ------------------------------------------------------------------------------
@@ -702,13 +666,16 @@ export class WvSgTabView {
         funnel.style.visibility = rows ? "" : "hidden";
         make("span", "wv-sg-room");
         if (this.ask) {
-            make("span", "wv-sg-said", say("asking", { done: this.ask.done, count: this.ask.all }));
-            const b = make("button", "wv-sg-act", wvStr("weavero-setlists-stop", null, null));
-            b.dataset.wvSg = "stop";
-            b.addEventListener("click", () => { if (this.ask) this.ask.stop = true; });
+            const a = this.ask;
+            make("span", "wv-sg-said", wvOaAskLine(a)).title = wvOaAskTip(a);
+            if (wvOaAskStep(a) === "asking") {
+                const b = make("button", "wv-sg-act", wvStr("weavero-setlists-stop", null, null));
+                b.dataset.wvSg = "stop";
+                b.addEventListener("click", () => { a.stop = true; this.top(); });
+            }
         }
         else if (c && this.view !== "hidden") {
-            if (this.said) make("span", "wv-sg-said", this.said).title = this.said;
+            if (this.said) make("span", "wv-sg-said", this.said.text).title = this.said.tip;
             if (c.set.papers.length) { const b = this.askButton(); if (b) bar.appendChild(b); }
         }
         if (this.view !== "hidden") {
@@ -724,8 +691,8 @@ export class WvSgTabView {
             }
         }
         // The bar is whole: its popup stands under it.
-        this.head.draw({ long, short: on && !reads ? wvStr("weavero-lf-count", { shown, total }, null) : long, tip: bare || reads ? "" : this.sources(c!), most: [[say("count-of", { shown: total, count: total })], [wvStr("weavero-lf-count", { shown: total, total }, null), say("count", { count: total })]], chosen: this.funnel.chosen(), typed: this.typed, reads, bare, hidden: !!this.wrong, tight: this.width < TIGHT || this.width - (this.sideOpen ? SIDE : 0) < ROOMY });
-        this.why.draw({ every: (c && c.rows) || [], rows: rows ? this.standing(this.shown.all) : [], st: this.funnel.kinds, asked: wvSgAsked(c, this.toAsk()), hidden: bare || (!!c && !c.set.papers.length), waits: !rows || (!!c && c.sig.endsWith("|part")) });
+        this.head.draw({ long, short: on && !reads ? wvStr("weavero-lf-count", { shown, total }, null) : long, tip: bare ? "" : reads ? say("reading-tip") : this.sources(c!), most: [[say("count-of", { shown: total, count: total })], [wvStr("weavero-lf-count", { shown: total, total }, null), say("count", { count: total })]], chosen: this.funnel.chosen(), typed: this.typed, reads, bare, hidden: !!this.wrong, tight: this.width < TIGHT || this.width - (this.sideOpen ? SIDE : 0) < ROOMY });
+        this.why.draw({ every: (c && c.rows) || [], rows: rows ? this.standing(this.shown.all) : [], st: this.funnel.kinds, asked: wvSgAsked(c, this.toAsk(), this.ask?.way), hidden: bare || (!!c && !c.set.papers.length), waits: !rows || (!!c && c.sig.endsWith("|part")) });
         this.why.fit(() => bar.scrollWidth > bar.clientWidth);
         if (!funnel.hidden && rows) this.funnel.draw(this.shown.all, this.standing(this.shown.all), shown);
         else this.funnel.close();
@@ -761,11 +728,13 @@ export class WvSgTabView {
     /** askPublished's request, counted in what is said before the press. */
     private more(): number { return wvSgLive()?._wvCbOaAuto() ? 1 : 0; }
     private askButton(): HTMLElement | null {
-        const todo = this.toAsk();
-        if (!todo.near.length && !todo.citing.length) return null;
+        const todo = this.toAsk(), c = this.calc, none = !todo.near.length && !todo.citing.length;
+        if (!c || c.sig.endsWith("|part")) return null;
         const b = wvHtmlEl(this.win.document, "button", "wv-conn-choice", say("ask")) as HTMLElement;
         b.dataset.wvSg = "ask";
-        b.title = say("ask-tip");
+        b.title = none ? wvSgAskedAll(c) : say("ask-tip");
+        // It stays at its place, and says from when it can be used again.
+        if (none) { b.setAttribute("aria-disabled", "true"); return b; }
         b.setAttribute("aria-haspopup", "menu");
         b.addEventListener("click", () => this.askMenu(b));
         return b;

@@ -206,6 +206,7 @@ describe("lib/conn-places -- a group's words", () => {
         const crispr = ["Multiplex Genome Engineering Using CRISPR/Cas Systems", "RNA-Guided Human Genome Engineering via Cas9", "Development and Applications of CRISPR-Cas9 for Genome Engineering",
             "Genome-Scale CRISPR-Cas9 Knockout Screening in Human Cells", "CRISPR Provides Acquired Resistance Against Viruses in Prokaryotes", "Genetic Screens in Human Cells Using the CRISPR-Cas9 System"];
         expect(wvCpWritten("crispr", crispr)).to.equal("CRISPR");
+        expect(wvCpWritten("tio2", ["Films of TiO<sub>2</sub> on glass", "Growth of TiO<sub>2</sub> films"]), "a subscript is part of the word").to.equal("TiO2");
         expect(wvCpWritten("crispr-cas9", crispr)).to.equal("CRISPR-Cas9");
         expect(wvCpWritten("genome engineering", crispr), "title case says nothing").to.equal("Genome engineering");
         const rna = ["Potent and specific genetic interference by double-stranded RNA in Caenorhabditis elegans", "Integrative analysis of 111 reference human epigenomes", "mRNA vaccines \u2014 a new era in vaccinology", "RNA velocity of single cells"];

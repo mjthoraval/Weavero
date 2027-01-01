@@ -6,11 +6,12 @@ import type { WvCoWork } from "../lib/cited-online";
 import type { WvCbEntryKey, WvCbIndex, WvCbRec, WvCbSteps } from "../lib/ref-citedby";
 import type { WvRefIndex } from "../lib/ref-match";
 import { wvOlOne } from "../lib/online-lists";
+import { wvNextTask } from "../lib/timers";
 import { wvOlLists } from "./online-lists";
 import type { WvOlList } from "./online-lists";
 import { WV_CD_OUT, wvCdGraphSteps } from "../lib/conn-depth";
 import type { WvCdGraph } from "../lib/conn-depth";
-import { wvSlPrint, wvSlSetSteps, wvSlWholeSteps, wvSlStateFits, wvSlStateSteps } from "../lib/set-lists";
+import { wvSlLinks, wvSlPrint, wvSlSetSteps, wvSlWholeSteps, wvSlStateFits, wvSlStateSteps } from "../lib/set-lists";
 import { wvRefShownYear } from "../lib/ref-shown-year";
 import type { WvSlPacked } from "../lib/set-names";
 import type { WvSlCiter, WvSlLib, WvSlOnline, WvSlRefs, WvSlSet } from "../lib/set-lists";
@@ -85,19 +86,25 @@ export function wvSlEye(host: Element, on: (seen: boolean) => void): Intersectio
 /** A PDF's reference list: its entries as printed, and the keys they are told apart by; `y`: the year each is shown with. */
 export type WvSlDoc = { x: string[]; k: WvCbEntryKey[]; y?: Uint16Array };
 /** PDFs whose lists are kept in memory while a list is open; read at a time. */
-const DOCS = 2000, READS = 8;
+const DOCS = 2000, READS = 8, TURN_MS = 8;
 /** The lists read last, with the stamp they were read under; none once no list is open. */
 const docsKept: Map<number, { s: string; d: WvSlDoc }> = new Map();
 export function wvSlDocsForget(): void { docsKept.clear(); }
 
+/** Is given the lists there are when so many of the set's PDFs are read, and takes away those it is done with; false: stopped. */
+export type WvSlTake = (now: Map<number, WvSlDoc>, done: number) => Promise<boolean>;
 /** The reference lists kept for the set's PDFs, READS files at a time. `texts`: with the entries as printed, or with the years they are shown with alone; `tick`: told how far it is. */
-export async function wvSlDocs(read: (att: number, stamp: WvCbRec["s"]) => Promise<WvSlDoc | null>, set: WvSlSet, ix: WvCbIndex, me: Me, texts: boolean | "years", tick?: (done: number, all: number, now: Map<number, WvSlDoc>) => void): Promise<Map<number, WvSlDoc> | null> {
+export async function wvSlDocs(read: (att: number, stamp: WvCbRec["s"]) => Promise<WvSlDoc | null>, set: WvSlSet, ix: WvCbIndex, me: Me, texts: boolean | "years", tick?: (done: number, all: number, now: Map<number, WvSlDoc>) => void, take?: WvSlTake): Promise<Map<number, WvSlDoc> | null> {
     const out = new Map<number, WvSlDoc>(), atts = set.papers.flatMap((p) => p.atts);
+    let turn = Date.now();
     for (let i = 0; i < atts.length; i += READS) {
+        // A file read leaves Zotero its turn; lists kept, or got online, are taken one after the other without any.
+        if (take && Date.now() - turn > TURN_MS) { await wvNextTask(); turn = Date.now(); }
         const got = await Promise.all(atts.slice(i, i + READS).map(async (att) => {
             const rec = ix.recs.get(att), had = docsKept.get(att);
             if (rec && had && had.s === rec.s) return { att, d: had.d };
             const d = rec ? await read(att, rec.s) : null;
+            if (rec) turn = Date.now();
             if (rec && d && texts === true && atts.length <= DOCS) {
                 docsKept.delete(att);
                 docsKept.set(att, { s: rec.s, d });
@@ -106,8 +113,9 @@ export async function wvSlDocs(read: (att: number, stamp: WvCbRec["s"]) => Promi
             return { att, d };
         }));
         for (const g of got) if (g.d) out.set(g.att, texts === true ? g.d : { x: [], k: g.d.k, ...(texts ? { y: Uint16Array.from(g.d.x, (t) => wvRefShownYear(t)) } : {}) });
-        if (me.stop) return null;
-        if (tick) tick(Math.min(atts.length, i + READS), atts.length, out);
+        const done = Math.min(atts.length, i + READS);
+        if (me.stop || (take && !(await take(out, done)))) return null;
+        if (tick) tick(done, atts.length, out);
     }
     return out;
 }
@@ -115,8 +123,8 @@ export async function wvSlDocs(read: (att: number, stamp: WvCbRec["s"]) => Promi
 export interface WvSlWhole { papers: WvSlSet["papers"]; of: WvSlSet["of"]; names: WvSlPacked; graph: WvCdGraph; more: Map<number, WvOlList>; none: Set<number> }
 /** All the papers whose reference list was read, as one set, by which of them each work in no library is cited, and the papers'
  *  links to each other: for the Connections window (connections-window.ts). From the kept lists alone: the PDFs', and for a paper
- *  without one, or whose PDF gave no reference (`none`), the list got online (`more`, online-lists.ts). `linked`: told how many papers are linked. Null when stopped. */
-export async function wvSlWholeSet(P: Steps & Parameters<typeof wvOlLists>[0], ix: WvCbIndex, rix: WvRefIndex, libOf: (items: number[]) => WvSlLib, docsOf: (set: WvSlSet) => Promise<Map<number, WvSlDoc> | null>, me: Me, win: Window | null, linked?: (done: number, all: number) => void): Promise<WvSlWhole | null> {
+ *  without one, or whose PDF gave no reference (`none`), the list got online (`more`, online-lists.ts). `linked`: told of how many papers the works are made. Null when stopped. */
+export async function wvSlWholeSet(P: Steps & Parameters<typeof wvOlLists>[0], ix: WvCbIndex, rix: WvRefIndex, libOf: (items: number[]) => WvSlLib, docsOf: (set: WvSlSet, take: WvSlTake) => Promise<unknown>, me: Me, win: Window | null, linked?: (done: number, all: number) => void): Promise<WvSlWhole | null> {
     const items: Set<number> = new Set();
     for (const rec of ix.recs.values()) if (rec.p && rec.src !== "none") items.add(rec.p);
     const all1 = await wvOlLists(P, rix, { has: () => false }, me, win), more = new Map(Array.from(all1).filter(([, l]) => !items.has(l.item))), both: WvCbIndex = { ...ix, recs: new Map(ix.recs) };
@@ -125,19 +133,29 @@ export async function wvSlWholeSet(P: Steps & Parameters<typeof wvOlLists>[0], i
     const all = Array.from(items).sort((a, b) => a - b), lib = libOf(all), set = await P._wvSlSteps(wvSlSetSteps(both, all, lib), me, win);
     // One list for a paper, whatever its copies have.
     for (const p of set ? set.papers : []) p.atts = wvOlOne(p.atts, (a) => more.get(a)?.from === "crossref");
-    const docs = set && await docsOf(set);
-    if (!set || !docs) return null;
-    const none: Set<number> = new Set();
-    // Its PDF was read and gave nothing: the list got online stands for it, where there is one.
-    for (const p of set.papers) if (p.atts.length && p.atts.every((a) => a > 0 && docs.get(a)?.k.length === 0)) {
-        const l = p.items.map((id) => all1.get(-id)).find((x) => !!x), it = l && rix.items.get(l.item);
-        if (!l || !it) { for (const id of p.items) none.add(id); continue; }
-        both.recs.set(-l.item, { s: "", src: "ft", p: l.item, l: it.lib, g: 0, c: l.c });
-        more.set(-l.item, l);
-        p.atts = [-l.item];
-    }
-    const done = await P._wvSlSteps(wvSlWholeSteps(both, set, (att) => (more.get(att) || docs.get(att))?.k || null, lib, WV_CD_OUT, linked && ((n) => linked(n, set.papers.length)),
-        (att, entry) => { const l = more.get(att); return l ? wvRefShownYear(l.x[entry] || "") : docs.get(att)?.y?.[entry]; }), me, win);
+    if (!set) return null;
+    // The lists are taken as they are read and let go: together, those of 19,000 papers take 230 MB. The years alone stay, two bytes each.
+    const years: Map<number, Uint16Array> = new Map(), none: Set<number> = new Set(), links = wvSlLinks(both, set, lib, false), { papers } = set;
+    let to = 0, atts = 0;
+    if (!(await docsOf(set, async (docs, read) => {
+        const from = to;
+        for (; to < papers.length && atts + papers[to].atts.length <= read; to++) {
+            const p = papers[to];
+            atts += p.atts.length;
+            if (!p.atts.length || !p.atts.every((a) => a > 0 && docs.get(a)?.k.length === 0)) continue;
+            // Its PDF was read and gave nothing: the list got online stands for it, where there is one.
+            const l = p.items.map((id) => all1.get(-id)).find((x) => !!x), it = l && rix.items.get(l.item);
+            if (!l || !it) { for (const id of p.items) none.add(id); continue; }
+            both.recs.set(-l.item, { s: "", src: "ft", p: l.item, l: it.lib, g: 0, c: l.c });
+            more.set(-l.item, l);
+            p.atts = [-l.item];
+        }
+        if (await P._wvSlSteps(links.papers(from, to, (att) => (more.get(att) || docs.get(att))?.k || null), me, win) === null) return false;
+        for (const p of papers.slice(from, to)) for (const a of p.atts) { const y = docs.get(a)?.y; if (y) years.set(a, y); docs.delete(a); }
+        return true;
+    }))) return null;
+    const done = await P._wvSlSteps(wvSlWholeSteps(links, lib, WV_CD_OUT, linked && ((n) => linked(n, papers.length)),
+        (att, entry) => { const l = more.get(att); return l ? wvRefShownYear(l.x[entry] || "") : years.get(att)?.[entry]; }), me, win);
     const graph = done && await P._wvSlSteps(wvCdGraphSteps(set, done.rows), me, win);
     return graph && { papers: set.papers, of: set.of, names: done.names, graph, more, none };
 }

@@ -27,6 +27,7 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvUndoDropLinked, wvUndoTakeNeeding } from "../lib/undo-linked";
+import { wvStr } from "../lib/l10n";
 import { wvPrErrText } from "../lib/prefs-reset";
 
 declare const Zotero: any;
@@ -47,14 +48,23 @@ export function wvUndoCap(): number {
  *  inside the `executeTransaction` that saves the objects, with one of
  *  Zotero's `undo-action-*` Fluent ids (zotero.ftl). Zotero's history
  *  then undoes it from Edit > Undo in the main window exactly like its own
- *  edits (slice 2, 2026-10-01: Weavero's related-item and annotation-
- *  comment writes). A Zotero without UndoHistory (9.x) ignores it. */
+ *  edits (slice 2, 2026-10-01: Weavero's related-item writes; not an
+ *  annotation's comment: bookmarks.ts). A Zotero without UndoHistory (9.x) ignores it. */
 export function wvStageNativeUndo(action: string, args?: any) {
     try {
         const UH = Zotero.UndoHistory;
         if (UH && typeof UH.stageAction === "function") UH.stageAction(action, args);
     } catch (e) { Zotero.debug("[Weavero] wvStageNativeUndo err: " + e); }
 }
+
+/** The sidebar's pane that is open, as the column a note goes at the foot of (in Thumbnails, that is inside); null with none. */
+export function wvPaneShown(idoc: Document): Element | null {
+    const pane = Array.from(idoc.querySelectorAll("#sidebarContent > .viewWrapper")).find((v) => v.getClientRects().length);
+    return (pane && (pane.querySelector(".thumbnails-view") || pane)) || null;
+}
+
+/** Thrown by a step that cannot be done at this moment, and may be later: it stays in its history. Any other error drops it. */
+export class WvUndoNotNow extends Error {}
 
 export interface WvUndoStep {
     /** "Add Outline Entry", "Delete 2 Outline Entries" -- shown as "Undo <label>". */
@@ -70,6 +80,8 @@ export interface WvUndoStep {
     at?: number;
     /** When the step was last undone (moved to the redo stack). */
     undoneAt?: number;
+    /** Just refused with WvUndoNotNow: still in its history, and to be said (_wvTabUndoRedo). */
+    notNow?: boolean;
     /** Steps of one gesture across several scopes share this (linked twins). */
     groupId?: string;
 }
@@ -91,6 +103,9 @@ export interface WvUndoListRow {
     /** Steps between it and the top (0 = the top). */
     depth: number;
 }
+
+/** A linked step about to run: its other halves by scope, and every step the histories held then. */
+interface WvUndoHad { twins: Map<string, WvUndoStep>; steps: Set<WvUndoStep> }
 
 class _UndoMixin {
     [k: string]: any;
@@ -226,7 +241,6 @@ class _UndoMixin {
             if (g) rec.groupId = g;
             s.undo.push(rec);
             const undone = s.redo.splice(0);
-            (s as any).gen = ((s as any).gen || 0) + 1;
             const oldest = s.undo.splice(0, Math.max(0, s.undo.length - cap));
             this._wvUndoDropLinked("redo", scope, undone);
             this._wvUndoDropLinked("undo", scope, oldest);
@@ -254,6 +268,12 @@ class _UndoMixin {
         const s = this._wvUndoStacks().get(scope);
         const st = s && (dir === "undo" ? s.undo : s.redo);
         return st && st.length ? st[st.length - 1] : null;
+    }
+
+    /** The step `stepId` while it is in that stack, else null: run, or dropped. */
+    _wvUndoStepOf(scope: string, dir: "undo" | "redo", stepId: string): WvUndoStep | null {
+        const s = this._wvUndoStacks().get(scope);
+        return (s && (dir === "undo" ? s.undo : s.redo).find(x => x.id === stepId)) || null;
     }
 
     _wvUndoStepIds(step: WvUndoStep): string[] | null {
@@ -318,6 +338,29 @@ class _UndoMixin {
         return out;
     }
 
+    /** The later step that keeps linked half `twin` from being run in `scope`: the newest of those it needs run first; null when
+     *  there is none. One of the same gesture does not count: nobody is told to undo a part of what they are undoing. */
+    _wvUndoCover(scope: string, dir: "undo" | "redo", twin: WvUndoStep): WvUndoStep | null {
+        const s = this._wvUndoStacks().get(scope), list = s ? (dir === "undo" ? s.undo : s.redo) : [];
+        const need = new Set(this._wvUndoRequiredAbove(scope, twin.id!, dir) || []);
+        for (let i = list.length - 1; i >= 0; i--) if (need.has(list[i].id!) && list[i].groupId !== twin.groupId) return list[i];
+        return null;
+    }
+
+    /** What stands in the way of a linked step (`stepId`; the scope's last one without it), named `label`: the later step that covers
+     *  its other half, and in which scope; null when nothing does. */
+    _wvUndoStop(scope: string, dir: "undo" | "redo", stepId?: string): { label: string; scope: string; step: WvUndoStep } | null {
+        const s = this._wvUndoStacks().get(scope), from = s ? (dir === "undo" ? s.undo : s.redo) : [];
+        const step = stepId ? from.find(x => x.id === stepId) : from[from.length - 1];
+        if (!step || !step.groupId) return null;
+        for (const [sc, st] of this._wvUndoStacks()) {
+            const twin = sc === scope ? undefined : (dir === "undo" ? st.undo : st.redo).find(x => x.groupId === step.groupId);
+            const cover = twin ? this._wvUndoCover(sc, dir, twin) : null;
+            if (cover) return { label: step.label, scope: sc, step: cover };
+        }
+        return null;
+    }
+
     /** The history list for a menu: the undo or redo stack, newest first,
      *  each row saying whether it can be run alone from where it sits. */
     _wvUndoList(scope: string, dir: "undo" | "redo"): WvUndoListRow[] {
@@ -368,21 +411,31 @@ class _UndoMixin {
     /** The core: take the step at `index` out of the from-stack, run its
      *  handler, stamp it, push it onto the to-stack; then its linked twins
      *  in other scopes (each from its own top, or selectively when
-     *  independent -- a twin that is neither stays where it is, logged).
+     *  independent). Both halves or neither: null, nothing run, when a later
+     *  step covers a twin (_wvUndoStop says which) or its scope is busy.
      *  null too when a twin failed: the step was taken back. */
-    async _wvUndoRunAt(scope: string, dir: "undo" | "redo", index: number, opts?: { noGroup?: boolean }): Promise<string | null> {
+    async _wvUndoRunAt(scope: string, dir: "undo" | "redo", index: number, of?: WvUndoHad): Promise<string | null> {
         const s = this._wvUndoStacks().get(scope);
-        if (!s || s.busy) return null;
+        if (!s || (s.busy && !of)) return null;
         const from = dir === "undo" ? s.undo : s.redo;
         const to = dir === "undo" ? s.redo : s.undo;
         if (index < 0 || index >= from.length) return null;
-        const step = from.splice(index, 1)[0];
+        const step = from[index];
         if (!step) return null;
+        if (step.groupId && !of) {
+            // The half that could run ran alone: a bookmark moved, then renamed there, was in no list, or in both (2026-12-29).
+            const stop = this._wvUndoStop(scope, dir, step.id);
+            if (stop) { Zotero.debug("[Weavero] " + dir + " '" + step.label + "': not run, '" + stop.step.label + "' in " + stop.scope + " covers its other half"); return null; }
+            for (const [sc, st] of this._wvUndoStacks()) if (sc !== scope && st.busy && (dir === "undo" ? st.undo : st.redo).some(x => x.groupId === step.groupId)) return null;
+        }
+        const had = of || this._wvUndoHad(dir, scope, step), newer = (x: WvUndoStep) => !had.steps.has(x);
+        from.splice(index, 1);
         const h = this._wvUndoHandlersFor(step.type);
         if (!h) { Zotero.debug("[Weavero] " + dir + " '" + step.label + "': no handler for type " + step.type + ", step dropped"); this._wvUndoDropFailed(dir, scope, index, step); return null; }
-        s.busy = true;
+        // The other halves' lists too, until all of them are done: a key there, or a second one here, took them up half way.
+        const held = [s, ...[...had.twins.keys()].map(sc => this._wvUndoScopeState(sc))];
         let label: string | null = null;
-        const gen0 = (s as any).gen || 0;
+        if (!of) for (const x of held) x.busy = true;
         try {
             await (dir === "undo" ? h.undo.call(this, step.data) : h.redo.call(this, step.data));
             if (dir === "undo") step.undoneAt = Date.now(); else step.at = Date.now();
@@ -390,40 +443,57 @@ class _UndoMixin {
             // the redo stack; an undone step landing there afterwards would
             // be redone on top of that newer action (pre-release review
             // 2026-10-05). The new action wins: the undone step is dropped.
-            if (dir === "undo" && ((s as any).gen || 0) !== gen0) Zotero.debug("[Weavero] undo '" + step.label + "': a newer action came in meanwhile, not kept for redo");
-            else to.push(step);
+            if (dir === "undo" && s.undo.some(newer)) Zotero.debug("[Weavero] undo '" + step.label + "': a newer action came in meanwhile, not kept for redo");
+            // A redone step goes under such an action: above it, the two could wait for each other for ever.
+            else to.splice(to.some(newer) ? to.findIndex(newer) : to.length, 0, step);
             label = step.label;
+            if (!of && had.twins.size && !await this._wvUndoRunTwins(scope, dir, step, index, had)) label = null;
         } catch (e) {
+            // Not a redo with a newer action come meanwhile: that one emptied the redo stack.
+            if (e instanceof WvUndoNotNow && !(dir === "redo" && s.undo.some(newer))) {
+                Zotero.debug("[Weavero] " + dir + " '" + step.label + "': not now, step kept: " + e.message);
+                from.splice(index, 0, step);
+                step.notNow = true;
+                return null;
+            }
             Zotero.debug("[Weavero] " + dir + " '" + step.label + "' failed, step dropped: " + e);
             this._wvUndoDropFailed(dir, scope, index, step);
             return null;
-        } finally { s.busy = false; }
-        if (step.groupId && !(opts && opts.noGroup) && !await this._wvUndoRunTwins(scope, dir, step, index)) label = null;
+        } finally { if (!of) for (const x of held) x.busy = false; }
         this._wvUndoNotifyChange();
         return label;
     }
 
-    /** The other scopes' halves of a linked step that has just run: run each from its top, or
-     *  selectively when independent of what sits above it. When one FAILS, what ran is taken
-     *  back and none of them stays on offer: false. */
-    async _wvUndoRunTwins(scope: string, dir: "undo" | "redo", step: WvUndoStep, index: number): Promise<boolean> {
-        const ran = [{ scope, step, index }];
+    /** As `step` of `scope` begins: its other halves, if it is linked, and what each history held (what comes meanwhile is newer). */
+    _wvUndoHad(dir: "undo" | "redo", scope: string, step: WvUndoStep): WvUndoHad {
+        const twins = new Map<string, WvUndoStep>(), steps = new Set<WvUndoStep>();
         for (const [sc, st] of this._wvUndoStacks()) {
-            if (sc === scope) continue;
-            const from = dir === "undo" ? st.undo : st.redo;
-            const i = from.findIndex(x => x.groupId === step.groupId);
-            if (i < 0) continue;
-            const twin = from[i];
-            if (!this._wvUndoIndependentAt(from, i)) {
-                Zotero.debug("[Weavero] " + dir + ": linked step '" + twin.label + "' in " + sc + " is covered by later steps, left in place");
-                continue;
+            for (const x of [...st.undo, ...st.redo]) steps.add(x);
+            const twin = sc === scope || !step.groupId ? undefined : (dir === "undo" ? st.undo : st.redo).find(x => x.groupId === step.groupId);
+            if (twin) twins.set(sc, twin);
+        }
+        return { twins, steps };
+    }
+
+    /** The other scopes' halves of a linked step that has just run: run each. When one FAILS, or
+     *  is gone meanwhile, what ran is taken back and none of them stays on offer: false. When a
+     *  later step came over one meanwhile, what ran is taken back and all of them stay: false too. */
+    async _wvUndoRunTwins(scope: string, dir: "undo" | "redo", step: WvUndoStep, index: number, had: WvUndoHad): Promise<boolean> {
+        const ran = [{ scope, step, index }];
+        for (const [sc, twin] of had.twins) {
+            const st = this._wvUndoScopeState(sc), from = dir === "undo" ? st.undo : st.redo, i = from.indexOf(twin);
+            let stays = false;
+            if (i >= 0 && !this._wvUndoIndependentAt(from, i)) {
+                const cover = this._wvUndoCover(sc, dir, twin);
+                Zotero.debug("[Weavero] " + dir + ": linked step '" + twin.label + "' in " + sc + " is covered by " + (cover ? "'" + cover.label + "', recorded meanwhile" : "a step of the same gesture, left in place"));
+                if (!cover) continue;
+                // Moved back meanwhile, into a list already done: run all the same, each half changes its own records alone.
+                stays = !(cover.groupId && ran.some(r => this._wvUndoScopeState(r.scope).undo.some(x => !had.steps.has(x) && x.groupId === cover.groupId)));
             }
-            if (await this._wvUndoRunAt(sc, dir, i, { noGroup: true }) !== null) ran.push({ scope: sc, step: twin, index: i });
-            else if (!from.includes(twin)) {
-                for (const r of ran.reverse()) await this._wvUndoTakeBack(r.scope, dir, r.step, r.index);
-                this._wvUndoDropLinked(dir, sc, [twin]);
-                return false;
-            }
+            if (i >= 0 && !stays && await this._wvUndoRunAt(sc, dir, i, had) !== null) { ran.push({ scope: sc, step: twin, index: i }); continue; }
+            for (const r of ran.reverse()) await this._wvUndoTakeBack(r.scope, dir, r.step, r.index);
+            if (!stays) this._wvUndoDropLinked(dir, sc, [twin]);
+            return false;
         }
         // A newer action while they ran: a half that is not kept for redo takes the others along.
         if (dir === "undo") for (const r of ran) {
@@ -443,6 +513,23 @@ class _UndoMixin {
         try { await (dir === "undo" ? h.redo : h.undo).call(this, step.data); }
         catch (e) { Zotero.debug("[Weavero] taking back the " + dir + " of '" + step.label + "' failed: " + wvPrErrText(e)); }
         from.splice(index, 0, step);   // under an action recorded meanwhile
+    }
+
+    /** A step that could not be done, `done` others before it: said in the pane that is shown, whichever it is. */
+    _wvTabUndoStopped(reader: unknown, idoc: Document, dir: "undo" | "redo", label: string, done: number) {
+        this._wvTabUndoReveal(reader, idoc, "");
+        this._wvTabUndoSay(idoc, wvStr("weavero-undo-note-stopped", { dir, label, done }), 8000);
+    }
+
+    /** What an undo or a redo did, said in the pane that is open, whichever it is (MJT 2026-10-01: an undo is always made visible).
+     *  The step may be opening another pane, which Zotero draws a moment later: the note follows it there. */
+    _wvTabUndoSay(idoc: Document, text: string, ms = 3200) {
+        this._wvReaderPanelNote(idoc, text, undefined, ms, true);
+        const note = idoc.querySelector(".wv-readingmode-note"), win = idoc.defaultView;
+        if (note && win) win.setTimeout(() => {
+            const pane = note.isConnected && !note.getClientRects().length ? wvPaneShown(idoc) : null;
+            if (pane) pane.appendChild(note);
+        }, 150);
     }
 
     /** Forget one scope's history, or all of it. */

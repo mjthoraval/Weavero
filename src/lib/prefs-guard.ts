@@ -19,6 +19,7 @@ export const WV_PG_GROUPS: WvPgGroup[] = ["updates", "app-links", "skip-confirm"
 const KEYS: Record<string, WvPgGroup> = {
     "enableAppLinks": "app-links",
     "appLinkHandlersSkipped": "app-links",
+    "appLinkPromptsSkipped": "app-links",
     "enableAppLinksSkipConfirm": "skip-confirm",
     "appLinksOpened": "skip-confirm",
     "remoteFileLinks": "file-links",
@@ -27,7 +28,7 @@ const KEYS: Record<string, WvPgGroup> = {
 };
 
 /** This installation's records among them: held as the others, never named. */
-const RECORDS = new Set(["updates.lastCheck", "updates.lastResult", "updates.lastRun", "appLinkHandlersSkipped", "appLinksOpened"]);
+const RECORDS = new Set(["updates.lastCheck", "updates.lastResult", "updates.lastRun", "appLinkHandlersSkipped", "appLinkPromptsSkipped", "appLinksOpened"]);
 
 /** The group of a key (a name under extensions.zotero.weavero.) a file never brings; null for any other. */
 export function wvPgGroup(key: string): WvPgGroup | null {

@@ -71,6 +71,18 @@
 // the loaded pages again with them (composeLegacyLinks), their basic page unchanged. A page
 // built before the scan kept its old list, and the scan's areas never showed on it.
 //
+// BEFORE THE LIST (noflash360; MJT 2026-12-30, a paper of two authors: "I saw the blue link on
+// the authors, which then disappeared"). Zotero's citations on bare words ("Lehvorn" in the title's
+// authors) could only be judged, and taken away, with the paper's list; the pages are given before
+// it, and even before their structure data (Zotero 11.0 finds these links in a scan of its own,
+// getLegacyLinks). Until then they are held back (lib/cite-find.ts bareWord), those alone: a name
+// with its year or "et al.", and a number, are there from the first drawing. The hold ends once for
+// each view (CzMemo.held): the list known, the usual rules decide; an empty one (no references, a
+// file that cannot be read) or HOLD_MS over, Zotero's links are shown as they are. A page without its
+// structure data yet, the list known, has them held too: the next page scrolled to. A list
+// kept from the last opening is used before its structure is read where that cannot change how the
+// paper cites (wvCfStyleSure). Numbers wrongly linked are not held: only the list tells which are.
+//
 // WHERE. Zotero 11 builds a page's areas in PDFDocumentData._composePage
 // (reader pdf-document-data.mjs), the one place both page publishes pass
 // through: the PDF's own links arriving (ensurePage -> publish) and the
@@ -83,9 +95,13 @@
 // object with a new overlay list, built in the reader's compartment
 // (resource://zotero, not a system principal) so the reader can read it.
 //
-// Zotero 10 has no structure-data citations (no _documentData): nothing is
-// installed there. Pages already composed when the view is wired are composed
-// again, as _runSemanticEntry does.
+// Zotero 10 (10.0.11 read 2026-12-30) has the same structure-data citations, in
+// another place: view._processedPageOverlays, put on a page by
+// view._mergeProcessedPageData; no _documentData, no _composePage. Weavero is not
+// wired there: nothing is installed on 10, Zotero's links stay as they are.
+//
+// Pages already composed when the view is wired are composed again, as
+// _runSemanticEntry does.
 //
 // Private reader members: view._documentData (_composePage, pages,
 // _basicPages, _semanticPages, _links (11.0-beta.11), _onPageData, _isInteractionActive), view._outline
@@ -97,10 +113,14 @@
 // and composes again. Tripwires: test/cite-zones.spec.js, test/refs-cards.spec.js (the link scan).
 
 import { wvWrap, wvWrapLayers } from "../lib/wrap";
-import { WvCzChar, WvCzOverlay, wvCiteZonesNear, wvCiteZonesPlan } from "../lib/cite-zones";
-import { WvCfTargetCache, wvCfDocFor, wvCfDocTargets, wvCfMatchPage, wvCfPickLinks, wvCfPrepare, wvCfResolve } from "../lib/cite-find";
-import type { WvCfAdd, WvCfChar, WvCfDoc, WvCfEntry, WvCfFound, WvCfOverlay, WvCfPos, WvCfRef, WvCfResult } from "../lib/cite-find";
-import { wvRefEntryPosition } from "../lib/ref-dest";
+import { wvCcMatch, wvCcPlain, wvCcStr } from "../lib/cite-chars";
+import type { RdChar } from "../lib/cite-chars";
+import { WvCzChar, WvCzOverlay, wvCiteZonesApart, wvCiteZonesNear, wvCiteZonesPlan } from "../lib/cite-zones";
+import { WvCfTargetCache, wvCfDocFor, wvCfDocTargets, wvCfMatchPage, wvCfPickLinks, wvCfPrepare, wvCfResolve, wvCfStyle, wvCfStyleSure } from "../lib/cite-find";
+import { wvCrAsks, wvCrForget, wvCrReady } from "../lib/cite-ready";
+import type { WvCfAdd, WvCfChar, WvCfDoc, WvCfEntry, WvCfFound, WvCfOverlay, WvCfRef, WvCfResult } from "../lib/cite-find";
+import { wvRefEntryPosition, wvRefShown } from "../lib/ref-dest";
+import type { WvRefShown } from "../lib/ref-dest";
 import type { WvRefEntry } from "../lib/ref-list";
 import { wvCloneFor } from "../lib/xray";
 import { wvClearTimeout, wvTimeout } from "../lib/timers";
@@ -109,12 +129,6 @@ declare const Zotero: any;
 declare const Components: any;
 
 const LAYER = "citeZones";
-
-/** A value the reader hands over, as text: a string as it is, a number written, anything
- *  else "" (an object is never stringified as "[object Object]"). */
-function str(v: unknown): string {
-    return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
-}
 
 /** A caught error's message, for the debug log. */
 function errText(e: unknown): string {
@@ -140,10 +154,6 @@ interface RdOverlay {
     _wvCiteAdded?: boolean;
     [k: string]: unknown;
 }
-interface RdChar {
-    c?: unknown; rect?: RdNums; sup?: unknown; sub?: unknown; fontName?: unknown; fontSize?: unknown;
-    spaceAfter?: unknown; lineBreakAfter?: unknown; ignorable?: unknown; flowClass?: unknown;
-}
 interface RdPage { overlays?: ArrayLike<RdOverlay>; chars?: ArrayLike<RdChar>; semanticFlowRevision?: unknown; [k: string]: unknown }
 interface RdOutlineItem { title?: unknown; items?: ArrayLike<RdOutlineItem>; location?: { position?: RdPos } }
 interface RdDocData {
@@ -168,7 +178,7 @@ interface CzCtx { dd: RdDocData; view: RdView | null; itemID: number }
  *  section 4 are not in it: the match does not depend on them (its `pending` references are
  *  resolved at each compose), so a target found or lost never matches a page again -- only its
  *  list is built again, when its own resolved references changed (`tsig`). */
-interface CzKey { chars: unknown; bov: unknown; links: unknown; sem: unknown; rev: unknown; on: boolean; entries: unknown }
+interface CzKey { chars: unknown; bov: unknown; links: unknown; sem: unknown; rev: unknown; on: boolean; entries: unknown; early: boolean; hold: boolean }
 interface CzRec extends CzKey { list: unknown; hidden: number; added: number; res: WvCfResult | null; tsig: string }
 interface CzMemo {
     pages: Map<number, CzRec>;
@@ -180,29 +190,43 @@ interface CzMemo {
     /** Pages owed a recompose because their targets changed, and its timer. */
     due: Set<number>;
     dueT: unknown;
+    /** The hold of Zotero's citations on bare words: not begun, on, over for good. */
+    held: "" | "on" | "over";
+    holdT: unknown;
+    /** The list its pages were made with last: theirs still until the one that replaces it is read (_wvCzListNow), and the limit of that. */
+    last: WvRefEntry[] | null;
+    awayT: unknown;
 }
 interface CzStat { matched: number; reused: number; relinked: number; ms: number; msMax: number; added: number; hidden: number; renders: number }
 
+/** By document data: the pages still to compose again, and whether quietly (_wvCzRecompose `turns`). */
+const waiting = new WeakMap<object, { left: Map<number, boolean>; t: unknown; tries: number }>();
 /** Per document data (waived), its pages' memo. Weak: a closed reader takes it along. */
 const memos = new WeakMap<object, CzMemo>();
 /** A Zotero (or Weavero) overlay given other rects, by its source object: handed back identical (B1). */
 const reshaped = new WeakMap<object, { sig: string; obj: unknown }>();
 /** A matched link proven on its caption, by its source object: its marked copy (B1). */
 const onCapMarked = new WeakMap<object, unknown>();
-/** The basic page's characters, read once into plain objects (every read crosses into the reader). */
-const plainOf = new WeakMap<object, WvCfChar[]>();
 /** The paper's list read once for the matcher, per list. */
-const cfDocs = new WeakMap<object, WvCfDoc>();
+const cfDocs = new WeakMap<object, { early: boolean; doc: WvCfDoc }>();
 /** Per reference list (the array refs.ts keeps), its document's captions and equation numbers
  *  from the structure data it was read from (refs.ts _wvRefsWalk -> _wvCzSetDocTargets). */
 const docTargets = new WeakMap<object, WvCfFound[]>();
 const NO_ENTRIES: WvCfEntry[] = [];
-let emptyDoc: WvCfDoc | null = null;
+let emptyDoc: WvCfDoc | null = null, awaitedDoc: WvCfDoc | null = null;
 
 /** At most this many built objects kept per document (a long book's pages). */
 const OBJS_MAX = 4000;
 /** While the user presses or drags, a recompose waits: this often, at most this many times. */
 const WAIT_MS = 50, WAIT_TRIES = 600;
+/** The hold's limit. The list waits for Zotero's first reading of the PDF, long for a book; what is held meanwhile is a
+ *  name alone, no more. A reading that failed for good ends the hold itself (its tries are 2 s and 30 s later:
+ *  refs-reading.ts AGAIN_MS): only one that never ends meets the limit. */
+const HOLD_MS = 60000;
+/** The limit reached while the list, known by then, is being read: again after this. */
+const HOLD_MORE_MS = 250;
+/** A view not made yet is looked for this often: at first, then. Zotero's first page is not to be drawn before. */
+const WIRE_SOON_MS = 25, WIRE_SOON_TRIES = 80, WIRE_MS = 250, WIRE_TRIES = 120;
 
 function livePlugin(): CzPlugin | null {
     const p: CzPlugin | null = Zotero.Weavero && Zotero.Weavero.plugin;
@@ -215,7 +239,17 @@ interface CzPlugin {
     _wvWireCiteZones(reader: unknown, tries?: number): void;
     _wvCzRefreshNow(): void;
     _wvCzRefreshDoc(dd: RdDocData, tries?: number, only?: number[]): void;
+    _wvCzTurn(d: RdDocData, asked?: boolean): void;
+    _wvCzItemOf(d: RdDocData): number;
+    _wvCzStepMs?: number;
+    _wvWireTag(): string;
 }
+/** The views of lib/cite-ready.ts. */
+const LIST_HOST = {
+    open: (d: object) => { const p = livePlugin(); return p ? !!p._wvCzItemOf(d as RdDocData) : null; },
+    done: (d: object) => { const p = livePlugin(); if (p) p._wvCzRefreshDoc(d as RdDocData); },
+    stepMs: () => livePlugin()?._wvCzStepMs,
+};
 
 function rect4(r: RdNums | null | undefined): number[] | null {
     try {
@@ -240,67 +274,25 @@ function rectsOf(pos: RdPos | null | undefined): number[][] {
 
 const round2 = (rs: number[][]) => rs.map((r) => r.map((x) => Math.round(x * 100) / 100).join(",")).join(";");
 
-/** The page's characters, plainly, index for index (a character that cannot be read keeps
- *  its slot, with no rect: the matcher's charIndex is an index into the reader's array). */
-function plainChars(cs: ArrayLike<RdChar> | null | undefined): WvCfChar[] {
-    if (!cs || typeof cs !== "object") return [];
-    const hit = plainOf.get(cs as object);
-    if (hit) return hit;
-    const n = Number(cs.length) || 0;
-    const out: WvCfChar[] = [];
-    for (let i = 0; i < n; i++) {
-        let ch: RdChar | undefined;
-        try { ch = cs[i]; } catch (e) { ch = undefined; }
-        if (!ch) { out.push({ c: "", rect: [NaN, NaN, NaN, NaN] }); continue; }
-        const r = ch.rect;
-        const fs = Number(ch.fontSize);
-        out.push({
-            c: str(ch.c),
-            rect: r ? [Number(r[0]), Number(r[1]), Number(r[2]), Number(r[3])] : [NaN, NaN, NaN, NaN],
-            sup: !!ch.sup, sub: !!ch.sub,
-            fontName: str(ch.fontName) || undefined,
-            fontSize: Number.isFinite(fs) && fs > 0 ? fs : undefined,
-            spaceAfter: !!ch.spaceAfter, lineBreakAfter: !!ch.lineBreakAfter, ignorable: !!ch.ignorable,
-        });
-    }
-    plainOf.set(cs as object, out);
-    return out;
-}
-
-/** The matcher's characters: the basic page's, with the composed page's `flowClass` (page
- *  furniture, A7). The composed array is a map of the basic one (applyTextFlowClasses). */
-function matchChars(basic: ArrayLike<RdChar> | null | undefined, composed: ArrayLike<RdChar> | null | undefined): WvCfChar[] {
-    const base = plainChars(basic || composed);
-    if (!composed || composed === basic || Number(composed.length) !== base.length) return base;
-    let out: WvCfChar[] | null = null;
-    for (let i = 0; i < base.length; i++) {
-        let fc: unknown;
-        try { const ch = composed[i]; fc = ch && ch.flowClass; } catch (e) { fc = undefined; }
-        if (!fc) continue;
-        if (!out) out = base.slice();
-        out[i] = { ...base[i], flowClass: str(fc) };
-    }
-    return out || base;
-}
-
-function cfDoc(entries: WvRefEntry[] | null): WvCfDoc {
+function cfDoc(entries: WvRefEntry[] | null, early: boolean, hold: boolean): WvCfDoc {
+    if (!entries && hold) return awaitedDoc || (awaitedDoc = { ...wvCfPrepare(NO_ENTRIES), awaited: true });
     if (!entries) return emptyDoc || (emptyDoc = wvCfPrepare(NO_ENTRIES));
     let d = cfDocs.get(entries);
-    if (!d) {
-        d = wvCfDocFor(entries);
+    if (!d || d.early !== early) {
+        d = { early, doc: wvCfDocFor(entries) };
         cfDocs.set(entries, d);
     }
-    return d;
+    return d.doc;
 }
 
 function memoOf(dd: RdDocData): CzMemo {
     let m = memos.get(dd);
-    if (!m) { m = { pages: new Map(), objs: new Map(), objsFor: null, tc: new WvCfTargetCache(), due: new Set(), dueT: null }; memos.set(dd, m); }
+    if (!m) { m = { pages: new Map(), objs: new Map(), objsFor: null, tc: new WvCfTargetCache(), due: new Set(), dueT: null, held: "", holdT: null, last: null, awayT: null }; memos.set(dd, m); }
     return m;
 }
 
 function sameKey(a: CzKey, b: CzKey): boolean {
-    return a.chars === b.chars && a.bov === b.bov && a.links === b.links && a.sem === b.sem && a.rev === b.rev && a.on === b.on && a.entries === b.entries;
+    return a.chars === b.chars && a.bov === b.bov && a.links === b.links && a.sem === b.sem && a.rev === b.rev && a.on === b.on && a.entries === b.entries && a.early === b.early && a.hold === b.hold;
 }
 
 /** A match's references whose figure number carries Zotero's matched link (wvCfPickLinks). */
@@ -337,7 +329,7 @@ function outlineSections(view: RdView | null): Array<{ title: string; pageIndex:
             if (!it) continue;
             const pos = it.location && it.location.position;
             const pi = pos ? Number(pos.pageIndex) : NaN;
-            if (Number.isInteger(pi)) out.push({ title: str(it.title), pageIndex: pi, rects: rectsOf(pos) });
+            if (Number.isInteger(pi)) out.push({ title: wvCcStr(it.title), pageIndex: pi, rects: rectsOf(pos) });
             if (depth < 6) walk(it.items, depth + 1);
         }
     };
@@ -354,11 +346,59 @@ class _CiteZonesMixin {
             if (!this._wvRefsOn()) return null;
             const m: Map<number, WvRefEntry[]> | null = this._wvRefsEntriesNow || null;
             const e = m && m.get(itemID);
-            // A kept list has not its citing places yet, which tell how the paper cites
-            // (lib/cite-find.ts wvCfZoteroForms): not known yet either (refs.ts _wvRefsWholeSoon).
-            return e && e.length && !this._wvRefsListEarly(e) ? e : null;
+            // A kept list has not its citing places yet, which tell how some papers cite
+            // (lib/cite-find.ts wvCfZoteroForms): not known yet there (refs.ts _wvRefsWholeSoon).
+            return e && e.length && (!this._wvRefsListEarly(e) || wvCfStyleSure(wvCfStyle(e))) ? e : null;
         }
         catch (e) { return null; }
+    }
+
+    /** Are Zotero's citations on bare words held back in this view: is the list still to come? */
+    _wvCzHold(m: CzMemo, dd: RdDocData, itemID: number, entries: WvRefEntry[] | null, early: boolean): boolean {
+        if (m.held === "over") return false;
+        const P = this as unknown as { _wvRefsEntriesNow?: Map<number, WvRefEntry[]> | null; _wvCzHoldMs?: number };
+        const known = P._wvRefsEntriesNow && P._wvRefsEntriesNow.get(itemID);
+        // A list there and not taken above: empty, for good or until its PDF is read again, or a kept one whose way of citing is to be read.
+        if (entries && early) return false;   // may still be forgotten: the hold stays possible
+        if (entries || (known && !known.length && !this._wvRefsListAwaited(known))) { this._wvCzHoldEnd(m); return false; }
+        if (m.held) return true;
+        m.held = "on";
+        const end = () => {
+            // The list is there and being read: a moment more. That ends, read or not (lib/cite-ready.ts).
+            if (wvCrAsks(dd)) { m.holdT = wvTimeout(end, HOLD_MORE_MS); return; }
+            m.holdT = null; m.held = "over";
+            const p = livePlugin();
+            if (p) p._wvCzRefreshDoc(dd);
+        };
+        m.holdT = wvTimeout(end, P._wvCzHoldMs || HOLD_MS);
+        return true;
+    }
+
+    /** The list the view's pages are made with: `known`, once it is read (lib/cite-ready.ts); until then the one before. A
+     *  list forgotten to be read again (a file changed, a kept list that is not its structure's) goes from the pages when the
+     *  new one is there, not before: its links would go and come back. Away for the hold's time limit: gone; empty, or References off: at once. */
+    _wvCzListNow(m: CzMemo, dd: RdDocData, itemID: number, known: WvRefEntry[] | null, refs: boolean): WvRefEntry[] | null {
+        if (known) {
+            if (wvCrReady(known, dd, LIST_HOST)) m.last = known;
+            this._wvCzAwayEnd(m);
+            return m.last;
+        }
+        wvCrForget(dd);
+        const P = this as unknown as { _wvRefsEntriesNow?: Map<number, WvRefEntry[]> | null; _wvCzHoldMs?: number };
+        const l = P._wvRefsEntriesNow && P._wvRefsEntriesNow.get(itemID);
+        if (!refs || (l && !l.length && !this._wvRefsListAwaited(l))) { this._wvCzAwayEnd(m); m.last = null; }
+        else if (m.last && !m.awayT) m.awayT = wvTimeout(() => {
+            m.awayT = null; const p = livePlugin();
+            if (p && !wvCrAsks(dd)) { m.last = null; this._wvCzHoldEnd(m); p._wvCzRefreshDoc(dd); }   // (no new hold after it); else it came, and is being read
+        }, P._wvCzHoldMs || HOLD_MS);
+        return m.last;
+    }
+
+    _wvCzAwayEnd(m: CzMemo) { wvClearTimeout(m.awayT); m.awayT = null; }
+
+    _wvCzHoldEnd(m: CzMemo) {
+        wvClearTimeout(m.holdT);
+        m.holdT = null; m.held = "over";
     }
 
     /** The document's targets (section 4: captions, equation numbers, the outline's sections)
@@ -378,9 +418,9 @@ class _CiteZonesMixin {
             const cs = p && p.chars;
             if (!cs) continue;
             if (k === pageIndex) self = true;
-            loaded.push({ pageIndex: k, chars: plainChars(cs) });
+            loaded.push({ pageIndex: k, chars: wvCcPlain(cs) });
         }
-        if (!self && basic.chars) loaded.push({ pageIndex, chars: plainChars(basic.chars) });
+        if (!self && basic.chars) loaded.push({ pageIndex, chars: wvCcPlain(basic.chars) });
         const view: RdView | null = ctx.view ? Cu.waiveXrays(ctx.view) : null;
         let outline: unknown = null;
         try { outline = view ? view._outline || null : null; } catch (e) { outline = null; }
@@ -428,19 +468,23 @@ class _CiteZonesMixin {
         const dd: RdDocData | null = ctx ? Cu.waiveXrays(ctx.dd) : null;
         const m = dd && bp && Number.isInteger(pi) ? memoOf(dd) : null;
         let key: CzKey | null = null;
-        let on = false, entries: WvRefEntry[] | null = null;
+        let on = false, refs = false, entries: WvRefEntry[] | null = null, known: WvRefEntry[] | null = null, early = false, hold = false;
         // D1: only a page with its structure data (composePage sets the revision).
         const structured = typeof pg.semanticFlowRevision === "number";
-        if (ctx && structured) {
-            try { on = !!this._wvRefsOn(); } catch (e) { on = false; }
-            if (on) entries = this._wvCzEntriesFor(ctx.itemID);
+        if (ctx) {
+            try { refs = !!this._wvRefsOn(); } catch (e) { refs = false; }
+            if (refs) entries = known = this._wvCzEntriesFor(ctx.itemID);
+            if (m && dd) entries = this._wvCzListNow(m, dd, ctx.itemID, known, refs);
+            on = refs && structured;
         }
         const t0 = Date.now();
         let reuse: WvCfResult | null = null;
         if (m && dd && bp && ctx) {
-            if (on) this._wvCzTargets(m, { ...ctx, dd }, pi, bp, entries);
+            if (on) this._wvCzTargets(m, { ...ctx, dd }, pi, bp, known || entries);
+            early = !!entries && !!this._wvRefsListEarly(entries);
+            if (refs) hold = this._wvCzHold(m, dd, ctx.itemID, entries, early) || (!structured && !!entries);
             const sp = dd._semanticPages, lk = dd._links;
-            key = { chars: bp.chars, bov: bp.overlays, links: lk ? lk[pi] : undefined, sem: sp ? sp[pi] : undefined, rev: pg.semanticFlowRevision, on, entries };
+            key = { chars: bp.chars, bov: bp.overlays, links: lk ? lk[pi] : undefined, sem: sp ? sp[pi] : undefined, rev: pg.semanticFlowRevision, on, entries, early, hold };
             const rec = m.pages.get(pi);
             if (rec && sameKey(rec, key)) {
                 if (targetSig(rec.res, m) === rec.tsig) {
@@ -451,10 +495,12 @@ class _CiteZonesMixin {
                 reuse = rec.res;
             }
         }
-        const built = this._wvCzBuild(page, pg, pi, bp, on && m && ctx ? { m, ctx, entries } : null, reuse);
+        const built = this._wvCzBuild(page, pg, pi, bp, (on || hold) && m && ctx ? { m, ctx, entries, early, hold, bare: !on } : null, reuse);
         if (m && key && ctx) {
             const res = built ? built.res : reuse;
-            m.pages.set(pi, { ...key, list: built ? built.list : null, hidden: built ? built.hidden : 0, added: built ? built.added : 0, res, tsig: targetSig(res, m) });
+            // The held ones were never shown: nothing of Zotero's goes when they come (_wvCzRecompose).
+            const held = hold && res ? res.hide.length : 0;
+            m.pages.set(pi, { ...key, list: built ? built.list : null, hidden: built ? Math.max(0, built.hidden - held) : 0, added: built ? built.added : 0, res, tsig: targetSig(res, m) });
             if (on) {
                 const ms = Date.now() - t0;
                 this._wvCzStat(ctx.itemID, pi, (s) => {
@@ -484,7 +530,7 @@ class _CiteZonesMixin {
      *  answer's `list` is null when nothing changes; `res` is the match, kept either way (its
      *  pending references resolve later, when their targets come). */
     _wvCzBuild(page: unknown, pg: RdPage, pageIndex: number, bp: RdPage | null,
-        find: { m: CzMemo; ctx: CzCtx; entries: WvRefEntry[] | null } | null, reuse?: WvCfResult | null): { list: unknown; hidden: number; added: number; res: WvCfResult | null } | null {
+        find: { m: CzMemo; ctx: CzCtx; entries: WvRefEntry[] | null; early: boolean; hold: boolean; bare: boolean } | null, reuse?: WvCfResult | null): { list: unknown; hidden: number; added: number; res: WvCfResult | null } | null {
         const Cu = Components.utils;
         const ovs = pg.overlays;
         const n = ovs ? Number(ovs.length) || 0 : 0;
@@ -493,8 +539,8 @@ class _CiteZonesMixin {
         const zFind: WvCfOverlay[] = [];
         for (let i = 0; i < n; i++) {
             const o = ovs![i];
-            const type = str(o && o.type);
-            const source = str(o && o.source);
+            const type = wvCcStr(o && o.type);
+            const source = wvCcStr(o && o.source);
             let sig = "", refText = "";
             const refTexts: string[] = [];
             if (type === "citation") {
@@ -503,9 +549,9 @@ class _CiteZonesMixin {
                     const parts: string[] = [];
                     for (let k = 0; k < Number(refs.length); k++) {
                         const r = refs[k];
-                        const t = str(r && r.text);
+                        const t = wvCcStr(r && r.text);
                         const p0 = r && r.position && r.position.rects && rect4(r.position.rects[0]);
-                        parts.push(t.slice(0, 200) + "@" + str(r && r.position ? r.position.pageIndex : "") + ":" + (p0 ? p0.map(Math.round).join(",") : ""));
+                        parts.push(t.slice(0, 200) + "@" + wvCcStr(r && r.position ? r.position.pageIndex : "") + ":" + (p0 ? p0.map(Math.round).join(",") : ""));
                         refTexts.push(t);
                     }
                     sig = parts.join("|");
@@ -528,10 +574,12 @@ class _CiteZonesMixin {
         let mchars: WvCfChar[] | null = null;
         let doc: WvCfDoc | null = null;
         if (find) {
-            doc = cfDoc(find.entries);
-            mchars = matchChars(bp ? bp.chars : pg.chars, pg.chars);
+            doc = cfDoc(find.bare ? null : find.entries, find.early, find.hold);
+            mchars = wvCcMatch(bp ? bp.chars : pg.chars, pg.chars);
             // The match never takes the targets: its unlinked references are resolved below.
             res = reuse || wvCfMatchPage({ pageIndex, chars: mchars }, doc, zFind);
+            // D1 again: held links alone, nothing found of its own.
+            if (find.bare) res = { ...res, add: [], refs: [], pending: [], relink: [] };
         }
         const hidden = new Set<number>(res ? res.hide : []);
         const adds: WvCfAdd[] = res ? res.add : [];
@@ -615,7 +663,7 @@ class _CiteZonesMixin {
             // The characters near a citation's lines only (and the lines just above).
             const bands = plain.filter((o) => o.type === "citation").flatMap((o) => o.rects);
             const chars: WvCzChar[] = [];
-            const src = mchars || plainChars(pg.chars);
+            const src = mchars || wvCcPlain(pg.chars);
             for (const ch of src) {
                 const r = rect4(ch.rect);
                 if (!r || !wvCiteZonesNear(bands, r)) continue;
@@ -626,13 +674,22 @@ class _CiteZonesMixin {
         const added = adds.length + newLinks.length;
         if (!hidden.size && !added && !stretch.size && !onCap.size && !plan.some((p) => p !== undefined)) return res ? { list: null, hidden: 0, added: 0, res } : null;
 
+        // Weavero's own citations cut back where they cross a neighbour by a hair.
+        const cites: Array<{ k: number; rects: number[][]; ours: boolean }> = [];
+        items.forEach((it, k) => {
+            const p = plan[k];
+            if (p !== null && it.plain.type === "citation") cites.push({ k, rects: p || it.plain.rects, ours: !!(p || it.add || it.ref) });
+        });
+        const apart = new Map<number, number[][]>();
+        wvCiteZonesApart(cites).forEach((rects, n) => { if (rects) apart.set(cites[n].k, rects); });
+
         // Built in the reader's compartment, from the reader's own values; Weavero's own objects
         // and every reshaped one handed back identical while they stay the same (B1).
         const W = Cu.waiveXrays(g);
         const list = Cu.waiveXrays(new W.Array());
         for (let k = 0; k < items.length; k++) {
-            const p = plan[k];
-            if (p === null) continue;
+            if (plan[k] === null) continue;
+            const p = apart.get(k) || plan[k];
             const it = items[k];
             let obj: unknown;
             if (it.z >= 0) obj = ovs![it.z];
@@ -670,14 +727,13 @@ class _CiteZonesMixin {
         const key = "c" + pageIndex + "|" + round2(a.rects) + "|" + a.entryIndexes.join(",");
         const had = m && m.objs.get(key);
         if (had) return had;
-        const refs: Array<{ position: WvCfPos; text: string; chars: Array<{ c: string }> }> = [];
+        const refs: WvRefShown[] = [];
         for (const k of a.entryIndexes) {
             const e = doc.entries[k];
-            const position = e ? wvRefEntryPosition(e) : null;
+            const ref = e ? wvRefShown(e) : null;
             // B12: an entry with no place has no card to go to.
-            if (!position) return null;
-            const text = String(e.text || "");
-            refs.push({ position, text, chars: Array.from(text).map((c) => ({ c })) });
+            if (!ref) return null;
+            refs.push(ref);
         }
         if (!refs.length) return null;
         const obj = Cu.waiveXrays(wvCloneFor({ type: "citation", source: "sdt", position: { pageIndex, rects: a.rects }, references: refs, _wvCiteAdded: true }, g));
@@ -756,10 +812,7 @@ class _CiteZonesMixin {
             const pdf = views.filter((v: any) => v && v._documentData && typeof v._documentData._composePage === "function");
             if (!pdf.length) {
                 const isEpubOrSnap = views.some((v: any) => v && !v._documentData && v._iframeWindow && !v._iframeWindow.PDFViewerApplication);
-                if (!isEpubOrSnap && tries < 40) {
-                    const w = Zotero.getMainWindow && Zotero.getMainWindow();
-                    if (w) w.setTimeout(() => { const p = livePlugin(); if (p) p._wvWireCiteZones(reader, tries + 1); }, 250);
-                }
+                if (!isEpubOrSnap) this._wvCzWireAgain(reader, tries);
                 return;
             }
             const tag = this._wvWireTag();
@@ -781,53 +834,114 @@ class _CiteZonesMixin {
                     catch (e) { Zotero.debug("[Weavero] cite zones: " + e); }
                     return page;
                 });
-                if (fresh) this._wvCzRecompose(dd);
+                if (fresh) this._wvCzRecompose(dd, { turns: true });
             }
             // A view still loading (a split's second view, a view the reader just made
             // again: reader.ts _wvReaderViewsRewire, refs-ui-6): again shortly.
-            if (pdf.length < views.length && tries < 40) {
-                const w = Zotero.getMainWindow && Zotero.getMainWindow();
-                if (w) w.setTimeout(() => { const p = livePlugin(); if (p) p._wvWireCiteZones(reader, tries + 1); }, 250);
-            }
+            if (pdf.length < views.length) this._wvCzWireAgain(reader, tries);
         }
         catch (e) { Zotero.debug("[Weavero] cite zones wire err: " + e); }
+    }
+
+    _wvCzWireAgain(reader: unknown, tries: number) {
+        if (tries >= WIRE_TRIES) return;
+        wvTimeout(() => { const p = livePlugin(); if (p) p._wvWireCiteZones(reader, tries + 1); }, tries < WIRE_SOON_TRIES ? WIRE_SOON_MS : WIRE_MS);
     }
 
     /** Compose again the pages that already have their structure data. `quiet` (citefind,
      *  B3): only the pages whose overlay list changes, and the view told
      *  `semanticChanged: false` unless one of Zotero's own overlays was left out before or
-     *  is now (the popup open on a page stays open, the hover and focus stay). */
-    _wvCzRecompose(dd: unknown, opts?: { quiet?: boolean; only?: number[] }) {
+     *  is now (the popup open on a page stays open, the hover and focus stay).
+     *  `turns`: the page in sight now, each other one in a task of its own, the nearest first
+     *  (all of them in one held Zotero up to 384 ms after a switch to a paper, 2026-12-30).
+     *  Without it all at once: a teardown leaves nothing for later. */
+    _wvCzRecompose(dd: unknown, opts?: { quiet?: boolean; only?: number[]; turns?: boolean }) {
         try {
             const Cu = Components.utils;
             const d: RdDocData = Cu.waiveXrays(dd);
-            const sem = d._semanticPages || {};
             const quiet = !!(opts && opts.quiet);
             const only = opts && opts.only ? new Set(opts.only) : null;
-            for (const key of Object.keys(sem)) {
-                const i = Number(key);
-                if (only && !only.has(i)) continue;
-                if (!d.pages[i] || !d._basicPages || !d._basicPages[i]) continue;
-                if (!quiet) {
-                    d.pages[i] = d._composePage(i, d._basicPages[i]!);
-                    if (typeof d._onPageData === "function") d._onPageData(i, d.pages[i]!, wvCloneFor({ semanticChanged: true }, Cu.getGlobalForObject(dd)));
-                    continue;
-                }
-                const m = memos.get(d);
-                const before = m && m.pages.get(i);
-                const hidBefore = before ? before.hidden : 0;
-                const was = d.pages[i]!;
-                const now = d._composePage(i, d._basicPages[i]!);
-                if (sameList(was.overlays, now.overlays)) continue;
-                d.pages[i] = now;
-                const after = m && m.pages.get(i);
-                const hidNow = after ? after.hidden : 0;
-                const itemID = this._wvCzItemOf(d);
-                if (itemID) this._wvCzStat(itemID, i, (s) => { s.renders++; });
-                if (typeof d._onPageData === "function") d._onPageData(i, now, wvCloneFor({ semanticChanged: hidBefore > 0 || hidNow > 0 }, Cu.getGlobalForObject(dd)));
+            // Those without it yet too: their links may be held, or given back.
+            const pages = Object.keys(d._basicPages || {}).map(Number).filter((i) => !only || only.has(i));
+            const had = waiting.get(d);
+            if (had) wvClearTimeout(had.t);
+            if (!opts || !opts.turns) {
+                waiting.delete(d);
+                for (const i of pages) this._wvCzRecomposeOne(d, i, quiet);
+                return;
             }
+            const st = had || { left: new Map<number, boolean>(), t: null, tries: 0 };
+            // A page asked for both ways is told as changed.
+            for (const i of pages) st.left.set(i, quiet && st.left.get(i) !== false);
+            waiting.set(d, st);
+            this._wvCzTurn(d, true);
         }
         catch (e) { Zotero.debug("[Weavero] cite zones recompose err: " + e); }
+    }
+
+    /** The next page that waits (_wvCzRecompose `turns`), and a task for the one after.
+     *  `asked`: in the task that asked for it, not one of the later ones. */
+    _wvCzTurn(d: RdDocData, asked = false) {
+        const st = waiting.get(d);
+        if (!st) return;
+        try {
+            const at = this._wvCzInSight(d), i = [...st.left.keys()].sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || a - b)[0];
+            if (i !== undefined) {
+                const quiet = st.left.get(i) !== false;
+                // A press or a drag begun between two pages (A2, as _wvCzRefreshDoc): a page told
+                // as changed too, it would drop the popup and the hover under the press.
+                const busy = (quiet || !asked) && st.tries < WAIT_TRIES && typeof d._isInteractionActive === "function" && !!d._isInteractionActive();
+                if (busy) st.tries++;
+                else { st.left.delete(i); this._wvCzRecomposeOne(d, i, quiet); }
+                if (st.left.size) {
+                    st.t = wvTimeout(() => {
+                        const p = livePlugin();
+                        // Taken off meanwhile: that gave every page back.
+                        if (p && wvWrapLayers(d, "_composePage").some((l) => l.layer === LAYER && l.tag === p._wvWireTag())) p._wvCzTurn(d);
+                        else waiting.delete(d);
+                    }, busy ? WAIT_MS : 0);
+                    return;
+                }
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] cite zones turn err: " + errText(e)); }   // a reader closed meanwhile: the rest goes with it
+        waiting.delete(d);
+    }
+
+    /** The page in sight of the view of `d` (0-based); the first without one. */
+    _wvCzInSight(d: RdDocData): number {
+        const Cu = Components.utils;
+        for (const r of this._wvCzReaders()) {
+            for (const v of this._wvCzViews(r)) {
+                if (!v._documentData || Cu.waiveXrays(v._documentData) !== d) continue;
+                const w = (v as { _iframeWindow?: Window })._iframeWindow, app = w && (Cu.waiveXrays(w) as { PDFViewerApplication?: { pdfViewer?: { currentPageNumber?: number } } }).PDFViewerApplication;
+                return Math.max(0, Number((app && app.pdfViewer && app.pdfViewer.currentPageNumber) || 1) - 1);
+            }
+        }
+        return 0;
+    }
+
+    /** Page `i` of `d` composed again (_wvCzRecompose). */
+    _wvCzRecomposeOne(d: RdDocData, i: number, quiet: boolean) {
+        const basic = d._basicPages && d._basicPages[i], was = d.pages[i];
+        if (!basic || !was) return;
+        const g = Components.utils.getGlobalForObject(d);
+        if (!quiet) {
+            const now = d.pages[i] = d._composePage(i, basic);
+            if (typeof d._onPageData === "function") d._onPageData(i, now, wvCloneFor({ semanticChanged: !!(d._semanticPages || {})[i] }, g));
+            return;
+        }
+        const m = memos.get(d);
+        const before = m && m.pages.get(i);
+        const hidBefore = before ? before.hidden : 0;
+        const now = d._composePage(i, basic);
+        if (sameList(was.overlays, now.overlays)) return;
+        d.pages[i] = now;
+        const after = m && m.pages.get(i);
+        const hidNow = after ? after.hidden : 0;
+        const itemID = this._wvCzItemOf(d);
+        if (itemID) this._wvCzStat(itemID, i, (s) => { s.renders++; });
+        if (typeof d._onPageData === "function") d._onPageData(i, now, wvCloneFor({ semanticChanged: hidBefore > 0 || hidNow > 0 }, g));
     }
 
     /** The attachment a document data belongs to, from the open readers (0: none). */
@@ -858,9 +972,22 @@ class _CiteZonesMixin {
     _wvCzRefresh(itemID: number | null) {
         const P = this as unknown as { _wvCzPend?: Set<number> | null; _wvCzPendAll?: boolean; _wvCzPendT?: unknown };
         if (itemID == null) P._wvCzPendAll = true;
-        else (P._wvCzPend || (P._wvCzPend = new Set())).add(Number(itemID));
+        else { (P._wvCzPend || (P._wvCzPend = new Set())).add(Number(itemID)); this._wvCzReadList(Number(itemID)); }
         wvClearTimeout(P._wvCzPendT);
         P._wvCzPendT = wvTimeout(() => { const p = livePlugin(); if (p) p._wvCzRefreshNow(); }, 60);
+    }
+
+    /** The list that arrived: its reading begins at once (lib/cite-ready.ts), for the open views of the attachment. */
+    _wvCzReadList(itemID: number) {
+        try {
+            const entries = this._wvCzEntriesFor(itemID);
+            if (!entries) return;
+            for (const r of this._wvCzReaders()) {
+                if (Number(r.itemID) !== itemID) continue;
+                for (const v of this._wvCzViews(r)) { if (v._documentData) wvCrReady(entries, Components.utils.waiveXrays(v._documentData) as object, LIST_HOST); }
+            }
+        }
+        catch (e) { Zotero.debug("[Weavero] cite find read err: " + errText(e)); }   // a reader closing: its pages ask for the list themselves
     }
 
     _wvCzRefreshNow() {
@@ -891,14 +1018,14 @@ class _CiteZonesMixin {
                 wvTimeout(() => { const p = livePlugin(); if (p) p._wvCzRefreshDoc(dd, tries + 1, only); }, WAIT_MS);
                 return;
             }
-            this._wvCzRecompose(d, { quiet: true, only });
+            this._wvCzRecompose(d, { quiet: true, only, turns: true });
         }
         catch (e) { Zotero.debug("[Weavero] cite find refresh err: " + errText(e)); }
     }
 
     /** The teardown (reader.ts _wvReaderUnwireInternals): what was kept for `dd` goes. */
     _wvCzForget(dd: unknown) {
-        try { memos.delete(Components.utils.waiveXrays(dd)); } catch (e) {}
+        try { const d: object = Components.utils.waiveXrays(dd), m = memos.get(d); waiting.delete(d); wvCrForget(d); if (m) { this._wvCzHoldEnd(m); this._wvCzAwayEnd(m); } memos.delete(d); } catch (e) {}
     }
 }
 

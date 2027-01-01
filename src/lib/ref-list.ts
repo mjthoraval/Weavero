@@ -44,26 +44,28 @@
 // "6 V. Bertola"): `label`, and the text starting with it.
 
 import { ocrYearsRead, wvRefVolPages } from "./ref-match";
-import { wvRefCites, wvRefCitesSteps } from "./ref-cites";
+import { wvRefLabelsAfter, wvRefWrappedOne } from "./ref-wrapped";
+import { type WvRefCite, wvRefCites, wvRefCitesSteps } from "./ref-cites";
 import { type WvSteps, wvStepsNow } from "./steps";
-import type { WvRefCite } from "./ref-cites";
-import { wvRefBeforeAppendix, wvRefLooksCited, wvRefSameStyle } from "./ref-after-list";
-import type { WvAfterLine } from "./ref-after-list";
+import { wvRowLines, wvSetApart } from "./ref-set-apart";
+import { wvRefOwnYears } from "./ref-own-year";
+import { type WvAfterLine, wvRefBeforeAppendix, wvRefLooksCited, wvRefPageTitle, wvRefSameStyle, wvRefUnflagged } from "./ref-after-list";
 import { wvEndnoteFind, wvEndnoteFindDated, wvEndnoteFindPrinted, wvEndnoteLabel, wvEndnoteParts, wvEndnotePoints, WvEndnoteShelf, wvEndnotesIsTitle, wvEndnoteWorkOfEntry, wvEndnoteWorkOfPart } from "./ref-endnotes";
-import { wvOaBeforeNote, wvOaFind, wvOaIsHan, wvOaIsNote } from "./ref-other-article";
-import type { WvOaLabel, WvOaNote } from "./ref-other-article";
+import { wvOaBeforeNote, wvOaFind, wvOaIsHan, wvOaIsNote, type WvOaLabel, type WvOaNote } from "./ref-other-article";
 import { wvHoleAtStart, wvHoleInside, wvHoleIsAuthor, wvHoleRowPrints, wvHoleRowRest } from "./ref-holes";
 import { EDITOR_OPEN, EDITOR_REST, ET_AL_REST, NAMED_YEAR, NAME_OPEN, NAME_REST, PAGES_FIRST, SAID_LAST, YEAR_ENDS, YEAR_LABEL } from "./ref-cut-signs";
 import { wvRowsAtIndent } from "./ref-indent";
 import { wvLateNumbers } from "./ref-late-numbers";
-import { WEAK_MARK, FOOTNOTE_MARK, TITLE_DASH_AUTHOR, citesTwo, LETTER_MARK, INITIALS_NAME, LIST_SURNAME, OCR_MARK, MID_NOTE, ocrYearFix, GARBLED_MARK, MARKLESS_NOTE, OCR_NOTE_START, STAMP, NEXT_NOTE, NEXT_NOTE_NAME, RECEIVED, SECTION_HEAD } from "./ref-note-marks";
+import { wvWithoutLineNumbers } from "./ref-line-numbers";
+import { wvLinesTogether } from "./ref-lines-apart";
+import { wvLinkListNext, wvPartsByLinks, WV_LINK_WORDS } from "./ref-link-labels";
+import { WEAK_MARK, FOOTNOTE_MARK, THESIS_NOTE, withoutCounts, TITLE_DASH_AUTHOR, citesTwo, LETTER_MARK, INITIALS_NAME, LIST_SURNAME, OCR_MARK, MID_NOTE, ocrYearFix, GARBLED_MARK, MARKLESS_NOTE, OCR_NOTE_START, STAMP, NEXT_NOTE, NEXT_NOTE_NAME, RECEIVED, SECTION_HEAD } from "./ref-note-marks";
 import { wvRefPoints, wvRefPointsOnly, wvRefSaidBefore, wvRefWithoutPointers } from "./ref-pointers";
-import { wvStrayHeadsOut, wvStrayNoWork } from "./ref-strays";
+import { wvStrayHeadsOut, wvStrayNoWork, wvStrayPageHeads, wvStrayPages } from "./ref-strays";
 import { wvRefPuaRead, wvRefUnspace } from "./ref-spacing";
-import { wvTextAbsent, wvTextUnreadable } from "./text-unreadable";
+import { wvTextAbsent, wvTextUnreadableSteps } from "./text-unreadable";
 import { WHITE_CHARS, wvTrimTrailing } from "./text";
-import { wvSdtRunText } from "./sdt-run-text";
-import type { WvSdtRun } from "./sdt-run-text";
+import { type WvSdtRun, wvSdtRunText } from "./sdt-run-text";
 
 /** One entry: its text and its boxes, [page, x1, y1, x2, y2]; `label` the
  *  number as the paper prints it ("[12]", "12.", "(12)", "12") when its list
@@ -120,9 +122,12 @@ interface Ent extends WvRefEntry {
     /** Its blocks, in the order its text was read from them (a split needs
      *  their text maps: boxesFrom). */
     blocks?: any[];
+    apart?: true; // cut out of a block that held another one too (setApart)
     /** A piece of a cut entry keeps all its blocks: how many of their characters, spaces apart, stand before its text
      *  (startOf). A label or authors written in front of the piece are taken off. */
     skip?: number;
+    /** ... and how many stand before what is PRINTED of it, where something was written in front: its links begin from there. */
+    begin?: number;
 }
 
 /** Where a paper's entries came from. */
@@ -391,12 +396,14 @@ function* strip(es: Ent[], s?: unknown): WvSteps<WvRefEntry[]> {
     const texts: string[] = [];
     for (const e of es) { if (texts.length % STRIP_STEP === STRIP_STEP - 1) yield; texts.push(wvRefUnspace(e.text, e.blocks)); }
     yield;
-    const cites = s ? yield* wvRefCitesSteps(s, es.map((e) => (e.blocks || []).flatMap((b) => Array.isArray(b && b.backRefs) ? b.backRefs : [])), es.map((e) => e.label), texts) : null;
+    const cites = s ? yield* wvRefCitesSteps(s, es.map((e) => (e.blocks || []).flatMap((b) => Array.isArray(b && b.backRefs) ? b.backRefs : [])), es.map((e) => e.label), texts, es.map((e) => e.apart)) : null;
     yield;
     return es.map((e, i) => {
         const o: WvRefEntry = { text: texts[i], rects: e.rects };
         if (e.label) o.label = e.label;
-        const u = e.blocks ? linkOf(e.blocks, e.printed || e.text) : "";
+        // The works of one entry, and references cut out of one block, all keep its blocks: each has the links that begin in it.
+        const next = es[i + 1], from = beginOf(e), n = next && e.blocks && next.blocks && next.blocks[0] === e.blocks[0] ? beginOf(next) : 0, to = n > from ? n : undefined;
+        const u = e.blocks ? linkOf(e.blocks, e.printed || e.text, from, to) : "";
         if (u) o.url = u;
         if (cites && cites[i].length) o.cites = cites[i];
         if (e.notes) o.notes = e.notes;
@@ -407,6 +414,10 @@ function* strip(es: Ent[], s?: unknown): WvSteps<WvRefEntry[]> {
         return o;
     });
 }
+
+/** Where what is printed of `e` begins in its blocks, spaces apart. "[61] A. Fox, Phys. Rev. D 95, 084014 (2017); 95, 089901 (2017)":
+ *  the second work is "[61] A. Fox, 95, 089901 (2017)", and `skip` stands as far before it as what was written in front is long. */
+const beginOf = (e: Ent): number => e.begin ?? e.skip ?? 0;
 
 /** The works of `e`'s entry in the paper's list, `e` among them: its number stands for all of them. */
 export function wvRefWorksOf(entries: readonly WvRefEntry[], e: WvRefEntry): WvRefEntry[] {
@@ -420,16 +431,23 @@ export function wvRefWorksOf(entries: readonly WvRefEntry[], e: WvRefEntry): WvR
 /** The external link on the text of `blocks` that belongs to `text` (a run
  *  whose words are in it: an entry cut in two keeps its blocks, and the
  *  other part's link is not its own), http(s) only, a doi.org one first;
- *  "" when none. Internal links (`refs`: back to where the paper cites the
+ *  "" when none. `from`, `to`: where `text` begins and the next part does, in
+ *  the blocks' characters without spaces; a link belongs to the part it begins
+ *  in, its pieces on the next line too: the first piece of "Phys. Rev. | Lett.
+ *  107, 154502" has only words that the entry's next work prints as well, which
+ *  took that DOI for its own (2026-12-31). Internal links (`refs`: back to where the paper cites the
  *  entry, PLOS's numbers) never lead online and are not read. */
-function linkOf(blocks: any[], text: string): string {
-    let first = "";
+function linkOf(blocks: any[], text: string, from = 0, to = Infinity): string {
+    let first = "", at = 0, begin = 0, last = "";
     const flat = clean(text).replace(/\s+/g, "");
     for (const b of blocks) {
         for (const r of runsOf(b)) {
             const u = r && r.target && typeof r.target.url === "string" ? r.target.url : "";
-            if (!u || !/^https?:\/\//i.test(u)) continue;
-            const w = clean(wvSdtRunText(r)).replace(/\s+/g, "");
+            const t = wvSdtRunText(r), n = nonSpace(t);
+            if (n && u !== last) { begin = at; last = u; }
+            at += n;
+            if (!u || !/^https?:\/\//i.test(u) || begin < from || begin >= to) continue;
+            const w = clean(t).replace(/\s+/g, "");
             if (!w || flat.indexOf(w) < 0) continue;
             if (/^https?:\/\/(?:dx\.)?doi\.org\//i.test(u)) return u;
             if (!first) first = u;
@@ -604,16 +622,12 @@ export function wvRefListFlagged(s: any): WvRefEntry[] {
     return wvStepsNow(strip(wvStepsNow(flaggedIn(s, orderOf(s)))));
 }
 
-/** The links a journal prints under each reference ("PubMed Abstract | Publisher Full Text", "Reference Source"), which
- *  Zotero types as headings here and there (F1000Research; refslearn147, 2026-12-26: 8 entries read of 75). */
-const LINK_WORDS = /^\W*(?:(?:pubmed\s+abstract|publisher\s+full\s+text|free\s+full\s+text|reference\s+source)\W*)+$/i;
-
 /** A block the reading goes past: page furniture (running heads, page
  *  numbers), figures, captions, equations set apart, a heading of links. */
 function transparent(b: any): boolean {
     const f = b && b.flowClass;
     return f === "excluded" || f === "auxiliary" || ["image", "caption", "figure", "math"].includes(b && b.type)
-        || (!!b && b.type === "heading" && LINK_WORDS.test(textOf(b)));
+        || (!!b && b.type === "heading" && WV_LINK_WORDS.test(textOf(b)));
 }
 
 interface Run {
@@ -801,6 +815,9 @@ function* detectIn(s: any, order: Map<any, number>): WvSteps<Ent[]> {
         }
         return got.length > 0;
     };
+    /** The labels of the items after the one being read (`here`), up to a heading (lib/ref-wrapped.ts). */
+    const here = { block: 0, item: 0 };
+    const ahead = () => wvRefLabelsAfter(s.content, here, (b) => transparent(b), (b) => wvRefListLabel(textOf(b)));
     /** One item (a list item or a paragraph); false when it ends the run. */
     const take = (it: any, inList: boolean): boolean => {
         const text = textOf(it);
@@ -824,12 +841,15 @@ function* detectIn(s: any, order: Map<any, number>): WvSteps<Ent[]> {
         }
         if (cur && aloneLabels(it, text, cur)) return true;
         const lab = labelOf(text);
-        // A label read through OCR's errors is written as the label it is.
-        const own = lab && !wvRefListLabel(text) && (lab.kind === "bracket" || lab.kind === "paren") ? lab.label + " " + lab.rest : text;
+        // A label read through OCR's errors is written as the label it is; a bare number too ("1S A. ..." for 18, whose own
+        // reading is a glued 1): left as printed, no citation of 18 found it (8 references of an old scan, 2026-12-31).
+        const read = lab && lab.kind !== "glued" ? wvRefListLabel(text) : null;
+        const own = lab && lab.kind !== "glued" && !(read && read.kind === lab.kind && read.n === lab.n) ? lab.label + " " + lab.rest : text;
         // A bare number, or one glued to the first initial (AIP): under a
         // references heading, or without one when it starts or goes on a run
         // of its own kind (close() then wants the evidence).
         const loose = lab && (lab.kind === "bare" || lab.kind === "glued");
+        let wrapped = false;
         const allowed = lab && (!loose || titled || (cur && cur.titled) || !cur || cur.kind === lab.kind);
         if (lab && allowed) {
             if (cur && lab.kind === cur.kind && lab.n > cur.last && lab.n <= cur.last + MAX_JUMP) {
@@ -839,7 +859,8 @@ function* detectIn(s: any, order: Map<any, number>): WvSteps<Ent[]> {
                 cur.last = lab.n;
                 return true;
             }
-            if (lab.n === 1) {
+            wrapped = !!cur && !!last && lab.n === 1 && wvRefWrappedOne(lab, cur, ahead());
+            if (lab.n === 1 && !wrapped) {
                 close();
                 cur = { kind: lab.kind, titled, entries: [{ text: own, rects: rectsOf(it), at: ord(it), end: ord(it), n: lab.n, cont: 0, blocks: [it] }], last: lab.n, steps: 0, seq: 0 };
                 begun = true;
@@ -863,7 +884,7 @@ function* detectIn(s: any, order: Map<any, number>): WvSteps<Ent[]> {
             give(waiting);
             return true;
         }
-        if (last && (inList || cur!.titled) && last.cont < MAX_CONT) {
+        if (last && (inList || cur!.titled || wrapped) && last.cont < MAX_CONT) {
             last.cont++;
             last.text += " " + text;
             last.rects.push(...rectsOf(it));
@@ -906,8 +927,9 @@ function* detectIn(s: any, order: Map<any, number>): WvSteps<Ent[]> {
             continue;
         }
         if (b.type === "list" && Array.isArray(b.content)) {
-            for (const it of b.content) {
+            for (const [k, it] of b.content.entries()) {
                 if (!it || typeof it !== "object") continue;
+                here.block = i; here.item = k;
                 if (!take(it, true)) close();
             }
             continue;
@@ -915,6 +937,7 @@ function* detectIn(s: any, order: Map<any, number>): WvSteps<Ent[]> {
         // A block Zotero set as preformatted text reads as a paragraph (refkeys K3, 2026-12-14: the same
         // scan's entries 15 and 16, set in one such block between two lists, closed its list at 14).
         if (b.type === "paragraph" || b.type === "preformatted") {
+            here.block = i; here.item = 0;
             if (!take(b, false)) close();
             continue;
         }
@@ -1641,6 +1664,8 @@ function sortedBy(es: Ent[]): ((t: string) => string) | null {
 
 /** An entry's own tag, "[Rebelo et al. 2011]", "[MakeMusic Inc 2014]". */
 const NAME_TAG = /^\[[^\]\d]{2,90}(?:1[6-9]|20)\d\d[a-z]?\]\s*\S/;
+/** ... at a piece's start: no date of a visit, no key of another entry in a sentence ("[Accessed June 2010]", "[Oak 2011], pages 11-29"). */
+const KEY_FIRST = /^\[(?!(?:accessed|cited|seen|viewed|retrieved|original|online|consult|abgerufen|zugriff)\b)[^\]\d]{2,90}(?:1[6-9]|20)\d\d[a-z]?\]\s*[^\s,.;]/iu;
 
 /** A flagged list of tagged entries whose last page or column Zotero did not flag (cause 55, refslearn147, 2026-12-26): the
  *  list block that follows at once, no heading and no paragraph between, half of its items tagged too, two at least. */
@@ -2045,7 +2070,7 @@ function unglued(s: unknown, order: Order, es: Ent[], cut: number): Ent[] {
         if (!cs.length) { out.push(e); return; }
         const parts = cs.map((c, q) => {
             const text = c.form(c.n) + e.text.slice(c.off + c.rest, q + 1 < cs.length ? cs[q + 1].off : undefined).trim();
-            return { text: wvTrimTrailing(text, WHITE_CHARS + "*"), label: c.form(c.n).trim(), rects: boxAt(e, c.off), at: e.at, end: e.end, blocks: e.blocks, skip: startOf(e, c.off + c.rest) - nonSpace(c.form(c.n)) };
+            return { text: wvTrimTrailing(text, WHITE_CHARS + "*"), label: c.form(c.n).trim(), rects: boxAt(e, c.off), at: e.at, end: e.end, blocks: e.blocks, skip: startOf(e, c.off + c.rest) - nonSpace(c.form(c.n)), begin: startOf(e, c.off) };
         });
         const head: Ent = { ...e, text: wvTrimTrailing(e.text.slice(0, cs[0].off), WHITE_CHARS + "*") };
         // Cut between two blocks, each row keeps its own: its boxes, its link, the places that cite it.
@@ -2054,7 +2079,7 @@ function unglued(s: unknown, order: Order, es: Ent[], cut: number): Ent[] {
             // `skip` is counted from the part's own first block then: less what of that block was the number, more the one written.
             const own = (p: Ent, from: number, to: number | undefined, skip: number) => {
                 const bs = e.blocks!.slice(from, to), ks = bs.map((b) => order.get(b)).filter((k): k is number => k !== undefined);
-                Object.assign(p, { blocks: bs, skip, rects: bs.flatMap((b) => rectsOf(b)) }, ks.length ? { at: ks[0], end: Math.max(...ks) } : {});
+                Object.assign(p, { blocks: bs, skip, begin: from ? 0 : p.begin, rects: bs.flatMap((b) => rectsOf(b)) }, ks.length ? { at: ks[0], end: Math.max(...ks) } : {});
             };
             own(head, 0, at[0], e.skip || 0);
             parts.forEach((p, q) => own(p, at[q], at[q + 1], nonSpace(clean(textOf(e.blocks![at[q]])).slice(0, cs[q].rest)) - nonSpace(cs[q].form(cs[q].n))));
@@ -2214,7 +2239,7 @@ function ayParts(e: Ent): Ent[] {
         const text = p.trimEnd();
         if (i === 0) out.push(Object.assign({}, e, { text }));
         else {
-            out.push(Object.assign({}, e, { text, rects: boxAt(e, off), skip: startOf(e, off) }));
+            out.push(Object.assign({}, e, { text, rects: boxAt(e, off), skip: startOf(e, off), begin: undefined }));
         }
         off += p.length;
     });
@@ -2323,7 +2348,7 @@ function* compounds(es: Ent[]): WvSteps<Ent[]> {
                 // (linkOf keeps a link whose words are in the part's text). Without them the second
                 // work lost its link, and its ring asked Crossref / Scholar (refs-read-8, code review
                 // 2026-12-02). Its places too (wvRefCites): "[9]" in the text cites both works.
-                out.push({ text, rects: boxAt(e, off), at: e.at, end: e.end, label: e.label, blocks: e.blocks, part: true, skip: startOf(e, off) - nonSpace(e.label!) });
+                out.push({ text, rects: boxAt(e, off), at: e.at, end: e.end, label: e.label, blocks: e.blocks, part: true, skip: startOf(e, off) - nonSpace(e.label!), begin: startOf(e, off) });
             }
             off += p.length;
         });
@@ -2335,7 +2360,7 @@ function* compounds(es: Ent[]): WvSteps<Ent[]> {
  *  ("... 1991a, ApJ, 371, 408. 1991b, ApJ, 371, L73"). */
 const MORE_WORKS = /(?<=(?<!\d)(?:1[6-9]|20)\d\d[a-z]?[)\]]?\.?);\s*(?=\S)|(?<=[.,;])\s+(?=(?:1[6-9]|20)\d\d[b-h][,.]\s)/g;
 /** What such a piece starts with when it is no further work: small letters or a bracket, a correction, a translation. */
-const NO_MORE_WORK = /^(?:(?!ibid)[\p{Ll}([]|(?:Errat|Addend|Corrig|Reprint|Transl|Engl|Sov(?:iet|\.)|See\b|Also\b|Cited\b|JETP))/u;
+const NO_MORE_WORK = /^(?:(?!ibid)[\p{Ll}([]|(?:Errat|Addend|Corrig|Reprint|Transl|Engl|Sov(?:iet|\.)|See\b|Also\b|Cited\b|JETP|IS[BS]N\b))/u;
 /** An author at its start: initials and a surname ("R. v. Mises", not "J. Fluid Mech."), or a surname and initials. */
 const OWN_AUTHOR = /^(?:(?:\p{Lu}\.[\s-]*)+(?:(?:v|van|von|de|der|den|le|la|du)\.?\s+){0,2}\p{Lu}[\p{L}'’-]+(?=\s*(?:[,:;(]|and\b|&|et\b|u\.))|\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?,\s*\p{Lu}\.|\p{Lu}[\p{Ll}'’-]+\s\p{Lu}{1,3},|\p{Lu}[\p{L}'’-]+(?:\s(?:and|&|et)\s|\s\((?:1[6-9]|20)\d\d))/u;
 
@@ -2349,10 +2374,14 @@ const NEXT_IN_NOTE = /(?<=[^;]);\s+(?=\p{Lu})/gu;
 /** An author first: initials and a surname, or a given name written out ("Norman M. Birch, ", "Dierk Olm/Marita Elm (Hg.), "),
  *  and after the names a title. A place of two words is no name ("New York, Olm Press 1995"). */
 const NOTE_AUTHOR = /^(?!(?:New|Los|Las|San|Santa|Den|Novi|Saint|Sankt|St|Bad|Rio|North|South|East|West|United|Dar)\s)(?:(?:\p{Lu}\.[\s-]?){1,3}|\p{Lu}[\p{L}'’-]+\s(?:\p{Lu}\.\s?){0,2})(?:(?:von|van|de|der|den|di|da|du|la|le)\s){0,2}\p{Lu}[\p{L}'’-]+(?=[,:/]|\s(?:and|und|et|&|\())/u;
+/** ... or a group's: "OLMA Collaboration, Search for ...". */
+const COLLABORATION = /^(?:[\p{Lu}\d][\p{L}\d-]*\s){1,3}Collaborations?\b/u;
 const PUBLISHER_FIRST = /^(?:[\p{L}.&]+\s){0,3}(?:Press|Verlag|Publish\p{L}*)(?:\s(?:LLC|Ltd|Inc|Co|GmbH)\.?)?\s?[:,]/u;
 function nextInNote(before: string, next: string): boolean {
     if (!WORK_END.test(before)) return false;
     const y = next.search(YEAR_RX);
+    // One bracket's second publisher: "H. Alder, Gardens (Dune, New York, 1945; OLIZ, Moscow, 1947)."
+    if (/\([^()]*$/.test(before) && (!NOTE_AUTHOR.test(next) || PUBLISHER_FIRST.test(next)) && /^[^();\d]{2,60}(?:1[6-9]|20)\d\d\)[.,]?\s*$/.test(next)) return false;
     // Not a place and its year ("Calverton, MA, USA: 2007."), a publisher, the title's next part ("III, Inv. Rain 8 (1959)").
     if (y < 0 || NO_MORE_WORK.test(next) || next.replace(/[^\p{L}]/gu, "").length < 25 && /:\s\d{4}[a-z]?\.?$/.test(next) || PUBLISHER_FIRST.test(next) || /^(?:[IVX]+,|[IVX]{2,}\.)\s/.test(next)) return false;
     if (ayStart(next) || orgStart(next)) return true;
@@ -2423,18 +2452,20 @@ function linksEnd(es: Ent[]): Ent[] {
     const out: Ent[] = [];
     for (const e of es) {
         const last = out[out.length - 1];
-        if (last && LINK_WORDS.test(e.text)) { out[out.length - 1] = joinTwo(last, e); continue; }
+        if (last && WV_LINK_WORDS.test(e.text)) { out[out.length - 1] = joinTwo(last, e); continue; }
         // So is a web address alone, when that one has none yet. Not a DOI: it names a paper by itself, and in one list the
         // DOIs stand under the wrong entries.
         if (last && !e.label && LINK_ONLY.test(e.text) && !/\b10\.\d{4,9}\//.test(e.text) && !/https?:\/\/|www\./.test(last.text)) { out[out.length - 1] = joinTwo(last, e); continue; }
         const cuts: number[] = [0];
         // A numbered list's next reference has its number.
-        if (!e.label && /full\s+text|pubmed\s+abstract|reference\s+source/i.test(e.text)) for (const m of e.text.matchAll(LINK_RUN)) {
+        const linked = !e.label && /full\s+text|pubmed\s+abstract|reference\s+source/i.test(e.text);
+        if (linked) for (const m of e.text.matchAll(LINK_RUN)) {
             const c = m.index! + m[0].length, rest = e.text.slice(c);
             if (m.index! - cuts[cuts.length - 1] >= 25 && /^[\p{Lu}\p{Lo}]/u.test(rest) && (rest.match(/\p{L}/gu) || []).length >= 25) cuts.push(c);
         }
+        if (linked) cuts.push(...wvLinkListNext(e.text).filter((c) => !cuts.includes(c)));
         if (cuts.length < 2) { out.push(e); continue; }
-        out.push(...cutInto(e, cuts));
+        out.push(...cutInto(e, cuts.sort((a, b) => a - b)));
     }
     return out;
 }
@@ -2446,7 +2477,7 @@ function cutInto(e: Ent, cuts: number[]): Ent[] {
     return cuts.map((c, i) => {
         // Its lines up to the one the next starts on.
         const after = new Set((boxes[i + 1] || []).slice(1).map((r) => r[0] + ":" + r[2]));
-        return { ...e, text: e.text.slice(c, cuts[i + 1]).trim(), rects: boxes[i].filter((r) => !after.has(r[0] + ":" + r[2])), skip: startOf(e, c) };
+        return { ...e, text: e.text.slice(c, cuts[i + 1]).trim(), rects: boxes[i].filter((r) => !after.has(r[0] + ":" + r[2])), skip: startOf(e, c), begin: c ? undefined : e.begin };
     });
 }
 
@@ -2470,7 +2501,8 @@ function moreWorks(e: Ent): Ent[] {
         const title = next.slice(0, next.search(/[,;:.]\s|$/));
         return yearOf(p) !== yearOf(next) && title.replace(/[^\p{L}]/gu, "").length >= 25 && /\s\p{Ll}{4,}/u.test(title);
     };
-    const parts: string[] = [];
+    // What is asked of the pieces is asked of the text without the numbers that only look like years.
+    const parts: string[] = [], years = wvRefOwnYears(t);
     let from = 0;
     // In a numbered note or entry only: elsewhere a semicolon stands between the names.
     const noted = new Set<number>();
@@ -2480,15 +2512,17 @@ function moreWorks(e: Ent): Ent[] {
     if (numbered && t.indexOf(";") >= 0) for (const m of t.matchAll(NEXT_IN_NOTE)) if (!places.some((x) => x.m.index === m.index)) places.push({ m, note: true });
     for (const { m, note } of places.sort((a, b) => a.m.index! - b.m.index!)) {
         const c = m.index! + m[0].length;
-        const p = t.slice(from, c), next = t.slice(c);
-        const inNote = () => numbered && yearOf(from ? p : p.slice(skip)) && nextInNote(t.slice(from, m.index!), next.split(/;\s/)[0]);
-        if (note) { if (inNote()) { parts.push(p); from = c; noted.add(c); } continue; }
+        // An author after the semicolon is another work's: the only year of either may be in its report's or its patent's number.
+        const after = t.slice(c), u = OWN_AUTHOR.test(after) || NOTE_AUTHOR.test(after) || COLLABORATION.test(after) ? t : years;
+        const p = u.slice(from, c), next = u.slice(c);
+        const inNote = () => numbered && yearOf(from ? p : p.slice(skip)) && nextInNote(u.slice(from, m.index!), next.split(/;\s/)[0]);
+        if (note) { if (inNote()) { parts.push(t.slice(from, c)); from = c; noted.add(c); } continue; }
         const own = next.slice(0, (next.search(/(?:1[6-9]|20)\d\d[a-z]?[)\]]?\.?;/) + 1 || next.length + 1) + 5);
         if (NO_MORE_WORK.test(next) || !yearOf(p) || !yearOf(own) || !isWork(p, own) && !(m[0][0] === ";" && inNote() && noted.add(c))) continue;
         // The year's next letter: the letter before it is in this part.
         const y = /^(\d{4})([b-h])/.exec(next);
         if (y && m[0][0] !== ";" && p.indexOf(y[1] + String.fromCharCode(y[2].charCodeAt(0) - 1)) < 0) continue;
-        parts.push(p); from = c;
+        parts.push(t.slice(from, c)); from = c;
     }
     if (!parts.length) return [e];
     parts.push(t.slice(from));
@@ -2505,7 +2539,8 @@ function moreWorks(e: Ent): Ent[] {
         if (OWN_AUTHOR.test(p)) by = authorsOf(p);
         else if (noted.has(at)) by = null;
         else { o.printed = text; if (by) o.text = (label ? label + " " : "") + byLine(by, text); }
-        o.skip = startOf(e, at) - (nonSpace(o.text) - nonSpace(text));
+        o.begin = startOf(e, at);
+        o.skip = o.begin - (nonSpace(o.text) - nonSpace(text));
         return o;
     });
 }
@@ -2564,7 +2599,7 @@ function labelled(es: Ent[], order?: Map<{ type?: string; flowClass?: string }, 
         else { const a = rest.match(/^([^,]{2,60}?),\s/); author = a ? a[1] : ""; }
         const text = l.label + " " + rest;
         // (An author written in stands in no block: not counted.)
-        return Object.assign({}, e, { label: l.label, text, skip: (e.skip || 0) + nonSpace(e.text) - nonSpace(text) });
+        return Object.assign({}, e, { label: l.label, text, skip: (e.skip || 0) + nonSpace(e.text) - nonSpace(text), begin: beginOf(e) });
     });
 }
 
@@ -2708,7 +2743,7 @@ const startsEntry = (t: string): boolean => ayStart(t) || orgStart(t) || ((NAME_
  *  first by comparing with the lists of online databases). `mostEnd`: do most of the list's entries end on a stop? */
 function cutRest(head: string, part: string, mostEnd = () => false): boolean {
     const h = head.trimEnd(), p = part.trimStart();
-    if (!h || !p || p.length > JOIN_MAX) return false;
+    if (!h || !p || p.length > JOIN_MAX || KEY_FIRST.test(p)) return false;
     // What reads as a number in brackets is the year after its authors, or the issue after its volume ("2004, 36" | "(3): 386").
     if (DATE_FIRST.test(p)) return AUTHORS_ET_AL.test(h) || namesOnly(h);
     if (/^\(\d{1,3}\)\s?[:,]\s?\d/.test(p)) return /(?:1[6-9]|20)\d\d[,;]\s?\d{1,4}$/.test(h);
@@ -2762,10 +2797,13 @@ function cutRest(head: string, part: string, mostEnd = () => false): boolean {
     return /\p{L}$/u.test(h) && YEAR_RX.test(h) && !YEAR_RX.test(p) && JOURNAL_FIRST.test(p) && !/\d\s?[-–]\s?\d+\D{0,40}$/.test(h);
 }
 
+/** Two authors, their initials first: "D. L. Birch, A. P. Lime, and ...". They start an entry only after one that has its year
+ *  and stops on no comma and no initial: co-authors are its own ("Fern, J., D. Pine, C." | "M. Moss, and Z. Zinnia, ..."). */
+const INITIALS_FIRST = /^(?:\p{Lu}\.[\s-]?){1,3}\p{Lu}[\p{L}'’-]+,?\s(?:(?:and|&|et|und)\s)?(?:\p{Lu}\.[\s-]?){1,3}\p{Lu}[\p{L}'’-]+/u, EDITORS = /^.{0,120}\b(?:eds?|editors?|hrsg|hg|orgs?|coords?|dirs?|trans)\b/iu, BEFORE_NAMES = /(?:^|[\s(])(?:in|eds?\.?|edited by|trans\.?|translated by|hrsg\.?|by)$/iu;
 /** Does nothing in the words of `t` say that it starts an entry, its place telling that it does not (ref-indent.ts)?
  *  A comma first, or the year in brackets after an entry with a year: the line printed for the same authors is lost before it
  *  ("(2010b). Dew and doors. ..."); so it is where both have a year and `t` starts on a stop or a title. No digit, stop, comma nor colon: a heading. */
-const startsNone = (t: string, before: string): boolean => t.length <= JOIN_MAX && /[\d.,:]/.test(t) && !(YEAR_RX.test(before) && YEAR_RX.test(t) && (/^[.,(“"]/.test(t) || AUTHOR_FIRST.test(t) || orgStart(t) || ayStart(t))) && !NAMED_YEAR.test(t) && !t.startsWith(",") && !NAME_FIRST.test(t) && !SAME_AUTHORS.test(t) && !THEN_YEAR.test(t) && (DATE_FIRST.test(t) || !wvRefListLabel(t));
+const startsNone = (t: string, before: string): boolean => t.length <= JOIN_MAX && /[\d.,:]/.test(t) && !(YEAR_RX.test(before) && YEAR_RX.test(t) && (/^[.,(“"]/.test(t) || AUTHOR_FIRST.test(t) || orgStart(t) || ayStart(t))) && !NAMED_YEAR.test(t) && !t.startsWith(",") && !NAME_FIRST.test(t) && !(INITIALS_FIRST.test(t) && YEAR_RX.test(before) && !/(?:,|\b\p{Lu}\.)\s*$/u.test(before) && !EDITORS.test(t) && !BEFORE_NAMES.test(before.trimEnd())) && !SAME_AUTHORS.test(t) && !THEN_YEAR.test(t) && (DATE_FIRST.test(t) || !wvRefListLabel(t));
 
 /** `es` with each piece cutRest knows back on its entry. */
 function cutJoined(es: Ent[]): Ent[] {
@@ -2777,15 +2815,24 @@ function cutJoined(es: Ent[]): Ent[] {
     // Its first line where the other lines of the list's entries stand (ref-indent.ts); in a list with numbers, a lost number leaves an entry there.
     // One whose box stands at the left edge of the row before it, on the same page, is at no indent: no line to read.
     const beside = (a: number[] | undefined, b: number[] | undefined) => !!a && !!b && a[0] === b[0] && Math.abs(a[1] - b[1]) <= 1.5;
+    // One that stands higher on the page than the end of the row before it, not in a column to its right, was read out of its place.
+    const higher = (a: number[] | undefined, b: number[] | undefined) => !!a && !!b && a[0] === b[0] && b[2] > a[2] + 2 && b[1] - a[1] < 60;
     const hangs = (i: number) => !beside(out[out.length - 1].rects[0], es[i].rects[0]) && (hung = hung || (es.filter((e) => e.label).length > 0.1 * es.length ? [] : wvRowsAtIndent(es.map((e) => e.skip ? [] : (e.blocks || []).flatMap((b) => linesOf(b))))))[i];
     for (const [i, e] of es.entries()) {
-        const prev = out[out.length - 1];
-        if (prev && (e.label ? YEAR_LABEL.test(e.text) && !!prev.label && !YEAR_RX.test(prev.text) && !(es[i + 1] && YEAR_LABEL.test(es[i + 1].text)) : cutRest(prev.text, e.text, mostEnd) || (startsNone(e.text, prev.text) && hangs(i)))) { out[out.length - 1] = joinTwo(prev, { ...e, text: e.text.replace(PAGE_DOTS, "") }); whole.add(out[out.length - 1]); }
-        else out.push(e);
+        const prev = out[out.length - 1], away = !!prev && !e.label && higher(prev.rects.slice(-1)[0], e.rects[0]);
+        if (prev && (e.label ? YEAR_LABEL.test(e.text) && !!prev.label && !YEAR_RX.test(prev.text) && !(es[i + 1] && YEAR_LABEL.test(es[i + 1].text)) : cutRest(prev.text, e.text, mostEnd) || (!away && startsNone(e.text, prev.text) && hangs(i)))) { out[out.length - 1] = joinTwo(prev, { ...e, text: e.text.replace(PAGE_DOTS, "") }); whole.add(out[out.length - 1]); }
+        // The end of another entry: pages alone are no work.
+        else if (!(away && wvStrayPages(e.text) && startsNone(e.text, prev.text) && hangs(i))) out.push(e);
     }
     // Two works in it may show only now, the second one's year being in the piece put back.
     return out.length < es.length ? out.flatMap((e) => (whole.has(e) && !e.label ? yearLastAgain(e) : [e])) : es;
 }
+
+/** `es` with the rows cut that hold two references, and with the list's end typed as a paragraph, where the page shows it (ref-set-apart.ts). */
+const setApart = (s: unknown, order: Order, es: Ent[]): Ent[] => wvSetApart(es,
+    (e) => wvRowLines(runMapsOf(e.blocks || []).map((m) => ({ n: nonSpace(wvSdtRunText(m.run)), lines: linesIn(m) })), e.skip || 0, nonSpace(e.text), e.rects),
+    (e, at) => cutInto(e, [0, ...at]).map((x) => ({ ...x, apart: true })),
+    (e) => leaves(s, order).filter((x) => x.at > e.end && !transparent(x.n)).slice(0, 1).filter((x) => x.n.type !== "heading").map((x): Ent => ({ text: clean(textOf(x.n)), rects: rectsOf(x.n), at: x.at, end: x.at, blocks: [x.n] }))[0]);
 
 /** The index of the first of `ns`, in rising order, above `n`; past the end for none. */
 function firstAfter(ns: readonly number[], n: number): number {
@@ -2804,19 +2851,19 @@ const MOST_ENDED = 0.6;
 /** `es` with a reference's line that Zotero took for page furniture back in it: the first or the last line of a page
  *  (cause 59, refslearn147, 2026-12-26: eight papers). A running head is printed on several pages, this line
  *  once; and one side has not ended: the entry before it ("... Comportamentos e crenças na" | "chegada da pandemia. Ciênc. Saúde
- *  ..."), or the line itself, whose rest stood as an entry ("Word order typology through" | "multilingual word alignment. In ..."). */
-function* pageLines(order: Order, es: Ent[], cut: number): WvSteps<Ent[]> {
+ *  ..."), or the line itself, whose rest stood as an entry ("Word order typology through" | "multilingual word alignment. In ..."). Never one that proved to be a list's heading (`near`). */
+function* pageLines(order: Order, es: Ent[], cut: number, near: WvAfterLine[]): WvSteps<Ent[]> {
     const inUrl = (t: string) => /(?:https?:\/|www\.|\b10\.\d{4,9}\/)\S*$/i.test(t);
     // The end of the text alone, for the time it takes on a long list.
     const stops = (t: string) => NOT_ENDED.test(t.slice(-100).trimEnd()) && !inUrl(t.slice(-400));
     if (es.length < 4 || es.filter((e) => !stops(e.text)).length < MOST_ENDED * es.length) return es;
-    const lines: Placed[] = [], body: number[] = [];
+    const lines: Placed[] = [], body: number[] = [], titles = new Set(near.filter((l) => l.lists).map((l) => l.at));
     let seen = 0;
     for (const [n, at] of order) {
         if (++seen % (4 * PASS_STEP) === 0) yield;
         if (at <= es[0].at || at <= cut || (n.type !== "paragraph" && n.type !== "listitem")) continue;
         if (n.flowClass !== "excluded") body.push(at);
-        else if (Array.isArray(n.content) && n.content.some((c: SpacedNode | null) => c && typeof c.text === "string")) lines.push({ n, at });
+        else if (!titles.has(at) && Array.isArray(n.content) && n.content.some((c: SpacedNode | null) => c && typeof c.text === "string")) lines.push({ n, at });
     }
     if (!lines.length) return es;
     lines.sort((x, y) => x.at - y.at);
@@ -2848,7 +2895,7 @@ function* pageLines(order: Order, es: Ent[], cut: number): WvSteps<Ent[]> {
             const x = lines[k];
             const l = ent(x), a = out[i], b = out[i + 1];
             const cutA = stops(a.text), dated = AUTHORS_ET_AL.test(l.text) && DATE_FIRST.test(b.text);
-            if (l.text.length > 300 || (!cutA && !dated && !stops(l.text)) || wvRefListIsFrontMatter(l.text)) continue;
+            if (l.text.length > 300 || (!cutA && !dated && !stops(l.text)) || wvRefListIsFrontMatter(l.text) || wvRefPageTitle(l.text)) continue;
             // It touches the entry: the same page or the next one, and only page furniture between them. Text is the
             // page's body (notes at the foot of a page), a page between is an appendix before the next list.
             const page = (r: number[] | undefined) => r ? r[0] : NaN;
@@ -2948,12 +2995,17 @@ function ownEntries(order: Map<unknown, number>, all: Ent[], strict: boolean): E
 
 /** Is the document's text unreadable, or has it none though its pages were read (lib/text-unreadable.ts)? For a
  *  paper whose list came out empty: the section then says so. */
-export function wvRefListTextUnreadable(s: { content?: unknown; catalog?: { pages?: unknown } | null } | null | undefined): boolean {
+type TextDoc = { content?: unknown; catalog?: { pages?: unknown } | null } | null | undefined;
+export function* wvRefListTextUnreadableSteps(s: TextDoc): WvSteps<boolean> {
     if (!s || !Array.isArray(s.content)) return false;
-    const text = s.content.map(textOf).join("\n");
+    const texts: string[] = [];
+    for (const n of s.content) { texts.push(textOf(n)); if (texts.length % 50 === 0) yield; }
+    const text = texts.join("\n");
     const pages = s.catalog && s.catalog.pages;
-    return wvTextUnreadable(text) || (Array.isArray(pages) && pages.length > 0 && wvTextAbsent("\n" + text));
+    return (yield* wvTextUnreadableSteps(text)) || (Array.isArray(pages) && pages.length > 0 && wvTextAbsent("\n" + text));
 }
+/** The same, in one go. */
+export const wvRefListTextUnreadable = (s: TextDoc): boolean => wvStepsNow(wvRefListTextUnreadableSteps(s));
 
 /** A block as lateIn reads it. */
 interface LnBlock { type?: string; content?: Array<{ text?: unknown } | null> }
@@ -3314,7 +3366,7 @@ function* ownCitationOff(s: SpacedNode): WvSteps<SpacedNode> {
 }
 
 function* listIn(s: any, opts?: WvRefListOpts): WvSteps<{ entries: WvRefEntry[]; how: WvRefListHow }> {
-    s = marginNumbersOff(s);
+    s = wvPartsByLinks(wvLinesTogether(marginNumbersOff(wvWithoutLineNumbers(s))), wvRefListIsTitle, (t) => !!wvRefListLabel(t));
     yield;
     s = yield* ownCitationOff(s);
     yield;
@@ -3324,7 +3376,7 @@ function* listIn(s: any, opts?: WvRefListOpts): WvSteps<{ entries: WvRefEntry[];
     const title = String((opts && opts.title) || ""), strict = !!(opts && opts.strict), cites = !!(opts && opts.cites);
     const done = function* (es: Ent[], how: WvRefListHow): WvSteps<{ entries: WvRefEntry[]; how: WvRefListHow }> {
         yield;
-        const works = es.filter((e) => !wvStrayNoWork(e.text)), texts = yield* wvStrayHeadsOut(works.map((e) => e.text), near.filter((l) => l.side).map((l) => l.t));
+        const works = wvStrayPageHeads(es.filter((e) => !wvStrayNoWork(e.text))), texts = yield* wvStrayHeadsOut(works.map((e) => e.text), near.filter((l) => l.side).map((l) => l.t));
         const all = works.map((e, k) => (texts[k] === e.text ? e : { ...e, text: texts[k] }));
         const entries = yield* strip(all, cites ? s : undefined);
         yield;
@@ -3335,11 +3387,11 @@ function* listIn(s: any, opts?: WvRefListOpts): WvSteps<{ entries: WvRefEntry[];
     let flagged = yield* flaggedIn(s, order);
     yield;
     if (cut > 0) flagged = flagged.filter((e) => e.at > cut);
-    const near = linesNear(order);
+    const near = linesNear(order), unflaggedIn = wvRefUnflagged(order, (n) => clean(textOf(n)));
     /** `es` without what stands after the list. */
-    const ended = (es: Ent[]): Ent[] => withoutAfter(wvRefBeforeAppendix(near, beforeSeries(order, withoutRemarks(s, order, es, cut)), nextInList));
+    const ended = (es: Ent[]): Ent[] => withoutAfter(wvRefBeforeAppendix(near, beforeSeries(order, withoutRemarks(s, order, es, cut)), nextInList, unflaggedIn));
     yield;
-    flagged = wvRefBeforeAppendix(near, beforeSeries(order, flagged), nextInList);
+    flagged = wvRefBeforeAppendix(near, beforeSeries(order, flagged), nextInList, unflaggedIn);
     yield;
     // Flagged blocks before the first references heading are not in a list
     // (front matter, body paragraphs full of "(Name YEAR)"). The first one: a
@@ -3397,9 +3449,9 @@ function* listIn(s: any, opts?: WvRefListOpts): WvSteps<{ entries: WvRefEntry[];
         yield;
         es = ownEntries(order, es, strict);
         yield;
-        es = linksEnd(addressEnds(s, order, es, cut));
+        es = setApart(s, order, linksEnd(addressEnds(s, order, es, cut)));
         yield;
-        es = yield* pageLines(order, es, cut);
+        es = yield* pageLines(order, es, cut, near);
         yield;
         es = cutJoined(es);
         yield;
@@ -3448,9 +3500,9 @@ function* listIn(s: any, opts?: WvRefListOpts): WvSteps<{ entries: WvRefEntry[];
     // Read by one of these, a list is cut into its works here.
     if (found !== listed) found = yield* compounds(found);
     yield;
-    found = linksEnd(addressEnds(s, order, found, cut));
+    found = setApart(s, order, linksEnd(addressEnds(s, order, found, cut)));
     yield;
-    found = cutJoined(yield* pageLines(order, found, cut));
+    found = cutJoined(yield* pageLines(order, found, cut, near));
     yield;
     found = ended(found);
     return yield* done(found, found.length ? "detected" : "none");
@@ -3873,7 +3925,7 @@ function withEndnotes(s: { content?: SdtBlock[] }, order: Map<SdtBlock, number>,
                     mine.push(note);
                     if (own) {
                         const e: WvRefEntry = { text: note.text, rects: note.rects, notes: [note], endnote: true };
-                        const u = linkOf(n.blocks, p.text);
+                        const u = linkOf(n.blocks, p.text, n.skip + nonSpace(n.text.slice(0, p.start)), n.skip + nonSpace(n.text.slice(0, p.end)));
                         if (u) e.url = u;
                         out.push(e);
                         shelf.add(wvEndnoteWorkOfPart(p, by));
@@ -4134,7 +4186,7 @@ const NOTES_MOST = 0.8;
 /** Does a footnote's text, its mark off, read as a reference: a year or a volume and page? `ocr`:
  *  after the paper's title (an old scan's notes), OCR's "0955)" counts as the year it was (OCR_YEAR). */
 function citesWork(body: string, ocr = false): boolean {
-    const b = ocr ? ocrYearFix(body) : body;
+    const b = withoutCounts(ocr ? ocrYearFix(body) : body);
     return YEAR_RX.test(b) || VP_RX.test(b) || /\b(?:vol\.?\s*[\dIVXLC]|pp?\.?\s*\d)/i.test(b);
 }
 
@@ -4227,7 +4279,7 @@ function* footnotesIn(s: any, order: Map<any, number>, cut: number, title: strin
         const body = t.slice((m || o)![0].length);
         if (wvRefListIsFrontMatter(body) || isProse(t) || (own && STAMP.test(t))) return null;
         if (wvRefPointsOnly(body) && !wvRefSaidBefore(body)) return null;
-        if (!citesWork(body.replace(NOTES_SAID, " "), own) && !TITLE_DASH_AUTHOR.test(body)) return null;
+        if (!citesWork(body.replace(NOTES_SAID, " "), own) && !TITLE_DASH_AUTHOR.test(body) && !THESIS_NOTE.test(body)) return null;
         if (!/\p{Lu}[\p{Ll}\p{Lu}'’-]{2,}/u.test(body)) return null;
         return o ? body : t;
     };

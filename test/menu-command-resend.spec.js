@@ -39,12 +39,14 @@ describe("Weavero — a menu command Zotero sends again after closing the menu",
         assert.ok(await wvT.waitFor(() => popup.state === "open" || null, 5000, 20), "the menu open");
         return popup.querySelector(':scope > [data-wv-test-cmd="plain"]');
     }
-    /** `fn` with every timeout of the window `ms` late: MenuManager's idle callback comes first. */
-    async function late(ms, fn) {
+    /** `fn` with every timeout of the window held, then set as it was asked for: MenuManager's idle callback comes first. Held, not
+     *  `ms` late: two clocks keep no order on a slow machine, where wvT.sleep waits longer (red once, 31 Dec 2026). */
+    async function late(fn) {
         const own = Object.getOwnPropertyDescriptor(win, "setTimeout"), orig = win.setTimeout;
-        win.setTimeout = (f, d, ...a) => orig.call(win, f, (d || 0) + ms, ...a);
+        const held = /** @type {any[][]} */ ([]);
+        win.setTimeout = (...x) => { held.push(x); return 0; };
         try { return await fn(); }
-        finally { back(own, orig); }
+        finally { back(own, orig); for (const x of held) orig.apply(win, x); }
     }
     /** The entry's command, sent again at once: before MenuManager's idle callback. */
     function inTime(mi) {
@@ -61,7 +63,7 @@ describe("Weavero — a menu command Zotero sends again after closing the menu",
     it("the command sent again late, MenuManager's listener gone: it runs, once, with the menu's context", async function () {
         const mi = await open("tab-late");
         ran.length = 0;
-        await late(600, async () => { mi.doCommand(); await wvT.sleep(300); });   // fixed-wait: MenuManager's idle callback goes first, the command after 600 ms
+        await late(async () => { mi.doCommand(); await wvT.sleep(300); });   // fixed-wait: MenuManager's idle callback goes first
         assert.deepEqual(ran, [], "fixture: not sent again yet");
         await wvT.waitFor(() => ran.length || null, 3000, 20);
         await wvT.sleep(200);   // fixed-wait: a second run would come in that time
@@ -86,7 +88,7 @@ describe("Weavero — a menu command Zotero sends again after closing the menu",
         assert.ok(await wvT.waitFor(() => sub.state === "open" || null, 5000, 20), "the submenu open");
         const mi = sub.querySelector('[data-wv-test-cmd="sub"]');
         ran.length = 0;
-        await late(600, async () => { mi.doCommand(); await wvT.sleep(300); });   // fixed-wait: MenuManager's idle callback goes first, the command after 600 ms
+        await late(async () => { mi.doCommand(); await wvT.sleep(300); });   // fixed-wait: MenuManager's idle callback goes first
         await wvT.waitFor(() => ran.length || null, 3000, 20);
         await wvT.sleep(200);   // fixed-wait: a second run would come in that time
         assert.deepEqual(ran, [["sub", "tab-sub", true]]);

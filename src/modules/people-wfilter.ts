@@ -9,7 +9,7 @@
 //   - Published in (`venue`, the funnel's Journal);
 //   - In collections (`coll`: a collection id, the publications whose copy is in it).
 // The gestures are the funnel tiles' and Weavero's chips': a click shows only these (again: shows all), Alt+click
-// hides them (again: shows them). The clicks they replace are in each part's right-click menu: Open Researcher Page
+// hides them (a click on hidden ones shows them). The clicks they replace are in each part's right-click menu: Open Researcher Page
 // (a co-author with a page), Show in Library (a collection). Latest works and Show All are unchanged. In the side
 // pane (no Publications under it) and on a page whose publications are not looked up yet, the parts keep their old
 // clicks.
@@ -64,7 +64,8 @@ export function wvPpWfYears(from: number, to: number): string[] {
 }
 
 /** A filter choice: `values` (one part's: a bar's years, a chip's name...) in `cur`, the dimension's included and
- *  excluded values. A click: only these (again: none); Alt+click: hide these (again: show them); Shift+click on the
+ *  excluded values. A click: only these (again: none); Alt+click: hide these; either on hidden ones: they show again
+ *  (lib/tri-state.ts); Shift+click on the
  *  chart: every year from `anchor` to these; Ctrl+click (Cmd+click on macOS: `toggle`; psplit140, MJT 2026-12-20
  *  21:55 "The Ctrl+click shortcut should also work to select multiple years"): these added to the ones shown, or
  *  taken out when they all are in -- as a Ctrl+click adds a row to a selection in Zotero's lists. Pure: the specs
@@ -72,7 +73,7 @@ export function wvPpWfYears(from: number, to: number): string[] {
 export function wvPpWfNext(cur: { inc: string[]; exc: string[] }, values: string[], how: { alt?: boolean; range?: string | null; toggle?: boolean }): { inc: string[]; exc: string[] } {
     const has = (list: string[]) => values.length > 0 && values.every((x) => list.includes(x));
     let inc = cur.inc.slice(), exc = cur.exc.slice();
-    if (how.alt) {
+    if (how.alt || (!how.toggle && how.range == null && has(cur.exc))) {
         inc = inc.filter((x) => !values.includes(x));
         exc = has(cur.exc) ? exc.filter((x) => !values.includes(x)) : [...exc, ...values.filter((x) => !exc.includes(x))];
     }

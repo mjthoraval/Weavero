@@ -5,7 +5,7 @@
 //
 // MJT 2026-12-05 (trial1205.1 = bmlayouts 4b0ea1d0, Tabs layout, My Library tab): after Bookmarks -> Collections "the
 // collections pane is not coming back" -- blank but for the sticky "Group Libraries" row. Measured read-only in his
-// Zotero: 102 rows, 37 rendered from "Dome Over" on, the table body at scrollTop 0 / scrollHeight 2224 while its
+// Zotero: 102 rows, 37 rendered from a group's row on, the table body at scrollTop 0 / scrollHeight 2224 while its
 // windowed list (`tree._jsWindow`) kept scrollOffset 1350. `display: none` (the Bookmarks view's "only" mode, the
 // Feeds view's "No feeds yet") takes a box's scroll away with no scroll event; Zotero's windowed list renders from its
 // own offset (windowed-list.js), so the rows were drawn at 1350 in a body showing 0..h. The fix puts the body back on

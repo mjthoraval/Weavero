@@ -1390,6 +1390,10 @@ describe("Weavero — the funnel above the collections pane", function () {
             assert.equal(chip("kinds", "feeds").getAttribute("data-excluded"), "true", "the chip redrawn as hidden");
             assert.isTrue(btn.classList.contains("wv-cf-active"), "lit");
             assert.match(btn.getAttribute("tooltiptext") || "", /Feeds/, "its tooltip names what is active");
+            click(chip("kinds", "feeds"), false);
+            await settle(() => has("F1") && has("S" + srch.id), "a click on the hidden tile: Feeds back, nothing else gone");
+            click(chip("kinds", "feeds"), true);
+            await settle(() => !has("F1"), "hidden again");
             click(chip("kinds", "collections"), false);
             await settle(() => has("C" + colA.id) && !has("S" + srch.id) && !has("F1"), "a click: only collections (Feeds is a kind: gone too), the hide cleared");
             assert.isUndefined(chip("kinds", "feeds").getAttribute("data-excluded") || undefined, "the Alt+click's hide cleared");
@@ -1454,6 +1458,15 @@ describe("Weavero — the funnel above the collections pane", function () {
             assert.strictEqual(pill(k(gPre)).getAttribute("data-exclude"), "true");
             assert.match(panel.querySelector(".wv-cf-groups-pills .wv-filter-selected-line-label").textContent, /^Group Library$/);
             assert.strictEqual(plain(panel.querySelector(".wv-cf-groups-wrap").getAttribute("title")), "1 of " + total + " groups hidden in this window");
+            cfClick(pill(k(gPre)), true);
+            await settle(() => libsSt().inc.includes(k(gPre)) && !libsSt().exc.length, "Alt+click on the hide pill: shown only again");
+            cfClick(pill(k(gPre)), true);
+            await settle(() => libsSt().exc.includes(k(gPre)), "and hidden");
+            cfClick(pill(k(gPre)));
+            await settle(() => !libsSt().exc.length && !libsSt().inc.length && !pill(k(gPre)), "a click on the hide pill: the group back, not shown only");
+            input().dispatchEvent(new win.FocusEvent("focus"));
+            cfClick(list().querySelector(".wv-cf-group-opt[data-cf-value='" + k(gPre) + "']"), true);
+            await settle(() => libsSt().exc.includes(k(gPre)) && !!pill(k(gPre)), "hidden from the list");
             // Its x takes it back.
             cfClick(pill(k(gPre)).querySelector(".wv-filter-selected-pill-x"));
             await settle(() => !libsSt().exc.length && !libsSt().inc.length, "the pill's x: nothing on");

@@ -96,6 +96,7 @@ describe("Weavero — one section “Connections” or four", function () {
     const kind = (k) => sec(CONN).querySelector('.wv-conn-kind[data-kind="' + k + '"]');
     const text = (el) => (el ? String(el.textContent).replace(/[\u2066-\u2069]/g, "").trim() : null);
     const count = (k) => text(kind(k).querySelector(".wv-conn-count"));
+    const backs = (n) => n + (n === 1 ? " Backlink" : " Backlinks");
     /** The numbers of a line's tiles, and the tile of one mark ("pdf", "nopdf", "web"). */
     const tiles = (k) => Array.from(kind(k).querySelectorAll(".wv-refs-chips .wv-scope-count-n")).map((t) => text(t)).join("/");
     const tile = (k, m) => kind(k).querySelector('.wv-refs-chips .wv-scope-count[data-kind="' + m + '"]');
@@ -458,7 +459,7 @@ describe("Weavero — one section “Connections” or four", function () {
         assert.strictEqual(coll(CONN).getAttribute("label"), "Connections");
         assert.strictEqual(count("references"), "5 References");
         assert.strictEqual(tiles("references"), "1/1/3", "with a PDF, without one, in none of the libraries");
-        assert.deepEqual(said("references").map((s) => s.replace(/(\d{4}).*$/, "$1")), ["Tamsin 2007", "Brisketh 2003", "Dunmorel and Second 2011"], "the library's papers first, each part newest first");
+        assert.deepEqual(said("references").map((s) => s.replace(/(\d{4}).*$/, "$1")), ["Tamsin 2007", "Brisketh 2003", "Corvane and Second 2009"], "in the order of the paper");
         // In view, and kept there: the sections above grow as they are drawn.
         await until(() => { kind("citing").scrollIntoView({ block: "center" }); return count("citing") === "5 Citing Papers"; }, "OpenAlex's papers came in once the line was in view");
         assert.strictEqual(tiles("citing"), "2/3");
@@ -493,14 +494,18 @@ describe("Weavero — one section “Connections” or four", function () {
         };
         assert.strictEqual(tile("references", "web").title, "Not found in your libraries: 3\nClick: show only these · Alt+click: hide these");
         assert.strictEqual(tile("references", "web").getAttribute("aria-pressed"), "false");
-        await go("web", {}, "Dunmorel Corvane Eskerby", "pdf nopdf +web", "");
+        const marks = Array.from(kind("references").querySelectorAll(".wv-refs-chips .wv-scope-count")), look = (el) => win.getComputedStyle(el), clear = "rgba(0, 0, 0, 0)";
+        assert.deepEqual(marks.map((c) => c.dataset.kind + (look(c).borderTopColor === clear ? "" : " edge")), ["pdf edge", "nopdf edge", "web edge"], "each a button of its own");
+        assert.notStrictEqual(look(marks[0].parentElement).backgroundColor, clear, "on one grey ground");
+        marks.slice(1).forEach((c, i) => assert.isAtLeast(c.getBoundingClientRect().left - marks[i].getBoundingClientRect().right, 0.9, "space before " + c.dataset.kind));
+        await go("web", {}, "Corvane Dunmorel Eskerby", "pdf nopdf +web", "");
         assert.strictEqual(tile("references", "web").getAttribute("aria-pressed"), "true");
-        await go("pdf", {}, "Tamsin Dunmorel Corvane", "+pdf nopdf +web", "Show All 4");
+        await go("pdf", {}, "Tamsin Corvane Dunmorel", "+pdf nopdf +web", "Show All 4");
         await go("web", {}, "Tamsin", "+pdf nopdf web", "");
-        await go("pdf", {}, "Tamsin Brisketh Dunmorel", "pdf nopdf web", "Show All 5");
-        await go("pdf", { altKey: true }, "Brisketh Dunmorel Corvane", "-pdf nopdf web", "Show All 4");
+        await go("pdf", {}, "Tamsin Brisketh Corvane", "pdf nopdf web", "Show All 5");
+        await go("pdf", { altKey: true }, "Brisketh Corvane Dunmorel", "-pdf nopdf web", "Show All 4");
         assert.strictEqual(who("citing").split(" ")[0], "Vandermi", "the citing papers have their own");
-        await go("pdf", { altKey: true }, "Tamsin Brisketh Dunmorel", "pdf nopdf web", "Show All 5");
+        await go("pdf", { altKey: true }, "Tamsin Brisketh Corvane", "pdf nopdf web", "Show All 5");
     });
 
     it("a tile by the keyboard: the focus stays on it; on a folded line it shows what it was asked for", async function () {
@@ -563,7 +568,7 @@ describe("Weavero — one section “Connections” or four", function () {
             assert.strictEqual(text(all("references")), "Show All 5");
             press(all("references"));
             await see(() => rows("references").length === 5 && isWhole("references"), "all five", () => who("references"));
-            assert.strictEqual(who("references"), "[1] [2] [4] [3] [5]", "in the order of the three: yours first, each part newest first");
+            assert.strictEqual(who("references"), "[1] [2] [3] [4] [5]", "in the order of the three: the paper's");
             assert.isOk(kind("references").querySelector(".wv-refs-sec-list"), "the section's own list");
             const head = kind("references").querySelector(".wv-conn-line");
             assert.isFalse(head.querySelector(".wv-lf-toggle").hidden, "its search");
@@ -589,7 +594,7 @@ describe("Weavero — one section “Connections” or four", function () {
             await zp.selectItem(P.id);
             await see(() => rows("references").length === 5 && isWhole("references"), "open still", () => who("references"));
             press(all("references"));
-            await see(() => who("references") === "Tamsin Brisketh Dunmorel" && text(all("references")) === "Show All 5", "three again", () => who("references"));
+            await see(() => who("references") === "Tamsin Brisketh Corvane" && text(all("references")) === "Show All 5", "three again", () => who("references"));
             press(all("citing"));
             await see(() => rows("citing").length === 5 && isWhole("citing") && kind("citing").querySelector(".wv-cb-sec"), "the citing papers too", () => who("citing"));
             press(all("citing"));
@@ -600,32 +605,28 @@ describe("Weavero — one section “Connections” or four", function () {
     });
 
     // MJT 2026-12-26, the few rows being [31] 2023, [21] 2021, [30] 2021: "What is the default order?"
-    it("the tooltip of “Show All” and of the line's name: the order of the few rows and of the whole list, also as it was sorted last", async function () {
-        const SORT = "weavero.listSort.", was = ["references", "citedBy"].map((k) => Zotero.Prefs.get(SORT + k)), few = "Yours first, the newest first. ";
+    it("the tooltip of “Show All” and of the line's name: the order of the few rows and of the whole list, as its control says it", async function () {
         const tip = (el) => { el.dispatchEvent(new win.MouseEvent("mouseenter")); return String(el.getAttribute("title")).replace(/[\u2066-\u2069]/g, ""); };
+        const both = (k, words) => see(() => [all(k), fold(k)].every((el) => tip(el) === words), words, () => tip(all(k)) + " / " + tip(fold(k)));
         try {
-            for (const k of ["references", "citedBy"]) Zotero.Prefs.set(SORT + k, "");
-            for (const el of [all("references"), fold("references")]) assert.strictEqual(tip(el), few + "Show All lists them as numbered in the paper.");
-            for (const el of [all("citing"), fold("citing")]) assert.strictEqual(tip(el), few + "Show All: the newest first.");
+            await both("references", "Sort order\nOrder in the paper");
+            await both("citing", "Sort order\nIn your libraries first, then newest first");
             assert.strictEqual(fold("links").getAttribute("title"), "In this order: those in its notes, then those in its annotations", "links have an order of their own");
-            Zotero.Prefs.set(SORT + "references", "title:asc");
-            assert.strictEqual(tip(all("references")), few + "Show All, as you last sorted it: Title, A to Z.");
-            Zotero.Prefs.set(SORT + "references", "year:desc");
-            assert.strictEqual(tip(all("references")), few + "Show All: the newest first.");
-            Zotero.Prefs.set(SORT + "references", "paper");
-            assert.strictEqual(wv._wvLfShortTip("references", true, false), few + "Show All lists them as in the paper.");
-            // What it says is what is there: the years of the rows, then the numbers of the whole list.
+            wv._wvLfSetSort("connReferences", "title:asc");
+            await both("references", "Sort order\nTitle\nA to Z");
+            wv._wvLfSetSort("connReferences", "paper");
+            await both("references", "Sort order\nOrder in the paper");
             press(all("references"));
             await until(() => rows("references").length === 5 && isWhole("references"), "all five");
             // Read from the PDF's full text, as before Zotero has read its structure, the whole list says that here.
-            assert.notInclude(String(fold("references").getAttribute("title")), "Show All", "the list has its sort beside its name");
+            assert.notInclude(String(fold("references").getAttribute("title")), "Sort order", "the list has its sort beside its name");
             press(all("references"));
             await until(() => rows("references").length === 3, "three again");
             await zp.selectItem(ONE.id);
             await until(() => count("references") === "1 Reference", "one reference");
             assert.isNull(fold("references").getAttribute("title"), "one has no order");
         }
-        finally { ["references", "citedBy"].forEach((k, i) => Zotero.Prefs.set(SORT + k, was[i] || "")); await zp.selectItem(P.id); await until(() => count("references") === "5 References", "the first paper again"); }
+        finally { wv._wvLfSetSort("connReferences", "paper"); await zp.selectItem(P.id); await until(() => count("references") === "5 References", "the first paper again"); }
     });
 
     it("an open list longer than the pane: nothing jumps as it opens, its line stays in view while it scrolls, and “Show Less” keeps it there", async function () {
@@ -698,23 +699,23 @@ describe("Weavero — one section “Connections” or four", function () {
         await zp.selectItem(P.id);
         await ready();
         try {
-            assert.deepEqual([pref("connReferences"), pref("connCiting"), word("references"), word("citing")], ["mine", "mine", "Yours first", "Yours first"]);
-            assert.strictEqual(tip("references"), "Sort order\nIn your libraries first, then newest first");
-            assert.strictEqual(who("references"), "Tamsin Brisketh Dunmorel");
+            // MJT 2026-12-31 00:08, "I would expect the order in the paper to be the default": the references'; the citing papers keep theirs.
+            assert.deepEqual([pref("connReferences"), pref("connCiting"), word("references"), word("citing")], ["paper", "mine", "Paper", "Yours first"]);
+            assert.deepEqual([tip("references"), tip("citing")], ["Sort order\nOrder in the paper", "Sort order\nIn your libraries first, then newest first"]);
+            assert.strictEqual(who("references"), "Tamsin Brisketh Corvane");
             assert.isTrue(box("references").nextElementSibling.classList.contains("wv-refs-chips"), "before the tiles");
             assert.isNull(kind("links").querySelector(".wv-lf-sortbox"), "none for links");
             assert.match(fold("links").title, /^In this order: those in its notes/);
             assert.match(fold("backlinks").title, /^In this order: those to the item itself/);
             // The three lit, their numbers are there to read.
             Zotero.Prefs.set(PREF + ".shown", "references"); wv._wvConnSecRefresh();
-            await see(() => nums() === "[1] [2] [4] [3] [5]", "lit", nums);
-            const had = await pick("references", "paper");
-            assert.match(had, /^mine\*\(default\) paper year /, "the full list's menu, the default first");
-            await see(() => nums() === "[1] [2] [3] [4] [5]", "as printed", nums);
-            assert.deepEqual([word("references"), pref("connCiting"), pref("references")], ["Paper", "mine", was[2][1]], "this list's, not the other's, nor the section's of the four");
+            await see(() => nums() === "[1] [2] [3] [4] [5]", "lit: as printed", nums);
+            assert.match(await pick("references", "mine"), /^mine paper\*\(default\) year /, "the full list's menu, the default marked");
+            await see(() => nums() === "[1] [2] [4] [3] [5]", "yours first, each part newest first", nums);
+            assert.deepEqual([word("references"), pref("connReferences"), pref("connCiting"), pref("references")], ["Yours first", "mine", "mine", was[2][1]], "this list's, not the other's, nor the section's of the four");
             assert.isTrue(box("references").querySelector(".wv-lf-sortdir").hidden, "no direction");
             Zotero.Prefs.set(PREF + ".shown", ""); wv._wvConnSecRefresh();
-            await see(() => who("references") === "Tamsin Brisketh Corvane" && kind("citing"), "the first three", () => who("references"));
+            await see(() => who("references") === "Tamsin Brisketh Dunmorel" && kind("citing"), "the first three of the order chosen", () => who("references"));
             assert.strictEqual(word("citing"), "Yours first", "the other list as it was");
             await pick("references", "year");
             await see(() => who("references") === "Dunmorel Corvane Tamsin" && word("references") === "Year", "newest first", () => who("references"));
@@ -731,7 +732,7 @@ describe("Weavero — one section “Connections” or four", function () {
             dir.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
             await see(() => who("references") === "Dunmorel Corvane Tamsin", "turned", () => who("references"));
             assert.strictEqual(win.document.activeElement, box("references").querySelector(".wv-lf-sortdir"), "the focus: " + focused());
-            await pick("citing", "title");
+            assert.match(await pick("citing", "title"), /^mine\*\(default\) year /, "the citing papers' default");
             const titles = await see(() => word("citing") === "Title" && rows("citing").length === 3, "the citing papers by title", () => word("citing"));
             assert.isOk(titles);
             assert.strictEqual(word("references"), "Year");
@@ -748,7 +749,7 @@ describe("Weavero — one section “Connections” or four", function () {
             Zotero.Prefs.set(PREF + ".shown", "");
             for (const k of ["references", "citing"]) wv._wvConnSecWhole(k, false);
         }
-        await see(() => who("references") === "Tamsin Brisketh Dunmorel", "as before", () => who("references"));
+        await see(() => who("references") === "Tamsin Brisketh Corvane", "as before", () => who("references"));
     });
 
     it("the order's word gives way before the count and the tiles: an icon, then without its arrow; its tooltip says all", async function () {
@@ -775,8 +776,470 @@ describe("Weavero — one section “Connections” or four", function () {
             assert.match(got[0], /whole$/);
             assert.match(got[got.length - 1], /arrow$/);
         }
-        finally { cn.style.width = ""; wv._wvLfSetSort("connReferences", "mine"); Zotero.Prefs.set(PREF + ".shown", ""); wv._wvConnSecRefresh(); }
+        finally { cn.style.width = ""; wv._wvLfSetSort("connReferences", "paper"); Zotero.Prefs.set(PREF + ".shown", ""); wv._wvConnSecRefresh(); }
         this.test.title += " (" + got.join(", ") + ")";
+    });
+
+    // MJT 2026-12-30: "It is still way too slow". Each line, the buttons and the chart were measured one after the other, and each time
+    // the whole window was laid out: 7 to 12 times in a switch of tab, 20 to 50 ms each beside an open PDF.
+    it("drawn in one go: its lines, buttons and chart are measured together, and each is fitted as it was alone", async function () {
+        const cn = sec(CONN).querySelector(".wv-conn"), body = cn.parentNode, E = win.Element.prototype, got = [];
+        await zp.selectItem(P.id);
+        await ready();
+        /** How often `go` reads a size in the section after a write to it: each has the window laid out there and then. */
+        const laid = (go) => {
+            const mo = new win.MutationObserver(() => {}), was = [], at = [];
+            const read = () => { if (mo.takeRecords().length) at.push(String(new Error().stack).split("\n").slice(2, 6).map((l) => l.replace(/@.*\/|@/, " ")).join(" < ")); };
+            mo.observe(body, { childList: true, subtree: true, attributes: true, characterData: true });
+            for (const k of ["clientWidth", "clientHeight", "scrollWidth", "scrollHeight"]) { const d = Object.getOwnPropertyDescriptor(E, k); was.push([k, d]); Object.defineProperty(E, k, { ...d, get() { read(); return d.get.call(this); } }); }
+            for (const k of ["getBoundingClientRect", "getClientRects"]) { const d = Object.getOwnPropertyDescriptor(E, k); was.push([k, d]); Object.defineProperty(E, k, { ...d, value(...a) { read(); return d.value.apply(this, a); } }); }
+            try { go(); } finally { for (const [k, d] of was) Object.defineProperty(E, k, d); mo.disconnect(); }
+            return at;
+        };
+        const shape = () => [cn.querySelector(".wv-conn-show"), ...cn.querySelectorAll(".wv-conn-line .wv-lf-sortbox")].map((e) => (e.matches(".wv-conn-show") ? (e.hasAttribute("data-tight") ? "tight" : e.hasAttribute("data-under") ? "under" : "beside") : e.getAttribute("data-wv-short") || "whole")).join(" ");
+        try {
+            for (const [w, most] of [[365, 2], [235, 3], [175, 3]]) {
+                cn.style.width = w + "px";
+                await until(() => Math.abs(cn.clientWidth - w) < 1, w + " px");
+                await wvT.sleep(400);   // fixed-wait: the watch on its size, and the drawing it may ask for.
+                const was = shape();
+                cn.replaceChildren();
+                const at = laid(() => wv._wvConnSecBuild(body, P));
+                got.push(w + ": " + at.length);
+                assert.isAtLeast(cn.querySelectorAll(".wv-conn-line").length, 4, w + ": drawn");
+                assert.strictEqual(shape(), was, w + ": fitted at once, as the watch on its size left it");
+                assert.isAtMost(at.length, most, w + " px, measured at:\n" + at.join("\n"));
+                await wvT.sleep(300);   // fixed-wait: what the watch on its size does then.
+                assert.strictEqual(shape(), was, w + ": and it stays");
+            }
+            // A tab's new pane: its width is the one known in the window, not read before the lines are there.
+            cn.style.width = "";
+            await wvT.sleep(400);   // fixed-wait: the watch on its size.
+            const was = shape();
+            wv._wvConnSecInit({ body, doc: win.document, setSectionButtonStatus: () => {} });
+            const at = laid(() => { cn.replaceChildren(); wv._wvConnSecBuild(body, P); });
+            got.push("new: " + at.length);
+            assert.strictEqual(shape(), was, "new: fitted at once");
+            assert.isAtMost(at.length, 2, "new, measured at:\n" + at.join("\n"));
+            // Another width than the one known, a window made narrower meanwhile: as drawn from scratch there, by the next frame.
+            const loop = (e) => { if (/ResizeObserver/.test(String(e.message))) loops.push(e.message); }, loops = [];
+            for (const [known, w, times] of [[365, 175, 2], [175, 365, 2], [365, 365, 1], [365, 300, 1]]) {
+                const as = {};
+                for (const x of [w, known]) { cn.style.width = x + "px"; await until(() => Math.abs(cn.clientWidth - x) < 1, x + " px"); await wvT.sleep(400); as[x] = shape(); }   // fixed-wait: the watch on its size.
+                let drawings = 0;
+                win.addEventListener("error", loop);
+                wv._wvConnSecBuild = function (...a) { drawings++; return Object.getPrototypeOf(wv)._wvConnSecBuild.apply(this, a); };
+                try {
+                    wv._wvConnSecInit({ body, doc: win.document, setSectionButtonStatus: () => {} });
+                    cn.replaceChildren();
+                    cn.style.width = w + "px";
+                    wv._wvConnSecBuild(body, P);
+                    await new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(r)));
+                    const first = shape();
+                    await wvT.sleep(500);   // fixed-wait: a drawing more, when it asks for one.
+                    assert.deepEqual([first, shape()], [as[w], as[w]], known + " known, " + w + " there");
+                    assert.strictEqual(drawings, times, known + " known, " + w + " there: drawn");
+                    assert.deepEqual(loops, [], known + " known, " + w + " there: said by the window");
+                    got.push(known + ">" + w + ": " + drawings);
+                }
+                finally { delete wv._wvConnSecBuild; win.removeEventListener("error", loop); }
+            }
+        }
+        finally { cn.style.width = ""; await design("four"); await design("one"); }
+        await ready();
+        this.test.title += " (" + got.join(", ") + ")";
+    });
+
+    // MJT 2026-12-30: "It is still way too slow". The first look at a reference reads its text, 5 to 10 ms each beside an open PDF, and
+    // the Overview's count looked at the time after 16 of them: 84 to 138 ms within the drawing at each switch to a paper's tab.
+    it("the Overview reads no paper within the drawing, then a few in each turn of Zotero's; read once, it is counted within the drawing", async function () {
+        const cn = sec(CONN).querySelector(".wv-conn"), body = cn.parentNode, proto = Object.getPrototypeOf(wv), N = 40, MS = 6, turns = [];
+        await zp.selectItem(P.id);
+        await ready();
+        const web = proto._wvConnData.call(wv, P, { win, body }).references.rows.find((r) => !r.ids.length), box = () => cn.querySelector(".wv-conn-over");
+        assert.isOk(web, "a reference in no library");
+        let n = 0;
+        const read = () => {
+            // The count's own reads: a line drawn has a few of its own.
+            if (!String(new Error().stack).includes("wvCoSteps")) return;
+            if (!n++) Promise.resolve().then(() => { turns.push(n); n = 0; });
+            for (const t = Date.now(); Date.now() - t < MS;);
+        };
+        let slow = Array.from({ length: N }, (_, i) => Object.create(web, { key: { value: "slow" + i }, year: { get() { read(); return 1980 + i % 9; } } }));
+        wv._wvConnData = function (...a) { const d = proto._wvConnData.apply(this, a); return a[0] === P && d.references ? { ...d, references: { ...d.references, rows: slow, count: N } } : d; };
+        const bars = () => box() && box().querySelectorAll('.wv-pp-wkslot[data-wv-pp-year^="198"] .wv-pp-wbar').length;
+        try {
+            wv._wvConnSecBuild(body, P);
+            assert.strictEqual(n, 0, "none read within the drawing");
+            await see(() => bars(), "counted, and drawn", () => text(box()));
+            assert.strictEqual(turns.reduce((x, y) => x + y, 0), N, "each read once: " + turns);
+            assert.isAtMost(Math.max(...turns), 3, "of " + MS + " ms each, in one turn: " + turns);
+            // As a tile pressed: all are read, nothing is empty meanwhile.
+            cn.replaceChildren();
+            slow = slow.slice();   // another list of the same papers
+            wv._wvConnSecBuild(body, P);
+            assert.isAbove(bars(), 0, "its bars at once");
+            this.test.title += " (" + turns.length + " turns, " + Math.max(...turns) + " at most)";
+        }
+        finally { delete wv._wvConnData; wv._wvConnSecRefresh(); }
+        await see(() => bars() === 0 && count("references") === "5 References", "as it was", () => bars() + " | " + count("references"));
+        await ready();
+    });
+
+    // MJT 2026-12-30: "It is still way too slow". The end of the count drew every line again, 96 to 121 ms beside an open PDF 1.4 s after it.
+    it("the end of the Overview's count, and a press on its line, draw its box alone: the buttons, the lines and their rows stay; the keyboard too", async function () {
+        const cn = sec(CONN).querySelector(".wv-conn"), body = cn.parentNode, proto = Object.getPrototypeOf(wv), box = () => cn.querySelector(".wv-conn-over"), q = (x) => box() && box().querySelector(x);
+        await zp.selectItem(P.id);
+        await ready();
+        const web = proto._wvConnData.call(wv, P, { win, body }).references.rows.find((r) => !r.ids.length);
+        const own = Array.from({ length: 20 }, (_, i) => Object.create(web, { key: { value: "own" + i }, year: { get() { return 1980 + i % 9; } } }));
+        wv._wvConnData = function (...a) { const d = proto._wvConnData.apply(this, a); return a[0] === P && d.references ? { ...d, references: { ...d.references, rows: own, count: own.length } } : d; };
+        const bars = () => box() && box().querySelectorAll('.wv-pp-wkslot[data-wv-pp-year^="198"] .wv-pp-wbar').length;
+        /** What is in the section, but for the Overview; and that its box is another one than `was`. */
+        const others = () => [...Array.from(cn.children).filter((el) => el !== box()), ...cn.querySelectorAll(".wv-refs-sec-row, .wv-bl-row")];
+        const kept = (was, over, what) => {
+            const now = others();
+            assert.lengthOf(now, was.length, what);
+            now.forEach((el, i) => assert.isTrue(el === was[i], what + ": the same " + was[i].className + " " + (was[i].dataset.kind || "")));
+            assert.isTrue(box() !== over && box().nextElementSibling === kind("references"), what + ": its box is drawn, in its place");
+            assert.isTrue(win.document.activeElement === q(".wv-conn-count"), what + ": the keyboard, not " + focused());
+        };
+        try {
+            wv._wvConnSecBuild(body, P);
+            let was = others(), over = box();
+            assert.isAtLeast(was.length, 10, "fixture: the buttons, four lines and their rows");
+            assert.strictEqual(bars(), 0, "fixture: not counted yet");
+            q(".wv-conn-count").focus();
+            await see(() => bars(), "counted, and drawn", () => text(box()));
+            kept(was, over, "counted");
+            for (const open of ["false", "true"]) {
+                was = others(); over = box();
+                press(q(".wv-conn-count"));
+                await see(() => q(".wv-conn-count").getAttribute("aria-expanded") === open, "aria-expanded " + open, () => q(".wv-conn-count").getAttribute("aria-expanded"));
+                kept(was, over, open === "true" ? "unfolded" : "folded");
+            }
+        }
+        finally { delete wv._wvConnData; wv._wvConnSecRefresh(); }
+        await see(() => bars() === 0 && count("references") === "5 References", "as it was", () => bars() + " | " + count("references"));
+        await ready();
+    });
+
+    it("the Overview's box drawn alone: what waits for the citing papers to be in view waits for its new line, and is let go when nothing is to be asked", async function () {
+        const cn = sec(CONN).querySelector(".wv-conn"), body = cn.parentNode, proto = Object.getPrototypeOf(wv), IO = win.IntersectionObserver, eyes = [], box = () => sec(CONN).querySelector(".wv-conn-over");
+        await zp.selectItem(P.id);
+        await ready();
+        const web = proto._wvConnData.call(wv, P, { win, body }).references.rows.find((r) => !r.ids.length);
+        let own = [];
+        const fill = (from) => { own = Array.from({ length: 20 }, (_, i) => Object.create(web, { key: { value: "eye" + from + "-" + i }, year: { get() { return from + i % 9; } } })); };
+        const bars = (dec) => box() && box().querySelectorAll('.wv-pp-wkslot[data-wv-pp-year^="' + dec + '"] .wv-pp-wbar').length;
+        /** The lines waited for: the section's own watch has a root, and is not one of them. */
+        const waits = () => eyes.filter((e) => e.on).map((e) => e.on);
+        win.IntersectionObserver = class { constructor(go, o) { this.go = go; this.on = null; if (!o || !o.root) eyes.push(this); } observe(el) { this.on = el; } unobserve() { this.on = null; } disconnect() { this.on = null; } takeRecords() { return []; } };
+        try {
+            // P was looked at: another paper is waited for.
+            wv._wvConnSecBuild(body, P);
+            for (const e of eyes.filter((x) => x.on)) e.go([{ isIntersecting: true }]);
+            wv._wvConnData = function (...a) { const d = proto._wvConnData.apply(this, a); return a[0] === LONG && d.references ? { ...d, references: { ...d.references, rows: own, count: own.length } } : d; };
+            Zotero.Prefs.set(PREF + ".shown", "overview");
+            await zp.selectItem(LONG.id);
+            fill(1980);
+            wv._wvConnSecBuild(body, LONG);
+            const over = box();
+            assert.deepEqual(waits().map((el) => el === over.querySelector(".wv-conn-line")), [true], "fixture: the Overview alone, its line waited for");
+            await see(() => bars("198"), "counted, and drawn", () => text(box()));
+            assert.isTrue(box() !== over, "fixture: its box is another one");
+            assert.deepEqual(waits().map((el) => el === box().querySelector(".wv-conn-line")), [true], "its new line, and only it");
+            wv._wvConnSecAsks = () => false;
+            fill(1960);
+            wv._wvConnSecBuild(body, LONG);
+            await see(() => bars("196"), "counted again", () => text(box()));
+            assert.lengthOf(waits(), 0, "let go");
+        }
+        finally {
+            win.IntersectionObserver = IO;
+            delete wv._wvConnSecAsks; delete wv._wvConnData;
+            Zotero.Prefs.set(PREF + ".shown", "");
+            await zp.selectItem(P.id);
+        }
+        await ready();
+    });
+
+    it("drawn in the same frame as the pane gets another width, or right before another text size: it ends as if drawn there; the line of what is chosen too", async function () {
+        const cn = sec(CONN).querySelector(".wv-conn"), body = cn.parentNode, SIZE = "fontSize", size = Zotero.Prefs.get(SIZE), at = {};
+        await zp.selectItem(P.id);
+        await ready();
+        const shape = () => [cn.querySelector(".wv-conn-show"), ...cn.querySelectorAll(".wv-conn-line .wv-lf-sortbox")].map((e) => (e.matches(".wv-conn-show") ? (e.hasAttribute("data-tight") ? "tight" : e.hasAttribute("data-under") ? "under" : "beside") : e.getAttribute("data-wv-short") || "whole")).join(" ")
+            + " | " + Array.from(cn.querySelectorAll(":scope > .wv-chosen > *")).map((e) => (e.hidden ? "(" + e.className + ")" : e.className + " " + e.style.flexShrink + (e.matches(".wv-chosen-more") ? text(e) : ""))).join(", ");
+        const wide = (w) => { cn.style.width = w + "px"; }, draw = () => { cn.replaceChildren(); wv._wvConnSecBuild(body, P); };
+        const rest = () => wvT.sleep(600);   // fixed-wait: the watch on its size, and the drawing it may ask for.
+        try {
+            wv._wvConnSecTiles(win, "references", { inc: ["pdf"], exc: [] });
+            await until(() => cn.querySelector(":scope > .wv-chosen"), "the line of what is chosen");
+            for (const w of [365, 175]) { wide(w); await rest(); draw(); at[w + " drawn"] = shape(); await rest(); at[w] = shape(); assert.strictEqual(at[w + " drawn"], at[w], w + " px: fitted by the drawing itself"); }
+            assert.notStrictEqual(at[175], at[365], "fixture: the two widths differ");
+            wide(365); await rest();
+            wide(175); draw(); await rest();
+            assert.strictEqual(shape(), at[175], "narrower in the same frame");
+            wide(365); draw(); await rest();
+            assert.strictEqual(shape(), at[365], "wider in the same frame");
+            // A width at which a larger text takes another shape: which one it is depends on the font.
+            const back = () => { if (size === undefined) Zotero.Prefs.clear(SIZE); else Zotero.Prefs.set(SIZE, size); };
+            let plain = "", large = "";
+            for (const w of [330, 297, 260, 235, 200]) {
+                wide(w); await rest(); plain = shape();
+                Zotero.Prefs.set(SIZE, "2.0"); await rest(); large = shape();
+                back(); await rest();
+                assert.strictEqual(shape(), plain, w + " px: the text size back");
+                if (large !== plain) break;
+            }
+            assert.notStrictEqual(large, plain, "fixture: a width where the two text sizes differ");
+            draw(); Zotero.Prefs.set(SIZE, "2.0"); await rest();
+            assert.strictEqual(shape(), large, "a larger text right after a drawing");
+        }
+        finally {
+            if (size === undefined) Zotero.Prefs.clear(SIZE); else Zotero.Prefs.set(SIZE, size);
+            cn.style.width = ""; wv._wvConnSecTiles(win, "references", { inc: [], exc: [] });
+        }
+        await ready();
+    });
+
+    it("what comes by itself is gathered: one drawing for several; while scrolled away all of it is waited for, then one drawing; in a pane that is not shown none until it is, its counts right then; a press draws at once", async function () {
+        const s = sec(CONN), body = s.querySelector(".wv-conn").parentNode, pane = s.closest("item-details"), scroller = s.closest(".zotero-view-item");
+        const news = () => wv._wvRefsSecRefreshFor({ itemID: att.id, libItemID: P.id }), builds = (go, ms) => watched(["_wvConnSecBuild"], async () => { await go(); await wvT.sleep(ms); }).then((l) => l.length);   // fixed-wait: long enough for a drawing, to count them.
+        const rest = () => wvT.sleep(1500);   // fixed-wait: nothing left to come.
+        await zp.selectItem(P.id);
+        await ready();
+        const links = Number(count("backlinks").split(" ")[0]);
+        let n = null;
+        const extra = [], held = [];
+        // The pass over the citing PDFs, on its own clock a minute or so after items are added, has every section look again, rightly:
+        // it is kept for after the counts (it came while the pages were turned: Zotero 10.0.12 on another computer, 2026-12-31).
+        await wvT.waitFor(() => !wv._wvCbRunning, 120000, 50);
+        wv._wvCbPass = async (...a) => { held.push(a); };
+        try {
+            s.scrollIntoView({ block: "start" });
+            await rest();
+            const several = await builds(async () => { for (let i = 0; i < 6; i++) { news(); await wvT.sleep(10); } }, 700);   // fixed-wait: a few ms apart, as they come when a tab opens.
+            assert.strictEqual(several, 1, "six within 150 ms");
+            assert.strictEqual(await builds(() => press(chip("references")), 100), 1, "a press");
+            assert.strictEqual(await builds(() => press(chip("references")), 100), 1, "and back");
+            await rest();
+            // Far under what is seen.
+            s.style.marginTop = "3000px"; scroller.scrollTop = 0;
+            await rest();
+            /** The references as if they were still being read, or one fewer of them; each time a note more that links here, so that there is something to draw. */
+            const refs = (how) => {
+                if (!how) { delete wv._wvConnData; return; }
+                let kept = null;
+                wv._wvConnData = function (...a) {
+                    const d = Object.getPrototypeOf(wv)._wvConnData.apply(this, a), r = d.references;
+                    if (!r) return d;
+                    kept = kept || r.rows.slice(0, -1);
+                    return { ...d, references: Object.create(r, how === "busy" ? { busy: { value: true } } : { rows: { value: kept }, count: { value: r.count - 1 } }) };
+                };
+            };
+            const more = async () => { extra.push(await note("One more, away " + extra.length, "From " + link(P) + ".")); news(); }, said = () => count("backlinks") === backs(links + extra.length);
+            // Drawn away in two idle moments when the Overview says something else too: the lines, then the Overview.
+            const over = () => s.querySelector(".wv-conn-over"), once = async (go, ms, what, two = false) => { const n = await builds(go, ms); assert.strictEqual(n, two && over() ? 2 : 1, what); assert.isTrue(!over() || over().childElementCount > 0, what + ": the Overview too"); };
+            const away = async () => { s.style.marginTop = "3000px"; scroller.scrollTop = 0; await rest(); };
+            try {
+                refs("busy");
+                assert.strictEqual(await builds(more, 2500), 0, "scrolled away, the references still being read: not drawn");
+                refs("");
+                await once(async () => { news(); await wvT.sleep(200); news(); }, 2500, "the last of it is in: one drawing, still away");   // fixed-wait: the second after the first was gathered.
+                assert.isTrue(said(), "with all that came: " + count("backlinks"));
+                assert.strictEqual(await builds(news, 2500), 0, "news of nothing: not drawn");
+                refs("fewer");
+                await once(news, 3000, "another list of references, its papers counted: one drawing", true);
+                refs("");
+                await once(news, 3000, "and back", true);
+                // Pages turned in the PDF beside it (the page read is given here: the library's pane has none).
+                let page = 1;
+                wv._wvConnSecPageOf = () => page;
+                // Who asks for a drawing, from before the turning on: said when one came (red once, in a whole suite alone, 2026-12-31).
+                const asked = [], from0 = Date.now(), spied = ["_wvConnSecNews", "_wvConnSecSoon", "_wvConnSecPaged", "_wvConnSecLines"];
+                const unspy = () => { for (const m of spied) delete wv[m]; };
+                const whoAsked = () => "\nASKED\n" + asked.join("\n") + "\nEND\n";
+                try {
+                    for (const m of spied) wv[m] = function (...a) {
+                        const by = m === "_wvConnSecPaged" ? "" : String(new Error().stack).split("\n").slice(1, 9).map((l) => l.replace(/@.*\/(?=[^/]*$)/, "@")).join(" < ");
+                        asked.push([Date.now() - from0, m.slice(10), !a[0] ? "" : a[0] === body ? "here" : "another", m === "_wvConnSecLines" ? a[2] || "whole" : "", by].join(" "));
+                        return Object.getPrototypeOf(wv)[m].apply(this, a);
+                    };
+                    news(); await rest();
+                    asked.push((Date.now() - from0) + " the turning begins");
+                    refs("fewer");
+                    const turn = async (n) => { for (let i = 0; i < n; i++) { page++; wv._wvConnSecPaged(); await wvT.sleep(400); } };   // fixed-wait: the pages of a PDF that is scrolled.
+                    const drawn7 = await builds(() => turn(7), 0);
+                    unspy();
+                    assert.strictEqual(drawn7, 0, "pages turned one after the other: not drawn" + (drawn7 ? whoAsked() : ""));
+                    await once(() => {}, 5000, "the PDF still: drawn", true);
+                    refs(""); await turn(1);
+                    // The list is whole again: its papers are counted within that drawing when it is quick (connections-overview.ts, wvCoOf),
+                    // else just after it, and the Overview is drawn once more (Zotero 10, 2026-12-31: 65 ms after, once in five runs).
+                    const near = await builds(() => s.scrollIntoView({ block: "start" }), 700);
+                    assert.isTrue(near === 1 || (near === 2 && !!over()), "a page turned, come near before the PDF is still: drawn (" + near + ")");
+                }
+                finally { unspy(); delete wv._wvConnSecPageOf; refs(""); }
+                await away();
+                news(); await rest();
+                // Scrolled away above, the pane at its end: what is under it moves as the lines do, no more, after each part.
+                assert.isOk(over(), "fixture: an Overview");
+                const foot = win.document.createElementNS("http://www.w3.org/1999/xhtml", "div"), own1 = Object.getPrototypeOf(wv)._wvConnSecBuild, parts = [];
+                foot.style.cssText = "flex: none; order: 9999; height: " + (scroller.clientHeight + 400) + "px;";
+                s.style.marginTop = "";
+                s.parentNode.append(foot);
+                try {
+                    scroller.scrollTop = 1e6;
+                    await rest();
+                    assert.isBelow(s.getBoundingClientRect().bottom, scroller.getBoundingClientRect().top - 200, "fixture: away, above");
+                    const top = () => foot.getBoundingClientRect().top, from = top(), box = over();
+                    wv._wvConnSecBuild = function (...a) { const r = own1.apply(this, a); parts.push({ by: Math.round(top() - from), same: over() === box, full: !!over() && over().childElementCount > 0 }); return r; };
+                    refs("fewer"); news();
+                    await wvT.sleep(3000);   // fixed-wait: long enough for both parts, to count them.
+                    const end = parts.length ? parts[parts.length - 1].by : 0, said1 = JSON.stringify(parts);
+                    assert.lengthOf(parts, 2, "two parts: " + said1);
+                    assert.isTrue(parts[0].same && parts[0].full, "the Overview that was there stays for the first: " + said1);
+                    assert.isFalse(parts[1].same, "and is another after the second: " + said1);
+                    for (const p of parts) assert.isTrue(p.by >= Math.min(0, end) - 1 && p.by <= Math.max(0, end) + 1, "what is under it does not go and come back: " + said1);
+                }
+                finally { delete wv._wvConnSecBuild; refs(""); foot.remove(); }
+                await away();
+                news(); await rest();
+                refs("busy");
+                assert.strictEqual(await builds(more, 3000), 0, "one that never comes: waited for");
+                await once(() => {}, 5000, "but not for ever");
+                assert.isTrue(said(), "with what is there: " + count("backlinks"));
+                // The work done ahead fails: drawn all the same.
+                refs("");
+                const own = Object.getPrototypeOf(wv)._wvConnSecLines, logged = Zotero.logError;
+                let failed = 0;
+                try {
+                    wv._wvConnSecLines = function (b, it, how) { if (how === "ahead") { failed++; throw new Error("wv-test: ahead fails"); } return own.call(this, b, it, how); };
+                    Zotero.logError = function (e, ...a) { if (!String(e).includes("wv-test: ahead fails")) logged.call(Zotero, e, ...a); };
+                    await once(more, 3000, "the work ahead fails: drawn");
+                    assert.isAbove(failed, 0, "fixture: it failed");
+                }
+                finally { delete wv._wvConnSecLines; Zotero.logError = logged; }
+                assert.isTrue(said(), "with what came, after a failure: " + count("backlinks"));
+                refs("busy");
+                await more(); await wvT.sleep(400);   // fixed-wait: gathered, and waited for.
+                assert.strictEqual(await builds(() => s.scrollIntoView({ block: "start" }), 700), 1, "come near before that: drawn");
+                assert.isTrue(said(), "with what is there, near: " + count("backlinks"));
+                await away();
+                const view = wv._wvPaneLockView(pane), was = wv._wvPaneLockPref(view), lock = (ids) => { wv._wvPaneLockSetPref(view, ids); wv._wvPaneLockApplyAll(); };
+                try {
+                    await more(); await wvT.sleep(400);   // fixed-wait: gathered, and waited for.
+                    assert.isAbove(await builds(() => lock([CONN]), 1500), 0, "locked in sight: drawn");
+                    assert.isTrue(said(), "with what is there, locked: " + count("backlinks"));
+                    let at = 1;
+                    wv._wvConnSecPageOf = () => at;
+                    refs(""); news(); await rest();
+                    refs("fewer"); at++;
+                    assert.isAbove(await builds(() => wv._wvConnSecPaged(), 700), 0, "locked, a page turned: drawn, the PDF still or not");
+                }
+                finally { delete wv._wvConnSecPageOf; lock(was); }
+            }
+            finally { refs(""); for (const x of extra.splice(0)) { made.splice(made.indexOf(x), 1); await wvT.erase(x); } }
+            s.style.marginTop = "";
+            s.scrollIntoView({ block: "start" });
+            await rest();
+            // As in a tab that is not shown.
+            pane.style.display = "none";
+            await rest();
+            assert.strictEqual(await builds(async () => { n = await note("One more", "From " + link(P) + "."); news(); wv._wvConnSecRefresh(); }, 1500), 0, "not shown: not drawn");
+            pane.style.display = "";
+            await see(() => count("backlinks") === backs(links + 1), "shown again: with what came", () => count("backlinks"));
+            // Behind a reader's tab: Zotero keeps the library's pane laid out, at its size.
+            const ZT = win.Zotero_Tabs, lib = ZT.selectedID, mine = [], own = Object.getPrototypeOf(wv)._wvConnSecBuild;
+            await Zotero.Reader.open(att.id);
+            const tab = await until(() => ZT.selectedID !== lib && ZT._tabs.find((t) => t.id === ZT.selectedID && t.data && t.data.itemID === att.id) && ZT.selectedID, "the reader's tab");
+            wv._wvConnSecBuild = function (b, ...a) { mine.push(b); return own.call(this, b, ...a); };
+            try {
+                if (win.ZoteroContextPane.collapsed) win.ZoteroContextPane.collapsed = false;
+                const beside = await until(() => Array.from(win.document.querySelectorAll("#zotero-context-pane item-pane-custom-section")).find((x) => String(x.dataset.pane).endsWith("-" + CONN) && x.closest("item-details").tabID === tab && x.querySelector(".wv-conn-kind")), "the section beside the PDF");
+                beside.scrollIntoView({ block: "start" });
+                await rest(); await rest();
+                const wide = body.clientWidth;
+                mine.length = 0;
+                await wvT.erase(made.splice(made.indexOf(n), 1)[0]); n = null;
+                news(); wv._wvConnSecRefresh();
+                await rest();
+                assert.strictEqual(mine.filter((b) => b === body).length, 0, "behind a tab: not drawn (its width there: " + wide + ")");
+                assert.isAbove(mine.filter((b) => b !== body).length, 0, "the reader's own pane is");
+                ZT.select(lib);
+                await see(() => count("backlinks") === backs(links), "the library again: right", () => count("backlinks"));
+                this.test.title += " (behind a tab: " + wide + " px wide)";
+            }
+            finally { delete wv._wvConnSecBuild; ZT.select(lib); ZT.close(tab); }
+        }
+        finally {
+            delete wv._wvCbPass;
+            pane.style.display = ""; s.style.marginTop = "";
+            if (n) { made.splice(made.indexOf(n), 1); await wvT.erase(n); }
+            for (const a of held) await wv._wvCbPass(...a);
+            this.test.title += " (passes kept for after: " + held.length + ")";
+        }
+        await see(() => count("backlinks").startsWith(links + " "), "as before", () => count("backlinks"));
+        assert.isTrue(body.isConnected);
+    });
+
+    it("behind a reader's tab, then put beside it in a split view: what came meanwhile is drawn", async function () {
+        const ZT = win.Zotero_Tabs, lib = ZT.selectedID;
+        await zp.selectItem(P.id);
+        await ready();
+        const links = Number(count("backlinks").split(" ")[0]), apart = () => { for (const x of (win._wvTSplits || []).slice()) wv._wvTabSplitSeparate(win, x.id); };
+        let n = null, tab = null;
+        try {
+            await Zotero.Reader.open(att.id);
+            tab = await until(() => ZT.selectedID !== lib && ZT._tabs.find((t) => t.id === ZT.selectedID && t.data && t.data.itemID === att.id) && ZT.selectedID, "the reader's tab");
+            await wvT.sleep(1500);   // fixed-wait: nothing left to come.
+            n = await note("One beside", "From " + link(P) + ".");
+            await wvT.sleep(1500);   // fixed-wait: it would have been drawn by then.
+            assert.strictEqual(count("backlinks"), backs(links), "behind the tab: not drawn");
+            assert.isOk(wv._wvTabSplitCreate(win, lib, tab, { select: "right" }), "fixture: the split");
+            await see(() => count("backlinks") === backs(links + 1), "beside the reader: drawn", () => count("backlinks"));
+            assert.strictEqual(ZT.selectedID, tab, "the reader is still the one selected");
+        }
+        finally {
+            apart();
+            ZT.select(lib);
+            if (tab) ZT.close(tab);
+            if (n) { made.splice(made.indexOf(n), 1); await wvT.erase(n); }
+        }
+        await see(() => count("backlinks") === backs(links), "as before", () => count("backlinks"));
+    });
+
+    it("a paper first read in a tab, the tab closed, then chosen in the library: a reference drawn there for the first time has its words", async function () {
+        const ZT = win.Zotero_Tabs, lib = ZT.selectedID;
+        await zp.selectItem(T.id);
+        await until(() => count("references") === "0 References", "another item in the library");
+        // As when its tab is there from the start: nothing of its list is kept.
+        wv._wvRefsRowCache.delete(att.id);
+        let tab = null;
+        try {
+            await Zotero.Reader.open(att.id);
+            tab = await until(() => ZT.selectedID !== lib && ZT._tabs.find((t) => t.id === ZT.selectedID && t.data && t.data.itemID === att.id) && ZT.selectedID, "the reader's tab");
+            // Put back at the end of the file: set with the library in front, it lays the reader's pane out beside the library's.
+            if (win.ZoteroContextPane.collapsed) win.ZoteroContextPane.collapsed = false;
+            const beside = () => Array.from(win.document.querySelectorAll("#zotero-context-pane item-pane-custom-section")).find((x) => String(x.dataset.pane).endsWith("-" + CONN) && x.closest("item-details").tabID === tab && x.querySelector('.wv-conn-kind[data-kind="references"] .wv-refs-sec-row'));
+            await until(() => { const s = Array.from(win.document.querySelectorAll("#zotero-context-pane item-pane-custom-section")).find((x) => String(x.dataset.pane).endsWith("-" + CONN) && x.closest("item-details").tabID === tab); if (s) s.scrollIntoView({ block: "start" }); return beside(); }, "its references beside the PDF", 40000);
+            ZT.select(lib);
+            ZT.close(tab);
+            tab = null;
+            await wvT.sleep(1000);   // fixed-wait: the closed tab's reader goes.
+            await zp.selectItem(P.id);
+            await ready();
+            assert.strictEqual(who("references"), "Tamsin Brisketh Corvane", "fixture: the first three");
+            wv._wvLfSetSort("connReferences", "year:desc"); wv._wvConnSecRefresh();
+            await see(() => who("references") === "Dunmorel Corvane Tamsin", "newest first, each with its words", () => JSON.stringify(said("references")));
+        }
+        finally {
+            if (tab) { ZT.select(lib); ZT.close(tab); }
+            wv._wvLfSetSort("connReferences", "paper"); wv._wvConnSecRefresh();
+        }
+        await zp.selectItem(P.id);
+        await see(() => who("references") === "Tamsin Brisketh Corvane", "as before", () => who("references"));
     });
 
     it("an order that takes time to work out: the rows shown stay until it is there, then change once; none seen in another order before it", async function () {
@@ -793,7 +1256,7 @@ describe("Weavero — one section “Connections” or four", function () {
         eye.observe(sec(CONN), { childList: true, subtree: true, attributes: true, attributeFilter: ["data-wait"] });
         try {
             const first = who("references");
-            assert.strictEqual(first, "Tamsin Brisketh Dunmorel");
+            assert.strictEqual(first, "Tamsin Brisketh Corvane");
             hold();
             wv._wvLfSetSort("connReferences", "year:desc"); wv._wvConnSecRefresh();
             await see(() => held.length && text(kind("references").querySelector(".wv-lf-sortlab")) === "Year", "asked for", () => String(held.length));
@@ -817,9 +1280,9 @@ describe("Weavero — one section “Connections” or four", function () {
         finally {
             eye.disconnect();
             delete wv._wvLfCompute; if (own) wv._wvLfCompute = real;
-            wv._wvLfSetSort("connReferences", "mine"); wv._wvConnSecRefresh();
+            wv._wvLfSetSort("connReferences", "paper"); wv._wvConnSecRefresh();
         }
-        await see(() => who("references") === "Tamsin Brisketh Dunmorel", "as before", () => who("references"));
+        await see(() => who("references") === "Tamsin Brisketh Corvane", "as before", () => who("references"));
     });
 
     it("“Show All” by the keyboard: the focus goes to the line's name, and back to “Show All”", async function () {
@@ -1395,7 +1858,7 @@ describe("Weavero — one section “Connections” or four", function () {
         for (const k of ["citing", "references"]) {
             await see(() => box() && !sec(CONN).querySelector(".wv-chosen-clear") && !isWhole(k) && rows(k).length === 3, k + ": the Overview", () => now(k));
             const y = k === "citing" ? 2024 : /\b(19|20)\d\d\b/.exec(said(k)[0])[0], n = (m) => count(k).startsWith(m + " ") && isWhole(k) && rows(k).length === m;
-            assert.isOk(bar(y), k + ": " + y);
+            await see(() => bar(y), k + ": " + y, () => now(k));
             // The filter, then Show All.
             press(bar(y), { altKey: true });
             await see(() => count(k).startsWith("4 "), k + ": one left out", () => now(k));
@@ -1608,7 +2071,7 @@ describe("Weavero — one section “Connections” or four", function () {
             await see(() => what() && !mark(), "nor marked any more", lines);
             press(chip("overview"));
             await see(() => sec(CONN).querySelector(".wv-conn-over .wv-refs-chips"), "the tiles", lines);
-            assert.isNull(gone());
+            await see(() => !gone(), "no tile of it", lines);
             R._retractedItems.set(own.id, R.FLAG_NORMAL);
             await told();
             await see(() => gone() && text(gone()) === "1", "the tile comes", lines);
@@ -1825,7 +2288,7 @@ describe("Weavero — one section “Connections” or four", function () {
             press(refs().querySelector('.wv-refs-chips .wv-scope-count[data-kind="web"]'));
             await see("On page 1,Dunmorel", 1);
             press(refs().querySelector('.wv-refs-chips .wv-scope-count[data-kind="web"]'));
-            await see(",Tamsin,Brisketh,Dunmorel", 2);
+            await see(",Tamsin,Brisketh,Corvane", 2);
             await see("On page 1,Brisketh,Dunmorel", 1);
         }
         finally { try { reader.close(); } catch (e) { Zotero.logError(/** @type {Error} */ (e)); } await until(() => win.Zotero_Tabs.selectedType === "library", "back in the library"); }
@@ -1873,8 +2336,9 @@ describe("Weavero — one section “Connections” or four", function () {
         await zp.selectItem(att.id);
         await see(() => count("references") === "5 References" && rows("references").length, "its list again", () => text(kind("references")));
         // Now and then something else drew it again: what is said of its paper is heard, each time.
-        const drawn = await watched(["_wvConnSecBuild"], async () => { wv._wvRefsSecRefreshFor({ itemID: att.id, libItemID: P.id }); await wvT.sleep(500); });   // fixed-wait: a change is drawn within 100 ms, or never.
-        assert.isAbove(drawn.length, 0, "what comes for its paper is drawn");
+        const heard = await watched(["_wvConnSecLines"], async () => { wv._wvRefsSecRefreshFor({ itemID: att.id, libItemID: P.id }); await wvT.sleep(1500); });   // fixed-wait: what comes is looked at within 150 ms, or never.
+        // Nothing is another: scrolled away, nothing is drawn for it.
+        assert.isAbove(heard.length, 0, "what comes for its paper is looked at");
         await zp.selectItem(P.id);
         await ready();
     });

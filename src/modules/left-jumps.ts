@@ -126,6 +126,7 @@ interface WvLjHost {
     _wvLjNote(cv: WvLjCv | null | undefined): void;
     _wvJrSay: WvJrCalls["_wvJrSay"];
     _wvJrReach: WvJrCalls["_wvJrReach"];
+    _wvJrStill: WvJrCalls["_wvJrStill"];
     _wvJrGo: WvJrCalls["_wvJrGo"];
     _wvLjShowOnly(win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void>;
     _wvLjShowAll(win: WvLjWin, colPane: Element): Promise<void>;
@@ -150,8 +151,8 @@ ${LJ_SECTIONS.map((s) => `.wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump-$
    buttons need its room: toggle 28 + divider 9 + the pins shown, 28 each + Researchers 28 + Bookmarks ▾ 40.
    left-pins.ts _wvTbPinFit decides it from the pins really shown. A fixed 188.5-px rule here counted three
    jumps always: without a feed there are two, and at Zotero's default 200-px pane (184 px of row) the
-   button was missing beside 23 px of free room (G-20261220-7). */
-#zotero-collections-pane > toolbar.wv-lt-bar[data-wv-lt-jumps] { container-type: inline-size; }
+   button was missing beside 23 px of free room (G-20261220-7). Never a size container: lib/page-away.ts. */
+#zotero-collections-pane > toolbar.wv-lt-bar[data-wv-lt-jumps] { contain: inline-size; }
 @media (prefers-color-scheme: dark) {
 ${LJ_SECTIONS.map((s) => `  .wv-lt-bar .${LJ_BOX_CLS} > toolbarbutton.wv-lt-jump-${s} { list-style-image: url("${LJ_ICON(s, "dark")}"); }`).join("\n")}
 }
@@ -387,16 +388,19 @@ class _LeftJumpsMixin {
     /** A jump's plain click: the section opened if folded, a row of it selected (_wvLjTarget) and its head row
      *  at the top of this view's tree (jump-room.ts: also when the list ends early), in one step. Never folds. */
     async _wvLjJump(this: WvLjHost, win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void> {
+        let free = () => {};
         try {
             const cv = this._wvBmpTreeOf(win, colPane);
             if (!cv) return;
             const newest = this._wvJrSay(cv);
+            free = this._wvJrStill(cv, this._wvLjRowID(section));
             await this._wvLjOpen(cv, section);
             const row = newest() ? await this._wvLjTarget(cv, section, true) : null;
             if (!newest()) return;
             const head = this._wvLjRowID(section);
             if (!row || !(await this._wvJrGo(cv, row, head, win, newest))) this._bmPlaceRowTop(cv, head, win);
         } catch (e) { Zotero.debug("[Weavero] left jumps: jump err: " + wvTabSessionErrText(e)); }
+        finally { free(); }   // nothing any more when the jump took it over
     }
 
     /** Show Only `section` (Alt+click, the bar's menu): it opened, its row selected by the plain
@@ -405,10 +409,12 @@ class _LeftJumpsMixin {
      *  nothing waits for the items before the last fold: the tree is drawn once. A Show Only or Show All
      *  asked since has the word on the folds. */
     async _wvLjShowOnly(this: WvLjHost, win: WvLjWin, colPane: Element, section: WvLjSection): Promise<void> {
+        let free = () => {};
         try {
             const cv = this._wvBmpTreeOf(win, colPane);
             if (!cv || !cv._rowMap) return;
             const newest = this._wvJrSay(cv), folds = this._wvJrSay(cv, "folds");
+            free = this._wvJrStill(cv, this._wvLjRowID(section));
             await this._wvLjOpen(cv, section);
             const row = newest() ? await this._wvLjTarget(cv, section) : null;
             if (!newest()) return;
@@ -423,6 +429,7 @@ class _LeftJumpsMixin {
             this._bmPlaceRowTop(cv, head, win);
             if (loaded !== null) await loaded;
         } catch (e) { Zotero.debug("[Weavero] left jumps: show only err: " + wvTabSessionErrText(e)); }
+        finally { free(); }
     }
 
     /** Show All Sections: the three opened, each only when closed; no scroll, no selection. Of it and Show

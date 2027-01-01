@@ -29,7 +29,7 @@ describe("Weavero — the note editor's link panel keeps the note", function () 
         return wvT.waitFor(() => {
             try { wv._processNoteEditors(); } catch (e) {}
             for (const ne of doc.querySelectorAll("note-editor")) {
-                const f = ne.querySelector("iframe");
+                const f = ne.querySelector("iframe#editor-view");
                 const d = f && f.contentDocument;
                 const wj = f && f.contentWindow && f.contentWindow.wrappedJSObject;
                 if (d && ne.item && ne.item.id === note.id && d.querySelector(".ProseMirror")

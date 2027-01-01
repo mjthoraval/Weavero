@@ -246,6 +246,84 @@ describe("Weavero — references: the card's menu opens once, at its final size"
         finally { await closeMenu(m2.pop); }
     });
 
+    // MJT 2026-12-30 22:14. Firefox 153 takes the window of a closed popup away after 15 s; a spec sees no window, so: what tells it not to,
+    // on Windows alone, on the kept element only, and gone with it.
+    it("Windows: the kept menu says that its window is to be kept (Firefox 153 takes it away after 15 s); gone with the plugin's end", async function () {
+        const Z = /** @type {any} */ (Zotero), was = Z.isWin, drop = (d) => { const el = d.getElementById("wv-refs-menu-idle"); if (el) el.remove(); };
+        const opened = async (isWin) => {
+            drop(doc);   // made anew
+            Z.isWin = isWin;
+            let m;
+            try { m = await openMenu(short, false); }
+            finally { Z.isWin = was; }
+            const up = m.pop.getAttribute("neverhidden");
+            await closeMenu(m.pop);
+            const idle = doc.getElementById("wv-refs-menu-idle");
+            return { up, idle: idle ? idle.getAttribute("neverhidden") : "no element" };
+        };
+        try {
+            assert.deepEqual(await opened(false), { up: null, idle: null }, "elsewhere: nothing");
+            assert.deepEqual(await opened(true), { up: "true", idle: "true" }, "Windows: open, and kept closed");
+            // Another window has its own.
+            const w2 = await wvT.openMainWindow(), d2 = w2.document;
+            try {
+                Z.isWin = true;
+                try { wv._wvRefsMenu({ _window: w2, itemID: null, tabID: null }, [short.id], "primary", d2.getElementById("tab-bar-container") || d2.documentElement); }
+                finally { Z.isWin = was; }
+                const other = await wvT.waitFor(() => { const p = d2.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 20);
+                assert.isTrue(!!other && other.getAttribute("neverhidden") === "true", "the other window's menu");
+                other.hidePopup();
+                assert.ok(await wvT.waitFor(() => d2.getElementById("wv-refs-menu-idle"), 3000, 20), "kept there too");
+                // What the plugin's end does with them (_wvRefsDestroy).
+                wv._wvRefsDropMenus();
+                assert.deepEqual([doc, d2].map((d) => !!(d.getElementById("wv-refs-menu-idle") || d.getElementById("wv-refs-menu"))), [false, false], "gone from both, their windows with them");
+            }
+            finally { w2.close(); await wvT.closedMainWindowsGone(); }
+            assert.deepEqual(await opened(true), { up: "true", idle: "true" }, "and this one's again, the other window closed");
+        }
+        finally { Z.isWin = was; drop(doc); }
+    });
+
+    // MJT 2026-12-30 22:19, "Still coming on top of the mouse position": a dot at 815 of 1040, a card 266 high, 225 of room under it.
+    it("with less room under its line than it is high, the menu goes over the line, never on it; else under it, and at the screen's side it is moved along", async function () {
+        const s = win.screen, was = [win.screenX, win.screenY, win.outerWidth, win.outerHeight], says = [];
+        const row = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"), dot = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
+        row.className = "wv-refs-sec-row";
+        row.style.cssText = "position: fixed; left: 40px; width: 300px; height: 24px; margin: 0; padding: 0; z-index: 9999;";
+        dot.style.cssText = "position: absolute; left: 20px; top: 8px; width: 8px; height: 8px;";
+        row.appendChild(dot);
+        const open = async () => {
+            wv._wvRefsMenu({ _window: win, itemID: null, tabID: null }, [long.id], "primary", dot);
+            const pop = await wvT.waitFor(() => { const p = doc.getElementById("wv-refs-menu"); return p && p.state === "open" ? p : null; }, 5000, 10);
+            assert.ok(pop, "open");
+            await wvT.sleep(300);   // fixed-wait: it is where it stays
+            const m = pop.getOuterScreenRect(), r = row.getBoundingClientRect(), y = win.mozInnerScreenY, x = win.mozInnerScreenX;
+            await closeMenu(pop);
+            return { menu: [m.left, m.top, m.right, m.bottom].map(Math.round), line: [r.top + y, r.bottom + y].map(Math.round), dot: Math.round(x + dot.getBoundingClientRect().left) };
+        };
+        try {
+            win.moveTo(s.availLeft, s.availTop); win.resizeTo(s.availWidth, s.availHeight);
+            await wvT.sleep(500);   // fixed-wait: the window takes its place
+            (doc.body || doc.documentElement).appendChild(row);
+            const foot = s.availTop + s.availHeight - win.mozInnerScreenY;
+            row.style.top = "60px";
+            const plain = await open(), high = plain.menu[3] - plain.menu[1];
+            assert.isAtLeast(plain.menu[1], plain.line[1] - 6, "room enough: under its line " + JSON.stringify(plain));
+            for (const [name, room, over] of [["41 px too few", high - 41, true], ["at the very foot", 10, true], ["enough", high + 30, false]]) {
+                row.style.top = (foot - Number(room) - 24) + "px";
+                const at = await open(), [, top, , bottom] = at.menu;
+                says.push(name + " " + JSON.stringify(at));
+                assert.isTrue(over ? bottom <= at.line[0] + 6 : top >= at.line[1] - 6, "off its line (its frame's edge apart), " + says[says.length - 1]);
+                assert.approximately(bottom - top, high, 1, "whole, " + name);
+            }
+            row.style.top = "60px"; row.style.left = (s.availLeft + s.availWidth - win.mozInnerScreenX - 60) + "px";
+            const side = await open();
+            assert.isAbove(side.menu[2], side.dot + 8, "at the screen's side: moved along, not turned to the other side of the dot " + JSON.stringify(side));
+        }
+        finally { row.remove(); win.moveTo(was[0], was[1]); win.resizeTo(was[2], was[3]); }
+        this.test.title += " (" + says.join("; ") + ")";
+    });
+
     // A picture whose file has gone from the disk (MJT 2026-12-02, "Why the empty space?"): no
     // room kept for it -- a box that never gets its picture is an empty band, and dropping it
     // once the menu is up is a second resize. Zotero's cached answer still says "there".

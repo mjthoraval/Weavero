@@ -1,4 +1,4 @@
-// Module: Weavero's page tabs (Researchers, Suggested) from window to window (MJT 2026-12-26: "I am not able to drag a Researcher
+// Module: Weavero's page tabs (Researchers, Suggested, Library Overview) from window to window (MJT 2026-12-26: "I am not able to drag a Researcher
 // or Suggested tab to a new window. They also lack the right-click menu options").
 //
 // THE RULE: a page tab goes where a reader tab goes -- dragged out of the strip or by Move Tab > Move to New Window into a new
@@ -23,15 +23,18 @@ import { wvOnlyTabType, wvTabContentType } from "../lib/tab-session";
 import type { WvTabMove } from "../lib/tab-session";
 import { wvSleep } from "../lib/timers";
 import { wvMainWins, wvNativeWindows, wvWindowLeaving } from "../lib/windows";
-import type { WvPpAsk, WvPpView } from "./people";
-import { profAsk, WV_PP_TAB_TYPE } from "./people";
+import type { WvPpView } from "./people";
+import { WV_PP_TAB_TYPE } from "./people";
+import { profAsk, type WvPpAsk } from "../lib/people-ask";
 import type { CardEdit } from "./people-cards";
 import type { WvSgCarried, WvSgTabView } from "./suggested-view";
+import type { WvLoCarried, WvLoPage } from "../lib/libover-types";
+import { WV_LO_TAB_TYPE } from "./libover";
 
 /** What of a Researchers view is the page's, and not of the window it is drawn in (its observers, timers, elements). */
-const CARRIED = ["sel", "wsel", "wat", "grants", "ptab", "utab", "choose", "filter", "ff", "fix", "checked", "checkAnchor", "browseOpen", "paneSel", "paneMore",
+const CARRIED = ["sel", "wsel", "wat", "grants", "ptab", "utab", "filter", "ff", "fix", "also", "checked", "checkAnchor", "browseOpen", "paneSel", "paneMore",
     "paneTagAdd", "paneTagsOpen", "paneSt", "sideW", "tagDraft", "tagSel", "tagQ", "nameEdit", "q", "wk", "wkFor", "wfAnchor", "editing", "works", "linkDraft", "evEdit",
-    "pageEdit", "pageEditFor", "topAt", "src", "srcf", "view", "queueAt", "evForm"] as const satisfies ReadonlyArray<keyof WvPpView>;
+    "pageEdit", "pageEditFor", "topAt", "src", "srcf", "view", "queueAt", "evForm", "kept"] as const satisfies ReadonlyArray<keyof WvPpView>;
 const MIME = "application/x-weavero-tab-move";
 
 interface Tab { id: string; type: string; title?: string; pinned?: boolean; movable?: boolean; data?: object | null }
@@ -42,7 +45,7 @@ interface Geometry { screenX: number; screenY: number; width: number; height: nu
 interface Forms { ask: WvPpAsk | null; card: CardEdit | null }
 /** A page between two windows, `from` the one it leaves. `forms`: what is typed beside its view; `pop`: the Publications had
  *  their own window. */
-interface Carried { type: string; from: Window; people?: Partial<WvPpView>; forms?: Forms; pop?: boolean; suggested?: WvSgCarried; scrolls: WvScroll[] }
+interface Carried { type: string; from: Window; people?: Partial<WvPpView>; forms?: Forms; pop?: boolean; suggested?: WvSgCarried; libover?: WvLoCarried; scrolls: WvScroll[] }
 
 /** The methods and the state of other modules used here. */
 interface Host {
@@ -61,6 +64,8 @@ interface Host {
     _wvPpPopOpen(win: Window): object | null;
     _wvSgViewOf(win: Window): WvSgTabView | null;
     _wvSgOpen(win: Window, o: { index?: number; carried?: WvSgCarried }): Tab | null;
+    _wvLoViewOf(win: Window): WvLoPage | null;
+    _wvLoOpen(win: Window, o: { index?: number; carried?: WvLoCarried }): Tab | null;
     _wvOpenSeveralNewWindow(win: Window): Promise<Window | null>;
     _wvSafeguardSourceSelectionBeforeClose(win: Window, id: string): void;
     _wvMultiMainOn(): boolean;
@@ -102,6 +107,7 @@ class _PageTabsMixin {
         const P = this as unknown as Host;
         if (!free(tab)) return null;
         const type = wvTabContentType(tab.type), scrolls = wvScrollsOf(win.document.getElementById(tab.id));
+        if (type === WV_LO_TAB_TYPE) { const v = P._wvLoViewOf(win); return v ? { type, from: win, libover: v.carried(), scrolls } : null; }
         if (type !== WV_PP_TAB_TYPE) { const v = P._wvSgViewOf(win); return v ? { type, from: win, suggested: v.carried(), scrolls } : null; }
         const v = P._wvPeopleViewOf(win);
         if (!v) return null;
@@ -118,7 +124,7 @@ class _PageTabsMixin {
             return null;
         }
         if (c.forms) formsPut(P, win, c.forms);
-        const t = c.people ? P._wvPeopleTabOpen(win, { index, view: c.people }) : P._wvSgOpen(win, { index, carried: c.suggested });
+        const t = c.people ? P._wvPeopleTabOpen(win, { index, view: c.people }) : c.libover ? P._wvLoOpen(win, { index, carried: c.libover }) : P._wvSgOpen(win, { index, carried: c.suggested });
         if (c.forms) formsPut(P, t ? c.from : win, null);
         if (!t) return null;
         if (c.pop) P._wvPpPopOpen(win);

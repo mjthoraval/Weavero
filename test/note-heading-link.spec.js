@@ -29,7 +29,7 @@ describe("Weavero — links to a note heading", function () {
         return wvT.waitFor(() => {
             try { wv._processNoteEditors(); } catch (e) {}
             for (const ne of doc.querySelectorAll("note-editor")) {
-                const f = ne.querySelector("iframe");
+                const f = ne.querySelector("iframe#editor-view");
                 const d = f && f.contentDocument;
                 if (d && ne.item && ne.item.id === item.id && !ne.classList.contains("note-tab")
                     && d.querySelector(".ProseMirror") && d.querySelector(".wv-fold-toggle")) {
@@ -152,7 +152,7 @@ describe("Weavero — links to a note heading", function () {
         await wv.handleZoteroURI(link);
         const lit = await wvT.waitFor(() => {
             for (const ne of doc.querySelectorAll("note-editor")) {
-                const f = ne.querySelector("iframe");
+                const f = ne.querySelector("iframe#editor-view");
                 const d = f && f.contentDocument;
                 if (!d || !ne.item || ne.item.id !== note.id || ne.classList.contains("note-tab")) continue;
                 const el = d.querySelector(".ProseMirror .wv-nn-flash");

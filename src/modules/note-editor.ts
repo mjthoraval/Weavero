@@ -35,6 +35,17 @@ import { wvSleep } from "../lib/timers";
 /** The Edit Link panel's width: 380 px, less where the note's pane is narrower. */
 const PANEL_W = "min(380px, 100% - 16px)";
 
+/** The window note page `idoc` is in, for what Weavero opens over it: a main window, or a note's own. Never Zotero's
+ *  current one: on Zotero 11 that passes over a window without a library, or whose library was not shown yet, and a menu
+ *  of a minimized window does not open. Guard: test/note-other-window.spec.js. */
+function wvNoteChromeWin(idoc: { defaultView?: { browsingContext?: { topChromeWindow?: Window | null } | null } | null } | null | undefined): Window | null {
+    try {
+        const w = idoc && idoc.defaultView && idoc.defaultView.browsingContext && idoc.defaultView.browsingContext.topChromeWindow;
+        if (w && !w.closed && w.document) return w;
+    } catch (e) {}   // ignored: a window that closes
+    return Zotero.getMainWindow();
+}
+
 class _NoteEditorMixin {
     [k: string]: any;
 
@@ -746,7 +757,7 @@ class _NoteEditorMixin {
                     if (!href) return;
                     const lp: any = wvLivePlugin();
                     if (!lp) return;
-                    if (where === "here" || !/^zotero:\/\//i.test(href)) { lp._launchURL(href, lp._wvLinkLibrary(iframe)); return; }
+                    if (where === "here" || !/^zotero:\/\//i.test(href)) { lp._launchURL(href, lp._wvLinkLibrary(iframe), iframe); return; }
                     let host: any = null;
                     try { const tw = iwin && iwin.browsingContext && iwin.browsingContext.topChromeWindow; if (tw && tw.Zotero_Tabs) host = tw; } catch (er) {}
                     Promise.resolve(lp._wvOpenTarget(host, { url: href }, where, iframe)).catch(() => {});
@@ -1096,7 +1107,7 @@ class _NoteEditorMixin {
      *  Guard: test/note-link-menu.spec.js. */
     _openNoteLinkContextMenu(anchor, idoc, screenX, screenY, at: { ne: NoteEditorEl; iframe: Element; x: number; y: number }) {
         if (!anchor) return;
-        const win = Zotero.getMainWindow();
+        const win = wvNoteChromeWin(idoc);
         if (!win) return;
         const doc = win.document;
         const popupset = doc.getElementById("zotero-pane-popupset")
@@ -1125,9 +1136,10 @@ class _NoteEditorMixin {
         } catch (e) { Zotero.debug("[Weavero] note-link menu, citation: " + wvTabSessionErrText(e)); }
 
         // Split view (tab-split.ts): the link's target beside this note, in the
-        // window the note is shown in.
+        // window the note is shown in; from a window without tabs (Zotero 10's note
+        // window), beside the main window's tab.
         try {
-            let host: any = win;
+            let host: any = Zotero.getMainWindow();
             try {
                 const tw = idoc && idoc.defaultView && idoc.defaultView.browsingContext
                     && idoc.defaultView.browsingContext.topChromeWindow;
@@ -1352,7 +1364,7 @@ class _NoteEditorMixin {
      *  the image or the second paragraph (review 2026-12-23). */
     _showLinkEditPanel(idoc, anchor, spot: WvLinkSpot, initUrl: string) {
         if (!idoc) return;
-        const win = Zotero.getMainWindow();
+        const win = wvNoteChromeWin(idoc);
         if (!win) return;
         const chromeDoc = win.document;
         const iwin = idoc.defaultView;
@@ -1685,14 +1697,14 @@ class _NoteEditorMixin {
     /** Show the URL tooltip for a note-editor link hover. Anchored
      *  to the cursor at the time the iframe-doc `mousemove` timer
      *  fired (i.e. where the user came to rest over the link).
-     *  Implemented as a XUL `<panel>` parented to the main window's
+     *  Implemented as a XUL `<panel>` parented to the note's window's
      *  popupset — the iframe is cross-doc, so direct `openPopup
      *  (anchor)` does not work; we use `openPopupAtScreen` with
      *  the captured screen coordinates. */
     _showLinkTooltipFromIframe(href, screenX, screenY, anchorEl) {
         if (!href) return;
         try {
-            const win = Zotero.getMainWindow();
+            const win = wvNoteChromeWin(anchorEl && anchorEl.ownerDocument);
             if (!win || !win.document) return;
             const doc = win.document;
             // `any` because XUL panel APIs (state, hidePopup,
@@ -1743,6 +1755,7 @@ class _NoteEditorMixin {
                     panel.hidePopup();
                 }
                 panel.openPopupAtScreen(sx, sy, false, null);
+                this._noteLinkTooltipPanel = panel;
                 this._noteLinkTooltipCurrentAnchor = anchorEl || null;
                 this._dbg("[Weavero] tooltip: open href=" + href
                     + " sx=" + sx + " sy=" + sy);
@@ -1763,11 +1776,13 @@ class _NoteEditorMixin {
             this._noteLinkTooltipAutopop = null;
         }
         try {
-            const win = Zotero.getMainWindow();
-            const doc = win && win.document;
-            const tip: any = doc && doc.getElementById("wv-note-link-tooltip-panel");
-            if (tip && tip.hidePopup) {
+            // The one shown, whatever window is in front by now; it goes with it: the note's window is not
+            // always one the disable cleans.
+            const tip = this._noteLinkTooltipPanel as (Element & { hidePopup(): void }) | null | undefined;
+            this._noteLinkTooltipPanel = null;
+            if (tip) {
                 tip.hidePopup();
+                tip.remove();
                 this._dbg("[Weavero] tooltip: hide");
             }
         } catch (e) {}

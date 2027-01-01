@@ -11,6 +11,7 @@ import { WvPpGrantSign, WvPpLine, wvPpFold } from "./people-record";
 import { wvAnrInside } from "./people-anr";
 import { WV_PP_GRANT_ROWS, WvPpGrantCard, WvPpGrantRow, WvPpPaperGrant } from "./people-grants";
 import { WvSfSel, wvSfClick, wvSfOn } from "./people-srcfilter";
+import { wvTriNext } from "./tri-state";
 
 export const WV_PP_GT_COLS = ["title", "by", "no", "years", "conn"] as const;
 export type WvPpGtCol = typeof WV_PP_GT_COLS[number];
@@ -129,11 +130,10 @@ export function wvPpGtTiles(rows: readonly WvPpGtRow[], v: WvPpGtView, year: num
         { k: "now", n: rows.filter((r) => wvPpGtRunning(r.years, year)).length, state: v.now }];
     return all.filter((t) => t.state || (t.n > 0 && t.n < rows.length));
 }
-/** The tile `k` pressed: this one alone, or left out (`alt`); again, let go. */
+/** The tile `k` pressed: this one alone, or left out (`alt`); again, let go; left out, a press brings it back. */
 export function wvPpGtPress(v: WvPpGtView, k: WvPpGtTileKey, alt: boolean): Pick<WvPpGtView, "part" | "now"> {
     if (k !== "now") return { part: wvSfClick(v.part, k, alt), now: v.now };
-    const to = alt ? "out" : "in";
-    return { part: v.part, now: v.now === to ? "" : to };
+    return { part: v.part, now: wvTriNext(v.now || null, alt) || "" };
 }
 
 /** A line of the table: a group's title (`g`) with how many rows it has and whether they show, or a grant (`r`). */

@@ -32,7 +32,7 @@
 
 import { WV_PR_BRANCH, wvPrErrText, wvPrSamePrefs } from "../lib/prefs-reset";
 import { wvBkPrefExcluded } from "../lib/backup";
-import { WV_G5_MIGRATED_PREF, WV_G5_MARK_PREF, WV_G5_SECTIONS_PREF, WV_G5_OWN_PREF, wvG5MigrationPlan, wvG5OwnPlan, wvG5SavedIsPreG5 } from "../lib/settings-g5";
+import { WV_G5_MIGRATED_PREF, WV_G5_MARK_PREF, WV_G5_SECTIONS_PREF, WV_G5_OWN_PREF, WV_LIT_TWO_PREF, wvG5MigrationPlan, wvG5OwnPlan, wvG5SavedIsPreG5, wvLitTwoPlan } from "../lib/settings-g5";
 import { wvPrUserPrefs } from "./prefs-reset";
 
 type WvPrValue = boolean | number | string;
@@ -140,10 +140,10 @@ class _SettingsMigrateMixin {
      *  goes back to what it was (`was`: migrated), set false rather than cleared as above.
      *  Settings not migrated yet are migrated now, not awaited: the caller holds the gate the
      *  copy waits for. A migration already under way reads the settings again by itself. */
-    _wvSettingsG5PutBack(was: boolean): void {
+    _wvSettingsG5PutBack(was: boolean, own = OWN_BEFORE): void {
         try { Services.prefs.getBranch(WV_PR_BRANCH).setBoolPref(WV_G5_MIGRATED_PREF, was); }
         catch (e) { Zotero.debug("[Weavero] G5 settings: the flag not put back after a failed restore: " + wvPrErrText(e)); return; }
-        try { Services.prefs.getBranch(WV_PR_BRANCH).setBoolPref(WV_G5_OWN_PREF, OWN_BEFORE); } catch (e) {}
+        try { Services.prefs.getBranch(WV_PR_BRANCH).setBoolPref(WV_G5_OWN_PREF, own); } catch (e) {}
         if (was) g5OwnStep();
         if (was || RUNNING || !this._wvSettingsG5Pending()) return;
         this._wvSettingsG5Migrate().catch((e: unknown) => { Zotero.debug("[Weavero] G5 settings migration err: " + wvPrErrText(e)); });
@@ -218,6 +218,20 @@ class _SettingsMigrateMixin {
             + "; " + (plan.off.length - rep.failed.length) + " switches off" + (rep.failed.length ? ", failed " + rep.failed.join(", ") : "")
             + (rep.path ? "; copy " + rep.path : ""));
         return rep;
+    }
+
+    /** Once: the Connections window and the Suggested tab off for who has the rest of Literature off (lib/settings-g5.ts wvLitTwoPlan).
+     *  After the G5 migration, which can switch some of the older ones off itself; not done, it is looked at again at the next start. */
+    _wvLitTwo(): void {
+        if (g5Read(WV_LIT_TWO_PREF) === true || !this._wvSettingsG5Done()) return;
+        const b = Services.prefs.getBranch(WV_PR_BRANCH), plan = wvLitTwoPlan(g5Read);
+        try {
+            if (plan.mem !== null) b.setStringPref("_g5AggOn", plan.mem);
+            for (const k of plan.off) b.setBoolPref(k, false);
+            b.setBoolPref(WV_LIT_TWO_PREF, true);
+        }
+        catch (e) { Zotero.debug("[Weavero] Literature's newer switches not settled: " + wvPrErrText(e)); return; }
+        if (plan.off.length) Zotero.debug("[Weavero] off with the rest of Literature: " + plan.off.join(", "));
     }
 
     /** init()'s first phase: the migration, on the one start of a profile that has

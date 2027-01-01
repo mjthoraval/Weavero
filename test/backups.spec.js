@@ -199,7 +199,7 @@ describe("Weavero — backups of Weavero's own data", function () {
             ["people.json", "data"], ["people-tabs.json", "session"], ["people-map-places.json", "session"],
             ["people-cache/p1abc.jsonlz4", "cache"],
             // The Suggested tab (2026-12-26): what the user is not interested in, data.
-            ["suggested.json", "data"], ["suggested-tabs.json", "session"], ["suggested/similar.jsonlz4", "cache"],
+            ["suggested.json", "data"], ["suggested-tabs.json", "session"], ["libover-tabs.json", "session"], ["suggested/similar.jsonlz4", "cache"],
             // Citing my work (2026-12-06, MJT "Keep and back it up"): the seen state, data.
             ["citing/p1abc.json", "data"],
         ];
@@ -412,6 +412,38 @@ describe("Weavero — backups of Weavero's own data", function () {
         });
     });
 
+    // Review of 30 Dec 2026: the file that names it held by another program for a moment was read as none staged.
+    it("retention: the staged one stays when the file that names it cannot be read just then", async function () {
+        await resetBackups();
+        await fixtures();
+        const day = 86400000, t0 = new Date(2030, 1, 1, 9).getTime();
+        const first = lib.wvBkFolderName(new Date(t0), "daily");
+        const names = async () => (await listOf("daily")).map((e) => e.name);
+        const io = Components.utils.getGlobalForObject(wv).IOUtils, orig = io.readUTF8, path = wv._wvBkPendingPath();
+        let refused = 0;
+        await wvT.withPref("weavero.backup.auto", true, async () => {
+            for (let i = 0; i < 7; i++) assert.isTrue((await wv._wvBkDailyCheck(t0 + i * day)).took, "daily " + i);
+            assert.isTrue((await wv._wvBkStageRestore(first, { data: true, settings: false })).ok, "staged");
+            try {
+                io.readUTF8 = async function (p, ...a) {
+                    if (p === path) { refused++; throw new DOMException("Could not open the file: access denied", "NotAllowedError"); }
+                    return orig.call(this, p, ...a);
+                };
+                assert.isTrue((await wv._wvBkDailyCheck(t0 + 7 * day)).took, "the 8th");
+            }
+            finally { io.readUTF8 = orig; }
+            try {
+                assert.isAbove(refused, 0, "fixture: refused");
+                assert.include(await names(), first, "the staged one stays");
+                await wv._wvBkPrune();
+                assert.include(await names(), first, "and at the next clean-up");
+            }
+            finally { await wv._wvBkCancelPending(); }
+            await wv._wvBkPrune();
+            assert.strictEqual((await names()).length, 7, "cancelled: seven again");
+        });
+    });
+
     it("a damaged or unfinished backup is never offered and is removed; one being written is left alone", async function () {
         await resetBackups();
         await fixtures();
@@ -496,8 +528,8 @@ describe("Weavero — backups of Weavero's own data", function () {
             const b2 = await boot(7);
             await b1.done();
             await b2.done();
-            // A start that read the state before the first one recorded the version.
-            await setLastVersion("0.0.0-wvtest");
+            // A start that read the state before the first one recorded the version, and the copy with it.
+            await wv._wvBkStatePatch({ lastVersion: "0.0.0-wvtest", lastBackup: undefined });
             const b3 = await boot(7);
             await b3.done();
         });
@@ -507,6 +539,24 @@ describe("Weavero — backups of Weavero's own data", function () {
         const st = await wv._wvBkStateRead();
         assert.strictEqual(st.lastVersion, wv._version, "the version is recorded");
         assert.strictEqual(st.lastBackup && st.lastBackup.name, up[0].name, "the last backup names the one kept");
+    });
+
+    // Review of 30 Dec 2026: the copy of the first update passed for one of the second, and what was done in between was in none.
+    it("an update made again after going back with automatic backups off: a copy of its own", async function () {
+        const X = "0.0.0-wvtest", start = async (version) => { wv._wvBkBoot(version, 7); await wv._wvBkBootPromise; await wv._wvBkSerial(async () => {}); wv._wvBkDestroy(); };
+        await resetBackups();
+        await fixtures();
+        await setLastVersion(X);
+        await wvT.withPref("weavero.backup.auto", true, () => start(wv._version));
+        assert.strictEqual((await listOf("update")).length, 1, "fixture: the first update's");
+        await wvT.withPref("weavero.backup.auto", false, () => start(X));
+        assert.strictEqual((await wv._wvBkStateRead()).lastVersion, X, "fixture: back");
+        await write(FIX, JSON.stringify({ v: "done in between" }));
+        await wvT.withPref("weavero.backup.auto", true, () => start(wv._version));
+        const up = await listOf("update");
+        assert.strictEqual(up.length, 2, "one for each update");
+        assert.deepEqual(JSON.parse(await IOUtils.readUTF8(PathUtils.join(up[0].dir, "data", FIX))), { v: "done in between" });
+        assert.strictEqual((await wv._wvBkStateRead()).lastBackup.name, up[0].name);
     });
 
     // Review r3 (2026-12-23), finding 7: the version was recorded before the copy, and nothing
@@ -599,6 +649,35 @@ describe("Weavero — backups of Weavero's own data", function () {
             assert.strictEqual(keepDaily(), 11, "settings untouched");
         }
         finally { clearKeep(); }
+    });
+
+    // The outline evaluation tool left in 1.4.0 (MJT 2026-12-30): nothing reads or writes its file, which is the user's.
+    it("outline-eval.json, of the removed evaluation tool: a start leaves it, a backup holds it, and an older version's backup brings it back", async function () {
+        const OE = "outline-eval.json";
+        const TEXT = JSON.stringify({ producer: "weavero", schemaVersion: 2, cases: { "1:SPECKEY1": { verdict: "good", source: "extracted", snapshot: [{ title: "Introduction", items: [] }] } },
+            classifications: { "1:SPECKEY1": { source: "extracted", flags: ["spacing"] } } }, null, 1);
+        await resetBackups();
+        await fixtures();
+        await write(OE, TEXT);
+        const b0 = await boot(1);
+        await b0.done();
+        assert.strictEqual(await readText(OE), TEXT, "a start: byte for byte");
+        const r = await wv._wvBackupNow("manual", { quiet: true });
+        assert.isTrue(r.ok, "backed up: " + r.error);
+        assert.strictEqual(await IOUtils.readUTF8(PathUtils.join(r.dir, "data", OE)), TEXT, "in the backup");
+        // As 1.3.9 made it: its version in the manifest, and the marker of that manifest.
+        const mf = PathUtils.join(r.dir, "manifest.json");
+        const m = JSON.parse(await IOUtils.readUTF8(mf));
+        m.weaveroVersion = "1.3.9";
+        await IOUtils.writeUTF8(mf, JSON.stringify(m));
+        await IOUtils.writeUTF8(PathUtils.join(r.dir, "complete.sha256"), await lib.wvBkSha256(await IOUtils.read(mf)));
+        await IOUtils.remove(at(OE));
+        const st = await wv._wvBkStageRestore(r.name, { data: true, settings: false });
+        assert.isTrue(st.ok, "staged: " + st.problem);
+        const b1 = await boot(1);
+        await b1.done();
+        await assertRestored(r.name, "the restore");
+        assert.strictEqual(await readText(OE), TEXT, "back, byte for byte");
     });
 
     // The other way a store's file changes under Weavero: the guard of lib/store.ts must take a restored file as its own.
@@ -807,6 +886,9 @@ describe("Weavero — backups of Weavero's own data", function () {
             await IOUtils.setPermissions(path, 0o000);
             await wv._wvBkStatePatch({ pendingDone: 7 });
             assert.strictEqual((await wv._wvBkStateRead()).pendingDone, 7, "a restore that is over is recorded all the same");
+            await IOUtils.setPermissions(path, 0o000);
+            await wv._wvBkStatePatch({ pendingOffBefore: 9 });
+            assert.strictEqual((await wv._wvBkStateRead()).pendingOffBefore, 9, "and one called off without being read");
             // Read at the second try: nothing lost.
             await wv._wvBkStateWrite({ lastVersion: "1.0" });
             await IOUtils.setPermissions(path, 0o000);
@@ -866,6 +948,51 @@ describe("Weavero — backups of Weavero's own data", function () {
             await assertRestoredData("in the backup");   // the same backup, asked for again
         });
 
+        // Not on Windows: no permission there makes a file its owner cannot read.
+        it("nor read, at the start: called off for good, and the same backup asked for again comes back", async function () {
+            if (Zotero.isWin) this.skip();
+            const p = wv._wvBkPendingPath(), had = Object.prototype.hasOwnProperty.call(wv, "_wvBkNotifyRestore"), orig = wv._wvBkNotifyRestore, said = [];
+            wv._wvBkNotifyRestore = (r) => { said.push(r.ok); };
+            try {
+                await IOUtils.setPermissions(p, 0o000);
+                await start();
+                assert.isTrue(await IOUtils.exists(p), "fixture: its file is still there");
+                assert.deepEqual(said, [false], "said: not restored");
+                await IOUtils.setPermissions(p, 0o644);
+                assert.isNull(await wv._wvBkPendingRead(), "Settings shows none waiting");
+                await write(FIX, text("done since"));
+                await start();
+                await assertRestoredData("done since");
+                assert.deepEqual(said, [false], "the next start has nothing to say");
+                await free(); free = null;
+                // The computer's clock set back since: what is asked for now is not taken for the one called off.
+                await wv._wvBkStatePatch({ pendingOffBefore: Date.now() + 3600000 });
+                assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok);
+                assert.isNotNull(await wv._wvBkPendingRead(), "waiting for the next start");
+                await start();
+                await assertRestoredData("in the backup");
+                assert.deepEqual(said, [false, true]);
+            }
+            finally { if (had) wv._wvBkNotifyRestore = orig; else delete wv._wvBkNotifyRestore; }
+        });
+
+        // Asked for at noon, the computer's clock set back an hour, then the start that cannot read it.
+        it("nor read, at the start, the clock set back since it was asked for: called off for good too", async function () {
+            if (Zotero.isWin) this.skip();
+            const p = wv._wvBkPendingPath(), later = Date.now() + 3600000, d = JSON.parse(await IOUtils.readUTF8(p));
+            await IOUtils.writeUTF8(p, JSON.stringify(Object.assign(d, { stagedAt: later })));
+            await IOUtils.setModificationTime(p, later);
+            await IOUtils.setPermissions(p, 0o000);
+            await start();
+            await start();   // and once more: the mark of the first is not taken back
+            await IOUtils.setPermissions(p, 0o644);
+            assert.strictEqual(JSON.parse(await IOUtils.readUTF8(p)).stagedAt, later, "fixture: its file is still there");
+            assert.isNull(await wv._wvBkPendingRead(), "none waiting");
+            await write(FIX, text("done since"));
+            await start();
+            await assertRestoredData("done since");
+        });
+
         it("cancelled: it does not run at the next start", async function () {
             const said = await wv._wvBkCancelPending();
             assert.isTrue(await IOUtils.exists(wv._wvBkPendingPath()), "fixture: its file is still there");
@@ -877,6 +1004,171 @@ describe("Weavero — backups of Weavero's own data", function () {
         });
 
         const assertRestoredData = async (v) => assert.strictEqual(await readText(FIX), text(v));
+    });
+
+    // Review of 30 Dec 2026: the start had read the staged restore already, and went on with it.
+    describe("Settings used while a start is restoring", () => {
+        const C = JSON.stringify({ v: "C" });
+        /** `ask` while a start restores the backup it answers with, held before its first write. */
+        const meanwhile = async (ask) => {
+            await resetBackups();
+            await fixtures();
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            await write(FIX, C);
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvBkCreateNow"), orig = wv._wvBkCreateNow;
+            let go = () => {};
+            const held = new Promise((r) => { go = () => r(undefined); });
+            wv._wvBkCreateNow = async function (why, o) { if (why === "pre-restore") await held; return orig.call(this, why, o); };
+            try {
+                const b = await boot(1), asked = ask(b1);
+                await Promise.race([asked, wvT.sleep(500)]);   // fixed-wait: an answer given before the restore's end is the fault
+                assert.strictEqual(await readText(FIX), C, "fixture: not written yet");
+                go();
+                const said = await asked;
+                await b.done();
+                await wv._wvBkSerial(async () => {});
+                return { b1, said };
+            }
+            finally { go(); if (own) wv._wvBkCreateNow = orig; else delete wv._wvBkCreateNow; }
+        };
+        it("Cancel Restore: not said cancelled when it came back all the same", async () => {
+            const { b1, said } = await meanwhile(() => wv._wvBkCancelPending());
+            assert.notStrictEqual(await readText(FIX), C, "restored");
+            await assertRestored(b1.name, "the restore");
+            assert.deepEqual(said, { restored: b1.name });
+        });
+        it("Cancel Restore, and that start does not end: still to come, its file left", async () => {
+            let there = false;
+            const { said } = await meanwhile(async () => {
+                const r = await wv._wvBkCancelPending(100);
+                there = await IOUtils.exists(wv._wvBkPendingPath());
+                return r;
+            });
+            assert.deepEqual([said, there], ["starting", true]);
+        });
+        it("Cancel Restore, and that start could not restore it: cancelled", async () => {
+            const { said } = await meanwhile(async (b1) => {
+                const r = wv._wvBkCancelPending();
+                await IOUtils.writeUTF8(PathUtils.join(b1.dir, "data", FIX), JSON.stringify({ v: "A", list: [1, 2, 4] }));   // read again as it is written
+                return r;
+            });
+            assert.strictEqual(await readText(FIX), C, "as it was");
+            assert.isTrue(said);
+            assert.isFalse(await IOUtils.exists(wv._wvBkPendingPath()));
+        });
+        it("another backup chosen: it waits for the next start, not taken away with the first one", async () => {
+            const { b1, said } = await meanwhile((b) => wv._wvBkStageRestore(b.name, { data: true, settings: false }));
+            try {
+                assert.isTrue(said.ok);
+                assert.strictEqual((await wv._wvBkPendingRead() || {}).name, b1.name, "staged");
+            }
+            finally { await wv._wvBkCancelPending(); }
+        });
+        // The same loss, at a start that could not read the staged restore: it calls it off, and takes its file away.
+        /** `ask` while a start calls off a restore it could not read, held before it does. */
+        const unread = async (ask) => {
+            await resetBackups();
+            await fixtures();
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            await write(FIX, C);
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+            const orig = wv._wvBkPendingUnread;
+            let go = () => {};
+            const held = new Promise((r) => { go = () => r(undefined); });
+            wv._wvBkPendingReadSync = () => { throw new Error("refused"); };
+            wv._wvBkPendingUnread = async function (...a) { await held; return orig.apply(this, a); };
+            try {
+                const b = await boot(1), asked = ask(b1);
+                await Promise.race([asked, wvT.sleep(500)]);   // fixed-wait: an answer given before the start's end is the fault
+                go();
+                const said = await asked;
+                await b.done();
+                await wv._wvBkSerial(async () => {});
+                assert.strictEqual(await readText(FIX), C, "fixture: nothing restored");
+                return { b1, said };
+            }
+            finally { go(); delete wv._wvBkPendingUnread; delete wv._wvBkPendingReadSync; }
+        };
+        it("a start that could not read the restore, and a backup chosen meanwhile: it waits for the next start", async () => {
+            const { b1, said } = await unread((b) => wv._wvBkStageRestore(b.name, { data: true, settings: false }));
+            try {
+                assert.isTrue(said.ok);
+                assert.strictEqual((await wv._wvBkPendingRead() || {}).name, b1.name, "staged");
+            }
+            finally { await wv._wvBkCancelPending(); }
+        });
+        it("a start that could not read the restore, and Cancel Restore meanwhile: cancelled; past its limit, not", async () => {
+            assert.isTrue((await unread(() => wv._wvBkCancelPending())).said);
+            assert.isFalse(await IOUtils.exists(wv._wvBkPendingPath()));
+            assert.strictEqual((await unread(() => wv._wvBkCancelPending(100))).said, "starting");
+        });
+        it("in Settings opened meanwhile: drawn again when that start ends", async function () {
+            await resetBackups();
+            await fixtures();
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+            const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
+            assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
+            let over = () => {};
+            wv._wvBkBootRestoring = { work: new Promise((r) => { over = () => r(undefined); }), pending: { name: b1.name } };
+            const pw = Zotero.Utilities.Internal.openPreferences("general");
+            try {
+                const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find((k) => /weavero@mjthoraval/.test(k));
+                assert.ok(await wvT.waitFor(() => !!paneID(), 10000, 50), "Weavero's pane registered");
+                await pw.Zotero_Preferences.navigateToPane(paneID());
+                const el = (id) => pw.document.getElementById(id);
+                assert.ok(await wvT.waitFor(() => el("wv-bk-block") && el("wv-bk-block").getAttribute("data-wv-bound") === "true", 15000, 50), "bound");
+                assert.isFalse(/** @type {any} */ (el("wv-bk-pending")).hidden, "fixture: shown as waiting");
+                await IOUtils.remove(wv._wvBkPendingPath());   // as that start does at its end
+                wv._wvBkBootRestoring = null;
+                over();
+                assert.ok(await wvT.waitFor(() => /** @type {any} */ (el("wv-bk-pending")).hidden, 5000, 50), "no more");
+            }
+            finally {
+                wv._wvBkBootRestoring = null;
+                over();
+                try { pw.close(); } catch (e) {}
+                await wvT.waitFor(() => !prefsOpen(), 8000, 50);
+                await wv._wvBkCancelPending();
+            }
+        });
+        it("in Settings: the button waits for the answer, and what came back is said", async function () {
+            await resetBackups();
+            await fixtures();
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+            const prefsOpen = () => Services.wm.getEnumerator("zotero:pref").hasMoreElements();
+            assert.ok(await wvT.waitFor(() => !prefsOpen(), 8000, 50), "no Settings window left from an earlier spec");
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvBkCancelPending"), orig = wv._wvBkCancelPending;
+            let answer = (_v) => {};
+            wv._wvBkCancelPending = () => new Promise((r) => { answer = r; });
+            const pw = Zotero.Utilities.Internal.openPreferences("general");
+            try {
+                const paneID = () => [...pw.Zotero_Preferences.panes.keys()].find((k) => /weavero@mjthoraval/.test(k));
+                assert.ok(await wvT.waitFor(() => !!paneID(), 10000, 50), "Weavero's pane registered");
+                await pw.Zotero_Preferences.navigateToPane(paneID());
+                const el = (id) => pw.document.getElementById(id);
+                assert.ok(await wvT.waitFor(() => el("wv-bk-block") && el("wv-bk-block").getAttribute("data-wv-bound") === "true", 15000, 50), "bound");
+                const btn = /** @type {any} */ (el("wv-bk-pending-cancel")), said = () => plain(el("wv-bk-status").textContent || "");
+                btn.click();
+                assert.ok(await wvT.waitFor(() => btn.disabled, 5000, 50), "busy");
+                answer("starting");
+                assert.ok(await wvT.waitFor(() => !btn.disabled, 5000, 50), "free again");
+                assert.strictEqual(said(), plain(lib.wvStr("weavero-pref-backups-cancel-starting", null, null)), "the start has not ended");
+                btn.click();
+                assert.ok(await wvT.waitFor(() => btn.disabled, 5000, 50), "busy, asked again");
+                answer({ restored: b1.name });
+                assert.ok(await wvT.waitFor(() => !btn.disabled, 5000, 50), "free again");
+                assert.strictEqual(said(), plain(lib.wvStr("weavero-backups-restored", { date: wv._wvBkDateText(lib.wvBkParseName(b1.name).at) }, null)));
+            }
+            finally {
+                if (own) wv._wvBkCancelPending = orig; else delete wv._wvBkCancelPending;
+                try { pw.close(); } catch (e) {}
+                await wvT.waitFor(() => !prefsOpen(), 8000, 50);
+                await wv._wvBkCancelPending();
+            }
+        });
     });
 
     // Real restores, 2026-12-23: the session current at the backup was current again, over the windows of another one,
@@ -924,6 +1216,341 @@ describe("Weavero — backups of Weavero's own data", function () {
             assert.deepEqual(JSON.parse(await readText(SW)), { version: 1, windows: then.windows.map((x) => Object.assign({}, x, { putBack: true })) });
         }
         finally { if (was === null) await IOUtils.remove(at(SW), { ignoreAbsent: true }); else await write(SW, was); }
+    });
+
+    // A restore that fails halfway puts back what was there, from the copy made just before. That copy unreadable, or the
+    // putting back refused, the notice said all the same that data and settings were as before (the master, 2026-12-29).
+    describe("a staged restore that stops halfway", () => {
+        const C = JSON.stringify({ v: "C" }), D = JSON.stringify({ v: "D" });
+        /** Backup b1 staged over `C` and `D`; the restore's `at`th write is refused, after `then(the undo copy's folder)`; `on`: and
+         *  every one after it. What it recorded. */
+        const halfway = async (atWrite, then, on = false) => {
+            await resetBackups();
+            await fixtures();
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            assert.isTrue(b1.ok, "backed up: " + b1.error);
+            await write(FIX, C);
+            await write(FIX_NEST, D);
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvBkWriteStore"), orig = wv._wvBkWriteStore;
+            let n = 0;
+            wv._wvBkWriteStore = async function (rel, bytes) {
+                if (++n < atWrite || (n > atWrite && !on)) return orig.call(this, rel, bytes);
+                if (then && n === atWrite) await then((await listOf("pre-restore"))[0].dir);
+                throw new Error("refused");
+            };
+            try { const b = await boot(1); await b.done(); }
+            finally { if (own) wv._wvBkWriteStore = orig; else delete wv._wvBkWriteStore; }
+            const r = (await wv._wvBkStateRead()).lastRestore;
+            assert.isAtLeast(n, atWrite, "fixture: a write was refused");
+            assert.isFalse(r.ok, "fixture: the restore failed");
+            return { r, b1 };
+        };
+        const spoil = (dir) => IOUtils.writeUTF8(PathUtils.join(dir, "data", FIX), "{\"damaged\":1}");
+        const now = async () => [await readText(FIX), await readText(FIX_NEST)];
+        /** The lines of the notice about `r`, told from any other by its line `with_`; without it, by the notice's id. */
+        const toast = async (r, with_ = "") => {
+            const said = [], own = Object.prototype.hasOwnProperty.call(wv, "_wvToast") ? wv._wvToast : null;
+            wv._wvToast = (_title, l, o) => { if (with_ ? l.map(plain).includes(plain(with_)) : o && o.id === "wv-bk-toast") said.push(l.map(plain)); };
+            try {
+                notices.filter(([k]) => k === "_wvBkNotifyRestore")[0][2].call(wv, r);   // the plugin's, which the other cases hold back
+                assert.isOk(await wvT.waitFor(() => said.length > 0, 8000), "said");
+            }
+            finally { if (own) wv._wvToast = own; else delete wv._wvToast; }
+            return said[0];
+        };
+        const lines = async (r) => (await toast(r, r.problem)).slice(0, -1);
+        const str = (id, args) => plain(lib.wvStr(id, args, null));
+        const dateOf = (b) => wv._wvBkDateText(lib.wvBkParseName(b.name).at);
+
+        const kept = (dir) => IOUtils.exists(PathUtils.join(dir, "keep"));
+
+        it("put back from the copy made just before: as it was, and said so; that copy is marked to stay before the first write, and only while it is needed", async function () {
+            let marked = false;
+            const { r, b1 } = await halfway(2, async (dir) => { marked = await kept(dir); });
+            assert.isTrue(marked, "marked while the restore writes");
+            assert.isFalse(await kept(PathUtils.join(bk, r.pre)), "put back: like the other backups again");
+            assert.deepEqual(await now(), [C, D]);
+            assert.isNotOk(r.half);
+            assert.deepEqual(await lines(r), [str("weavero-backups-restore-failed", { date: dateOf(b1) })]);
+        });
+        it("that copy damaged: said as it is, its folder named and kept", async function () {
+            const { r, b1 } = await halfway(2, spoil);
+            assert.notDeepEqual(await now(), [C, D], "fixture: half of the backup is there");
+            assert.isTrue(r.half, "recorded");
+            assert.isOk(r.pre);
+            const said = await lines(r);
+            assert.deepEqual(said, [str("weavero-backups-restore-half", { date: dateOf(b1) }), str("weavero-backups-restore-half-kept", { folder: r.pre })]);
+            assert.include(said[1], r.pre);
+            const dir = PathUtils.join(bk, r.pre);
+            assert.strictEqual((await wv._wvBkStageRestore(r.pre, {})).problem, "damaged-kept");
+            assert.strictEqual((await wv._wvBkSourceOf(r.pre)).problem, "damaged-kept");
+            // A file short: the list's quick check sees it too, and removes any other such backup.
+            await IOUtils.remove(PathUtils.join(dir, "data", FIX));
+            await wv._wvBkPrune();
+            assert.strictEqual(await IOUtils.readUTF8(PathUtils.join(dir, "data", ...FIX_NEST.split("/"))), D, "what was there is still in it");
+        });
+        it("nothing written yet: as it was, that copy damaged or not", async function () {
+            const { r } = await halfway(1, spoil);
+            assert.deepEqual(await now(), [C, D]);
+            assert.isNotOk(r.half);
+        });
+        it("nothing was there before, so no copy: what was written is taken out, and nothing else", async function () {
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvBkCreateNow"), orig = wv._wvBkCreateNow;
+            wv._wvBkCreateNow = function (why, o) { return why === "pre-restore" ? Promise.resolve({ ok: true, dir: null, name: null, empty: true }) : orig.call(this, why, o); };
+            try {
+                const { r } = await halfway(2, null);
+                assert.deepEqual(await now(), [C, null], "the one written first is gone (by name: the nested one), the other untouched");
+                assert.isNotOk(r.half);
+            }
+            finally { if (own) wv._wvBkCreateNow = orig; else delete wv._wvBkCreateNow; }
+        });
+        it("every write refused from the second on (a full disk): that copy stays through the clean-up, and once it is restored it is like the others", async function () {
+            const { r } = await halfway(2, null, true);
+            assert.isTrue(r.half);
+            const dir = PathUtils.join(bk, r.pre);
+            assert.isTrue(await kept(dir), "kept");
+            assert.isTrue((await wv._wvBkStageRestore(r.pre, { data: true, settings: false })).ok, "staged");
+            const b = await boot(1); await b.done();
+            await assertRestored(r.pre, "the copy named in the notice");
+            assert.deepEqual(await now(), [C, D]);
+            assert.isFalse(await kept(dir), "not needed any more");
+        });
+        it("that copy cannot be marked to stay: nothing is restored", async function () {
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvBkKeep"), orig = wv._wvBkKeep;
+            await resetBackups();
+            await fixtures();
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            await write(FIX, C);
+            await write(FIX_NEST, D);
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+            wv._wvBkKeep = () => Promise.reject(new Error("refused"));
+            try { const b = await boot(1); await b.done(); }
+            finally { if (own) wv._wvBkKeep = orig; else delete wv._wvBkKeep; }
+            const r = (await wv._wvBkStateRead()).lastRestore;
+            assert.deepEqual([r.ok, !!r.half, ...await now()], [false, false, C, D]);
+            assert.include(r.problem, "backup first");
+        });
+        // Zotero ended in the middle of the restore: its first file is the backup's, and the copy of before is there, marked.
+        const ended = async (settings = false, noDefault = "") => {
+            const prefs = Services.prefs.getBranch("extensions.zotero.weavero.");
+            await resetBackups();
+            await fixtures();
+            if (settings) setKeep(5);
+            if (noDefault) prefs.setStringPref(noDefault, "x");   // in the backup alone
+            const A = await readText(FIX), b1 = await wv._wvBackupNow("manual", { quiet: true });
+            await write(FIX, C);
+            await write(FIX_NEST, D);
+            if (settings) setKeep(12);
+            if (noDefault) prefs.clearUserPref(noDefault);
+            assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings })).ok, "staged");
+            if (settings) {
+                wv._wvBkBootAsync = async () => {};   // ended there: the settings are the backup's already
+                try { wv._wvBkBoot(wv._version, 1); await wv._wvBkBootPromise; } finally { delete wv._wvBkBootAsync; wv._wvBkDestroy(); }
+                assert.strictEqual(keepDaily(), 5, "fixture: applied");
+            }
+            const pre = await wv._wvBkCreateNow("pre-restore", { skipEmpty: true });
+            assert.isTrue(pre.ok, "fixture: the copy of before");
+            await IOUtils.writeUTF8(PathUtils.join(pre.dir, "keep"), String(JSON.parse(await IOUtils.readUTF8(wv._wvBkPendingPath())).stagedAt));
+            await write(FIX, A);
+            return { b1, pre };
+        };
+        it("Zotero ended while it was restoring: the next start goes on, and the undo copy is the one from before", async function () {
+            const { b1, pre } = await ended();
+            const b = await boot(1); await b.done();
+            await assertRestored(b1.name, "done at the second start");
+            const r = (await wv._wvBkStateRead()).lastRestore;
+            assert.strictEqual(r.pre, pre.name, "not a copy of the half restored files");
+            assert.strictEqual((await listOf("pre-restore")).length, 1);
+            assert.strictEqual(await IOUtils.readUTF8(PathUtils.join(pre.dir, "data", FIX)), C);
+            assert.isFalse(await kept(pre.dir), "done: like the others");
+        });
+        it("Zotero ended while it was restoring, and the next start cannot go on: as before the restore, and said so", async function () {
+            const { b1, pre } = await ended();
+            await IOUtils.writeUTF8(PathUtils.join(b1.dir, "data", FIX), "{\"damaged\":1}");
+            const b = await boot(1); await b.done();
+            const r = (await wv._wvBkStateRead()).lastRestore;
+            assert.deepEqual([r.ok, !!r.half, r.pre, ...await now()], [false, false, pre.name, C, D]);
+        });
+        it("the same with settings, and the backup's cannot be read any more: the user's own are back too", async function () {
+            try {
+                const { b1, pre } = await ended(true);
+                await IOUtils.writeUTF8(PathUtils.join(b1.dir, "settings.json"), "{\"damaged\":1}");
+                const b = await boot(1); await b.done();
+                const r = (await wv._wvBkStateRead()).lastRestore;
+                assert.deepEqual([r.ok, !!r.half, r.pre, ...await now()], [false, false, pre.name, C, D]);
+                assert.strictEqual(keepDaily(), 12, "as before the restore");
+            }
+            finally { clearKeep(); }
+        });
+        // The second start: b1 damaged, so it cannot go on. What it recorded, and the settings then.
+        const failed = async (b1) => {
+            await spoil(b1.dir);
+            const b = await boot(1); await b.done();
+            const r = (await wv._wvBkStateRead()).lastRestore;
+            return [r.ok, !!r.half, keepDaily()];
+        };
+        const BEFORE = () => PathUtils.join(bk, "restore-before.json");
+        it("the settings of before held for a moment as the next start begins: read again, and put back", async function () {
+            const orig = Zotero.File.getContents;
+            try {
+                const { b1 } = await ended(true);
+                let n = 0;
+                Zotero.File.getContents = function (/** @type {any} */ f, ...a) { if (String(f && f.path || f).endsWith("restore-before.json")) { n++; throw new Error("held"); } return orig.call(this, f, ...a); };
+                assert.deepEqual(await failed(b1), [false, false, 12]);
+                assert.strictEqual(n, 1, "fixture: refused once");
+                assert.isFalse(await IOUtils.exists(BEFORE()), "not needed any more");
+            }
+            finally { Zotero.File.getContents = orig; clearKeep(); }
+        });
+        it("the settings of before refused for good: said half done, and their file stays", async function () {
+            if (Zotero.isWin) this.skip();   // no such refusal by a file's permissions there
+            try {
+                const { b1 } = await ended(true);
+                await IOUtils.setPermissions(BEFORE(), 0, false);
+                assert.deepEqual((await failed(b1)).slice(0, 2), [false, true]);
+                assert.isTrue(await IOUtils.exists(BEFORE()), "kept");
+            }
+            finally { await IOUtils.remove(BEFORE(), { ignoreAbsent: true }); clearKeep(); }
+        });
+        it("a text setting without a default that only the backup had: emptied when the settings are put back, so it can be saved again", async function () {
+            const K = "wvTestBkBefore" + Date.now(), prefs = Services.prefs.getBranch("extensions.zotero.weavero.");
+            try {
+                const { b1 } = await ended(true, K);
+                assert.strictEqual(prefs.getStringPref(K, "-"), "x", "fixture: brought by the first start");
+                assert.deepEqual(await failed(b1), [false, false, 12]);
+                assert.strictEqual(prefs.getStringPref(K, "-"), "");
+            }
+            finally { prefs.clearUserPref(K); clearKeep(); }
+        });
+        /** Two starts of one restore: what `wv[name]` finds at the second, before it answers. */
+        const during = async (name, look) => {
+            const own = Object.prototype.hasOwnProperty.call(wv, name), orig = wv[name];
+            wv[name] = async function (...a) { await look(...a); return orig.apply(this, a); };
+            try { const b = await boot(1); await b.done(); }
+            finally { if (own) wv[name] = orig; else delete wv[name]; }
+        };
+        it("Zotero ended while it was restoring: the stores wait from the moment the copy of before is found, however long its reading takes", async function () {
+            const { pre } = await ended();
+            const putting = [];
+            await during("_wvBkValidate", (dir, full) => { if (dir === pre.dir && full) putting.push(wv._wvBkBootPutting); });
+            assert.isAtLeast(putting.length, 1, "fixture: read again");
+            assert.isTrue(putting.every((x) => x === true), JSON.stringify(putting));
+        });
+        it("the copy of before stays marked, and the settings of before stay, until the staged restore's file is gone", async function () {
+            try {
+                const { pre } = await ended(true), before = PathUtils.join(bk, "restore-before.json");
+                let then = null;
+                await during("_wvBkPendingGone", async () => { then = [await kept(pre.dir), await IOUtils.exists(before)]; });
+                assert.deepEqual(then, [true, true], "before");
+                assert.deepEqual([await kept(pre.dir), await IOUtils.exists(before)], [false, false], "after");
+            }
+            finally { clearKeep(); }
+        });
+        it("Zotero ended while it was restoring, and the copy of before is not whole: the restore goes on, and that copy stays and is the one named", async function () {
+            const { b1, pre } = await ended();
+            await spoil(pre.dir);
+            const b = await boot(1); await b.done();
+            await assertRestored(b1.name, "done at the second start");
+            await wv._wvBkPrune();
+            assert.deepEqual([(await wv._wvBkStateRead()).lastRestore.pre, await kept(pre.dir)], [pre.name, true]);
+        });
+        it("the same, and the restore cannot go on: said half done, with that copy's name", async function () {
+            const { b1, pre } = await ended();
+            await spoil(pre.dir);
+            await spoil(b1.dir);
+            const b = await boot(1); await b.done();
+            const r = (await wv._wvBkStateRead()).lastRestore;
+            assert.deepEqual([r.ok, !!r.half, r.pre, await kept(pre.dir)], [false, true, pre.name, true]);
+        });
+        it("Zotero ended while it was restoring, and the staged restore cannot be read at the next start: said half done, with the copy's name", async function () {
+            const { pre } = await ended(true);
+            wv._wvBkPendingReadSync = () => { throw new Error("refused"); };
+            try {
+                const b = await boot(1); await b.done();
+                const r = (await wv._wvBkStateRead()).lastRestore;
+                assert.deepEqual([r.ok, !!r.half, r.pre, await kept(pre.dir)], [false, true, pre.name, true]);
+                assert.strictEqual(keepDaily(), 12, "the user's own settings are back");
+                assert.isFalse(await IOUtils.exists(BEFORE()), "not needed any more");
+            }
+            finally { delete wv._wvBkPendingReadSync; clearKeep(); }
+        });
+        it("a file too large for a backup, so in no copy, is never written over", async function () {
+            await resetBackups();
+            await fixtures();
+            const b1 = await wv._wvBackupNow("manual", { quiet: true }), size = lib.WV_BK_FILE_CAP + 1;
+            await IOUtils.write(at(FIX), new Uint8Array(size));
+            await write(FIX_NEST, D);
+            try {
+                // The list before it: the file is here, and stops it; the settings alone can be restored.
+                const src = await wv._wvBkSourceOf(b1.name), list = await wv._wvBkPreview(src), row = list.lines.map(plain).filter((l) => l.startsWith(FIX + ":"));
+                assert.lengthOf(row, 1);
+                assert.notInclude(row[0], str("weavero-backups-diff-file-added"), "it is here now");
+                assert.include(row[0], str("weavero-backups-diff-file-not-copied"));
+                assert.deepEqual([list.blocked, (await wv._wvBkPreview(src, { data: false })).blocked], [true, false]);
+                assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+                const b = await boot(1); await b.done();
+                const r = (await wv._wvBkStateRead()).lastRestore;
+                assert.deepEqual([r.ok, !!r.half, (await IOUtils.stat(at(FIX))).size, await readText(FIX_NEST)], [false, false, size, D]);
+                assert.include(r.problem, FIX);
+                const notice = await toast(r);
+                assert.isFalse(notice.some((l) => l.includes("not in the copy")), "none of the code's own words: " + notice.join(" | "));
+                const one = str("weavero-backups-restore-too-large", { date: dateOf(b1), file: FIX });
+                assert.deepEqual(notice, [one], "the notice is one sentence");
+                assert.deepEqual(wv._wvBkNotDoneText(r, dateOf(b1)).map(plain), [one], "the same for Settings");
+                assert.include(one, FIX);
+            }
+            finally { await IOUtils.remove(at(FIX), { ignoreAbsent: true }); }
+        });
+        it("the copy made before a restore goes back over a file that is too large to copy now; a restore does not", async function () {
+            await resetBackups();
+            await fixtures();
+            const had = await readText(FIX), size = lib.WV_BK_FILE_CAP + 1;
+            const pre = await wv._wvBackupNow("pre-restore", { quiet: true }), v = await wv._wvBkValidate(pre.dir, true);
+            assert.isTrue(v.ok, "fixture: a whole copy");
+            await IOUtils.write(at(FIX), new Uint8Array(size));
+            try {
+                let said = "";
+                try { await wv._wvBkPutData(pre.dir, v.manifest, false); } catch (e) { said = String(e); }
+                assert.include(said, FIX, "a restore stops at it");
+                assert.strictEqual((await IOUtils.stat(at(FIX))).size, size, "and leaves it");
+                await wv._wvBkPutData(pre.dir, v.manifest, true);
+                assert.strictEqual(await readText(FIX), had, "put back: the file of before");
+            }
+            finally { await IOUtils.remove(at(FIX), { ignoreAbsent: true }); }
+        });
+        it("a backup damaged after it was chosen: the notice names its file in plain words", async function () {
+            for (const word of ["size", "hash"]) {   // another length, and the same
+                await resetBackups();   // a copy of its own: a start removes a damaged one
+                await fixtures();
+                const b1 = await wv._wvBackupNow("manual", { quiet: true }), file = PathUtils.join(b1.dir, "data", FIX);
+                assert.deepEqual(await wv._wvBkStageRestore(b1.name, { data: true, settings: false }), { ok: true }, "staged, " + word);
+                await IOUtils.writeUTF8(file, word === "size" ? "{\"damaged\":1}" : (await IOUtils.readUTF8(file)).slice(0, -1) + " ");
+                const b = await boot(1); await b.done();
+                const r = (await wv._wvBkStateRead()).lastRestore, notice = await toast(r);
+                assert.strictEqual(r.problem, word + " " + FIX, "fixture");
+                assert.isFalse(notice.some((l) => l.includes(word + " ")), "none of the code's own words: " + notice.join(" | "));
+                assert.deepEqual(notice, [str("weavero-backups-restore-failed", { date: dateOf(b1) }), str("weavero-backups-restore-file", { file: FIX })]);
+            }
+        });
+        it("a backup that cannot be read, or not removed, is not said removed", async function () {
+            await resetBackups();
+            await fixtures();
+            const b1 = await wv._wvBackupNow("manual", { quiet: true });
+            /** @type {Array<[string, any]>} */ const refused = [["_wvBkValidate", { ok: false, problem: "read x", damaged: false }], ["_wvBkDropDamaged", "held"]];
+            for (const [name, answer] of refused) {
+                if (name === "_wvBkDropDamaged") await IOUtils.writeUTF8(PathUtils.join(b1.dir, "data", FIX), "{\"damaged\":1}");
+                const own = Object.prototype.hasOwnProperty.call(wv, name), orig = wv[name];
+                wv[name] = () => Promise.resolve(answer);
+                try {
+                    assert.strictEqual((await wv._wvBkStageRestore(b1.name, {})).problem, "unreadable", name);
+                    assert.strictEqual((await wv._wvBkSourceOf(b1.name)).problem, "unreadable", name);
+                }
+                finally { if (own) wv[name] = orig; else delete wv[name]; }
+                assert.isTrue(await IOUtils.exists(b1.dir));
+            }
+            assert.strictEqual(plain(wv._wvBkProblemText("unreadable")), str("weavero-backups-unreadable"));
+        });
     });
 
     it("the restore's notice says to choose a session only when sessions came back", async () => {
@@ -1470,7 +2097,7 @@ describe("Weavero — backups of Weavero's own data", function () {
     });
 
     it("settings: this installation's state is never copied; a restore sets and clears, and keeps a pref Gecko could not create again", () => {
-        for (const k of ["_prefsCollapsed", "_reopenOnInit", "nextWindowId", "windowsTransferred", "windowTitlesMigrated", "defaultChildMigrated", "defaultChildLegacyPending"]) {
+        for (const k of ["_prefsCollapsed", "_reopenOnInit", "nextWindowId", "windowsTransferred", "windowTitlesMigrated", "defaultChildMigrated", "defaultChildLegacyPending", "appLinkPromptsSkipped", "appLinkHandlersSkipped"]) {
             assert.isTrue(lib.wvBkPrefExcluded(k), k);
         }
         for (const k of ["tabGroups", "pinnedTabs", "backup.keepDaily", "enableFeeds", "defaultChildLegacyChoice"]) assert.isFalse(lib.wvBkPrefExcluded(k), k);
@@ -1489,7 +2116,11 @@ describe("Weavero — backups of Weavero's own data", function () {
             const wasSample = B.prefHasUserValue(SAMPLE) ? Zotero.Prefs.get("weavero." + SAMPLE) : undefined;
             try {
                 // Present at "startup": kept, not cleared.
+                // A backup made before 2026-12-31 holds the lists of the app links Weavero itself set: read without them.
+                const lists = ["appLinkPromptsSkipped", "appLinkHandlersSkipped"], now = () => lists.map((k) => Zotero.Prefs.get("weavero." + k)), had = now();
+                for (const k of lists) target[k] = "wv-test-scheme";
                 const r1 = lib.wvBkPrefsApply(target, lib.wvBkPrefsSnapshot());
+                assert.deepEqual(now(), had, "this profile's own lists stay");
                 assert.include(r1.kept, NODEF);
                 assert.strictEqual(B.getStringPref(NODEF), "x");
                 assert.isFalse(B.prefHasUserValue("backup.keepDaily"), "a pref with a default goes back to it");
@@ -1564,6 +2195,54 @@ describe("Weavero — backups of Weavero's own data", function () {
             assert.ok(await wvT.waitFor(() => doc.querySelectorAll("#wv-bk-preview li").length >= 1, 10000, 50), "a preview");
             const lines = [...doc.querySelectorAll("#wv-bk-preview li")].map((li) => plain(li.textContent));
             assert.ok(lines.some((t) => t.startsWith(FIX + ":")), "the changed store is named: " + JSON.stringify(lines));
+            // A file too large to be copied first: it cannot be started, but for the settings alone.
+            const goes = /** @type {any} */ (doc.getElementById("wv-bk-go"));
+            const opt = (id, on) => { const c = /** @type {any} */ (doc.getElementById(id)); c.checked = on; c.dispatchEvent(new pw.Event("command", { bubbles: true })); };
+            await wvT.waitFor(() => !goes.disabled, 5000, 50);
+            assert.isFalse(goes.disabled);
+            await IOUtils.write(at(FIX), new Uint8Array(lib.WV_BK_FILE_CAP + 1));
+            try {
+                opt("wv-bk-opt-data", true);
+                assert.ok(await wvT.waitFor(() => goes.disabled && doc.getElementById("wv-bk-preview").textContent.includes("cannot be replaced"), 15000, 50), "stopped before it is asked");
+                opt("wv-bk-opt-data", false);
+                assert.ok(await wvT.waitFor(() => !goes.disabled, 15000, 50), "the settings alone");
+                opt("wv-bk-opt-data", true);
+                assert.ok(await wvT.waitFor(() => goes.disabled && doc.getElementById("wv-bk-preview").textContent.includes("cannot be replaced"), 15000, 50), "stopped again");
+            }
+            finally { await write(FIX, JSON.stringify({ v: "changed in the pane test" })); }
+            // The file taken away in another window: the list is made again when this one has the focus back.
+            const back = () => pw.dispatchEvent(new pw.Event("focus"));
+            back();
+            assert.ok(await wvT.waitFor(() => !goes.disabled && doc.querySelectorAll("#wv-bk-preview li").length >= 1, 15000, 50), "as before");
+            // A file of here held by another program: said, and the list comes back too.
+            const own = Object.prototype.hasOwnProperty.call(wv, "_wvBkPreview"), makes = wv._wvBkPreview;
+            const made = () => { if (own) wv._wvBkPreview = makes; else delete wv._wvBkPreview; };
+            let asks = 0;
+            wv._wvBkPreview = async () => { asks++; throw { kind: "locked", error: "x" }; };
+            try {
+                opt("wv-bk-opt-data", true);
+                assert.ok(await wvT.waitFor(() => /cannot be shown now/.test(status()) && goes.disabled, 15000, 50), "said: " + status());
+            }
+            finally { made(); }
+            back();
+            assert.ok(await wvT.waitFor(() => !goes.disabled && !status(), 15000, 50), "shown, and nothing more said: " + status());
+            // What another step said meanwhile stays, whether the list fails again at the focus or is made.
+            wv._wvBkPreview = async () => { asks++; throw { kind: "locked", error: "x" }; };
+            try {
+                opt("wv-bk-opt-data", true);
+                assert.ok(await wvT.waitFor(() => /cannot be shown now/.test(status()), 15000, 50), "said again");
+                doc.getElementById("wv-bk-status").textContent = "another step's word";
+                const n = asks;
+                back();
+                assert.ok(await wvT.waitFor(() => asks > n, 5000, 50), "tried at the focus");
+                await wvT.sleep(100);   // fixed-wait: that nothing is said has no signal.
+                assert.strictEqual(status(), "another step's word", "not written over");
+            }
+            finally { made(); }
+            back();
+            assert.ok(await wvT.waitFor(() => !goes.disabled, 15000, 50), "made");
+            assert.strictEqual(status(), "another step's word", "not wiped");
+            doc.getElementById("wv-bk-status").textContent = "";
             click("wv-bk-go");
             assert.ok(await wvT.waitFor(() => asked.length === 1, 5000, 50), "asked once");
             const pending = doc.getElementById("wv-bk-pending");

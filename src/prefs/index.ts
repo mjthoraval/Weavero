@@ -1,11 +1,13 @@
 import { wvSetBoolAttr } from "../lib/dom";
 import { wvNativeWindows } from "../lib/windows";
 import { wvStr } from "../lib/l10n";
+import { wvNumberTyped } from "../lib/number-field";
 import { wvLivePlugin } from "../lib/live";
 import { WvKeyAnswer, WvKeyVerdict } from "../lib/key-check";
 import { WV_KEY_SERVICES, WV_KEY_SERVICE_IDS, WvKeyService } from "../lib/key-services";
 import { wvOaKeyClean } from "../lib/openalex";
 import { wvPrErrText } from "../lib/prefs-reset";
+import { wvBkDrawLines, wvBkEscapeCloses, wvBkNameDate as nameDate } from "../lib/prefs-backups";
 import { wvFdMoveCanUndo, wvFdRefusalOf } from "../lib/feeds-follow";
 import type { WvFdYou } from "../lib/feeds-follow";
 import { wvHanShown } from "../lib/people-han";
@@ -33,7 +35,7 @@ interface WvKeyPrefsHost {
     _wvKeyPut(service: WvKeyService, text: string): Promise<void>;
     _wvKeyUnlock(service: WvKeyService, again?: boolean): Promise<void>;
     _wvKeyWatch(fn: (s: string) => void): () => void;
-    _wvAdsNow(): { there: boolean; left: number | null };
+    _wvAdsNow(): { there: boolean; left: number | null }; _wvAdsPane(doc: Document): void;
 }
 interface WvUpdPrefsHost {
     _wvUpdStatus(): {
@@ -281,7 +283,7 @@ type WvInfoPanel = Element & {
         } catch (e) { dbg("l10n set err: " + e); }
     }
 
-    /** A number <input> <-> int pref, clamped to [min, max]. `unit` is the
+    /** A number <input> <-> int pref, clamped to [min, max]; left empty, it shows the saved one again. `unit` is the
      *  span after the box ("lines", "levels"): its plural follows the number. */
     function bindIntInput(inp, key, min, max, dflt, unit?) {
         if (!inp || inp._wvBound) return;
@@ -295,12 +297,9 @@ type WvInfoPanel = Element & {
         read();
         resyncs.push(read);
         const write = () => {
-            let n = parseInt(inp.value, 10);
-            if (!(n >= min)) n = min;
-            if (n > max) n = max;
-            inp.value = String(n);
-            setL10n(unit, null, { count: n });
-            try { Zotero.Prefs.set(key, n); } catch (e) { dbg(key + " write err: " + e); }
+            const n = wvNumberTyped(inp.value, min, max);
+            if (n !== null) try { Zotero.Prefs.set(key, n); } catch (e) { dbg(key + " write err: " + e); }
+            read();
         };
         inp.addEventListener("change", write);
     }
@@ -1121,7 +1120,7 @@ type WvInfoPanel = Element & {
      *  "Automatically disable annotation tools" (preferences_general.js
      *  _initAutoDisableToolCheckbox): all on = ticked, all off = empty, some =
      *  ticked with the check at 50 %. The switches are listed in `data-wv-switches`;
-     *  the box follows them live.
+     *  the box follows them live. A switch on trial (devOnly) is in none: off in a release, it would half tick the box.
      *
      *  setg5.9 (MJT 2026-12-10 03:46, "Also add ticks to activate or disable the
      *  sub-sections at once"): a sub-group band whose blocks hold its group's switches
@@ -1342,7 +1341,7 @@ type WvInfoPanel = Element & {
         const names = Array.from(doc.querySelectorAll(".wv-src-name[data-wv-src]")) as WvInfoBtn[];
         const head = doc.getElementById("wv-src-pop-name"), about = doc.getElementById("wv-src-pop-about"), list = doc.getElementById("wv-src-pop-lines");
         if (!pop || !head || !about || !list || !names.length || names[0]._wvInfoBound) return;
-        for (const el of Array.from(doc.querySelectorAll("[data-wv-ads]"))) wvSetBoolAttr(el, "hidden", !(wvLivePlugin() as WvKeyPrefsHost | null)?._wvAdsNow().there);
+        (wvLivePlugin() as WvKeyPrefsHost | null)?._wvAdsPane(doc);
         const idOf = (b: Element) => b.getAttribute("data-wv-src") || "";
         const read = () => {
             const n = wvNetCounts(), p = wvLivePlugin() as WvKeyPrefsHost | null;
@@ -2261,12 +2260,11 @@ type WvInfoPanel = Element & {
         const optData = $("wv-bk-opt-data"), optSettings = $("wv-bk-opt-settings"), go = $("wv-bk-go");
         const str = (id, args?) => wvStr(id, args || null, null);
         const say = (t) => { status.textContent = t || ""; };
-        const nameDate = (p, name) => {
-            const m = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})/.exec(String(name || ""));
-            return m ? p._wvBkDateText(new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime()) : String(name || "");
-        };
         // The panel: "restore" (a backup of the list) or "import" (a file's source).
         let mode: string | null = null, importSrc: any = null, cached: any = null, seq = 0;
+        // The last list could not be made, or stops the restore: made again when the window has the focus back.
+        // `told`: what was said of that, taken back only while it still stands there.
+        let again = false, told = "";
         const refresh = async () => {
             const p: any = P();
             if (!p) return null;
@@ -2283,18 +2281,19 @@ type WvInfoPanel = Element & {
             if (lr) {
                 restored.textContent = lr.ok
                     ? str("weavero-pref-backups-restored", { date: p._wvBkDateText(lr.at), from: nameDate(p, lr.name), pre: nameDate(p, lr.pre), kind: lr.kind })
-                    : str("weavero-pref-backups-restore-failed", { date: nameDate(p, lr.name), problem: String(lr.problem || "") });
+                    : p._wvBkNotDoneText(lr, nameDate(p, lr.name), "(" + String(lr.problem || "") + ")").join(" ");
             }
             pending.hidden = !st.pending;
             if (st.pending) pendingText.textContent = str("weavero-pref-backups-pending", { date: nameDate(p, st.pending.name), kind: st.pending.kind });
             return st;
         };
         const opts = () => ({ data: !!optData.checked, settings: !!optSettings.checked });
-        const showPreview = async () => {
+        const showPreview = async (atFocus = false) => {
             const my = ++seq;
             const p: any = P();
             preview.textContent = "";
             go.disabled = true;
+            again = false;
             if (!p) return;
             let src: any = null;
             if (mode === "import") src = importSrc;
@@ -2312,15 +2311,24 @@ type WvInfoPanel = Element & {
                 }
             }
             const o = opts();
-            const r = await p._wvBkPreview(src, o);
-            if (my !== seq) return;
-            preview.textContent = "";
-            for (const t of r.lines) {
-                const li = doc.createElementNS(XHTML, "li");
-                li.textContent = t;
-                preview.appendChild(li);
+            let r;
+            try { r = await p._wvBkPreview(src, o); }
+            catch (e) {
+                const x = e as { kind?: string; error?: string; message?: string }, why = x.error || x.message || "";
+                dbg("backups preview err: " + why);
+                if (my !== seq) return;
+                again = true;
+                // At the window's focus nobody asked: another step's word stays.
+                if (atFocus && status.textContent && status.textContent !== told) return;
+                say(told = x.kind === "locked" ? str("weavero-pref-backups-held") : x.kind && x.kind !== "error" ? p._wvBkProblemText(x.kind) : str("weavero-pref-backups-failed", { error: why }));
+                return;
             }
-            go.disabled = !(o.data || o.settings);
+            if (my !== seq) return;
+            if (told && status.textContent === told) say("");
+            told = "";
+            again = r.blocked;
+            wvBkDrawLines(preview, r.lines);
+            go.disabled = !(o.data || o.settings) || r.blocked;
         };
         const fillList = async () => {
             const p: any = P();
@@ -2345,7 +2353,7 @@ type WvInfoPanel = Element & {
             list.selectedIndex = 0;
             return true;
         };
-        const close = () => { seq++; mode = null; importSrc = null; cached = null; panel.hidden = true; preview.textContent = ""; };
+        const close = () => { seq++; again = false; told = ""; mode = null; importSrc = null; cached = null; panel.hidden = true; preview.textContent = ""; };
         const run = (id, fn) => {
             const b: any = $(id);
             if (!b) return;
@@ -2432,26 +2440,18 @@ type WvInfoPanel = Element & {
             if (answer === 0) p._wvBkRestartNow();
         });
         run("wv-bk-pending-restart", async () => { const p: any = P(); if (p) p._wvBkRestartNow(); });
-        run("wv-bk-pending-cancel", async () => { const p: any = P(); if (!p) return; const gone = await p._wvBkCancelPending(); await refresh(); say(gone ? "" : str("weavero-pref-backups-cancel-failed")); });
-        // C8 (station check 2026-12-13): Escape closes the open panel as its Cancel does.
-        // Zotero's dialogs take Escape as Cancel (<dialog>, preferences/librariesToSync.xhtml);
-        // this panel is inline in Settings, so only a key coming from the Backups block is
-        // taken -- elsewhere (the Settings search box clears itself on Escape) it is left alone.
-        block.addEventListener("keydown", (e: KeyboardEvent) => {
-            try {
-                if (e.key !== "Escape" || e.defaultPrevented || panel.hidden) return;
-                if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
-                e.preventDefault(); e.stopPropagation();
-                const inPanel = panel.contains(doc.activeElement);
-                const back = opener;
-                close(); say("");
-                if (inPanel && back) { try { $(back).focus(); } catch (err) {} }
-            }
-            catch (err) { dbg("backups escape err: " + (err instanceof Error ? err.message : typeof err)); }
+        run("wv-bk-pending-cancel", async () => { const p: any = P(); if (!p) return;
+            const b = $("wv-bk-pending-cancel"); let gone: boolean | "starting" | { restored: string } = false;
+            b.disabled = true;   // it may wait for the end of a start that is restoring
+            try { gone = await p._wvBkCancelPending(); await refresh(); } finally { b.disabled = false; }
+            say(typeof gone === "object" ? str("weavero-backups-restored", { date: nameDate(p, gone.restored) }) : gone === "starting" ? str("weavero-pref-backups-cancel-starting") : gone ? "" : str("weavero-pref-backups-cancel-failed"));
         });
+        wvBkEscapeCloses(block, panel, () => { close(); say(""); }, () => (opener ? $(opener) : null), dbg);
         list.addEventListener("change", () => { showPreview().catch((e) => dbg("backups preview err: " + e)); });
+        win.addEventListener("focus", () => { if (again && !panel.hidden) showPreview(true).catch((e) => dbg("backups preview err: " + e)); });
         for (const cb of [optData, optSettings]) cb.addEventListener("command", () => { showPreview().catch((e) => dbg("backups preview err: " + e)); });
-        refresh().catch((e) => dbg("backups status err: " + e)).then(() => block.setAttribute("data-wv-bound", "true"));
+        // Opened while a start is restoring: drawn again at its end, its restore no longer to come.
+        for (const over of [refresh(), p0._wvBkBootRestoring?.work.then(refresh)]) over?.catch((e) => dbg("backups status err: " + e)).then(() => block.setAttribute("data-wv-bound", "true"));
     }
 
     /** Settings -> Backups -> Reset All Settings to Default… and Restore Settings

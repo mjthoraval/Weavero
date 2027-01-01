@@ -73,7 +73,7 @@ export function* wvCdWithSteps(g: WvCdGraph, item: number | number[], rows: WvCd
         return ids.push(work) - 1;
     };
     // A copy the graph does not know yet is the same work.
-    const work = Array.isArray(item) ? item : [item], mid = nodeOf(work), nodes: number[] = [], gone: Set<number> = new Set();
+    const work = Array.isArray(item) ? item : [item], mid = nodeOf(work), nodes: number[] = [], gone: Set<number> = new Set(), drawn: Set<number> = new Set();
     for (const id of work) if (!at.has(id)) at.set(id, mid);
     for (const x of self) {
         const i = outAt.get(x);
@@ -89,9 +89,12 @@ export function* wvCdWithSteps(g: WvCdGraph, item: number | number[], rows: WvCd
             const known = r.named.find((x) => outAt.has(x));
             i = known ? outAt.get(known) as number : r.at !== undefined ? r.at : ids.push([]) - 1;
             // The user's papers that cite it too.
+            // Printed in two ways that share no key, it had two nodes: one now, with the links of both.
+            for (const x of r.named) { const j = outAt.get(x); if (j !== undefined && j !== i && j !== mid && !drawn.has(j)) { gone.add(j); outAt.delete(x); } }
             for (const x of r.named) if (!outAt.has(x)) { outAt.set(x, i); for (const from of x.by) if (from !== mid) link(from, i, 1); }
         }
         nodes.push(i);
+        drawn.add(i);
         if (i !== mid) link(mid, i, r.way);
     }
     const n = ids.length, off = new Int32Array(n + 1);

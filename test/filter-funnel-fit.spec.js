@@ -113,6 +113,9 @@ describe("Weavero — the filter funnel and Zotero's quick search share the item
             coll.setAttribute("width", "600");
             coll.style.width = "600px";
             try { win.ZoteroPane.updateLayoutConstraints(); } catch (e) {}
+            // The field at rest: Weavero's arrow, shown beside a typed text, can be left by a search of a file before.
+            const box = lib.wvViewEl(doc, "zotero-tb-search");
+            box.value = ""; box.dispatchEvent(new win.Event("input", { bubbles: true }));
             await wvT.sleep(500);
             m = measure();
             const tb = lib.wvViewEl(doc, "zotero-tb-search-textbox");

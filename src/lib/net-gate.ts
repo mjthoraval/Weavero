@@ -5,7 +5,7 @@
 // What a service answers, its refusals and the user's keys are the callers' (modules/people.ts).
 
 import { WV_NET_IDS, WV_NET_SOURCES, wvNetMoved, wvNetName, wvNetOf, wvNetTally, wvNetToday } from "./net-sources";
-import { wvCrGate, wvCrKind, wvCrLimits } from "./crossref-gate";
+import { wvCrGate, wvCrHoldMs, wvCrKind, wvCrLimits, wvCrSaid } from "./crossref-gate";
 import { WV_CR_MAIL_PREF, wvCrAgent, wvCrMailClean } from "./crossref-mail";
 import { wvS2Queue } from "./s2-key";
 import { wvClearTimeout, wvSleep, wvTimeout } from "./timers";
@@ -49,6 +49,9 @@ const zoteroAgent = (): string => String(Components.classes["@mozilla.org/networ
  *  lookups for Add in modules/add-crossref.ts. */
 export const wvCrClock = { now: () => Date.now(), after: (ms: number, fn: () => void) => { const t = wvTimeout(fn, ms); return () => wvClearTimeout(t); } };
 export const wvCrossref = wvCrGate(wvCrClock, () => !!wvCrMail());
+/** The turns of Zotero's lookups for Add, by who is asked first: what one refuses keeps no other waiting (addpaper374, 2026-12-31).
+ *  DataCite's: three at a time, as a batch asks. */
+export const wvLookups = { crossref: wvCrossref, datacite: wvCrGate(wvCrClock, () => true), arxiv: wvCrGate(wvCrClock) };
 
 /** `off()` says that nobody wants the answer any more, and a request still waiting for its turn is then not sent; `on()` is told
  *  when the turn has come. Crossref's: `front`, before the others; `patience`, given up when its turn has not come by then (ms). */
@@ -79,7 +82,9 @@ export async function wvNetLookup(url: string, headers: object, to: (host: strin
 /** A request to Crossref, in its turn: with the user's address when there is one, which goes to Crossref's own host alone, not where
  *  a redirect would take it; and what the answer says of its limits, for the next ones. */
 async function sendCrossref(method: string, url: string, options: object): Promise<XMLHttpRequest> {
-    const ask = async (at: string): Promise<XMLHttpRequest> => {
+    // A name of its own in the whole bundle: the plugin directory's checker follows an address by the bare name of the function it is
+    // given to, and took the calls of another module's `ask` for calls of this one.
+    const wvCrSend = async (at: string): Promise<XMLHttpRequest> => {
         const agent = wvCrAgent(at, zoteroAgent, wvCrMail());
         const read = (x: unknown) => {
             const a = x as { getResponseHeader?(n: string): string | null } | null;
@@ -93,9 +98,9 @@ async function sendCrossref(method: string, url: string, options: object): Promi
         catch (e) { read((e as { xmlhttp?: unknown } | null)?.xmlhttp); throw e; }
     };
     const away = (x: { status: number } | null) => !!x && x.status >= 300 && x.status < 400;
-    let xhr = await ask(url);
+    let xhr = await wvCrSend(url);
     const to = away(xhr) ? wvNetMoved(url, xhr.getResponseHeader("Location")) : "";
-    if (to) xhr = await ask(to);
+    if (to) xhr = await wvCrSend(to);
     // A redirect not followed has no answer: a failure, not an empty one.
     if (away(xhr)) throw Object.assign(new Error("HTTP " + xhr.status), { status: xhr.status });
     return xhr;
@@ -132,6 +137,12 @@ export async function wvNetRequest(method: "GET" | "POST", url: string, options:
     try {
         if (turn && turn.on) turn.on();
         return await (id === "crossref" ? sendCrossref : send)(method, url, options);
+    }
+    catch (e) {
+        // Before the turn is given back.
+        const ms = id === "crossref" ? wvCrHoldMs(wvCrSaid(e, Date.now())) : 0;
+        if (ms) wvCrossref.hold(ms);
+        throw e;
     }
     finally { end?.(); }
 }

@@ -54,6 +54,9 @@ describe("Weavero — the user's keys in the system's key store", function () {
         assert.ok(await wvT.waitFor(() => { const i = $("wv-s2-key"); return i && i._wvBound && txt($("wv-s2-key-desc")) ? true : null; }, 15000, 50), "the fields bound");
         // Every group unfolded, as a Settings search shows them.
         pw.document.querySelector(".wv-pane").classList.add("wv-searching");
+        // Bound is not shown: Zotero may still be loading the pane, and a field in a hidden one takes no focus.
+        const hidden = () => BOTH.filter((s) => !$(FIELD[s]).getClientRects().length);
+        assert.ok(await wvT.waitFor(() => (hidden().length ? null : true), 15000, 20), "the fields shown, not: " + hidden());
     };
     const close = async () => {
         try { if (pw) pw.close(); } catch (e) {}

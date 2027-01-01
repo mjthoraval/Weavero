@@ -84,19 +84,22 @@ const meet = (a: WvCfSpan, b: WvCfSpan): boolean => a[0] <= b[1] && b[0] <= a[1]
 
 /** The state after a click on the bar of the years `bar`: chosen, or let go with the span it is in; `alt` hides. With `shift`,
  *  the span from the bar pressed before to this one, in the place of the last one. A bar hidden inside years that are chosen: those
- *  years without it; a click on it shows it alone. */
+ *  years without it; a press on it brings it back. */
 export function wvCfYear(st: WvCfState, bar: WvCfSpan, how: { alt: boolean; shift: boolean }): WvCfState {
     const Y = st.years, from = how.shift ? Y.at : null;
+    // A hidden bar: either press brings it back (lib/tri-state.ts).
+    if (!from && Y.exc.some((s) => meet(s, bar))) return { ...st, years: { inc: Y.inc, exc: Y.exc.filter((s) => !meet(s, bar)), at: null } };
     const mine = how.alt ? Y.exc : Y.inc, other = how.alt ? Y.inc : Y.exc;
     let span = bar, rest: WvCfSpan[], at: WvCfSpan | null = bar;
     if (from) {
         span = [Math.min(from[0], bar[0]), Math.max(from[1], bar[1])];
-        rest = mine.filter((s) => !meet(s, from) && !meet(s, span));
+        // Hidden years that reach beyond the span stay a span of their own: dropped, their other years came back; joined, the next Shift+click took them all.
+        rest = mine.filter((s) => !meet(s, from) && (how.alt ? s[0] < span[0] || s[1] > span[1] : !meet(s, span)));
         at = from;
     }
     else {
         rest = mine.filter((s) => !meet(s, bar));
-        if (rest.length < mine.length && (how.alt || !other.some((s) => meet(s, bar)))) { span = [1, 0]; at = null; }
+        if (rest.length < mine.length) { span = [1, 0]; at = null; }
     }
     const now = span[0] <= span[1] ? [...rest, span] : rest, left = other.filter((s) => (how.alt ? s[0] < span[0] || s[1] > span[1] : !meet(s, span)));
     return { ...st, years: how.alt ? { inc: left, exc: now, at } : { inc: now, exc: left, at } };

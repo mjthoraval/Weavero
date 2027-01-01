@@ -226,6 +226,9 @@ export const WV_PREF_OBSERVERS: WvPrefObserver[] = [
                     if (!p._getEnableNotesPane()) p._stripNotes();
                 } catch(e) { Zotero.debug("[Weavero] strip-notes-pane err: " + e); }
                 p._applySurfacePref("notes");
+                // The strip is of every note: the links of the open editors, which have a switch of their own, are drawn again.
+                try { p._refreshNoteLinkifyRegex(); }
+                catch(e) { Zotero.debug("[Weavero] note linkify pane err: " + e); }
             }
         },
     },

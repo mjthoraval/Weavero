@@ -14,7 +14,8 @@
 //    <img> falls back to the bookmark fallback icon.
 // 2. Zotero's own (WV-TEMP-MENUSQ, upstream-fixes.ts): the collection menu's
 //    Open in New Tab / Window and Mark Feed as Read draw an empty icon box. A
-//    sheet per main window; the tripwire below fails the day Zotero draws them.
+//    sheet per main window, for what Zotero does not draw itself: it does since
+//    11.0.1-beta.1 (a5bb8a089, 5a135c454), and each entry has one icon either way.
 
 describe("Weavero — no empty squares for linked PDFs and Zotero's collection menu", function () {
     this.timeout(60000);
@@ -76,7 +77,7 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
         assert.isTrue(await loads(ic.image), "loads: " + ic.image);
     });
 
-    it("Zotero's collection menu: the stand-in sheet gives Open in New Tab / Window their icons", async function () {
+    it("Zotero's collection menu: Open in New Tab / Window have one icon each, Zotero's or the stand-in's", async function () {
         if (Zotero.isMac) this.skip();   // macOS hides these menus' icons (Zotero's macOS-hide-menu-icons)
         const doc = win.document;
         const menu = doc.getElementById("zotero-collectionmenu");
@@ -102,13 +103,11 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
                 "Zotero's build gave the entries their ids");
         }
         const sheet = doc.getElementById("wv-menusq-fix");
-        // Tripwire: Zotero still draws none of them. The day it does, the gate
-        // installs nothing for that entry -- retire WV-TEMP-MENUSQ then.
-        for (const key of ["openInNewTab", "openInNewWindow", "mark-read-feed"]) {
-            assert.isFalse(lib.wvMenuSqZoteroHas ? lib.wvMenuSqZoteroHas(doc, key) : false,
-                "Zotero styles " + key + " itself now: retire WV-TEMP-MENUSQ (upstream-fixes.ts)");
-        }
-        assert.ok(sheet, "the stand-in sheet is in the main window");
+        // A part of the sheet for each thing Zotero does not draw, none for what it does.
+        const has = (/** @type {string} */ key) => lib.wvMenuSqZoteroHas(doc, key), text = sheet ? String(sheet.textContent) : "";
+        assert.deepEqual([text.includes("#openInNewTab"), text.includes("#openInNewWindow"), text.includes("#markReadFeed")],
+            [!has("new-tab"), !has("new-window"), !has("blank")], "the parts of the stand-in sheet");
+        if (!sheet) assert.isTrue(hasOpenEntries, "Zotero 10 draws none of them: the sheet is wanted");
         // A closed menu's entries have no computed style (no layout before the
         // first open), so InspectorUtils.getMatchingCSSRules lists nothing there:
         // walk the sheet's own rules, check each media condition holds in this
@@ -121,7 +120,7 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
                 else if (r.selectorText) rules.push({ sel: String(r.selectorText), icon: String(r.style.getPropertyValue("--menuitem-icon") || ""), media });
             }
         };
-        walk(/** @type {any} */ (sheet).sheet && /** @type {any} */ (sheet).sheet.cssRules, []);
+        if (sheet) walk(/** @type {any} */ (sheet).sheet && /** @type {any} */ (sheet).sheet.cssRules, []);
         if (!hasOpenEntries) {
             const iconRules = rules.filter(r => r.icon);
             assert.isAbove(iconRules.length, 0, "the sheet carries its icon rules");
@@ -133,12 +132,80 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
         for (const [id, file] of [["openInNewTab", "new-tab.svg"], ["openInNewWindow", "new-window.svg"]]) {
             const el = menu.querySelector(":scope > #" + id);
             if (!el) wvT.absent("#" + id);
-            const ours = rules.find(r => r.icon.includes(file) && el.matches(r.sel)
-                && r.media.every(m => win.matchMedia(m).matches));
-            assert.ok(ours, id + ": a rule gives it " + file + " ("
+            const ours = rules.filter(r => r.icon.includes(file) && el.matches(r.sel) && r.media.every(m => win.matchMedia(m).matches));
+            const theirs = el.classList.contains("zotero-menuitem-" + file.replace(".svg", ""));
+            assert.strictEqual(ours.length + (theirs ? 1 : 0), 1, id + ": one icon, Zotero's (" + theirs + ") or ours ("
                 + rules.map(r => r.sel + " @" + r.media.join(",") + " -> " + r.icon).join(" | ") + ")");
             assert.isTrue(await loads("chrome://zotero/skin/16/universal/" + file), file + " exists");
         }
+    });
+
+    it("the menu drawn: a picture in the two entries, none and no broken one in Mark Feed as Read", async function () {
+        if (Zotero.isMac) this.skip();   // macOS hides these menus' icons
+        const doc = win.document, menu = /** @type {any} */ (doc.getElementById("zotero-collectionmenu")), zp = /** @type {any} */ (win.ZoteroPane);
+        if (typeof zp.openCollectionsInNewTab !== "function") return;   // Zotero 10: no such entries, and Gecko 140 draws no broken picture
+        await zp.collectionsView.selectLibrary(Zotero.Libraries.userLibraryID);
+        menu.openPopupAtScreen(win.mozInnerScreenX + 40, win.mozInnerScreenY + 40, true);
+        try {
+            assert.ok(await wvT.waitFor(() => menu.state === "open" || null, 10000), "fixture: the menu open");
+            const feed = menu.querySelector(":scope > #markReadFeed");
+            assert.ok(feed, "fixture: Zotero's entry");
+            // Zotero shows it on a feed's row; shown here on the library's, for its look alone.
+            const was = feed.hidden;
+            feed.hidden = false;
+            try {
+                const bad = [];
+                for (const [id, file] of [["openInNewTab", "new-tab.svg"], ["openInNewWindow", "new-window.svg"], ["markReadFeed", ""]]) {
+                    const el = menu.querySelector(":scope > #" + id);
+                    const icons = Array.from(el.querySelectorAll(":scope > .menu-icon")).filter((x) => x.getClientRects().length);
+                    const cs = icons[0] && win.getComputedStyle(icons[0]), of = win.getComputedStyle(el);
+                    const at = { boxes: icons.length, shown: cs && cs.visibility, icon: String(of.getPropertyValue("--menuitem-icon")).trim(), content: cs && cs.content, image: cs && cs.listStyleImage, width: icons[0] && icons[0].getBoundingClientRect().width };
+                    if (typeof globalThis.debug === "function") globalThis.debug("[wv-menusq] " + id + " " + JSON.stringify(at));
+                    const blank = at.shown === "hidden" || at.icon.includes("data:image/svg+xml");
+                    if (at.boxes !== 1 || (file ? at.shown !== "visible" || !at.icon.includes(file) : !blank)) bad.push([id, at]);
+                }
+                assert.deepEqual(bad, [], "[entry, what is drawn]");
+            }
+            finally { feed.hidden = was; }
+        }
+        finally {
+            menu.hidePopup();
+            await wvT.waitFor(() => menu.state === "closed" || null, 5000);
+        }
+    });
+
+    it("what Zotero draws itself is read once for a build of Zotero, then kept", () => {
+        const doc = win.document, PREF = "weavero._menuSquaresKnown", was = Zotero.Prefs.get(PREF);
+        const text = () => { const s = doc.getElementById("wv-menusq-fix"); return s ? s.textContent : ""; };
+        const again = () => { wv._wvUnwireMenuSquaresFix(win); wv._wvWireMenuSquaresFix(win); return text(); };
+        try {
+            Zotero.Prefs.clear(PREF);
+            const read = again();
+            const kept = String(Zotero.Prefs.get(PREF));
+            assert.match(kept, new RegExp("^" + Zotero.version.replace(/[.+]/g, "\\$&") + "/\\d+"), "kept, under this build");
+            assert.strictEqual(again(), read, "the same sheet from what is kept");
+            Zotero.Prefs.set(PREF, kept.split(" ")[0] + " new-tab new-window blank");
+            assert.strictEqual(again(), "", "what is kept is what is used");
+            Zotero.Prefs.set(PREF, "another/1 new-tab new-window blank");
+            assert.strictEqual(again(), read, "another build of Zotero: read again");
+            assert.strictEqual(String(Zotero.Prefs.get(PREF)), kept, "and kept again");
+            // Another plugin's rule for the entry is not Zotero's.
+            assert.isTrue(Array.from(doc.styleSheets).some((s) => String(s.href || "").startsWith("chrome://zotero")), "fixture: Zotero's sheets have such an address");
+            const other = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+            other.textContent = "menuitem:where(.menuitem-iconic) { --menuitem-icon: none; }";
+            const set = Zotero.Prefs.set;
+            doc.documentElement.appendChild(other);
+            try {
+                Zotero.Prefs.clear(PREF);
+                assert.strictEqual(again(), read, "another plugin's sheet does not count");
+                assert.strictEqual(String(Zotero.Prefs.get(PREF)), kept);
+                Zotero.Prefs.clear(PREF);
+                Zotero.Prefs.set = () => { throw new Error("wv-test: cannot be kept"); };
+                assert.strictEqual(again(), read, "not kept: the sheet is there all the same");
+            }
+            finally { Zotero.Prefs.set = set; other.remove(); }
+        }
+        finally { if (was === undefined) Zotero.Prefs.clear(PREF); else Zotero.Prefs.set(PREF, was); again(); }
     });
 
     it("the sheet goes with the unwire and comes back with the wire", () => {
@@ -146,6 +213,6 @@ describe("Weavero — no empty squares for linked PDFs and Zotero's collection m
         wv._wvUnwireMenuSquaresFix(win);
         assert.notOk(doc.getElementById("wv-menusq-fix"), "removed");
         wv._wvWireMenuSquaresFix(win);
-        if (!Zotero.isMac) assert.ok(doc.getElementById("wv-menusq-fix"), "back");
+        if (!Zotero.isMac) assert.strictEqual(!!doc.getElementById("wv-menusq-fix"), !["new-tab", "new-window", "blank"].every((k) => lib.wvMenuSqZoteroHas(doc, k)), "back, where Zotero lacks one");
     });
 });

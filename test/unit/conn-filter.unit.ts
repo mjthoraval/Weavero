@@ -37,7 +37,7 @@ describe("the filter line of the Connections window (lib/conn-filter.ts)", () =>
         expect(wvCfActive(st), "all let go").to.equal(false);
         st = wvCfClick(wvCfNone(), "tag", "films", true);
         expect(pass(st, paper({ of: { tag: ["films", "jets"] } })), "a paper with a hidden one is hidden").to.equal(false);
-        expect(wvCfClick(st, "tag", "films", false).of.tag, "from hidden to shown alone").to.deep.equal({ inc: ["films"], exc: [] });
+        expect(wvCfClick(st, "tag", "films", false).of.tag, "a click on a hidden one: back").to.deep.equal({ inc: [], exc: [] });
     });
 
     it("between two groups both must fit", () => {
@@ -253,10 +253,20 @@ describe("lib/conn-filter -- a year hidden inside the years that are chosen", ()
         expect(shows(wvCfYear(chosen(), [2000, 2010], alt))).to.deep.equal([1990, 1999]);
         expect(shows(wvCfYear(chosen(), [1990, 2005], alt))).to.deep.equal([1950, 2006]);
     });
-    it("a click on the hidden one shows it alone; a click on another of them lets all go, what is hidden stays hidden", () => {
+    it("a click on the hidden one brings it back; a click on another of them lets all go, what is hidden stays hidden", () => {
         const st = wvCfYear(chosen(), [2000, 2000], alt);
-        expect(shows(wvCfYear(st, [2000, 2000], click))).to.deep.equal([2000]);
+        expect(shows(wvCfYear(st, [2000, 2000], click))).to.deep.equal([1990, 1999, 2000, 2001, 2005]);
         expect(shows(wvCfYear(st, [1999, 1999], click))).to.deep.equal([1950, 1990, 1999, 2001, 2005, 2006]);
+    });
+    it("Alt+Shift+click into years hidden before: their other years stay hidden, and the span can still be made shorter", () => {
+        const more = { alt: true, shift: true };
+        const hidden = (st: ReturnType<typeof wvCfNone>) => { const t = wvCfTest(st); return Array.from({ length: 13 }, (_, i) => 1999 + i).filter((year) => !t({ paper: "p" + year, kinds: [], year, of: {} } as unknown as Parameters<typeof t>[0])); };
+        let st = wvCfYear(wvCfYear(wvCfNone(), [2000, 2000], alt), [2003, 2003], more);
+        expect(hidden(st)).to.deep.equal([2000, 2001, 2002, 2003]);
+        st = wvCfYear(wvCfYear(st, [2008, 2008], alt), [2002, 2002], more);
+        expect(hidden(st), "from 2008 back to 2002").to.deep.equal([2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008]);
+        st = wvCfYear(st, [2006, 2006], more);
+        expect(hidden(st), "from 2008 to 2006 only: in the place of the last span, not of the one before").to.deep.equal([2000, 2001, 2002, 2003, 2006, 2007, 2008]);
     });
 });
 

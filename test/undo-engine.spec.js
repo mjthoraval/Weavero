@@ -205,11 +205,12 @@ describe("Weavero — undo engine", () => {
         assert.deepEqual([wv._wvUndoPeek(SCOPE), wv._wvUndoPeek(other)], [{ undo: null, redo: "T1" }, { undo: "later", redo: "T2" }]);
         assert.strictEqual(await wv._wvRedo(other), "T2");
         assert.deepEqual(log.slice(2), ["redo T2", "redo T1"], "redo from the other side brings the twin back too");
-        // A twin covered by a later step stays put.
+        // A twin covered by a later step: neither runs (until 2026-12-29 the first ran alone).
         wv._wvUndoPush(other, ids("covers", log, ["b"]));
         log.length = 0;
-        assert.strictEqual(await wv._wvUndo(SCOPE), "T1");
-        assert.deepEqual(log, ["undo T1"], "T2 is covered by 'covers': left in place");
+        assert.isNull(await wv._wvUndo(SCOPE));
+        assert.deepEqual(log, [], "T2 is covered by 'covers': both stay in place");
+        assert.strictEqual(wv._wvUndoPeek(SCOPE).undo, "T1");
         assert.strictEqual(wv._wvUndoStacks().get(other).undo.map(s => s.label).join(","), "later,T2,covers");
         wv._wvUndoClear(SCOPE); wv._wvUndoClear(other);
     });

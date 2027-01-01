@@ -85,7 +85,7 @@ describe("Weavero — Researchers' authors marked in the Info section", function
         const probe = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
         probe.style.color = blue; doc.documentElement.appendChild(probe);
         const want = win.getComputedStyle(probe).color; probe.remove();
-        assert.equal(win.getComputedStyle(markOf(th)).fill, want, "Zotero's accent blue, as the Researchers tab's icon");
+        assert.equal(win.getComputedStyle(markOf(th)).fill, want, "Zotero's accent blue, all of it, while the Researchers tab's icon is half amber (MJT 2026-12-30)");
     });
 
     it("on hover the name keeps its width and Zotero's buttons stay at the row's end, the icon on the other side", () => {

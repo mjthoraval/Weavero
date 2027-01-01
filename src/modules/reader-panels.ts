@@ -24,18 +24,24 @@
 // Mixed onto WeaveroPlugin.prototype from src/index.ts via defineProperties.
 
 import { wvRibbonSvg, URL_GLOBE_SVG, URL_EXTERNAL_SVG, WV_FUNNEL_DATA_URI, WV_FUNNEL_STEM_COLOR, WV_JUMP_MARK_MS, wvJumpMarkSig } from "./constants";
-import { wvBmForDocument, wvBmForLibrary, wvBmSplitFolder, type WvBmNode } from "../lib/bm-transfer";
+import { wvBmForDocument, wvBmForLibrary, wvBmMoveOnce, wvBmSplitFolder, type WvBmNode } from "../lib/bm-transfer";
 import { wvLinkGlyphMarkup, wvLinkGlyphEl, wvPaperGlyphBody, WV_LINK_MENU_ICON, WV_LINK_VIEWBOX } from "../lib/link-glyph";
 import { wvOnRealHover } from "../lib/hover";
+import { WvWaiting } from "../lib/one-shot";
 import { wvCtxMenuEnter, wvCtxMenuKey } from "../lib/ctx-menu-keys";
 import { wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvBoolAttrOn, wvReaderMenuEvent, wvWithin, wvIsTextEntry, wvKeyInField, wvHtmlEl, wvTouch } from "../lib/dom";
 import { wvLivePlugin } from "../lib/live";
+import { wvSpyLetGo, wvSpyPagedPoll, type WvHalfReader, type WvSpyPlace } from "../lib/spy-half";
 import { wvPaneStubReaderEnsure } from "./pane-stub";
+import { WV_ANN_STRIP_CSS, wvAnnStripDraw, wvAnnStripEnsure, wvAnnStripRemove, wvAnnStripUndoRegister, wvAnnStripUndoScope } from "./annotation-strip";
 import { wvOpenedInstance, wvZoteroAccelShiftCommand } from "../lib/compat";
 import type { WvOpenWindows } from "./open-state";
 import { wvAnnotationAuthor } from "../lib/ann-author";
 import { wvPaneRecordRead, wvWithoutIdleDates } from "../lib/ann-pane-record";
+import { wvDateTexts } from "../lib/date-texts";
+import { wvTriFlag, wvTriSets } from "../lib/tri-state";
 import { wvBmTreeFilter } from "../lib/bm-tree-filter";
+import { WV_ACCENT_FILL, WV_ACCENT_INK, WV_ON_ACCENT, WV_ON_ACCENT_HOVER } from "../lib/on-accent";
 import { wvLandAt } from "./reader-land";
 import { wvStoreWrite, wvStoreRead } from "../lib/store";
 import { wvItemsUndone, wvUnsavedAfter } from "../lib/unsaved";
@@ -43,10 +49,12 @@ import { wvTimeout, wvClearTimeout, wvSleep } from "../lib/timers";
 import { wvPdfNotePlace } from "../lib/pdf-place";
 import { wvMenuItem, wvMenuItemByLabel, wvMenuImage, wvItemIconURL } from "../lib/menu";
 import { wvInjectStyle, wvRemoveStyle, wvFilterTileRules, wvFilterTagRules, wvTagPaint, wvDataColor, wvSetIconFill } from "../lib/style";
-import { wvListen, wvUnlisten, wvListenKeys } from "../lib/listen";
+import { wvListen, wvUnlisten, wvListenKeys, wvWindowId } from "../lib/listen";
+import { wvDialogTab } from "../lib/dialog-keys";
 import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvCloneFor } from "../lib/xray";
+import { wvPaneShown } from "./undo";
 import { wvSvgEl } from "../lib/svg";
 import { wvLinkClassRules, wvOutlineURL } from "../lib/links";
 import { wvL10n, wvStr, wvZoteroText } from "../lib/l10n";
@@ -60,9 +68,10 @@ import { wvOlFindEntry, WvOlRowEntry } from "../lib/outline-match";
 import { wvOlPlaced, wvOlRefileLevel } from "../lib/outline-refile";
 import { wvOrderWhole, wvOrderMove } from "../lib/order-keep";
 import { wvReaderSidePlace } from "../lib/pane-side";
-import { wvInPane } from "../lib/reader-pane-at";
+import { wvInPane, wvReaderViews, wvReadingAt } from "../lib/reader-pane-at";
 import { wvTypesElsewhere } from "../lib/field-keep";
 import { WV_ZOTERO_DRAGS, wvBmDropIDs, wvBmDropped, wvBmDropText } from "../lib/bm-dropped";
+import { wvZoteroUndoName, wvZoteroUndoRun, wvZoteroUndoSteps, wvZoteroUndoTop, wvZoteroUndoWatch, type WvTabUndoRow, type WvZoteroStep } from "./zotero-undo";
 
 /** A row the outline entry menu acts on (a row's `_wvOl`). */
 interface WvOlMenuTarget { entry: ({ id?: string; title?: string } & WvOlRowEntry) | null; index: number; curatedView: boolean }
@@ -90,6 +99,8 @@ interface WvOlReader {
     _wvOutlineTitleKept?: string;
 }
 /** The fields of an annotation item the sidebar's sort reads. */
+interface WvHalf { view: any; rm: boolean; second: boolean }
+
 interface WvAnnRow { key: string; annotationSortIndex?: string; dateAdded?: string; dateModified?: string }
 /** A reader's attachment, as _wvReaderAtt gives it. */
 interface WvAnnAtt { libraryID: number; itemKey: string; att?: { getAnnotations?: () => WvAnnRow[] } | null }
@@ -387,7 +398,7 @@ const RP_POPUP_CSS = [
     // follows it.
     ".wv-sel-handle{position:relative;display:block;width:100%;height:0;margin:0;padding:0;border:0;background:transparent;",
     "  overflow:visible;z-index:2;cursor:pointer;color:inherit;}",
-    ".wv-sel-handle:not(:has(+ #selector)){display:none;}",
+    ".wv-sel-handle:not(:has(+ .selector)){display:none;}",
     ".wv-sel-handle::before{content:\"\";position:absolute;left:0;right:0;top:0;height:9px;}",
     ".wv-sel-handle::after{content:\"\";position:absolute;left:50%;top:3px;width:32px;height:4px;margin-left:-16px;border-radius:2px;background:var(--fill-tertiary);}",
     ".wv-sel-handle:hover::after{background:var(--fill-secondary);}",
@@ -397,13 +408,13 @@ const RP_POPUP_CSS = [
     // Collapsed: the selector is its border and top padding, 9 px, the
     // pill over it; the children stay in the DOM (React's, and `.selected`
     // still tells).
-    "#sidebarContainer.wv-al-nonative #annotationsView #selector > *{display:none;}",
-    "#sidebarContainer.wv-al-nonative #annotationsView #selector{padding-bottom:0;overflow:hidden;}",
+    "#sidebarContainer.wv-al-nonative #annotationsView .selector > *{display:none;}",
+    "#sidebarContainer.wv-al-nonative #annotationsView .selector{padding-bottom:0;overflow:hidden;}",
     // View -> Layout -> Colour and Tag Selector off: the selector GONE,
     // handle included -- as the library's Tag Selector item hides the whole
     // selector (MJT 2026-10-14). The menu's own state (annSelectorHidden),
     // apart from the handle's fold.
-    "#sidebarContainer.wv-al-nosel #annotationsView #selector,#sidebarContainer.wv-al-nosel #annotationsView .wv-sel-handle{display:none;}",
+    "#sidebarContainer.wv-al-nosel #annotationsView .selector,#sidebarContainer.wv-al-nosel #annotationsView .wv-sel-handle{display:none;}",
     "#sidebarContainer:not(.wv-bm-tab-on):not(.wv-outline-tab-on):has(#annotationsView:not(.hidden)) .wv-al-actions{display:flex;}",
     // The native search box expands to a 130-px input INSIDE `.end`; with a
     // funnel beside it that squeezes to nothing, so the OPEN input drops to
@@ -588,7 +599,7 @@ const RP_POPUP_CSS = [
     ".wv-rf-cal-day:hover{background:var(--fill-quinary,rgba(127,127,127,.15));}",
     ".wv-rf-cal-day.wv-dim{opacity:.4;}",
     ".wv-rf-cal-day[data-today]{outline:1px solid var(--color-panedivider,rgba(127,127,127,.5));}",
-    ".wv-rf-cal-day[data-selected]{background:var(--color-accent,#5e6ad2);color:#fff;}",
+    ".wv-rf-cal-day[data-selected]{" + WV_ON_ACCENT + "}.wv-rf-cal-day.wv-dim[data-selected]:enabled{opacity:1;}",
     // Sort bar between the sidebar toolbar and the annotations list.
     // Visibility is PURE CSS (:has on the active view button): the bar
     // stays mounted across tab switches and appears in the SAME frame as
@@ -826,6 +837,10 @@ const RP_REDO_ARROW_SVG = wvArrowSvg("M12.5 6 16 9.5 12.5 13", "M16 9.5H7.5a3.5 
 const RP_ANN_SVG =
     '<svg viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" '
     + 'd="M3 3V0H16V13H13V15.5V16H12.5H6.5H6.29289L6.14645 15.8536L0.146447 9.85355L0 9.70711V9.5V3.5V3H0.5H3ZM4 3H12.5H13V3.5V12H15V1H4V3ZM1 9V4H12V15H7V9.5V9H6.5H1ZM1.70711 10L6 14.2929V10H1.70711Z"/></svg>';
+// Zotero's library glyph (chrome/skin/default/zotero/16/universal/library.svg): a step made in the library, in the History menu.
+const RP_LIBRARY_SVG =
+    '<svg viewBox="0 0 16 16" fill="currentColor"><path '
+    + 'd="M16 15V16H1V15H16ZM15 14H2V13H3V5H2V3L8.5 0L15 3V5H14V13H15V14ZM3 4H14V3.64L8.5 1.1L3 3.64V4ZM5 5H4V13H5V5ZM7 5H6V13H7V5ZM9 5H8V13H9V5ZM11 5H10V13H11V5ZM13 5H12V13H13V5Z"/></svg>';
 // Quote glyph for selected-text bookmarks — three filled "text line"
 // rectangles. All y-edges on integer pixel rows so each line renders
 // as exactly 2 sharp pixel rows with 2 empty rows between them
@@ -1639,7 +1654,7 @@ const RP_BM_CSS = [
     ".wv-bm-scope-group .wv-bm-scope-btn:first-child{border-radius:4px 0 0 4px;}",
     ".wv-bm-scope-group .wv-bm-scope-btn:last-child{border-radius:0 4px 4px 0;border-left:none;}",
     ".wv-bm-scope-btn:hover{opacity:.95;background:rgba(127,127,127,.12);}",
-    ".wv-bm-scope-btn.wv-bm-scope-active{background:var(--color-accent,#5e6ad2);color:#fff;border-color:var(--color-accent,#5e6ad2);opacity:1;}",
+    ".wv-bm-scope-btn.wv-bm-scope-active{" + WV_ON_ACCENT + "opacity:1;}",
     ".wv-bm-scope-btn.wv-bm-scope-dropok{outline:2px solid var(--color-accent,#5e6ad2);outline-offset:-2px;opacity:1;}",
     // While a cross-scope drop is hovering (group has .wv-bm-scope-dragover),
     // dim the active button so its solid blue doesn't compete with the
@@ -1773,13 +1788,11 @@ const RP_BM_CSS = [
         + "margin-left:auto;flex:0 0 auto;}",
     ".wv-bm-chip-pin:hover{opacity:.85;background:var(--fill-quinary,rgba(127,127,127,.16));}",
     // On (pinned) — render as a solid accent-blue chip, matching the
-    // visual weight of `.wv-bm-scope-active`. Filled background + white
+    // visual weight of `.wv-bm-scope-active`. Filled background + its
     // icon reads unambiguously as "active state" instead of the easy-to-
     // miss accent-coloured outline glyph the earlier version used.
-    ".wv-bm-chip-pin.wv-bm-chip-pin-on{opacity:1;color:#fff;"
-        + "background:var(--color-accent,#5e6ad2);}",
-    ".wv-bm-chip-pin.wv-bm-chip-pin-on:hover{background:var(--color-accent,#5e6ad2);"
-        + "filter:brightness(1.1);}",
+    ".wv-bm-chip-pin.wv-bm-chip-pin-on{opacity:1;" + WV_ON_ACCENT + "}",
+    ".wv-bm-chip-pin.wv-bm-chip-pin-on:hover{" + WV_ON_ACCENT_HOVER + "}",
     ".wv-bm-chip-pin svg{width:16px;height:16px;display:block;}",
     // Colors row is tighter (1-px gap, like upstream's .colors .color
     // margin-left:1px) so 20×20 buttons read as a row of tiles, not as
@@ -1811,7 +1824,7 @@ const RP_BM_CSS = [
     ".wv-bm-chip-popup .wv-filter-opt-icon svg{width:16px;height:16px;display:block;}",
     ".wv-bm-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;font-size:11px;line-height:1.4;border:1px solid rgba(127,127,127,.4);border-radius:10px;cursor:pointer;background:rgba(127,127,127,.06);color:inherit;user-select:none;-moz-user-select:none;}",
     ".wv-bm-chip:hover{background:rgba(127,127,127,.16);}",
-    ".wv-bm-chip.selected{background:var(--color-accent,#5e6ad2);color:#fff;border-color:var(--color-accent,#5e6ad2);}",
+    ".wv-bm-chip.selected{" + WV_ON_ACCENT + "}",
     ".wv-bm-chip.inactive{opacity:.45;}",
     ".wv-bm-chip-tag-dot{width:7px;height:7px;border-radius:50%;display:inline-block;}",
     ".wv-bm-chip-type.selected svg{opacity:1;}",
@@ -1961,8 +1974,8 @@ const RP_BM_CSS = [
     ".wv-bm-url-dialog-btns{display:flex;justify-content:flex-end;gap:6px;margin-top:6px;}",
     ".wv-bm-url-dialog-btn{font:inherit;padding:5px 14px;border:1px solid rgba(127,127,127,.45);border-radius:4px;background:transparent;color:inherit;cursor:pointer;}",
     ".wv-bm-url-dialog-btn:hover{background:rgba(127,127,127,.14);}",
-    ".wv-bm-url-dialog-btn-primary{background:var(--color-accent,#5e6ad2);border-color:var(--color-accent,#5e6ad2);color:#fff;}",
-    ".wv-bm-url-dialog-btn-primary:hover{filter:brightness(1.08);}",
+    ".wv-bm-url-dialog-btn-primary{" + WV_ON_ACCENT + "}",
+    ".wv-bm-url-dialog-btn-primary:hover{" + WV_ON_ACCENT_HOVER + "}",
 ].join("");
 
 // ---- Outline takeover styles (Feature C) ----
@@ -2104,10 +2117,6 @@ const RP_OUTLINE_CSS = [
     ".wv-outline-head-btn:hover{opacity:.95;background:rgba(127,127,127,.2);}",
     ".wv-outline-head-btn.wv-outline-edit-on{opacity:1;color:var(--color-accent,#5e6ad2);}",
     ".wv-outline-head-btn svg{width:15px;height:15px;}",
-    // Developer outline-eval quick-mark button (pref weavero.devOutlineEval only;
-    // invisible to normal users). Emoji glyph, not an SVG, so bump the font.
-    ".wv-outline-eval-btn{font-size:13px;line-height:1;}",
-    ".wv-outline-eval-btn.wv-outline-eval-marked{opacity:1;}",
     // Content-type tagging: box/sidebar entries render with a framed-panel icon
     // and a muted italic label, so they read as asides rather than sections.
     // Icons sit at the END of the row (after the label, before the page
@@ -2251,6 +2260,7 @@ class _ReaderPanelsMixin {
             this._wvEnsureSpringDragEnd(reader, idoc);
             this._wvAnnSortEnsure(reader, idoc);
             this._wvAnnListEnsure(reader, idoc);
+            wvAnnStripEnsure(this as never, reader, idoc);
             if (didRewire) {
                 // Restore whichever of OUR panels the user had active before the
                 // teardown, so a hot update doesn't bounce them to the native
@@ -2551,19 +2561,11 @@ class _ReaderPanelsMixin {
             const att = this._wvReaderAtt(reader);
             const attItem: any = att && att.att;
             const anns: any[] = (attItem && typeof attItem.getAnnotations === "function") ? attItem.getAnnotations() : [];
-            const today = new Date();
-            const one = (sql: any) => {
-                try {
-                    const dt: any = Zotero.Date.sqlToDate(sql, true);
-                    if (!dt) return null;   // sqlToDate returns false on a bad string
-                    const sameDay = dt.getFullYear() === today.getFullYear()
-                        && dt.getMonth() === today.getMonth()
-                        && dt.getDate() === today.getDate();
-                    // `f` as Zotero's own header tooltip writes it (reader
-                    // preview.js: toLocaleDateString() + " " + toLocaleTimeString()).
-                    return { s: sameDay ? dt.toLocaleTimeString() : dt.toLocaleString(), f: dt.toLocaleDateString() + " " + dt.toLocaleTimeString() };
-                } catch (_) { return null; }
-            };
+            // Each date's texts are made once (lib/date-texts.ts): this runs at every pass over the sidebar.
+            const one = wvDateTexts((sql) => {
+                try { return Zotero.Date.sqlToDate(sql, true) as Date | false; }
+                catch (_) { return false; }   // a string that is no date
+            }, new Date(), [Zotero.locale, ...Services.locale.regionalPrefsLocales].join());
             for (const a of anns) out[a.key] = { a: one(a.dateAdded), m: one(a.dateModified) };
         } catch (_) {}
         return out;
@@ -3378,6 +3380,7 @@ class _ReaderPanelsMixin {
             rm(".wv-bm-sidebar-actions");
             rm(".wv-al-actions");
             rm(".wv-sel-handle");
+            wvAnnStripRemove(idoc);
             rm(".wv-bm-chip-popup");
             // Clear our active-tab classes so the restore re-applies cleanly.
             if (sc) { sc.classList.remove(RP_BM_TAB_ON); sc.classList.remove(RP_OUTLINE_TAB_ON); }
@@ -3516,16 +3519,8 @@ class _ReaderPanelsMixin {
             try { this._wvReaderUnwrapAnnDelete(reader); } catch (_) {}
             try { this._wvReaderUnstampHistory(reader); } catch (_) {}
             try { const d0 = reader._iframeWindow && reader._iframeWindow.document; if (d0) this._wvReaderRemoveUndoButtons(d0); } catch (_) {}
-            // Selection capture on the PDF-view doc.
-            try {
-                const ir = reader._internalReader;
-                const pv = ir && (ir._primaryView || ir._lastView);
-                const d = pv && pv._iframeWindow && pv._iframeWindow.document;
-                if (d && d._wvSelCaptureHandler) {
-                    d.removeEventListener("pointerup", d._wvSelCaptureHandler, true);
-                    d._wvSelCaptureHandler = null; d._wvSelCaptureWired = null;
-                }
-            } catch (_) {}
+            // A one-shot mode still on (select text, pin a spot): its listeners and what it hides.
+            try { if (reader._wvArmEnd) reader._wvArmEnd(); } catch (_) {}
             // Doc-level listeners: all wired with stored refs (versioned), so
             // they're fully removable here -- no orphan can accumulate across
             // reloads or survive a disable.
@@ -3653,6 +3648,8 @@ class _ReaderPanelsMixin {
                             && Number.isInteger(a.position.pageIndex)
                             && Array.isArray(a.position.rects) && a.position.rects.length);
                         if (!ann) return;
+                        // The place is one of the document they come from.
+                        if (ann.attachmentItemID && ann.attachmentItemID !== reader.itemID) return;
                         const title = String(ann.text || "").replace(/\s+/g, " ").trim().slice(0, 160) || wvStr("weavero-rpanel-selection-default");
                         const pos = { pageIndex: ann.position.pageIndex, rects: ann.position.rects };
                         Promise.resolve(live._wvOutlineCreateEntry(reader, idoc, title, pos))
@@ -4025,9 +4022,9 @@ class _ReaderPanelsMixin {
                         // keydown path).
                         const btn = t.closest("button, .search-box .btn, [role='button']");
                         if (!btn || !inOutlineSearchCtx(btn)) return;
-                        // Only the search area's buttons matter. Never the panel's switch, tiles and
-                        // rows: the render would take the place a switch keeps (outline-modes.ts).
-                        if (!btn.closest(".wv-olv-modes, .wv-olv-bar, .wv-olv-list")) schedOutlineRender();
+                        // Only the search area's buttons matter. Never the panel's switch, tiles, counts
+                        // and rows: the render would take the place a switch keeps (outline-modes.ts).
+                        if (!btn.closest(".wv-olv-modes, .wv-olv-bar, .wv-olv-list, .wv-olv-named")) schedOutlineRender();
                     } catch (_) {}
                 };
                 // Last-mousedown region tracker for the Ctrl+F router: sidebar
@@ -4058,12 +4055,6 @@ class _ReaderPanelsMixin {
             // Versioned + live-plugin, for the same reason as the bookmark
             // context menu below (a window-scoped boolean guard survives a plugin
             // reload and pins the listener to the dead instance).
-            // Remember selections as they are made, so the region command still
-            // has its input once the menu-opening click lands. Called
-            // UNCONDITIONALLY -- it carries its own guard, and nesting it inside
-            // the context-menu guard below meant an already-wired window skipped
-            // it entirely and the capture never installed.
-            try { this._wvOutlineWireSelectionCapture(reader); } catch (_) {}
             try { this._wvOutlineWireShortcutKeys(reader, idoc); } catch (_) {}
             const olCtxWin: any = idoc.defaultView;
             if (olCtxWin && olCtxWin._wvOutlineCtxWired !== RP_BM_CTX_WIRE_V) {
@@ -4186,8 +4177,8 @@ class _ReaderPanelsMixin {
             } catch (_) {}
             // If the native outline is ALREADY the active view (restored on open,
             // or the user was on it before our panel injected), take over now.
-            // ONCE PER READER DOC: this exists for the FIRST injection only --
-            // the native wrapper's `hidden` class is meaningless under our
+            // ONCE PER SIDEBAR (Zotero makes a new one at each opening): the
+            // native wrapper's `hidden` class is meaningless under our
             // takeover, so on every plugin-reload ensure pass this used to
             // re-fire on EVERY reader, stomping the active tab and PERSISTING
             // bm-active=false (ring-traced 2026-07-29: ACTIVATE-OUTLINE on all
@@ -4201,12 +4192,12 @@ class _ReaderPanelsMixin {
                 // ensure-pass storm, but a fresh instance re-evaluates.
                 const seen: WeakSet<any> = (this as any)._wvOutlineAutoTakeSeen
                     || ((this as any)._wvOutlineAutoTakeSeen = new WeakSet());
-                if (!seen.has(idoc)) {
-                    seen.add(idoc);
-                    const container = idoc.getElementById("sidebarContainer");
+                const container = idoc.getElementById("sidebarContainer");
+                if (container && !seen.has(container)) {
+                    seen.add(container);
                     const nativeOutline = content.querySelector(".viewWrapper > .outline-view");
                     const wrapper = nativeOutline && nativeOutline.parentElement;
-                    if (container && wrapper
+                    if (wrapper
                             && !wrapper.classList.contains("hidden")
                             && !container.classList.contains(RP_BM_TAB_ON)
                             && !container.classList.contains(RP_OUTLINE_TAB_ON)) {
@@ -4308,7 +4299,7 @@ class _ReaderPanelsMixin {
                 const view = idoc.querySelector("." + RP_OUTLINE_VIEW_CLASS);
                 if (view) view.remove();
             } catch (_) {}
-            try { if (reader && reader._wvSpyRangeCache) reader._wvSpyRangeCache.clear(); } catch (_) {}
+            this._wvSpyRangesClear(reader);
             try { this._wvUnwatchNativeOutline(reader); } catch (_) {}
             try { this._wvOutlineTabBtnSync(idoc); } catch (_) {}
         } catch (e) { Zotero.debug("[Weavero] _wvReaderDeactivateOutlineTakeover err: " + e); }
@@ -4865,16 +4856,20 @@ class _ReaderPanelsMixin {
             reader._wvOutlineSdtAsked = true;
             reader._wvOutlineSdtAsks = (reader._wvOutlineSdtAsks || 0) + 1;
             reader._wvOutlineSdtPending = true;   // _wvOutlineForCopy waits for it
+            const over = () => { reader._wvOutlineSdtPending = false; const lp: any = wvLivePlugin(); return lp && !lp._wvDestroyed ? lp : null; };
+            // None will come: the Outline tab's tiles stop saying that the PDF is being read.
+            const none = () => { const lp = over(); if (lp) lp._wvOlvPack(reader); };
             Promise.resolve(SDT.getPack(reader.itemID, { isPriority: true })).then(async (r: any) => {
-                reader._wvOutlineSdtPending = false;
-                if (!r || !r.ok) return;
-                const lp: any = wvLivePlugin(), a = lp && lp._wvReaderAtt(reader);
+                if (!r || !r.ok) { none(); return; }
+                const live = wvLivePlugin(), a = live && !live._wvDestroyed ? live._wvReaderAtt(reader) : null;
                 // Asked again when the PDF has changed since (a page deleted): else the figures were gone until another tab was shown. Not
                 // when what came is no good for the file as it is: each draw would ask once more.
-                if (a && await lp._wvOutlineSdtStamp(a.att)) reader._wvOutlineSdtAsked = false;
+                if (a && await live._wvOutlineSdtStamp(a.att)) reader._wvOutlineSdtAsked = false;
+                // Only now: a look at the outline during that wait would take the answer for "none will come".
+                const lp = over();
                 if (lp && !lp._wvDestroyed) lp._wvOlvPack(reader);
                 if (lp && !lp._wvDestroyed) return lp._wvOutlineSdtRefresh(reader);
-            }).catch(() => { reader._wvOutlineSdtPending = false; });
+            }).catch(none);
         } catch (_) {}
     }
 
@@ -5001,6 +4996,10 @@ class _ReaderPanelsMixin {
     _wvOutlineRmView(reader: any): any {
         try {
             const ir = (Components as any).utils.waiveXrays(reader._internalReader);
+            const p = this._wvReaderPanes(reader)[0];   // the half last used, where both are in it
+            if (p && p.rm) return p.rm;
+            // On its way in the half in use: not there yet, and never the other half's instead.
+            if (ir && ir._secondaryView && this._wvHalf(reader).rm) return null;
             return (ir && (ir._primarySDTView || ir._secondarySDTView)) || null;
         } catch (_) { return null; }
     }
@@ -5684,24 +5683,6 @@ class _ReaderPanelsMixin {
                     if (cache && (treeLen > 0 || !extracting)) {
                         reader._wvOutlineCache = cache;
                         reader._wvOutlineFetchTries = 0;
-                        // Dev outline-eval: opportunistically classify + store this
-                        // outline. Never blocks render; writes only to the eval store
-                        // (nothing to the library). Gated to the testing pref.
-                        try {
-                            if ((this as any)._wvOeEnabled && (this as any)._wvOeEnabled()) {
-                                const oeAtt = this._wvReaderAtt(reader);
-                                if (oeAtt) {
-                                    let pages: number | null = null;
-                                    try {
-                                        const iw: any = reader._iframeWindow;
-                                        const app: any = iw && (iw.PDFViewerApplication || (iw.wrappedJSObject && iw.wrappedJSObject.PDFViewerApplication));
-                                        pages = app ? app.pagesCount : null;
-                                    } catch (_) {}
-                                    const cls = (this as any)._wvOeClassifyTree(cache.tree, cache.source, pages);
-                                    Promise.resolve((this as any)._wvOeSetClassification(oeAtt.libraryID, oeAtt.itemKey, cls)).catch(() => {});
-                                }
-                            }
-                        } catch (_) {}
                     }
                 }
                 source = (cache && cache.source) || "extracted";
@@ -5854,7 +5835,7 @@ class _ReaderPanelsMixin {
             // is also the fix for native's stale-after-expand gap.
             // Resolved-range cache belongs to the rendered rows; a re-render
             // can add, remove or reorder entries.
-            try { if (reader._wvSpyRangeCache) reader._wvSpyRangeCache.clear(); } catch (_) {}
+            this._wvSpyRangesClear(reader);
             // One-shot repair for outlines curated before href was carried.
             try { Promise.resolve(this._wvOutlineRepairDomHrefs(reader)).catch(() => {}); } catch (_) {}
             try { this._wvOutlineSpyWire(reader, idoc); } catch (_) {}
@@ -6307,7 +6288,9 @@ class _ReaderPanelsMixin {
             // The original view over an EXISTING curated store is a read-only
             // reference -- row indices don't map to curated entries (same rule
             // as _wvOutlineResolveId; found via the Del-key corruption).
-            if (reader._wvOutlineViewSource === "original"
+            // Reading Mode's own outline is one too, while it is the one shown.
+            const shown = reader._wvOutlineViewSource;
+            if ((shown === "original" || (shown === "rm" && this._wvReadingModeActive(reader) && this._wvOutlineRmEntries(reader).length))
                     && this._wvOutlineHasCurated(att.libraryID, att.itemKey)) return;
             // Ensure a curated store (a fresh outline reorders its own copy).
             if (!this._wvOutlineHasCurated(att.libraryID, att.itemKey)) {
@@ -6997,6 +6980,7 @@ class _ReaderPanelsMixin {
                 this._wvOutlineDeleteSelected(reader, idoc, items);
                 return;
             }
+            if (this._wvOlvRowMenuKey(reader, idoc, view, e)) return;
             // Undo / redo (MJT 2026-09-29): Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, and
             // Ctrl+Y off the Mac. Same reach as Delete (Outline tab active,
             // not typing). The reader's own undo fires only from the view or
@@ -7415,8 +7399,8 @@ class _ReaderPanelsMixin {
         const attOfKey = (key: string) => { const i = key.indexOf(":"); return { libraryID: parseInt(key.slice(0, i), 10), itemKey: key.slice(i + 1) }; };
         const olIds = (d: any) => {
             const out = (d.changes || []).map((c: any) => String(c.id));
-            // Creating or deleting the document touches all of it.
-            if (JSON.stringify(d.docBefore) !== JSON.stringify(d.docAfter)) out.push("doc:" + d.key);
+            // Creating or deleting the document touches all of it, a change of its own fields those alone.
+            if (JSON.stringify(d.docBefore) !== JSON.stringify(d.docAfter)) out.push("doc:" + d.key, ...(d.docBefore && d.docAfter ? [] : this._wvOlUndoEntries(d.key)));
             return out;
         };
         this._wvUndoRegisterType("outline.doc", {
@@ -7424,6 +7408,7 @@ class _ReaderPanelsMixin {
             redo: async function (this: any, d: any) { const ids = await this._wvOlUndoApply(d, "after"); await this._wvOutlineAfterUndo(attOfKey(d.key), ids); },
             ids: olIds,
         });
+        wvAnnStripUndoRegister(this as never);
         const attOf = (d: any) => ({ libraryID: d.att.libraryID, itemKey: d.att.itemKey });
         const idsOf = (d: any) => (d.snaps || []).map((s: any) => String(s.entry.id));
         this._wvUndoRegisterType("outline.add", {
@@ -7537,8 +7522,11 @@ class _ReaderPanelsMixin {
             // The items chosen for this paper's references, once there is a choice to undo or redo:
             // not one of the tab's panes (none to show: the step draws the marks and the References
             // section again itself).
-            const rc = this._wvRcUndoScopeOf(att), held = this._wvUndoPeek(rc);
-            if (held.undo !== null || held.redo !== null) out.push({ scope: rc, pane: "" });
+            // The same for annotations dropped on a value of the strip.
+            for (const scope of [this._wvRcUndoScopeOf(att), wvAnnStripUndoScope(att)]) {
+                const held = this._wvUndoPeek(scope);
+                if (held.undo !== null || held.redo !== null) out.push({ scope, pane: "" });
+            }
         } catch (_) {}
         return out;
     }
@@ -7646,14 +7634,16 @@ class _ReaderPanelsMixin {
      *  order them against Weavero's steps. The annotation manager's
      *  `onChangeHistory` callback is unused by Zotero today (reader d6c791f
      *  added it for PR #6021: once Zotero passes its own,
-     *  `_externalUndoHistory` is true and Weavero leaves the reader's
-     *  history alone). Points already there at wiring time: the top keeps
+     *  `_externalUndoHistory` is true and Weavero leaves the callback
+     *  alone). Points already there at wiring time: the top keeps
      *  the manager's `_lastChange`, the rest read as oldest. */
     _wvReaderStampHistory(reader: any) {
         try {
             const ir = reader && reader._internalReader;
             const am = ir && ir._annotationManager;
-            if (!am || ir._externalUndoHistory) return;
+            if (!am) return;
+            // Zotero 11 holds the callback: the points it has are read now, each new one as it is reported (zotero-undo.ts).
+            if (ir._externalUndoHistory) { this._wvReaderStampPoints(am, true); return; }
             const tag = this._wvWireTag();
             const cur = am._onChangeHistory;
             if (cur && cur._wvTag === tag) { this._wvReaderStampPoints(am, false); return; }
@@ -7742,20 +7732,14 @@ class _ReaderPanelsMixin {
         } catch (_) { return null; }
     }
 
-    /** Whether the reader's point `pointId` is the top of its `dir` stack. */
-    _wvReaderPointIsTop(reader: any, dir: "undo" | "redo", pointId: any): boolean {
-        try {
-            const am = reader._internalReader && reader._internalReader._annotationManager;
-            const st: any[] = am && (dir === "undo" ? am._undoStack : am._redoStack);
-            return Array.isArray(st) && st.length > 0 && !!st[st.length - 1] && st[st.length - 1].id === pointId;
-        } catch (_) { return false; }
-    }
-
     /** Which history the tab's undo / redo acts on right now, by recency:
      *  the newest top across the visible Weavero scopes and the reader's
      *  own history (its top point's stamp, else the manager's
-     *  `_lastChange` / the time of its last undo). null = nothing to do. */
-    _wvTabUndoChoice(reader: any, dir: "undo" | "redo", idoc?: any): { kind: "weavero" | "reader"; scope?: string; pane?: string; stepId?: string; label: string | null; at: number } | null {
+     *  `_lastChange` / the time of its last undo). null = nothing to do.
+     *  Where Zotero has one history for all (11): its newest step in place of
+     *  the reader's own, `step`, made in this document or not (MJT
+     *  2026-12-31); kind "reader" when it is on annotations. */
+    _wvTabUndoChoice(reader: any, dir: "undo" | "redo", idoc?: any): { kind: "weavero" | "reader" | "zotero"; scope?: string; pane?: string; stepId?: string; step?: WvZoteroStep; label: string | null; at: number } | null {
         try {
             let best: any = null;
             // Two steps stamped in the same millisecond (one gesture writing
@@ -7768,6 +7752,12 @@ class _ReaderPanelsMixin {
                 const at = (dir === "undo" ? top.at : top.undoneAt) || 0;
                 const seq = seqOf(top.id);
                 if (!best || at > best.at || (at === best.at && seq > best.seq)) best = { kind: "weavero", scope, pane, stepId: top.id, label: top.label, at, seq };
+            }
+            const UH = this._wvReaderUndoHistory(reader);
+            if (UH) {
+                const next = wvZoteroUndoTop(UH, dir);
+                if (next && (!best || next.at > best.at)) best = { kind: next.step.providerID ? "reader" : "zotero", step: next.step, label: wvZoteroUndoName(this as never, next.step, reader), at: next.at };
+                return best;
             }
             const ir = reader && reader._internalReader;
             const am = ir && ir._annotationManager;
@@ -7803,13 +7793,32 @@ class _ReaderPanelsMixin {
         } catch (_) {}
     }
 
+    /** Why `scope`'s step (`stepId`; its last one without it) cannot be undone / redone yet, for the note strip: the step to undo
+     *  first, and where it is. The library's bookmarks are not in the tab's history while the pane shows This Document alone
+     *  (_wvTabUndoScopes): then the way there, or the setting that shows them. null: nothing stands in the way. */
+    _wvTabUndoStopText(reader: unknown, dir: "undo" | "redo", scope: string, stepId?: string): string | null {
+        const stop = this._wvUndoStop(scope, dir, stepId);
+        if (!stop) return null;
+        const att = this._wvReaderAtt(reader);
+        let place = "none", title = "";
+        if (stop.scope === "bookmarks:lib") place = !this._getShowLibraryBookmarksInReader() ? "off" : this._wvReaderBmScope() === "document" ? "hidden" : "library";
+        else if (att && stop.scope === this._wvBmUndoScope("rb:" + att.libraryID + ":" + att.itemKey)) place = "document";
+        else if (stop.scope.startsWith("bookmarks:")) {
+            const [, lib, key] = stop.scope.split(":");
+            const item = Zotero.Items.getByLibraryAndKey(Number(lib), key) as Zotero.Item | false;
+            title = item ? String((item.parentItem || item).getDisplayTitle() || "") : "";
+            if (title) place = "other";
+        }
+        return wvStr("weavero-undo-note-blocked", { dir, place, label: stop.label, later: stop.step.label, title });
+    }
+
     /** Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y in either pane, the page's wrapped
      *  undo, Edit > Undo / Redo and the History menu all land here: run the
      *  tab's most recent step (or, with `pick`, one specific independent
      *  step of a scope -- selective undo), reveal it, and say what happened
      *  on the pane's note strip. Resolves to the label, null when nothing
      *  ran. */
-    async _wvTabUndoRedo(reader: any, idoc: any, dir: "undo" | "redo", pick?: { scope?: string; stepId?: string; reader?: boolean; pointId?: any }): Promise<string | null> {
+    async _wvTabUndoRedo(reader: any, idoc: any, dir: "undo" | "redo", pick?: { scope?: string; stepId?: string; reader?: boolean; pointId?: any; step?: WvZoteroStep }): Promise<string | null> {
         try {
             const d = idoc || (reader._iframeWindow && reader._iframeWindow.document);
             const doneNote = (label: string) => wvStr("weavero-undo-note-done", { dir, label });
@@ -7819,15 +7828,19 @@ class _ReaderPanelsMixin {
                 // INDEPENDENT point below it, moved to the top first (see
                 // _wvReaderPointToTop).
                 const am = reader._internalReader && reader._internalReader._annotationManager;
-                // Under Zotero's global history (zotero#6021) a point is never
-                // moved: Zotero's entries follow the reader's order, and only the
-                // top can run (through Zotero, below).
-                if (pick.pointId != null && this._wvReaderUndoHistory(reader)) {
-                    if (!this._wvReaderPointIsTop(reader, dir, pick.pointId)) return null;
+                // Under Zotero's global history (zotero#6021) nothing is moved: only
+                // its own next step can run (through Zotero, below).
+                const UH = this._wvReaderUndoHistory(reader);
+                if (UH) {
+                    const next = wvZoteroUndoTop(UH, dir);
+                    if (!next || next.step !== pick.step) return null;
+                    ch = { kind: "reader", step: next.step, label: wvZoteroUndoName(this as never, next.step, reader) };
                 }
-                else if (pick.pointId != null && !this._wvReaderPointToTop(am, dir, pick.pointId)) return null;
-                const st: any[] = (am && (dir === "undo" ? am._undoStack : am._redoStack)) || [];
-                ch = { kind: "reader", label: st.length ? this._wvReaderPointLabel(st[st.length - 1]) : null };
+                else {
+                    if (pick.pointId != null && !this._wvReaderPointToTop(am, dir, pick.pointId)) return null;
+                    const st: any[] = (am && (dir === "undo" ? am._undoStack : am._redoStack)) || [];
+                    ch = { kind: "reader", label: st.length ? this._wvReaderPointLabel(st[st.length - 1]) : null };
+                }
             }
             else if (pick && pick.scope) {
                 const sc = this._wvTabUndoScopes(reader, d).find(s => s.scope === pick.scope);
@@ -7835,7 +7848,7 @@ class _ReaderPanelsMixin {
             }
             else ch = this._wvTabUndoChoice(reader, dir, d);
             if (!ch) return null;
-            if (ch.kind === "reader") {
+            if (ch.kind !== "weavero") {
                 const ir = reader._internalReader;
                 if (!ir) return null;
                 // zotero#6021: the reader reports its history to Zotero's global
@@ -7846,16 +7859,7 @@ class _ReaderPanelsMixin {
                 // commands (canary 791a2110, 2026-11-22). So the step runs as
                 // Zotero's, which calls the reader for its own entry.
                 const UH = this._wvReaderUndoHistory(reader);
-                if (UH) {
-                    const label = ch.label;
-                    const ok = !!(await UH[dir]());
-                    if (!ok) return null;
-                    if (dir === "undo") ir._wvReaderUndoneAt = Date.now();
-                    if (d) this._wvRevealReaderStep(reader, d, dir);
-                    if (d) this._wvReaderPanelNote(d, doneNote(label || wvStr("weavero-undo-ann-change")));
-                    this._wvUndoAfterChange();
-                    return label || "";
-                }
+                if (UH) return await wvZoteroUndoRun(this as never, UH, dir, ch, reader, d);
                 const orig = ir._wvUndoOrig && ir._wvUndoOrig[dir];
                 const fn = orig || ir[dir];
                 if (typeof fn !== "function") return null;
@@ -7864,15 +7868,21 @@ class _ReaderPanelsMixin {
                 if (!ok) return null;
                 if (dir === "undo") ir._wvReaderUndoneAt = Date.now();
                 if (d) this._wvRevealReaderStep(reader, d, dir);
-                if (d) this._wvReaderPanelNote(d, doneNote(label || wvStr("weavero-undo-ann-change")));
+                if (d) this._wvTabUndoSay(d, doneNote(label || wvStr("weavero-undo-ann-change")));
                 this._wvUndoAfterChange();
                 return label || "";
             }
             if (d && ch.pane) this._wvTabUndoReveal(reader, d, ch.pane);
+            const stop = this._wvTabUndoStopText(reader, dir, ch.scope, pick && pick.stepId);
+            if (stop) { if (d) this._wvTabUndoSay(d, stop, 8000); return null; }
+            const step = pick && pick.stepId ? this._wvUndoStepOf(ch.scope, dir, pick.stepId) : this._wvUndoTop(ch.scope, dir);
             const label = pick && pick.stepId
                 ? await this._wvUndoRunStep(ch.scope, dir, pick.stepId)
                 : await this._wvUndoRun(ch.scope, dir);
-            if (label && d) this._wvReaderPanelNote(d, doneNote(label));
+            if (label && d) this._wvTabUndoSay(d, doneNote(label));
+            // Tried, and dropped or kept for later (one that is only covered or busy was not tried).
+            else if (label == null && step && d && (step.notNow || !this._wvUndoStepOf(ch.scope, dir, step.id!))) this._wvTabUndoStopped(reader, d, dir, step.label, 0);
+            if (step) delete step.notNow;
             this._wvUndoAfterChange();
             return label;
         } catch (e) { Zotero.debug("[Weavero] _wvTabUndoRedo err: " + e); return null; }
@@ -8039,9 +8049,11 @@ class _ReaderPanelsMixin {
      *  can be undone alone from where it sits: a Weavero step when no later
      *  step in ITS scope touched the same entries; a reader point when no
      *  later reader point touched the same annotations (2026-10-02; until
-     *  then only the reader's top point). */
-    _wvTabUndoList(reader: any, idoc: any, max: number, dir: "undo" | "redo" = "undo"): Array<{ key: string; kind: "weavero" | "reader"; scope?: string; stepId?: string; pointId?: any; label: string; at: number; independent: boolean }> {
-        const rows: Array<{ key: string; kind: "weavero" | "reader"; scope?: string; stepId?: string; pointId?: any; label: string; at: number; independent: boolean }> = [];
+     *  then only the reader's top point). Where Zotero has one history for all
+     *  (11), its steps stand in place of the reader's: Zotero runs them in
+     *  their order only, so each needs those above it (`depth`). */
+    _wvTabUndoList(reader: any, idoc: any, max: number, dir: "undo" | "redo" = "undo"): WvTabUndoRow[] {
+        const rows: WvTabUndoRow[] = [];
         try {
             for (const { scope } of this._wvTabUndoScopes(reader, idoc)) {
                 for (const r of this._wvUndoList(scope, dir)) rows.push({ key: dir + ":" + scope + "#" + r.id, kind: "weavero", scope, stepId: r.id, label: r.label, at: r.at, independent: r.independent });
@@ -8049,7 +8061,13 @@ class _ReaderPanelsMixin {
             // The reader's points: the undo stack's top is the newest change,
             // the redo stack's top the most recently undone (the next redo).
             const am = reader && reader._internalReader && reader._internalReader._annotationManager;
-            const st: any[] = (am && (dir === "undo" ? am._undoStack : am._redoStack)) || [];
+            const UH = this._wvReaderUndoHistory(reader);
+            const steps = UH ? wvZoteroUndoSteps(UH, dir) : [];
+            for (let i = steps.length - 1; i >= 0; i--) {
+                const { step, at } = steps[i];
+                rows.push({ key: dir + ":zotero#" + i, kind: step.providerID ? "reader" : "zotero", step, depth: i, label: wvZoteroUndoName(this as never, step, reader), at, independent: i === steps.length - 1 });
+            }
+            const st: any[] = (!UH && am && (dir === "undo" ? am._undoStack : am._redoStack)) || [];
             for (let i = st.length - 1; i >= 0; i--) {
                 const p = st[i]; if (!p) continue;
                 let at = Number(dir === "undo" ? p._wvAt : p._wvUndoneAt);
@@ -8075,6 +8093,10 @@ class _ReaderPanelsMixin {
             const visit = (r: any) => {
                 if (!r || out.has(r.key)) return;
                 out.add(r.key);
+                if (r.step) {
+                    for (const x of rows) if (x.step && x.depth > r.depth) out.add(x.key);
+                    return;
+                }
                 if (r.kind === "reader") {
                     const am = reader && reader._internalReader && reader._internalReader._annotationManager;
                     const st: any[] = (am && (dir === "undo" ? am._undoStack : am._redoStack)) || [];
@@ -8099,20 +8121,20 @@ class _ReaderPanelsMixin {
         try {
             const order = rows.slice().sort((a, b) => b.at - a.at);
             for (const r of order) {
-                const label = r.kind === "reader"
-                    ? await this._wvTabUndoRedo(reader, idoc, dir, { reader: true, pointId: r.pointId })
+                // Run already, with its linked half: not a failure.
+                if (r.kind === "weavero" && !this._wvUndoStepOf(r.scope, dir, r.stepId)) continue;
+                const label = r.kind !== "weavero"
+                    ? await this._wvTabUndoRedo(reader, idoc, dir, { reader: true, pointId: r.pointId, step: r.step })
                     : await this._wvTabUndoRedo(reader, idoc, dir, { scope: r.scope, stepId: r.stepId });
                 if (label == null) {
-                    // A twin already run by its sibling is not a failure.
-                    const s = r.kind === "weavero" && this._wvUndoStacks().get(r.scope);
-                    const gone = !!s && !(dir === "undo" ? s.undo : s.redo).some((x: any) => x.id === r.stepId);
-                    if (gone) continue;
-                    if (idoc) this._wvReaderPanelNote(idoc, wvStr("weavero-undo-note-stopped", { dir, label: String(r.label || ""), done: n }));
+                    // What stands in the way is said already.
+                    if (r.kind === "weavero" && this._wvUndoStop(r.scope, dir, r.stepId)) return n;
+                    if (idoc) this._wvTabUndoStopped(reader, idoc, dir, String(r.label || ""), n);
                     return n;
                 }
                 n++;
             }
-            if (idoc && n > 1) this._wvReaderPanelNote(idoc, wvStr("weavero-undo-note-steps", { dir, count: n }));
+            if (idoc && n > 1) this._wvTabUndoSay(idoc, wvStr("weavero-undo-note-steps", { dir, count: n }));
         } catch (e) { Zotero.debug("[Weavero] _wvTabUndoRows err: " + e); }
         return n;
     }
@@ -8127,6 +8149,7 @@ class _ReaderPanelsMixin {
         try {
             let stack: string, name: string, icon: string | null = null, inline: string | null = null;
             if (kind === "reader") { stack = "reader"; inline = RP_ANN_SVG; }
+            else if (kind === "zotero") { stack = "zotero"; inline = RP_LIBRARY_SVG; }
             else if (scope && scope.indexOf("bookmarks:") === 0) {
                 const lib = scope === "bookmarks:lib";
                 stack = lib ? "bookmarks-lib" : "bookmarks-doc";
@@ -8176,6 +8199,7 @@ class _ReaderPanelsMixin {
         try {
             const g: any = Zotero;
             const tag = this._wvWireTag();
+            wvZoteroUndoWatch(tag);
             if (g._wvUndoButtonsPrefObs) {
                 if (g._wvUndoButtonsPrefObsVer === tag) return;
                 try { Zotero.Prefs.unregisterObserver(g._wvUndoButtonsPrefObs); } catch (_) {}
@@ -8410,7 +8434,7 @@ class _ReaderPanelsMixin {
                         const st: any[] = (am && (dir === "undo" ? am._redoStack : am._undoStack)) || [];
                         const p = st.length ? st[st.length - 1] : null;
                         if (P2 && !P2._wvDestroyed && idoc2) P2._wvRevealReaderStep(reader, idoc2, dir);
-                        if (P2 && !P2._wvDestroyed && idoc2 && p) P2._wvReaderPanelNote(idoc2, wvStr("weavero-undo-note-done", { dir, label: P2._wvReaderPointLabel(p) }));
+                        if (P2 && !P2._wvDestroyed && idoc2 && p) P2._wvTabUndoSay(idoc2, wvStr("weavero-undo-note-done", { dir, label: P2._wvReaderPointLabel(p) }));
                     }
                 } catch (_) {}
                 return r;
@@ -8468,7 +8492,7 @@ class _ReaderPanelsMixin {
                 return orig.call(this, ids);
             };
             am._wvDeleteOrig = orig;
-            am._wvDeleteWrapTag = tag;
+            am._wvDeleteWrapTag = tag; this._bmRemap(reader, am, true);   // Undo and Redo give new keys too
         } catch (e) { Zotero.debug("[Weavero] _wvReaderWrapAnnDelete err: " + e); }
     }
 
@@ -8479,7 +8503,7 @@ class _ReaderPanelsMixin {
             if (!am || !am._wvDeleteWrapTag) return;
             am._onDelete = am._wvDeleteOrig;
             delete am._wvDeleteOrig;
-            delete am._wvDeleteWrapTag;
+            delete am._wvDeleteWrapTag; this._bmRemap(reader, am, false);
         } catch (_) {}
     }
 
@@ -8494,6 +8518,7 @@ class _ReaderPanelsMixin {
         const lib = att.libraryID;
         const list = am._annotations || [];
         const predicate = (Zotero as any).Relations.replacedItemPredicate;
+        const moved = new Map<string, string>(), run: Array<() => void> = [];
         for (let i = 0; i < ids.length; i++) {
             const key = String(ids[i]);
             const old: any = Zotero.Items.getByLibraryAndKey(lib, key);
@@ -8513,8 +8538,12 @@ class _ReaderPanelsMixin {
             // before any earlier conversion still resolves in one step.
             const replaces = [(Zotero as any).URI.getItemURI(old)].concat(old.getRelationsByPredicate(predicate));
             this._wvAnnOrderRekey(att, key, newKey);
-            this._wvAnnMoveRelated(reader, lib, newKey, (old.relatedItems || []).slice(), replaces);
+            void this._bmAnnMoved(lib, key, newKey).catch((e: unknown) => Zotero.logError(e as Error));
+            const to = newKey, related: string[] = (old.relatedItems || []).slice();
+            moved.set(key, to);
+            run.push(() => { void this._wvAnnMoveRelated(reader, lib, to, related, replaces, moved); });   // ignored: it reports its own errors
         }
+        for (const f of run) f();   // once `moved` has them all: two of them can be related to each other
     }
 
     /** A converted annotation keeps its place in a manual order, which
@@ -8537,22 +8566,28 @@ class _ReaderPanelsMixin {
      *  gone, and Relations.purge() skips it. The save names the reader as its
      *  own source: an outside change to an annotation makes the reader clear
      *  its undo history for it, and Undo of the conversion would silently do
-     *  nothing. */
-    async _wvAnnMoveRelated(reader: any, lib: number, newKey: string, related: string[], replaces: string[]) {
+     *  nothing. `moved`: the old and new keys of all those converted with it;
+     *  one of them related to this one writes its own side itself. */
+    async _wvAnnMoveRelated(reader: any, lib: number, newKey: string, related: string[], replaces: string[], moved = new Map<string, string>()) {
         try {
-            let fresh: any = null;
-            // A minute: a database held by a sync or a slow disk keeps the reader's save waiting (27 s seen, 2026-12-25).
-            for (const until = Date.now() + 60000; !fresh && Date.now() < until;) {
-                fresh = Zotero.Items.getByLibraryAndKey(lib, newKey) || null;
-                if (!fresh) await new Promise(r => wvTimeout(r, 100));
-            }
+            const until = Date.now() + 60000;   // a minute: a database held by a sync or a slow disk keeps the reader's save waiting (27 s seen, 2026-12-25)
+            const saved = async (key: string): Promise<Zotero.Item | null> => {
+                for (;;) {
+                    const it = Zotero.Items.getByLibraryAndKey(lib, key) || null;
+                    if (it || Date.now() >= until) return it;
+                    await new Promise(r => wvTimeout(r, 100));
+                }
+            };
+            const fresh: any = await saved(newKey);
             // Never saved: the conversion was undone before it was, or the reader's own save was refused.
             if (!fresh) throw new Error("the annotation " + newKey + ", made by a conversion, was not saved: its related items were not handed over");
             if (!fresh.isEditable()) return;
             const predicate = (Zotero as any).Relations.replacedItemPredicate;
             const own = (Zotero as any).URI.getItemURI(fresh);
-            const others = related.map((key) => Zotero.Items.getByLibraryAndKey(lib, key)).filter((it): it is Zotero.Item => !!it && it.isEditable());
+            const others = related.map((key) => Zotero.Items.getByLibraryAndKey(lib, key)).filter((it): it is Zotero.Item => !!it && it.isEditable() && !moved.has(it.key));
+            const pairs = (await Promise.all(related.filter((key) => moved.has(key)).map((key) => saved(moved.get(key)!)))).filter((it): it is Zotero.Item => !!it);
             try { await Zotero.DB.executeTransaction(async () => {
+                for (const pair of pairs) fresh.addRelatedItem(pair);
                 for (const other of others) {
                     if (other.addRelatedItem(fresh)) await other.save({ skipDateModifiedUpdate: true });
                     fresh.addRelatedItem(other);
@@ -8562,10 +8597,11 @@ class _ReaderPanelsMixin {
             }); }
             catch (e) {
                 // Without related items nothing the user made is lost, only the way from the old key: the error log.
-                if (!others.length) throw e;
+                const all = [...others, ...pairs];   // the pairs in words only: `items` are read again, and a pair may be writing its own side
+                if (!all.length) throw e;
                 // The notice names them, for the old annotation, which had them, is gone: one notice for each
                 // annotation, and the next command does not close it.
-                const more = [wvStr("weavero-unsaved-moved"), ...others.map((it) => String(it.getDisplayTitle() || it.key))];
+                const more = [wvStr("weavero-unsaved-moved"), ...all.map((it) => String(it.getDisplayTitle() || it.key))];
                 await wvItemsUndone(this, { store: "moved-" + newKey, title: wvZoteroText("pane-related"), items: [fresh, ...others], win: reader._window, more }, e);
                 return;
             }
@@ -9125,46 +9161,70 @@ class _ReaderPanelsMixin {
         try { for (const t of (this as any)._wvReaderWindowTargets()) { try { this._wvUnwireLayoutMenu(t.win); } catch (_) {} } } catch (_) {}
     }
 
-    /** The reader's CURRENT text selection as {position, text}, or null when
-     *  nothing is selected. Built with the view's own
-     *  `_getAnnotationFromSelectionRanges` -- the same call the reader uses to
-     *  turn a selection into a highlight -- so multi-line and page-spanning
-     *  selections come out with exactly the rects Zotero would have used.
-     *
-     *  The result is DEEP-COPIED: that method assigns `nextPageRects` onto the
-     *  live selection range's own position object (upstream flags this as "not a
-     *  good practice" in pdf-view.js), and the object lives in the content
-     *  compartment, so storing it directly would both mutate the view's state and
-     *  keep an Xray reference in our JSON store. */
-    _wvOutlineSelectionInfo(reader: any): any {
-        // Under Reading Mode the PDF view keeps the selection made before it, and so did the remembered one: that older
-        // text was stored. Reading Mode's own, or none (review 2026-12-27). Not where the first pane of a split reader is
-        // shown as a PDF and the user is in it.
-        const st = reader && reader._internalReader && reader._internalReader._state;
-        if (st && this._wvReadingModeActive(reader)
-            && (st.primaryReadingModeEnabled || st.readingModeLoading || st.primary === false)) {
-            const sel = (this as unknown as { _wvReadSelectionForLink(r: unknown): { position: object; text: string } | null })._wvReadSelectionForLink(reader);
-            return sel && { position: JSON.parse(JSON.stringify(sel.position)), text: sel.text.replace(/\s+/g, " ").trim() };
-        }
-        const live = this._wvOutlineReadSelection(reader);
-        if (live) { try { reader._wvLastSelInfo = live; } catch (_) {} return live; }
-        // Fall back to the last selection we saw. Requiring a LIVE one made the
-        // command unusable in practice: by the time the context menu is built the
-        // press on the sidebar row has often already collapsed the document
-        // selection, so the item simply never appeared (reported 2026-07-20 --
-        // "I do not see where I can do the Set Region from Selection?"). The
-        // remembered one is captured on pointerup in the document, which is the
-        // same moment the reader itself finalises a selection.
-        try { return reader._wvLastSelInfo || null; } catch (_) { return null; }
+    /** The half of the document a press in the sidebar goes to, and whose place it shows: the one last used, as Zotero's own
+     *  sidebar has it (reader.js _lastView). ONE rule for the outline, the figures, the bookmarks, their pins and the current
+     *  place (2026-12-31: each took the first half, also while one read in the second). `rm`: Reading Mode covers it, or is
+     *  loading; `second`: it is the second one. Not split: the one there is. `view`: that half, whichever was used last -- a pin
+     *  that waits for its page is drawn in the half of its click. Asked at every scroll: fields read, nothing else. */
+    _wvHalf(reader: WvHalfReader, view?: unknown): WvHalf {
+        const ir = reader && reader._internalReader;
+        if (!ir) return { view: null, rm: this._wvReadingModeActive(reader), second: false };
+        const st = ir._state || {}, second = !!ir._secondaryView && (view ? view === ir._secondaryView : st.primary === false);
+        return { view: view || (second ? ir._secondaryView : ir._primaryView || ir._lastView) || null, second,
+            rm: !!(st.readingModeLoading || (second ? st.secondaryReadingModeEnabled : st.primaryReadingModeEnabled)) };
     }
 
-    /** The reader's live selection as {position, text}, or null. See
-     *  `_wvOutlineSelectionInfo` for why the result is deep-copied. */
-    _wvOutlineReadSelection(reader: any): any {
+    /** The pins of a click before this one, in both halves. */
+    _wvClearStalePins(reader: WvHalfReader): void {
+        for (const p of this._wvReaderPanes(reader)) if (p.view) { try { this._wvClearStalePin(p.view); } catch (_) {} }   // ignored: a half on its way out has no page to clear
+    }
+
+    /** The panes the reader shows, the one the user is in FIRST: `view` is the pane's document view, `rm` its Reading
+     *  Mode view when that covers it (Xray-waived), else null. `_primaryView || _lastView` is the first pane whatever
+     *  the user does in the second: a selection there was not seen (rolling review 12271405-1, I2). */
+    _wvReaderPanes(reader: any): Array<{ view: any; rm: any }> {
         try {
             const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
-            if (!pv) return null;
+            if (!ir) return [];
+            const st = ir._state || {};
+            const w = (Components as any).utils.waiveXrays(ir);
+            const first = { view: ir._primaryView || ir._lastView || null, rm: (st.primaryReadingModeEnabled && w._primarySDTView) || null };
+            if (!ir._secondaryView) return [first];
+            const second = { view: ir._secondaryView, rm: (st.secondaryReadingModeEnabled && w._secondarySDTView) || null };
+            return st.primary === false ? [second, first] : [first, second];
+        } catch (_) { return []; }
+    }
+
+    /** What the user has selected NOW, as {position, text}, or null: the ONE reading for the outline, the bookmarks and
+     *  the links, so that what a menu offers is what its command stores. In the pane the user is in (or `pane`); in
+     *  Reading Mode its own text, mapped back to the document by the reader's `toSelector`, and never the selection
+     *  left under it (I1).
+     *
+     *  Built with the view's own `_getAnnotationFromSelectionRanges` -- the same call the reader uses to turn a
+     *  selection into a highlight -- so multi-line and page-spanning selections come out with exactly the rects Zotero
+     *  would have used.
+     *
+     *  The result is DEEP-COPIED: that method assigns `nextPageRects` onto the live selection range's own position
+     *  object (upstream flags this as "not a good practice" in pdf-view.js), and the object lives in the content
+     *  compartment, so storing it directly would both mutate the view's state and keep an Xray reference in our JSON
+     *  store. */
+    _wvOutlineReadSelection(reader: any, pane?: { view: any; rm: any }): any {
+        try {
+            const p = pane || this._wvReaderPanes(reader)[0];
+            if (!p) return null;
+            const st = reader._internalReader._state || {};
+            const clean = (t: unknown) => String(t || "").replace(/\s+/g, " ").trim();
+            if (p.rm) {
+                const g = (Components as any).utils.waiveXrays(p.rm._iframeWindow).getSelection();
+                if (!g || g.isCollapsed || !g.rangeCount) return null;
+                const pos: any = p.rm.toSelector(g.getRangeAt(0));
+                // A web page's place is a selector, in the page's own terms (sdt-view.ts, toSelector): it has no page number.
+                if (pos && pos.type && !("pageIndex" in pos)) return { position: JSON.parse(JSON.stringify(pos)), text: clean(g) };
+                if (!pos || !Number.isInteger(pos.pageIndex) || !Array.isArray(pos.rects) || !pos.rects.length) return null;
+                return { position: JSON.parse(JSON.stringify({ pageIndex: pos.pageIndex, rects: pos.rects.map((r: number[]) => [r[0], r[1], r[2], r[3]]) })), text: clean(g) };
+            }
+            if (st.readingModeLoading) return null;   // the view below is on its way out
+            const pv = p.view || {};
             // The two view families expose DIFFERENT selection APIs, and the
             // PDF one does not exist on a DOM view. Checking only for
             // `_selectionRanges` / `_getAnnotationFromSelectionRanges` meant
@@ -9188,7 +9248,12 @@ class _ReaderPanelsMixin {
                 a = pv._getAnnotationFromTextSelection("highlight");
                 fromDom = true;
             } else {
-                return null;
+                // A PDF text selected by touch has no ranges here, only the reader's popup over it.
+                const second = !!reader._internalReader._secondaryView && p.view === reader._internalReader._secondaryView;
+                const pop = second ? st.secondaryViewSelectionPopup : st.primaryViewSelectionPopup;
+                a = (pop && pop.annotation) || null;
+                if (!a) return null;
+                if (!a.position) return clean(a.text) ? { position: null, text: clean(a.text) } : null;
             }
             if (!a || !a.position) return null;
             // Accept BOTH position shapes. PDF views return page geometry
@@ -9206,44 +9271,42 @@ class _ReaderPanelsMixin {
             // valid whichever WADM selector shape it chose (CssSelector and
             // FragmentSelector carry `value`; TextPositionSelector does not).
             if (!hasRects && !fromDom) return null;
-            const position = JSON.parse(JSON.stringify(a.position));
-            const text = String(a.text || "").replace(/\s+/g, " ").trim();
-            return { position, text };
+            return { position: JSON.parse(JSON.stringify(a.position)), text: clean(a.text) };
         } catch (_) { return null; }
     }
 
-    /** Remember the last non-empty text selection, so "Set Region from Selection"
-     *  still has its input after the click that opens the context menu. Wired on
-     *  the PDF iframe document, once per view, versioned so a plugin reload
-     *  re-hooks (a boolean guard would strand the listener on a dead instance --
-     *  the same trap the context menus hit). */
-    _wvOutlineWireSelectionCapture(reader: any) {
-        try {
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
-            const win = pv && pv._iframeWindow;
-            const doc = win && win.document;
-            if (!doc) return;
-            if (doc._wvSelCaptureWired === RP_BM_CTX_WIRE_V) return;
-            try { if (doc._wvSelCaptureHandler) doc.removeEventListener("pointerup", doc._wvSelCaptureHandler, true); } catch (_) {}
-            const handler = () => {
-                try {
-                    const P: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                    if (!P) return;
-                    const w: any = win;
-                    // After pointerup the view still has to finalise its ranges.
-                    w.setTimeout(() => {
-                        try {
-                            const sel = P._wvOutlineReadSelection(reader);
-                            if (sel) reader._wvLastSelInfo = sel;
-                        } catch (_) {}
-                    }, 0);
-                } catch (_) {}
-            };
-            doc._wvSelCaptureHandler = handler;
-            doc._wvSelCaptureWired = RP_BM_CTX_WIRE_V;
-            doc.addEventListener("pointerup", handler, true);
-        } catch (_) {}
+    /** The selection an entry's right-click menu may use: the one still there, or the one that very right-click has
+     *  cleared (an EPUB does that; `_wvWireDomSelTracker` keeps it). One the user let go before is not theirs any more
+     *  (M4: it was taken for 45 s, unasked). */
+    _wvSelectionAtMenu(reader: any): any {
+        const live = this._wvOutlineReadSelection(reader);
+        if (live && live.position) return live;
+        const s = reader && reader._wvLastSel;
+        return s && s.sel && s.gone && (Date.now() - s.gone) < 1500 ? s.sel : null;
+    }
+
+    /** Begin a one-shot mode in the document (select text, pin a spot): the one before it ends, whichever kind it was
+     *  (M3: a click for the pin also fed the waiting selection). Returns `stale()`.
+     *
+     *  ZOMBIE-ARM GUARD (2026-08-26): a mode's listeners live on the CONTENT document and survive plugin reloads
+     *  holding dead closures. A stale arm from an earlier attempt ate every later selection AT MOUSEUP — collapsed 13ms
+     *  after the drag ended, recorded with the user's own gesture — which is what made "Edit Region does not do
+     *  anything" unfixable at the call sites. Each arm stamps a per-reader generation (`reader` survives reloads); only
+     *  the NEWEST arm of the LIVE plugin instance may consume; anything else self-detaches on its first event.
+     *  A split closed meanwhile (_wvOutlineSpyHalf): `waits` lets go of that half; with no other to wait in, `cancel` ends the mode. */
+    _wvArmBegin(reader: any, end: () => void, waits?: WvWaiting, cancel?: () => void): () => boolean {
+        const before = reader._wvArmEnd;
+        reader._wvArmEnd = null;
+        try { if (before) before(); } catch (_) {}
+        const gen = (reader._wvSelArmGen = (reader._wvSelArmGen || 0) + 1);
+        reader._wvArmEnd = end;
+        reader._wvArmClosed = waits && cancel ? () => {
+            if (reader._wvArmEnd === end && !waits.keep(this._wvReaderPanes(reader).flatMap((p) => [p.view, p.rm]))) cancel();
+        } : null;
+        return () => {
+            try { return reader._wvSelArmGen !== gen || ((Zotero as any).Weavero && (Zotero as any).Weavero.plugin) !== this; }
+            catch (_) { return true; }
+        };
     }
 
     // ---- Outline keyboard shortcuts (issue #51, MJT 2026-10-05) ----
@@ -9427,8 +9490,6 @@ class _ReaderPanelsMixin {
             const isPdf = (reader._type || "pdf") === "pdf";
             if (!RP_OUTLINE_VIEW_TYPES.has(reader._type || "pdf")) return true;
             if (id === "selection") {
-                // LIVE selection only: the remembered one (the context menu's
-                // fallback) could add text the user has since deselected.
                 const sel = rmOn ? null : this._wvOutlineReadSelection(reader);
                 if (sel && sel.position && sel.text) this._wvOutlineAddFromSelection(reader, sel);
                 else if (rmOn) this._wvOutlineAddWithSelectionRm(reader, idoc);
@@ -9602,11 +9663,10 @@ class _ReaderPanelsMixin {
      *  the user hunting for a pin that could never appear ("Pinned spot
      *  currently selected does not show any pin. Where is it?", MJT
      *  2026-09-01). */
-    _wvOutlineShowDomEntryPin(reader: any, entry: any, target: any, persist?: boolean): boolean {
+    _wvOutlineShowDomEntryPin(reader: any, entry: any, target: any, persist?: boolean, half?: unknown): boolean {
         try {
             if (!entry || !target) return false;
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = this._wvHalf(reader, half).view;
             if (!pv) return false;
             const commit = async (a: any) => {
                 try {
@@ -9659,12 +9719,12 @@ class _ReaderPanelsMixin {
      *  static document: no retry there, an unresolved anchor is honestly
      *  gone and the note shows at once. A later outline click cancels the
      *  retry (2026-09-09, with the PDF pin's immediate-or-wait change). */
-    _wvOutlineShowDomEntryPinWhenReady(reader: any, idoc: any, node: any, target: any, tries?: number, navT?: any) {
-        const n = tries || 0;
+    _wvOutlineShowDomEntryPinWhenReady(reader: any, idoc: any, node: any, target: any, tries?: number, navT?: any, half?: unknown) {
+        const n = tries || 0, view = half || this._wvHalf(reader).view;   // of the click, whichever is used meanwhile
         const stamp = n === 0 ? reader._wvOutlineNavTime : navT;
         if (n > 0 && reader._wvOutlineNavTime !== stamp) return;   // superseded
         let shown = false;
-        try { shown = !!this._wvOutlineShowDomEntryPin(reader, node, target); } catch (_) {}
+        try { shown = !!this._wvOutlineShowDomEntryPin(reader, node, target, false, view); } catch (_) {}
         if (shown) return;
         if ((reader && reader._type) === "epub" && n < 14) {   // 4 x 15 ms + 10 x 150 ms: the same ~1.5 s window
             const st = wvTimeout;
@@ -9676,7 +9736,7 @@ class _ReaderPanelsMixin {
             st(() => {
                 try {
                     const lp = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                    if (lp) lp._wvOutlineShowDomEntryPinWhenReady(reader, idoc, node, target, n + 1, stamp);
+                    if (lp) lp._wvOutlineShowDomEntryPinWhenReady(reader, idoc, node, target, n + 1, stamp, view);
                 } catch (_) {}
             }, n < 4 ? 15 : 150);
             return;
@@ -9846,6 +9906,20 @@ class _ReaderPanelsMixin {
         }
     }
 
+    /** The places of the outline's entries as measured in `pv`, by entry: a range belongs to one half's document. The second
+     *  half's go with that half, whose page is another one each time a split opens. */
+    _wvSpyRanges(reader: WvHalfReader, pv: unknown): Map<string, WvSpyPlace> {
+        if (!reader._internalReader || pv !== reader._internalReader._secondaryView) return reader._wvSpyRangeCache || (reader._wvSpyRangeCache = new Map());
+        const two = reader._wvSpyRangeCache2;
+        return (two && two.view === pv ? two : (reader._wvSpyRangeCache2 = { view: pv, map: new Map() })).map;
+    }
+
+    _wvSpyRangesClear(reader: WvHalfReader): void {
+        if (!reader) return;
+        if (reader._wvSpyRangeCache) reader._wvSpyRangeCache.clear();
+        delete reader._wvSpyRangeCache2;
+    }
+
     /** The current section in a DOM view: the LAST entry whose anchor sits
      *  at or above the viewport top edge — the same "last thing passed"
      *  rule the PDF picker uses, expressed in client coordinates.
@@ -9856,12 +9930,10 @@ class _ReaderPanelsMixin {
      *  cache is dropped whenever the outline is re-rendered. */
     _wvOutlineSpyPickDom(reader: any, list: any): any {
         try {
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = this._wvHalf(reader).view;
             if (!pv) return null;
             if (this._wvEpubPaginated(pv)) return this._wvOutlineSpyPickEpubPaged(pv, list);
-            const cache: Map<string, any> = reader._wvSpyRangeCache
-                || (reader._wvSpyRangeCache = new Map());
+            const cache = this._wvSpyRanges(reader, pv);
             const rows: any[] = [...list.querySelectorAll(".wv-outline-row")];
             // Chosen by POSITION, not by list order: the row closest above the
             // line wins, and the earliest resolvable row is the fallback. The
@@ -9921,8 +9993,8 @@ class _ReaderPanelsMixin {
                     // chapter II ("UTENBERG", Book EPUB, 2026-09-24).
                     const fresh = this._wvDomRangeForAnchor(pv,
                         Object.assign({}, en, { position: en.resolvedPosition || en.position })) || null;
-                    range = fresh || { _wvMissAt: Date.now() };
-                    cache.set(key, range);
+                    const place: WvSpyPlace = fresh || { _wvMissAt: Date.now() };
+                    cache.set(key, range = place);
                 }
                 if (range._wvMissAt) continue;
                 // An entry in a chapter the view has not mounted (EPUB loads
@@ -9948,7 +10020,7 @@ class _ReaderPanelsMixin {
                     // detached by the view) degrades to a MISS and gets
                     // re-resolved after the cool-down — `continue` alone
                     // kept it skipped forever (same incident, 2026-09-03).
-                    cache.set(key, { _wvMissAt: Date.now() });
+                    cache.set(key, { _wvMissAt: Date.now() } as WvSpyPlace);
                     continue;
                 }
                 if (top < firstTop) { firstTop = top; firstResolved = row; }
@@ -10034,9 +10106,8 @@ class _ReaderPanelsMixin {
      *  page views are unavailable, and returns null in Reading Mode. */
     _wvOutlineReadingPos(reader: any): { pageIndex: number, y: number } | null {
         try {
-            if (this._wvReadingModeActive(reader)) return null;
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const { view: pv, rm } = this._wvHalf(reader);
+            if (rm) return null;
             const win = pv && pv._iframeWindow;
             const app = win && (win.PDFViewerApplication
                 || (win.wrappedJSObject && win.wrappedJSObject.PDFViewerApplication));
@@ -10091,9 +10162,8 @@ class _ReaderPanelsMixin {
      *  frame, so no sub-page pass there. */
     _wvOutlineViewportTop(reader: any): { pageIndex: number, topY: number } | null {
         try {
-            if (this._wvReadingModeActive(reader)) return null;
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const { view: pv, rm } = this._wvHalf(reader);
+            if (rm) return null;
             const win = pv && pv._iframeWindow;
             const app = win && (win.PDFViewerApplication
                 || (win.wrappedJSObject && win.wrappedJSObject.PDFViewerApplication));
@@ -10125,7 +10195,8 @@ class _ReaderPanelsMixin {
             const targets: any[] = [];
             try {
                 const ir = reader && reader._internalReader;
-                const pv = ir && (ir._primaryView || ir._lastView);
+                // Both halves of a split: the place shown is that of the one last used (_wvHalf).
+                for (const pv of ir ? [ir._primaryView || ir._lastView, ir._secondaryView] : []) {
                 const w2 = pv && pv._iframeWindow;
                 const vc = w2 && w2.document
                     && w2.document.getElementById("viewerContainer");
@@ -10141,15 +10212,18 @@ class _ReaderPanelsMixin {
                     // whatever was current when the panel rendered (MJT,
                     // 2026-09-01, snapshot; measured across five scroll
                     // positions).
-                    targets.push({ t: w2, s: reader, k: "win" });
+                    targets.push({ t: w2, s: reader, k: pv === ir._secondaryView ? "win2" : "win" });
+                }
                 }
             } catch (_) {}
             try {
                 // Reading Mode scrolls its own SDT iframe, not the base view.
                 if (this._wvReadingModeActive(reader)) {
-                    const sdtv = this._wvOutlineRmView(reader);
-                    const iwin = sdtv && sdtv._iframeWindow;
-                    if (iwin) targets.push({ t: iwin, s: reader, k: "rm" });
+                    const w = Components.utils.waiveXrays(reader._internalReader);
+                    for (const [sdtv, k] of [[w._primarySDTView, "rm"], [w._secondarySDTView, "rm2"]]) {
+                        const iwin = sdtv && sdtv._iframeWindow;
+                        if (iwin) targets.push({ t: iwin, s: reader, k });
+                    }
                 }
             } catch (_) {}
             for (const ent of targets) {
@@ -10167,7 +10241,10 @@ class _ReaderPanelsMixin {
                 // lifetime, not the container's, so it names the plugin
                 // instance and the old handler is swapped out
                 // (mistakes ledger 2026-08-19, same family).
-                if (tt[pKey] === this && tt[hKey]) continue;
+                // A view opened again (the second half, Reading Mode) has a new window: the stamp on the reader names the old one.
+                // By its number: the window itself would stay in memory after it is closed.
+                const wKey = "_wvOlSpyTarget_" + ent.k, wid = tt === t ? 0 : wvWindowId(t);
+                if (tt[pKey] === this && tt[hKey] && (tt === t || tt[wKey] === wid)) continue;
                 if (tt[hKey]) {
                     try { t.removeEventListener("scroll", tt[hKey]); } catch (e) {}
                 }
@@ -10190,7 +10267,11 @@ class _ReaderPanelsMixin {
                 }
                 if (inWin) {
                     const readerIn = reader;
+                    // The half in use changes without a scroll, at the focus of its window: Zotero's own signal (reader.js onFocus ->
+                    // focusView, from pdf-view.js and dom-view.tsx), which comes just after the press.
                     const onInput = () => { readerIn._wvSpyUserInputAt = Date.now(); };
+                    const onFocus = () => { if (readerIn._internalReader && readerIn._internalReader._secondaryView) { readerIn._wvSpyUserInputAt = Date.now(); tt[hKey]?.(); } };
+                    try { wvListen(inWin, "outlineSpyFocus:" + ent.k, "focus", onFocus, { passive: true }, this._wvWireTag()); } catch (e) { Zotero.logError(e as Error); }
                     for (const ty of ["wheel", "keydown", "pointerdown", "touchstart"]) {
                         try { wvListen(inWin, "outlineSpyInput:" + ent.k + ":" + ty, ty, onInput, { capture: true, passive: true }, this._wvWireTag()); } catch (_) {}
                     }
@@ -10213,6 +10294,7 @@ class _ReaderPanelsMixin {
                 t.addEventListener("scroll", handler, { passive: true });
                 tt[hKey] = handler;
                 tt[pKey] = this;
+                if (tt !== t) tt[wKey] = wid;
             }
             // Paginated EPUB: no scroll events at all -- a page turn rewrites
             // `.sections` style (left/top) and a chapter change mounts new
@@ -10224,7 +10306,7 @@ class _ReaderPanelsMixin {
             try {
                 if ((reader._type || "pdf") === "epub") {
                     const irS = reader._internalReader;
-                    const pvS = irS && (irS._primaryView || irS._lastView);
+                    const pvS = irS && this._wvHalf(reader).view;
                     const cw: any = pvS && pvS._iframeWindow;
                     const body = cw && cw.document && cw.document.body;
                     if (body && reader._wvOlSpyBodyEl !== body) {
@@ -10258,34 +10340,11 @@ class _ReaderPanelsMixin {
                             readerS._wvOlSpySecsMO = mo;
                             readerS._wvOlSpySecsEl = secs;
                             // New content: every cached range is stale.
-                            try { if (readerS._wvSpyRangeCache) readerS._wvSpyRangeCache.clear(); } catch (_) {}
+                            wvLivePlugin()?._wvSpyRangesClear(readerS);
                             kick();
                         };
-                        // Some jumps change neither the offset style nor the
-                        // watched tree (a direct chapter switch at offset 0:
-                        // 0 -> 33 and 33 -> 6 measured, 2026-09-24), and native
-                        // TOC clicks / Back use that path. A cheap probe of
-                        // (chapter, offset) every 500 ms, paginated only,
-                        // catches them all. The timer lives on the sidebar
-                        // window and dies with the reader.
-                        try {
-                            const sw: any = idoc.defaultView;
-                            if (sw && !readerS._wvOlSpyPagedPoll) {
-                                let last = "";
-                                readerS._wvOlSpyPagedPoll = sw.setInterval(() => {
-                                    try {
-                                        const pvP = readerS._internalReader && (readerS._internalReader._primaryView || readerS._internalReader._lastView);
-                                        if (!pvP || !(Zotero as any).Weavero || !(Zotero as any).Weavero.plugin) return;
-                                        const lp = (Zotero as any).Weavero.plugin;
-                                        if (!lp._wvEpubPaginated(pvP)) { last = ""; return; }
-                                        const fl = (pvP.wrappedJSObject || pvP).flow;
-                                        const sc = pvP._iframeWindow.document.querySelector("body > .sections");
-                                        const sig = (fl && fl.currentSectionIndex) + "|" + (sc ? sc.getAttribute("style") : "");
-                                        if (sig !== last) { last = sig; kick(); }
-                                    } catch (_) {}
-                                }, 500);
-                            }
-                        } catch (_) {}
+                        readerS._wvOlSpyKick = kick;
+                        wvSpyPagedPoll(readerS, idoc);
                         try { if (reader._wvOlSpyBodyMO) reader._wvOlSpyBodyMO.disconnect(); } catch (_) {}
                         const bmo = new cw.MutationObserver(attach);
                         const binit = { childList: true };
@@ -10300,14 +10359,34 @@ class _ReaderPanelsMixin {
         } catch (_) {}
     }
 
+    /** A split opened or closed: the second half `sv` is listened to once its page is there, and the place shown is looked at again. */
+    async _wvOutlineSpyHalf(reader: WvHalfReader, sv: { _iframeWindow?: Window } | null): Promise<void> {
+        try {
+            reader._wvArmClosed?.();   // opened, too: it can be closed and opened again before anyone looks
+            if (!sv) wvSpyLetGo(reader);
+            else if (reader._wvSpyRangeCache2 && reader._wvSpyRangeCache2.view !== sv) delete reader._wvSpyRangeCache2;   // closed and opened again at once
+            for (let i = 0; sv && i < 100; i++) {
+                if (this._wvDestroyed || !reader._internalReader || reader._internalReader._secondaryView !== sv) return;
+                const w = sv._iframeWindow, d = w && w.document;
+                if (d && ((reader._type || "pdf") === "pdf" ? d.getElementById("viewerContainer") : d.body)) break;
+                await wvSleep(50);
+            }
+            const idoc = reader._iframeWindow && reader._iframeWindow.document;
+            if (!idoc || !idoc.querySelector("." + RP_OUTLINE_VIEW_CLASS + " .wv-outline-list")) return;   // the outline wires both as it is drawn
+            this._wvOutlineSpyWire(reader, idoc);
+            this._wvOutlineSpyUpdate(reader, idoc);
+        } catch (e) { Zotero.logError(e as Error); }
+    }
+
     _wvOutlineCurrentPageIndex(reader: any): number {
         // Reading Mode: the base view is hidden and its currentPageNumber is
         // stale, so derive the page from the topmost visible reflow block via
-        // the reader's own SDT->source mapper (2026-07-29).
+        // the reader's own SDT->source mapper (2026-07-29). In a split, the half the user is in.
+        const pane = this._wvReaderPanes(reader)[0];
         try {
-            if (this._wvReadingModeActive(reader)) {
-                const sdtv = this._wvOutlineRmView(reader);
-                const iwin = sdtv && (Components as any).utils.waiveXrays(sdtv._iframeWindow);
+            const sdtv = pane && pane.rm;
+            if (sdtv) {
+                const iwin = (Components as any).utils.waiveXrays(sdtv._iframeWindow);
                 const doc = iwin && iwin.document;
                 if (doc && typeof sdtv.toSelector === "function") {
                     for (const b of doc.querySelectorAll("#sdt-content > [data-ref-path]")) {
@@ -10325,8 +10404,7 @@ class _ReaderPanelsMixin {
             }
         } catch (_) {}
         try {
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = pane && pane.view;
             const win = pv && pv._iframeWindow;
             const app = win && (win.PDFViewerApplication || (win.wrappedJSObject && win.wrappedJSObject.PDFViewerApplication));
             const n = app && app.pdfViewer && app.pdfViewer.currentPageNumber;
@@ -10459,7 +10537,7 @@ class _ReaderPanelsMixin {
                     const d0 = att0 && this._wvOutlineDoc(att0.libraryID, att0.itemKey);
                     if (d0 && Array.isArray(d0.entries) && d0.entries.length) {
                         const ir0 = reader._internalReader;
-                        const pv0 = ir0 && (ir0._primaryView || ir0._lastView);
+                        const pv0 = (dom && dom.view) || (ir0 && (ir0._primaryView || ir0._lastView));   // the pane clicked
                         const livePt = dom && dom.range
                             ? { container: dom.range.startContainer, offset: dom.range.startOffset || 0 }
                             : null;
@@ -10492,68 +10570,21 @@ class _ReaderPanelsMixin {
     /** Add a select-text entry FROM Reading Mode: the user selects in the
      *  reflowed text, and the SDT view's own `toSelector` converts that range
      *  back to a PDF source position -- so the stored entry is identical to one
-     *  made in the base view and navigates in both. 2026-07-29. */
+     *  made in the base view and navigates in both. 2026-07-29. The title is
+     *  asked for. */
     _wvOutlineAddWithSelectionRm(reader: any, idoc: any) {
-        try {
-            const sdtv = this._wvOutlineRmView(reader);
-            const iwin = sdtv && (Components as any).utils.waiveXrays(sdtv._iframeWindow);
-            const doc = iwin && iwin.document;
-            if (!doc) { this._wvReaderPanelNote(idoc, wvStr("weavero-outline-note-rm-not-ready")); return; }
-            this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-select-text"));
-            // Same zombie-arm guard as _wvOutlineArmSelectRegion (shared
-            // per-reader generation): without it two arms stacked and one
-            // selection created two entries, and an arm from a dead instance
-            // kept consuming selections after a reload (survey 2026-10-06 #23).
-            const armGen = (reader._wvSelArmGen = (reader._wvSelArmGen || 0) + 1);
-            const lp = this;
-            const armStale = () => {
-                try {
-                    if (reader._wvSelArmGen !== armGen) return true;
-                    const cur: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                    return cur !== lp;
-                } catch (_) { return true; }
-            };
-            let onUp: any, onKey: any;
-            const cleanup = () => {
-                try { doc.removeEventListener("pointerup", onUp, true); } catch (_) {}
-                try { doc.removeEventListener("keydown", onKey, true); } catch (_) {}
-            };
-            onKey = (e: any) => {
-                if (armStale()) { cleanup(); return; }
-                if (e.key === "Escape") { cleanup(); this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-cancelled")); }
-            };
-            onUp = () => {
-                if (armStale()) { cleanup(); return; }
-                wvTimeout(() => {
-                    try {
-                        if (armStale()) { cleanup(); return; }
-                        const selObj = iwin.getSelection();
-                        if (!selObj || selObj.isCollapsed || !selObj.rangeCount) return;   // keep waiting
-                        const rg = selObj.getRangeAt(0);
-                        const text = String(selObj.toString() || "").trim();
-                        const pos: any = sdtv.toSelector(rg);
-                        cleanup();
-                        try { selObj.removeAllRanges(); } catch (_) {}
-                        if (!pos || !Number.isInteger(pos.pageIndex)) {
-                            this._wvReaderPanelNote(idoc, wvStr("weavero-outline-note-rm-unmapped"));
-                            return;
-                        }
-                        const title = this._wvOutlinePromptTitle(reader);
-                        if (!title) return;
-                        const clean = { pageIndex: pos.pageIndex, rects: (pos.rects || []).map((r: number[]) => [r[0], r[1], r[2], r[3]]) };
-                        Promise.resolve(this._wvOutlineCreateEntry(reader, idoc, title, clean))
-                            .then((res: any) => {
-                                if (!res || !res.stored) { reader._wvOutlineTitleKept = title; return; }
-                                this._wvReaderPanelNote(idoc, text
-                                    ? wvStr("weavero-outline-note-added-selection-text", { title, text: text.slice(0, 30) + (text.length > 30 ? "…" : "") })
-                                    : wvStr("weavero-outline-note-added-selection-plain", { title }));
-                            }).catch(() => {});
-                    } catch (_) {}
-                }, 30);
-            };
-            doc.addEventListener("pointerup", onUp, true);
-            doc.addEventListener("keydown", onKey, true);
-        } catch (e) { Zotero.debug("[Weavero] _wvOutlineAddWithSelectionRm err: " + e); }
+        this._wvOutlineArmSelectRegion(reader, idoc, (sel: any) => {
+            const text = String(sel.text || "");
+            const title = this._wvOutlinePromptTitle(reader);
+            if (!title) return;
+            Promise.resolve(this._wvOutlineCreateEntry(reader, idoc, title, sel.position))
+                .then((res: any) => {
+                    if (!res || !res.stored) { reader._wvOutlineTitleKept = title; return; }
+                    this._wvReaderPanelNote(idoc, text
+                        ? wvStr("weavero-outline-note-added-selection-text", { title, text: text.slice(0, 30) + (text.length > 30 ? "…" : "") })
+                        : wvStr("weavero-outline-note-added-selection-plain", { title }));
+                }).catch(() => {});
+        });
     }
 
     /** Bookmark twins of the outline pin/selection add flows -- same arming
@@ -10568,14 +10599,14 @@ class _ReaderPanelsMixin {
                 // callback hands over -- "Page 17" on printed page 573
                 // (2026-08-04). Same resolver as the row display.
                 const pageLabel = this._wvBmPageLabelFor(att, pageIndex);
-                const name = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-new-bookmark"), wvStr("weavero-bm-page-name", { page: String(pageLabel), anchor: "top" }));
+                const own = wvStr("weavero-bm-page-name", { page: String(pageLabel), anchor: "top" }), name = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-bookmark"), own);
                 if (!name) return;   // cancelled after placing -> nothing created
                 const rec: any = {
                     type: "position", viewType: "pdf",
                     location: { pageIndex },
                     position: { pageIndex, rects: [[x, y, x, y]] },
                     pageLabel,
-                    label: name,
+                    label: name, originalLabel: own, renamed: name !== own,   // else the next sync writes its own name over the typed one
                 };
                 Promise.resolve(this._bmReaderAdd(att.libraryID, att.itemKey, rec, { allowDuplicate: true }))
                     .then((stored: any) => {
@@ -10590,9 +10621,9 @@ class _ReaderPanelsMixin {
                 // sort key. The pin drawn is the shared draggable one.
                 const att = this._wvReaderAtt(reader);
                 if (!att) return;
-                const name = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-new-bookmark"), wvStr("weavero-rpanel-pinned-spot"));
+                const own = wvStr("weavero-rpanel-pinned-spot"), name = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-bookmark"), own);
                 if (!name) return;   // cancelled after placing -> nothing created
-                const rec: any = { type: "position", viewType: reader._type, label: name };
+                const rec: any = { type: "position", viewType: reader._type, label: name, originalLabel: own, renamed: name !== own };
                 if (dom.position) rec.position = dom.position;
                 if (dom.cfi) {
                     rec.location = { cfi: dom.cfi };
@@ -10663,105 +10694,104 @@ class _ReaderPanelsMixin {
      *  and modify pin flows. 2026-07-23. */
     _wvOutlineArmPinPlacement(reader: any, idoc: any, onPlaced: (pageIndex: number, x: number, y: number, pageNum: number) => void, onPlacedDom?: (pos: any, dom: any) => void) {
         try {
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
-            const win = pv && pv._iframeWindow;
-            const pdoc = win && win.document;
-            if (!pdoc) return;
-            // DOM views (snapshot / EPUB) have no ".page" grid — their clicks
-            // resolve through caret-at-point, in the DOM branch of onClick
-            // below. Until 2026-08-26 the arm worked here (ghost pin followed
-            // the mouse) but the click handler required a pdf.js page, so
-            // every drop silently "stayed armed" (reported: the + turns the
-            // mouse into a pin, but a click does not place it).
-            const isDom = !!(pv && typeof pv.toSelector === "function");
-            // Same zombie-arm guard as the select-region arm (see there).
-            const pinGen = (reader._wvPinArmGen = (reader._wvPinArmGen || 0) + 1);
-            const lpPin = this;
-            const pinStale = () => {
-                try {
-                    if (reader._wvPinArmGen !== pinGen) return true;
-                    const cur: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                    return cur !== lpPin;
-                } catch (_) { return true; }
-            };
-            const viewerC = pdoc.getElementById("viewerContainer")
-                || (isDom ? pdoc.documentElement : null);
-            this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-drop-pin"));
-            // A GHOST pin that REPLACES the cursor and follows the mouse until the
-            // click drops it. Same marker as the anchored/bookmark pin, tip at the
-            // pointer. pointer-events:none so it never eats the click. (2026-07-23)
-            // Never stack two ghosts: an abandoned arm (the pre-fix DOM arm
-            // could never complete, 2026-08-26) leaves its ghost in the doc
-            // with no reachable cleanup closure.
-            try { for (const g of Array.from(pdoc.querySelectorAll(".wv-pin-ghost")) as any[]) g.remove(); } catch (_) {}
-            const ghost: any = wvHtmlEl(pdoc, "div");
-            ghost.className = "wv-reader-pin wv-pin-ghost";
-            const PIN_H = 32;
-            const bmp = RP_PIN_USE_EMOJI ? this._wvPinEmojiBitmap(pdoc) : null;
-            if (bmp) { const bw = Math.round(bmp.w / bmp.h * PIN_H); ghost.innerHTML = '<img src="' + bmp.url + '" width="' + bw + '" height="' + PIN_H + '">'; }
-            else ghost.innerHTML = RP_PIN_TIP_SVG;
-            ghost.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;line-height:0;"
-                + "user-select:none;transform:translate(-50%,-100%) scale(1);opacity:0;"
-                + "filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));left:-9999px;top:-9999px;";
-            wvDomNoZoom(ghost);
-            (pdoc.body || pdoc.documentElement).appendChild(ghost);
-            try { if (viewerC) viewerC.style.cursor = "none"; } catch (_) {}   // replace the mouse
-            let onMove: any, onClick: any, onKey: any;
+            // Every pane listens: the click may come in either one of a split reader. Not under Reading Mode, which has
+            // no page to pin.
+            const views = this._wvReaderPanes(reader).filter((p) => !p.rm && p.view && p.view._iframeWindow && p.view._iframeWindow.document).map((p) => p.view);
+            if (!views.length) return;
+            const waits = new WvWaiting();
             const cleanup = () => {
-                try { if (viewerC) viewerC.style.cursor = ""; } catch (_) {}
-                try { ghost.remove(); } catch (_) {}
-                try { pdoc.removeEventListener("pointermove", onMove, true); } catch (_) {}
-                try { pdoc.removeEventListener("click", onClick, true); } catch (_) {}
-                try { pdoc.removeEventListener("keydown", onKey, true); } catch (_) {}
-                try { if (idoc && idoc !== pdoc) idoc.removeEventListener("keydown", onKey, true); } catch (_) {}
+                waits.end();
+                if (reader._wvArmEnd === cleanup) reader._wvArmEnd = reader._wvArmClosed = null;
             };
-            onMove = (e: any) => {
+            const cancel = () => { cleanup(); this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-pin-cancelled")); };
+            const pinStale = this._wvArmBegin(reader, cleanup, waits, cancel);
+            this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-drop-pin"));
+            const onKey = (e: any) => {
                 if (pinStale()) { cleanup(); return; }
-                try { ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px"; ghost.style.opacity = "1"; } catch (_) {}
+                if (e.key === "Escape") cancel();
             };
-            onKey = (e: any) => {
-                if (pinStale()) { cleanup(); return; }
-                if (e.key === "Escape") { cleanup(); this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-pin-cancelled")); }
-            };
-            onClick = (e: any) => {
-                if (pinStale()) { cleanup(); return; }
-                try {
-                    if (isDom) {
-                        e.preventDefault(); e.stopPropagation();
-                        const dom = this._wvDomAnchorFromContentPoint(pv, e.clientX, e.clientY);
-                        cleanup();
-                        if (!dom || !dom.selector) {
-                            this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-no-text"));
+            const ghosts: any[] = [];
+            for (const pv of views) {
+                const win = pv._iframeWindow, pdoc = win.document;
+                // DOM views (snapshot / EPUB) have no ".page" grid — their clicks
+                // resolve through caret-at-point, in the DOM branch of onClick
+                // below. Until 2026-08-26 the arm worked here (ghost pin followed
+                // the mouse) but the click handler required a pdf.js page, so
+                // every drop silently "stayed armed" (reported: the + turns the
+                // mouse into a pin, but a click does not place it).
+                const isDom = typeof pv.toSelector === "function";
+                const viewerC = pdoc.getElementById("viewerContainer")
+                    || (isDom ? pdoc.documentElement : null);
+                // A GHOST pin that REPLACES the cursor and follows the mouse until the
+                // click drops it. Same marker as the anchored/bookmark pin, tip at the
+                // pointer. pointer-events:none so it never eats the click. (2026-07-23)
+                // Never stack two ghosts: an abandoned arm (the pre-fix DOM arm
+                // could never complete, 2026-08-26) leaves its ghost in the doc
+                // with no reachable cleanup closure.
+                try { for (const g of Array.from(pdoc.querySelectorAll(".wv-pin-ghost")) as any[]) g.remove(); } catch (_) {}
+                const ghost: any = wvHtmlEl(pdoc, "div");
+                ghost.className = "wv-reader-pin wv-pin-ghost";
+                const PIN_H = 32;
+                const bmp = RP_PIN_USE_EMOJI ? this._wvPinEmojiBitmap(pdoc) : null;
+                if (bmp) { const bw = Math.round(bmp.w / bmp.h * PIN_H); ghost.innerHTML = '<img src="' + bmp.url + '" width="' + bw + '" height="' + PIN_H + '">'; }
+                else ghost.innerHTML = RP_PIN_TIP_SVG;
+                ghost.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;line-height:0;"
+                    + "user-select:none;transform:translate(-50%,-100%) scale(1);opacity:0;"
+                    + "filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));left:-9999px;top:-9999px;";
+                wvDomNoZoom(ghost);
+                (pdoc.body || pdoc.documentElement).appendChild(ghost);
+                ghosts.push(ghost);
+                waits.add(() => { ghosts.splice(ghosts.indexOf(ghost), 1); ghost.remove(); }, pv);
+                if (viewerC) {
+                    viewerC.style.cursor = "none";   // replace the mouse
+                    waits.add(() => { viewerC.style.cursor = ""; }, pv);
+                }
+                const onMove = (e: any) => {
+                    if (pinStale()) { cleanup(); return; }
+                    try {
+                        ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px"; ghost.style.opacity = "1";
+                        for (const g of ghosts) if (g !== ghost) g.style.opacity = "0";   // the pane the pointer has left
+                    } catch (_) {}
+                };
+                const onClick = (e: any) => {
+                    if (pinStale()) { cleanup(); return; }
+                    try {
+                        if (isDom) {
+                            e.preventDefault(); e.stopPropagation();
+                            const dom = this._wvDomAnchorFromContentPoint(pv, e.clientX, e.clientY);
+                            cleanup();
+                            if (!dom || !dom.selector) {
+                                this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-no-text"));
+                                return;
+                            }
+                            if (onPlacedDom) {
+                                try { onPlacedDom(Object.assign({}, dom.selector, { anchor: "point" }), Object.assign(dom, { view: pv })); } catch (_) {}
+                            }
                             return;
                         }
-                        if (onPlacedDom) {
-                            try { onPlacedDom(Object.assign({}, dom.selector, { anchor: "point" }), dom); } catch (_) {}
-                        }
-                        return;
-                    }
-                    const pageEl = e.target && e.target.closest && e.target.closest(".page");
-                    if (!pageEl) return;   // outside a page -> stay armed
-                    e.preventDefault(); e.stopPropagation();
-                    const pageNum = parseInt(pageEl.getAttribute("data-page-number") || "0", 10);
-                    const pageIndex = pageNum - 1;
-                    const app = (win.wrappedJSObject && win.wrappedJSObject.PDFViewerApplication) || win.PDFViewerApplication;
-                    const pageView = app && app.pdfViewer && app.pdfViewer._pages && app.pdfViewer._pages[pageIndex];
-                    const vp = pageView && pageView.viewport;
-                    const rect = pageEl.getBoundingClientRect();
-                    let pdfPt: any = null;
-                    try { pdfPt = vp && vp.convertToPdfPoint(e.clientX - rect.left, e.clientY - rect.top); } catch (_) {}
-                    cleanup();
-                    if (!pdfPt || pageIndex < 0) { this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-no-position")); return; }
-                    try { onPlaced(pageIndex, pdfPt[0], pdfPt[1], pageNum); } catch (_) {}
-                } catch (_) { cleanup(); }
-            };
-            pdoc.addEventListener("pointermove", onMove, true);
-            pdoc.addEventListener("click", onClick, true);
-            pdoc.addEventListener("keydown", onKey, true);
+                        const pageEl = e.target && e.target.closest && e.target.closest(".page");
+                        if (!pageEl) return;   // outside a page -> stay armed
+                        e.preventDefault(); e.stopPropagation();
+                        const pageNum = parseInt(pageEl.getAttribute("data-page-number") || "0", 10);
+                        const pageIndex = pageNum - 1;
+                        const app = (win.wrappedJSObject && win.wrappedJSObject.PDFViewerApplication) || win.PDFViewerApplication;
+                        const pageView = app && app.pdfViewer && app.pdfViewer._pages && app.pdfViewer._pages[pageIndex];
+                        const vp = pageView && pageView.viewport;
+                        const rect = pageEl.getBoundingClientRect();
+                        let pdfPt: any = null;
+                        try { pdfPt = vp && vp.convertToPdfPoint(e.clientX - rect.left, e.clientY - rect.top); } catch (_) {}
+                        cleanup();
+                        if (!pdfPt || pageIndex < 0) { this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-no-position")); return; }
+                        try { onPlaced(pageIndex, pdfPt[0], pdfPt[1], pageNum); } catch (_) {}
+                    } catch (_) { cleanup(); }
+                };
+                waits.on(pdoc, "pointermove", onMove, pv);
+                waits.on(pdoc, "click", onClick, pv);
+                waits.on(pdoc, "keydown", onKey, pv);
+            }
             // Armed from the sidebar (+ menu, entry menu): focus is still
             // there, so Escape must be heard there too (2026-09-24).
-            try { if (idoc && idoc !== pdoc) idoc.addEventListener("keydown", onKey, true); } catch (_) {}
+            if (idoc) waits.on(idoc, "keydown", onKey);
         } catch (e) { Zotero.debug("[Weavero] _wvOutlineArmPinPlacement err: " + e); }
     }
 
@@ -10801,7 +10831,7 @@ class _ReaderPanelsMixin {
     /** Show the shared draggable in-document pin for an outline PIN entry, wired
      *  so a drag rewrites the entry's target (anchor "point") and re-renders --
      *  the same marker + behaviour as a position bookmark. 2026-07-23. */
-    _wvOutlineShowEntryPin(reader: any, idoc: any, libraryID: number, itemKey: string, id: string, position: any) {
+    _wvOutlineShowEntryPin(reader: any, idoc: any, libraryID: number, itemKey: string, id: string, position: any, half?: unknown) {
         try {
             if (!position || !Array.isArray(position.rects) || !position.rects.length) return;
             const onMove = (newPos: any) => {
@@ -10819,8 +10849,8 @@ class _ReaderPanelsMixin {
             // snapshot/EPUB pin, which draws at once (MJT 2026-09-09). The
             // wait stops if another outline click lands meanwhile.
             const navT = reader._wvOutlineNavTime;
-            const opts = { onMove, stillWanted: () => reader._wvOutlineNavTime === navT };
-            if (this._wvPdfPageViewReady(reader, position.pageIndex)) {
+            const view = half || this._wvHalf(reader).view, opts = { onMove, view, stillWanted: () => reader._wvOutlineNavTime === navT };
+            if (this._wvPdfPageViewReady(reader, position.pageIndex, view)) {
                 try { this._wvReaderShowPin(reader, position, undefined, opts); } catch (_) {}
             } else {
                 this._wvShowPinWhenReady(reader, position, undefined, 0, opts);
@@ -10896,8 +10926,7 @@ class _ReaderPanelsMixin {
             if (!target) return;
             const tgt = (entry && (entry.resolvedPosition || entry.position)) || null;
             if (!tgt || !Array.isArray(tgt.rects) || !tgt.rects.length) return;
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = this._wvHalf(reader).view;
             if (!pv) return;
             try { this._wvOutlineScrollToRect(pv, tgt.pageIndex, tgt.rects[0]); } catch (_) {}
             // Tentative: each drag updates `pending` only -- NOT the store.
@@ -10918,9 +10947,9 @@ class _ReaderPanelsMixin {
             };
             // The Done button rides ON the pin (re-created with it on every drag),
             // so approval is obvious and right where the eye is.
-            const showOpts = { onMove, persist: true, stillWanted: () => !edit.over, approve: { label: wvStr("weavero-common-done"), onClick: commit } };
+            const showOpts = { onMove, view: pv, persist: true, stillWanted: () => !edit.over, approve: { label: wvStr("weavero-common-done"), onClick: commit } };
             // Same immediate-or-wait rule as _wvOutlineShowEntryPin.
-            if (this._wvPdfPageViewReady(reader, tgt.pageIndex)) {
+            if (this._wvPdfPageViewReady(reader, tgt.pageIndex, pv)) {
                 try { this._wvReaderShowPin(reader, tgt, undefined, showOpts); } catch (_) {}
             } else {
                 this._wvShowPinWhenReady(reader, tgt, undefined, 0, showOpts);
@@ -11089,83 +11118,22 @@ class _ReaderPanelsMixin {
      *  cancels. 2026-07-23. */
     /** Arm a one-shot mode where the next non-empty TEXT SELECTION invokes
      *  `onSelected(sel)` with `{position, text}`. Esc cancels. Shared by the
-     *  create and modify select-region flows. 2026-07-23. */
-    _wvOutlineArmSelectRegion(reader: any, idoc: any, onSelected: (sel: any) => void) {
+     *  create and modify select-region flows. 2026-07-23. It listens in every
+     *  pane, in Reading Mode's text where that is on: with the hidden PDF view
+     *  only, a bookmark's selection was never heard there and the highlight
+     *  popup stayed away (rolling review 12271405-1, I2 and I3). `remembered`:
+     *  the selection an entry's menu was opened on (_wvSelectionAtMenu). */
+    _wvOutlineArmSelectRegion(reader: any, idoc: any, onSelected: (sel: any) => void, remembered?: any) {
         try {
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
-            const win = pv && pv._iframeWindow;
-            const pdoc = win && win.document;
-            if (!pdoc) return;
-            // ZOMBIE-ARM GUARD (2026-08-26): the arm's listeners live on the
-            // CONTENT document and survive plugin reloads holding dead
-            // closures. A stale arm from an earlier attempt ate every later
-            // selection AT MOUSEUP — collapsed 13ms after the drag ended,
-            // recorded with the user's own gesture — which is what made
-            // "Edit Region does not do anything" unfixable at the call sites.
-            // Each arm stamps a per-reader generation (`reader` survives
-            // reloads); only the NEWEST arm of the LIVE plugin instance may
-            // consume; anything else self-detaches on its first event.
-            const armGen = (reader._wvSelArmGen = (reader._wvSelArmGen || 0) + 1);
-            const lp = this;
-            const armStale = () => {
-                try {
-                    if (reader._wvSelArmGen !== armGen) return true;
-                    const cur: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
-                    return cur !== lp;
-                } catch (_) { return true; }
-            };
-            // Text ALREADY selected -> use it immediately. The natural gesture
-            // is select-then-command; the arm waited for a SECOND selection
-            // with only a small note as feedback, which read as "does not do
-            // anything" (snapshot Edit Region, 2026-08-26). Arming is now only
-            // the fallback for command-then-select.
-            try {
-                let pre = this._wvOutlineReadSelection(reader);
-                if (!pre || !pre.position) {
-                    // The EPUB cleared the live selection during the
-                    // right-click — consume the tracker's snapshot, one-shot.
-                    const snap = reader._wvLastSel;
-                    if (snap && snap.sel && snap.sel.position
-                            && (Date.now() - snap.t) < 45000) {
-                        pre = snap.sel;
-                        reader._wvLastSel = null;
-                    }
-                }
-                if (pre && pre.position) {
-                    try {
-                        const vs0 = win.getSelection && win.getSelection();
-                        if (vs0 && vs0.removeAllRanges) vs0.removeAllRanges();
-                    } catch (_) {}
-                    try { onSelected(pre); } catch (_) {}
-                    return;
-                }
-            } catch (_) {}
-            this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-select-text"));
-            // Suppress the reader's own annotation popup for the duration of
-            // the arm. Selecting text here means "this is my outline entry",
-            // not "highlight this", and the popup covers the words just
-            // selected while offering an unrelated choice (2026-08-21).
-            const SUP_ID = "wv-outline-sel-suppress";
-            const dropSuppression = () => {
-                try {
-                    for (const el of Array.from(idoc.querySelectorAll("#" + SUP_ID)) as any[]) el.remove();
-                } catch (_) {}
-            };
-            try {
-                dropSuppression();   // never stack two
-                const sup = wvHtmlEl(idoc, "style");
-                sup.id = SUP_ID;
-                sup.textContent = ".selection-popup{display:none!important;}";
-                (idoc.head || idoc.documentElement).appendChild(sup);
-            } catch (_) {}
-            // Watchdog: if the arm is ever abandoned without either exit path
-            // running (a reload mid-arm, a view swap, a listener that never
-            // fires), the popup must still come back. Sweeping by ID means a
-            // stale closure cannot keep it hidden.
-            let supTimer: any = null;
-            try { supTimer = idoc.defaultView.setTimeout(dropSuppression, 120000); } catch (_) {}
-            let onUp: any, onKey: any;
+            const shown = this._wvReaderPanes(reader)
+                .map((pane) => { const view = pane.rm || pane.view; const win = view && view._iframeWindow; return { pane, view, win, doc: win && win.document }; })
+                .filter((s) => s.doc);
+            const st = (reader._internalReader && reader._internalReader._state) || {};
+            if (!shown.length || (st.readingModeLoading && !shown[0].pane.rm)) {
+                this._wvReaderPanelNote(idoc, wvStr("weavero-outline-note-rm-not-ready"));
+                return;
+            }
+            const waits = new WvWaiting();
             // Detaching the listeners and lifting the popup suppression are
             // SEPARATE steps on purpose. The reader raises its selection popup
             // on the same pointerup that completes our capture, so a cleanup
@@ -11174,50 +11142,103 @@ class _ReaderPanelsMixin {
             // (MJT screenshot, 2026-08-21). Cancel drops it at once; success
             // holds it until the selection is gone and that window has passed.
             const detach = () => {
-                try { pdoc.removeEventListener("pointerup", onUp, true); } catch (_) {}
-                try { pdoc.removeEventListener("keydown", onKey, true); } catch (_) {}
-                try { idoc.removeEventListener("keydown", onKey, true); } catch (_) {}
-                try { if (supTimer) idoc.defaultView.clearTimeout(supTimer); } catch (_) {}
+                waits.end();
+                if (reader._wvArmEnd === cleanup) reader._wvArmEnd = reader._wvArmClosed = null;
             };
-            const cleanup = () => { detach(); dropSuppression(); };
-            onKey = (e: any) => {
-                if (armStale()) { cleanup(); return; }
-                if (e.key === "Escape") { cleanup(); this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-cancelled")); }
-            };
-            onUp = () => {
-                if (armStale()) { cleanup(); return; }
+            const SUP_ID = "wv-outline-sel-suppress";
+            const dropSuppression = () => {
                 try {
-                    win.setTimeout(() => {
-                        try {
-                            const sel = this._wvOutlineReadSelection(reader);
-                            if (!sel || !sel.position) return;   // nothing selected yet -> stay armed
-                            detach();
-                            // Collapse the selection: with nothing selected the
-                            // reader has no reason to show the popup at all, so
-                            // this removes the cause rather than masking it.
-                            // The captured `sel` is passed on by value, so
-                            // clearing it here costs the caller nothing.
-                            try {
-                                const vsel = win.getSelection && win.getSelection();
-                                if (vsel && vsel.removeAllRanges) vsel.removeAllRanges();
-                            } catch (_) {}
-                            try { onSelected(sel); } catch (_) {}
-                            // Lift the mask only after the popup's window has
-                            // passed; the ID sweep makes a late drop harmless.
-                            try { idoc.defaultView.setTimeout(dropSuppression, 1500); }
-                            catch (_) { dropSuppression(); }
-                        } catch (_) { dropSuppression(); }
-                    }, 0);
+                    for (const el of Array.from(idoc.querySelectorAll("#" + SUP_ID)) as any[]) el.remove();
                 } catch (_) {}
             };
-            pdoc.addEventListener("pointerup", onUp, true);
-            pdoc.addEventListener("keydown", onKey, true);
-            try { idoc.addEventListener("keydown", onKey, true); } catch (_) {}
+            const cleanup = () => { detach(); dropSuppression(); };
+            const cancel = () => { cleanup(); this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-cancelled")); };
+            const armStale = this._wvArmBegin(reader, cleanup, waits, cancel);
+            // Collapse the selection: with nothing selected the
+            // reader has no reason to show the popup at all, so
+            // this removes the cause rather than masking it. What was
+            // read is a copy, so clearing it here costs the caller
+            // nothing. The PDF view keeps its ranges beside the document's
+            // selection: its own `clearSelection` empties both.
+            const clear = (s: any) => {
+                try { if (typeof s.view.clearSelection === "function") s.view.clearSelection(); } catch (_) {}
+                try { const g = s.win.getSelection && s.win.getSelection(); if (g && g.removeAllRanges) g.removeAllRanges(); } catch (_) {}
+            };
+            // Text ALREADY selected -> use it immediately. The natural gesture
+            // is select-then-command; the arm waited for a SECOND selection
+            // with only a small note as feedback, which read as "does not do
+            // anything" (snapshot Edit Region, 2026-08-26). Arming is now only
+            // the fallback for command-then-select.
+            const live = this._wvOutlineReadSelection(reader, shown[0].pane);
+            const pre = live && live.position ? live : remembered;
+            if (pre && pre.position) {
+                cleanup();
+                clear(shown[0]);
+                try { onSelected(pre); } catch (_) {}
+                return;
+            }
+            this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-select-text"));
+            // Suppress the reader's own annotation popup for the duration of
+            // the arm. Selecting text here means "this is my outline entry",
+            // not "highlight this", and the popup covers the words just
+            // selected while offering an unrelated choice (2026-08-21).
+            let sup: any = null;
+            try {
+                dropSuppression();   // never stack two
+                sup = wvHtmlEl(idoc, "style");
+                sup.id = SUP_ID;
+                sup.textContent = ".selection-popup{display:none!important;}";
+                (idoc.head || idoc.documentElement).appendChild(sup);
+            } catch (_) {}
+            // Watchdog: a mode nothing ends (a view swapped under it, Reading Mode turned on after it) ends by itself,
+            // and the popup comes back.
+            try {
+                const w = idoc.defaultView, t = w.setTimeout(() => {
+                    cleanup();
+                    if (!armStale()) this._wvReaderPanelNote(idoc, wvStr("weavero-rpanel-note-cancelled"));
+                }, 120000);
+                waits.add(() => w.clearTimeout(t));
+            } catch (_) {}
+            const onKey = (e: any) => {
+                if (armStale()) { cleanup(); return; }
+                if (e.key === "Escape") cancel();
+            };
+            for (const s of shown) {
+                waits.on(s.doc, "pointerup", () => {
+                    if (armStale()) { cleanup(); return; }
+                    // The view settles its selection after the pointerup.
+                    wvTimeout(() => {
+                        try {
+                            if (reader._wvArmEnd !== cleanup) return;   // taken or cancelled meanwhile
+                            if (armStale()) { cleanup(); return; }
+                            const sel = this._wvOutlineReadSelection(reader, s.pane);
+                            if (!sel || !sel.position) {
+                                const g = s.pane.rm && s.win.getSelection();
+                                if (!g || g.isCollapsed) return;   // nothing selected yet -> stay armed
+                                // Reading Mode's text with no place on the page.
+                                cleanup();
+                                clear(s);
+                                this._wvReaderPanelNote(idoc, wvStr("weavero-outline-note-rm-unmapped"));
+                                return;
+                            }
+                            detach();
+                            // Lift the mask only after the popup's window has
+                            // passed. Asked for before the answer is used: that may open a window and wait. This
+                            // mode's own mask only: another "Select text..." begun meanwhile has put its own.
+                            wvTimeout(() => { try { if (sup) sup.remove(); } catch (_) {} }, 1500);
+                            clear(s);
+                            try { onSelected(sel); } catch (_) {}
+                        } catch (_) { cleanup(); }
+                    }, s.pane.rm ? 30 : 0);
+                }, s.view);
+                waits.on(s.doc, "keydown", onKey, s.view);
+            }
+            waits.on(idoc, "keydown", onKey);
         } catch (e) { Zotero.debug("[Weavero] _wvOutlineArmSelectRegion err: " + e); }
     }
 
     /** Re-target an EXISTING entry from the next text selection. */
-    async _wvOutlineBeginSelectRegion(reader: any, idoc: any, entry: any, index: number, curatedView: boolean) {
+    async _wvOutlineBeginSelectRegion(reader: any, idoc: any, entry: any, index: number, curatedView: boolean, remembered?: any) {
         try {
             const target = this._wvOutlineEditTarget(reader, entry, index, curatedView);
             if (!target) return;
@@ -11235,7 +11256,7 @@ class _ReaderPanelsMixin {
                             this._wvReaderPanelNote(idoc, wvStr("weavero-outline-note-target-selection"));
                         }).catch(() => {});
                 }).catch(() => {});
-            });
+            }, remembered);
         } catch (e) { Zotero.debug("[Weavero] _wvOutlineBeginSelectRegion err: " + e); }
     }
 
@@ -11427,7 +11448,8 @@ class _ReaderPanelsMixin {
                 }
 
                 let resolved = false;
-                const finish = (r: any) => { if (resolved) return; resolved = true; try { backdrop.remove(); } catch (_) {} resolve(r); };
+                const tabOff = wvDialogTab(dlg, this._wvWireTag());
+                const finish = (r: any) => { if (resolved) return; resolved = true; tabOff(); try { backdrop.remove(); } catch (_) {} resolve(r); };
                 const submit = () => {
                     let page = parseInt(String(pInput.value), 10);
                     if (!Number.isInteger(page) || page < 1) { try { pInput.focus(); } catch (_) {} return; }
@@ -11448,6 +11470,8 @@ class _ReaderPanelsMixin {
                     // to work in every bookmark dialog (2026-08-18). Page
                     // bookmarks route HERE instead, and lacked it.
                     else if (e.key === "Enter" && wvAccel(e)) { e.preventDefault(); submit(); }
+                    // Enter on Cancel or Reset is that button's own press: it saved (M5, 2026-12-27).
+                    else if (e.key === "Enter" && e.target && e.target.localName === "button" && e.target !== okBtn) return;
                     // Plain Enter in the comment TEXTAREA inserts a newline, not submit.
                     else if (e.key === "Enter" && !(cInput && e.target === cInput)) { e.preventDefault(); submit(); }
                 };
@@ -11495,10 +11519,10 @@ class _ReaderPanelsMixin {
      *  Selection). Curates first if needed (copy-on-first-edit). */
     async _wvOutlineAddFromSelection(reader: any, selArg?: any) {
         try {
-            // `selArg` lets the armed "+ > Select text..." flow hand in the
-            // selection it just captured; the right-click menu reads the live
-            // one. Both then follow an identical path (2026-08-21).
-            const sel = selArg || this._wvOutlineSelectionInfo(reader);
+            // `selArg`: the selection the armed "+ > Select text..." flow just
+            // captured, or the one the right-click menu was offered for. Both
+            // then follow an identical path (2026-08-21).
+            const sel = selArg || this._wvOutlineReadSelection(reader);
             if (!sel || !sel.position || !sel.text) return;
             const att = this._wvReaderAtt(reader);
             if (!att) return;
@@ -11584,9 +11608,9 @@ class _ReaderPanelsMixin {
             }
             try {
                 const ir = reader._internalReader;
-                const pv = ir && (ir._primaryView || ir._lastView);
-                if (pv && pos.rects && pos.rects.length) {
-                    this._wvOutlineHighlightInPlace(pv, pos.pageIndex || 0, pos.rects, 0, 0);
+                const here = ir && this._wvReaderPanes(reader)[0];
+                if (here && here.view && !here.rm && pos.rects && pos.rects.length) {
+                    this._wvOutlineHighlightInPlace(here.view, pos.pageIndex || 0, pos.rects, 0, 0);
                 }
             } catch (_) {}
         } catch (e) { Zotero.debug("[Weavero] _wvOutlineAddFromSelection err: " + e); }
@@ -11819,8 +11843,7 @@ class _ReaderPanelsMixin {
      *  so restoring a name always restores the matching highlight. */
     async _wvOutlineDetectRegionForId(reader: any, idoc: any, att: any, id: string) {
         try {
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = this._wvHalf(reader).view;
             if (!pv) return;
             // DOM views (snapshot / EPUB): find the CURRENT title's text in
             // the live document and re-anchor the entry to it — the DOM
@@ -11901,7 +11924,7 @@ class _ReaderPanelsMixin {
      *  bad-text-layer / geometric case is deliberately left for later). Confirm
      *  writes the new rects as the entry's established position; cancel discards.
      *  One editor at a time per view (`pv._wvRegionEditor`). */
-    async _wvOutlineEditRegion(reader: any, idoc: any, entry: any, index: number, curatedView: boolean) {
+    async _wvOutlineEditRegion(reader: any, idoc: any, entry: any, index: number, curatedView: boolean, remembered?: any) {
         try {
             const target = this._wvOutlineEditTarget(reader, entry, index, curatedView);
             if (!target) return;
@@ -11913,8 +11936,7 @@ class _ReaderPanelsMixin {
             // and open the Range-based twin; a selector that will not resolve
             // falls back to the select-text re-anchor flow, which needs no
             // seed.
-            const pvD = reader._internalReader
-                && (reader._internalReader._primaryView || reader._internalReader._lastView);
+            const pvD = this._wvHalf(reader).view;
             if (pvD && typeof pvD.toDisplayedRange === "function") {
                 let seed: any = null;
                 try {
@@ -11926,7 +11948,7 @@ class _ReaderPanelsMixin {
                     seed = pvD.toDisplayedRange(arg);
                 } catch (_) {}
                 if (!seed || typeof seed.cloneRange !== "function") {
-                    return this._wvOutlineBeginSelectRegion(reader, idoc, entry, index, curatedView);
+                    return this._wvOutlineBeginSelectRegion(reader, idoc, entry, index, curatedView, remembered);
                 }
                 return this._wvDomRegionEditorOpen(reader, idoc, seed, {
                     editorId: target.key,
@@ -11995,8 +12017,7 @@ class _ReaderPanelsMixin {
             // straight off the resolved Range (no char-array machinery).
             if (pos && pos.type === "FragmentSelector" && typeof pos.value === "string"
                     && pos.value.indexOf("epubcfi(") === 0) {
-                const pvE = reader._internalReader
-                    && (reader._internalReader._primaryView || reader._internalReader._lastView);
+                const pvE = this._wvHalf(reader).view;
                 if (!pvE || typeof pvE.getRange !== "function") return null;
                 const pr = pvE.getRange(pos.value, true);
                 if (!pr) return null;
@@ -12031,8 +12052,7 @@ class _ReaderPanelsMixin {
             const pos = bm && bm.position;
             if (!bm || bm.type !== "text" || !pos || pos.type !== "FragmentSelector"
                     || typeof pos.value !== "string" || pos.value.indexOf("epubcfi(") !== 0) return;
-            const pv = reader._internalReader
-                && (reader._internalReader._primaryView || reader._internalReader._lastView);
+            const pv = this._wvHalf(reader).view;
             if (!pv || typeof pv.getRange !== "function" || typeof pv.getCFI !== "function") return;
             const pr = pv.getRange(pos.value, true);
             const seed = pr && ((typeof pr.toRange === "function") ? pr.toRange() : pr);
@@ -12216,8 +12236,7 @@ class _ReaderPanelsMixin {
 
     _wvDomRegionEditorOpen(reader: any, idoc: any, seed: any, opts: any) {
         try {
-            const pv = reader._internalReader
-                && (reader._internalReader._primaryView || reader._internalReader._lastView);
+            const pv = this._wvHalf(reader).view;
             if (!pv) return;
             const iw = pv._iframeWindow;
             const doc = iw && iw.document;
@@ -12455,8 +12474,7 @@ class _ReaderPanelsMixin {
 
     async _wvRegionEditorOpen(reader: any, idoc: any, base: any, opts: any) {
         try {
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = this._wvHalf(reader).view;
             const win = pv && pv._iframeWindow;
             const app = win && win.PDFViewerApplication;
             if (!app || !app.pdfViewer || !win || !win.document) {
@@ -12496,7 +12514,7 @@ class _ReaderPanelsMixin {
             container.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2147483646;";
             host.appendChild(container);
             const hlEls: any[] = [];
-            let offObs: any = null;
+            let offObs: any = null, held: (() => void) | null = null;
             // The toolbar (pinned above the region's first line by the
             // translate), the handles, Escape / Enter, the registration: the
             // shell shared with the DOM editor.
@@ -12504,7 +12522,8 @@ class _ReaderPanelsMixin {
                 container,
                 barCss: "transform:translate(0,-125%);",
                 commit: (withText) => commit(withText),
-                cleanup: () => { try { offObs && offObs.disconnect(); } catch (_) {} },
+                // Escape with a handle held: no `up` comes.
+                cleanup: () => { if (held) doc.removeEventListener("mousedown", held, true); try { offObs && offObs.disconnect(); } catch (_) {} },
             });
             const bar = shell.bar, startHandle = shell.start, endHandle = shell.end;
 
@@ -12614,6 +12633,7 @@ class _ReaderPanelsMixin {
             // clear the DOM selection on every move.
             const killSel = () => { try { pv.action = null; pv.pointerDownPosition = null; } catch (_) {} };
             const onDocDown = () => killSel();
+            held = onDocDown;
             const drag = {
                 down: () => {
                     try { doc.addEventListener("mousedown", onDocDown, true); } catch (_) {}
@@ -12676,8 +12696,7 @@ class _ReaderPanelsMixin {
             await this._wvOutlineSetEntryPosition(att.libraryID, att.itemKey, id, pos,
                 (e.source && e.source.title) || e.title);
             try {
-                const ir = reader._internalReader;
-                const pv = ir && (ir._primaryView || ir._lastView);
+                const pv = this._wvHalf(reader).view;
                 if (pv && (reader._type || "pdf") !== "pdf") {
                     if (pos.anchor === "point") {
                         this._wvOutlineShowDomEntryPinWhenReady(reader, idoc, e, pos);
@@ -13326,6 +13345,7 @@ class _ReaderPanelsMixin {
             // Only the items that PICK A NEW POSITION in the page (Edit
             // Position / Edit Region / Re-detect) need the base view.
             const rmLens = this._wvReadingModeActive(reader);
+            const selAtMenu = this._wvSelectionAtMenu(reader);
             this._wvCloseReaderBmContextMenu(idoc);
             // Mark the entry the menu is for (MJT 2026-09-24): right-click
             // leaves the selection alone, so without this nothing shows which
@@ -13456,7 +13476,7 @@ class _ReaderPanelsMixin {
                                 const tgt = entry.resolvedPosition || entry.position;
                                 const edited = this._wvOutlineEditTarget(reader, entry, index, curatedView);
                                 if (!this._wvOutlineShowDomEntryPin(reader, entry, tgt, true) || !edited) return;
-                                const ir = reader._internalReader, pv = ir._primaryView || ir._lastView;
+                                const pv = this._wvHalf(reader).view;
                                 const pdoc = pv._iframeDocument || pv._iframeWindow.document;
                                 const edit = this._wvOutlinePinEditBegin(reader, idoc, pdoc, ".wv-reader-pin", edited.exists);
                                 // A press elsewhere or another entry's pin takes this one away: the edit goes with it.
@@ -13473,7 +13493,7 @@ class _ReaderPanelsMixin {
                     // user read as "Edit Region does not work" — it now
                     // remains only as the fallback for a stale selector).
                     if (!rmLens) mk(wvStr("weavero-menu-ctx-edit-region"), RP_TEXT_SVG,
-                        () => this._wvOutlineEditRegion(reader, idoc, entry, index, curatedView));
+                        () => this._wvOutlineEditRegion(reader, idoc, entry, index, curatedView, selAtMenu));
                 }
             }
             // "Reset to Original Name" only when the title has been changed from
@@ -13519,6 +13539,7 @@ class _ReaderPanelsMixin {
             } else {
                 mk(wvStr("weavero-menu-ctx-delete"), RP_DELETE_SVG, () => this._wvOutlineDoDelete(reader, idoc, entry, index, curatedView), true);
             }
+            if (!multi) this._wvOlvRowPlaces(reader, idoc, menu, entry, close);
             (idoc.body || idoc.documentElement).appendChild(menu);
             const vw = (idoc.documentElement && idoc.documentElement.clientWidth) || 9999;
             const vh = (idoc.documentElement && idoc.documentElement.clientHeight) || 9999;
@@ -13585,7 +13606,7 @@ class _ReaderPanelsMixin {
             if (!head) return;
             // The button that has the focus: the one drawn in its place takes it.
             const ae = head.contains(idoc.activeElement) ? idoc.activeElement : null;
-            const had = ae ? { sel: [".wv-outline-src-chip", ".wv-outline-add-btn", ".wv-outline-eval-btn"].find((c) => ae.matches(c)), ring: ae.matches(":focus-visible") } : null;
+            const had = ae ? { sel: [".wv-outline-src-chip", ".wv-outline-add-btn"].find((c) => ae.matches(c)), ring: ae.matches(":focus-visible") } : null;
             this._wvOlvHeadOff(reader, head);
             const title = wvHtmlEl(idoc, "span");
             title.className = "wv-outline-head-title";
@@ -13618,7 +13639,6 @@ class _ReaderPanelsMixin {
             // they are the mechanism a safe version would use. Re-expose only
             // with a real undo path (or a per-entry revert, which is what users
             // usually actually want), never as a bare button.
-            const att = this._wvReaderAtt(reader);
             // Source chip at the RIGHT end -- a switcher when >1 source exists.
             const chip = wvHtmlEl(idoc, "button");
             chip.className = "wv-outline-src-chip wv-outline-src-" + source;
@@ -13651,8 +13671,7 @@ class _ReaderPanelsMixin {
             }
             // Reset lives on a RIGHT-CLICK of the chip (the outline-type button,
             // top-right) -- user choice 2026-07-21. The menu no-ops until a
-            // curated store exists (eval verdicts moved to the 🧪 button on the
-            // chip's left, 2026-07-24). The reader suppresses `contextmenu` in the
+            // curated store exists. The reader suppresses `contextmenu` in the
             // sidebar, so use auxclick button 2.
             chip.addEventListener("auxclick", (e: any) => {
                 if (e.button !== 2) return;
@@ -13660,73 +13679,9 @@ class _ReaderPanelsMixin {
                 this._wvOutlineShowChipMenu(reader, idoc, chip, source);
             });
             chip.addEventListener("contextmenu", (e: any) => { try { e.preventDefault(); } catch (_) {} }, true);
-            // Developer outline-eval quick-mark button -- gated to the testing
-            // module (pref weavero.devOutlineEval, default OFF). Sits just LEFT of
-            // the source chip. Left-click opens the same Good/Bad/Scan menu that
-            // the chip right-click offers; the glyph reflects the current verdict
-            // (👍/👎/🖼, 🧪 = unmarked). Writes NOTHING to the library -- all state
-            // stays in the module's own store (2026-07-23).
-            if (att && (this as any)._wvOeEnabled && (this as any)._wvOeEnabled()) {
-                const P: any = this;
-                const evalBtn = wvHtmlEl(idoc, "button", "wv-outline-head-btn wv-outline-eval-btn");
-                const setIcon = () => {
-                    // Target the LIVE button, not the captured node: a header
-                    // re-render can replace the button between opening the
-                    // verdict menu and clicking a choice, and updating the
-                    // captured (now detached) node made the icon look stuck
-                    // until the next render (user report 2026-08-05; traced
-                    // via _wvOeCase call logging — onDone ran, on a dead
-                    // node). At construction the query finds nothing (the new
-                    // button isn't appended yet) — fall back to the local.
-                    const b: any = idoc.querySelector(".wv-outline-eval-btn") || evalBtn;
-                    const cur = P._wvOeCase ? P._wvOeCase(att.libraryID, att.itemKey) : null;
-                    const v = cur && cur.verdict;
-                    b.textContent = v === "good" ? "👍" : v === "bad" ? "👎" : v === "scan" ? "🖼" : "🧪";
-                    b.setAttribute("title", wvStr("weavero-outline-eval-tip", { verdict: v ? String(v) : "none" }));
-                    b.classList.toggle("wv-outline-eval-marked", !!v);
-                };
-                setIcon();
-                Promise.resolve(P._wvOeInit && P._wvOeInit()).then(setIcon).catch(() => {});
-                evalBtn.addEventListener("click", (e: any) => {
-                    e.stopPropagation();
-                    if (idoc.getElementById(RP_BM_CTX_ID)) { this._wvCloseReaderBmContextMenu(idoc); return; }
-                    this._wvOeShowMenu(reader, idoc, evalBtn, setIcon);
-                });
-                head.appendChild(evalBtn);
-            }
             head.appendChild(chip);
             const again = had && had.sel ? head.querySelector(had.sel) : null;
             if (had && again) again.focus({ preventScroll: true, focusVisible: had.ring });
-        } catch (_) {}
-    }
-
-    /** Good/Bad/Scan menu for the header eval button (dev outline-eval module).
-     *  Same verdicts as the chip right-click menu, but standalone (no Reset) and
-     *  anchored to the eval button; refreshes the button glyph via `onDone`. */
-    _wvOeShowMenu(reader: any, idoc: any, anchor: any, onDone?: () => void) {
-        try {
-            if (!(this as any)._wvOeEnabled || !(this as any)._wvOeEnabled()) return;
-            this._wvCloseReaderBmContextMenu(idoc);
-            const att = this._wvReaderAtt(reader);
-            if (!att) return;
-            const P: any = this;
-            const menu = wvHtmlEl(idoc, "div");
-            menu.id = RP_BM_CTX_ID;
-            const close = () => this._wvCloseReaderBmContextMenu(idoc);
-            Promise.resolve(P._wvOeInit && P._wvOeInit()).catch(() => {});
-            const cur = P._wvOeCase ? P._wvOeCase(att.libraryID, att.itemKey) : null;
-            const tag = (v: string) => (cur && cur.verdict === v ? " ✓" : "");
-            const mk = (label: string, icon: string, fn: () => void) =>
-                this._wvCtxItem(idoc, menu, { label, icon, close, onClick: fn });
-            mk(wvStr("weavero-menu-oe-verdict", { verdict: "none" }) + (cur ? "" : " ✓"), "🧪", async () => { await P._wvOeUnmark(reader, idoc); if (onDone) onDone(); });
-            mk(wvStr("weavero-menu-oe-verdict", { verdict: "good" }) + tag("good"), "👍", async () => { await P._wvOeMark(reader, idoc, "good"); if (onDone) onDone(); });
-            mk(wvStr("weavero-menu-oe-verdict", { verdict: "bad" }) + tag("bad"), "👎", async () => { await P._wvOeMark(reader, idoc, "bad"); if (onDone) onDone(); });
-            mk(wvStr("weavero-menu-oe-verdict", { verdict: "scan" }) + tag("scan"), "🖼", async () => { await P._wvOeMark(reader, idoc, "scan"); if (onDone) onDone(); });
-            (idoc.body || idoc.documentElement).appendChild(menu);
-            const r = anchor.getBoundingClientRect();
-            menu.style.left = Math.max(6, r.left) + "px";
-            menu.style.top = (r.bottom + 2) + "px";
-            this._wvOutlineWireMenuDismiss(reader, idoc, menu, anchor, close);
         } catch (_) {}
     }
 
@@ -13900,7 +13855,7 @@ class _ReaderPanelsMixin {
                     // shows what goes with it. A row that cannot go alone says
                     // why in its tooltip.
                     if (group.size) {
-                        it.title += "\n" + wvStr("weavero-undo-row-dependent", { kind: r.kind === "reader" ? "reader" : "other", count: group.size });
+                        it.title += "\n" + wvStr("weavero-undo-row-dependent", { kind: r.step ? "zotero" : r.kind === "reader" ? "reader" : "other", count: group.size });
                     }
                     boxEl.appendChild(it);
                 });
@@ -14088,8 +14043,6 @@ class _ReaderPanelsMixin {
             const att = this._wvReaderAtt(reader);
             if (!att) return;
             const hasCurated = this._wvOutlineHasCurated(att.libraryID, att.itemKey);
-            // Eval verdicts (Good/Bad/Scan) live on the dedicated 🧪 button to the
-            // chip's LEFT (_wvOeShowMenu) -- NOT duplicated here (2026-07-24).
             // The delete needs a curated store, and the WEAVERO outline to be the
             // one shown: on an Embedded/Extracted chip, "delete" read as deleting
             // THAT outline (MJT 2026-09-24, "otherwise it is confusing").
@@ -14749,7 +14702,9 @@ class _ReaderPanelsMixin {
             // Reading Mode: navigate the SDT overlay (position-mapped, with the
             // native spotlight + the same 1/4-from-top landing). Fire and forget
             // -- the resolver may need async page-text recovery.
-            if (this._wvReadingModeActive(reader)) {
+            // A row that has its place in Reading Mode only goes there from either half.
+            let half: WvHalf;   // of this click, for its pin too
+            if ((half = this._wvHalf(reader)).rm || (this._wvReadingModeActive(reader) && node._sdtHref && !node.position && !node.resolvedPosition)) {
                 Promise.resolve(this._wvOutlineRmNavigate(reader, idoc, node)).catch(() => {});
                 return;
             }
@@ -14766,7 +14721,7 @@ class _ReaderPanelsMixin {
                 // panel lands a quarter down (reported 2026-08-26).
                 try {
                     const irH = reader._internalReader;
-                    const pvH = irH && (irH._primaryView || irH._lastView);
+                    const pvH = irH && half.view;
                     // A TOC jump supersedes a showing pin or flash, as in the PDF
                     // path; a Back point (issue #28): this branch returns before
                     // the general push further down (survey 2026-10-06).
@@ -14785,7 +14740,7 @@ class _ReaderPanelsMixin {
                 return;
             }
             const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = ir && half.view;
             const curated = !!(node && node.source);
 
             // The ESTABLISHED navigation target. Once a curated entry's precise
@@ -14803,6 +14758,7 @@ class _ReaderPanelsMixin {
             // them all; branches that end up in ir.navigate() push again and
             // History.save's dedup + 2s rate limit absorb it.
             this._wvReaderPushHistoryPoint(pv);
+            this._wvClearStalePins(reader);
 
             // Explicit page anchors, user-set via "Set Target": align the page's
             // top/bottom to the view. A manual pin uses anchor "point" and falls
@@ -14829,7 +14785,7 @@ class _ReaderPanelsMixin {
                     this._wvJumpToRect(pv, target.pageIndex, rects, { gen, fallback: () => this._wvOutlineNavRaw(reader, pv, target) });
                     try {
                         const att = this._wvReaderAtt(reader);
-                        if (att && node && node.id) this._wvOutlineShowEntryPin(reader, idoc, att.libraryID, att.itemKey, node.id, target);
+                        if (att && node && node.id) this._wvOutlineShowEntryPin(reader, idoc, att.libraryID, att.itemKey, node.id, target, pv);
                     } catch (_) {}
                 } else {
                     // Scrolling targets the first rect (the start of the region,
@@ -14902,7 +14858,7 @@ class _ReaderPanelsMixin {
             if ((reader._type || "pdf") !== "pdf") {
                 const pvD = pv;
                 if (target && target.anchor === "point") {
-                    this._wvOutlineShowDomEntryPinWhenReady(reader, idoc, node, target);
+                    this._wvOutlineShowDomEntryPinWhenReady(reader, idoc, node, target, 0, undefined, pv);
                 } else if (pvD && (wvPlacedDom || !this._wvDomNativeSpotlights(pvD))) {
                     // Parity with the PDF panel: navigating a heading entry
                     // flashes its anchored text. Exact anchors only (selector
@@ -14935,8 +14891,8 @@ class _ReaderPanelsMixin {
      *  which is friendlier than a permanently greyed-out menu row.
      *  With `action`, the note is a button (`tip` = its tooltip): a click, Enter or
      *  Space runs it; Tab reaches it (a stop of the reader's focus manager), and it
-     *  stays 15 s, longer while the pointer or the focus is on it. */
-    _wvReaderPanelNote(idoc: any, text: string, action?: { tip: string; run: () => void }) {
+     *  stays 15 s, longer while the pointer or the focus is on it. `ms`: how long one without an action stays. */
+    _wvReaderPanelNote(idoc: any, text: string, action?: { tip: string; run: () => void }, ms = 3200, shown = false) {
         try {
             if (!idoc) return;
             idoc.querySelectorAll(".wv-readingmode-note").forEach((n: any) => n.remove());
@@ -14945,7 +14901,8 @@ class _ReaderPanelsMixin {
             // note nobody sees (undo must be visible, MJT 2026-10-01).
             const sc0 = idoc.getElementById("sidebarContainer");
             const bmOn = !!(sc0 && sc0.classList.contains(RP_BM_TAB_ON));
-            const host = (bmOn ? idoc.querySelector("." + RP_BM_VIEW_CLASS) : null)
+            // `shown`: in Zotero's own panes too, where Weavero's views are hidden.
+            const host = (shown ? wvPaneShown(idoc) : null) || (bmOn ? idoc.querySelector("." + RP_BM_VIEW_CLASS) : null)
                 || idoc.querySelector("." + RP_OUTLINE_VIEW_CLASS)
                 || idoc.querySelector("." + RP_BM_VIEW_CLASS)
                 || idoc.getElementById("sidebarContent");
@@ -14972,7 +14929,7 @@ class _ReaderPanelsMixin {
                     else note.remove();
                 } catch (_) {}
             };
-            if (win && win.setTimeout) win.setTimeout(gone, action ? 15000 : 3200);
+            if (win && win.setTimeout) win.setTimeout(gone, action ? 15000 : ms);
         } catch (_) {}
     }
 
@@ -15115,7 +15072,7 @@ class _ReaderPanelsMixin {
             // the PDF's own axes put the mark of a turned page on another side of it).
             const m = 26 * vp.scale, [x, y] = vp.convertToPdfPoint(m, bottom ? vp.height - m : m);
             this._wvReaderShowPin(reader, { pageIndex, rects: [[x, y, x, y]] }, undefined,
-                { icon: bottom ? WV_PAGE_BOTTOM_SVG : WV_PAGE_TOP_SVG });
+                { view: pv, icon: bottom ? WV_PAGE_BOTTOM_SVG : WV_PAGE_TOP_SVG });
         } catch (_) {}
     }
 
@@ -15216,7 +15173,7 @@ class _ReaderPanelsMixin {
     }
 
     _wvEnsureReaderPanelStyles(idoc: any) {
-        const css = RP_POPUP_CSS + RP_BM_CSS + BM_HOVERCARD_CSS + RP_OUTLINE_CSS;
+        const css = RP_POPUP_CSS + RP_BM_CSS + BM_HOVERCARD_CSS + RP_OUTLINE_CSS + WV_ANN_STRIP_CSS;
         this._wvApplyOutlineTextScale(idoc);
         // Weavero's outline on: Zotero's still-loading one hidden (RP_OUTLINE_CSS).
         try {
@@ -15461,19 +15418,9 @@ class _ReaderPanelsMixin {
     }
 
     /** Include/exclude toggle for a bookmark chip — same semantics as the
-     *  items filter's `_toggleIncludeExclude`: plain click cycles the
-     *  INCLUDE set, Alt+click cycles the EXCLUDE set; a key never sits in
-     *  both at once. */
+     *  items filter's: lib/tri-state.ts; a key never sits in both sets. */
     _wvBmChipToggle(st: any, dim: string, key: string, alt: boolean) {
-        const inc: Set<string> = st[dim];
-        const exc = this._wvBmChipExcl(st, dim);
-        if (alt) {
-            if (exc.has(key)) exc.delete(key);
-            else { exc.add(key); inc.delete(key); }
-        } else {
-            if (inc.has(key)) inc.delete(key);
-            else { inc.add(key); exc.delete(key); }
-        }
+        wvTriSets(key, st[dim] as Set<string>, this._wvBmChipExcl(st, dim), alt);
     }
 
     _wvReaderBmChipsActive(reader: any): boolean {
@@ -15872,7 +15819,7 @@ class _ReaderPanelsMixin {
      *  returning the same `{visible, dimmed}` shape the existing tree renderer
      *  consumes. Pass q="" to skip search; chipMatch=null to skip chips. */
     _wvBmFilterCombined(nodes: any[], q: string, chipMatch: ((n: any) => boolean) | null): { visible: Set<string>, dimmed: Set<string> } {
-        return wvBmTreeFilter(nodes, q, chipMatch);
+        return wvBmTreeFilter(nodes, q, chipMatch, (n) => this._bmShownLabel(n as Parameters<typeof this._bmShownLabel>[0]));
     }
 
     // ---- Feature A: toolbar filter button + popup --------------------------
@@ -16173,6 +16120,17 @@ class _ReaderPanelsMixin {
         } catch (_) { return false; }
     }
 
+    /** Whether Zotero keeps who added and who changed an annotation there: in a group. */
+    _wvAnnNamed(libraryID: number | undefined): boolean {
+        const lib = libraryID ? Zotero.Libraries.get(libraryID) : null;
+        return !!lib && lib.libraryType === "group";
+    }
+
+    _wvAnnPaneNat(reader: _ZoteroTypes.ReaderInstance, st: { colors?: string[]; tags?: string[]; addedBy?: string[] }): { colors: string[]; tags: string[]; authors: string[] } {
+        const att = this._wvReaderAtt(reader);
+        return { colors: st.colors || [], tags: st.tags || [], authors: (att && this._wvAnnNamed(att.libraryID) && st.addedBy) || [] };
+    }
+
     /** Annotation keys the pane leaves out: the reader funnel's own matchers,
      *  evaluated here instead of through Zotero's filter. */
     _wvAnnPaneHiddenKeys(reader: any): string[] {
@@ -16180,7 +16138,7 @@ class _ReaderPanelsMixin {
         // `_wvAnnPaneFunnelShown`). The record stays on disk for when the
         // funnel comes back.
         const st = this._wvAnnPaneFunnelShown() ? this._wvAnnPaneState(reader) : this._wvAnnPaneDefaultState();
-        const nat = { colors: st.colors || [], tags: st.tags || [], authors: st.addedBy || [] };
+        const nat = this._wvAnnPaneNat(reader, st);
         const out: string[] = [];
         for (const a of this._wvReaderAnnotations(reader)) {
             try {
@@ -16412,7 +16370,8 @@ class _ReaderPanelsMixin {
             for (const v of [ir._primaryView, ir._secondaryView]) {
                 if (!v) continue;
                 const vw: any = (Components as any).utils.waiveXrays(v);
-                if (vw.__wvListWrapV === tag) continue;
+                // Hidden (Hide Annotations is on): wrapped once shown, for showing takes off what came after the hiding.
+                if (vw.__wvListWrapV === tag || vw._wvOrigSetAnnotations) continue;
                 iw.__wvV = v; iw.__wvAM = amRaw;
                 iw.eval("(function(){" +
                     "var v = window.__wvV, m = window.__wvAM; delete window.__wvV; delete window.__wvAM;" +
@@ -16420,7 +16379,7 @@ class _ReaderPanelsMixin {
                     "v.__wvOrigSetAnnotations = v.setAnnotations;" +
                     "v.setAnnotations = function (anns) {" +
                     "  try {" +
-                    "    if (window.__wvAnnListHideKeys && m && m._annotations && anns && anns.filter) {" +
+                    "    if (window.__wvAnnListHideKeys && !v._wvOrigSetAnnotations && m && m._annotations && anns && anns.filter) {" +   // that field: Hide Annotations is on
                     "      var extra = m._annotations.filter(function (a) { return a._wvListHidden && anns.indexOf(a) < 0; });" +
                     "      if (extra.length) anns = anns.concat(extra);" +
                     "    }" +
@@ -16569,7 +16528,7 @@ class _ReaderPanelsMixin {
      *  and a write here on every tick would loop. */
     _wvAnnSelHandleEnsure(idoc: any) {
         try {
-            const sel = idoc.querySelector("#sidebarContainer #annotationsView #selector");
+            const sel = idoc.querySelector("#sidebarContainer #annotationsView .selector");
             if (!sel) return;
             for (const c of [...sel.children]) { if (c.classList && c.classList.contains("wv-sel-handle")) { try { c.remove(); } catch (_) {} } }
             let h: any = sel.previousElementSibling;
@@ -16601,9 +16560,12 @@ class _ReaderPanelsMixin {
             const marked = collapsed && !!sel.querySelector(".selected");
             const mark = marked ? "1" : "0";
             if (h.getAttribute("data-wv-mark") !== mark) h.setAttribute("data-wv-mark", mark);
+            // The strip's own exclusions, folded away (annotation-strip.ts): a red slash over the pill.
+            const out = collapsed && !!sel.querySelector("[data-wv-strip=out]");
+            if (h.getAttribute("data-wv-out") !== (out ? "1" : "0")) h.setAttribute("data-wv-out", out ? "1" : "0");
             const exp = collapsed ? "false" : "true";
             if (h.getAttribute("aria-expanded") !== exp) h.setAttribute("aria-expanded", exp);
-            const title = wvStr("weavero-rpanel-selector-handle-tip", { state: collapsed ? (marked ? "folded-marked" : "folded") : "open" });
+            const title = wvStr("weavero-rpanel-selector-handle-tip", { state: !collapsed ? "open" : out ? (marked ? "folded-both" : "folded-out") : marked ? "folded-marked" : "folded" });
             if (h.getAttribute("title") !== title) h.setAttribute("title", title);
         } catch (e) { Zotero.debug("[Weavero] _wvAnnSelHandleEnsure err: " + e); }
     }
@@ -16864,7 +16826,7 @@ class _ReaderPanelsMixin {
             // place where it is being overridden.
             const defState = this._wvAnnPaneDefaultState();
             if (Object.keys(this._wvAnnPaneCanon(defState)).length) {
-                const nat = { colors: defState.colors || [], tags: defState.tags || [], authors: defState.addedBy || [] };
+                const nat = this._wvAnnPaneNat(reader, defState);
                 let n = 0;
                 for (const a of this._wvReaderAnnotations(reader)) {
                     try {
@@ -17002,7 +16964,8 @@ class _ReaderPanelsMixin {
     _wvRfPopupFocusables(popup: any): any[] {
         try {
             return Array.from(popup.querySelectorAll("button, input"))
-                .filter((el: any) => el.offsetWidth || el.offsetHeight);
+                .filter((el: any) => (el.offsetWidth || el.offsetHeight) && !el.disabled
+                    && el.ownerDocument.defaultView.getComputedStyle(el).visibility === "visible");   // Clear with nothing to clear is hidden
         } catch (_) { return []; }
     }
 
@@ -17608,7 +17571,7 @@ class _ReaderPanelsMixin {
             return btn;
         };
         // Tri-state icon tile (Has Related / Has Link / Has Comment):
-        // click=require / Alt+click=require-absent / re-click=off.
+        // click=require / Alt+click=require-absent / off again: lib/tri-state.ts.
         const mkTriTile = (cur: any, title2: string, iconBuilder: () => any, apply: (alt: boolean) => void,
                            defOn?: boolean, active?: boolean) => {
             const btn = mk("button", "wv-filter-opt wv-filter-opt-icon");
@@ -17719,17 +17682,17 @@ class _ReaderPanelsMixin {
                     img.style.color = "var(--accent-orange)";
                     return img;
                 },
-                (alt: boolean) => { st.hasTag = alt ? (st.hasTag === false ? null : false) : (st.hasTag === true ? null : true); },
+                (alt: boolean) => { st.hasTag = wvTriFlag(st.hasTag, alt); },
                 defFlag("hasTag"), act.hasTag));
             opts.appendChild(mkTriTile(st.hasRelated,
                 wvStr("weavero-annfilter-tile-tip", { tile: "related" }),
                 () => { const img = mk("img"); img.className = "wv-filter-svg"; img.src = this._wvReaderIconUri(RP_RELATED_ICON) || RP_RELATED_ICON; img.style.color = "var(--accent-wood)"; return img; },
-                (alt: boolean) => { st.hasRelated = alt ? (st.hasRelated === false ? null : false) : (st.hasRelated === true ? null : true); },
+                (alt: boolean) => { st.hasRelated = wvTriFlag(st.hasRelated, alt); },
                 defFlag("hasRelated"), act.hasRelated));
             opts.appendChild(mkTriTile(st.hasLink,
                 wvStr("weavero-annfilter-tile-tip", { tile: "link" }),
                 () => this._makeLinkTileSvg(idoc),
-                (alt: boolean) => { st.hasLink = alt ? (st.hasLink === false ? null : false) : (st.hasLink === true ? null : true); },
+                (alt: boolean) => { st.hasLink = wvTriFlag(st.hasLink, alt); },
                 defFlag("hasLink"), act.hasLink));
             // Has Item Links (Links plan slice 3, MJT 2026-10-28: "Library +
             // reader filters"): an annotation whose comment links another
@@ -17739,7 +17702,7 @@ class _ReaderPanelsMixin {
                 opts.appendChild(mkTriTile(st.hasItemLinks,
                     wvStr("weavero-annfilter-tile-tip", { tile: "itemLinks" }),
                     () => wvLinkGlyphEl(idoc, { cls: "wv-filter-svg", size: 16, backlink: "out" }),
-                    (alt: boolean) => { st.hasItemLinks = alt ? (st.hasItemLinks === false ? null : false) : (st.hasItemLinks === true ? null : true); },
+                    (alt: boolean) => { st.hasItemLinks = wvTriFlag(st.hasItemLinks, alt); },
                     defFlag("hasItemLinks"), act.hasItemLinks));
             }
             // Has Backlinks (MJT 2026-10-23: "Add Has Backlinks to all
@@ -17750,7 +17713,7 @@ class _ReaderPanelsMixin {
                 opts.appendChild(mkTriTile(st.hasBacklinks,
                     wvStr("weavero-annfilter-tile-tip", { tile: "backlinks" }),
                     () => wvLinkGlyphEl(idoc, { cls: "wv-filter-svg", size: 16, backlink: true }),
-                    (alt: boolean) => { st.hasBacklinks = alt ? (st.hasBacklinks === false ? null : false) : (st.hasBacklinks === true ? null : true); },
+                    (alt: boolean) => { st.hasBacklinks = wvTriFlag(st.hasBacklinks, alt); },
                     defFlag("hasBacklinks"), act.hasBacklinks));
             }
         });
@@ -17850,8 +17813,9 @@ class _ReaderPanelsMixin {
                 opts.appendChild(mkTextChip(wvStr("weavero-annfilter-date-last"), st[pKey] === "last" && !st[nKey], st[pKey] === "last" && !!st[nKey],
                     wvStr("weavero-annfilter-date-last-tip", { field, unit }),
                     (alt: boolean) => {
-                        if (st[pKey] === "last" && !!st[nKey] === alt) { st[pKey] = null; st[nKey] = false; }
-                        else { st[pKey] = "last"; st[nKey] = alt; }
+                        const to = wvTriFlag(st[pKey] === "last" ? !st[nKey] : null, alt);
+                        st[pKey] = to === null ? null : "last";
+                        st[nKey] = to === false;
                         applyDate();
                     }, !!defSt && defSt[pKey] === "last"));
                 const num: any = mk("input", "wv-rf-datenum");
@@ -17934,8 +17898,9 @@ class _ReaderPanelsMixin {
                 opts.appendChild(mkTextChip(wvStr("weavero-annfilter-date-custom"), st[pKey] === "custom" && !st[nKey], st[pKey] === "custom" && !!st[nKey],
                     wvStr("weavero-annfilter-date-custom-tip", { field }),
                     (alt: boolean) => {
-                        if (st[pKey] === "custom" && !!st[nKey] === alt) { st[pKey] = null; st[nKey] = false; }
-                        else { st[pKey] = "custom"; st[nKey] = alt; }
+                        const to = wvTriFlag(st[pKey] === "custom" ? !st[nKey] : null, alt);
+                        st[pKey] = to === null ? null : "custom";
+                        st[nKey] = to === false;
                         applyDate();
                     }, !!defSt && defSt[pKey] === "custom"));
             }, true, label, "wv-rf-daterow");
@@ -18300,8 +18265,8 @@ class _ReaderPanelsMixin {
     /** Show/hide annotation marks in the reader's document view(s).
      *
      *  Two paths, chosen by view type (NOT by Zotero version):
-     *   - EPUB / snapshot (DOM views) implement `setShowAnnotations`, so the
-     *     reader's native `showAnnotations()` works — one clean call.
+     *   - EPUB / snapshot (DOM views): the style sheet hides Zotero's own overlay. Not `showAnnotations(false)`: it empties
+     *     what React drew them in, for good (dom-view.tsx _renderAnnotations; G-20261228-20).
      *   - PDF does NOT: `setShowAnnotations` is defined only on the DOM view
      *     (`reader/src/dom/common/dom-view.tsx`), never on the PDF view, in
      *     every Zotero version (checked against latest reader source). And PDF
@@ -18321,13 +18286,13 @@ class _ReaderPanelsMixin {
             const pv = ir && (ir._primaryView || ir._lastView);
             // Weavero's OWN DOM overlays (note/link/relation badges,
             // text-annotation controls) and the PDF text-annotation layer are
-            // NOT part of Zotero's annotation rendering, so neither
-            // showAnnotations nor setAnnotations([]) removes them — hide those
+            // NOT part of Zotero's annotation rendering, so
+            // setAnnotations([]) does not remove them — hide those
             // via CSS in each view's inner doc, both paths.
             this._wvReaderSetOverlayHideCss(reader, hide);
-            // Native path — only EPUB/snapshot views support it (see above).
+            // EPUB / snapshot: that did it. A view made from now on (a split, Reading Mode) reads this state and draws none.
             if (pv && typeof pv.setShowAnnotations === "function" && typeof ir.showAnnotations === "function") {
-                try { ir.showAnnotations(!hide); return; } catch (_) {}
+                try { if (hide) ir._state.showAnnotations = false; else ir.showAnnotations(true); return; } catch (_) {}
             }
             // PDF (and any view lacking setShowAnnotations): the annotation
             // manager re-renders the view from the filter, so a one-shot clear
@@ -18338,6 +18303,7 @@ class _ReaderPanelsMixin {
             if (hide) this._wvReaderSetViewAnnotationsBlocked(reader, true);
             else {
                 this._wvReaderSetViewAnnotationsBlocked(reader, false);
+                this._wvAnnListWireViews(reader);
                 // Force the setFilter pass by passing the CURRENT native
                 // includes as `inc`. A bare _wvApplyReaderFilter(reader) is
                 // not enough here: its anti-blink gate (2026-07-26) skips
@@ -18355,6 +18321,21 @@ class _ReaderPanelsMixin {
         }
     }
 
+    /** The second half of a split document is made with its annotations: hidden there too, at once and once it is ready. */
+    async _wvReaderHideInNewView(reader: _ZoteroTypes.ReaderInstance, view: { initializedPromise?: Promise<void> }) {
+        if (!this._wvReaderAnnotationsHidden(reader)) return;
+        this._wvReaderApplyHideAnnotations(reader, true);
+        await view.initializedPromise;
+        if (this._wvReaderAnnotationsHidden(reader)) this._wvReaderApplyHideAnnotations(reader, true);
+    }
+
+    /** Reading Mode's text over a PDF is a new view too, made with the annotations; `set`: the reader's own step that makes it. */
+    async _wvReaderHideInReadingMode(reader: _ZoteroTypes.ReaderInstance, set: Promise<void>) {
+        await Promise.allSettled([set]);   // when it fails, the reader says so
+        const ir = reader._internalReader as unknown as { _primarySDTView?: object | null; _secondarySDTView?: object | null } | undefined;
+        for (const v of [ir?._primarySDTView, ir?._secondarySDTView]) if (v) await this._wvReaderHideInNewView(reader, v);
+    }
+
     /** Undo everything "Hide Annotations in the Reader" put on a reader:
      *  unblock the views, drop the hide stylesheet, and show the DOM views'
      *  annotations again. Teardown-safe: no-op when nothing is hidden. */
@@ -18362,7 +18343,7 @@ class _ReaderPanelsMixin {
         try {
             const ir = reader && reader._internalReader;
             if (!ir) return;
-            const views = [ir._primaryView, ir._secondaryView, ir._lastView].filter(Boolean);
+            const views = wvReaderViews(ir);
             const blocked = views.some((v: any) => v && v._wvOrigSetAnnotations);
             const styled = views.some((v: any) => { try { return !!(v._iframeWindow && v._iframeWindow.document.getElementById("wv-hide-annotations")); } catch (_) { return false; } });
             const flagged = !!(this._wvReaderHideAnnWM && this._wvReaderHideAnnWM.get(reader));
@@ -18379,13 +18360,15 @@ class _ReaderPanelsMixin {
     /** Inject/remove a CSS rule in each view's inner doc that hides the DOM
      *  overlays Zotero's annotation hiding doesn't touch: the PDF
      *  `.customAnnotationLayer` (text-annotation textareas + Weavero badges),
-     *  Weavero's `.wv-marker-badge` / `.wv-text-annotation-btn`, and the EPUB
-     *  `.annotation-container`. Doubled-class selectors out-specify Weavero's
+     *  Weavero's `.wv-marker-badge` / `.wv-text-annotation-btn`, and the web page's and EPUB's
+     *  `#annotation-overlay`. Doubled-class selectors out-specify Weavero's
      *  own anti-flash rule (`.page > .customAnnotationLayer{display:block!important}`). */
     _wvReaderSetOverlayHideCss(reader: any, hide: boolean) {
         try {
             const ir = reader._internalReader;
-            for (const v of [ir && ir._primaryView, ir && ir._secondaryView, ir && ir._lastView]) {
+            // Not over a PDF: Reading Mode's overlay there also holds what a search found, the line read aloud and the preview.
+            const dom = !!ir && !!ir._primaryView && typeof ir._primaryView.setShowAnnotations === "function";
+            for (const v of wvReaderViews(ir)) {
                 try {
                     const d = v && v._iframeWindow && v._iframeWindow.document;
                     if (!d) continue;
@@ -18398,7 +18381,7 @@ class _ReaderPanelsMixin {
                             + ".page.loadingIcon > .customAnnotationLayer.customAnnotationLayer,"
                             + ".customAnnotationLayer.customAnnotationLayer{display:none !important;}"
                             + ".wv-marker-badge.wv-marker-badge,.wv-text-annotation-btn.wv-text-annotation-btn{display:none !important;}"
-                            + ".annotation-container.annotation-container{display:none !important;}";
+                            + ".annotation-container.annotation-container" + (dom ? ",#annotation-overlay#annotation-overlay" : "") + "{display:none !important;}";
                     } else if (st) { st.remove(); }
                 } catch (_) {}
             }
@@ -18417,12 +18400,12 @@ class _ReaderPanelsMixin {
             const ir = reader._internalReader;
             const iwin = reader._iframeWindow || (reader._iframe && reader._iframe.contentWindow);
             const mkEmpty = () => { try { return (iwin && Components && Components.utils) ? wvCloneFor([], iwin) : []; } catch (_) { return []; } };
-            for (const v of [ir && ir._primaryView, ir && ir._secondaryView, ir && ir._lastView]) {
+            for (const v of wvReaderViews(ir)) {
                 if (!v || typeof v.setAnnotations !== "function") continue;
                 if (block) {
                     if (!v._wvOrigSetAnnotations) {
                         v._wvOrigSetAnnotations = v.setAnnotations;
-                        v.setAnnotations = function () { try { v._wvOrigSetAnnotations.call(v, mkEmpty()); } catch (_) {} };
+                        v.setAnnotations = function () { try { v._wvOrigSetAnnotations!.call(v, mkEmpty()); } catch (_) {} };
                     }
                     try { v.setAnnotations(); } catch (_) {}   // clear now
                 } else if (v._wvOrigSetAnnotations) {
@@ -18470,8 +18453,7 @@ class _ReaderPanelsMixin {
         try { btn.appendChild(this._makeHasCommentSvg(idoc)); } catch (_) {}
         btn.addEventListener("click", async (e: any) => {
             e.stopPropagation();
-            if (e.altKey) st.hasComment = (st.hasComment === false) ? null : false;
-            else st.hasComment = (st.hasComment === true) ? null : true;
+            st.hasComment = wvTriFlag(st.hasComment, e.altKey);
             // Same two scopes as the renderer that builds this tile.
             const pane = !!(popup && popup.dataset && popup.dataset.wvKind === "list");
             if (pane) await this._wvAnnPaneApply(reader);
@@ -18702,11 +18684,11 @@ class _ReaderPanelsMixin {
                     if (st.hasItemLinks === false && il) return false;
                 }
             }
-            if (st.addedByExcl.length) {
+            if (st.addedByExcl.length && this._wvAnnNamed(a.libraryID)) {
                 const an = wvAnnotationAuthor(a);
                 if (an && st.addedByExcl.indexOf(an) >= 0) return false;
             }
-            if (st.modifiedBy.length || st.modifiedByExcl.length) {
+            if ((st.modifiedBy.length || st.modifiedByExcl.length) && this._wvAnnNamed(a.libraryID)) {
                 const mn = a.lastModifiedByUserID != null ? this._wvUserName(a.lastModifiedByUserID) : null;
                 if (st.modifiedBy.length && (mn == null || st.modifiedBy.indexOf(mn) < 0)) return false;
                 if (mn != null && st.modifiedByExcl.indexOf(mn) >= 0) return false;
@@ -18902,6 +18884,8 @@ class _ReaderPanelsMixin {
             // unset diff, and were the one path still lagging (icons trailed
             // annotations when un-hiding by colour; reported 2026-07-26).
             this._wvReaderRepaintViewIcons(reader);
+            const page = reader._iframeWindow && reader._iframeWindow.document;
+            if (page) wvAnnStripDraw(this as never, reader, page);
             // When "Hide Annotations in the Reader" is on (fallback path), the
             // view's setAnnotations is blocked, so this filter only updates the
             // sidebar — nothing extra to do here.
@@ -18936,7 +18920,8 @@ class _ReaderPanelsMixin {
             const st = this._wvReaderEffectiveState(reader);
             const nat = this._wvReaderNativeIncludes(reader);
             // Already visible? Nothing to flash.
-            if (this._wvReaderPluginMatch(st, a) && this._wvReaderNativeMatch(a, nat)) return;
+            const byZotero = !this._wvReaderNativeMatch(a, nat);   // hidden by the reader's own colour, tag or author filter
+            if (!byZotero && this._wvReaderPluginMatch(st, a)) return;
             const ir = reader._internalReader;
             const pv = ir && (ir._primaryView || ir._lastView);
             if (!ir || !pv) return;
@@ -18957,11 +18942,11 @@ class _ReaderPanelsMixin {
                 // A late retry hid every other annotation again after the teardown
                 // had put them back (zzz-disable-late-retries.spec.js).
                 if ((this as { _wvDestroyed?: boolean })._wvDestroyed) return;
-                let ready = false;
+                let ready = !!reader._type && reader._type !== "pdf";   // only a PDF draws its pages one by one
                 try {
                     const app = pv._iframeWindow && pv._iframeWindow.PDFViewerApplication;
                     const pView = app && app.pdfViewer && app.pdfViewer._pages && app.pdfViewer._pages[pageIndex];
-                    ready = !!(pView && pView.div && pView.renderingState === 3);
+                    ready = ready || !!(pView && pView.div && pView.renderingState === 3);
                 } catch (_) {}
                 if (ready || tries >= 60) {
                     // Spotlight: hide EVERYTHING except the target (the sync diff
@@ -18969,11 +18954,13 @@ class _ReaderPanelsMixin {
                     // renders the real annotation -- its own colour/type.
                     const allButTarget = anns.filter((x: any) => x.key !== key).map((x: any) => x.key);
                     Promise.resolve(this._wvReaderSyncHidden(reader, allButTarget))
+                        // Put in again, an annotation is shown whatever Zotero's own filter (its setAnnotations).
+                        .then(() => (byZotero && typeof reader.setAnnotations === "function" ? reader.setAnnotations([a]) : undefined))
                         .then(() => { try { this._wvReaderRepaintViewIcons(reader); } catch (_) {} })
                         .catch(() => {});
                     // Restore: re-apply the normal filter; its diff un-hides the
                     // regular visible set and re-hides the target.
-                    t(() => { if (pv._wvFlashSeq === gen && !(this as { _wvDestroyed?: boolean })._wvDestroyed) { try { this._wvApplyReaderFilter(reader); } catch (_) {} } }, 1800);
+                    t(() => { if (pv._wvFlashSeq === gen && !(this as { _wvDestroyed?: boolean })._wvDestroyed) { try { this._wvApplyReaderFilter(reader, byZotero ? this._wvReaderNativeIncludes(reader) : undefined); } catch (_) {} } }, 1800);
                     return;
                 }
                 t(() => run(tries + 1), 100);
@@ -19077,10 +19064,11 @@ class _ReaderPanelsMixin {
         try {
             for (const rd of ((Zotero.Reader && (Zotero.Reader as any)._readers) || [])) {
                 const cur: Set<string> = rd._wvUnsetKeys;
-                if (!cur || !cur.size) continue;
+                const dropped = rd._wvStripDropped;   // by a drop on the strip: its undo and redo are filtered again
+                if (!cur || (!cur.size && !dropped)) continue;
                 for (const id of (ids || [])) {
                     const it: any = Zotero.Items.get(id);
-                    if (!(it && it.key && cur.has(it.key))) continue;
+                    if (!(it && it.key && (cur.has(it.key) || (dropped && dropped.has(it.key))))) continue;
                     if (!hit.has(rd)) hit.set(rd, new Set());
                     hit.get(rd)!.add(it.key); more = true;
                 }
@@ -19523,10 +19511,9 @@ class _ReaderPanelsMixin {
                         try { this._wvReaderRenderBmChipBar(reader, idoc); } catch (_) {}
                     });
                     // Cross-scope drop target — drop a doc-row on the
-                    // "Library" button to copy/move it into the library
-                    // store, drop a lib-row on "This Document" for the
-                    // reverse. No modifier = copy, Shift = move (Mac:
-                    // metaKey). Matches Zotero's collectionTree convention.
+                    // "Library" button to move it into the library store,
+                    // drop a lib-row on "This Document" for the reverse.
+                    // Ctrl (Mac: Cmd) copies instead.
                     this._wvWireScopeBtnDrop(b, scope, reader, idoc);
                     scopeGroup.appendChild(b);
                 };
@@ -20026,7 +20013,7 @@ class _ReaderPanelsMixin {
                 nf.innerHTML = RP_FOLDER_PLUS_SVG;
                 nf.addEventListener("click", (e: any) => {
                     e.stopPropagation();
-                    const name = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
+                    const name = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
                     if (name) this._bmReaderAddFolder(att.libraryID, att.itemKey, section, name)
                         .then(() => this._wvReaderRenderBmList(reader, idoc));
                 });
@@ -20089,7 +20076,7 @@ class _ReaderPanelsMixin {
                     nfLib.innerHTML = RP_FOLDER_PLUS_SVG;
                     nfLib.addEventListener("click", (e: any) => {
                         e.stopPropagation();
-                        const name = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
+                        const name = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
                         if (name) this._bmAddFolder(name)
                             .then(() => this._wvReaderRenderBmList(reader, idoc));
                     });
@@ -20501,7 +20488,8 @@ class _ReaderPanelsMixin {
                     // keys on content-stream position. Only such annotations get
                     // an override; every other one still returns Zotero's key
                     // verbatim, so the common case stays identical to the reader.
-                    if (typeof bm.sortIndexAnn === "string" && bm.sortIndexAnn) return bm.sortIndexAnn;
+                    // Not once the annotation has moved: Zotero's key is another one then.
+                    if (typeof bm.sortIndexAnn === "string" && bm.sortIndexAnn && bm.sortIndexAnnFrom === (it.annotationSortIndex || null)) return bm.sortIndexAnn;
                     return it.annotationSortIndex || null;
                 }
             }
@@ -20851,9 +20839,10 @@ class _ReaderPanelsMixin {
      *  That includes every such bookmark made before this shipped, which is why
      *  this is a migration and not just a capture-time change.
      *
-     *  Self-gating like its PDF sibling: `_wvDomSortTried` marks an attempt, so
-     *  a bookmark whose anchor no longer resolves is not re-resolved on every
-     *  render. Re-renders only when the list is actually sorted by location. */
+     *  Self-gating like its PDF sibling: `sortIndexDom` is the place the last attempt
+     *  was made for, so a bookmark whose anchor no longer resolves is not re-resolved
+     *  on every render, and one whose place has changed since (a drag undone, a region
+     *  edited) gets a new key. Re-renders only when the list is sorted by location. */
     async _wvBackfillDomSortIndices(reader: any): Promise<void> {
         try {
             const ir = reader._internalReader;
@@ -20868,7 +20857,7 @@ class _ReaderPanelsMixin {
                 for (const n of (nodes || [])) {
                     if (n.type === "folder") { walk(n.children); continue; }
                     if (n.type !== "position" && n.type !== "text") continue;
-                    if (n.sortIndex || n._wvDomSortTried) continue;
+                    if (n.sortIndexDom === this._wvDomSortPlace(n) || this._wvBmOfOtherDoc(att, n)) continue;
                     const hasAnchor = !!((n.position && !(n.position.rects && n.position.rects.length))
                         || (n.location && n.location.cfi));
                     if (hasAnchor) cands.push(n);
@@ -20876,22 +20865,28 @@ class _ReaderPanelsMixin {
             };
             walk(doc.local); walk(doc.global);
             if (!cands.length) return;   // GATE: already migrated — essentially free
-            let changed = false;
+            // No place can be found before the view is ready, nor once its tab is closed: tried again next time.
+            await pv.initializedPromise;
+            if (pv._iframeDocument && !pv._iframeDocument.defaultView) return;
+            let changed = false, other = false;
             for (const n of cands) {
+                if (n.sortIndexDom === this._wvDomSortPlace(n)) { other = true; continue; }   // another pass did it while this one waited: this reader's list is still to draw
+                const moved = !!n.sortIndexDom;   // none: a key from before 1.4, kept when its place is not found
                 n._wvDomSortTried = true;
+                n.sortIndexDom = this._wvDomSortPlace(n);
                 changed = true;
                 const range = this._wvDomRangeForAnchor(pv, n);
-                if (!range) continue;
+                if (!range) { if (moved) delete n.sortIndex; continue; }
                 try {
                     const si = pv._getSortIndex(range);
                     if (typeof si === "string" && si) n.sortIndex = si;
                 } catch (_) {}
             }
-            if (!changed) return;
+            if (!changed && !other) return;
             // SILENT, like the PDF twin: a derived key is never an undo step
             // (the 2026-10-05 "Add gives Add + Edit" bug, on DOM views -- the
             // flag and the key are both in _wvBmUndoDerived).
-            await this._bmPersistSilent();
+            if (changed) await this._bmPersistSilent();
             try {
                 const idoc = reader._iframeWindow && reader._iframeWindow.document;
                 if (idoc && this._wvReaderBmSortMode("local", reader) === "location") {
@@ -20901,6 +20896,16 @@ class _ReaderPanelsMixin {
         } catch (e) {
             Zotero.debug("[Weavero] _wvBackfillDomSortIndices err: " + e);
         }
+    }
+
+    /** The place of a bookmark in an EPUB or a snapshot, as text: what its sort key was made for. */
+    _wvDomSortPlace(n: { position?: unknown; location?: { cfi?: unknown } | null }): string {
+        return JSON.stringify([n.position || null, (n.location && n.location.cfi) || null]);
+    }
+
+    /** Whether the bookmark `n` is a place in another document than `att`: this one's pages and text say nothing of it. */
+    _wvBmOfOtherDoc(att: { libraryID: number; itemKey: string } | null, n: { srcItemKey?: string; srcLibraryID?: number }): boolean {
+        return !!(att && att.itemKey && n.srcItemKey && (n.srcItemKey !== att.itemKey || n.srcLibraryID !== att.libraryID));
     }
 
     async _wvBackfillReaderSortIndices(reader: any): Promise<void> {
@@ -20927,14 +20932,16 @@ class _ReaderPanelsMixin {
                     if ((n.type === "position" || n.type === "text")
                             && n.position && Number.isInteger(n.position.pageIndex)
                             && n.position.rects && n.position.rects.length
+                            && !this._wvBmOfOtherDoc(att, n)
                             && ((!n.sortIndex && !n._sortIndexTried)   // never computed
                                 || this._wvBmSortIndexStale(n))) {     // computed for an OLD position
                         cands.push(n);
                     }
-                    else if (n.type === "item" && n.sortIndexAnnAlgo !== RP_SORTINDEX_ALGO) {
+                    else if (n.type === "item") {
                         try {
                             const it: any = Zotero.Items.getByLibraryAndKey(n.libraryID, n.itemKey);
-                            if (it && it.isAnnotation && it.isAnnotation() && it.parentID === attId) {
+                            if (it && it.isAnnotation && it.isAnnotation() && it.parentID === attId
+                                    && (n.sortIndexAnnAlgo !== RP_SORTINDEX_ALGO || n.sortIndexAnnFrom !== (it.annotationSortIndex || null))) {
                                 const pos = JSON.parse(it.annotationPosition);
                                 if (pos && Number.isInteger(pos.pageIndex) && pos.rects && pos.rects.length) {
                                     annCands.push({ node: n, pos, native: it.annotationSortIndex || null });
@@ -20994,10 +21001,11 @@ class _ReaderPanelsMixin {
                         const si = engaged && pd ? wvComputeSortIndex(pd, a.pos) : null;
                         if (si && si !== a.native) { a.node.sortIndexAnn = si; changed = true; }
                         else if (a.node.sortIndexAnn) { delete a.node.sortIndexAnn; changed = true; }
-                        if (pd) a.node.sortIndexAnnAlgo = RP_SORTINDEX_ALGO;
+                        if (pd) { a.node.sortIndexAnnAlgo = RP_SORTINDEX_ALGO; a.node.sortIndexAnnFrom = a.native; }
                     }
+                    if (!pd) continue;   // the page could not be read: tried again at the next drawing of the list
                     for (const n of list) {
-                        const si = pd ? wvComputeSortIndex(pd, n.position) : null;
+                        const si = wvComputeSortIndex(pd, n.position);
                         if (si) { n.sortIndex = si; changed = true; }
                         // Fingerprint the position this key was computed FROM, so a
                         // later move (which changes the position) is detectable as
@@ -21083,8 +21091,23 @@ class _ReaderPanelsMixin {
         // entries keep their manual order at the tail.
         const geos = flat.map(n => this._wvBmNodeGeo(att, n));
         const sortKeys = flat.map(n => this._wvBmNodeSortKey(att, n));
-        const positioned: number[] = [], tail: number[] = [];
-        flat.forEach((_n, i) => { (geos[i] ? positioned : tail).push(i); });
+        // An EPUB or a snapshot has no pages: a key alone is a place there (`keyOnly`).
+        const positioned: number[] = [], keyOnly: number[] = [], tail: number[] = [];
+        flat.forEach((n, i) => { (this._wvBmOfOtherDoc(att, n) ? tail : geos[i] ? positioned : sortKeys[i] != null ? keyOnly : tail).push(i); });
+        const byKey = (i: number, j: number) => {
+            const a = sortKeys[i]!, b = sortKeys[j]!;
+            if (a !== b) return a < b ? -1 : 1;
+            // EXACT key tie. Now that a pin keys its `top` off the line it
+            // anchors to (see wvComputeSortIndex), a pin dropped on the
+            // same line as an annotation, at the same character, produces
+            // a byte-identical key -- which is correct, they ARE at the
+            // same spot. Order them deliberately rather than by insertion
+            // accident: a pin MARKS a place, so it reads as sitting just
+            // before the annotation occupying it.
+            const pa = flat[i] && flat[i].type === "position" ? 0 : 1;
+            const pb = flat[j] && flat[j].type === "position" ? 0 : 1;
+            return (pa - pb) || (i - j);
+        };
 
         const byPage = new Map<number, number[]>();
         for (const i of positioned) {
@@ -21096,21 +21119,7 @@ class _ReaderPanelsMixin {
         for (const pg of [...byPage.keys()].sort((a, b) => a - b)) {
             const idxs = byPage.get(pg)!;
             // Keyed entries first, ordered by Zotero's reading-order key.
-            const keyed = idxs.filter(i => sortKeys[i] != null)
-                .sort((i, j) => {
-                    const a = sortKeys[i]!, b = sortKeys[j]!;
-                    if (a !== b) return a < b ? -1 : 1;
-                    // EXACT key tie. Now that a pin keys its `top` off the line it
-                    // anchors to (see wvComputeSortIndex), a pin dropped on the
-                    // same line as an annotation, at the same character, produces
-                    // a byte-identical key -- which is correct, they ARE at the
-                    // same spot. Order them deliberately rather than by insertion
-                    // accident: a pin MARKS a place, so it reads as sitting just
-                    // before the annotation occupying it.
-                    const pa = flat[i] && flat[i].type === "position" ? 0 : 1;
-                    const pb = flat[j] && flat[j].type === "position" ? 0 : 1;
-                    return (pa - pb) || (i - j);
-                });
+            const keyed = idxs.filter(i => sortKeys[i] != null).sort(byKey);
             const rank = new Map<number, number>();
             keyed.forEach((i, r) => rank.set(i, r));
             // Read-position of each entry on the page:
@@ -21129,6 +21138,7 @@ class _ReaderPanelsMixin {
             dec.sort((a, b) => (a.pos - b.pos) || (b.top - a.top) || (a.x - b.x) || (a.i - b.i));
             for (const d of dec) out.push(flat[d.i]);
         }
+        for (const i of keyOnly.sort(byKey)) out.push(flat[i]);
         // `out` is reading order (page-ascending, top-to-bottom within a page);
         // desc reverses it to last-page-last-line first. Positionless entries
         // (URLs / cross-doc items) have no location, so they stay at the TAIL in
@@ -21605,7 +21615,7 @@ class _ReaderPanelsMixin {
         nfBtn.innerHTML = RP_FOLDER_PLUS_SVG;
         nfBtn.addEventListener("click", (e: any) => {
             e.stopPropagation();
-            const name = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
+            const name = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
             if (name) this._bmAddFolder(name)
                 .then(() => this._wvReaderRenderBmList(reader, idoc));
         });
@@ -21784,7 +21794,7 @@ class _ReaderPanelsMixin {
             if (libDrag) { if (this._wvLibRowDrag === node.id) return; }
             else if (!this._wvReaderDragHasBookmarkable(e.dataTransfer)) return;   // annotation/selection drag
             e.preventDefault();
-            try { e.dataTransfer.dropEffect = libDrag ? "move" : "copy"; } catch (_) {}
+            try { e.dataTransfer.dropEffect = libDrag || (this._wvBmRowDrag && !wvAccelAny(e)) ? "move" : "copy"; } catch (_) {}
             clearInd();
             const m = modeAt(e.clientY);
             if (m === "into") {
@@ -21808,6 +21818,12 @@ class _ReaderPanelsMixin {
                 const dragged = this._wvLibRowDrag; this._wvLibRowDrag = null;
                 if (!dragged || dragged === node.id) return;
                 this._bmMove(dragged, node.id, m).then(() => this._wvReaderRenderBmList(reader, idoc));
+            } else if (this._wvBmRowDrag) {
+                // One of the document's own bookmarks: moved here, or copied with Ctrl/Cmd, as on the Library button.
+                const src = this._wvBmRowDrag; this._wvBmRowDrag = null;   // its row is drawn again: its dragend may not come
+                this._wvBmTransferDocToLib(src, !wvAccelAny(e), reader, idoc,
+                    this._wvReaderBmSortMode("library", reader) === "manual" ? { id: node.id, mode: m } : undefined)
+                    .catch((err: Error) => Zotero.logError(err));
             } else {
                 // Annotation dragged from the reader → add a library item bookmark
                 // at this row's position.
@@ -22042,8 +22058,8 @@ class _ReaderPanelsMixin {
             const t = e.target;
             const row = t && t.closest && t.closest(".wv-bm-reader-row");
             if (!row) return;
-            // Leave the hover action buttons / add / chevron clicks alone.
-            if (t.closest(".wv-bm-reader-actions,.wv-bm-reader-newfolder,.wv-bm-reader-chev")) return;
+            // Leave the hover action buttons / add / chevron clicks alone, and those in the field of a rename.
+            if (t.closest(".wv-bm-reader-actions,.wv-bm-reader-newfolder,.wv-bm-reader-chev,.wv-bm-rename-input")) return;
             if (wvAccelAny(e)) {
                 e.preventDefault(); e.stopPropagation();
                 this._wvBmKeyToggle(reader, row); try { row.focus(); } catch (_) {}
@@ -22073,7 +22089,7 @@ class _ReaderPanelsMixin {
             if (!this._wvBmKbScope(reader, idoc)) return;
             const row = e.target && e.target.closest && e.target.closest(".wv-bm-reader-row");
             if (!row) return;
-            if (e.target.closest(".wv-bm-reader-actions,.wv-bm-reader-newfolder,.wv-bm-reader-chev")) return;
+            if (e.target.closest(".wv-bm-reader-actions,.wv-bm-reader-newfolder,.wv-bm-reader-chev,.wv-bm-rename-input")) return;
             e.preventDefault(); e.stopPropagation();
             this._wvBmEditRow(reader, idoc, row);
         } catch (_) {}
@@ -22194,7 +22210,7 @@ class _ReaderPanelsMixin {
         if (!info) return;
         const reRender = () => { try { this._wvReaderRenderBmList(reader, idoc); } catch (_) {} };
         if (info.isFolder) {
-            const n = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-rename-folder"),info.entry.name || "");
+            const n = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-rename-folder"),info.entry.name || "");
             if (n) this._bmReaderRename(info.att.libraryID, info.att.itemKey, info.entry.id, n).then(reRender);
         }
         else {
@@ -22342,7 +22358,7 @@ class _ReaderPanelsMixin {
         if (!ids.length) return;
         if (hasFolder) {
             try {
-                const ok = Services.prompt.confirm(Zotero.getMainWindow(), "Weavero",
+                const ok = Services.prompt.confirm(askOver(reader), "Weavero",
                     wvStr("weavero-bm-delete-selected-confirm", { count: ids.length }));
                 if (!ok) return;
             } catch (_) {}
@@ -22609,7 +22625,10 @@ class _ReaderPanelsMixin {
                 // library row (which the per-row handler accepts already).
                 const isAnnotDrag = !d && btnScope === "library"
                     && plugin._wvReaderDragHasBookmarkable(e.dataTransfer);
-                if (!isAnnotDrag && (!d || !opposite(d.kind))) return;
+                if (!isAnnotDrag && (!d || !opposite(d.kind))) {
+                    if (d) e.stopPropagation();   // its own list's button: refused here, for the pane behind would take it to the end
+                    return;
+                }
                 e.preventDefault();
                 // stopPropagation: an ancestor section container also has
                 // a drop handler that, given an active row drag, calls
@@ -22652,7 +22671,7 @@ class _ReaderPanelsMixin {
                 // add the item-bookmark to the library root (target=null).
                 const isAnnotDrag = !d && btnScope === "library"
                     && plugin._wvReaderDragHasBookmarkable(e.dataTransfer);
-                if (!isAnnotDrag && (!d || !opposite(d.kind))) return;
+                if (!isAnnotDrag && (!d || !opposite(d.kind))) { if (d) e.stopPropagation(); return; }
                 e.preventDefault();
                 // Same bubble-stop as in dragover, for the same reason —
                 // without this, the section's append-on-drop handler
@@ -22666,6 +22685,7 @@ class _ReaderPanelsMixin {
                 }
                 const isMove = !copyModifier(e);
                 if (!d) return;
+                plugin._wvBmRowDrag = plugin._wvLibRowDrag = null;   // as at a row's drop
                 if (d.kind === "doc") {
                     Promise.resolve(plugin._wvBmTransferDocToLib(d.src, isMove, reader, idoc))
                         .catch((err: any) => Zotero.debug("[Weavero] doc→lib err: " + err));
@@ -22700,8 +22720,12 @@ class _ReaderPanelsMixin {
      *  their host attachment so the library store can still navigate
      *  there (clicking opens that attachment at that spot). The url, item,
      *  collection, library, treerow and folder types are self-contained. */
-    async _wvBmTransferDocToLib(src: any, isMove: boolean, reader: any, idoc: any) {
+    async _wvBmTransferDocToLib(src: any, isMove: boolean, reader: any, idoc: any, at?: { id: string, mode: "before" | "after" | "into" }) {
         if (!src || !src.id || src.libraryID == null || !src.itemKey) return;
+        await wvBmMoveOnce(isMove ? src.libraryID + "/" + src.itemKey + "/" + src.id : "", () => this._wvBmDocToLibNow(src, isMove, reader, idoc, at));
+    }
+
+    async _wvBmDocToLibNow(...[src, isMove, reader, idoc, at]: Parameters<_ReaderPanelsMixin["_wvBmTransferDocToLib"]>) {
         await this._bmInit();
         const srcDoc = this._bmReaderDoc(src.libraryID, src.itemKey);
         const loc = this._bmLocate(src.id, srcDoc.local)
@@ -22713,18 +22737,19 @@ class _ReaderPanelsMixin {
         // if the same target is already bookmarked in the library.
         // A move writes two stores: ONE linked undo step (MJT 2026-10-01).
         await this._wvUndoBatch(async () => {
+        const fresh = this._wvBmCloneNodeFresh(rec);
         {
-            const fresh = this._wvBmCloneNodeFresh(rec);
             // In-doc location types need a source ref so the library store
             // knows which attachment to open -- inside a folder too, at any
             // depth (r3-bookmarks 2: a moved folder's pages opened nothing).
             wvBmForLibrary(fresh, { libraryID: src.libraryID, itemKey: src.itemKey });
             this._bmDoc.bookmarks.push(fresh);
-            await this._bmPersist();
+            if (at) await this._bmMove(fresh.id, at.id, at.mode);   // saves too
+            else await this._bmPersist();
         }
 
         if (isMove) {
-            try { await this._bmReaderRemove(src.libraryID, src.itemKey, src.id); }
+            try { if (await this._bmReaderRemove(src.libraryID, src.itemKey, src.id)) this._wvBmUndoMoved(src.id, [fresh.id]); }
             catch (_) {}
         }
         });
@@ -22740,6 +22765,10 @@ class _ReaderPanelsMixin {
      *  "Elsewhere in Zotero". All library types map cleanly. */
     async _wvBmTransferLibToDoc(libRecId: string, isMove: boolean, reader: any, idoc: any) {
         if (!libRecId) return;
+        await wvBmMoveOnce(isMove ? libRecId : "", () => this._wvBmLibToDocNow(libRecId, isMove, reader, idoc));
+    }
+
+    async _wvBmLibToDocNow(...[libRecId, isMove, reader, idoc]: Parameters<_ReaderPanelsMixin["_wvBmTransferLibToDoc"]>) {
         await this._bmInit();
         const loc = this._bmLocate(libRecId);
         if (!loc || !loc.entry) return;
@@ -22778,7 +22807,7 @@ class _ReaderPanelsMixin {
                 return false;
             }
             if (isMove) {
-                try { await this._bmRemove(libRecId); } catch (_) {}
+                try { if (await this._bmRemove(libRecId)) this._wvBmUndoMoved(libRecId, ids); } catch (_) {}
             }
             return true;
         });
@@ -22862,7 +22891,7 @@ class _ReaderPanelsMixin {
         // `_wvReadingModeActive`). Targets that leave the document -- URLs and
         // "Elsewhere in Zotero" items -- are unaffected and still work.
         try {
-            if (this._wvReadingModeActive(reader) && !bm.url && this._wvReaderBookmarkIsLocal(reader, bm)) {
+            if (this._wvHalf(reader).rm && !bm.url && this._wvReaderBookmarkIsLocal(reader, bm)) {
                 const iwin = reader._iframeWindow || (reader._iframe && reader._iframe.contentWindow);
                 const idocR = iwin && iwin.document;
                 // Plain click (no modifiers) navigates the Reading Mode overlay
@@ -22926,7 +22955,7 @@ class _ReaderPanelsMixin {
                         loc = pos ? { position: pos } : null;
                     } catch (_) { loc = null; }
                 }
-                if (loc) (this as any)._wvCtrlNavigate(reader, true, loc);
+                if (loc) (this as any)._wvCtrlNavigate(reader, !this._wvHalf(reader).second, loc);
                 return;
             }
             if (where === "background") {
@@ -22976,9 +23005,7 @@ class _ReaderPanelsMixin {
                 // setSelectedAnnotations with triggeredFromView=true to
                 // mark the row as selected without re-scrolling.
                 try {
-                    const pvA = reader._internalReader
-                        && (reader._internalReader._primaryView || reader._internalReader._lastView);
-                    if (pvA) this._wvClearStalePin(pvA);   // annotation click supersedes a showing pin
+                    this._wvClearStalePins(reader);   // annotation click supersedes a showing pin
                 } catch (_) {}
                 // 1/4-from-top landing first (the shared Weavero rule); the
                 // native centring navigate only when the precise scroll isn't
@@ -24102,8 +24129,7 @@ class _ReaderPanelsMixin {
     _wvReaderRecoverAnnotationPopup(reader: any) {
         try {
             if (!this._wvReaderBmActive(reader)) return;
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = this._wvHalf(reader).view;
             if (!pv || typeof pv._openAnnotationPopup !== "function" || typeof pv.getSelectedAnnotations !== "function") return;
             const run = () => { try { if (pv.getSelectedAnnotations().length === 1) pv._openAnnotationPopup(); } catch (_) {} };
             const win = reader._iframeWindow;
@@ -24141,7 +24167,7 @@ class _ReaderPanelsMixin {
             // routes the bookmark to "Elsewhere", because Elsewhere
             // bookmarks aren't allowed in the local section.
             const addOpts: any = undefined;
-            const win = Zotero.getMainWindow(); if (!win) return;
+            const win = askOver(reader); if (!win) return;
             const io: any = { dataIn: null, dataOut: null, deferred: Zotero.Promise.defer(), itemTreeID: "weavero-reader-bm-select" };
             const dlg: any = win.openDialog("chrome://zotero/content/selectItemsDialog.xhtml", "",
                 "chrome,dialog=no,centerscreen,resizable=yes", io);
@@ -24294,7 +24320,7 @@ class _ReaderPanelsMixin {
             // the rest of the context menu.
             mkItem(wvStr("weavero-menu-bm-pick-item"), "", () => {
                 if (target === "library") {
-                    Promise.resolve(this._bmAddBookmarksDialog())
+                    Promise.resolve(this._bmAddBookmarksDialog(askOver(reader)))
                         .then(() => { try { this._wvReaderRenderBmList(reader, idoc); } catch (_) {} })
                         .catch(() => {});
                 } else {
@@ -24473,10 +24499,10 @@ class _ReaderPanelsMixin {
      *    • `zotero://select/<lib>/collections/<key>`  → `type: "collection"`
      *    • `zotero://select/<lib>/searches/<key>`     → `type: "url"`,
      *      under the search's name (no item: lib/bm-search.ts)
-     *    • `zotero://open/<lib>/items/<key>?…`        → `type: "item"`
-     *      (page/annotation query params are stored as-is, lost on
-     *      the integration side; click still opens the file at top
-     *      via the existing reader-open behaviour)
+     *    • `zotero://open/<lib>/items/<key>`          → `type: "item"`,
+     *      the annotation's with `?annotation=`; with a place (`?page=`,
+     *      `?cfi=`, `?sel=`…) → `type: "url"`: an item has no field for
+     *      it, and the click opened the document where it was last read
      *    • anything else                              → `type: "url"`
      *  `<lib>` accepts both `library` (user library) and `groups/<gid>`. */
     _wvLinkToBookmarkRec(url: string, label: string): any {
@@ -24509,7 +24535,8 @@ class _ReaderPanelsMixin {
                     }
                 }
             } catch (_) {}
-            if (kind === "searches") return { type: "url", url, label: label || this._wvUrlBookmarkDefaultLabel(s) };
+            const place = kind === "items" && !!query && !annKey && /^zotero:\/\/open\//i.test(s);
+            if (kind === "searches" || place) return { type: "url", url, label: label || this._wvUrlBookmarkDefaultLabel(s) };
             if (libraryID != null) {
                 // A name the user typed is a rename: the lists show the target's own name, and the reader's
                 // writes it over the label, for as long as the bookmark is not `renamed`.
@@ -24590,9 +24617,11 @@ class _ReaderPanelsMixin {
                 (idoc.body || idoc.documentElement).appendChild(backdrop);
 
                 let resolved = false;
+                const tabOff = wvDialogTab(dlg, this._wvWireTag());
                 const finish = (result: any) => {
                     if (resolved) return;
                     resolved = true;
+                    tabOff();
                     try { backdrop.remove(); } catch (_) {}
                     resolve(result);
                 };
@@ -24609,10 +24638,10 @@ class _ReaderPanelsMixin {
                 });
                 const onKey = (e: any) => {
                     if (e.key === "Escape") { e.preventDefault(); finish(null); }
-                    else if (e.key === "Enter") { e.preventDefault(); submit(); }
+                    // Enter on Cancel is that button's own press, as in Edit Position.
+                    else if (e.key === "Enter" && e.target !== cancelBtn) { e.preventDefault(); submit(); }
                 };
-                textRow.input.addEventListener("keydown", onKey);
-                urlRow.input.addEventListener("keydown", onKey);
+                dlg.addEventListener("keydown", onKey);
 
                 try { urlRow.input.focus(); urlRow.input.select(); } catch (_) {}
             } catch (e) {
@@ -24779,17 +24808,17 @@ class _ReaderPanelsMixin {
             if (entry) {
                 if (entry.type === "folder") {
                     item(wvStr("weavero-menu-bm-rename-folder"), RP_RENAME_SVG, () => {
-                        const n = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-rename-folder"),entry.name || "");
+                        const n = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-rename-folder"),entry.name || "");
                         if (n) this._bmReaderRename(att.libraryID, att.itemKey, entry.id, n).then(reRender);
                     });
                     item(wvStr("weavero-menu-bm-new-subfolder"), RP_FOLDER_PLUS_SVG, () => {
-                        const n = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-new-subfolder"), wvStr("weavero-bm-folder-default-name"));
+                        const n = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-subfolder"), wvStr("weavero-bm-folder-default-name"));
                         if (n) this._bmReaderAddFolder(att.libraryID, att.itemKey, section, n, entry.id).then(reRender);
                     });
                     sep();
                     item(wvStr("weavero-menu-bm-delete-folder"), RP_DELETE_SVG, () => {
-                        const c = (entry.children && entry.children.length) || 0;
-                        if (c > 0) { const ok = Services.prompt.confirm(Zotero.getMainWindow(), wvStr("weavero-bm-delete-folder-title"), wvStr("weavero-bm-delete-folder-confirm", { name: entry.name || "", count: c })); if (!ok) return; }
+                        const c = this._bmCountDescendants(entry);
+                        if (c > 0) { const ok = Services.prompt.confirm(askOver(reader), wvStr("weavero-bm-delete-folder-title"), wvStr("weavero-bm-delete-folder-confirm", { name: entry.name || "", count: c })); if (!ok) return; }
                         this._bmReaderRemove(att.libraryID, att.itemKey, entry.id).then(reRender);
                     });
                 } else if (section === "local") {
@@ -24980,7 +25009,8 @@ class _ReaderPanelsMixin {
                     const isCrossDocLoc = (entry.type === "text" || entry.type === "position") && !!entry.srcItemKey;
                     // Zotero's own "Show in Library" (general-show-in-library, a value
                     // in 9.0, 10 and 11); the parent's is Weavero's.
-                    item(isCrossDocLoc ? wvStr("weavero-menu-bm-show-parent") : wvZoteroText("general-show-in-library"),
+                    if (entry.type === "url") item(wvStr("weavero-menu-ctx-open"), this._bmIconInfo(entry, Zotero.getMainWindow()).image, () => this._wvNavigateReaderBookmark(reader, entry, {}));   // a link has nothing in the library
+                    else item(isCrossDocLoc ? wvStr("weavero-menu-bm-show-parent") : wvZoteroText("general-show-in-library"),
                         this._bmShowInLibraryIcon({ libraryID: entry.srcLibraryID || entry.libraryID || att.libraryID }, Zotero.getMainWindow()),
                         () => this._wvNavigateReaderBookmark(reader, entry, { wvShowInLibrary: true }));
                     sep();
@@ -25038,7 +25068,7 @@ class _ReaderPanelsMixin {
             // second time here (found by hand 2026-12-25).
             if (!entry || entry.type !== "folder") {
                 item(wvStr("weavero-menu-bm-new-folder"), RP_FOLDER_PLUS_SVG, () => {
-                    const n = this._bmPromptName(Zotero.getMainWindow(), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
+                    const n = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
                     if (n) this._bmReaderAddFolder(att.libraryID, att.itemKey, section, n).then(reRender);
                 });
             }
@@ -25073,17 +25103,17 @@ class _ReaderPanelsMixin {
         if (entry) {
             if (entry.type === "folder") {
                 item(wvStr("weavero-menu-bm-rename-folder"), RP_RENAME_SVG, () => {
-                    const n = this._bmPromptName(win, wvStr("weavero-bm-prompt-rename-folder"),entry.name || "");
+                    const n = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-rename-folder"),entry.name || "");
                     if (n) this._bmRenameFolder(entry.id, n).then(reRender);
                 });
                 item(wvStr("weavero-menu-bm-new-subfolder"), RP_FOLDER_PLUS_SVG, () => {
-                    const n = this._bmPromptName(win, wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
+                    const n = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
                     if (n) this._bmAddFolder(n, entry.id).then(reRender);
                 });
                 sep();
                 item(wvStr("weavero-menu-bm-delete-folder"), RP_DELETE_SVG, () => {
                     const c = this._bmCountDescendants(entry);
-                    if (c > 0) { const ok = Services.prompt.confirm(win, wvStr("weavero-bm-delete-folder-title"), wvStr("weavero-bm-delete-folder-confirm", { name: entry.name || "", count: c })); if (!ok) return; }
+                    if (c > 0) { const ok = Services.prompt.confirm(askOver(reader), wvStr("weavero-bm-delete-folder-title"), wvStr("weavero-bm-delete-folder-confirm", { name: entry.name || "", count: c })); if (!ok) return; }
                     this._bmRemove(entry.id).then(reRender);
                 });
             } else {
@@ -25117,7 +25147,7 @@ class _ReaderPanelsMixin {
                 // Library bookmarks point at the library itself — "Show in
                 // Library" would just select the library, which is exactly
                 // what "Open" already does. Suppress the redundant entry.
-                if (entry.type !== "library" && entry.type !== "session") {
+                if (entry.type !== "library" && entry.type !== "session" && entry.type !== "url") {
                     // Zotero's own "Show in Library" (general-show-in-library, a value in 9.0, 10 and 11).
                     item(wvZoteroText("general-show-in-library"), this._bmShowInLibraryIcon({ libraryID: entry.libraryID }, win), () => this._bmShowInLibrary(entry));
                 }
@@ -25144,7 +25174,7 @@ class _ReaderPanelsMixin {
         }
         itemSub(wvStr("weavero-menu-bm-add-library-bookmark"), RP_PLUS_SVG, [
             { label: wvStr("weavero-menu-bm-pick-item"), icon: RP_BM_RIBBON_TAB, fn: () => {
-                Promise.resolve(this._bmAddBookmarksDialog()).then(reRender).catch(() => {});
+                Promise.resolve(this._bmAddBookmarksDialog(askOver(reader))).then(reRender).catch(() => {});
             } },
             { label: wvStr("weavero-menu-bm-add-link"), icon: URL_GLOBE_SVG, fn: () => {
                 Promise.resolve(this._wvAddUrlBookmark(reader, idoc, "library"))
@@ -25152,7 +25182,7 @@ class _ReaderPanelsMixin {
             } },
         ]);
         item(wvStr("weavero-menu-bm-new-folder"), RP_FOLDER_PLUS_SVG, () => {
-            const n = this._bmPromptName(win, wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
+            const n = this._bmPromptName(askOver(reader), wvStr("weavero-bm-prompt-new-folder"), wvStr("weavero-bm-folder-default-name"));
             if (n) this._bmAddFolder(n).then(reRender);
         });
     }
@@ -25356,34 +25386,21 @@ class _ReaderPanelsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvReaderBookmarkAnnotations err: " + e); }
     }
 
-    async _wvReaderAddSelectedText(reader: any) {
+    /** Bookmark the selected text: `selArg` is the selection the menu was offered for. */
+    async _wvReaderAddSelectedText(reader: any, selArg?: any) {
         try {
             const att = this._wvReaderAtt(reader); if (!att) return;
-            let text = "", position: any = null;
-            // Selection-popup state first (exact annotation shape) -- but it
-            // is TRANSIENT: gone by the time a context menu opens on an
-            // existing selection. Fall back to the same robust read the
-            // Copy-Link entries use, so both features see the same
-            // selections (user report 2026-08-04: link entry offered,
-            // bookmark entry missing, for one and the same selection).
-            try {
-                const sel = reader._internalReader._state.primaryViewSelectionPopup.annotation;
-                text = String(sel.text || "").trim();
-                if (sel.position) { try { position = JSON.parse(JSON.stringify(sel.position)); } catch (_) {} }
-            } catch (_) {}
-            if (!text) {
-                try {
-                    const s2: any = (this as any)._wvReadSelectionForLink(reader);
-                    if (s2 && s2.text) {
-                        text = String(s2.text).trim();
-                        if (s2.position) { try { position = JSON.parse(JSON.stringify(s2.position)); } catch (_) {} }
-                    }
-                } catch (_) {}
-            }
+            const sel = selArg || this._wvOutlineReadSelection(reader);
+            const text = String((sel && sel.text) || "").trim();
             if (!text) return;
+            const position = sel.position || null;
             const cap = this._wvCaptureReaderLocation(reader);
-            const e2 = await this._bmReaderAdd(att.libraryID, att.itemKey,
-                { type: "text", viewType: cap.viewType, location: cap.location, position, pageLabel: cap.pageLabel, label: text.slice(0, 160) });
+            // The selection's own page: the one the view shows most of may be another, and is the first pane's.
+            const page = position && cap.viewType === "pdf" && Number.isInteger(position.pageIndex) ? position.pageIndex : null;
+            const e2 = await this._bmReaderAdd(att.libraryID, att.itemKey, {
+                type: "text", viewType: cap.viewType, location: page === null ? cap.location : { pageIndex: page }, position,
+                pageLabel: page === null ? cap.pageLabel : this._wvBmPageLabelFor(att, page), label: text.slice(0, 160),
+            });
             this._wvReaderRevealBookmark(reader, e2 && e2.id);
         } catch (e) { Zotero.debug("[Weavero] _wvReaderAddSelectedText err: " + e); }
     }
@@ -25396,17 +25413,9 @@ class _ReaderPanelsMixin {
             if (typeof append !== "function" || !reader) return;
             const iwin = reader._iframeWindow || (reader._iframe && reader._iframe.contentWindow);
             const idoc = iwin && iwin.document;
-            let text = "";
-            try { text = String(reader._internalReader._state.primaryViewSelectionPopup.annotation.text || "").trim(); } catch (_) {}
-            // Same robust fallback as the Copy-Link entries: the selection
-            // POPUP is transient, but the selection itself may still be live
-            // (user report 2026-08-04 -- link entry shown, bookmark missing).
-            if (!text) {
-                try {
-                    const s2: any = (this as any)._wvReadSelectionForLink(reader);
-                    if (s2 && s2.text) text = String(s2.text).trim();
-                } catch (_) {}
-            }
+            // Read once, for what is offered and for what each command stores (I1: the command read again, its own way).
+            const sel = this._wvOutlineReadSelection(reader);
+            const text = String((sel && sel.text) || "").trim();
             const icon = this._wvReaderBmMenuIconURL();
             // With a text selection, offer to bookmark the selected text (which
             // also highlights it on click). Otherwise, bookmark the position.
@@ -25431,13 +25440,13 @@ class _ReaderPanelsMixin {
                 // destination list (outline glyph / bookmark ribbon).
                 if (RP_OUTLINE_VIEW_TYPES.has(reader._type || "pdf")) {
                     const OLABEL = wvStr("weavero-menu-reader-add-selection-outline");
-                    append({ label: OLABEL, onCommand: () => this._wvOutlineAddFromSelection(reader) });
+                    append({ label: OLABEL, onCommand: () => this._wvOutlineAddFromSelection(reader, sel) });
                     this._wvReaderStampMenuIcon(reader, OLABEL,
                         this._wvReaderSelTextMenuIconURL(), this._wvReaderOutlineMenuIconURL(),
                         this._wvOutlineKeyText("selection"));
                 }
                 const LABEL = wvStr("weavero-menu-reader-add-selection-bookmarks");
-                append({ label: LABEL, onCommand: () => this._wvReaderAddSelectedText(reader) });
+                append({ label: LABEL, onCommand: () => this._wvReaderAddSelectedText(reader, sel) });
                 this._wvReaderStampMenuIcon(reader, LABEL, this._wvReaderSelTextMenuIconURL(), icon);
             } else {
                 // Menu items are scope-aware: when the bookmarks panel's
@@ -25478,9 +25487,9 @@ class _ReaderPanelsMixin {
                 const bmItems: any[] = [];
                 let overPage = true;
                 try {
-                    if ((reader._type || "pdf") === "pdf") {
-                        overPage = !!this._wvClickPointToPdf(reader, event);
-                    }
+                    // A web page in Reading Mode: the click is on that text, not on the page hidden behind it (G-20261227-68).
+                    overPage = (reader._type || "pdf") === "pdf" ? !!this._wvClickPointToPdf(reader, event)
+                        : !wvReadingAt(reader._internalReader, event.params.x, event.params.y);
                 } catch (_) {}
                 if (overPage) {
                     bmItems.push({ label: LABEL, onCommand: () => this._wvReaderAddCurrentBookmark(reader, idoc, click, activeScope) });
@@ -25666,7 +25675,7 @@ class _ReaderPanelsMixin {
                         } catch (e) { Zotero.debug("[Weavero] add-position-to-outline err: " + e); }
                     } });
                 }
-                append(...bmItems);
+                if (bmItems.length) append(...bmItems);
                 // Only stamp the pin glyph when the pin entry was actually
                 // offered -- otherwise the stamper hunts a menuitem that isn't
                 // there.
@@ -26407,10 +26416,9 @@ class _ReaderPanelsMixin {
      *  (the snapshot keeps it), so select-then-"Edit Region" arrived with
      *  nothing to read and silently armed instead — recorded live with the
      *  user's own gesture, 2026-08-26. Debounced 300ms per settled
-     *  selection; the arm's fast path consumes the snapshot ONE-SHOT when
-     *  the live selection is gone (freshness cap 45s, so a stale snapshot
-     *  can never cause a surprise re-anchor minutes later). Build-keyed per
-     *  the wire-tag rule. */
+     *  selection, with the time it went; only the menu whose right-click
+     *  cleared it takes it (_wvSelectionAtMenu). Build-keyed per the
+     *  wire-tag rule. */
     _wvWireDomSelTracker(reader: any, tries?: number) {
         try {
             // A destroyed instance's retry stops here: the chain is on the
@@ -26446,14 +26454,17 @@ class _ReaderPanelsMixin {
             const fn = () => {
                 try {
                     if (timer) win.clearTimeout(timer);
+                    const now = win.getSelection();
+                    if (now && !now.isCollapsed) reader._wvLastSel = null;   // another one is being made
+                    else if (reader._wvLastSel && !reader._wvLastSel.gone) reader._wvLastSel.gone = Date.now();
                     timer = win.setTimeout(() => {
                         try {
                             const lp: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
                             if (!lp) return;
                             const sel = win.getSelection();
                             if (!sel || sel.isCollapsed) return;   // keep the LAST non-collapsed one
-                            const info = lp._wvOutlineReadSelection(reader);
-                            if (info && info.position) reader._wvLastSel = { sel: info, t: Date.now() };
+                            const info = lp._wvOutlineReadSelection(reader, { view: pv, rm: null });
+                            if (info && info.position) reader._wvLastSel = { sel: info, gone: 0 };
                         } catch (_) {}
                     }, 300);
                 } catch (_) {}
@@ -26638,7 +26649,9 @@ class _ReaderPanelsMixin {
             // A poll outlives the click that started it: a later click must
             // win, never a stale pin drawn seconds after the user moved on.
             if (opts && typeof opts.stillWanted === "function" && !opts.stillWanted()) return;
-            if (this._wvPdfPageViewReady(reader, (position && position.pageIndex) || 0)) {
+            // The half of the first try: a press in the other one while the page is being built changes the half in use.
+            if (!(opts && opts.view)) { const view = this._wvHalf(reader).view; if (view) opts = { ...opts, view }; }
+            if (this._wvPdfPageViewReady(reader, (position && position.pageIndex) || 0, opts && opts.view)) {
                 this._wvReaderShowPin(reader, position, bmId, opts);
                 return;
             }
@@ -26654,10 +26667,9 @@ class _ReaderPanelsMixin {
      *  and no-ops without them). Built for every page in or near the
      *  viewport, so after a jump within the rendered range it is true at
      *  once; only a jump to a far page has to wait. */
-    _wvPdfPageViewReady(reader: any, pageIndex: number): boolean {
+    _wvPdfPageViewReady(reader: any, pageIndex: number, view?: unknown): boolean {
         try {
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = this._wvHalf(reader, view).view;
             const app = pv && pv._iframeWindow && pv._iframeWindow.PDFViewerApplication;
             const pageView = app && app.pdfViewer && app.pdfViewer._pages && app.pdfViewer._pages[pageIndex || 0];
             return !!(pageView && pageView.div && pageView.viewport);
@@ -26746,10 +26758,9 @@ class _ReaderPanelsMixin {
             // (e.g. an outline pin entry) supplies an onMove writeback. 2026-07-23.
             const draggable = !!(bmId || (opts && opts.onMove));
             // Would be drawn onto the hidden base view -- an invisible pin.
-            if (this._wvReadingModeActive(reader)) return;
+            const { view: pv, rm } = this._wvHalf(reader, opts && opts.view);   // `view`: the half of a split document clicked
+            if (rm) return;
             if (!position || !Array.isArray(position.rects) || !position.rects.length) return;
-            const ir = reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
             const win = pv && pv._iframeWindow;
             const app = win && win.PDFViewerApplication;
             if (!app || !app.pdfViewer || !win || !win.document) return;
@@ -26847,7 +26858,7 @@ class _ReaderPanelsMixin {
                 ab.className = "wv-reader-pin-approve";
                 ab.setAttribute("style", "position:absolute;left:100%;top:0;transform:translate(8px,-4px);"
                     + "white-space:nowrap;padding:3px 12px;border-radius:5px;border:1px solid rgba(0,0,0,.35);"
-                    + "background:var(--color-accent,#5e6ad2);color:#fff;font:600 12px/1.2 sans-serif;cursor:pointer;"
+                    + "background:" + WV_ACCENT_FILL + ";color:" + WV_ACCENT_INK + ";font:600 12px/1.2 sans-serif;cursor:pointer;"
                     + "pointer-events:auto;box-shadow:0 2px 8px rgba(0,0,0,.45);");
                 ab.addEventListener("pointerdown", (e2: any) => { e2.stopPropagation(); }, true);
                 ab.addEventListener("click", (e2: any) => { e2.stopPropagation(); e2.preventDefault(); try { opts.approve.onClick(); } catch (_) {} });
@@ -27015,8 +27026,11 @@ class _ReaderPanelsMixin {
                         try { rootEl.appendChild(pin); } catch (_) {}
                     };
                     const PIN_SHADOW = "drop-shadow(0 2px 3px rgba(0,0,0,.45))";
+                    // An "Edit Position" ended while the button is down (Escape): the pin does not come back.
+                    const ended = () => !!(opts && opts.approve && opts.stillWanted && !opts.stillWanted());
                     const onMove = (ev: any) => {
                         killSel(); ev.preventDefault();
+                        if (ended()) return;
                         try { win.getSelection().removeAllRanges(); } catch (_) {}
                         if (!lifted) {
                             if (Math.abs(ev.clientX - downX) <= RP_PIN_DRAG_SLOP
@@ -27036,8 +27050,7 @@ class _ReaderPanelsMixin {
                     const onUp = (ev: any) => {
                         cleanup();
                         pin._wvDragging = false;
-                        // An "Edit Position" ended during the move (Escape): the pin does not come back.
-                        if (opts && opts.approve && opts.stillWanted && !opts.stillWanted()) return;
+                        if (ended()) return;
                         // DRAG THRESHOLD. Without one, a plain CLICK committed the
                         // cursor point as the bookmark's new position -- and since
                         // the pin is drawn translate(-50%,-100%) (its head sits
@@ -27049,7 +27062,7 @@ class _ReaderPanelsMixin {
                         // and the pin is simply re-shown where it already was.
                         if (!lifted) {
                             this._wvPinDrop(pin);
-                            this._wvReaderShowPin(reader, position, bmId, opts);
+                            this._wvReaderShowPin(reader, position, bmId, { ...opts, view: pv });
                             return;
                         }
                         // The TIP is the anchor, so the drop point is where the tip
@@ -27060,8 +27073,8 @@ class _ReaderPanelsMixin {
                         // onMove caller (an outline pin entry): write back through the
                         // callback instead of the bookmark store, then re-show.
                         if (opts && opts.onMove) {
-                            if (newPos) { try { opts.onMove(newPos); } catch (_) {} this._wvReaderShowPin(reader, newPos, bmId, opts); }
-                            else this._wvReaderShowPin(reader, position, bmId, opts);
+                            if (newPos) { try { opts.onMove(newPos); } catch (_) {} this._wvReaderShowPin(reader, newPos, bmId, { ...opts, view: pv }); }
+                            else this._wvReaderShowPin(reader, position, bmId, { ...opts, view: pv });
                             return;
                         }
                         if (newPos) {
@@ -27092,8 +27105,7 @@ class _ReaderPanelsMixin {
                                         sortIndexAlgo: RP_SORTINDEX_ALGO };
                                     let renamed = false;
                                     try {
-                                        const bdoc = this._bmReaderDoc(att.libraryID, att.itemKey);
-                                        const loc = bdoc && (this._bmLocate(bmId, bdoc.local) || this._bmLocate(bmId, bdoc.global));
+                                        const loc = this._bmReaderFind(att.libraryID, att.itemKey, bmId!);
                                         renamed = !!(loc && this._bmReaderIsRenamed(loc.entry));
                                     } catch (_) {}
                                     if (!renamed) upd.label = wvStr("weavero-bm-page-name", { page: String(pageLabel), anchor: "top" });
@@ -27101,12 +27113,12 @@ class _ReaderPanelsMixin {
                                 }).then(() => { try { if (ridoc) this._wvReaderRenderBmList(reader, ridoc); } catch (_) {} }).catch(() => {});
                             }
                             // Re-drop the pin where it landed (then it fades).
-                            this._wvReaderShowPin(reader, newPos, bmId);
+                            this._wvReaderShowPin(reader, newPos, bmId, { ...opts, view: pv });
                         } else {
                             // Off-page drop isn't allowed → cancel the move and
                             // re-show the pin at its ORIGINAL position, so it's clear
                             // the bookmark didn't change.
-                            this._wvReaderShowPin(reader, position, bmId);
+                            this._wvReaderShowPin(reader, position, bmId, { ...opts, view: pv });
                         }
                     };
                     const onCancel = () => { cleanup(); pin._wvDragging = false; this._wvPinDrop(pin); };
@@ -27138,7 +27150,7 @@ class _ReaderPanelsMixin {
             // Prefer the PDF viewer's LIVE current page (the debounced
             // primaryViewStats can lag a navigation by a frame or two).
             try {
-                const pv = ir._primaryView || ir._lastView;
+                const pv = this._wvHalf(reader).view;
                 const app = pv && pv._iframeWindow && pv._iframeWindow.PDFViewerApplication;
                 if (app && app.pdfViewer) pageIndex = app.pdfViewer.currentPageNumber - 1;
                 if (pageIndex != null && pv && Array.isArray(pv._pageLabels)) {
@@ -27459,11 +27471,13 @@ class _ReaderPanelsMixin {
      *  the document (capture catches element scrolls too) re-derives the
      *  position from the live range, and the pin hides while its spot is
      *  scrolled out of the panel. Plain page anchors keep the old path:
-     *  no listener at all. */
+     *  no listener at all. Called again for a pin the mouse moved: it
+     *  follows its last text only (a zoom took it back to the first). */
     _wvDomPinFollowScroll(iwin: any, doc: any, range: any, pin: any, caret: any, opts?: any) {
         const media = !!(opts && opts.mediaOffset);
+        pin._wvFollows = range;
         this._wvDomFollowScroll(iwin, doc, range, (visibleIn: (r: any) => boolean) => {
-            if (!pin.isConnected) return false;
+            if (!pin.isConnected || pin._wvFollows !== range) return false;
             if (pin._wvDragging) return true;   // the drag owns the position meanwhile
             const rT = this._wvDomPinLineRect(range, this._wvDomPinTargetRect(range, media), media,
                 !!(opts && opts.endAffinity));
@@ -27704,7 +27718,8 @@ class _ReaderPanelsMixin {
                 const tipCX = baseX + dx - (iwin.scrollX || 0);
                 const tipCY = baseY + dy - (iwin.scrollY || 0);
                 const ir = reader._internalReader;
-                const pv = ir && (ir._primaryView || ir._lastView);
+                const second = ir && ir._secondaryView;
+                const pv = second && second._iframeWindow === iwin ? second : ir && (ir._primaryView || ir._lastView);
                 // The pin must not hit-test ITSELF. Resolving the drop runs
                 // caretPositionFromPoint at the tip, and the tip is exactly
                 // where the pin's SVG sits — with pointer-events:auto (needed
@@ -27756,13 +27771,16 @@ class _ReaderPanelsMixin {
                         // CHANGE the anchor kind in both directions: image ->
                         // text needs a caret created (the image pin never had
                         // one), text -> image needs it gone.
+                        let caret: HTMLElement | null = null;
                         try {
                             const P: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
                             if (anchor.mediaOffset) { if (P) P._wvPinCaretRemove(doc); }
                             else if (P && rT2 && rT2.height) {
-                                P._wvPinCaretEnsure(doc, pt2.x, pt2.y, rT2.height);
+                                caret = P._wvPinCaretEnsure(doc, pt2.x, pt2.y, rT2.height);
                             }
                         } catch (_) {}
+                        this._wvDomPinFollowScroll(iwin, doc, anchor.range, pin, caret,
+                            { mediaOffset: anchor.mediaOffset, endAffinity: !!anchor.wvEnd });
                         iwin.setTimeout(() => {
                             try { pin.style.transition = "opacity .18s ease-out,transform .18s ease-out"; } catch (_) {}
                         }, 200);
@@ -27781,7 +27799,8 @@ class _ReaderPanelsMixin {
                     const att = this._wvReaderAtt(reader);
                     if (att) {
                         const updates: any = {};
-                        if (anchor.position) updates.position = anchor.position;
+                        // A place in an EPUB's text has a CFI only: an image's `position` goes with it.
+                        if (anchor.position || anchor.cfi) updates.position = anchor.position || null;
                         if (anchor.cfi) {
                             updates.location = Object.assign({}, bm.location || {}, { cfi: anchor.cfi });
                             // Carry the intra-image offset — and CLEAR a stale
@@ -27793,10 +27812,13 @@ class _ReaderPanelsMixin {
                             if (anchor.wvEnd) updates.location.wvEnd = true;
                             else delete updates.location.wvEnd;
                         }
-                        if (anchor.sortIndex) updates.sortIndex = anchor.sortIndex;
+                        if (anchor.sortIndex) {
+                            updates.sortIndex = anchor.sortIndex;
+                            updates.sortIndexDom = this._wvDomSortPlace(Object.assign({}, bm, updates));
+                        }
+                        Object.assign(bm, updates);   // before the save, which may last: after it, this would take back an undo made meanwhile
                         await this._bmReaderUpdatePosition(att.libraryID, att.itemKey, bm.id, updates);
                         tr("persisted", { keys: Object.keys(updates).join(",") });
-                        Object.assign(bm, updates);
                         // Re-sort ONLY when the list is actually ordered by
                         // location — the same rule the PDF move path follows, so
                         // a manual arrangement is never silently rewritten.
@@ -27845,12 +27867,11 @@ class _ReaderPanelsMixin {
      *  the same primitive the outline ordering uses. Returns false on anything
      *  that is not a resolvable snapshot selector, so callers can fall through
      *  to the PDF pin. */
-    _wvReaderShowSnapshotPin(reader: any, position: any, bm?: any, persist?: boolean): boolean {
+    _wvReaderShowSnapshotPin(reader: any, position: any, bm?: any, persist?: boolean, view?: object): boolean {
         try {
             if (!position || (position.rects && position.rects.length)) return false;
-            if (this._wvReadingModeActive(reader)) return false;
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const { view: pv, rm } = this._wvHalf(reader, view);
+            if (rm) return false;
             if (!pv || typeof pv.toDisplayedRange !== "function") return false;
             const iwin = pv._iframeWindow;
             const doc = pv._iframeDocument || (iwin && iwin.document);
@@ -27889,7 +27910,7 @@ class _ReaderPanelsMixin {
      *  The sequence guard matters: clicking a second bookmark while the first
      *  is still retrying must not let the OLD pin land last, because drawing
      *  removes whatever pin is already there. */
-    _wvReaderShowEpubPinWhenReady(reader: any, cfi: string, bm?: any, persist?: boolean) {
+    _wvReaderShowEpubPinWhenReady(reader: any, cfi: string, bm?: any, persist?: boolean, view?: object) {
         try {
             // 2s was not enough: revealing the bookmarks tab resizes the
             // content iframe, and the CFI resolved to a ZERO rect for ~1.9s
@@ -27897,14 +27918,14 @@ class _ReaderPanelsMixin {
             // so the pin appeared only much later, or not at all.
             const STEP = 50, DEADLINE = 6000;
             const rw: any = reader && reader._iframeWindow;
-            const seq = (reader._wvEpubPinSeq = (reader._wvEpubPinSeq || 0) + 1);
+            const seq = (reader._wvEpubPinSeq = (reader._wvEpubPinSeq || 0) + 1), half = view || this._wvHalf(reader).view;   // of the click
             let waited = 0;
             const attempt = () => {
                 try {
                     if (reader._wvEpubPinSeq !== seq) return;   // superseded
                     const P: any = (Zotero as any).Weavero && (Zotero as any).Weavero.plugin;
                     if (!P) return;
-                    if (P._wvReaderShowEpubPin(reader, cfi, bm, persist)) return;
+                    if (P._wvReaderShowEpubPin(reader, cfi, bm, persist, half)) return;
                     waited += STEP;
                     if (waited >= DEADLINE) return;
                     if (rw && rw.setTimeout) rw.setTimeout(attempt, STEP);
@@ -27914,12 +27935,11 @@ class _ReaderPanelsMixin {
         } catch (e) { Zotero.debug("[Weavero] _wvReaderShowEpubPinWhenReady err: " + e); }
     }
 
-    _wvReaderShowEpubPin(reader: any, cfi: string, bm?: any, persist?: boolean): boolean {
+    _wvReaderShowEpubPin(reader: any, cfi: string, bm?: any, persist?: boolean, view?: object): boolean {
         try {
             if (!cfi || typeof cfi !== "string" || cfi.indexOf("epubcfi(") !== 0) return false;
-            if (this._wvReadingModeActive(reader)) return false;
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const { view: pv, rm } = this._wvHalf(reader, view);
+            if (rm) return false;
             if (!pv || typeof pv.getRange !== "function") return false;   // not the EPUB view
             const iwin = pv._iframeWindow;
             const doc = iwin && iwin.document;
@@ -28550,14 +28570,15 @@ class _ReaderPanelsMixin {
 
     /** Chrome-coordinate entry point for the above (the reader context menu
      *  reports the click in the reader iframe's space). PDF returns null — it
-     *  has real page geometry and its own capture path. */
+     *  has real page geometry and its own capture path; Reading Mode's text
+     *  too: what a point there measures is the page hidden behind it. */
     _wvDomPointToAnchor(reader: any, click: any): any {
         try {
             if (!reader || (reader._type || "pdf") === "pdf") return null;
             if (!click || typeof click.x !== "number" || typeof click.y !== "number") return null;
             const ir = reader._internalReader;
             const pv = ir && (wvInPane(ir._secondaryView, click.x, click.y) ? ir._secondaryView : ir._primaryView || ir._lastView);
-            if (!pv || !pv._iframe) return null;
+            if (!pv || !pv._iframe || wvReadingAt(ir, click.x, click.y)) return null;
             const br = pv._iframe.getBoundingClientRect();
             return this._wvDomAnchorFromContentPoint(pv, click.x - br.x, click.y - br.y);
         } catch (e) {
@@ -28570,6 +28591,9 @@ class _ReaderPanelsMixin {
         try {
             const att = this._wvReaderAtt(reader);
             if (!att) return;
+            // The half clicked, asked before the side pane opens below and moves both.
+            const second = reader._internalReader && reader._internalReader._secondaryView;
+            const view = click && typeof click.x === "number" && wvInPane(second, click.x, click.y) ? second : undefined;
             const rec: any = this._wvCaptureReaderLocation(reader);
             rec.type = "position";
             // EPUB: make "this position" mean the CLICKED point, not the
@@ -28691,7 +28715,7 @@ class _ReaderPanelsMixin {
             // (2026-08-24). Persistent, because it is offered to be adjusted.
             const isDomView = (reader._type || "pdf") !== "pdf";
             if (entry && entry.type === "position" && !isDomView && entry.position) {
-                try { this._wvReaderShowPin(reader, entry.position, entry.id); } catch (_) {}
+                try { this._wvReaderShowPin(reader, entry.position, entry.id, view && { view }); } catch (_) {}
             }
             else if (entry && entry.type === "position" && isDomView) {
                 try {
@@ -28700,8 +28724,8 @@ class _ReaderPanelsMixin {
                     // it alive, which is enough to grab it. A lingering pin read
                     // as stuck ("the pin also persists instead of disappearing",
                     // 2026-08-24).
-                    if (cfi) this._wvReaderShowEpubPinWhenReady(reader, cfi, entry, false);
-                    else if (entry.position) this._wvReaderShowSnapshotPin(reader, entry.position, entry, false);
+                    if (cfi) this._wvReaderShowEpubPinWhenReady(reader, cfi, entry, false, view);
+                    else if (entry.position) this._wvReaderShowSnapshotPin(reader, entry.position, entry, false, view);
                     this._wvReaderPanelNote(idoc, wvStr("weavero-bm-note-added-pin"));
                 } catch (_) {}
             }
@@ -28716,7 +28740,7 @@ class _ReaderPanelsMixin {
      *     text or whitespace (mirrors pdf-view's `pointerEventToPosition`);
      *  2. the word position under the cursor (`click.position`, has rects);
      *  3. a point at the current viewport top (PDF viewer `_location`).
-     *  Returns null for non-PDF or on failure → caller falls back to the
+     *  Returns null for non-PDF, in Reading Mode or on failure → caller falls back to the
      *  page/CFI location from `_wvCaptureReaderLocation`. */
     _wvCaptureReaderPosition(reader: any, click?: any) {
         try {
@@ -28725,10 +28749,10 @@ class _ReaderPanelsMixin {
             }
             const ir = reader._internalReader;
             const at2 = !!ir && !!click && typeof click.x === "number" && typeof click.y === "number" && wvInPane(ir._secondaryView, click.x, click.y);
-            const pv = ir && (at2 ? ir._secondaryView : ir._primaryView || ir._lastView);
+            const pv = ir && (at2 ? ir._secondaryView : click ? ir._primaryView || ir._lastView : this._wvHalf(reader).view);
             const win = pv && pv._iframeWindow;
             const app = win && win.PDFViewerApplication;
-            if (!app || !app.pdfViewer || !win) return null;
+            if (!app || !app.pdfViewer || !win || wvReadingAt(ir, click && click.x, click && click.y)) return null;
 
             // 1) Exact clicked point → PDF point (anywhere on the page).
             if (click && typeof click.x === "number" && typeof click.y === "number" && pv._iframe) {
@@ -28762,8 +28786,7 @@ class _ReaderPanelsMixin {
      *  the native `reader.navigate({position})`. */
     _wvReaderHighlightTextBookmark(reader: any, position: any): boolean {
         try {
-            const ir = reader && reader._internalReader;
-            const pv = ir && (ir._primaryView || ir._lastView);
+            const pv = this._wvHalf(reader).view;
             const iwin = pv && pv._iframeWindow;
             const app = iwin && iwin.PDFViewerApplication;
             if (!pv || !app || !app.pdfViewer) return false;   // not a PDF view
@@ -28807,8 +28830,7 @@ class _ReaderPanelsMixin {
             if (!it || typeof it.isAnnotation !== "function" || !it.isAnnotation()) return false;
             let pos: any = null;
             try { pos = JSON.parse(it.annotationPosition || "null"); } catch (_) { return false; }
-            const pv = reader._internalReader
-                && (reader._internalReader._primaryView || reader._internalReader._lastView);
+            const pv = this._wvHalf(reader).view;
             if (!pv || !pos || !Number.isInteger(pos.pageIndex)
                     || !Array.isArray(pos.rects) || !pos.rects.length) return false;
             this._wvReaderMarkNav(pv);
@@ -28817,14 +28839,14 @@ class _ReaderPanelsMixin {
     }
 
     _wvNavigateReaderLocation(reader: any, bm: any) {
+        const half = this._wvHalf(reader).view;   // of this click, for its pin too
         try {
             // Any bookmark navigation supersedes a showing pin -- covers the
             // page / text / fallback branches (the position branch replaces
             // the pin via _wvReaderShowPin anyway). 2026-07-29.
             try {
-                const pv0 = reader._internalReader
-                    && (reader._internalReader._primaryView || reader._internalReader._lastView);
-                if (pv0) this._wvClearStalePin(pv0);
+                const pv0 = half;
+                this._wvClearStalePins(reader);
                 // Back-button history for EVERY branch below (issue #28 --
                 // page top/bottom and position pins were missed by the first
                 // pass, reported 2026-08-04). Branches that end in the native
@@ -28850,8 +28872,7 @@ class _ReaderPanelsMixin {
                     // outline entry (asked 2026-07-29). reader.navigate stays
                     // as the fallback when the view isn't built yet.
                     try {
-                        const pvB = reader._internalReader
-                            && (reader._internalReader._primaryView || reader._internalReader._lastView);
+                        const pvB = half;
                         if (pvB) {
                             if (bm.anchor === "bottom") this._wvOutlineNavPageBottom(reader, pvB, pi);
                             else this._wvOutlineNavPageTop(reader, pvB, pi);
@@ -28862,7 +28883,10 @@ class _ReaderPanelsMixin {
                 }
                 return;
             }
-            if (bm && bm.position) {
+            // A pin in an EPUB goes by its CFI: one moved off an image could keep the image's `position` (until 27 Dec 2026).
+            const byCfi = !!(bm && bm.type === "position" && bm.location && bm.location.cfi
+                && !(bm.position && bm.position.rects && bm.position.rects.length));
+            if (bm && bm.position && !byCfi) {
                 if (bm.type === "position") {
                     // Scroll precisely WITHOUT the built-in highlight box, then
                     // drop a temporary pin marking the exact spot. 1/4-from-top
@@ -28870,10 +28894,11 @@ class _ReaderPanelsMixin {
                     // own centring navigate.
                     let scrolled = false;
                     try {
-                        const pv = reader._internalReader
-                            && (reader._internalReader._primaryView || reader._internalReader._lastView);
-                        if (pv) {
-                            this._wvJumpToRect(pv, bm.position.pageIndex, bm.position.rects || [], { fallback: () => {
+                        const pv = half;
+                        // A snapshot's place is a selector, without boxes: _wvJumpToRect has nothing to go to.
+                        if (pv && !(bm.position.rects && bm.position.rects.length)) scrolled = !!this._wvDomQuarterPlace(pv, bm);
+                        else if (pv) {
+                            this._wvJumpToRect(pv, bm.position.pageIndex, bm.position.rects, { fallback: () => {
                                 if (typeof pv.navigateToPosition === "function") pv.navigateToPosition(bm.position);
                                 else throw new Error("no navigateToPosition");
                             } });
@@ -28885,8 +28910,8 @@ class _ReaderPanelsMixin {
                     // _wvReaderShowPin (unscaled PDF page units) silently drew
                     // nothing. Returns false for anything that is not a
                     // resolvable snapshot selector, so PDF still falls through.
-                    if (!this._wvReaderShowSnapshotPin(reader, bm.position, bm)) {
-                        this._wvReaderShowPin(reader, bm.position, bm.id);
+                    if (!this._wvReaderShowSnapshotPin(reader, bm.position, bm, false, half)) {
+                        this._wvReaderShowPin(reader, bm.position, bm.id, { view: half });
                     }
                     return;
                 }
@@ -28925,14 +28950,12 @@ class _ReaderPanelsMixin {
                 // scrollers); a degenerate rect means the anchor did not really
                 // resolve, and the view is left alone for the fallbacks below.
                 try {
-                    const pvR = reader._internalReader
-                        && (reader._internalReader._primaryView || reader._internalReader._lastView);
+                    const pvR = half;
                     if (pvR && this._wvDomQuarterPlace(pvR, bm)) landed = true;
                 } catch (_) {}
                 try {
                     if (landed) throw 0;   // resolved path won
-                    const pvE = reader._internalReader
-                        && (reader._internalReader._primaryView || reader._internalReader._lastView);
+                    const pvE = half;
                     const iwE = pvE && pvE._iframeWindow;
                     if (pvE && typeof pvE.navigate === "function"
                             && typeof pvE.getRange === "function" && iwE) {
@@ -29129,4 +29152,10 @@ class _ReaderPanelsMixin {
 
 const _readerPanelsDescriptors = Object.getOwnPropertyDescriptors(_ReaderPanelsMixin.prototype);
 delete (_readerPanelsDescriptors as any).constructor;
+/** The window over which the Bookmarks panel of `reader` asks: the one it is in. The library's, whichever it was, came forward
+ *  for a reader in a window of its own, perhaps on another screen; with none open the item picker did nothing. */
+function askOver(reader: { _window?: Window | null } | null): Window | null {
+    return reader?._window || Zotero.getMainWindow();
+}
+
 export const readerPanelsMethods = _readerPanelsDescriptors;

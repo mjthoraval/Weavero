@@ -7,7 +7,7 @@ import { expect } from "chai";
 import { wvCbIndexNew, wvCbPut, wvCbRun } from "../../src/lib/ref-citedby";
 import type { WvCbEntryKey, WvCbWorkItem } from "../../src/lib/ref-citedby";
 import { wvRefCompact } from "../../src/lib/ref-match";
-import { wvSlSetSteps, wvSlWholeSteps } from "../../src/lib/set-lists";
+import { wvSlLinks, wvSlSetSteps, wvSlWholeSteps } from "../../src/lib/set-lists";
 import type { WvSlLib } from "../../src/lib/set-lists";
 
 /** `n` papers with 30 references each; `odd`: many of them printed badly. */
@@ -52,7 +52,10 @@ function table(n: number, odd: boolean): { print: string; rows: number; works: n
         lists.set(1000000 + i, l);
     }
     const lib: WvSlLib = { itemOf: (id) => items.get(id) || null, copiesOf: (id) => [id], byDoi: (d) => byDoi.get(d) || [], prefLib: 1, userLib: 1 };
-    const set = wvCbRun(wvSlSetSteps(ix, Array.from(items.keys()), lib)), got = wvCbRun(wvSlWholeSteps(ix, set, (a) => lists.get(a) || null, lib, 3));
+    const set = wvCbRun(wvSlSetSteps(ix, Array.from(items.keys()), lib)), links = wvSlLinks(ix, set, lib, false);
+    // As the files come: some papers at a time.
+    for (let b = 0; b < set.papers.length; b += 7) wvCbRun(links.papers(b, Math.min(b + 7, set.papers.length), (a) => lists.get(a) || null));
+    const got = wvCbRun(wvSlWholeSteps(links, lib, 3));
     const p = got.names.parts(), h = createHash("sha256");
     h.update(JSON.stringify([got.rows, p.whole, Array.from({ length: p.texts }, (_x, i) => p.text(i))]));
     for (const x of [p.slots, p.marks, p.att, p.entry, p.year, p.off, p.by]) h.update(JSON.stringify(Array.from(x)));

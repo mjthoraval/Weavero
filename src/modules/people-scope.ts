@@ -39,7 +39,7 @@ import type { WvPpCut } from "../lib/people-rest";
 import { wvStepClock } from "../lib/ref-citedby";
 import type { WvCbSteps } from "../lib/ref-citedby";
 import { wvClearTimeout, wvTimeout } from "../lib/timers";
-import { wvPpCutSay } from "./people-rest";
+import { wvPpCutSay } from "../lib/people-cut-say";
 import { wvMenuUndoMacFade, wvRefsDrawMark } from "./refs";
 
 interface ScItem { libraryID: number; itemTypeID: number; getCreators(): Array<{ lastName?: string; firstName?: string; creatorTypeID: number }>; getCollections(): number[] }
@@ -151,8 +151,6 @@ export const WV_PP_SCOPE_CSS = `
 .wv-pp-wklegend > span[data-wv-pp-part="unread"]::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: repeating-linear-gradient(-45deg, var(--fill-secondary, GrayText) 0 1px, transparent 1px 3px); box-shadow: inset 0 0 0 1px var(--fill-tertiary, rgba(127,127,127,.45)); }
 .wv-pp-wkunread { fill: none; stroke: var(--fill-tertiary, rgba(127,127,127,.45)); stroke-width: 1; }
 .wv-pp-wkread { font-weight: normal; color: var(--fill-secondary, GrayText); }
-.wv-pp-stats > .wv-pp-stat-career { display: none; align-self: center; font-size: 0.9em; color: var(--fill-secondary, GrayText); }
-.wv-pp-main[data-wv-pp-scoped] .wv-pp-stats > .wv-pp-stat-career { display: inline; }
 @media (forced-colors) { .wv-pp-wkunread { stroke: GrayText; } .wv-pp-wklegend > span { forced-color-adjust: none; } }
 `;
 

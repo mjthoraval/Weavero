@@ -12,6 +12,8 @@ It works in **PDFs, EPUBs and web snapshots**: an EPUB's outline is its table of
 
 A PDF's figures, tables and numbered equations can stand in the same tab: see [Figures, tables and equations](figures.md).
 
+A number with a small mark on a line says how many places in a PDF's text name that section ("see Section 3"). Click it for the list of places: see [Sections, appendices and chapters](figures.md#sections).
+
 ## Where the outline comes from
 
 A chip in the panel header switches between the sources, in this order; the first one a document has is usually shown:

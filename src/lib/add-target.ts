@@ -145,7 +145,9 @@ export function wvAtPmid(s: unknown): string {
  *  (wvAtLookupText; until cut 4, brief rule 4, it had no Add at all). */
 export function wvAtIdentifier(ids: WvAtIds | null | undefined): WvAtIdentifier | null {
     if (!ids) return null;
-    const doi = wvPwDoi(String(ids.doi || ""));
+    // A dot or comma after it is the sentence's: Zotero's lookup drops it (utilities.js cleanDOI), and so asked for another DOI than
+    // Weavero awaited (add-crossref.ts) and looked for in the library. Guard: test/unit/add-target.unit.ts.
+    const doi = wvPwDoi(String(ids.doi || "").trim().replace(/[.,]+$/, ""));
     if (doi) return { key: "DOI", value: doi };
     const ax = wvAtArxiv(ids.arxiv);
     if (ax) return { key: "arXiv", value: ax };

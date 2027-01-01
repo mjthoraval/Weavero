@@ -14,7 +14,7 @@ import { wvInjectStyle, wvRemoveStyle, WV_BTN_CSS } from "../lib/style";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvStr } from "../lib/l10n";
 import { wvMenuItem, wvMMRegister, wvMMUnregister } from "../lib/menu";
-import { wvMainWins } from "../lib/windows";
+import { wvClosePageTab, wvMainWins } from "../lib/windows";
 import { wvStorePath, wvStoreRead, wvStoreWrite } from "../lib/store";
 import { wvRestoreRunning, wvTabContentType } from "../lib/tab-session";
 import { wvUIRoot, wvUIRootRelease } from "../lib/ui-roots";
@@ -28,11 +28,13 @@ import { WV_SG_VIEWS } from "../lib/suggest";
 import { WV_SG_LAST, wvSgForget } from "./suggested-count";
 import { WV_SG_CSS, WV_SG_LIST_LEAST, WvSgTabView } from "./suggested-view";
 import { wvSgIconBody } from "../lib/suggest-icons";
+import { wvPageTabIconCSS } from "../lib/tab-icon";
 import { wvSgTagBase } from "../lib/suggest-tags";
 import type { WvSgCarried, WvSgSaved } from "./suggested-view";
 import { WV_SG_KINDS, wvSgBaseOfItems, wvSgBaseOfRows, wvSgBaseThere, wvSgPersonHas } from "./suggested-base";
 import type { WvSgBase, WvSgTreeRow } from "./suggested-base";
 import { WV_SG_TB_PREF } from "./suggested-toolbar";
+import { WV_LO_TAB_TYPE } from "./libover";
 
 export const WV_SG_TAB_TYPE = "wvsuggested";
 const STYLE_ID = "wv-sg-style", SELECT_KEY = "wv-sg-select", TABS_FILE = "suggested-tabs.json", PREF = "suggestedTab", PLUGIN_ID = "weavero@mjthoraval", TAG_ITEM = "wv-sg-tag-item";
@@ -54,6 +56,7 @@ interface Host {
     _wvBlEnsureFtl(win: Window): void;
     _wvPeoplePaneOff(win: Window): void;
     _wvPeoplePaneMark(win: Window, on: boolean): void;
+    _wvPeoplePaneBack(win: Window): void;
     _wvPeopleStartReady(): boolean;
     _wvPeopleTabsPending(): unknown[];
     _wvPeopleTabFiltered(win: Window): boolean;
@@ -64,14 +67,12 @@ interface Host {
 const live = (): (Host & _SuggestedMixin) | null => { const p = wvLivePlugin() as (Host & _SuggestedMixin) | null; return p && !p._wvDestroyed ? p : null; };
 
 const views: Map<Window, { tabID: string; v: WvSgTabView }> = new Map();
-let pending: Rec[] = [], until = 0, wasRead = false, last = "", observer: string | null = null, menuKeys: string[] = [], prefObs: symbol[] = [];
+let pending: Rec[] = [], until = 0, wasRead = false, reading = false, last = "", observer: string | null = null, menuKeys: string[] = [], prefObs: symbol[] = [];
 const timers: Record<"persist" | "restore", unknown> = { persist: null, restore: null };
 
 const tabOf = (win: Window): Tab | null => { const Z = (win as Win).Zotero_Tabs; return (Z && Z._tabs.find((t) => wvTabContentType(t.type) === WV_SG_TAB_TYPE)) || null; };
-const svg = (paint: string): string => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">' + wvSgIconBody(paint) + "</svg>").replace(/[()']/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 /** The tab's icon, in the tab bar, in the tabs menu, in a split's head. */
-export const WV_SG_ICON_CSS = `:is(#tab-bar-container, #zotero-tabs-menu-list, .wv-winscope) .tab-icon.icon-item-type[data-item-type="${WV_SG_TAB_TYPE}"], .wv-tsplit-icon[data-item-type="${WV_SG_TAB_TYPE}"] {
-  background: url("${svg("context-fill")}") center / 16px 16px no-repeat !important; -moz-context-properties: fill; fill: currentColor; }`;
+export const WV_SG_ICON_CSS = wvPageTabIconCSS(WV_SG_TAB_TYPE, wvSgIconBody);
 const CSS = `${WV_BTN_CSS}
 #tabs-deck > [data-wv-suggested] { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: clip; position: relative; }
 :root[wv-people-paneoff] :is(#zotero-context-splitter, #zotero-context-splitter-stacked, #zotero-context-pane) { display: none !important; }
@@ -217,14 +218,14 @@ class _SuggestedMixin {
     _wvSgSelected(win: Window): void {
         const P = this as unknown as Host, at = views.get(win);
         if (!at) return;
-        if ((win as Win).Zotero_Tabs.selectedID !== at.tabID) { at.v.leave(); return; }
+        if ((win as Win).Zotero_Tabs.selectedID !== at.tabID) { P._wvPeoplePaneBack(win); at.v.leave(); return; }
         P._wvPeoplePaneOff(win);
         at.v.show();
     }
 
     _wvSgClose(win: Window): void {
         const t = tabOf(win), Z = (win as Win).Zotero_Tabs;
-        if (t) { if (Z.selectedID === t.id) (this as unknown as Host)._wvPeoplePaneMark(win, false); Z.close(t.id, { skipHistory: true }); }
+        if (t) { if (Z.selectedID === t.id) (this as unknown as Host)._wvPeoplePaneMark(win, false); wvClosePageTab(win, t.id); }
         this._wvSgDrop(win);
     }
     /** What is left of a closed tab. */
@@ -262,7 +263,8 @@ class _SuggestedMixin {
         const tabs: Rec[] = [];
         for (const [w, x] of views) {
             const Z = (w as Win).Zotero_Tabs, t = w.closed ? null : tabOf(w);
-            if (t) tabs.push({ w: wvPpFingerprintOf(w), i: Z._tabs.indexOf(t), sel: Z.selectedID === t.id, pin: t.pinned ? true : undefined, st: x.v.saved() });
+            // Its place without the Library Overview tab, which comes back after this one (libover.ts).
+            if (t) tabs.push({ w: wvPpFingerprintOf(w), i: Z._tabs.filter((x) => wvTabContentType(x.type) !== WV_LO_TAB_TYPE).indexOf(t), sel: Z.selectedID === t.id, pin: t.pinned ? true : undefined, st: x.v.saved() });
         }
         const doc = { v: 1, tabs: tabs.concat(this._wvSgPending()) }, json = JSON.stringify(doc);
         if (json === last) return;
@@ -275,9 +277,13 @@ class _SuggestedMixin {
     }
     _wvSgPending(): Rec[] { if (pending.length && Date.now() > until) pending = []; return pending; }
 
+    /** Its file is being read: what waits is not known yet (libover.ts comes back after this tab). */
+    _wvSgReading(): boolean { return reading; }
+
     async _wvSgLoad(): Promise<void> {
         if (wasRead) return;
-        const r = await wvStoreRead(wvStorePath(TABS_FILE), { retries: 0, onParseError: "keep", gate: "file" });
+        reading = true;
+        const r = await wvStoreRead(wvStorePath(TABS_FILE), { retries: 0, onParseError: "keep", gate: "file" }).finally(() => { reading = false; });
         if (live() !== (this as unknown)) return;
         // Not readable now: never written over.
         wasRead = r.status !== "io-error";

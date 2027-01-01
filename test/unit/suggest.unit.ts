@@ -112,6 +112,13 @@ describe("lib/suggest — what a set of papers leads to", () => {
         expect(got(c(4, 0), left(2, 0)), "the papers answered, the works not").to.equal("yes never no");
         expect(got(c(4, 0, true), left(2, 0))).to.equal("yes never yes");
         expect(got(null, left(0, 0))).to.equal("yes never never");
+        // While it is asked (2026-12-30): the answers of some papers are in, no row is made of them yet. A 0 there was not true.
+        expect(got(c(0, 0), left(4, 4), "citing"), "no answer yet").to.equal("yes now no");
+        expect(got(c(0, 2), left(4, 2), "citing"), "some answers").to.equal("yes now no");
+        expect(got(c(0, 4), left(4, 0), "citing"), "all of them, being added").to.equal("yes now no");
+        expect(got(c(4, 0), left(0, 4), "near"), "the same for the similar ones").to.equal("yes no now");
+        expect(got(c(4, 0, true), left(2, 0), "near"), "rows of an earlier press: their number stays").to.equal("yes never yes");
+        expect(got(c(4, 2), left(0, 2), "citing"), "the other way was asked before: 0 is true").to.equal("yes now yes");
     });
     it("sorts whatever the number of pieces", () => {
         for (const n of [1, 256, 257, 600, 1300]) {

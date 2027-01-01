@@ -344,7 +344,7 @@ describe("Weavero — Links (outgoing references)", function () {
         for (const k of ["internal", "broken"]) assert.strictEqual(win.getComputedStyle(cardOf(k)).backgroundColor, "rgba(0, 0, 0, 0)", k + ": no card");
         wv._wvScopeSetCounts(title, { att: 0, note: 4, ann: 1 }, "In", { n: 1, of: 5, what: "links" }, ctl, { refs: { link: 5, zotero: 0 } });
         assert.notInclude(counts().map((c) => c[0]), "link", "one kind only: no kind counts");
-        // The press: click only them, again all; Alt+click hide them.
+        // The press: click brings hidden ones back, else only them, again all; Alt+click hides them.
         const win2 = Zotero.getMainWindow();
         const wf = wv._wvScopeFilterFor(win2, "links");
         const saved = JSON.stringify(wf);
@@ -353,6 +353,8 @@ describe("Weavero — Links (outgoing references)", function () {
         made.push(sec);
         try {
             wf.broken = -1;
+            wv._wvScopeFilterToggle(sec, "links", "broken", false);
+            assert.strictEqual(wf.broken, 0, "click on hidden ones: back, nothing else changed (lib/tri-state.ts, 2026-12-30)");
             wv._wvScopeFilterToggle(sec, "links", "broken", false);
             assert.strictEqual(wf.broken, 1, "click: only them");
             wv._wvScopeFilterToggle(sec, "links", "broken", false);
@@ -363,6 +365,8 @@ describe("Weavero — Links (outgoing references)", function () {
             wf.ref = 0;
             wv._wvScopeFilterToggle(sec, "links", "link", false);
             assert.strictEqual(wf.ref, 1, "click the links: only them");
+            wv._wvScopeFilterToggle(sec, "links", "zotero", false);
+            assert.strictEqual(wf.ref, 0, "click Zotero's, hidden: back, both");
             wv._wvScopeFilterToggle(sec, "links", "zotero", false);
             assert.strictEqual(wf.ref, -1, "click Zotero's: only them");
             wv._wvScopeFilterToggle(sec, "links", "zotero", false);

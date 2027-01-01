@@ -4,17 +4,17 @@ import { assert, wvT } from "./outline-spec-shim";
 
 // Weavero's extracted outline, rules 14 and 15 (outline2.8; MJT 2026-11-24),
 // and two fixes from the 2.7 test-base review. Packs rebuilt as plain data:
-// - 4C3CTP2L (Blech 1983, J. Lubrication Technology, an ASME scan): run-in
+// - a paper of 1983 (an ASME scan): run-in
 //   headings -- a bold lead-in ending in a period, then the paragraph's text --
 //   one level under the section before them; the bold first runs that are not
 //   headings (a running header, a copyright line, the download stamp on every
 //   page, a nomenclature symbol, figure text) stay out;
-// - FDAZTHDH (Dixit et al. 2026, PRL, born-digital): one heading block (the
+// - a letter of 2026 (born-digital): one heading block (the
 //   title); the sections are run-in with an em dash ("Phenomenology--We
 //   first..."); the PDF's own bookmarks list them under a wrapper entry that is
 //   the paper's title. With the bookmarks: they are Extracted, the wrapper out
 //   (rule 15). Without: the run-in rule alone finds them.
-// - RT3K8ERU / MCK3RHVX / T5BHREQR (APS): OCR's "c." between B. and D. is C.;
+// - three papers (APS): OCR's "c." between B. and D. is C.;
 //   an unlabeled sub-heading stays under its Roman section; a., b. start again
 //   under each numbered entry.
 
@@ -140,7 +140,7 @@ describe("Weavero — Weavero's extracted outline, rules 14 and 15 (outline2.8)"
             assert.deepEqual(flat(t), titles.map(x => [x, 0]), JSON.stringify(meta));
             assert.deepEqual(t[0].position, { pageIndex: 1, rects: [[50, 700, 50, 700]] }, "at the bookmark's destination");
         }
-        // Bookmarks all labelled alike (S426KUSL) are not used.
+        // Bookmarks all labelled alike are not used.
         const same = [nat(DIXIT.title, 0, titles.map((_x, k) => nat(DIXIT.title, pg[k])))];
         assert.deepEqual(flat(wv._wvOutlineBuild(same, blocks(56, 7, H, P), pagesOf(7), DIXIT)), RUNINS.map(x => [x, 0]),
             "unusable bookmarks: the run-in rule");

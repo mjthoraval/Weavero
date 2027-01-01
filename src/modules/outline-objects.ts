@@ -25,13 +25,15 @@
 // - What the user puts in the outline is shown at once: those paths call _wvOlvSections.
 // - The outline's own list stays rendered under the class `wv-olv-on`, which hides it: its entries
 //   give the headings here, and everything that renders or reads it goes on as before.
-// - No structure data yet: Sections alone. _wvOutlineSdtRequest asks Zotero for it once, and
-//   _wvOlvPack comes back here when it is there. A Zotero without structure data, an EPUB, a
+// - No structure data yet: the four tiles in their places, all but Sections dimmed, saying that the PDF is being
+//   read (MJT 2026-12-30 on Sections standing alone, then four: "Why first appears like this?").
+//   _wvOutlineSdtRequest asks Zotero for it once, and _wvOlvPack comes back here when it is there, or
+//   when none will come: Sections alone then. A Zotero without structure data, an EPUB, a
 //   snapshot, Reading Mode: no row at all.
 // - Pictures: outline-pictures.ts.
 
-import { wvDocObjects, wvDoHeads, wvDoLayout, wvDoMatch, wvDoSections, wvDoStands } from "../lib/doc-objects";
-import type { WvDocObject, WvDocObjects, WvDoKind, WvDoLayout, WvDoPlace, WvDoRect } from "../lib/doc-objects";
+import { wvDoHeads, wvDoMatch, wvDoSections, wvDoStands } from "../lib/doc-objects";
+import type { WvDocObject, WvDocObjects, WvDoKind, WvDoLayout, WvDoMarked, WvDoPlace, WvDoRect } from "../lib/doc-objects";
 import { wvHtmlEl, wvIsTextEntry } from "../lib/dom";
 import { wvAccelAny } from "../lib/keys";
 import type { WvOpenWhere } from "../lib/keys";
@@ -51,6 +53,9 @@ import type { OlvCame, OlvModeFocus, OutlineModesMixin } from "./outline-modes";
 import type { OlvJob, OlvPic, OlvWindow, OutlinePicturesMixin } from "./outline-pictures";
 import { olvAlong, olvFoldsOf, olvStops, WV_OLV_ROW_CSS } from "./outline-rows";
 import type { OlvFolds, OutlineRowsMixin } from "./outline-rows";
+import { WV_OLV_COUNT_CSS } from "./outline-sections";
+import type { OutlineSectionsMixin } from "./outline-sections";
+import type { PreviewFigureMixin } from "./preview-figure";
 
 const PREF = "weavero.outlineView";
 /** The tab-on class of reader-panels.ts (RP_OUTLINE_TAB_ON). */
@@ -114,11 +119,12 @@ export const WV_OLV_CSS = [
     ".wv-olv-crop img{display:block;width:100%;height:100%;object-fit:contain;}",
     ...WV_OLV_ROW_CSS,
     ...WV_OLV_LINE_CSS,
+    ...WV_OLV_COUNT_CSS,
     ...WV_OLV_MODE_CSS,
 ].join("");
 
 export interface OlvPdfView { _iframeWindow?: OlvWindow; _pageLabels?: ArrayLike<string | null> }
-export interface OlvReader { _iframe?: Element; _type?: string; itemID?: number; _iframeWindow?: Window; _internalReader?: { _primaryView?: OlvPdfView; _lastView?: OlvPdfView };
+export interface OlvReader { _wvOutlineSdtPending?: boolean; _iframe?: Element; _type?: string; itemID?: number; _iframeWindow?: Window; _internalReader?: { _primaryView?: OlvPdfView; _lastView?: OlvPdfView };
     /** The outline's selection, its anchor and what is dragged (reader-panels.ts). */
     _wvOutlineSel?: Set<string> | null; _wvOutlineSelAnchor?: string | null; _wvOutlineExpanded?: Set<string> | null; _wvOutlineDragSrc?: unknown }
 interface OlvAtt { id: number }
@@ -143,6 +149,8 @@ export interface OlvState {
     /** Its columns and the words its blocks start with, for the sections. */
     lay: WvDoLayout | null;
     loading: boolean;
+    /** No structure data will come for the file as it is: Zotero could not read it. */
+    none: boolean;
     /** The rows drawn, as a signature; the row the cursor is on. */
     drawn: string;
     cursor: string;
@@ -201,7 +209,7 @@ const apart: Set<string> = new Set();
 function stateOf(reader: object): OlvState {
     let st = states.get(reader);
     if (!st) {
-        st = { view: null, entries: [], query: "", stamp: "", objs: null, lay: null, loading: false, drawn: "", cursor: "", shown: "section", lines: [], held: null, modeHeld: null, came: null, scroll: new Map(), tile: null,
+        st = { view: null, entries: [], query: "", stamp: "", objs: null, lay: null, loading: false, none: false, drawn: "", cursor: "", shown: "section", lines: [], held: null, modeHeld: null, came: null, scroll: new Map(), tile: null,
             folds: olvFoldsOf(""), width: 0, top: null, away: null, scrolled: null,
             pics: new Map(), ink: new Map(), bad: new Set(), arrows: false, ahead: null, making: new Map(), opened: new Set(), seen0: false, near: new Set(), job: null, timer: null, late: null, seen: null, sized: null, themed: null };
         states.set(reader, st);
@@ -214,6 +222,9 @@ const listOf = (st: OlvState, kind: WvOlvView): WvDocObject[] =>
 const olvAny = (st: OlvState): boolean => OLV_KINDS.some((k) => listOf(st, k).length > 0);
 const hasOf = (st: OlvState) => (v: WvOlvView): boolean => v === "section" || listOf(st, v).length > 0;
 
+/** A section is no row of figures: its heading is where it is. */
+const olvIsObj = (o: WvDoMarked): o is WvDocObject => o.kind !== "section";
+const olvHeading = (o: WvDoMarked): WvDoPlace & { path: string; body: string[] } => ({ page: o.page, rect: o.rect, path: o.path, body: o.body });
 const ARROWS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"] as const;
 
 class _OutlineObjectsMixin {
@@ -245,7 +256,9 @@ class _OutlineObjectsMixin {
     declare _wvOlvCursor: OutlineLinesMixin["_wvOlvCursor"];
     declare _wvOlvHoverWire: OutlineLinesMixin["_wvOlvHoverWire"];
     declare _wvReaderRenderOutline: (reader: unknown, idoc: unknown) => Promise<void>;
-    // Of outline-modes.ts.
+    // Of outline-sections.ts and outline-modes.ts.
+    declare _wvOlvCounts: OutlineSectionsMixin["_wvOlvCounts"];
+    declare _wvDocKnown: PreviewFigureMixin["_wvDocKnown"];
     declare _wvOlvModes: OutlineModesMixin["_wvOlvModes"];
     declare _wvOlvModeKey: OutlineModesMixin["_wvOlvModeKey"];
     declare _wvOlvPlaceNow: OutlineModesMixin["_wvOlvPlaceNow"];
@@ -285,8 +298,18 @@ class _OutlineObjectsMixin {
 
     /** The outline's rows were drawn (or the word that there are none): the lines among them. How many. */
     _wvOlvLines(reader: OlvReader): number {
-        try { const st = states.get(reader); return st ? this._wvOlvLinesDraw(reader, st, false) : 0; }
+        try {
+            const st = states.get(reader);
+            if (st) this._wvOlvCounts(reader, st).catch((e) => Zotero.logError(e as Error));
+            return st ? this._wvOlvLinesDraw(reader, st, false) : 0;
+        }
         catch (e) { Zotero.logError(e as Error); return 0; }
+    }
+
+    /** The sections of the reader's PDF are read (outline-sections.ts): their counts. */
+    _wvOlvSecsCame(reader: OlvReader): Promise<void> {
+        const st = states.get(reader);
+        return st ? this._wvOlvCounts(reader, st) : Promise.resolve();
     }
 
     /** The entries of the outline under which a line stands that the search `query` finds: the outline's
@@ -312,15 +335,21 @@ class _OutlineObjectsMixin {
         if (st.loading) return;
         st.loading = true;
         const gone = () => !!this._wvDestroyed || !st.view || !st.view.isConnected;
+        const none = (is: boolean) => { if (st.none !== is && !gone()) { st.none = is; this._wvOlvDraw(reader, st); } };
+        let asked = false;
         const read = async () => {
             const a = this._wvReaderAtt(reader);
             if (!a) return;
+            const waited = !!reader._wvOutlineSdtPending;
             const stamp = await this._wvOutlineSdtStamp(a.att);
             if (gone()) return;
             if (!stamp) {
                 // The file has changed: what was unfolded was another's, as below.
                 if (st.objs) { st.objs = null; st.stamp = ""; st.folds.full.clear(); this._wvOlvDraw(reader, st); }
                 this._wvOutlineSdtRequest(reader);
+                asked = true;
+                // Answered while the stamp was read: that stamp may be from before the answer, and the look after this one says.
+                none(!waited && !reader._wvOutlineSdtPending);
                 return;
             }
             if (stamp === st.stamp) {
@@ -329,25 +358,33 @@ class _OutlineObjectsMixin {
                 return;
             }
             const t0 = Date.now();
-            const s = await this._wvOlvRead(a.att.id, gone);
-            if (!s || gone()) return;
-            const t1 = Date.now();
+            // The page's own reading (preview-figure.ts).
+            const doc = this._wvDocKnown(reader, a.att.id, stamp, true), objs = await doc.objs, lay = objs && await doc.lay;
+            if (gone()) return;
+            if (!objs || !lay) { none(!st.objs); return; }
             // Another file under the same item: what was unfolded was another's.
             if (st.stamp) st.folds.full.clear();
-            const objs = wvDocObjects(s);
-            st.objs = objs; st.stamp = stamp; st.lay = wvDoLayout(s);
+            st.objs = objs; st.stamp = stamp; st.lay = lay; st.none = false;
             st.pics.clear(); st.ink.clear(); st.bad.clear(); st.drawn = "";
             Zotero.debug("[Weavero] outline views: " + a.att.id + " has " + objs.figures.length + " figures, " + objs.tables.length + " tables, "
-                + objs.equations.length + " numbered equations (read " + (t1 - t0) + " ms, found " + (Date.now() - t1) + " ms)");
+                + objs.equations.length + " numbered equations (there after " + (Date.now() - t0) + " ms)");
             this._wvOlvDraw(reader, st);
             await this._wvOlvMarks(reader);
+            await this._wvOlvCounts(reader, st);
         };
-        read().catch((e) => Zotero.logError(e as Error)).finally(() => { st.loading = false; });
+        read().catch((e) => { Zotero.logError(e as Error); none(!st.objs); }).finally(() => {
+            st.loading = false;
+            // Zotero's answer came during this look, which _wvOlvPack then left alone. Once more at most: with the tab closed the next look
+            // stops before it asks, and else it knows (`none`).
+            if (asked && !reader._wvOutlineSdtPending && !st.none) this._wvOlvLoad(reader, st);
+        });
     }
 
-    /** The whole structure of attachment `id`'s PDF, in steps; null without one, or once `gone()`. */
-    async _wvOlvRead(id: number, gone: () => boolean): Promise<unknown> {
+    /** The whole structure of attachment `id`'s PDF, in steps; null without one, or once `gone()`. `wait`, told how many blocks it has (NaN: not
+     *  known), says when to begin. */
+    async _wvOlvRead(id: number, gone: () => boolean, wait?: (blocks: number) => Promise<void>): Promise<unknown> {
         const rd = await wvSdtReader(id);
+        if (rd && wait && !gone()) { const at = rd.index && rd.index.chunkBlockStarts; await wait(Array.isArray(at) && at.length ? Number(at[at.length - 1]) : NaN); }
         return rd && !gone() ? wvSdtMaterializeSteps(rd, () => wvSleep(0), gone) : null;
     }
 
@@ -599,14 +636,15 @@ class _OutlineObjectsMixin {
 
     _wvOlvTab(b: HTMLElement, st: OlvState, pick: WvOlvPick): void {
         const v = b.getAttribute("data-view") as WvOlvView, on = pick.kinds.includes(v);
-        const n = v === "section" ? st.entries.length : listOf(st, v).length;
-        // Until the structure data is there, Sections alone.
-        b.hidden = v !== "section" && !st.objs;
+        const n = v === "section" ? st.entries.length : listOf(st, v).length, reading = v !== "section" && !st.objs;
+        // In its place from the first drawing, so that nothing moves once the PDF is read.
+        b.hidden = reading && st.none;
+        b.toggleAttribute("data-reading", reading && !st.none);
         for (const [name, is] of [["data-selected", on && !pick.hide], ["data-excluded", on && pick.hide], ["aria-disabled", !hasOf(st)(v)]] as const) {
             if (is) b.setAttribute(name, "true"); else b.removeAttribute(name);
         }
         b.setAttribute("aria-pressed", String(on && !pick.hide));
-        const what = n ? wvStr("weavero-olv-view-tip", { kind: v, count: String(n) }) : wvStr("weavero-olv-view-none", { kind: v });
+        const what = reading ? wvStr("weavero-olv-view", { kind: v }) + "\n" + wvStr("weavero-refs-sec-reading") : n ? wvStr("weavero-olv-view-tip", { kind: v, count: String(n) }) : wvStr("weavero-olv-view-none", { kind: v });
         const tip = hasOf(st)(v) && st.objs ? what + "\n" + (pick.kinds.length - (on ? 1 : 0) && !pick.hide ? wvStr("weavero-olv-tile-hint", { state: on ? "on" : "off" })
             : wvStr("weavero-scope-toggle-hint", { state: !on ? "off" : pick.hide ? "hidden" : "only" })) : what;
         b.setAttribute("title", tip);
@@ -791,6 +829,7 @@ class _OutlineObjectsMixin {
         }
         this._wvOlvWatch(reader, st, list);
         this._wvOlvLookup(reader, st, list);
+        this._wvOlvCounts(reader, st).catch((e) => Zotero.logError(e as Error));
         if (!printed) this._wvOlvLate(reader, st, list);
     }
 
@@ -848,7 +887,8 @@ class _OutlineObjectsMixin {
     }
 
     /** Goes to `o` in `view`, where a click on its row goes. */
-    _wvOlvGoTo(reader: OlvReader, o: WvDocObject, view: unknown): void {
+    _wvOlvGoTo(reader: OlvReader, o: WvDoMarked, view: unknown): void {
+        if (!olvIsObj(o)) { this._wvOlvJump(reader, olvHeading(o), "here", undefined, view); return; }
         // The page's marks have objects of their own (preview-figure.ts), of the same structure: the panel's knows what is drawn there.
         const st = states.get(reader), same = (x: WvDocObject) => x.num === o.num && x.page === o.page && x.rect.join() === o.rect.join();
         const [mine, key] = (st && [...this._wvOlvKeys(st, [o.kind])].find(([x]) => same(x))) || [o, ""], at = { o: mine, key };

@@ -37,6 +37,14 @@ export function wvConnLocked(body: Element): boolean { return !!body.closest("."
 const top = (el: Element): number => el.getBoundingClientRect().top, bottom = (el: Element): number => el.getBoundingClientRect().bottom;
 /** From the top of `el` to what comes after it in `list`. */
 const tall = (list: Element, el: Element): number => { const next = el.nextElementSibling; return (next && next.getClientRects().length ? top(next) : bottom(list)) - top(el); };
+/** The next row of the list, drawn at its end; false: there is none. */
+const another = (l: WvConnFillOf): boolean => {
+    const el = l.draw(l.els.length);
+    if (!el) return false;
+    if (l.all) l.list.insertBefore(el, l.all);
+    l.els.push(el);
+    return true;
+};
 const show = (l: WvConnFillOf, n: number): void => {
     for (const el of l.els.splice(n)) el.remove();
     if (l.all) l.all.hidden = !l.stays(n);
@@ -73,8 +81,9 @@ export function wvConnFillTo(body: HTMLElement, host: Element, lists: WvConnFill
                 base: l.base, total: Math.max(l.base, l.total), used: l.hs!.slice(0, l.base).reduce((a, b) => a + b, 0), tail: l.all && !l.stays(l.total) ? l.tail || 0 : 0,
                 height: (i) => {
                     if (l.hs![i] === undefined) {
-                        const el = l.els[i] || l.draw(i);
-                        if (el && !l.els[i]) { if (l.all) l.list.insertBefore(el, l.all); l.els.push(el); }
+                        // Those before it that went, their heights known, come first: `els` holds the rows in their order, none left out.
+                        while (l.els.length <= i && another(l));
+                        const el = l.els[i];
                         l.hs![i] = el ? tall(l.list, el) : 0;
                     }
                     return l.hs![i];
@@ -85,7 +94,7 @@ export function wvConnFillTo(body: HTMLElement, host: Element, lists: WvConnFill
     }
     lists.forEach((l, i) => {
         // Those whose height was known and that are not there.
-        while (l.els.length < n[i]) { const el = l.draw(l.els.length); if (!el) break; if (l.all) l.list.insertBefore(el, l.all); l.els.push(el); }
+        while (l.els.length < n[i] && another(l));
         show(l, n[i]);
         if (locked && l.more && n[i] >= l.total && l.stays(n[i])) l.more();
     });

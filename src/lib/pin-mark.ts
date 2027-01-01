@@ -4,6 +4,12 @@
 // _handleContainerScroll), but for a floor measured when the section was pinned, too low once what stands above has grown or
 // another item is shown. What tells them apart is that spacer: a scroll up lowers it, a layout never does.
 
+// A section ASKED FOR by its button in the side navigation is held as a pinned one is (`asked`: the item it was asked for), until the
+// user scrolls, another item is shown or another section is asked for: in the tab of a PDF just opened, Connections, filled above it,
+// pushed it 238 or 259 px down (20 openings of 20, 2026-12-31). Its scroll is a smooth one, which any move would end: it is put right
+// after it. Zotero's floor is the pinned section's, and left alone: its cut of the spacer is undone here instead (wvPinKeep), before any
+// layout. Locked at the edge of the pane, it is out of the flow: let go for good, not taken back once unlocked.
+
 /** Where the scroller is: its scrollTop, its height, Zotero's spacer (`_minScrollHeight`). */
 export type PinMark = { st: number; h: number; min: number };
 
@@ -22,6 +28,25 @@ export function wvPinClamped(now: PinMark, end: number, was: PinMark): boolean {
 export function wvPinFit(det: { _minScrollHeight: number; _pinnedPaneMinScrollHeight: number }, need: number): void {
     det._pinnedPaneMinScrollHeight = need;
     if (det._minScrollHeight > need) det._minScrollHeight = need;
+}
+
+/** The same for a section asked for, not pinned: no floor of Zotero's stands for it, so the spacer its scroll handler has just cut
+ *  goes back to `need`. Called before anything reads the layout: the cut, laid out once, has already moved the view. */
+export function wvPinKeep(det: { _minScrollHeight: number }, S: { armed: boolean; asked: unknown; need: number }, item: unknown): void {
+    if (S.armed && S.asked && S.asked === item && det._minScrollHeight && det._minScrollHeight < S.need) det._minScrollHeight = S.need;
+}
+
+/** By how much the section asked for, `top` px off its place, is moved while Zotero's own call is still open (it draws what is in
+ *  sight after its scroll, which can take long). Never before the smooth scroll is `away` 0 px from where it goes: asked again at
+ *  each frame. Zotero's own word for its end (`_disableScrollHandler`) comes several still frames later: 21 px off were seen for
+ *  131 to 289 ms, 4 openings of 20 (2026-12-31). Never after the user's hand on the pane. */
+export function wvPinLate(det: { _disableScrollHandler?: boolean }, S: { late: number; inputAt: number; busySince: number; settle: (entries: unknown[]) => void },
+    win: { requestAnimationFrame: (f: () => void) => number }, top: number, away: number): number {
+    if (det._disableScrollHandler && Math.abs(away) > 1) {
+        if (!S.late) S.late = win.requestAnimationFrame(() => { S.late = 0; S.settle([]); });
+        return 0;
+    }
+    return S.inputAt < S.busySince ? Math.round(top) : 0;
 }
 
 // A box out of the flow of the scroller `pp` is never what is held at its top edge (2026-11-28). The browser's own anchoring

@@ -1,0 +1,6 @@
+# The seeds the generated inputs were tried with by hand (npm run test:gen), so that no one tries them again. The command
+# takes the next number and writes its line here; commit the line with what the run found. The normal run has a seed of
+# its own (gen.ts). A run on another computer: copy its line. A property added or changed later has not seen these.
+# seed  when              for each property  commit     result
+1       2026-12-31 08:01  60 x the usual     dev.372    all hold; the first property of a store was made stricter after it
+2       2026-12-31 08:12  60 x the usual     dev.372    all hold

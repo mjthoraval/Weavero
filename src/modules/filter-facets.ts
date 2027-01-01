@@ -59,10 +59,6 @@ export interface WvDim {
     readonly chip?: string;
     /** The weavero.ftl message of `chip`. */
     chipL10n: string;
-    /** A DEV outline-eval dimension: its chip shows only while
-     *  `weavero.devOutlineEval` is on (on top of the toggle-time scrub in
-     *  `_wvOeOnPrefToggle`, so a stale group can never surface one). */
-    dev?: boolean;
     /** DORMANT while this returns true: a selection made earlier is kept
      *  but counts as unset everywhere (no chip, no filtering, no Selection
      *  Target effect) and applies again when it returns false. Evaluated
@@ -82,6 +78,10 @@ export interface WvDim {
      *  linked-URL PDF enclosure (feed.js _updateFeed: Attachments.linkFromURL),
      *  never a file. */
     noFeed?: boolean;
+    /** A row's answer is read from its OWN PAPER alone (the top item, its attachments and notes, their annotations):
+     *  after an edit only that paper is judged again (lib/own-paper.ts). Never on one that asks another item, an
+     *  index, a store or another plugin: a row would keep an answer that is no longer true. Left out = all again. */
+    own?: boolean;
     /** `<id>Exclude`, computed once at load (hot path: no string building
      *  per row). Set for list dimensions only. */
     idX?: string;
@@ -150,39 +150,36 @@ function wvFeedsDormant(): boolean {
 // _cacheKeyMappings) and Not In Your Library.
 export const WV_FILTER_DIMS: WvDim[] = [
     // ---- annotation rows ----
-    { id: "annotationColor", shape: "list", level: "annotation", rows: "annotation", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-annotation-color" },
-    { id: "annotationType", shape: "list", level: "annotation", rows: "annotation", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-annotation-type" },
-    { id: "annotationHasComment", shape: "tri", level: "annotation", rows: "annotation", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-has-comment" },
+    { id: "annotationColor", shape: "list", own: true, level: "annotation", rows: "annotation", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-annotation-color" },
+    { id: "annotationType", shape: "list", own: true, level: "annotation", rows: "annotation", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-annotation-type" },
+    { id: "annotationHasComment", shape: "tri", own: true, level: "annotation", rows: "annotation", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-has-comment" },
     // Source (`annotationIsExternal`): true = embedded in the PDF by an outside
     // reader, false = made in Zotero Reader. Embedded-first since 2026-08-18
     // (MJT: plain click selects the external ones). Native Advanced Search
     // cannot express it -- `isExternal` is not a search condition.
-    { id: "annotationSource", shape: "tri", level: "annotation", rows: "annotation", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-annotation-source" },
+    { id: "annotationSource", shape: "tri", own: true, level: "annotation", rows: "annotation", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-annotation-source" },
     // Tag (specific value): despite the name it matches ANY row's own tags,
     // so it is cross-level. Shares `hasTagScope` with Has Tag -- one scope,
     // both filters.
-    { id: "annotationTag", shape: "list", sel: { rowScope: "hasTagScope" }, noFeed: true, chipL10n: "weavero-filter-dim-tag" },
+    { id: "annotationTag", shape: "list", own: true, sel: { rowScope: "hasTagScope" }, noFeed: true, chipL10n: "weavero-filter-dim-tag" },
     // Author: the annotation author, and an item's creators -- so any row.
     // Annotation-level for the Selection Target (the panel only offers
     // annotation authors); not part of the strict annotation kind check.
+    // Not `own`, as Added By below: in a group the author is a USER's name, and
+    // a sync that brings a new one says nothing (xpcom/users.js setName); until
+    // the next notice, whatever it names, the rows keep the name they had.
     { id: "annotationAuthor", shape: "list", level: "annotation", rows: "any", chipL10n: "weavero-filter-dim-author" },
     // ---- parent metadata ----
     // Item type (book / journalArticle / ...): regular items only.
-    { id: "itemType", shape: "list", level: "parent", rows: "regular", kindCheck: true, chipL10n: "weavero-filter-dim-item-type" },
+    { id: "itemType", shape: "list", own: true, level: "parent", rows: "regular", kindCheck: true, chipL10n: "weavero-filter-dim-item-type" },
     // ---- attachments ----
     // File kind (PDF / EPUB / Snapshot / Image / Video / Web Link / Other).
     // A feed's PDF enclosure (a linked URL) would read PDF, but none was seen
     // in 2,331 feed items (MJT's Zotero, 2026-11-22): the whole Attachment
     // group goes in a feed view.
-    { id: "attachmentFileType", shape: "list", level: "attachment", rows: "attachment", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-attachment-file-type" },
-    // DEV outline-eval facets (shown only with `weavero.devOutlineEval`):
-    // classification source + flags, and the recorded verdict. Matched by
-    // token-set intersection (`_outlineMatchesList`).
-    { id: "outlineClass", shape: "list", level: "attachment", rows: "attachment", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-outline-source", dev: true },
-    { id: "outlineFlags", shape: "list", level: "attachment", rows: "attachment", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-outline-flags", dev: true },
-    { id: "outlineVerdict", shape: "list", level: "attachment", rows: "attachment", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-outline-verdict", dev: true },
+    { id: "attachmentFileType", shape: "list", own: true, level: "attachment", rows: "attachment", kindCheck: true, noFeed: true, chipL10n: "weavero-filter-dim-attachment-file-type" },
     // ---- cross-level ----
-    // Added By, narrowed per row kind by `addedByScope`.
+    // Added By, narrowed per row kind by `addedByScope`. A user's name: not `own` (Author, above).
     { id: "addedBy", shape: "list", kids: true, sel: { addedByScope: true }, noFeed: true, chipL10n: "weavero-filter-dim-added-by" },
     // Has Related / Has Link / Has Tag: applied to every row kind the same
     // way, each narrowed by its own scope object.
@@ -190,7 +187,7 @@ export const WV_FILTER_DIMS: WvDim[] = [
     // The chip reads "Has External Link" since 2026-10-30: only a link that
     // leaves Zotero (a zotero:// one is Has Item Links'; MJT, "so that there
     // is not overlap anymore"). Its id and stored state keep "hasLink".
-    { id: "hasLink", shape: "tri", kids: true, sel: { linkScope: true }, noFeed: true, chipL10n: "weavero-filter-dim-has-external-link" },
+    { id: "hasLink", shape: "tri", own: true, kids: true, sel: { linkScope: true }, noFeed: true, chipL10n: "weavero-filter-dim-has-external-link" },
     // Has Item Links (Links plan slice 3, MJT 2026-10-28): a note or an
     // annotation comment in the tree links another Zotero item -- what the
     // Links column counts (zotero:// links, citations, quotes; resolved;
@@ -205,39 +202,41 @@ export const WV_FILTER_DIMS: WvDim[] = [
     // (modules/backlinks.ts). No scope. Dormant while the Backlinks switch
     // (Links and Relations -> Relations) is off, like Read Status.
     { id: "hasBacklinks", shape: "tri", noFeed: true, chipL10n: "weavero-filter-dim-has-backlinks", dormant: wvBacklinksDormant },
-    { id: "hasTag", shape: "tri", kids: true, sel: { rowScope: "hasTagScope" }, noFeed: true, chipL10n: "weavero-filter-dim-has-tag" },
+    { id: "hasTag", shape: "tri", own: true, kids: true, sel: { rowScope: "hasTagScope" }, noFeed: true, chipL10n: "weavero-filter-dim-has-tag" },
     // ---- note / standalone rows (strict per row) ----
     // Item Note = a note attached to a regular item (Zotero's own wording).
-    { id: "itemNote", shape: "tri", sel: { kinds: ["note"] }, noFeed: true, chipL10n: "weavero-filter-dim-item-note" },
-    { id: "standaloneNote", shape: "tri", sel: { kinds: ["note"] }, noFeed: true, chipL10n: "weavero-filter-dim-standalone-note" },
+    { id: "itemNote", shape: "tri", own: true, sel: { kinds: ["note"] }, noFeed: true, chipL10n: "weavero-filter-dim-item-note" },
+    { id: "standaloneNote", shape: "tri", own: true, sel: { kinds: ["note"] }, noFeed: true, chipL10n: "weavero-filter-dim-standalone-note" },
     // Standalone Attachment (2026-08-19): parentless attachments. A
     // restriction, ANDs with the file type.
-    { id: "standaloneAttachment", shape: "tri", sel: { kinds: ["attachment"] }, noFeed: true, chipL10n: "weavero-filter-dim-standalone-attachment" },
+    { id: "standaloneAttachment", shape: "tri", own: true, sel: { kinds: ["attachment"] }, noFeed: true, chipL10n: "weavero-filter-dim-standalone-attachment" },
     // ---- parent-targeting tri-states (regular items; others relax) ----
-    { id: "hasAbstract", shape: "tri", level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-has-abstract" },
-    { id: "hasDOI", shape: "tri", level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-has-doi" },
-    { id: "hasPMID", shape: "tri", level: "parent", rows: "regular", root: true, noFeed: true, chipL10n: "weavero-filter-dim-has-pmid" },
-    { id: "hasPMCID", shape: "tri", level: "parent", rows: "regular", root: true, noFeed: true, chipL10n: "weavero-filter-dim-has-pmcid" },
+    { id: "hasAbstract", shape: "tri", own: true, level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-has-abstract" },
+    { id: "hasDOI", shape: "tri", own: true, level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-has-doi" },
+    { id: "hasPMID", shape: "tri", own: true, level: "parent", rows: "regular", root: true, noFeed: true, chipL10n: "weavero-filter-dim-has-pmid" },
+    { id: "hasPMCID", shape: "tri", own: true, level: "parent", rows: "regular", root: true, noFeed: true, chipL10n: "weavero-filter-dim-has-pmcid" },
     // Retracted (2026-09-28, forum 133954): Zotero.Retractions.isRetracted(),
     // what the items list marks. Dismissed "Retract and Replace" items do
     // not count; items whose citation warning was switched off still do.
     { id: "retracted", shape: "tri", level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-retracted" },
-    { id: "hasURL", shape: "tri", level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-has-url" },
-    // FILES only (filter.ts wvItemHasFileAttachment): a feed enclosure is a
+    { id: "hasURL", shape: "tri", own: true, level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-has-url" },
+    // FILES only (filter-item-has.ts wvItemFiles): a feed enclosure is a
     // linked URL.
-    { id: "hasAttachment", shape: "tri", level: "parent", rows: "regular", root: true, noFeed: true, chipL10n: "weavero-filter-dim-has-attachment" },
+    { id: "hasAttachment", shape: "tri", own: true, level: "parent", rows: "regular", root: true, noFeed: true, chipL10n: "weavero-filter-dim-has-attachment" },
+    // The kinds of files it has (filter-item-has.ts, the "Item Has:" line): any of the clicked ones, none of the Alt+clicked.
+    { id: "itemFiles", shape: "list", own: true, level: "parent", rows: "regular", root: true, noFeed: true, chipL10n: "weavero-filter-dim-item-files" },
     // ---- attachment-targeting tri-states (file attachments only) ----
-    { id: "hasAnnotations", shape: "tri", sel: { kinds: ["attachment"] }, rows: "fileAttachment", noFeed: true, chipL10n: "weavero-filter-dim-has-annotations" },
+    { id: "hasAnnotations", shape: "tri", own: true, sel: { kinds: ["attachment"] }, rows: "fileAttachment", noFeed: true, chipL10n: "weavero-filter-dim-has-annotations" },
     // Has Weavero Outline (2026-08-20): a CURATED outline
     // (weavero/outlines.json). Deliberately not "has an outline": embedded
     // and extracted outlines are only known by parsing each file.
     { id: "hasOutline", shape: "tri", sel: { kinds: ["attachment"] }, rows: "fileAttachment", noFeed: true, chipL10n: "weavero-filter-dim-has-outline" },
     // Has Embedded Annotations (2026-08-19): at least one PDF-embedded
     // annotation. Unlike the Source chip it does not filter annotation rows.
-    { id: "hasEmbeddedAnnotations", shape: "tri", sel: { kinds: ["attachment"] }, rows: "fileAttachment", noFeed: true, chipL10n: "weavero-filter-dim-has-embedded-annotations" },
+    { id: "hasEmbeddedAnnotations", shape: "tri", own: true, sel: { kinds: ["attachment"] }, rows: "fileAttachment", noFeed: true, chipL10n: "weavero-filter-dim-has-embedded-annotations" },
     // ---- parent multi-selects ----
     // Publication title (case-sensitive by design -- CLAUDE.md invariant).
-    { id: "publication", shape: "list", level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-publication" },
+    { id: "publication", shape: "list", own: true, level: "parent", rows: "regular", root: true, chipL10n: "weavero-filter-dim-publication" },
     // Read Status: Zotero Reading List's `Read_Status:` Extra property.
     // Dormant while its option is off or that plugin is inactive (the
     // section is hidden then, so a selection could not be cleared, and it
@@ -277,6 +276,14 @@ export function wvDimSet(group: any, f: WvDim): boolean {
         set = !!((a && a.length) || (x && x.length));
     }
     return set && !(f.dormant && f.dormant());
+}
+
+/** Does every filter set in `state` read a row's own paper alone (`own`)? One left aside for now counts as set. */
+export function wvFilterOwnPaper(state: Record<string, unknown> | null | undefined): boolean {
+    if (!state || state.collSetMode) return false;
+    const some = (v: unknown) => Array.isArray(v) ? v.length > 0 : v != null;
+    if (["collections", "collectionsExclude", "savedSearches", "savedSearchesExclude"].some((k) => some(state[k]))) return false;
+    return ((state.groups || []) as Record<string, unknown>[]).every((g) => WV_FILTER_DIMS.every((f) => f.own || !wvDimFields(f).some((k) => some(g[k]))));
 }
 
 const WV_DIMS_NO_FEED = new Set(WV_FILTER_DIMS.filter(f => f.noFeed).map(f => f.id));

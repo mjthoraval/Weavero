@@ -39,6 +39,27 @@ The same marks sit in the margin beside every entry of the paper's reference lis
 
 Everything is one click away while the page stays quiet. On a popup row the mark only says where the reference is; the row's buttons act. On a row of the References or Citing Papers section, a click on the mark opens the menu, and the buttons are shown on hover.
 
+### An author's name under the title {#author-names}
+
+Zotero links the names under a paper's title as if they cited its references; Weavero removes those links on Zotero 11, so the names look plain. They still answer: point at a name and a dotted line shows under it; rest there, or click, and a card lists the references of this paper by that name, second and later authors included, the name in bold in each.
+
+- The card works from the printed names. *Martin, C.* is left out for Alice Martin; a reference that prints only *Martin* is listed apart, as possible. The same name can still be another person's.
+- When some references are shortened to "et al.", the card says how many: the author may be among those not printed.
+- When a reference prints the name somewhere else than among the authors Weavero could read (as an editor, in a title, or in a list of authors that is hard to read), the card does not list it but says how many there are: "2 more print this name outside the authors Weavero could read."
+- The rows have the marks, buttons and cards of the citation popup.
+- The names must be those of the item's authors, and the paper's reference list must have been read.
+
+A name in the text, a footnote or the reference list does nothing, and a name under the title is never counted as a place that cites a paper. The PDF's own links there (a mark, an e-mail address, an ORCID sign) work as before. One exception: when the first page prints no author under the title but all of them in one other place, such as the end of a short paper or a footnote, the names answer there.
+
+### The mark beside an author's name {#author-marks}
+
+In many PDFs, the small number, letter or sign after an author's name on the first page is a link to the address below. Where the PDF has a link on the mark, rest the pointer on it: instead of a picture of that piece of page, the popup shows the text itself, the whole address or note as printed, and the other authors who have the same mark (*Shared with …*). A note such as "† Email address for correspondence" is shown the same way, and its e-mail address is a link when the PDF has one there. A click on the mark still goes to its line on the page, as before.
+
+- When the page does not say surely what a mark stands for (two lines with the same number, for example), Zotero's own preview stays.
+- *Shared with* is left out when one of the authors' marks could not be read.
+- A mark without a link in the PDF does nothing, and the PDF must belong to an item with its authors.
+- To switch it off: *Settings → Weavero → Literature → References*, **Show an author’s affiliation and references on the first page**, the same option as for the names. Zotero's preview is back at once.
+
 ### Retracted papers {#retracted}
 
 A retracted paper has Zotero's own mark, the red cross in a circle, before its title: in the citation popup, References, Citing Papers and In Common, and in a [researcher's](researchers.md) publications. Zotero marks the retracted papers of your libraries; Weavero also marks those you do not have. The mark's tooltip says when the paper was retracted and who says so, and the paper's card has a line that opens the retraction notice.
@@ -216,6 +237,7 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 - **Count and list the children’s tags and related items in the Tags and Related sections**: Beside the Tags and Related section titles, how many the item has itself and how many its attachments, notes and annotations have. Click a count to show only those, Alt+click to hide them; a child’s tags or related items are listed under the item’s own, under a heading for that child. Off, the two sections are as Zotero draws them.
 - **Mark the references you have in a PDF’s citation popups**: When you hover over an in-text citation, Zotero lists the references it points to. Each one gets a mark: a green dot for an item of your libraries with a PDF, a blue dot for one without, a gray ring for a reference you do not have. Buttons open its PDF in a new tab, beside the paper you are reading (split view) or in a new window, and **Copy As** copies its citation, its bibliography entry or its link. When the citation names one reference, a button with the name of its library shows it there; when several libraries have it, *+1* (or more) beside that button lists the others. References are found by DOI, title, or volume and first page, in this computer’s libraries only, and nothing is changed in your libraries. What goes online, only on a click: [What goes online](#online).
 - **Mark the entries of the reference list**: A small mark in the margin beside each entry of the paper’s reference list. Click a dot to open the reference, show it in the library or copy it; click a gray ring to see where the paper cites it, add it to your library or open it in your browser. Not shown in Reading Mode.
+- **Show an author’s affiliation and references on the first page**: When you point at an author’s name under the title, a card lists the paper’s references by that name: [An author’s name under the title](#author-names). Where the PDF has a link on the small mark beside the name, pointing at the mark shows the address or the note it stands for, as printed, and the other authors who have it, instead of a picture of that piece of page. When the page is not clear, Zotero’s picture stays: [The mark beside an author’s name](#author-marks).
 - **“References” in the reader’s item pane**: The paper’s reference list, in document order, with the same marks, buttons to open each one, and how many of its references you have; show all of it or only what you have. Click a reference to see it in the PDF; in the library’s item pane a click selects it, and its menu goes to it in the PDF.
 - **Reference card buttons**: The buttons under a paper’s card, in a reference’s menu and in Feeds, after the library button that shows it in your library: open its PDF or EPUB in a new tab, beside the paper (split view), in a new window, or in your system’s viewer; or open its web page (its URL, else its DOI, else a page attached to it). In the list of attachments under the card, every other PDF, EPUB or snapshot has the same buttons for its own file, except the web page (and, for a snapshot, your system’s viewer).
 
@@ -226,10 +248,11 @@ In Weavero's Settings each option has one line; this section holds the rest, ban
 
 ### Connections and Suggested {#settings-connections}
 
-Both are on in the beta versions of Weavero, and off in the others until you tick them. A change takes effect at once, in every window; no restart is needed.
+The first two are on by default, the third is off. A change takes effect at once, in every window; no restart is needed.
 
 - **Connections window**: *Show Connections*, in the right-click menu of a paper, of several papers or of a collection, opens a window with the papers they cite and those that cite them, on a map and in a list. Off, the entry goes from the menus, the button that opens the window goes from the item pane's Connections section, and the window closes if it is open. While it is open, it asks OpenAlex by itself, with the DOIs of papers and the numbers OpenAlex gives them, unless **Ask OpenAlex for citing papers automatically** is unticked: see [What goes online](#online).
 - **Suggested tab**: *Show Suggested Papers*, in the right-click menu of papers, collections, tags and researchers, and *File → Suggested Papers* open a tab with papers you do not have, found from the references and citations of the papers you chose. Off, the entries go from the menus, its button goes from the toolbar above your collections, the Suggested line goes from the Connections section, and its open tabs close. DOIs are sent to OpenAlex only when you click *Find Similar Papers* or *Find Citing Papers*.
+- **Library Overview tab (trial)**: *Show Library Overview*, in the right-click menu of a library or a collection, and *File → Library Overview* open a tab that counts its papers by year, researcher, journal, collection and tag, on your computer: see [Library Overview](extras.md#library-overview). The pane of a paper you select there can load its graphical abstract from the publisher, as your feeds do.
 
 ### Structure Data {#settings-sdtdata}
 

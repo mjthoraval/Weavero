@@ -1,7 +1,7 @@
 // The order of a short list of papers in the Connections section (connections.ts), said in its line and changed there
 // (secsort149; MJT 2026-12-26, "I need to have some way to tell me what is the sort order used here"): the control and the
 // orders of the whole lists (list-filter.ts), whose list this is, some of its rows left out. The choice is one for the few
-// rows and for "Show All": `weavero.listSort.connReferences` and `.connCiting`, "mine" until another is chosen.
+// rows and for "Show All": `weavero.listSort.connReferences`, the paper's order until another is chosen, and `.connCiting`, "mine".
 //
 // The lines are made anew at each drawing: what the order is worked out with stays at an element of the section's body, one
 // a kind, that nobody sees.
@@ -28,10 +28,12 @@ export const WV_CONN_SORT_CSS = `
 `;
 
 /** `list` as the Connections section shows it, a few rows or whole: an order of its own, one for both, and until one is
- *  chosen the user's papers first (MJT 2026-12-26, "some way to tell me what is the sort order used here"). */
+ *  chosen the paper's for its references (MJT 2026-12-31, "I would expect the order in the paper to be the default"), numbered
+ *  or not, and the user's papers first for those that cite it. */
 export function wvLfInConn(body: Element, list: WvLfList): WvLfList {
     if (!body.closest(".wv-conn, .wv-conn-sorter")) return list;
-    return { ...list, kind: list.kind === "references" ? "connReferences" : "connCiting", words: list.kind, first: "mine", sorts: ["mine", ...list.sorts] };
+    const refs = list.kind === "references";
+    return { ...list, kind: refs ? "connReferences" : "connCiting", words: list.kind, first: refs ? "paper" : "mine", sorts: ["mine", ...list.sorts] };
 }
 
 /** The parts of the live instance read here. */
@@ -49,7 +51,7 @@ interface SortHost {
 
 /** The few rows a line shows; `sig`: what its control says; `put`: it is drawn in the head over `under`; `wait`: their order is
  *  being worked out and none was shown yet, so these only hold the place, unseen. */
-export interface WvConnFew { rows: WvConnRow[]; sig: string; put: ((under: Element) => void) | null; wait?: boolean }
+export interface WvConnFew { rows: WvConnRow[]; sig: string; put: ((under: Element) => void) | null; wait?: boolean; busy?: boolean }
 
 /** The rows last shown, by the element that keeps the order: they stay while a long list's order is worked out in slices, so
  *  that no row moves under the pointer before the order is there, and then once. */
@@ -82,7 +84,7 @@ export function wvConnFew(P0: object, body: HTMLElement, item: Zotero.Item, kind
         few = view.rows.slice(0, o.max).map((r) => of.get(r)).filter((r): r is WvConnRow => !!r);
     }
     if (!view.busy) shown.set(at, { item: item.id, keys: few.map((r) => r.key) });
-    return { rows: few, sig: P._wvLfBareSig(at) + (wait ? "|wait" : ""), put: (under) => P._wvLfBarePut(at, under), wait };
+    return { rows: few, sig: P._wvLfBareSig(at) + (wait ? "|wait" : ""), put: (under) => P._wvLfBarePut(at, under), wait, busy: view.busy };
 }
 
 /** The whole list as its section hands it to the sort. */

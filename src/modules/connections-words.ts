@@ -55,8 +55,7 @@ export function wvConnPaperBox(K: WvConnKnow, R: WvConnRound, i: number): WvBox 
     const n = R.node(i), size = K.choice.size, apart = R.apart.has(i), l = K.many ? wvCsLinks(R.g, R.mids, i) : null, of = (way: number): string[] => (l || []).filter((x) => x.way & way).map((x) => K.name(x.seed));
     let near: Parameters<typeof wvBoxRows>[0]["near"] = null;
     if (!apart && K.choice.dist === "ways") {
-        if (l) { const all = wvCsCloserThan(R.g, R.mids, R.base.s, i); near = { ...all, place: all.n === all.of ? "all" : "some" }; }
-        else near = wvCvCloserThan(R.g, R.mid, R.base.s, i);
+        near = l ? wvCsCloserThan(R.g, R.mids, R.base.s, i) : wvCvCloserThan(R.g, R.mid, R.base.s, i);
     }
     const sizes: WvBoxSize[] = sizeless(K, R, i) ? [] : [{ size: size as WvBoxSize["size"], n: K.value(size, i) }], lack = wvConnLack(K, R, i);
     if (totalled(K)) sizes.push(K.totals.size(R, i));

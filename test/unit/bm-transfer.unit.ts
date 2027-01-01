@@ -1,7 +1,7 @@
 // Node-tier unit tests for src/lib/bm-transfer.ts: bookmark trees between a
 // document's list and the library's. In Zotero: test/bookmark-transfer.spec.js.
 import { expect } from "chai";
-import { wvBmForDocument, wvBmForLibrary, wvBmSplitFolder, type WvBmNode, type WvBmSection } from "../../src/lib/bm-transfer";
+import { wvBmForDocument, wvBmForLibrary, wvBmMoveOnce, wvBmSplitFolder, type WvBmNode, type WvBmSection } from "../../src/lib/bm-transfer";
 
 interface Rec extends WvBmNode { id?: string; name?: string; label?: string; children?: Rec[] }
 const DOC = { libraryID: 5, itemKey: "DOCUMENT" };
@@ -12,6 +12,23 @@ const sectionOf = (n: WvBmNode): WvBmSection => (n.type === "url" ? "global" : "
 const copy = (f: Rec): Rec => ({ ...f, id: f.id + "-2" });
 const shape = (n: Rec | null): unknown => (n && (n.type === "folder" ? { [n.name as string]: (n.children || []).map(shape) } : n.label));
 const split = (f: Rec) => { const r = wvBmSplitFolder(f, sectionOf, copy); return [shape(r.local), shape(r.global)]; };
+
+describe("bm-transfer: one move of a bookmark at a time", () => {
+    it("the second while the first is under way does nothing; another bookmark, a copy, and a move after it (failed too) go on", async () => {
+        const done: string[] = [];
+        let free = () => {};
+        const held = new Promise<void>((r) => { free = r; }), move = (what: string, wait?: Promise<void>) => async () => { await wait; done.push(what); };
+        const first = wvBmMoveOnce("a", move("first", held));
+        await wvBmMoveOnce("a", move("second"));
+        await wvBmMoveOnce("b", move("another"));
+        await wvBmMoveOnce("", move("a copy"));
+        expect(done).to.deep.equal(["another", "a copy"]);
+        free(); await first;
+        const failed = await wvBmMoveOnce("a", () => Promise.reject(new Error("WV-TEST"))).then(() => "", (e: Error) => e.message);
+        await wvBmMoveOnce("a", move("after"));
+        expect([failed, ...done]).to.deep.equal(["WV-TEST", "another", "a copy", "first", "after"]);
+    });
+});
 
 describe("bm-transfer: a folder divided over the two sections", () => {
     it("one kind only: the folder itself, whole, in its section", () => {

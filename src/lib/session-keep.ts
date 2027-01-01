@@ -41,7 +41,7 @@ function libraryTabText(t: Rec | null): string {
     return textOf({ ...data, "": (state && state.collections) || null, pinned: !!(t && t.pinned) });
 }
 /** A split view, or the locked tab (`dock`): which tabs, on which side. Not a width, nor a pane's state. */
-const splitText = (r: Rec | null): string => { const { dock, l, r: right, side, k, pin, follow } = r || {}; return textOf({ dock, l, r: right, side, k, pin, follow }); };
+const splitText = (r: Rec | null): string => { const { dock, l, r: right, side, k, lk, rk, pin, follow } = r || {}; return textOf({ dock, l, r: right, side, k, lk, rk, pin, follow }); };
 
 /** How a window's tabs are set out beside its documents: its library tabs, listed only when there are
  *  several or one has something of its own, and its split views. With no session current, neither was
@@ -68,10 +68,16 @@ function wvKeepShape(windows: readonly WvSessionWindowRecord[], groups: readonly
     return JSON.stringify([full, Math.max(0, wins.length - full.length - 1), groups.map((g) => JSON.stringify([g.id, g.name, g.color, !!g.saved, membersOf(g)])).sort()]);
 }
 
+/** What is open as 1.3 recorded it: no place among the copies of a document (a locked library tab always had its), and a document once in an open group,
+ *  whose copies are tabs of a window. The members of a closed one are all that says how many it has: they stay. */
+const asBefore = (windows: readonly WvSessionWindowRecord[], groups: readonly WvKeepGroup[]): string => wvKeepShape(
+    windows.map((w) => ({ ...w, splits: listOf(w.splits).map(({ lk: _lk, rk: _rk, k, ...r }) => (r.l === "lib" ? { ...r, k } : r)) })),
+    groups.map((g) => (g.saved ? g : { ...g, members: (g.members || []).filter((m, i, all) => m && all.findIndex((x) => x && x.libraryID === m.libraryID && x.itemKey === m.itemKey) === i) })));
+
 /** The session that already has these windows and groups. */
 export function wvKeepSame<T extends WvKeepSession>(windows: readonly WvSessionWindowRecord[], groups: readonly WvKeepGroup[], sessions: readonly T[]): T | null {
-    const want = wvKeepShape(windows, groups);
-    return sessions.find((s) => !!s && wvKeepShape(windowsOf(s), Array.isArray(s.tabGroups) ? s.tabGroups : []) === want) || null;
+    const want = [wvKeepShape(windows, groups), asBefore(windows, groups)];
+    return sessions.find((s) => !!s && want.includes(wvKeepShape(windowsOf(s), Array.isArray(s.tabGroups) ? s.tabGroups : []))) || null;
 }
 
 /** The id for what is open: the automatic session's while there is none, else a new one. */

@@ -41,7 +41,7 @@ Click a number in the Tags, Related, Backlinks, Item Links or External Links col
 
 ## Item pane
 
-- **Sections locked at the top or the bottom**: a section header's menu has **Lock at Top** and **Lock at Bottom**; several sections can be locked at once. When it is locked, *Connections* uses its whole height: its open lists, *Suggested* included, share it and show more rows. Weavero's sections come right after Zotero's own.
+- **Sections locked at the top or the bottom**: a section header's menu has **Lock at Top** and **Lock at Bottom**; several sections can be locked at once. The small pill on a locked section's edge folds it to its header with one click and brings it back with the next, as the arrow in its header does; drag the pill, or the edge, to change the section's height. When it is locked, *Connections* uses its whole height: its open lists, *Suggested* included, share it and show more rows. Weavero's sections come right after Zotero's own.
 - **Connections, one section for four lists**: the *References*, *Citing Papers*, *Item Links* and *Backlinks* of an item are by default in one section, *Connections*, with a line for each: its count, a few rows, and *Show All* for the whole list.
   - The buttons at its top choose the lines: click one to see that list alone, whole, or Alt+click to hide it.
   - Beside a PDF, *References* shows those cited on the page you are reading.
@@ -69,8 +69,17 @@ Click a number in the Tags, Related, Backlinks, Item Links or External Links col
 A small pill on the top edge of two selectors that Zotero gives no switch for: the **Tag Selector** of the library tab and the **color / tag selector** at the foot of the reader's annotations pane. One click folds the selector to that edge, the next brings it back.
 
 - The library handle sits on Zotero's own splitter (dragging still resizes; *View → Layout → Tag Selector* shows the same state, and Zotero remembers it across restarts); the reader one is one state for every document, kept across restarts.
-- In both, a selection made before folding stays in force (the list or the page stays filtered) and the pill turns blue to say so.
+- In both, a selection made before folding stays in force (the list or the page stays filtered) and the pill turns blue to say so. A red slash across the reader's pill says that something is [excluded](filters.md#excluding-from-the-strip-at-the-foot-of-the-pane).
 - Both start as you left them (the reader selector shown, with its pill, the first time; up to 0.22.1 Weavero hid it outright). Each handle has its own switch (*Settings → Weavero → Library → Pane Layout* for the library's, *Reading → Annotations Pane* for the reader's); off, the selector is Zotero's again, always shown.
+- A section [locked in the item pane](#item-pane) has the same pill, always gray.
+
+## Library Overview (trial) {#library-overview}
+
+The **Library Overview** tab counts the papers of a library or a collection by year, researcher, journal, collection and tag, and lists these papers. A click in one block keeps only the papers of what you clicked, and the other blocks count again; click another to add it, **Alt**+click to hide it.
+
+It is new, may still change, and is off until you tick it: *Settings → Weavero → Literature → [Connections and Suggested](references.md#settings-connections)*, *Library Overview tab (trial)*. Then right-click a library or a collection and choose *Show Library Overview*, or choose *File → Library Overview*. Untick it, and the tab closes and its entries go from the menus.
+
+Everything is counted on your computer: nothing about your library is sent for it. The pane of a paper you select can load its graphical abstract from the publisher: when [Feeds](feeds.md) is on, your library has no picture for this paper, and an item of your feeds with the same DOI has one. Remarks are welcome: [how to report a problem or share an idea](../reporting.md).
 
 ## Reader
 
@@ -83,10 +92,11 @@ A small pill on the top edge of two selectors that Zotero gives no switch for: t
 Every change to document bookmarks, library bookmarks and outline entries can be undone with Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y on Windows), from **Edit → Undo**, and from the two **Undo / Redo arrows** in the reader toolbar after the annotation tools (right-click an arrow for the history), from anywhere in the reader tab: the page, the Outline tab or the Bookmarks tab.
 
 - **One history per tab**: its outline, its bookmarks and the reader's own annotation undo are merged, whichever sidebar tab is showing, and the most recent action goes first: a bookmark you just added is undone before an older highlight, a highlight you just made before an older outline entry.
+- **On Zotero 11**, which keeps one undo history for the whole application, the reader's part of it is Zotero's history: the arrows name and take back its newest change, as Ctrl+Z does, even one made in the library or in another tab. Its name then says whose it is: *Undo Edit of “Title” (“Another paper”)*. A sync empties that history, and the arrows turn grey with it.
 - **An undone step is always shown**: a collapsed sidebar reopens, switches to the step's pane and selects what came back.
-- **The History menu** (right-click a toolbar arrow): Undo / Redo with their shortcuts, then the 12 most recent steps. Hovering a row brackets in blue the steps that must go with it (later steps that touched the same entries, or newer annotation steps); clicking the row undoes exactly that group and leaves unrelated steps alone. To undo several groups at once, tick their boxes (or Ctrl+click the rows) and press **Undo N selected**. Once something has been undone, a **Redo history** list follows with the same controls.
+- **The History menu** (right-click a toolbar arrow): Undo / Redo with their shortcuts, then the 12 most recent steps. Hovering a row brackets in blue the steps that must go with it (later steps that touched the same entries, or newer annotation steps; on Zotero 11, every step of Zotero's own above it); clicking the row undoes exactly that group and leaves unrelated steps alone. To undo several groups at once, tick their boxes (or Ctrl+click the rows) and press **Undo N selected**. Once something has been undone, a **Redo history** list follows with the same controls.
 
-Histories last the current Zotero session and survive plugin updates. Related-item and annotation-comment edits made from Weavero go into Zotero's own undo instead (Edit → Undo in the main window, Zotero 10 and later).
+Histories last the current Zotero session and survive plugin updates. These changes to your library go into Zotero's own undo instead (Edit → Undo in the main window, Zotero 10 and later): related items added or removed, a paper filed in a collection or taken out of it from a list, and the file or note opened by default, which Zotero calls *Add Tag* or *Remove Tag*. An annotation's comment edited from its bookmark has no undo step: Undo takes back the change made before it.
 
 ## Window and utility extras
 

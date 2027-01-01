@@ -64,7 +64,7 @@ export function wvScAll(cur: WvScKinds): boolean { return !cur.inc.length && !cu
 /** The marks a press on a part's chip in `state` picks: the whole part, whatever marks its papers have now, so that the
  *  choice is as whole on another researcher; the press that takes the choice back, the marks it holds. */
 export function wvScPress(part: WvScPart, cur: WvScPick, state: WvScChip["state"], alt: boolean): string[] {
-    const held = alt ? (state === "out" ? cur.exc : []) : state === "in" ? cur.inc : [];
+    const held = state === "out" ? cur.exc : !alt && state === "in" ? cur.inc : [];
     const mine = held.filter((k) => WV_SC_PICK[part].includes(k));
     return mine.length ? mine : [...WV_SC_PICK[part]];
 }

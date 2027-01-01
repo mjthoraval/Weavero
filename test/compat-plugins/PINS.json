@@ -9,22 +9,22 @@
     "repo": "PikaPei/zotero-default-attachment"
   },
   "zotero-reading-list": {
-    "file": "zotero-reading-list-1.7.3.xpi",
-    "version": "1.7.3",
+    "file": "zotero-reading-list-1.8.2.xpi",
+    "version": "1.8.2",
     "addonID": "reading-list@hotmail.com",
-    "sha256": "107964d0528457fa538085def1e1f4dfb537e92bfe7e69156023d4bd0bcf04e3",
-    "source": "https://github.com/Dominic-DallOsto/zotero-reading-list/releases/tag/v1.7.3",
+    "sha256": "1e94760cdb981e128ba22a64501762dd7b032ec83fcb880534d3689cdc689eaa",
+    "source": "https://github.com/Dominic-DallOsto/zotero-reading-list/releases/tag/v1.8.2",
     "repo": "Dominic-DallOsto/zotero-reading-list",
-    "note": "1.6/1.7 added optional read-status<->tag synchronisation and configurable shortcuts; the Read_Status Extra line and the statuses pref are unchanged (checked in the 1.7.0 bundle, 2026-09-17)"
+    "note": "1.6/1.7 added optional read-status<->tag synchronisation and configurable shortcuts; the Read_Status Extra line and the statuses pref are unchanged (checked in the 1.7.0 bundle, 2026-09-17). 1.8.2: each main window has its own shortcuts, and the clean-up runs only when the plugin stops. With 1.7.3 Zotero's export function (itemToExportFormat) was gone once two main windows had closed; seen working after it with 1.8.2, on Zotero 11.0.1 and on 10.0.12. All of its changed code read. Bumped from 1.7.3 on 2026-12-31."
   },
   "zotero-annotation-markdown": {
-    "file": "zotero-annotation-markdown-0.16.4.xpi",
-    "version": "0.16.4",
+    "file": "zotero-annotation-markdown-0.16.5.xpi",
+    "version": "0.16.5",
     "addonID": "zotero-annotation-markdown@34028312.qq.com",
-    "sha256": "39b5557a0b5854584d2535b1362d1703422138e8a713a8ea2673a828ce78f16c",
-    "source": "https://github.com/qrkks/zotero-annotation-markdown/releases/tag/v0.16.4",
+    "sha256": "ea7d5648c9549e2e17d216ec013c7f2cf495d21ed9484822e378c110bb307953",
+    "source": "https://github.com/qrkks/zotero-annotation-markdown/releases/tag/v0.16.5",
     "repo": "qrkks/zotero-annotation-markdown",
-    "note": "0.9.0 added opt-in (default off) Markdown rendering in the reader's in-page annotation popup, where Weavero renders its own comment preview; 0.10.0 adds a floating outline there. Bumped from 0.7.1 on 2026-09-25. Bumped from 0.10.0 on 2026-11-05 (npm run test:compat:bump)."
+    "note": "0.9.0 added opt-in (default off) Markdown rendering in the reader's in-page annotation popup, where Weavero renders its own comment preview; 0.10.0 adds a floating outline there. Bumped from 0.7.1 on 2026-09-25. Bumped from 0.10.0 on 2026-11-05 (npm run test:compat:bump). 0.16.5: accepts Zotero 11.0, leaves read-only annotations alone, shows enlarged diagrams on Zotero 11, and brings DOMPurify 3.5.2 (the same as npm's). On Zotero 10 the check of the error list is red when bg-restore-guard has run before it: 25 lines \"missing bootstrap method 'onMainWindowLoad' / 'onMainWindowUnload'\"; the same 25 lines, in the same order, with 0.16.4. Bumped from 0.16.4 on 2026-12-31."
   },
   "better-notes": {
     "file": "better-notes-3.3.6.xpi",

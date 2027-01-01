@@ -1,11 +1,11 @@
 // The collections menu and its row. Zotero 11 (a14e76b35) leaves a right-clicked row unselected and hands it to its
 // menu; Zotero 10 selects it, and has Weavero's silent selection for it (modules/pane.ts _wvWireCollectionTreeGestures).
-// Guard: test/collection-menu-row.spec.js.
+// Guards: test/collection-menu-row.spec.js, test/collection-menu-several.spec.js.
 
 import { wvWrap, wvUnwrap } from "./wrap";
 
 /** A row the collections menu is open for. */
-interface WvMenuRow { id: string; ref: { id: number; key: string; libraryID: number }; isCollection(): boolean; isSearch(): boolean }
+export interface WvMenuRow { id: string; ref: { id: number; key: string; libraryID: number }; isCollection(): boolean; isSearch(): boolean }
 
 /** The rows window `win`'s collections menu is open for: the ones Zotero 11 hands it (kept by the
  *  buildCollectionContextMenu wrap in modules/pane.ts), else the selected ones. Every entry of Weavero's in that menu
@@ -17,11 +17,12 @@ export function wvCollMenuRows(win: Window): WvMenuRow[] {
     } catch (e) { return []; }   // no pane yet: no entry
 }
 
-/** That menu's collection, or its saved search (not another plugin's row built on a search: "S<id>:..."), or null. */
-export function wvCollMenuRef(win: Window, what: "collection" | "search"): WvMenuRow["ref"] | null {
-    const r = wvCollMenuRows(win)[0];
-    if (!r || !(what === "collection" ? r.isCollection() : r.isSearch() && r.id === "S" + r.ref.id)) return null;
-    return r.ref;
+/** That menu's collections, or its saved searches (not another plugin's rows built on a search: "S<id>:..."): all of
+ *  them when several are selected, as Zotero's own entries; none when the rows are not all of the kind asked, as its
+ *  Delete. */
+export function wvCollMenuRefs(win: Window, what: "collection" | "search"): WvMenuRow["ref"][] {
+    const rows = wvCollMenuRows(win);
+    return rows.every((r) => (what === "collection" ? r.isCollection() : r.isSearch() && r.id === "S" + r.ref.id)) ? rows.map((r) => r.ref) : [];
 }
 
 /** Zotero leaves a right-clicked row of collections tree `cv` unselected and hands it to its menu

@@ -39,7 +39,9 @@ describe("Weavero \u2014 the end of a range and each number of a list lead to th
     }
     const page = () => { const v = ir._primaryView; return { v, app: v._iframeWindow.PDFViewerApplication, doc: v._iframeWindow.document }; };
     const marks = () => Array.from(page().doc.querySelectorAll(".wv-olv-marks .wv-olv-mark"));
-    const said = () => marks().map((m) => m._wvOlvO.num).sort().join(" ");
+    /** All that the text names, of every page: the marks themselves stand on the pages near the one in sight. */
+    const named = () => { const l = page().doc.querySelector(".wv-olv-marks"); return (l && l._wvOlvM && Array.from(l._wvOlvM.marked)) || []; };
+    const said = () => named().map((o) => o.num).sort().join(" ");
     const TEXT_PAGE = 5;
 
     before(async function () {
@@ -66,7 +68,7 @@ describe("Weavero \u2014 the end of a range and each number of a list lead to th
     for (const [start, , kind, num] of SAID) {
         it("in the page, " + start + ": " + num, async function () {
             const { v, app } = page(), w = v._iframeWindow, box = app.pdfViewer.container;
-            const mark = marks().find((m) => m._wvOlvO.kind === kind && m._wvOlvO.num === num), o = mark._wvOlvO, m = o.refs.find((x) => x.text.startsWith(start));
+            const o = named().find((x) => x.kind === kind && x.num === num), m = o.refs.find((x) => x.text.startsWith(start));
             assert.ok(m, "fixture: its mention, of " + o.refs.map((x) => x.text).join(" | "));
             const b = m.boxes[m.boxes.length - 1], pg = app.pdfViewer._pages[TEXT_PAGE];
             assert.equal(b[0], TEXT_PAGE);
@@ -76,6 +78,8 @@ describe("Weavero \u2014 the end of a range and each number of a list lead to th
             const composed = typeof v._documentData?._composePage === "function";
             const links = () => Array.from((v._pdfPages[TEXT_PAGE] || {}).overlays || []).filter((q) => q.type === "internal-link" && q.position && Array.from(q.position.rects).some((z) => z[0] <= px && z[2] >= px && z[1] <= py && z[3] >= py));
             if (composed) assert.ok(await wvT.waitFor(() => links().length > 0, 20000), "a link there");
+            // The marks come with the pages near the one in sight, a moment after the scroll: the ring is looked for in the press itself.
+            assert.ok(await wvT.waitFor(() => marks().some((k) => k._wvOlvO.kind === kind && k._wvOlvO.num === num), 10000, 10), "fixture: its mark is made");
             const at = pg.viewport.convertToViewportPoint(px, py), r = pg.div.getBoundingClientRect(), x = r.left + pg.div.clientLeft + at[0], y = r.top + pg.div.clientTop + at[1];
             const ev = (type, more) => { const el = w.document.elementFromPoint(x, y) || w.document.body; el.dispatchEvent(new (type.startsWith("pointer") ? w.PointerEvent : w.MouseEvent)(type, Cu.cloneInto(Object.assign({ clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: 0, pointerType: "mouse", isPrimary: true, pointerId: 1 }, more), w))); };
             const under = w.document.elementFromPoint(x, y);

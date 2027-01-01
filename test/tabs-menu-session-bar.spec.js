@@ -74,7 +74,7 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
             free.add(Math.round(edge - x.getBoundingClientRect().right));
             x.style.display = had;
         }
-        assert.strictEqual(w.getComputedStyle(list).paddingInlineEnd, "0px", "the room is the box's, none on the list around it");
+        assert.strictEqual(roomTaken(w, list), 0, "the room is the box's, none on the list around it");
         const cs = w.getComputedStyle(body), bar = cs.scrollbarWidth;
         list.style.direction = "rtl";
         const rtl = [cs.paddingLeft, cs.paddingRight];
@@ -95,6 +95,10 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
         return past;
     };
 
+    /** The room the list's own padding takes from its rows. Zotero gives it 8 px beside an overlay scrollbar, and as much more
+     *  width into the panel's padding (3499ea710, 11.0.1-beta.1, _tabsMenuPanel.scss): nothing taken. */
+    const roomTaken = (w, list) => { const cs = w.getComputedStyle(list); return parseFloat(cs.paddingInlineEnd) + Math.min(0, parseFloat(cs.marginInlineEnd)); };
+
     /** A list's height is a whole number of px, what it holds may be a fraction more, by the font: it must not scroll by that.
      *  At every tenth of a px the list can begin at and `low`, a part of it, can be high. */
     const fractions = (list, low, name) => {
@@ -106,7 +110,7 @@ describe("Weavero — List all Tabs: the session's scrollbar stays off the rows'
                 low.style.setProperty("height", high + b / 10 + "px", "important");
                 wv._wvTabsMenuFitListHeight(panel);
                 const l = list.getBoundingClientRect();
-                if (list.scrollTopMax || win.getComputedStyle(list).paddingInlineEnd !== "0px") wrong.push("from " + l.top.toFixed(2) + ", " + l.height.toFixed(2) + " high, asked " + list.style.height + ": it scrolls by " + list.scrollTopMax);
+                if (list.scrollTopMax || roomTaken(win, list)) wrong.push("from " + l.top.toFixed(2) + ", " + l.height.toFixed(2) + " high, asked " + list.style.height + ": it scrolls by " + list.scrollTopMax);
             }
         }
         finally { list.style.removeProperty("margin-top"); for (const k of ["height", "box-sizing"]) low.style.removeProperty(k); }

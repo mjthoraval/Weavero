@@ -118,7 +118,7 @@ describe("Weavero — the Connections window", function () {
     }
 
     before(async function () {
-        calls.length = errors.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
+        calls.length = errors.length = unseen.length = made.length = 0;   // a rerun alone runs this again: the first pass's are erased
         wv = wvT.plugin();
         if (!wv) wvT.absent("plugin");
         L = wvT.lib();
@@ -183,9 +183,18 @@ describe("Weavero — the Connections window", function () {
         c = { log };
         // Not Zotero's own, of a main window closed while its items list still draws (Zotero 10: renderHasAttachmentCell, an image gone).
         const its = (e) => /NS_ERROR_NOT_INITIALIZED/.test(String(e)) && /renderHasAttachmentCell@chrome:\/\/zotero\/content\/itemTreeRow\.js/.test(String(e && e.stack));
+        // Zotero 10's own too: a paper's file looked for, then its row drawn again by its number in a list that became shorter. Only with
+        // Zotero's frames and no other, and said each time in the run's log.
+        const row = (e) => {
+            const frames = String((e && e.stack) || "").split("\n").filter(Boolean);
+            if (parseInt(Zotero.version, 10) !== 10 || !/^Attempting to get row data for a non-existant tree row \d+$/.test(String((e && e.message) || e))) return false;
+            if (!frames.some((l) => /renderHasAttachmentCell/.test(l)) || !frames.every((l) => /@chrome:\/\/zotero\/content\//.test(l))) return false;
+            globalThis.debug("[wv-test] connections-window: Zotero's own row error let pass in: " + at);
+            return true;
+        };
         // Zotero's own full-text indexing, plain text on a slow disk (Zotero 10, fulltext.js: "queues aren't draining"): not the window's.
         const zft = (e) => typeof e === "string" && /\/xpcom\/fulltext\.js/.test(String(new Error().stack));
-        Zotero.logError = (e) => { if (!its(e) && !zft(e)) errors.push(String((e && (e.message || e.name)) || e) + "\n" + String((e && e.stack) || new Error().stack).split("\n").slice(0, 25).join("\n")); return log.call(Zotero, e); };
+        Zotero.logError = (e) => { if (!its(e) && !zft(e) && !row(e)) errors.push(String((e && (e.message || e.name)) || e) + "\n" + String((e && e.stack) || new Error().stack).split("\n").slice(0, 25).join("\n")); return log.call(Zotero, e); };
     });
 
     after(async function () {
@@ -201,6 +210,15 @@ describe("Weavero — the Connections window", function () {
 
     // One case that stops half-way does not fail the next ones.
     beforeEach(async function () { try { await cardShut(); if (now() && now().sel) escape(); } catch (e) {} });
+    // Each case answers for its own errors. What a case that does not look at them leaves is kept, with its name, for the last one.
+    const unseen = /** @type {string[]} */ ([]);
+    let at = "the first hook";
+    beforeEach(function () { at = (this.currentTest && this.currentTest.title) || at; });
+    afterEach(function () {
+        const t = this.currentTest;
+        if (t && t.state === "passed") unseen.push(...errors.map((e) => t.title + ": " + e));
+        errors.length = 0;
+    });
     /** The reference card, open here; and closed, with the click that would open one. */
     const cardUp = () => { const m = now().win.document.getElementById("wv-refs-menu"); return m && m.state === "open" && m.querySelector(".wv-refs-card") ? m : null; };
     const cardShut = async () => { if (!now()) return; now().map.cardOff(); const m = now().win.document.getElementById("wv-refs-menu"); if (m) { m.hidePopup(); await until(() => m.state === "closed", "the card closed"); } };
@@ -659,6 +677,8 @@ describe("Weavero — the Connections window", function () {
             assert.isFalse(named(), "with them again");
             const said = tipSays().split("\n").filter((t) => /^(Size|Closer|Cited by|Cites|Linked)/.test(t));
             assert.isAbove(said.length, 1, "fixture");
+            // As large as the last one seen: with that its place is chosen.
+            const asked = { ...now().map.size };
             mouse("click", s);
             assert.strictEqual(now().sel, nodeAt(i).key, "selected at once");
             assert.isTrue(tip().hidden, "one of the two, not both");
@@ -695,6 +715,11 @@ describe("Weavero — the Connections window", function () {
             const r = m.getOuterScreenRect(), b = now().map.box.getBoundingClientRect(), x = w.mozInnerScreenX + b.left + s.x, y = w.mozInnerScreenY + b.top + s.y;
             await tell("card " + JSON.stringify([r.left - w.mozInnerScreenX - b.left, r.top - w.mozInnerScreenY - b.top, r.width, r.height].map(Math.round)) + " beside " + JSON.stringify([s.x, s.y].map(Math.round)) + " of " + b.width + " x " + b.height);
             assert.isFalse(x > r.left && x < r.right && y > r.top && y < r.bottom, "its dot is seen");
+            // Over the title and the search it goes only when the center or its dot would be under it all over the map.
+            const foot = w.innerHeight - b.top, under = now().map.beside(mine, now().map.acts.about(mine, true), asked.w, asked.h, { left: 0, top: 0, right: b.width >= asked.w + 60 ? b.width : w.innerWidth - b.left, bottom: foot });
+            const on = (q) => q.x + 8 > under[0] && q.x - 8 < under[0] + asked.w && q.y + 8 > under[1] && q.y - 8 < under[1] + asked.h, high = Math.round(r.top - w.mozInnerScreenY - b.top);
+            await tell("card asked " + JSON.stringify(asked) + ", its best place on the map " + JSON.stringify(under.map(Math.round)) + ", it is at " + high);
+            if (asked.h + 8 <= foot && !on(s) && !on(state().scene.hub)) assert.isAtLeast(high, 0, "on the map, not over the title and the search");
             assert.strictEqual(m.getAttribute("consumeoutsideclicks"), "false", "a press beside it is a press");
             await shot("card");
             // As the press beside it does.
@@ -758,6 +783,25 @@ describe("Weavero — the Connections window", function () {
         }
         finally { w.removeEventListener("popupshown", see, true); }
         assert.deepEqual(errors, []);
+    });
+
+    // MJT 2026-12-31, "Positioning and size feel strange": it stood at the map's edge, 600 px from its dot, where it hid no line.
+    it("the box of each paper stands beside its dot, wherever that is on the map; farther only where the center is in the way", async function () {
+        const b = now().map.box, far = [];
+        try {
+            for (const s of state().scene.spots.filter((p) => !p.off)) {
+                now().map.show(s.key);
+                const t = tip(), p = state().at.get(s.key), l = t.offsetLeft, o = t.offsetTop;
+                assert.isFalse(t.hidden, "fixture: its words");
+                far.push(Math.hypot(Math.max(l - p.x, 0, p.x - l - t.offsetWidth), Math.max(o - p.y, 0, p.y - o - t.offsetHeight)) - p.r);
+            }
+        }
+        finally { now().map.quiet(); }
+        far.sort((x, y) => x - y);
+        await tell("box to dot, " + far.length + " papers on " + b.clientWidth + " x " + b.clientHeight + ": middle " + Math.round(far[far.length >> 1]) + ", farthest " + Math.round(far[far.length - 1]) + " px");
+        assert.isAbove(far.length, 10, "fixture");
+        assert.isAtLeast(far.filter((d) => d <= 18).length, far.length * 0.75, "beside its dot: " + far.map(Math.round).join());
+        assert.isBelow(far[far.length - 1], 160, "none at the other end of the map");
     });
 
     // MJT 2026-12-27: "One click brings both: fix the lines around that point and show the popup. So escape should discard both at once also."
@@ -1028,6 +1072,24 @@ describe("Weavero — the Connections window", function () {
         wv._wvConnSelect("");
         wv._wvConnSelect(key0);
         assert.strictEqual(says(), "", "it went with the paper");
+        // On a computer whose letters are wider (2 px on macOS, 2026-12-28; 4 px on another with the tiles' edges, 2026-12-31): the
+        // name's, made wider here until it lacks 5 px beside the tiles. The room comes from between what the head holds.
+        const widerLetters = async () => {
+            const doc = now().win.document, sheet = doc.createElementNS("http://www.w3.org/1999/xhtml", "style"), el = () => head().children[1];
+            const again = async () => { click(tile(few)); click(tile(few)); await rested(); }, tilesOf = () => tiles(kind).map((t) => Math.round(box(t).width)), were = tilesOf();
+            head().dataset.short = "more";   // the least it said until then: the count and Clear are left out
+            const spare = box(head().querySelector(".wv-conn-part-end")).left - box(head().querySelector(".wv-refs-chips")).right - 8;
+            sheet.textContent = ".wv-conn-part-name { letter-spacing: " + (spare + 5) / el().textContent.length + "px; }";
+            doc.documentElement.append(sheet);
+            try {
+                await again();
+                assert.isAtMost(el().scrollWidth, el().clientWidth, "wider letters: the name is whole: " + el().textContent + ", " + head().dataset.short);
+                for (const x of head().children) if (box(x).width) assert.isAtMost(box(x).right, box(head()).right + 0.5, "wider letters: " + (x.className || x.textContent));
+                assert.deepEqual(tilesOf(), were, "the tiles are as they were");
+                await shot("heads-wider-letters");
+            }
+            finally { sheet.remove(); await again(); }
+        };
         // At any width nothing of a head leaves it, and what is there is whole.
         const w = now().win, size = [w.outerWidth, w.outerHeight];
         try {
@@ -1038,8 +1100,8 @@ describe("Weavero — the Connections window", function () {
                 click(part(kind).querySelector(".wv-conn-part-all"));
                 click(tile(few));
                 for (const h of $$(".wv-conn-part-head")) for (const el of h.children) if (box(el).width) assert.isAtMost(box(el).right, box(h).right + 0.5, wide + ": " + (el.className || el.textContent));
-                // Known on macOS, whose letters are wider: at 900 px "It cites 25" is 2 px too wide beside its tiles (GitHub, 2026-12-28), to repair after beta.4.
-                for (const el of $$(".wv-conn-part-name")) if (box(el).width) assert.isAtMost(el.scrollWidth, el.clientWidth + (Zotero.isMac ? 2 : 0), wide + ": the name is whole: " + el.textContent);
+                for (const el of $$(".wv-conn-part-name")) if (box(el).width) assert.isAtMost(el.scrollWidth, el.clientWidth, wide + ": the name is whole: " + el.textContent);
+                if (wide === 900) await widerLetters();
                 await shot("heads-" + wide);
                 // Without the room for Clear: the tile, pressed again.
                 click(tile(few));
@@ -2098,7 +2160,8 @@ describe("Weavero — the Connections window", function () {
         try {
             for (const w of ["", "620px", "480px"]) {
                 bar.style.maxWidth = w;
-                await wvT.sleep(60);   // fixed-wait: the size is heard of in the next frame.
+                // The line hears of its size (a ResizeObserver) at the end of a frame: the second frame has it, however late they come.
+                for (let i = 0; i < 2; i++) await new Promise((r) => now().win.requestAnimationFrame(r));
                 await still();
                 const narrow = Number(bar.dataset.fit) >= 2;
                 if (!narrow) assert.isAtLeast(bar.getBoundingClientRect().right - $(".wv-conn-funnel").getBoundingClientRect().right, 150, "room for what is chosen, before anything is: " + (w || "wide"));
@@ -3010,6 +3073,22 @@ describe("Weavero — the Connections window", function () {
         assert.deepEqual(errors, []);
     });
 
+    it("Zotero 10's own error of a row that is gone passes; with a frame of Weavero's, or without the look for a file, it does not", function () {
+        const Z = "chrome://zotero/content/", ten = parseInt(Zotero.version, 10) === 10;
+        const top = ["_getRowData@" + Z + "collectionViewItemTree.js:1287:13", "_renderItem@" + Z + "itemTree.js:2213:24", "invalidateRow@" + Z + "itemTree.js:980:57"], look = "renderHasAttachmentCell/</<@" + Z + "itemTreeRow.js:443:24";
+        const kept = (frames, message = "Attempting to get row data for a non-existant tree row 1") => {
+            errors.length = 0;
+            const e = new Error(message);
+            Object.defineProperty(e, "stack", { value: frames.join("\n") + "\n" });
+            Zotero.logError(e);
+            return errors.splice(0).length;
+        };
+        assert.strictEqual(kept([...top, look]), ten ? 0 : 1, "Zotero's own");
+        assert.strictEqual(kept([...top, "_wvConnPass@jar:file:///p/weavero.xpi!/content/scripts/index.js:1:1", look]), 1, "a frame of Weavero's");
+        assert.strictEqual(kept(top), 1, "no look for a file");
+        assert.strictEqual(kept([...top, look], "another error"), 1, "another message");
+    });
+
     it("no dot covered another, in any view, size, distance or position asked for above", () => assert.deepEqual(covers, []));
 
     it("closed: nothing is held or heard; no error was logged", async function () {
@@ -3177,6 +3256,9 @@ describe("Weavero — the Connections window", function () {
             await until(() => w.closed && !now(), "gone");
         });
         it("no dot covered another here either", () => assert.deepEqual(covers, []));
+
+        // The last case of the file: a describe inside runs after the cases around it.
+        it("no error was logged in a case that does not look for one", () => assert.deepEqual(unseen, []));
     });
 
     it("its switch off: the window closes by itself and its table goes; on again, it opens only when asked", async function () {

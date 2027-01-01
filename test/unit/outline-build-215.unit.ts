@@ -3,8 +3,8 @@
 import { assert, wvT, Zotero } from "./outline-spec-shim";
 
 // outline2.15, rule 2.15 (plan work/citefind-plan-2026-12-04.md section 6;
-// MJT 2026-12-04, case 2: Billingham 2005, SIAM J. Appl. Math. 66(2),
-// KLAIR2XT): numbered run-in headings. Every section heading of that paper is a
+// MJT 2026-12-04, case 2: a paper of
+// 2005): numbered run-in headings. Every section heading of that paper is a
 // paragraph whose first run is bold -- "1. Introduction. In the time since
 // ..." -- some with bold-italic maths inside ("3. Asymptotic solution for *t*
 // 1: Structure and matching."), and the extracted outline had only

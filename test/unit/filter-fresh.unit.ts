@@ -1,5 +1,5 @@
 import { assert } from "chai";
-import { WvFreshHost, wvFreshBeforeSelect, wvFreshObserve } from "../../src/modules/filter-fresh";
+import { WvFreshHost, wvFreshBeforeSelect, wvFreshObserve, wvFreshPutOff } from "../../src/modules/filter-fresh";
 
 // Two windows on one list of papers, as Zotero's notifier and the filter hand them to filter-fresh.ts.
 describe("modules/filter-fresh -- the filter's view carried over a change", () => {
@@ -24,6 +24,9 @@ describe("modules/filter-fresh -- the filter's view carried over a change", () =
         _wvWithFilterWin: <T>(w: Window, fn: () => T): T => { const was = bound; bound = w; try { return fn(); } finally { bound = was; } },
         _wvApplyRpOf: (w: Window) => (w as unknown as { rp: unknown }).rp,
         _wvNotifyCanMoveView: () => true,
+        get _filterState() { return (bound as unknown as { filter?: string } | null)?.filter; },
+        get _wvRevealScopeKey() { return (bound as unknown as { filter?: string } | null)?.filter; },
+        _isFilterActive: (state: unknown) => !!state,
     } as unknown as WvFreshHost;
     beforeEach(() => {
         on = []; bound = null; time = 1000000;
@@ -43,6 +46,14 @@ describe("modules/filter-fresh -- the filter's view carried over a change", () =
             assert.deepEqual([shown(a), shown(b), shown(c)], [[2, 4, 1], [2, 4, 1], [4, 1]]);
             assert.deepEqual([picked(a), picked(b), picked(c)], [[2], [4], [4]]);
         }
+    });
+
+    it("a change is noted for the list of each window with a filter on, under that window's own filter, before the lists hear of it", () => {
+        const a = make([1, 2], [0], 1), b = make([1, 2], [0, 1], 2), c = make([1, 2], [0], 1), held = (w: typeof a) => (w.rp as { _wvHeldScope?: unknown })._wvHeldScope;
+        Object.assign(a, { filter: "files" }); Object.assign(b, { filter: "notes" });
+        wins = [a, b, c]; front = c;
+        on[0]!("modify", "item", [2]);
+        assert.deepEqual([held(a), held(b), held(c)], ["files", "notes", undefined]);
     });
 
     it("the numbers put right here hold: the items known meanwhile are of before, and forgotten", () => {
@@ -65,5 +76,41 @@ describe("modules/filter-fresh -- the filter's view carried over a change", () =
             wvFreshBeforeSelect(P, a);
             assert.deepEqual(shown(a), ids, ms + " ms");
         }
+    });
+
+    it("a pass asked while Zotero works on its rows by number is put off, and done once, as the strongest of those asked, for that window", async () => {
+        const done: unknown[] = [];
+        const Q = Object.assign(Object.create(P) as WvFreshHost, { _wvViaSetFilter: false, _applyItemsListFilter(opts?: unknown) { done.push([bound, opts, Q._wvViaSetFilter]); } });
+        const a = make([1, 2], [0], 1), rp = a.rp as { _wvRowsHeld?: Promise<void> | null };
+        assert.equal(wvFreshPutOff(Q, a, { cascade: true }), false, "no such work: at once");
+        let over = () => {};
+        rp._wvRowsHeld = new Promise<void>((go) => { over = go; });
+        assert.equal(wvFreshPutOff(Q, a), true);
+        Q._wvViaSetFilter = true;
+        assert.equal(wvFreshPutOff(Q, a, { cascade: true }), true);
+        Q._wvViaSetFilter = false;
+        assert.equal(wvFreshPutOff(Q, a), true);
+        await Promise.resolve();
+        assert.deepEqual(done, [], "not while it lasts");
+        rp._wvRowsHeld = null; over();
+        for (let n = 0; n < 5; n++) await Promise.resolve();
+        assert.deepEqual(done, [[a, { cascade: true, deliberate: false }, true]]);
+        assert.equal(Q._wvViaSetFilter, false, "given back");
+    });
+
+    it("the window is closed, or Weavero gone, before the pass put off is done: none is done, and nothing fails", async () => {
+        const errors: unknown[] = [], done: unknown[] = [];
+        (G.Zotero as { logError?: (e: unknown) => void }).logError = (e) => { errors.push(e); };
+        for (const gone of ["window", "Weavero"]) {
+            const Q = Object.assign(Object.create(P) as WvFreshHost, { _applyItemsListFilter() { done.push(gone); }, _wvWithFilterWin() { throw new Error("a closed window is not asked"); } });
+            const a = make([1, 2], [0], 1);
+            let over = () => {};
+            (a.rp as { _wvRowsHeld?: Promise<void> | null })._wvRowsHeld = new Promise<void>((go) => { over = go; });
+            assert.equal(wvFreshPutOff(Q, a), true);
+            if (gone === "window") Object.assign(a, { closed: true }); else Q._wvDestroyed = true;
+            over();
+            for (let n = 0; n < 5; n++) await Promise.resolve();
+        }
+        assert.deepEqual([done, errors], [[], []]);
     });
 });

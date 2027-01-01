@@ -251,6 +251,8 @@ describe("Weavero \u2014 the sections the text names: marks, words, links, and t
     // at one size, whatever stands beside it, and put back after.
     const drawn = (pg) => { const c = pg.div.querySelector("canvas"); return pg.renderingState === 3 && !!c && c.width >= pg.viewport.width * 0.98; };
     const large = () => { const vw = page().app.pdfViewer, was = vw.currentScaleValue; vw.currentScale = 1.5; return () => { vw.currentScaleValue = was; }; };
+    /** A page that large is wider than its room: moved to the left until these words are in sight, for the picture. */
+    const inSight = (...boxes) => { const box = page().app.pdfViewer.container, end = page().v._iframeWindow.frameElement.getBoundingClientRect().left + box.getBoundingClientRect().left + box.clientWidth; box.scrollLeft += Math.max(0, Math.ceil(Math.max(...boxes.map((b) => whereIs(b).right)) + 10 - end)); };
 
     it("on Zotero's Dark page the words are a light amber, told from a figure's; 4.5:1 at least (Zotero 11)", async function () {
         const { v, app } = page(), pg = app.pdfViewer._pages[0], was = { forced: v._forcedColorScheme, light: v._lightTheme, dark: v._darkTheme }, words = (k) => marked().find((o) => o.kind === k).refs[0].boxes[0];
@@ -270,6 +272,7 @@ describe("Weavero \u2014 the sections the text names: marks, words, links, and t
             assert.ok(await wvT.waitFor(() => { try { if (!drawn(pg)) return false; const s = read(); return s.section.paper === "#2e3440" && s.section.ink[0] > s.section.ink[2] + 80 && s.figure.ink[2] > s.figure.ink[1] && s.link.ink[2] > s.link.ink[0] + 40; } catch (e) { return false; } }, 20000, 200), JSON.stringify(says));
             assert.isAtLeast(says.section.contrast, 4.5);
             Zotero.debug("[Weavero test] words on the Dark page: " + JSON.stringify(says));
+            inSight(words("section"), words("figure"));
             await shot("page-dark-theme", says, null, [["the section's words", words("section"), AMBER], ["the figure's words", words("figure")]]);
         }
         finally { back(); v.setLightTheme(was.light || null); v.setDarkTheme(was.dark || null); v.setColorScheme(was.forced || null); }
@@ -288,6 +291,7 @@ describe("Weavero \u2014 the sections the text names: marks, words, links, and t
                 let says = null;
                 assert.ok(await wvT.waitFor(() => { try { if (!drawn(pg)) return false; says = { section: inkOf(pg, words("section")), figure: inkOf(pg, words("figure")) }; const [r, g, b] = says.section.ink; return says.section.paper === paper && r > g + 60 && g > b + 40 && says.figure.ink[2] > says.figure.ink[1]; } catch (e) { return false; } }, 20000, 200), name + ": " + JSON.stringify(says));
                 assert.isAtLeast(says.section.contrast, 4.5, name + ": " + JSON.stringify(says));
+                inSight(words("section"), words("figure"));
                 await shot("page-" + name, says, null, [["the section's words", words("section"), AMBER], ["the figure's words", words("figure")]]);
             }
         }

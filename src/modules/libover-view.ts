@@ -34,7 +34,7 @@ import { wvLoChart, wvLoChartLight, wvLoChartRest } from "./libover-chart";
 import { WvLoFactsPane } from "./libover-facts";
 import type { WvLoFactGo } from "./libover-facts";
 import { WvLoPane } from "./libover-ipane";
-import { WvLoKinds } from "./libover-kinds";
+import { WvLoKinds, wvLoKindsHead } from "./libover-kinds";
 import { WvLoLists, wvLoFilled } from "./libover-lists";
 import { wvLoPapers } from "./libover-papers";
 import { WvLoPlace } from "./libover-place";
@@ -170,7 +170,7 @@ class Page implements WvLoPage {
             redraw: () => this.drawPart("facts"),
             light: (year) => wvLoChartLight(this.at.years, year),
         });
-        this.kinds = new WvLoKinds(this.at.kinds, { draw: () => this.drawPart("kinds") });
+        this.kinds = new WvLoKinds(win, this.at.kinds, { tall: () => { if (this.ctx()) this.drawPart("years"); } });
         this.lists = new WvLoLists(this.at.lists, {
             now: this.now,
             draw: () => this.guard("lists", () => { const c = this.ctx(); if (c && this.plan) this.lists.draw(c, this.plan); }),
@@ -421,10 +421,10 @@ class Page implements WvLoPage {
         const { facts, size, pane } = this.look, w = this.at.body.clientWidth || this.box.clientWidth;
         return wvPfFrame({ place: l === "above" ? "below" : "right", w: w || 1280, h: this.at.body.clientHeight || 720, k: this.em(), facts: { open: facts.open[l] ?? null, start: l !== "left", wide: this.wide || facts.wide }, part: size[l] || 0, usual: l === "left" ? LEFT : 0, pane: { shut: !!pane.shut[l], wide: this.hand.wide || pane.wide, high: this.hand.high || pane.high } });
     }
-    /** Where the years are goes with the layout: over the papers when the lists are at their left, else over the lists. The item types: beside them, or
-     *  before the lists (lib/libover-plan.ts). */
+    /** Where the years are goes with the layout: over the papers when the lists are at their left, else over the lists. The item types are in
+     *  their head (libover-kinds.ts). */
     private place(): void {
-        const { body, over, top, rest, side, lists, papers, kinds, folded } = this.at, c = this.ctx(), l = this.layout(), up = l === "left" ? side : over, next = l === "left" ? papers : lists;
+        const { body, over, top, rest, side, lists, papers, folded } = this.at, c = this.ctx(), l = this.layout(), up = l === "left" ? side : over, next = l === "left" ? papers : lists;
         body.dataset.wvLoLay = l;
         if (this.look.dense) body.dataset.wvLoDense = "1"; else delete body.dataset.wvLoDense;
         if (top.parentNode !== up) up.insertBefore(top, next);
@@ -441,12 +441,9 @@ class Page implements WvLoPage {
         const has = wvLoFilled(c), there = WV_LO_LISTS.filter((x) => has[x]), k = this.em();
         // A line of Zotero's table (virtualized-table.jsx _getRowHeight).
         const row = Math.round(17.34 * k + (Zotero.Prefs.get("uiDensity") === "comfortable" ? 11 : 5));
-        const p = this.plan = wvLoPlan({ layout: l, dense: this.look.dense, small: this.look.small, third: this.look.third, w, up: l === "left" ? side.clientWidth - 28 : w, h: over.clientHeight, body: body.clientHeight, drag: !!size || held, k, row, there, longest: Math.max(1, ...there.map((x) => has[x])), kinds: this.kinds.any(c), top: folded.hidden ? 0 : LINE.em * k + LINE.under });
+        const p = this.plan = wvLoPlan({ layout: l, dense: this.look.dense, small: this.look.small, third: this.look.third, w, up: l === "left" ? side.clientWidth - 28 : w, h: over.clientHeight, body: body.clientHeight, drag: !!size || held, k, row, there, longest: Math.max(1, ...there.map((x) => has[x])), kinds: false, top: folded.hidden ? 0 : LINE.em * k + LINE.under });
         // Without a height of the plan's (large words in a page not much wider than NARROW) a part of the page: never none.
         if (!held && l === "above") body.style.setProperty("--wv-pf-part", size ? this.whole(size) : p.over ? p.over + "px" : (ABOVE * 100) + "%");
-        top.style.setProperty("--wv-lo-wide", p.wide + "px");
-        this.lists.first = p.kinds === "first" ? kinds : null;
-        if (p.kinds === "first" ? kinds.parentNode !== lists : kinds.parentNode !== top) { if (p.kinds === "first") lists.insertBefore(kinds, lists.firstChild); else top.appendChild(kinds); }
     }
     /** The part `v` of the page over the papers, where no list is cut. */
     private stopped(v: number): number { const h = this.at.body.clientHeight; return h && this.plan ? Math.min(MOST, wvLoStop(v * h, this.plan.stops) / h) : v; }
@@ -497,7 +494,6 @@ class Page implements WvLoPage {
             this.place();
             const p = this.plan;
             if (p && (!old || old.years !== p.years)) this.drawPart("years");
-            if (p && (!old || old.types !== p.types)) this.drawPart("kinds");
             this.drawPart("lists");
             this.drawPart("facts");
             this.bar.fit();
@@ -590,7 +586,7 @@ class Page implements WvLoPage {
         this.guard(what, () => {
             switch (what) {
                 case "years": wvLoChart(years, c, p ? p.years : 0); break;
-                case "kinds": this.kinds.draw(c, p ? p.types : 7); break;
+                case "kinds": this.kinds.draw(c, wvLoKindsHead(years)); break;
                 case "lists": if (p) this.lists.draw(c, p); this.measured(); break;
                 case "bar": this.bar.draw(c); this.box.toggleAttribute("data-wv-lo-some", wvLo.picks(c.st).length > 0); break;
                 case "papers":

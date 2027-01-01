@@ -34,7 +34,7 @@ import { WV_LO_TAB_TYPE } from "./libover";
 /** What of a Researchers view is the page's, and not of the window it is drawn in (its observers, timers, elements). */
 const CARRIED = ["sel", "wsel", "wat", "grants", "ptab", "utab", "filter", "ff", "fix", "also", "checked", "checkAnchor", "browseOpen", "paneSel", "paneMore",
     "paneTagAdd", "paneTagsOpen", "paneSt", "sideW", "tagDraft", "tagSel", "tagQ", "nameEdit", "q", "wk", "wkFor", "wfAnchor", "editing", "works", "linkDraft", "evEdit",
-    "pageEdit", "pageEditFor", "topAt", "src", "srcf", "view", "queueAt", "evForm", "kept"] as const satisfies ReadonlyArray<keyof WvPpView>;
+    "pageEdit", "pageEditFor", "colAt", "src", "srcf", "view", "queueAt", "evForm", "kept"] as const satisfies ReadonlyArray<keyof WvPpView>;
 const MIME = "application/x-weavero-tab-move";
 
 interface Tab { id: string; type: string; title?: string; pinned?: boolean; movable?: boolean; data?: object | null }

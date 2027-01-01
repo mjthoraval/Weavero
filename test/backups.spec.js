@@ -1811,6 +1811,49 @@ describe("Weavero — backups of Weavero's own data", function () {
         });
     });
 
+    // The start's record waits its turn among the backup operations, and the stores wait for the start: an operation that
+    // waited for the stores would wait for ever. None does.
+    it("Back Up Now during a slow restore at the start: both end, and the restore is recorded once", async function () {
+        this.timeout(60000);
+        await resetBackups();
+        await fixtures();
+        const b1 = await wv._wvBackupNow("manual", { quiet: true });
+        await write(FIX, JSON.stringify({ v: "C" }));
+        assert.isTrue((await wv._wvBkStageRestore(b1.name, { data: true, settings: false })).ok, "staged");
+        const mine = { put: wv._wvBkPutData, patch: wv._wvBkStatePatch, notify: wv._wvBkNotifyRestore }, records = [], told = [];
+        const own = ["_wvBkPutData", "_wvBkStatePatch", "_wvBkNotifyRestore"].map((k) => [k, Object.prototype.hasOwnProperty.call(wv, k), wv[k]]);
+        const inTime = (p) => Promise.race([p.then((v) => v || true), wvT.sleep(15000).then(() => null)]);   // fixed-wait: the limit, null when it is reached
+        let go, started;
+        const hold = new Promise((r) => { go = r; }), atPut = new Promise((r) => { started = r; });
+        wv._wvBkPutData = async function (...a) { started(); await hold; return mine.put.apply(this, a); };
+        wv._wvBkStatePatch = function (patch) { if ("lastRestore" in patch) records.push(patch.lastRestore.name); return mine.patch.apply(this, arguments); };
+        wv._wvBkNotifyRestore = (r) => { told.push(r.name); };
+        let read = false, during, after;
+        try {
+            const b = await boot(1);
+            const reading = lib.wvStoreRead(at(FIX)).then(() => { read = true; });
+            await atPut;
+            during = await inTime(wv._wvBackupNow("manual", { quiet: true }));
+            assert.isOk(during, "the backup ends while the files are still being put back");
+            assert.isTrue(during.ok);
+            assert.isFalse(read, "fixture: the stores still wait");
+            const next = wv._wvBackupNow("manual", { quiet: true });   // before the start's record on the chain
+            go();
+            assert.isOk(await inTime(b.done()), "the start ends");
+            after = await inTime(next);
+            assert.isTrue(!!after && after.ok, "and the backup asked before its record");
+            assert.isOk(await inTime(reading), "and the stores");
+        }
+        finally {
+            go();
+            for (const [k, had, was] of own) { if (had) wv[k] = was; else delete wv[k]; }
+        }
+        await assertRestored(b1.name, "the restore");
+        assert.deepEqual([records, told], [[b1.name], [b1.name]], "recorded and said once");
+        assert.strictEqual((await wv._wvBkStateRead()).lastBackup.name, after.name, "the backup's own record is kept");
+        assert.isNull(await wv._wvBkPendingRead(), "none waiting");
+    });
+
     it("a store write queued during the startup restore lands after it, never under it", async function () {
         await resetBackups();
         await fixtures();

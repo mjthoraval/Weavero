@@ -82,6 +82,10 @@ import { wvShFit, wvShLess, wvShTip } from "../lib/section-head";
 import { wvHoldHead, wvHoldPaneScroll, wvSecLeave, wvSecTake } from "../lib/pane-hold";
 import { WV_LS_MIN_ROWS } from "./list-source";
 import { wvLfInConn } from "./connections-sort";
+import { wvCbKeptDir } from "./totals-store";
+import { wvLfCountPut } from "./list-count";
+import type { WvLfCount } from "./list-count";
+import type { WvLfTot } from "./list-totals";
 import { WV_LF_SECTION_BUTTONS, WvLfList, WvLfRel, WvLfView, wvLfMarkEl, wvLfNoneLine, wvLfRelTip, wvLfSortKey } from "./list-filter";
 import { WvLfRow, WvLfField, wvLfFold, wvLfSourcePass } from "../lib/list-filter";
 import { WvRefIndex, wvRefMatch, wvRefIndexGet, wvRefSelfOf, wvRefDittoTexts, wvRefCopiesOfItem, wvRefDOIs, wvRefCleanDOI, wvRefVolPages, ocrYearsRead } from "../lib/ref-match";
@@ -460,6 +464,16 @@ interface CbModel { key: string; works: WvCbWork[]; rows: CbRow[]; yours: number
     both: Map<CbRow, string>; src: Record<CbSource, number>;
     /** OpenAlex's papers by their number, put together when the relevance reads them (6 ms in 10,000, for nobody else). */
     byId?: Map<string, WvCoWork> }
+/** A row's paper: its items of yours, and OpenAlex's record of it, `m` made of the answer `st`. */
+const cbPaperOf = (st: WvCbOnline | null | undefined, m: CbModel): ((r: CbRow) => { ids: number[]; co: WvCoWork | null }) => {
+    const byId = (): Map<string, WvCoWork> => m.byId || (m.byId = new Map((st ? st.works : []).map((w) => [w.id, w])));
+    return (r) => {
+        const c = cbCo(r);
+        if (c) return { ids: c.hit ? c.hit.ids : [], co: c.co };
+        const id = m.both.get(r);
+        return { ids: (r as WvCbWork).ids, co: (id !== undefined && byId().get(id)) || null };
+    };
+};
 /** The last items' models. */
 const cbModels: Map<number, CbModel> = new Map();
 const onlineOf: Map<number, WvCbOnline> = new Map();
@@ -476,8 +490,7 @@ const ONLINE_KEEP = 50;
 /** "Ask Again" reads again the pages that were read, this many at most (200 works each). */
 const AGAIN_PAGES = 5;
 /** The answers kept on disk (netset141; lib/cited-keep.ts): cited-by/online/<a hash of the DOI>.jsonlz4. */
-const CB_KEPT_DIR = "online";
-export const wvCbKeptDir = (): string => PathUtils.join(wvStoreDir(), CB_DIR, CB_KEPT_DIR);
+export { wvCbKeptDir };
 /** By DOI: the read of its file under way, null once there is known to be none to use. */
 const keptLook: Map<string, Promise<void> | null> = new Map();
 /** The folder is looked over for old answers this long after one is read or written, this often at most (ms). */
@@ -2396,7 +2409,7 @@ class _CitedByMixin {
 
         // What to draw, as text: nothing is touched while it is what is drawn.
         const tail = item.id + "|" + (draw.split ? "s" : "") + "|" + wvRefsExternalSig() + "|" + draw.words.join(" ");
-        const want = wait ? [] : next.map((r) => ({ r, sig: this._wvCbRowSig(r, item) + "|" + tail, src: cbSourcesOf(r, m.both), rel: view.rel ? view.rel(r) : null }));
+        const want = wait ? [] : next.map((r) => ({ r, sig: this._wvCbRowSig(r, item) + "|" + tail, src: cbSourcesOf(r, m.both), rel: view.rel ? view.rel(r) : null, count: view.count ? view.count(r) : null }));
         const narrowed = view.active || chipSig !== "/|/";
         const left = Math.max(0, seq.length - state.shown);
         let mine = 0;
@@ -2526,7 +2539,7 @@ class _CitedByMixin {
 
     /** `list`'s rows as `want` says, in that order: the rows already drawn for the same thing kept as
      *  they are, the others made, those not wanted removed. */
-    _wvCbRowsSync(list: Element, want: Array<{ r: CbRow; sig: string; src: CbSource[]; rel?: number | null }>, draw: CbDraw) {
+    _wvCbRowsSync(list: Element, want: Array<{ r: CbRow; sig: string; src: CbSource[]; rel?: number | null; count?: WvLfCount | null }>, draw: CbDraw) {
         const sigs = new Set(want.map((x) => x.sig));
         const have = new Map<string, Element>();
         for (const row of Array.from(list.querySelectorAll(":scope > [data-wv-lf-row]"))) {
@@ -2551,6 +2564,7 @@ class _CitedByMixin {
                 if (tip) row.setAttribute("title", tip(cbSrcLine(x.src)));
             }
             wvLfRelTip(row, x.rel ?? null);
+            wvLfCountPut(row, x.count);
         }
         wvRowStop(list);
     }
@@ -3400,6 +3414,7 @@ class _CitedByMixin {
         const m = this._wvCbModel(item, works);
         const sorts: WvLfField[] = ["year"];
         if (P._wvLfCitesOn()) sorts.push("cited");
+        sorts.push("total");
         const rel = P._wvFdOn() ? this._wvCbLfRel(item, m) : null;
         if (rel) sorts.push("relevance");
         sorts.push("title", "author", "added");
@@ -3428,24 +3443,17 @@ class _CitedByMixin {
                     return f;
                 }
                 const w = co.co;
-                return { hay: wvLfFold([w.title, w.authors.join("; "), w.year, w.pub].join("\n")), year: co.year, type: "", pdf: false, lib: false, added: 0, cites: 0, order: at, tie: 1,
+                return { hay: wvLfFold([w.title, w.authors.join("; "), w.year, w.pub].join("\n")), year: co.year, type: "", pdf: false, lib: false, added: 0, cites: -1, order: at, tie: 1,
                     title: wvLfSortKey(w.title), first: wvLfSortKey((w.authors[0] || "").split(" ").pop() || "") };
             },
-            natural: { field: "year", dir: "desc" }, sorts, rel, libChips: false, pdfChip: true, redraw: "_wvCbSecRedraw",
+            natural: { field: "year", dir: "desc" }, sorts, rel, tot: this._wvCbLfTot(item, m), libChips: false, pdfChip: true, redraw: "_wvCbSecRedraw",
         };
     }
 
     /** The rows as the relevance reads them (list-filter.ts WvLfRel): a paper of yours by its item, else as OpenAlex gives
      *  it. The key says whether its abstract was asked for: "Ask Again" gets it, and it is scored again. */
     _wvCbLfRel(item: Zotero.Item, m: CbModel): WvLfRel {
-        const st = this._wvCbOnlineOf(item);
-        const byId = (): Map<string, WvCoWork> => m.byId || (m.byId = new Map((st ? st.works : []).map((w) => [w.id, w])));
-        const of = (r: CbRow): { ids: number[]; co: WvCoWork | null } => {
-            const c = cbCo(r);
-            if (c) return { ids: c.hit ? c.hit.ids : [], co: c.co };
-            const id = m.both.get(r);
-            return { ids: (r as WvCbWork).ids, co: (id !== undefined && byId().get(id)) || null };
-        };
+        const st = this._wvCbOnlineOf(item), of = cbPaperOf(st, m);
         const lack = (co: WvCoWork | null): boolean => !!co && !co.abs && co.rel === undefined;
         const keyOf = ({ ids, co }: { ids: number[]; co: WvCoWork | null }): string => (ids.length ? "i" + ids[0] : "o" + (co ? co.id : "")) + (lack(co) ? "?" : "");
         return {
@@ -3461,6 +3469,20 @@ class _CitedByMixin {
             },
             part: m.head.part ? { listed: m.rows.length, count: m.head.count } : null,
             again: !!st && st.started && wvNetOn("openalex"),
+        };
+    }
+
+    /** The rows as OpenAlex's count is known of them (list-totals.ts): it comes with OpenAlex's list, of that day; never asked for apart,
+     *  but what is kept of a paper for another reason is read. */
+    _wvCbLfTot(item: Zotero.Item, m: CbModel): WvLfTot {
+        const st = this._wvCbOnlineOf(item), of = cbPaperOf(st, m), P = this as unknown as { _wvRefsItemNow(id: number): Zotero.Item | null };
+        return {
+            list: "citing", rows: m.rows, ask: false, old: !!st && st.works.length > 0 && !st.works.some((w) => w.total !== undefined),
+            keys: (r) => {
+                const { ids, co } = of(r as CbRow), it = ids.length ? P._wvRefsItemNow(ids[0]) : null;
+                return Array.from(new Set([it ? this._wvCbOnlineDoi(it) : "", co ? co.doi : "", co ? co.id : ""])).filter((k) => !!k);
+            },
+            gave: (r) => { const { co } = of(r as CbRow); return st && co && co.total !== undefined ? { n: co.total, day: st.date } : null; },
         };
     }
 

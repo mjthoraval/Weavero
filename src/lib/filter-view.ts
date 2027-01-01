@@ -1,11 +1,13 @@
 // What the items filter shows of Zotero's rows, as numbers into them (filter.ts `_wvFilterPatchInstall`).
 
+import { wvClearTimeout, wvTimeout } from "./timers";
+
 interface Row { id?: number | string; ref?: unknown; isOpen?: boolean }
 /** `keep[i]` = the place in `rows` of the i-th row shown. */
 export interface WvFilterView { keep: number[]; keepRowsLen: number; rows: ArrayLike<unknown> }
 type Hand = Pick<Event, "eventPhase" | "type" | "target"> & { detail?: number; key?: string; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; shown?: unknown[] };
 /** The row pressed: its number, and what it showed as the button went down (undefined = drawn before anyone took note). */
-interface Press { row: object; n: number; item: WvKept | null | undefined }
+interface Press { row: object; n: number; item: WvKept | null | undefined; /** The wheel has turned since. */ turned?: boolean }
 /** The filter's translation, put on the list and taken off it (filter.ts, `_wvFilterPatchInstall`); `back`: the arrow that closes a paper. */
 export interface WvLender { on(): void; off(): void; back: string }
 /** Zotero's row provider, with what the filter puts on it. */
@@ -16,6 +18,8 @@ export interface WvViewHost {
     _wvFilterSelfCall?: boolean;
     /** While one change's row work is under way (`wvNotifyWork`). */
     _wvRowsHeld?: Promise<void> | null;
+    /** From the start of rows made anew, or of a sort, until the list is told (`wvTelling`). */
+    _wvTelling?: (Promise<void> & { off: () => void }) | null;
     /** While Zotero makes its rows anew (`wvSelectionAnew`). */
     _wvSelectionAnew?: (() => void) | null;
     /** While Zotero makes its rows anew: what was selected, the items themselves. */
@@ -37,13 +41,17 @@ export interface WvViewHost {
     _wvOrigGetRow?: unknown;
     /** How many wait for a choice (`wvLastChoice`). */
     _wvWaits?: number;
+    /** What Zotero chose last by itself (`own` of `wvChose`), the very list `_wvChoice` has. */
+    _wvOwn?: WvKept[];
     /** While the filter's numbers are off or out of date: the items selected, as last known by item (`wvHeldBack`). */
     _wvOver?: WvKept[] | null;
     /** A filter narrows this list, its numbers on or off for the moment. */
     _wvFiltered?: boolean;
     getRow?(i: number): unknown;
-    /** The filter under which that last happened: until it changes, a dimmed row selected stays selected. */
+    /** The filter under which something last changed in the library: until it changes, a dimmed row selected stays selected. */
     _wvHeldScope?: string;
+    /** The filter, the search and its results at the last look at what is selected: asked again, it takes no selection off. */
+    _wvJudged?: string;
     viewMode?: string;
     collectionTreeRows?: { isSearchMode(): boolean }[];
     _groupedByLibrary?: boolean;
@@ -93,6 +101,21 @@ export function wvHeldOver(rp: WvViewHost, n: number): void {
     if (rp._wvHolds === n) rp._wvHeld = null;
 }
 
+interface WvNotes {
+    _wvWithFilterWin<T>(win: Window | null | undefined, work: () => T): T;
+    _captureSelectedItemIDs(): number[] | null;
+    _wvSafeSelMap(): { get(tree: object): { ids: number[]; selCount: number } | undefined };
+}
+/** What is selected in `tree`, for its own hold: `named` of `wvHold`. The plugin's own answer is that of the list in front, and with two library tabs in
+ *  a window another list may be there: its paper was then selected here (2027-01-01; guard test/filter-tab-behind.spec.js). For a list behind, the note
+ *  taken of it alone, while it tells of as many rows; else nobody can say. */
+export function wvSelectedIn(P: WvNotes, win: Window | null | undefined, tree: { selection?: unknown } | null | undefined): number[] | null {
+    const front = win ? (win as unknown as { ZoteroPane?: { itemsView?: unknown } }).ZoteroPane?.itemsView : null;
+    if (!tree || front === tree) return P._wvWithFilterWin(win, () => P._captureSelectedItemIDs());
+    const was = P._wvSafeSelMap().get(tree), sel = tree.selection as { count?: number } | null | undefined;
+    return was && sel && was.selCount === sel.count ? was.ids.slice() : null;
+}
+
 /** The papers and files above those rows: open, since the rows were on screen. */
 export function wvHeldAbove(held: WvKept[] | null, item: (id: number) => WvKept | false | undefined): Set<number> {
     const above = new Set<number>();
@@ -124,8 +147,15 @@ export function wvHandSeen(rp: WvViewHost, e: Hand, by?: WvLender): void {
     if (e.type === "keydown") keySeen(rp, e, by);
     if (!row) { rp._wvPress = null; return; }
     const n = Number(row.id.replace(/^.*-row-/, ""));
-    if (was && (e.detail || 0) > 1) rp._wvPress = { row, n, item: was.item };
-    else if (e.type === "mousedown" || !was || was.row !== row) rp._wvPress = { row, n, item: SHOWS.get(row) };
+    if (was && !was.turned && (e.detail || 0) > 1) rp._wvPress = { row, n, item: was.item };
+    else if (e.type === "mousedown" || !was || was.row !== row || (was.turned && was.n !== n)) rp._wvPress = { row, n, item: SHOWS.get(row) };
+}
+
+/** The wheel has turned: another row is under the pointer, and a second press, however quick, is a click of its own. The paper of the first press,
+ *  out of sight by then, was opened (2027-01-01; guard test/filter-wheel-click.spec.js). A press still down stays the one it began as. Sideways, or with
+ *  Ctrl, the wheel moves no row. */
+export function wvWheelSeen(rp: WvViewHost | null | undefined, e: { deltaY: number; ctrlKey: boolean }): void {
+    if (rp && rp._wvPress && e.deltaY && !e.ctrlKey) rp._wvPress.turned = true;
 }
 
 /** The filter's numbers are about to be taken off: what they show is kept, for the screen goes on showing it. */
@@ -278,6 +308,7 @@ export function wvChose(rp: WvViewHost | null | undefined, items?: WvKept[], own
     if (tree && noted && rp._wvFiltered && (noted.length || (rp._wvWaits && !own))) tree._cachedSelection = items.slice();
     if (hand && !rp._wvWaits) return 0;   // set right, and nobody asks
     rp._wvChoice = { n: choices(rp) + 1, items, hand };
+    if (own) rp._wvOwn = items;
     if (rp._wvHeld) rp._wvHeld = items.slice();
     return rp._wvChoice.n;
 }
@@ -300,7 +331,10 @@ export function wvLastChoice(rp: WvViewHost): () => WvKept[] | null {
  *  or what was chosen meanwhile, whatever the question; what is not shown any more is not selected, and nothing is in its
  *  place. A search asked while another is looked up, or just after it, finds the numbers off: Zotero noted what was selected for
  *  the first one only, and at the second a number was kept over rows made anew, another highlight (2026-12-31). What is known
- *  by item stands then, and nothing else stays. */
+ *  by item stands then, and nothing else stays. What Zotero chose by itself, as a paper went, is selected only if all of it is seen to be
+ *  shown: the pass after a search is often put off by 300 ms, the numbers are off till then, and the next paper, which the filter may hide,
+ *  was given back, for a second Delete to take; of a set of duplicates the part shown was, with "Merge Items" (2027-01-01; guard
+ *  test/filter-delete-search.spec.js). A paper that was selected before, and was changed, comes back as ever. */
 export function wvHeldBack(tree: WvHeldTree | null | undefined): (same: boolean) => void {
     const rp = tree && tree.rowProvider, known = rp ? rp._wvHeld || selectedNow(rp) : null;
     if (!tree || !rp || (!known && !rp._wvFiltered)) return () => {};
@@ -311,7 +345,9 @@ export function wvHeldBack(tree: WvHeldTree | null | undefined): (same: boolean)
     return (same) => {
         const chosen = last(), want = chosen || held, again = !!chosen || (same && !!known);
         if (again && want ? !only(want) || now().length !== want.length : !known && !only(want || [])) {
-            if (want && want.length) tree._restoreSelection(want.slice(), true, false);
+            const own = want && want === rp._wvOwn ? want : [], at = wvViewStale(rp) ? null : wvShownAt(rp);
+            const not = own.some((o) => (at ? own.length > 1 && at[o.treeViewID] === undefined : !(held || []).some((h) => h.treeViewID === o.treeViewID)));
+            if (want && want.length && !not) tree._restoreSelection(want.slice(), true, false);
             else tree.selection.clearSelection();
             // Zotero's own takes the paper of a file or a highlight that is not there.
             if (want && want.length && wvViewStale(rp) && !only(want)) tree.selection.clearSelection();
@@ -325,8 +361,9 @@ export function wvHeldBack(tree: WvHeldTree | null | undefined): (same: boolean)
  *  them (`wvRowWork`: it sorts, then closes and opens papers, and moves the numbers selected along), the papers selected are
  *  named by their places in the whole list, as the list is read until the filter has judged. They were still named by their
  *  places among the rows shown before, and Zotero noted other papers as selected (2026-12-31; a filter on files or colours
- *  over a search asks for the list once more at once). What is shown is not touched. The function given back does it at the
- *  latest once the rows are made. */
+ *  over a search asks for the list once more at once). Zotero waits between the new rows and that work (`_ensureSortContextReady`),
+ *  and as long as it did the old numbers named another paper (2027-01-01): so before that wait. What is shown is not touched.
+ *  The function given back does it at the latest once the rows are made. */
 export function wvSelectionAnew(rp: WvViewHost): () => void {
     const v = rp._wvFilterView, old = rp._rows;
     rp._wvSelectionAnew = null;
@@ -344,7 +381,9 @@ export function wvSelectionAnew(rp: WvViewHost): () => void {
         sel.focused = place(sel.focused) ?? sel.focused;
         sel.pivot = place(sel.pivot) ?? sel.pivot;
     };
-    return rp._wvSelectionAnew = put;
+    rp._wvSelectionAnew = put;
+    const off = rp.itemTree ? beforeNext(rp.itemTree, "_ensureSortContextReady", put) : () => {};
+    return () => { off(); put(); };
 }
 
 /** Row work of Zotero's by its own numbers begins: the filter's translation stands aside until the function given back is
@@ -473,6 +512,46 @@ function byNumber(rp: WvViewHost, action: string, type: string): boolean {
     return ["trash", "delete", "remove", "removeDuplicatesMaster"].includes(action) && !rp._groupedByLibrary;
 }
 
+/** `work` is done before the next call of `name`; the function given back takes it off. */
+function beforeNext(host: object, name: string, work: () => void): () => void {
+    const h = host as Record<string, ((...args: unknown[]) => unknown) | undefined>, was = h[name], own = Object.prototype.hasOwnProperty.call(h, name);
+    if (typeof was !== "function") return () => {};
+    const back = () => { if (h[name] !== mine) return; if (own) h[name] = was; else delete h[name]; };
+    const mine = (...args: unknown[]) => { work(); back(); return was.call(host, ...args); };
+    h[name] = mine;
+    return back;
+}
+
+/** How long a change waits at most for a list that is never told. */
+const TOLD_MS = 1000;
+/** Zotero makes its rows anew, or sorts them, and then tells the list. Another change, which works by number, waits for that. Begun before,
+ *  it went on by number with the filter's numbers put back on by our pass, or the telling ended its work half-way (2027-01-01; guard
+ *  test/filter-two-changes.spec.js). `soon`: the list is told next; `off`: it was, or that work failed. Never for ever: `TOLD_MS` after `soon`. */
+export function wvTelling(rp: WvViewHost): { soon: () => void; off: () => void } {
+    let go = () => {}, back = () => {}, over = false;
+    const off = () => {
+        over = true;
+        back();
+        if (rp._wvTelling === mine) rp._wvTelling = null;
+        go();
+    };
+    const mine = rp._wvTelling = Object.assign(new Promise<void>((done) => { go = done; }), { off });   // `off` too for Weavero turned off: its clock stops with it
+    return { off, soon: () => {
+        if (over) return;
+        const limit = wvTimeout(off, TOLD_MS), told = beforeNext(rp, "runListeners", off);
+        back = () => { wvClearTimeout(limit); told(); };
+    } };
+}
+
+/** The filter's `_refresh`, known to the changes that wait for it (`wvTelling`). */
+export function wvRefreshTold(work: (this: WvViewHost, ...args: unknown[]) => Promise<unknown>): (this: WvViewHost, ...args: unknown[]) => Promise<unknown> {
+    return function (this: WvViewHost, ...args: unknown[]) {
+        const t = wvTelling(this), done = work.apply(this, args);
+        void done.then(t.soon, t.off);   // before whoever asked goes on
+        return done;
+    };
+}
+
 /** Zotero's `notify`, which takes rows out and puts them in by number: asked through the translation, it took a paper for
  *  a file of another one, or left the files of a paper that went. It works on its own numbers up to the moment it tells
  *  the list, sorts or ends (the sort has its own, `wvRowWork`). */
@@ -481,10 +560,12 @@ export async function wvNotifyWork(rp: WvViewHost, action: string, type: string,
     if (!rp._wvHeld) rp._wvFrom = choices(rp);   // else the change before is not over
     if (!tree || !byNumber(rp, action, type)) return native();
     // Zotero waits for a refresh first, and one may begin while this waits; the rows must not be held meanwhile. Nor may
-    // two changes at once share a hold: the second would lose it half-way.
+    // two changes at once share a hold: the second would lose it half-way. Zotero's promise comes before the end of our own work on the
+    // new rows, and the change that had them made tells the list after that.
     for (let p = tree._refreshPromise; ; p = tree._refreshPromise) {
         await p;
-        if (p !== tree._refreshPromise) continue;
+        await rp._wvTelling;
+        if (p !== tree._refreshPromise || rp._wvTelling != null) continue;
         if (rp._wvRowsHeld == null) break;
         await rp._wvRowsHeld;
     }
@@ -504,17 +585,14 @@ export async function wvNotifyWork(rp: WvViewHost, action: string, type: string,
             next();
         }
     };
-    const until = (host: object, name: string) => {
-        const h = host as Record<string, ((...args: unknown[]) => unknown) | undefined>, was = h[name], own = Object.prototype.hasOwnProperty.call(h, name);
-        if (typeof was !== "function") return;
-        const mine = (...args: unknown[]) => { over(); return was.call(host, ...args); };
-        h[name] = mine;
-        off.push(() => { if (h[name] !== mine) return; if (own) h[name] = was; else delete h[name]; });
-    };
-    until(rp, "runListeners");
-    until(tree, "_ensureSortContextReady");
+    let sorts: ReturnType<typeof wvTelling> | null = null;
+    off.push(beforeNext(rp, "runListeners", over), beforeNext(tree, "_ensureSortContextReady", () => {
+        if (ended) return;
+        over();
+        sorts = wvTelling(rp); sorts.soon();   // it sorts, then tells the list
+    }));
     try { return await native(); }
-    finally { over(); }
+    finally { over(); (sorts as ReturnType<typeof wvTelling> | null)?.off(); }
 }
 
 /** Items by their numbers, as Zotero's selection keeps them; one that is not loaded, its number alone. */

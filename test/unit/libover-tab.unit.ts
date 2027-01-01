@@ -15,6 +15,7 @@ class El {
     get textContent(): string { return this.text + this.children.map((c) => c.textContent).join(""); }
     set textContent(t: string) { this.text = t; this.children = []; }
     appendChild(e: El): El { e.remove(); this.children.push(e); e.parentNode = this; return e; }
+    append(...of: El[]): void { for (const e of of) this.appendChild(e); }
     remove(): void { const p = this.parentNode; if (p) p.children = p.children.filter((x) => x !== this); this.parentNode = null; }
     setAttribute(k: string, v: string): void { this.attrs.set(k, v); }
     addEventListener(): void {}
@@ -57,7 +58,7 @@ describe("libover — the tab, its record and its return", function () {
         disk = new Map(); colls = new Set(["1/AAAA1111", "2/BBBB2222"]); libs = new Set([1, 2]); on = true; wins = [windowOf([11, 12, 13])]; suggested = { reading: false, pending: [] };
         P = Object.create({}, libOverMethods as any);
         Object.assign(P, {
-            _wvPref: () => on, _wvWireTag: () => "t", _wvBlEnsureFtl() {}, _wvPeopleOn: () => true, _wvPeoplePaneOff() {}, _wvPeoplePaneMark() {}, _wvPeopleStartReady: () => true, _wvPeopleTabsPending: () => [],
+            _wvPref: () => on, _wvWireTag: () => "t", _wvPeopleIpMenuBtn() {}, _wvBlEnsureFtl() {}, _wvPeopleOn: () => true, _wvPeoplePaneOff() {}, _wvPeoplePaneMark() {}, _wvPeopleStartReady: () => true, _wvPeopleTabsPending: () => [],
             _wvPeopleTabFiltered: () => true, _wvPeopleSplitBack() {}, _wvSgOn: () => true, _wvSgReading: () => suggested.reading, _wvSgPending: () => suggested.pending,
             // The page in front waits for its libraries: what it counts is libover-count.unit.ts's.
             _wvPeopleLoad: () => new Promise(() => {}),

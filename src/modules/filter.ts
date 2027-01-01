@@ -50,13 +50,14 @@ import { wvOutsideClick } from "../lib/dismiss";
 import { wvAltPress } from "../lib/popup-keys";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
+import { wvSetChosen, wvSetUnwatch, wvSetWatch } from "../lib/filter-set";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvTraceFilePrepare, wvTraceFilePush } from "../lib/trace-file";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLibraryViews, wvMainWins, wvNativeWindows, wvRowSearchText, wvViewEl, wvViewEls } from "../lib/windows";
 import { wvItemsViewOfRow } from "../lib/row-view";
 import type { WvKept } from "../lib/filter-view";
-import { wvAsked, wvChose, wvHeldAbove, wvHeldBack, wvHeldOver, wvHold, wvLastChoice, wvNotifyWork, wvRestoreShown, wvRowWork, wvSelectionAnew, wvShownAt, wvViewStale, wvWasShown, wvWithRowMap } from "../lib/filter-view";
+import { wvAsked, wvChose, wvHeldAbove, wvHeldBack, wvHeldOver, wvHold, wvLastChoice, wvNotifyWork, wvRefreshTold, wvRestoreShown, wvRowWork, wvSelectedIn, wvSelectionAnew, wvShownAt, wvViewStale, wvWasShown, wvWithRowMap } from "../lib/filter-view";
 import type { WvFilterView, WvViewHost } from "../lib/filter-view";
 import { wvSvgEl } from "../lib/svg";
 import { wvDataColor, wvTagPaint } from "../lib/style";
@@ -68,7 +69,7 @@ import { WV_FILTER_DIMS, wvDimSet, wvDimDefaults, wvDimLevels, wvDimChildFields,
 import type { WvDim } from "./filter-facets";
 import { wvItemFiles, wvItemHasAny, wvItemHasAttach, wvItemHasOn, WV_ITEMHAS_CHIP } from "./filter-item-has";
 import type { WvFileFacet } from "./filter-item-has";
-import { wvFreshAdded, wvFreshBeforeSelect, wvFreshHolds, wvFreshKeep, wvFreshNoteSelection, wvFreshQuiet, wvFreshSelected } from "./filter-fresh";
+import { wvFreshAdded, wvFreshBeforeSelect, wvFreshHolds, wvFreshKeep, wvFreshNoteSelection, wvFreshPutOff, wvFreshQuiet, wvFreshSelected } from "./filter-fresh";
 import { wvOwnSelect, wvOwnSelectUnwatch, wvOwnSelectWatch } from "./filter-own-select";
 import { wvRedrawUnlessDrawn, wvRedrawUnwatch, wvRedrawWatch } from "./filter-redraw";
 import { wvRowsOnceUnwatch, wvRowsOnceWatch } from "../lib/rows-once";
@@ -194,6 +195,7 @@ const WV_FILTER_RP_MEMBERS: Array<[string, string]> = [
     ["collapseRows", "_wvOrigCollapseRows"],
     ["expandAllRows", "_wvOrigExpandAllRows"],
     ["collapseAllRows", "_wvOrigCollapseAllRows"],
+    ["expandMatchParents", "_wvOrigExpandMatchParents"],
     ["expandToItem", "_wvOrigExpandToItem"],
     ["_addRow", "_wvOrigAddRow"],
     ["_sort", "_wvOrigSort"],
@@ -1619,16 +1621,15 @@ class _FilterMixin {
         };
         if (rp._wvOrigExpandRows) wvWrap(rp, "expandRows", "filter", tag, multi);
         if (rp._wvOrigCollapseRows) wvWrap(rp, "collapseRows", "filter", tag, multi);
-        // `+` (expandAllRows) and `-` (collapseAllRows) take no indices --
-        // they iterate `this.rowCount` (raw) and call `this.isContainer(i)`
-        // with real indices. Run them with SELF set so the probes pass
-        // through; same listener queue + sync reapply.
+        // `+` (expandAllRows), `-` (collapseAllRows) and Ctrl+A over a search (expandMatchParents: a closed paper's files came
+        // under a hidden one, 2027-01-01) take no indices: they walk `this.rowCount` (raw) and ask with real ones. SELF, the same queue and pass.
         const all = (orig: any) => function (this: any, ...args) {
             if (this[SELF]) return orig.apply(this, args);
             return runQueued.call(this, orig, args, []);
         };
         if (rp._wvOrigExpandAllRows) wvWrap(rp, "expandAllRows", "filter", tag, all);
         if (rp._wvOrigCollapseAllRows) wvWrap(rp, "collapseAllRows", "filter", tag, all);
+        wvWrap(rp, "expandMatchParents", "filter", tag, all);
         // expandToItem(id) (Zotero's selectItems, for a child under a closed parent) closes and
         // opens the ancestors by their `_rowMap` numbers, REAL ones: through the translation its
         // probes asked about another row. Same treatment. Not a gesture on a container, so nothing
@@ -2614,7 +2615,7 @@ class _FilterMixin {
                             }
                             // Not the papers open above a row selected: the row stays shown (filter-view.ts, `wvHold`).
                             const own = plugin._wvWinOfRowProvider(this, hostWin);
-                            mine = (this._wvHolds || 0) + 1; held = wvHold(this, () => { const ids = plugin._wvWithFilterWin(own, () => plugin._captureSelectedItemIDs()); return ids && (Zotero.Items.get(ids) as unknown as WvKept[]); });
+                            mine = (this._wvHolds || 0) + 1; held = wvHold(this, () => { const ids = wvSelectedIn(plugin, own, this.itemTree); return ids && (Zotero.Items.get(ids) as unknown as WvKept[]); });
                             if (held) { last = wvLastChoice(this); vsR.userOpenedIDs = wvHeldAbove(held, (id) => Zotero.Items.get(id) as unknown as WvKept | false); this._wvHeldScope = vsR.revealScopeKey; }
                         }
                     } catch (e) {}
@@ -2875,7 +2876,7 @@ class _FilterMixin {
                     if (held && (noted || chosen) && this.itemTree) this.itemTree._cachedSelection = (chosen || held).slice();
                     return result;
                 };
-                rp._wvRefreshChevronComputePatched = true;
+                rp._refresh = wvRefreshTold(rp._refresh); rp._wvRefreshChevronComputePatched = true;
             }
         } catch (e) {
             Zotero.debug(
@@ -5061,7 +5062,7 @@ class _FilterMixin {
             try { if (iv._wvCacheStateWired) { delete iv._cacheState; delete iv._wvCacheStateWired; } } catch (e) {}
             const rp: any = iv.rowProvider || iv;
             try { if (rp._wvOrigNotifyForFilter) { restore(rp, "notify", rp._wvOrigNotifyForFilter); delete rp._wvOrigNotifyForFilter; delete rp._wvNotifyForFilterPatched; } } catch (e) {}
-            try { if (rp._wvOrigRefreshForChevronCompute) { restore(rp, "_refresh", rp._wvOrigRefreshForChevronCompute); delete rp._wvOrigRefreshForChevronCompute; delete rp._wvRefreshChevronComputePatched; } } catch (e) {}
+            try { if (rp._wvTelling) rp._wvTelling.off(); delete rp._wvTelling; if (rp._wvOrigRefreshForChevronCompute) { restore(rp, "_refresh", rp._wvOrigRefreshForChevronCompute); delete rp._wvOrigRefreshForChevronCompute; delete rp._wvRefreshChevronComputePatched; } } catch (e) {}
             try {
                 const ctrs: any[] = [];
                 if (iv.collectionTreeRow) ctrs.push(iv.collectionTreeRow);
@@ -12118,6 +12119,7 @@ class _FilterMixin {
     }
 
     _wvApplyItemsListFilterIn(opts?) {
+        if (wvFreshPutOff(this as unknown as WvFreshHost, this._wvFilterTargetWin(), opts)) return;
         // Sub-collection sets and the pane's multi-collection selection are
         // rebuilt per pass (_wvCollFilterIds, _wvCollSetGroups).
         this._wvCollFilterMemo = null;
@@ -12919,7 +12921,7 @@ class _FilterMixin {
                 try {
                     const P: any = (Zotero as any).Weavero
                         && (Zotero as any).Weavero.plugin;
-                    const rp: any = itemsView.rowProvider || itemsView; wvChose(rp);
+                    const rp: any = itemsView.rowProvider || itemsView; wvSetChosen(itemsView); wvChose(rp);
                     // Also while the kept rows are out of date (a row went: trashed, folded): what Zotero reports then, a click or its own
                     // restore, names the rows as they are now, and the item pane shows it. Left out, a paper picked in that moment
                     // was replaced by the one before; with the note dropped, each row that goes would clear the selection (2026-12-27).
@@ -12941,7 +12943,7 @@ class _FilterMixin {
             };
             wrapper._wvNative = native;
             itemsView._handleSelectionChange = wrapper;
-            itemsView._wvSelChangeWired = this._wvWireTag();
+            itemsView._wvSelChangeWired = this._wvWireTag(); wvSetWatch(itemsView, this._wvWireTag());
             // The list holds the handler it was last drawn with (itemTree.jsx, `render`): drawn once more, it takes this one.
             // Else, in a window not drawn again since, the filter put back a paper selected before (Zotero 11.0, 2026-12-28;
             // guard test/selection-heard.spec.js).
@@ -12963,7 +12965,7 @@ class _FilterMixin {
                 ? itemsView._handleSelectionChange : null;
             if (cur && typeof cur._wvNative === "function") itemsView._handleSelectionChange = cur._wvNative;
             else if (cur) delete itemsView._handleSelectionChange;
-            delete itemsView._wvSelChangeWired;
+            delete itemsView._wvSelChangeWired; wvSetUnwatch(itemsView);
         } catch (e) {
             Zotero.debug("[Weavero] _wvUnpatchSelectionChangeForCapture err: " + e);
         }
@@ -13016,7 +13018,7 @@ class _FilterMixin {
      *  match, so selecting one and then filtering deselects it. An edit
      *  is no filtering: the passes that follow it (`_wvInLadderPass`,
      *  and `_wvHeldScope` until the filter or the search changes) keep
-     *  what was selected while its row is shown (2026-12-31). */
+     *  what was selected while its row is shown (2026-12-31); and so does a pass that asks the same question again (`_wvJudged`). */
     _reconcileSelectionAfterFilter(prevSelectedIDs) {
         // `null` = the capture could not be trusted (stale keep mapping).
         // We used to `return` here, reasoning that leaving the live
@@ -13062,16 +13064,17 @@ class _FilterMixin {
         // to deriving when the stamp does not match this view/state (a
         // different apply, or none yet), so behaviour is unchanged.
         const published = this._wvLastPrimaryIDs;
-        let primarySet: Set<number> | null = null;
+        let primarySet: Set<number> | null = null, sigNow = "";
         try {
-            const sigNow = this._wvFilterStateSig(win, iv);
+            sigNow = this._wvFilterStateSig(win, iv);
             if (published && published.sig === sigNow && published.ids) {
                 primarySet = published.ids;
             }
         } catch (e) {}
-        const rpH: { _wvHeldScope?: string } = iv.rowProvider || {};
+        const rpH: { _wvHeldScope?: string; _wvJudged?: string } = iv.rowProvider || {};
         if (rpH._wvHeldScope !== this._wvRevealScopeKey) delete rpH._wvHeldScope;
-        const edited = rpH._wvHeldScope !== undefined || (this as unknown as { _wvInLadderPass?: number | null })._wvInLadderPass != null;
+        const edited = rpH._wvHeldScope !== undefined || (this as unknown as { _wvInLadderPass?: number | null })._wvInLadderPass != null || (!!sigNow && rpH._wvJudged === sigNow);
+        rpH._wvJudged = sigNow;
         const idxById = new Map<any, number>();
         for (let i = 0; i < count; i++) {
             let row: any;
@@ -14260,7 +14263,7 @@ class _FilterMixin {
         // session — harmless while the reconcile merely bailed, but
         // since 2026-08-07 the untrusted path CLEARS the selection,
         // so it became a visible "my selection keeps vanishing" bug.
-        delete rp._wvKeepRowsLen; rp._wvFiltered = false;
+        delete rp._wvKeepRowsLen; delete rp._wvHeldScope; delete rp._wvJudged; rp._wvFiltered = false;
         let cleared = false;
         if (rp._wvOrigGetRow) {
             // The translation off whole (layers, natives, count getter,

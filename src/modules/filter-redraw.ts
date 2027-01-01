@@ -4,7 +4,7 @@
 // them just before: ~40 ms a search for nothing. It is made only when no such update came: a rebuild asked for by itself.
 // Guard: test/search-rows-same.spec.js.
 
-import { wvHandSeen, wvOpens, wvPageShort, wvRowDrawn } from "../lib/filter-view";
+import { wvHandSeen, wvOpens, wvPageShort, wvRowDrawn, wvWheelSeen } from "../lib/filter-view";
 import type { WvLender, WvViewHost } from "../lib/filter-view";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
@@ -43,6 +43,7 @@ export function wvRedrawWatch(view: RowsView, tag: string): void {
         wvHandSeen(rp, e, type === "keydown" ? lender(view) : undefined);
         if ((e as KeyboardEvent).key === "PageDown" && type === "keydown") wvPageShort(rp, view.tree && view.tree._jsWindow);
     }, true, tag);
+    wvListen(view.domEl, "filterWheel", "wheel", (e: WheelEvent) => wvWheelSeen(view.rowProvider, e), { capture: true, passive: true }, tag);
     // Before the wrap of the drawn rows, whose redraw hands both to the list.
     wvWrap(view, "handleActivate", LAYER, tag, (orig: (...args: unknown[]) => unknown) => function (this: unknown, ...args: unknown[]) {
         const at = args[1] as number[] | undefined, e = args[0] as Event | undefined, rp = view.rowProvider;
@@ -62,9 +63,10 @@ export function wvRedrawUnwatch(view: RowsView): void {
     wvUnwrap(view, "handleActivate", LAYER);
     DRAWN.delete(view);
     for (const type of HANDS) wvUnlisten(view.domEl, "filterHand:" + type);
+    wvUnlisten(view.domEl, "filterWheel");
     if (wvUnwrap(view, "_renderItem", LAYER)) again(view);
     const rp = view.rowProvider;
-    if (rp) { delete rp._wvHand; delete rp._wvPress; delete rp._wvLent; delete rp._wvWas; delete rp._wvWaits; delete rp._wvOver; delete rp._wvFiltered; }
+    if (rp) { delete rp._wvHand; delete rp._wvPress; delete rp._wvLent; delete rp._wvWas; delete rp._wvWaits; delete rp._wvOver; delete rp._wvOwn; delete rp._wvFiltered; }
 }
 
 /** `view`'s rows were just rebuilt: drawn by us if Zotero has not done it by the next turn. */

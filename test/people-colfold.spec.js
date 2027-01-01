@@ -32,6 +32,8 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
     const box = (el) => el.getBoundingClientRect();
     const shown = (el) => !!el && el.getClientRects().length > 0;
     const tick = () => wvT.sleep(80);   // fixed-wait: the grid's relayout.
+    /** The left column's width: its box holds the page's margin too (people-colscroll.ts). */
+    const colW = () => box(prof()).width - parseFloat(win.getComputedStyle(prof()).paddingInlineStart);
     const cardsShown = () => Array.from(prof().querySelectorAll(".wv-pp-sec")).filter(shown).length;
     const folded = () => tracks().hasAttribute("data-wv-pp-colfold");
     const dbl = async (h) => { h.dispatchEvent(new win.MouseEvent("dblclick", { bubbles: true, cancelable: true, button: 0, detail: 2 })); await tick(); };
@@ -162,7 +164,7 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
         assert.strictEqual(b.getAttribute("aria-expanded"), "true");
         assert.strictEqual(b.getAttribute("tooltiptext"), "Hide the details pane");
         assert.include(win.getComputedStyle(b).listStyleImage, "20/universal/sidebar.svg", "Zotero's pane-toggle drawing");
-        const at = box(b), w0 = box(prof()).width, line = box(sub()).height;
+        const at = box(b), w0 = colW(), line = box(sub()).height;
         assert.isAtMost(line, 24, "the toggle adds no height of its own: " + line);
         const ic = box(b.querySelector(".toolbarbutton-icon") || b), sr = box(sub());
         assert.isAtMost(Math.abs((ic.top + ic.bottom) / 2 - (sr.top + sr.bottom) / 2), 0.5, "centred on the line");
@@ -182,7 +184,7 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
         b.doCommand();
         await tick();
         assert.isFalse(folded());
-        assert.approximately(box(prof()).width, w0, 1, "its width before");
+        assert.approximately(colW(), w0, 1, "its width before");
     });
 
     it("Enter and Space on the focused toggle do the same, the focus kept", async function () {
@@ -198,7 +200,7 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
     it("the columns' handle: a double-click folds, a second one brings the kept width back; its tooltip says which", async function () {
         const tr = box(tracks());
         await drag(colH(), tr.left + 0.4 * (tr.width - 16) + 8, null);
-        const kept = Zotero.Prefs.get("weavero.people.split"), w = box(prof()).width;
+        const kept = Zotero.Prefs.get("weavero.people.split"), w = colW();
         assert.approximately(Number(kept), 400, 5, "dragged to 40 %");
         assert.strictEqual(colH().getAttribute("title"), "Drag to resize · double-click to collapse");
         await dbl(colH());
@@ -208,7 +210,7 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
         assert.isAtLeast(box(colH()).left, box(top()).left, "inside the page");
         await dbl(colH());
         assert.isFalse(folded(), "back");
-        assert.approximately(box(prof()).width, w, 1, "at its width");
+        assert.approximately(colW(), w, 1, "at its width");
         assert.strictEqual(Zotero.Prefs.get("weavero.people.split"), kept, "the split kept");
     });
 
@@ -216,12 +218,12 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
         const x = box(tracks()).left;
         await drag(colH(), x + 200, null);
         assert.isFalse(folded(), "200 px: the floor");
-        assert.approximately(box(prof()).width, 280, 2);   // the split is kept in thousandths of the width
+        assert.approximately(colW(), 280, 2);   // the split is kept in thousandths of the width
         await drag(colH(), x + 40, null);
         assert.isTrue(folded(), "40 px: folded");
         await drag(colH(), x + 500, null);
         assert.isFalse(folded(), "dragged out");
-        assert.approximately(box(prof()).width, 492, 2, "where it was let go");
+        assert.approximately(colW(), 492, 2, "where it was let go");
         Services.prefs.clearUserPref(PRE + "split");
         await redraw();
     });
@@ -231,7 +233,7 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
         await drag(colH(), t.left + 500, null);
         assert.isTrue(Services.prefs.prefHasUserValue(PRE + "split"), "moved away");
         await drag(colH(), mid + 6, null);
-        assert.approximately(box(prof()).width, box(mainT()).width, 1, "two halves");
+        assert.approximately(colW(), box(mainT()).width, 1, "two halves");
         assert.isFalse(Services.prefs.prefHasUserValue(PRE + "split"), "the pref at its default");
         const whole = () => box(top()).height + box(pubs()).height, y = box(top()).top;
         await drag(rowH(), null, y + 0.7 * whole());
@@ -460,10 +462,12 @@ describe("Weavero — Researchers: the page's left column and its top half fold 
                 assert.isAtMost(Math.abs((c.left + c.right) / 2 - (box(page()).left + box(page()).right) / 2), 1, what + ": in the middle");
                 assert.approximately(box(rowH()).left, box(page()).left, 1, what + ": the line from the page's one side");
                 assert.approximately(box(rowH()).right, box(page()).right, 1, what + ": to the other");
-                top().scrollTop = top().scrollHeight;
-                const last = Math.max(...Array.from(top().children).filter(shown).map((e) => box(e).bottom));
+                // What scrolls: each column where they are side by side, else the part. A column's own box ends at the line.
+                const cols = Array.from(top().querySelectorAll(".wv-pp-track-profile, .wv-pp-overview")).filter((e) => shown(e) && win.getComputedStyle(e).overflowY === "auto"), parts = cols.length ? cols : [top()];
+                for (const e of parts) e.scrollTop = e.scrollHeight;
+                const last = Math.max(...parts.flatMap((p) => Array.from(p.children)).filter(shown).map((e) => box(e).bottom));
                 assert.isAtLeast(c.top, last - 0.5, what + ": under the last line above");
-                top().scrollTop = 0;
+                for (const e of parts) e.scrollTop = 0;
                 assert.isAtMost(page().scrollWidth, page().clientWidth + 1, what + ": no sideways overflow");
             }
         }

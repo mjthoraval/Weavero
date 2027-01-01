@@ -24,7 +24,9 @@ describe("Weavero — Researchers: the overview's lists show as many as the page
     const scroller = (k) => block(k).querySelector(".wv-pp-wkscroll");
     const box = (e) => e.getBoundingClientRect();
     const plot = () => Number(host().getAttribute("data-wv-pp-plot"));
-    const free = () => box(top()).top + top().clientHeight - 12 - (box(track()).bottom + top().scrollTop);
+    /** What scrolls the Overview: its column, or in one column the whole part. */
+    const part = () => { const o = q(".wv-pp-overview"); return o && win.getComputedStyle(o).overflowY === "auto" ? o : top(); };
+    const free = () => { const p = part(), end = p === top() ? track() : p.lastElementChild; return box(p).top + p.clientHeight - 12 - (box(end).bottom + p.scrollTop); };
     /** How many lines a list takes: the rows of its first column. */
     const lines = (k) => { const x = box(rows(k)[0]).left; return rows(k).filter((r) => Math.abs(box(r).left - x) < 1).length; };
     const state = () => [plot(), rows("venues").length, rows("collections").length];
@@ -159,7 +161,7 @@ describe("Weavero — Researchers: the overview's lists show as many as the page
     it("three heights: none to spare, today's lists and chart; some, the chart; much, the chart and more lines", async function () {
         await heightTo(200);
         assert.deepEqual(state(), [30, 8, 8], "low");
-        assert.isAbove(top().scrollHeight, top().clientHeight, "it scrolls");
+        assert.isAbove(part().scrollHeight, part().clientHeight, "it scrolls");
         linesLow = { venues: lines("venues"), collections: lines("collections") };
         const full = Math.ceil(200 - free());   // the height at which all fits at the lowest.
         await heightTo(full + 24);

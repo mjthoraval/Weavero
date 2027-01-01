@@ -45,6 +45,8 @@ describe("Weavero — Researchers: the edit mode without the publications pane",
                     venue: "Journal of Imaginary Flows", authors: ["Ada Editpub"], nAuthors: 1, type: "journalArticle", volume: "", issue: "", pages: "", cited: i })) });
         }
         rec.lines.push(...Array.from({ length: 24 }, (_x, i) => ({ fact: "web", value: "https://ep" + i + ".example/", source: "me", status: "chosen", date: "2026-12-20" })));
+        // A left column longer than its place, in a low window too: it scrolls by itself (people-colscroll.ts).
+        rec.custom = Array.from({ length: 30 }, (_x, i) => ({ id: "f" + i, label: "Field " + (i + 1), value: "Value " + (i + 1) }));
         await wv._wvPeopleSave([rec, other]);
         stub("_wvPeopleClipText", () => () => "");
     });
@@ -74,7 +76,8 @@ describe("Weavero — Researchers: the edit mode without the publications pane",
             assert.strictEqual(q(".wv-pp-bpane .wv-pp-wtable .row.selected").textContent, name);
             table().scrollTop = 40;   // The paper stays in view: the list draws only the rows in it.
             await wvT.sleep(150);   // fixed-wait: the table's own scroll handler.
-            const ptop = q(".wv-pp-ptop");
+            // In a window of one column (the runner's own) the whole part scrolls, else each column.
+            const part = () => [".wv-pp-ptop", ".wv-pp-track-profile"].map(q).find((e) => win.getComputedStyle(e).overflowY === "auto"), ptop = part();
             ptop.scrollTop = 60;
             const was = { split: main().getAttribute("data-wv-pp-psplit"), list: table().scrollTop, top: ptop.scrollTop, search: search.value };
             assert.isAbove(was.list, 30, "the list scrolled");
@@ -92,9 +95,9 @@ describe("Weavero — Researchers: the edit mode without the publications pane",
             assert.strictEqual(q(".wv-pp-bpane .wv-pp-wtable .row.selected").textContent, name, "the same paper");
             assert.deepEqual({ split: main().getAttribute("data-wv-pp-psplit"), search: q("[data-wv-pp-wsearch]").value }, { split: was.split, search: was.search });
             assert.closeTo(table().scrollTop, was.list, 1, "the list where it was");
-            const back = () => Math.abs(q(".wv-pp-ptop").scrollTop - was.top) <= 1;
+            const back = () => Math.abs(part().scrollTop - was.top) <= 1;
             await wvT.waitFor(() => (back() ? true : null), 2000, 30);
-            assert.closeTo(q(".wv-pp-ptop").scrollTop, was.top, 1, "the upper part where it was");
+            assert.closeTo(part().scrollTop, was.top, 1, "the upper part where it was");
             assert.deepEqual([matched, asked], [0, 0], "nothing matched, nothing looked up");
             while (undo.length > undoAt) undo.pop()();
         });

@@ -2378,7 +2378,8 @@ weavero-lf-sort-short = { $field ->
         [paper] Paper
         [set] Count
         [year] Year
-        [cited] Cited
+        [cited] By yours
+        [total] By all
         [relevance] Relevance
         [title] Title
         [author] Author
@@ -2396,6 +2397,7 @@ weavero-lf-sort =
         [set] Count
         [year] Year
         [cited] Cited in your libraries
+        [total] Cited in all (OpenAlex)
         [relevance] Relevance
         [title] Title
         [author] First author
@@ -2418,6 +2420,38 @@ weavero-lf-sort-dir =
         [lessrel] Least relevant first
         [az] A to Z
        *[za] Z to A
+    }
+# At the end of each line of a list sorted by a count: the tooltip of the number. Its first line, how many of your papers cite it ($state:
+# none -- it is in none of your libraries).
+weavero-lf-n-yours =
+    { $state ->
+        [none] Not in your libraries: how many of your papers cite it is not counted.
+       *[counted] { $count ->
+            [1] Cited by { $count } paper in your libraries
+           *[other] Cited by { $count } papers in your libraries
+        }
+    }
+# Its second: OpenAlex's count, and the day it was read (YYYY-MM-DD).
+weavero-lf-n-total =
+    { $count ->
+        [1] Cited once in all (OpenAlex, { $date })
+       *[other] Cited { $count } times in all (OpenAlex, { $date })
+    }
+# Or why it is not known (the other reasons: weavero-conn-total-unknown). list: the paper is not in OpenAlex’s list of the citing papers.
+# old: that list was kept from before it had these numbers; “Ask Again” is weavero-citedby-again.
+weavero-lf-n-why =
+    { $why ->
+        [failed] Citations in all: OpenAlex did not answer.
+        [old] Citations in all: not known yet for this list. “Ask Again” gets them.
+       *[list] Citations in all: not known, it is not in OpenAlex’s list of citing papers.
+    }
+# Then, when no number of the list is known.
+weavero-lf-n-order = The list is in the order of the paper.
+# The name of the order is weavero-lf-sort’s; the setting’s, the one in Weavero’s settings.
+weavero-lf-n-again =
+    { $why ->
+        [failed] Choose “Cited in all (OpenAlex)” again to ask again.
+       *[click] Choose “Cited in all (OpenAlex)” again to ask for this paper: “Ask OpenAlex for citing papers automatically” is off.
     }
 # Sorted by relevance: said in the chip's tooltip and in the menu entry's -- while the scores are computed; when
 # OpenAlex has more papers than the list has loaded ($listed of $count); when some papers' abstracts were not asked
@@ -3423,6 +3457,17 @@ weavero-scope-toggle-hint = { $state ->
         [hidden] These are hidden · click: show them
        *[off] Click: show only these · Alt+click: hide these
     }
+# The row of item types of a researcher’s page and of Library Overview (src/modules/type-row.ts): the few most frequent as buttons, then More, a menu of
+# all of them, whose first entry shows all (-all). -add, -box: the last lines of the tooltips; $platform: mac or other. -todo-tip: of the menu To Complete.
+weavero-type-row-more = More
+weavero-type-row-more-tip = All types, with how many there are
+weavero-type-row-all = All Types
+weavero-type-row-add = { $platform ->
+        [mac] ⌘-click
+       *[other] Ctrl+click
+    }: show this one too, or leave it out again
+weavero-type-row-box = A click on its box does the same
+weavero-type-row-todo-tip = What is missing, and in how many papers
 # What a count counts. $prep names the section: on (Tags and Related: the
 # tags and relations ON the item), in (Item Links: the links written IN
 # it), to (Backlinks: the links pointing TO it). $count: the number shown.
@@ -7450,14 +7495,6 @@ weavero-people-scope-sum =
         [epmclib] From Europe PMC and in your libraries: { $count }
        *[epmc] Only from Europe PMC: { $count }
     }
-# The item types beside the three chips: the button "+N" for those without a button of their own ($all: yes -- none has one),
-# then the names with their counts, then what a click does. Also the name of the menu it opens under itself.
-weavero-people-scope-types =
-    { $all ->
-        [yes] Types
-       *[no] More types
-    }
-weavero-people-scope-types-hint = Click: a menu to choose them
 # When OpenAlex has more works than were read ($read of $total, back to $year): in the tooltips of All (then "Listed"), Only on
 # OpenAlex, the legend and the lists' headings, and in the chart's name for a screen reader.
 weavero-people-scope-listed = { $read } of OpenAlex’s { $total } publications were read, back to { $year }: the older ones are not counted here.

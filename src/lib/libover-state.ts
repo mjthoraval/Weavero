@@ -10,7 +10,7 @@ import { wvScopeNext, wvScopePass, wvTileNext } from "./scope-chip";
 import type { WvScopeState } from "./scope-chip";
 import type { WvTriHow } from "./tri-state";
 
-type Part = Pick<WvLoCounting, "state" | "look" | "saved" | "click" | "others" | "othersOn" | "years" | "picks" | "drop" | "clear" | "position" | "counts" | "posWord">;
+type Part = Pick<WvLoCounting, "state" | "look" | "saved" | "click" | "turn" | "others" | "othersOn" | "years" | "picks" | "drop" | "clear" | "position" | "counts" | "posWord">;
 type Valued = WvLoList | WvLoSmall;
 const VALUED: readonly Valued[] = [...WV_LO_LISTS, ...WV_LO_SMALL];
 const ORDERS: readonly WvLoOrder[] = ["n", "cited", "name"];
@@ -154,6 +154,14 @@ function click(st: WvLoState, group: Valued, key: string, alt: boolean): WvLoSta
     return withOf(st, group, other && next.inc.includes(key) ? { inc: next.inc.filter((k) => k !== other), exc: next.exc } : next);
 }
 
+/** One control, one rule on every page (modules/type-row.ts; MJT 2026-12-30: "I would expect switching rather than adding, with adding done by
+ *  Ctrl+click"): a click shows only this one, the same again lets go of it; `add` is what a second click does elsewhere here. */
+function turn(st: WvLoState, group: WvLoSmall, key: string, how: { alt: boolean; add: boolean }): WvLoState {
+    const { inc, exc } = st.of[group], alone = !inc.length || (inc.length === 1 && inc[0] === key);
+    if (how.alt || how.add || alone || exc.includes(key)) return click(st, group, key, how.alt);
+    return withOf(st, group, { inc: [key], exc: [] });
+}
+
 const ARTICLE = "journalArticle";
 const othersOn = (st: WvLoState): boolean => st.of.type.inc.includes(ARTICLE) && st.of.type.exc.includes(WV_LO_REVIEW);
 function others(st: WvLoState): WvLoState {
@@ -162,6 +170,6 @@ function others(st: WvLoState): WvLoState {
 }
 
 export const wvLoState: Part = {
-    state, look, saved, click, others, othersOn, years, picks, drop, position, counts, posWord,
+    state, look, saved, click, turn, others, othersOn, years, picks, drop, position, counts, posWord,
     clear: (st) => ({ ...state(), pos: st.pos }),
 };

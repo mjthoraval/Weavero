@@ -184,6 +184,178 @@ describe("Weavero — an edit under a filter leaves every other paper in the lis
         });
     }
 
+    // After an edit come the edit's own passes, and one because the list was drawn again. On a slow computer that one came first, knew of
+    // no edit, and a paper listed for its file alone was no longer selected (2027-01-01). Here it comes first every time.
+    const redrawFirst = async (/** @type {(before: () => number) => Promise<void>} */ then) => {
+        const own = Object.getOwnPropertyDescriptor(wv, "_applyItemsListFilter"), apply = wv._applyItemsListFilter;
+        let n = 0;
+        wv._applyItemsListFilter = function (...a) {
+            if (wv._wvInLadderPass === 0) {
+                n++;
+                wv._wvInLadderPass = null;
+                try { apply.call(wv); }
+                finally { Object.assign(wv, { _wvInLadderPass: 0, _wvLastApplySig: null, _filterApplying: false, _suppressTreeObserverUntil: 0 }); }
+            }
+            return apply.apply(wv, a);
+        };
+        try { await then(() => n); }
+        finally { if (own) Object.defineProperty(wv, "_applyItemsListFilter", own); else delete wv._applyItemsListFilter; }
+    };
+    const FILES = { attachmentFileType: ["attachmentPDF"] }, noteOn = async (p) => { const x = new Zotero.Item("note"); x.libraryID = p.libraryID; x.parentID = p.id; x.setNote("<p>invented</p>"); await x.saveTx({ skipSelect: true }); return x; };   // else Zotero selects it, over a search
+    // Over a search a paper found by its own title is no dimmed row: here these are found by a link of theirs alone.
+    const LINKS = { attachmentFileType: ["attachmentWebLink"] }, found = (p) => Z.Attachments.linkFromURL({ url: "https://example.org/found", parentItemID: p.id, title: "link three " + WORD });
+    for (const search of [false, true]) {
+        const over = search ? " over a search" : ", no search", given = search ? [8, 14, 20] : PDFS, [beside, chosen] = given.slice(1 - Number(search));
+        it("the list drawn again before the edit's own passes: the paper selected stays so while it is listed, a filter on files" + over, async function () {
+            const files = [], notes = [];
+            try {
+                for (const n of given) files.push(search ? await found(papers[n]) : await wvT.createTestPDFItem("wv-rows-" + n, { parentItemID: papers[n].id }));
+                notes.push(await noteOn(papers[beside]));
+                await wvT.sleep(4200);   // fixed-wait: every pass after what was made is over
+                wv._wvRecentlyAddedItemIDs.clear();
+                if (search) await type(WORD);
+                await filter(search ? LINKS : FILES);
+                iv.selection.select(place(papers[chosen])); await resting();
+                const right = [String(chosen)];
+                assert.deepEqual(picked(), right, "fixture: selected");
+                await redrawFirst(async (before) => {
+                    // The erased note comes first: over a search Zotero makes its rows anew for an edit, not for that.
+                    for (const [what, how] of /** @type {[string, () => Promise<any>][]} */ ([["a note of another paper erased", () => notes[0].eraseTx()], ["a tag on another paper", async () => { papers[0].addTag("wv redraw " + Date.now()); await papers[0].saveTx(); }],
+                        ["a note added to it", async () => { notes.push(await noteOn(papers[chosen])); }], ["that note erased", () => notes[1].eraseTx()]])) {
+                        const seen = new Set(), n = before();
+                        await watched(how, () => { seen.add(picked().join()); });
+                        assert.isAbove(before(), n, "fixture: the redraw's pass came first, " + what);
+                        assert.deepEqual([[...seen], picked()], [right, right], what);
+                    }
+                    await watched(() => files[given.indexOf(chosen)].eraseTx(), () => {});
+                    assert.deepEqual([place(papers[chosen]), picked()], [-1, []], "its file erased: not listed, not selected, and nothing in its place");
+                });
+            }
+            finally {
+                await closed(); await wvT.erase(...files, ...notes);
+                await wvT.sleep(4200);   // fixed-wait: every pass after the erased ones is over
+            }
+        });
+    }
+    it("after an edit, another filter, another search or the same filter set again still take the selection off a paper listed for its file alone", async function () {
+        const held = [];
+        try {
+            for (const n of [8, 14, 20]) held.push(await found(papers[n]));
+            await wvT.sleep(4200);   // fixed-wait: every pass after what was made is over
+            wv._wvRecentlyAddedItemIDs.clear();
+            for (const [what, then] of /** @type {[string, () => Promise<void>][]} */ ([
+                ["another filter", () => filter({ attachmentFileType: ["attachmentWebLink", "attachmentPDF"] })], ["another search", () => type(WORD.slice(0, -1))],
+                ["the same filter set again", async () => {
+                    wv._wvWithFilterWin(win, () => wv._clearAllFilters()); await resting();
+                    iv.selection.select(place(papers[14])); await resting();
+                    assert.deepEqual(picked(), ["14"], "fixture: selected, no filter");
+                    await filter(LINKS);
+                }]])) {
+                await type(WORD); await filter(LINKS);
+                iv.selection.select(place(papers[14])); await resting();
+                await watched(async () => { papers[0].addTag("wv rule " + Date.now()); await papers[0].saveTx(); }, () => {});
+                assert.deepEqual(picked(), ["14"], "fixture: selected after an edit, before " + what);
+                await then();
+                assert.deepEqual([place(papers[14]) >= 0, picked()], [true, []], what);
+                wv._wvWithFilterWin(win, () => wv._clearAllFilters()); await resting();
+            }
+        }
+        finally {
+            await closed(); await wvT.erase(...held);
+            await wvT.sleep(4200);   // fixed-wait: every pass after the erased ones is over
+        }
+    });
+
+    it("after an edit, another collection with the same filter, and back: nothing is selected that was not chosen there, no search", async function () {
+        const files = [], other = new Zotero.Collection({ name: "Wv edit rows three", libraryID: Zotero.Libraries.userLibraryID });
+        const tag = async (n) => { papers[n].addTag("wv there and back " + Date.now()); await papers[n].saveTx(); };
+        const go = async (c, what) => {
+            const seen = new Set();
+            await ZP.collectionsView.selectCollection(c.id);
+            iv = ZP.itemsView; rp = iv.rowProvider; await iv.waitForLoad();
+            // On a slow computer the list of before may still be there. Paper 0 has a file, and is in the first collection only.
+            const shown = () => (iv.collectionTreeRows || [iv.collectionTreeRow]).some((r) => r && r.ref && r.ref.id === c.id) && place(papers[12]) >= 0 && (place(papers[0]) >= 0) === (c === coll);
+            assert.isOk(await wvT.waitFor(() => shown() || null, 20000, 50), "fixture: the list of " + what);
+            await watched(async () => {}, () => { seen.add(picked().join()); });
+            assert.deepEqual([[12, 18, 1].map((n) => place(papers[n]) >= 0), [...seen]], [[true, true, false], [""]], what + ": the two papers with a file are listed, the book is not, nothing is selected");
+        };
+        try {
+            await other.saveTx({ skipSelect: true });   // Zotero chooses a new collection by itself: the papers below are to be chosen in the first one
+            for (const n of [1, 12, 18]) { papers[n].addToCollection(other.id); await papers[n].saveTx(); }
+            for (const n of PDFS) files.push(await wvT.createTestPDFItem("wv-rows-" + n, { parentItemID: papers[n].id }));
+            await wvT.sleep(4200);   // fixed-wait: every pass after what was made is over
+            wv._wvRecentlyAddedItemIDs.clear();
+            await filter(FILES);
+            for (const [chosen, edited, to, what] of /** @type {[number, number, any, string][]} */ ([[12, 0, other, "the other collection"], [18, 12, coll, "back"], [12, 18, other, "the other one again"]])) {
+                iv.selection.select(place(papers[chosen])); await resting();
+                await watched(() => tag(edited), () => {});
+                assert.deepEqual(picked(), [String(chosen)], "fixture: selected after an edit, before " + what);
+                assert.notEqual(ZP.getSelectedCollection().id, to.id, "fixture: chosen in the collection of before " + what);
+                await go(to, what);
+            }
+        }
+        finally {
+            await ZP.collectionsView.selectCollection(coll.id);
+            iv = ZP.itemsView; rp = iv.rowProvider; await iv.waitForLoad(); await resting();
+            await closed(); await wvT.erase(...files);
+            if (other.id) await other.eraseTx();
+            await wvT.sleep(4200);   // fixed-wait: every pass after the erased ones is over
+        }
+    });
+
+    // Zotero takes rows out and puts them in by their numbers in the whole list, and waits once meanwhile. A pass of the filter just then would
+    // select by those numbers, which are read among the rows shown afterwards: another paper. Nothing known asks for one there; here `ask` does.
+    /** Paper 18 moves; `ask` is called once, while Zotero works on its rows; `soon` in the next task. Gives back the passes done within that work and by then. */
+    const atWork = async (/** @type {() => void} */ ask, /** @type {() => void} */ soon = () => {}) => {
+        await iv.collapseAllRows(); await filter(JOURNAL);
+        iv.selection.select(place(papers[12])); await resting();
+        assert.deepEqual(picked(), ["12"], "fixture: selected");
+        const own = Object.getOwnPropertyDescriptor(iv, "_refreshPromise"), ownIn = Object.getOwnPropertyDescriptor(wv, "_applyItemsListFilterInner"), inner = wv._applyItemsListFilterInner;
+        let promise = iv._refreshPromise, asked = 0, done = 0, within = -1, then = -1;
+        /** @type {unknown} */
+        let wrong = null;
+        wv._applyItemsListFilterInner = function (...a) { done++; return inner.apply(this, a); };
+        Object.defineProperty(iv, "_refreshPromise", { configurable: true, enumerable: true, set(p) { promise = p; }, get() {
+            if (asked || !rp._wvRowsHeld) return promise;
+            return { then: (/** @type {() => void} */ go) => {
+                asked++; done = 0;
+                try { wv._wvWithFilterWin(win, () => { wv._suppressTreeObserverUntil = 0; wv._filterApplying = false; wv._wvLastApplySig = null; ask(); }); } catch (x) { wrong = x; }
+                within = done;
+                // The next task: the passes that follow an edit come 350 ms after it.
+                win.setTimeout(() => { then = done; try { soon(); } catch (x) { wrong = wrong || x; } }, 0);
+                go();
+            } };
+        } });
+        try {
+            const seen = new Set();
+            await watched(() => moved(papers[18]), () => { seen.add(picked().join()); });
+            if (wrong) throw wrong;
+            assert.equal(asked, 1, "fixture: asked while Zotero worked on its rows");
+            assert.deepEqual([[...seen], picked()], [["12"], ["12"]], "the paper selected; passes within: " + within);
+            return [within, then];
+        }
+        finally {
+            if (own) Object.defineProperty(iv, "_refreshPromise", Object.assign({}, own, "value" in own ? { value: promise } : {})); else delete iv._refreshPromise;
+            if (ownIn) Object.defineProperty(wv, "_applyItemsListFilterInner", ownIn); else delete wv._applyItemsListFilterInner;
+        }
+    };
+    it("a pass asked while Zotero works on its rows by number waits for the end of that, and is then done once: the paper selected stays the one", async function () {
+        const passes = await atWork(() => {
+            wv._applyItemsListFilter();
+            wv._suppressTreeObserverUntil = 0; wv._filterApplying = false;
+            wv._applyItemsListFilter({ cascade: true });
+        });
+        assert.deepEqual(passes, [0, 1], "passes done within that work, and right after it");
+        assert.deepEqual(state(false), FINE, "the list");
+    });
+    it("the filter switched off while Zotero works on its rows by number: the whole list is back in the next task, the paper selected stays the one", async function () {
+        let shown = null;
+        await atWork(() => wv._clearAllFilters(), () => { shown = [!!rp._wvOrigGetRow, rp.getRowCount(), rp._rows.length]; });
+        assert.deepEqual(shown, [false, rp._rows.length, rp._rows.length], "in the next task: still narrowed, the rows shown, Zotero's rows");
+        const tops = Array.from({ length: rp.getRowCount() }, (_, n) => rp.getRow(n)).filter((r) => !r.level).map((r) => name(r.ref.id)).sort();
+        assert.deepEqual(tops, papers.filter((p) => !p.deleted).map((p) => name(p.id)).sort(), "every paper is listed");
+    });
+
     // The repair above puts the selection right each time Zotero makes its rows anew. What is drawn meanwhile is none of its business.
     it("another collection, another search, no search, a paper added: a filter on files draws its papers, none goes missing meanwhile", async function () {
         const files = [], other = new Zotero.Collection({ name: "Wv edit rows two", libraryID: Zotero.Libraries.userLibraryID });
@@ -198,7 +370,8 @@ describe("Weavero — an edit under a filter leaves every other paper in the lis
             for (const n of [0, 1, 6, 7]) { papers[n].addToCollection(other.id); await papers[n].saveTx(); }
             const turns = /** @type {[string, () => Promise<any>, number[]][]} */ ([
                 ["another collection", () => ZP.collectionsView.selectCollection(other.id), [0, 6]],
-                ["another search", async () => { box.value = "12 " + WORD; await ZP.search(true); }, [12]],
+                // The words together: 12 alone is also in the clock's digits, which other cases put in tags.
+                ["another search", async () => { box.value = '"row 12" ' + WORD; await ZP.search(true); }, [12]],
                 ["no search", async () => { box.value = ""; await ZP.search(true); }, PDFS],
                 ["a paper added", async () => {
                     more = await wvT.createItem("journalArticle", { title: "Wv row 77 " + WORD }); more.addToCollection(coll.id); await more.saveTx();

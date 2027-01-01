@@ -13,7 +13,7 @@ function row(d: Draw, order: number): WvLfRow & { words: string[] } {
     const words = d.some(WORDS, 4), title = d.of(["", "aa", "ab", "b"]);
     return {
         words, hay: wvLfFold(words.join("\n")), year: d.of([0, 1999, 2015, 2016, 2020]), type: d.of(TYPES), pdf: d.yes(), lib: d.yes(),
-        added: d.of([0, 5, 6]), cites: d.int(0, 2), order, title, first: d.of(["", "li", "wu"]), rel: d.of([-1, 0, 50]), set: d.int(0, 2), tie: d.of([0, 1]),
+        added: d.of([0, 5, 6]), cites: d.int(-1, 2), total: d.of([undefined, -1, 0, 3, 40]), order, title, first: d.of(["", "li", "wu"]), rel: d.of([-1, 0, 50]), set: d.int(0, 2), tie: d.of([0, 1]),
     };
 }
 const rowsOf = (d: Draw) => d.list((i) => row(d, i), 12);
@@ -47,7 +47,8 @@ describe("generated: a list filtered and sorted (lib/list-filter)", () => {
 
     /** What a row has in a column: null when nothing is known (such rows stand last, in both directions). */
     const VALUE: Record<Exclude<WvLfField, "mine" | "paper">, (r: WvLfRow) => number | string | null> = {
-        year: (r) => r.year || null, added: (r) => r.added || null, cited: (r) => r.cites, set: (r) => r.set || 0,
+        year: (r) => r.year || null, added: (r) => r.added || null, cited: (r) => (r.cites >= 0 ? r.cites : null), set: (r) => r.set || 0,
+        total: (r) => (r.total !== undefined && r.total >= 0 ? r.total : null),
         relevance: (r) => (r.rel !== undefined && r.rel >= 0 ? r.rel : null), title: (r) => r.title || null, author: (r) => r.first || null,
     };
     holds("sorted by a column: each row in its place beside the next, and the unknown ones last", (d) => ({

@@ -26,15 +26,22 @@ describe("Weavero — the page of the Library Overview", function () {
         if (!w) return;
         assert.isOk(await wvT.waitFor(() => box().clientWidth === w && /** @type {any} */ (view()).drawn.box === w && Math.abs(/** @type {any} */ (view()).drawn.body - (h - 108)) < 8, 8000, 30), "a page of " + w + " x " + h + ": " + JSON.stringify([/** @type {any} */ (view()).drawn, box().clientHeight]));
     };
-    /** The page's letters a little larger, until the tiles of the list `l` are under its name: in a page of one width it is the computer's letters
-     *  that decide (GitHub's Windows, 2027-01-01: narrower, the tiles beside the name at 900 px). The size goes back after each case. */
-    const underName = (l) => {
-        const was = parseFloat(win.getComputedStyle(box()).fontSize), there = () => !!list(l).querySelector(".wv-lo-cap > .wv-lo-tiles");
-        for (let i = 1; i <= 12 && !there(); i++) { box().style.fontSize = was + i / 4 + "px"; view().relook({}); }
-        assert.isTrue(there(), "under the name of " + l + ", letters of " + was + " px made " + (box().style.fontSize || "no larger"));
+    /** The tiles of the list `l` put under its name, whatever the letters of the computer are (GitHub's Windows, 2027-01-01: narrower). Beside the name
+     *  while there is room: the list then has more names (`has`, wvLoFilled's), whose number takes it. In the menu of the order, without room under
+     *  the name: the page is then a little wider. */
+    const underName = async (l, has) => {
+        const at = () => (list(l).querySelector(".wv-lo-cap > .wv-lo-tiles") ? "under" : list(l).querySelector(".wv-lo-list-head > .wv-lo-tiles") ? "beside" : "menu"), way = [];
+        for (let i = 0; i < 40 && at() !== "under"; i++) {
+            way.push(at());
+            if (at() === "beside") has[l] *= 10; else await roomy(box().clientWidth + 40, 965);
+            view().relook({});
+        }
+        assert.strictEqual(at(), "under", "the tiles of " + l + ": " + way.join(", ") + "; " + has[l] + " names, a page of " + box().clientWidth + " px");
     };
     const chips = () => $$(".wv-lo-line [data-wv-said]").map((c) => c.querySelector(".wv-chip-value").textContent + (c.hasAttribute("data-excluded") ? " hidden" : ""));
-    const shown = () => count().replace(/ papers?.*$/, ""), chip = (g, k) => $(g === "type" || g === "todo" ? '.wv-lo-kinds [data-wv-lo-group="' + g + '"] [data-wv-lo-key="' + k + '"]' : '.wv-lo-legend [data-wv-lo-g="' + g + '"][data-wv-lo-k="' + k + '"]'), clear = () => $(".wv-lo-line .wv-chosen-clear"), titles = () => $$(".wv-lo-pvt .row[data-wv-lo-paper]").map((r) => r.dataset.wvLoPaper);
+    const shown = () => count().replace(/ papers?.*$/, ""), chip = (g, k) => $(g === "type" || g === "todo" ? '.wv-lo-kinds [data-wv-lo-group="' + g + '"] > .wv-scope-count[data-wv-ty="' + k + '"]' : '.wv-lo-legend [data-wv-lo-g="' + g + '"][data-wv-lo-k="' + k + '"]'), clear = () => $(".wv-lo-line .wv-chosen-clear"), titles = () => $$(".wv-lo-pvt .row[data-wv-lo-paper]").map((r) => r.dataset.wvLoPaper);
+    /** The row of the item types, or of what is to be completed, as it was last drawn; one of its entries pressed, in its menu or not. */
+    const kindsOf = (g) => /** @type {any} */ (view()).kinds.rows[g], turn = (g, k, o = {}) => kindsOf(g).part.pick(k, { alt: !!o.alt, add: !!o.add }), entry = (g, k) => kindsOf(g).part.entries.find((e) => e.key === k);
     /** A tile of the head of a list (its mark), and what it shows of its state. */
     const tile = (at) => $('.wv-lo-tiles [data-wv-lo-at="' + at + '"]'), lit = (l) => Array.from(list(l).querySelectorAll(".wv-lo-tiles > .wv-filter-opt")).map((b) => b.textContent + (b.dataset.selected ? " shown" : b.dataset.excluded ? " hidden" : "") + " " + b.getAttribute("aria-pressed"));
     /** The menu of the order of a list, open. */
@@ -149,7 +156,7 @@ describe("Weavero — the page of the Library Overview", function () {
         await roomy(1909, 965);
         const none = JSON.stringify(view().saved().st), last = () => list("au").querySelector(".wv-lo-left"), key = (el, o = {}) => el.dispatchEvent(new win.KeyboardEvent("keydown", Object.assign({ key: "Enter", bubbles: true, cancelable: true }, o)));
         /** @type {Array<[string, () => any]>} */
-        const all = [["a researcher", () => row("au", "Rin Okuwa")], ["a journal", () => row("jo", "Wv Foam Physics")], ["a collection", () => row("co", "Wv Near")], ["without a researcher", last], ["an item type", () => chip("type", "book")], ["reviews", () => chip("type", "review")], ["the legend", () => chip("pdf", "no")], ["First", () => tile("pos first")]];
+        const all = [["a researcher", () => row("au", "Rin Okuwa")], ["a journal", () => row("jo", "Wv Foam Physics")], ["a collection", () => row("co", "Wv Near")], ["without a researcher", last], ["an item type", () => chip("type", "book")], ["the legend", () => chip("pdf", "no")], ["First", () => tile("pos first")]];
         const out = (el) => el.dataset.wvLoChosen === "-1" || el.dataset.excluded === "true" || el.getAttribute("aria-pressed") === "mixed";
         for (const [what, el] of all) {
             assert.isOk(el(), "fixture: " + what);
@@ -158,7 +165,7 @@ describe("Weavero — the page of the Library Overview", function () {
             click(el());
             assert.deepEqual([JSON.stringify(view().saved().st), shown(), chips(), out(el())], [none, "6", [], false], what + ": back, nothing chosen");
         }
-        for (const [what, el] of [all[0], all[4], all[7]]) {
+        for (const [what, el] of [all[0], all[4], all[6]]) {
             el().focus();
             key(el(), { altKey: true });
             assert.isTrue(out(el()), what + ": crossed out by the keys");
@@ -167,7 +174,7 @@ describe("Weavero — the page of the Library Overview", function () {
         }
         // Reviews hidden among the articles chosen come back among them.
         click(chip("type", "journalArticle"));
-        click(chip("type", "review"), { altKey: true });
+        turn("type", "review", { alt: true });
         assert.strictEqual(shown(), "4 of 6");
         click(chip("type", "review"));
         assert.deepEqual([view().saved().st.of.type, shown()], [{ inc: ["journalArticle"], exc: [] }, "5 of 6"]);
@@ -311,15 +318,10 @@ describe("Weavero — the page of the Library Overview", function () {
         this.test.title += " [fr-FR 1280 right au: " + JSON.stringify(need) + "]";
         assert.deepEqual(cut, []);
         assert.deepEqual(idle, [], "under the name with room in the head, or in the menu with room under the name");
-        // At 1280 px below, a list is 295 px wide: enough in four languages, for both; in Spanish and French some are under the name, as in every
-        // language in the narrow lists; where even that line is too short, in the menu.
-        for (const w of ["en-US 1909 above au", "de 1909 above tag", "fr-FR 1909 right tag", "en-US 1909 above tag opened", "de 1909 above au opened", ...["en-US", "de", "it-IT", "zh-CN"].flatMap((x) => [x + " 1280 above au", x + " 1280 above tag"])]) assert.include(seen, w, "the tiles are in the head: " + seen.join(", "));
-        // The fonts of the systems differ: these are whole in each. The French authors at 1280 px are in the head or under it by a few px of
-        // them (`need`, in the title): never in the menu.
-        assert.include([...seen, ...under], "fr-FR 1280 right au", "in the menu: " + menu.join(", "));
-        // The German authors at 900 px are under it or in the menu by a few px of the fonts (a Mac's, 2027-01-01: in the menu): never in the head.
-        assert.include([...under, ...menu], "de 900 above au", "in the head: " + seen.join(", "));
-        for (const w of ["en-US 900 above au", "es-ES 1280 right au", "en-US 900 right tag"]) assert.include(under, w, "under the name: " + under.join(", ") + "; in the menu: " + menu.join(", "));
+        // The letters of the systems differ (a Mac's, GitHub's Windows, 2027-01-01): which of the three places a list of a narrower page takes is theirs to
+        // say, and `cut` and `idle` hold it to the first that has room. A page of 1909 px has room beside the name for all that is closed.
+        for (const w of ["en-US", "fr-FR", "de", "es-ES", "it-IT", "zh-CN"].flatMap((x) => [x + " 1909 above au", x + " 1909 above tag"]).concat("fr-FR 1909 right tag", "en-US 1909 above tag opened", "de 1909 above au opened")) assert.include(seen, w, "the tiles are in the head: " + seen.join(", "));
+        assert.isAbove(under.length, 0, "none under the name: " + seen.join(", "));
     });
 
     it("the order of a list; Enter on a row, the arrows between them, the focus kept", async function () {
@@ -374,7 +376,7 @@ describe("Weavero — the page of the Library Overview", function () {
             // Without room in the head the tiles are on the line under the name; in Compact the menu of the order has them, and its button says which.
             Object.assign(has, { tag: 36012 });
             await roomy(900, 965);
-            underName("tag");
+            await underName("tag", has);
             assert.deepEqual([!!list("tag").querySelector(".wv-lo-cap > .wv-lo-tiles"), lit("tag"), list("tag").querySelector(".wv-lo-pick").textContent], [true, ["Manual false", "Automatic shown true"], "Papers"]);
             view().relook({ dense: true, third: "tag" });
             const pick = () => list("tag").querySelector(".wv-lo-pick").textContent, state = () => view().saved().look.tags;
@@ -384,6 +386,7 @@ describe("Weavero — the page of the Library Overview", function () {
             // Each side of a tile is an entry of its own: the one without a mark takes the other's place.
             view().relook({ tags: { inc: [], exc: ["own"] } });
             assert.deepEqual([await take("tag", "tags-own", () => state().inc.length), pick(), state()], [["tags-not-own"], "Papers, Manual", { inc: ["own"], exc: [] }]);
+            Object.assign(has, { tag: 36012 });
             view().relook({ dense: false, third: "co", tags: { inc: ["auto"], exc: [] } });
             await roomy(1909, 965);
             click(row("tag", "wv auto"));
@@ -452,7 +455,7 @@ describe("Weavero — the page of the Library Overview", function () {
         assert.isOk(await wvT.waitFor(() => titles().length === 6, 8000, 50), "all six");
         const texts = (s) => $$(s).map((x) => x.textContent), page = () => ({ count: count(), papers: titles(), bar: texts(".wv-lo-line"), numbers: texts(".wv-lo-n"), bars: $$(".wv-lo-bar").map((x) => x.innerHTML), small: $$("svg.wv-lo-years-small").map((x) => x.innerHTML), legend: texts(".wv-lo-legend"), years: $$(".wv-lo-yr-slot").map((x) => ["data-wv-lo-years", "data-wv-lo-n", "data-wv-lo-state"].map((k) => x.getAttribute(k)).join()), state: view().saved().st });
         const year = () => $('.wv-lo-yr-slot[data-wv-lo-half="up"][data-wv-lo-years="2012-2012"]');
-        for (const [what, at, kind] of /** @type {Array<[string, () => any, any]>} */ ([["a researcher", () => row("au", "Mette Thoranel"), "type"], ["a journal", () => row("jo", "Wv Foam Physics"), "type"], ["a collection", () => row("co", "Wv Near"), "type"], ["a tag", () => row("tag", "wv rim"), "type"], ["an item type", () => chip("type", "book"), "type"], ["the reviews", () => chip("type", "review"), "type"], ["something to complete", () => chip("todo", "author"), "todo"], ["what no row holds", () => list("au").querySelector(".wv-lo-left"), "type"], ["a year", year, "type"], ["a color of the bars", () => chip("pdf", "no"), "type"]])) {
+        for (const [what, at, kind] of /** @type {Array<[string, () => any, any]>} */ ([["a researcher", () => row("au", "Mette Thoranel"), "type"], ["a journal", () => row("jo", "Wv Foam Physics"), "type"], ["a collection", () => row("co", "Wv Near"), "type"], ["a tag", () => row("tag", "wv rim"), "type"], ["an item type", () => chip("type", "book"), "type"], ["what no row holds", () => list("au").querySelector(".wv-lo-left"), "type"], ["a year", year, "type"], ["a color of the bars", () => chip("pdf", "no"), "type"]])) {
             view().relook({ kind });
             const was = page(), el = at(), r = el.getBoundingClientRect();
             for (const type of ["pointerover", "pointermove"]) el.dispatchEvent(new win.PointerEvent(type, { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
@@ -553,31 +556,35 @@ describe("Weavero — the page of the Library Overview", function () {
         assert.deepEqual(of([[2012, 2012]], []), ["2012"]);
     });
 
-    it("the tooltip of a type says what its click does: only these, these too, or instead", function () {
-        const tip = (k) => { chip("type", k).dispatchEvent(new win.PointerEvent("pointerover", { bubbles: true })); return chip("type", k).title; };
+    it("the tooltip of a type says what its click does: only this one whatever is chosen, with Ctrl this one too", function () {
+        const tip = (k) => chip("type", k).title;
         assert.match(tip("book"), /show only these/);
         click(chip("type", "journalArticle"));
-        assert.match(tip("book"), /show these too/);
-        assert.match(tip("review"), /show only these/, "in the place of the articles");
+        assert.match(tip("book"), /show only these/, "a click switches");
+        assert.match(tip("book"), /show this one too/);
         assert.match(tip("journalArticle"), /show all/);
         click(chip("type", "book"));
-        assert.match(tip("journalArticle"), /leave these out/);
-        assert.strictEqual(shown(), "6 of 6");
+        assert.deepEqual([shown(), view().saved().st.of.type.inc], ["1 of 6", ["book"]], "this one alone");
+        click(chip("type", "journalArticle"), Zotero.isMac ? { metaKey: true } : { ctrlKey: true });
+        assert.strictEqual(shown(), "6 of 6", "both");
+        click(clear());
     });
 
     it("reviews: a part of the articles, alone, hidden, in turn with them; the paper says why", async function () {
-        assert.strictEqual(chip("type", "journalArticle").nextElementSibling, chip("type", "review"), "beside the articles");
-        assert.strictEqual(chip("type", "review").querySelector(".wv-lo-n > b").textContent, "1");
-        click(chip("type", "review"));
-        assert.strictEqual(shown(), "1 of 6");
+        const keys = kindsOf("type").part.entries.map((e) => e.key);
+        assert.strictEqual(keys[keys.indexOf("journalArticle") + 1], "review", "under the articles");
+        assert.strictEqual(entry("type", "review").n, "1");
+        assert.isNull(chip("type", "review"), "no button of their own");
+        turn("type", "review");
+        assert.deepEqual([shown(), !!chip("type", "review")], ["1 of 6", true], "chosen, they have one");
         assert.deepEqual(rows("jo").map(name), ["Wv Rim Letters"], "the lists count it alone");
         assert.isOk(await wvT.waitFor(() => $(".wv-lo-pvt .wv-lo-prev"), 5000, 50), "said on its row");
         assert.match($(".wv-lo-pvt .wv-lo-prev").title, /title/);
         click(chip("type", "journalArticle"));
         assert.strictEqual(shown(), "5 of 6", "in its place, not beside it");
-        click(chip("type", "review"), { altKey: true });
+        turn("type", "review", { alt: true });
         assert.strictEqual(shown(), "4 of 6", "the articles without the reviews");
-        assert.strictEqual(chip("type", "review").dataset.wvLoChosen, "-1");
+        assert.strictEqual(chip("type", "review").dataset.excluded, "true");
         click(clear());
         assert.strictEqual(shown(), "6");
     });
@@ -811,102 +818,89 @@ describe("Weavero — the page of the Library Overview", function () {
         assert.isOk(await wvT.waitFor(() => list("au") && !mark(), 20000, 50), "gone with them");
     });
 
-    it("the item types: beside the years, under them without room; after another library was read too", async function () {
+    it("the item types: in the head of the years, on a line of their own without room; after another library was read too", async function () {
         /** @type {any} */
-        const v = view(), kinds = () => $(".wv-lo-kinds > .wv-lo-list"), r = (s) => $(s).getBoundingClientRect(), beside = () => !!kinds() && r(".wv-lo-kinds").left >= r(".wv-lo-years").right - 1;
+        const v = view(), there = () => { const e = $(".wv-lo-yr-head > .wv-lo-kinds"); return !!e && e.getClientRects().length > 0; }, own = () => $(".wv-lo-kinds").hasAttribute("data-wv-lo-own"), r = (s) => $(s).getBoundingClientRect();
         v.relook({ layout: "above" });
-        const wide = beside();
-        if (r(".wv-lo-top").width >= 720) assert.isTrue(wide, "beside");
+        assert.isTrue(there(), "in the head");
+        const was = own();
         // As a library not read yet leaves the page (scoped): emptied, then drawn once it is read.
         v.ix = v.base = v.got = null;
         v.draw();
-        assert.isNull(kinds(), "taken out");
+        assert.isFalse(there(), "taken out");
         v.old = true;
         v.read();
-        assert.isOk(await wvT.waitFor(() => box().getAttribute("data-wv-lo-state") === "ready" && !!kinds(), 20000, 50), "read");
-        assert.strictEqual(beside(), wide);
+        assert.isOk(await wvT.waitFor(() => box().getAttribute("data-wv-lo-state") === "ready" && there(), 20000, 50), "read");
+        assert.strictEqual(own(), was);
         try {
-            box().style.maxWidth = "560px";
-            assert.isOk(await wvT.waitFor(() => !beside() && r(".wv-lo-kinds").top >= r(".wv-lo-years").bottom - 1, 5000, 50), "under them");
+            // Three types and To Complete still fit beside the name at 560.
+            box().style.maxWidth = "380px";
+            const under = await wvT.waitFor(() => own() && r(".wv-lo-kinds").top >= r(".wv-lo-yr-name").bottom - 1, 5000, 50);
+            assert.isOk(under, "under the name: " + JSON.stringify([own(), ...[".wv-lo-yr-head", ".wv-lo-yr-name", ".wv-lo-kinds"].map((x) => [Math.round(r(x).top), Math.round(r(x).bottom), Math.round(r(x).width)])]));
+            assert.isAtMost(r(".wv-lo-kinds > .wv-ty:not([hidden]):last-child").right, r(".wv-lo-yr-head").right + 1, "in the page");
         }
         finally { box().style.maxWidth = ""; }
-        assert.isOk(await wvT.waitFor(() => beside() === wide, 5000, 50), "wide again");
+        assert.isOk(await wvT.waitFor(() => own() === was, 5000, 50), "as before");
     });
 
-    it("Others: the articles that are not reviews, by one click; another lets go of both", function () {
-        const others = () => $(".wv-lo-others"), of = () => { const t = view().saved().st.of.type; return [t.inc, t.exc]; };
-        others().dispatchEvent(new win.PointerEvent("pointerenter"));
-        assert.match(others().title.replace(/[\u2068\u2069]/g, ""), /: 4$/, "how many");
-        others().focus();
-        click(others());
-        assert.deepEqual([of(), shown(), others().getAttribute("aria-pressed"), win.document.activeElement === others()], [[["journalArticle"], ["review"]], "4 of 6", "true", true]);
-        // Zotero presses a button of its window at Enter: once, and not the row the button stands in.
-        others().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        assert.deepEqual([of(), shown(), others().getAttribute("aria-pressed")], [[[], []], "6", "false"], "by the keys");
-        click(others());
-        click(others());
-        assert.deepEqual([of(), shown(), others().getAttribute("aria-pressed")], [[[], []], "6", "false"], "by the mouse");
-        click(chip("type", "review"), { altKey: true });
-        const n = chip("type", "journalArticle").querySelector(".wv-lo-n > b").textContent;
+    it("Others: the articles that are not reviews, by one entry of the menu; the same again lets go of both", function () {
+        const of = () => { const t = view().saved().st.of.type; return [t.inc, t.exc]; }, others = () => entry("type", "others");
+        assert.deepEqual([others().n, others().state], ["4", ""], "how many");
+        turn("type", "others");
+        assert.deepEqual([of(), shown(), others().state], [[["journalArticle"], ["review"]], "4 of 6", "in"]);
+        turn("type", "others");
+        assert.deepEqual([of(), shown(), others().state], [[[], []], "6", ""], "let go of");
+        turn("type", "review", { alt: true });
         click(chip("type", "journalArticle"));
-        assert.deepEqual([n, shown(), of(), others().getAttribute("aria-pressed"), chip("type", "review").dataset.wvLoChosen], ["4", "4 of 6", [["journalArticle"], ["review"]], "true", "-1"], "the reviews hidden stay so: the row's number is what its click lists");
+        assert.deepEqual([shown(), of(), others().state], ["4 of 6", [["journalArticle"], ["review"]], "in"], "the reviews hidden stay so");
         click(clear());
     });
 
-    it("Item Types and To Complete: one list under two names, the one shown is kept; without two types, To Complete alone", async function () {
+    it("To Complete: a menu of its own after the item types, each thing that is missing with its number; what is chosen beside it; without two types, alone", async function () {
         await roomy(1909, 965);
-        const names = () => $$(".wv-lo-kinds .wv-lo-side-name"), tall = () => $(".wv-lo-kinds .wv-lo-rows").getBoundingClientRect().height, was = tall(), todo = () => $$('.wv-lo-kinds .wv-lo-row').map((r) => r.dataset.wvLoKey + " " + r.querySelector(".wv-lo-n > b").textContent);
-        assert.deepEqual(names().map((b) => b.textContent + " " + b.getAttribute("aria-pressed")), ["Item Types true", "To Complete false"]);
-        const total = () => [$(".wv-lo-kinds .wv-lo-total").textContent, $(".wv-lo-kinds .wv-lo-total").previousElementSibling === names()[0]], left = () => names().map((b) => Math.round(b.getBoundingClientRect().left)), at = left();
-        assert.deepEqual(total(), ["2", true], "right after Item Types; the reviews are no type of their own");
-        click(names()[1]);
-        assert.deepEqual([total(), left()], [["2", true], at], "whichever is shown, and no name moves");
-        assert.sameMembers(todo(), ["pdf 5", "doi 5", "author 1"], "nobody asks the book for a PDF");
-        assert.deepEqual(todo().slice(0, 2), ["pdf 5", "doi 5"], "the most first");
-        assert.deepEqual([view().saved().look.kind, tall()], ["todo", was]);
-        click(chip("todo", "author"));
-        assert.deepEqual([shown(), chips()], ["1 of 6", ["No Creator"]]);
+        const todo = () => kindsOf("todo").part.entries.map((e) => e.key + " " + e.n), more = (g) => $('.wv-lo-kinds [data-wv-lo-group="' + g + '"] > [data-wv-ty="+"]');
+        assert.deepEqual([more("type").textContent, more("todo").textContent], ["More", "To Complete"]);
+        assert.isAbove(more("todo").getBoundingClientRect().left, more("type").getBoundingClientRect().right, "after them");
+        assert.deepEqual(todo(), ["any 5", "pdf 5", "doi 5", "author 1"], "all that lack something first; nobody asks the book for a PDF");
+        turn("todo", "author");
+        assert.deepEqual([shown(), chips(), chip("todo", "author").dataset.selected], ["1 of 6", ["No Creator"], "true"]);
+        turn("todo", "doi");
+        assert.deepEqual([shown(), chips()], ["5 of 6", ["No DOI"]], "a click switches");
         click(clear());
-        view().relook({ kind: "type" });
         view().rebase({ lib: user(), coll: near.key, sub: true });
-        assert.lengthOf(names(), 0);
-        assert.strictEqual($(".wv-lo-kinds .wv-lo-list-name").textContent, "To Complete");
-        assert.isNull($(".wv-lo-kinds .wv-lo-total"), "how many lines it has is no number of papers");
-        assert.strictEqual(view().saved().look.kind, "type", "the choice stays for a place that has both");
+        assert.deepEqual(["type", "todo"].map((g) => kindsOf(g).el.hidden), [true, false], "one type: nothing to choose from");
     });
 
     it("a switch of one part draws that part alone: every other one keeps what it is made of", async function () {
         await roomy(1909, 965);
         view().relook({ facts: { open: { right: true, above: true, left: true }, cards: {}, wide: 0 } });
         // The years keep their bars from one drawing to the next (libover-chart.ts): their highest number is written each time.
-        const PARTS = { bar: ".wv-lo-count > *", years: ".wv-lo-yr-pic .wv-lo-yr-peak", kinds: ".wv-lo-kinds .wv-lo-row", lists: ".wv-lo-lists > .wv-lo-list", facts: ".wv-lo-facts .wv-lo-fcard" }, keys = Object.keys(PARTS);
+        const PARTS = { bar: ".wv-lo-count > *", years: ".wv-lo-yr-pic .wv-lo-yr-peak", kinds: ".wv-lo-kinds .wv-scope-count[data-wv-ty='journalArticle']", lists: ".wv-lo-lists > .wv-lo-list", facts: ".wv-lo-facts .wv-lo-fcard" }, keys = Object.keys(PARTS);
         for (const k of keys) assert.isOk($(PARTS[k]), "there: " + k);
         /** The parts made again by what `f` does. */
         const made = (f) => { const was = keys.map((k) => $(PARTS[k])); f(); return keys.filter((k, i) => $(PARTS[k]) !== was[i]); };
         const at = (a) => () => click($('[data-wv-lo-at="' + a + '"]')), got = {}, look = (o) => () => view().relook(o);
-        for (const [n, f] of [["to complete", at("kind todo")], ["item types", at("kind type")], ["manual", at("tags own")], ["not manual", at("tags own")], ["by name", look({ order: { au: "name", jo: "n", co: "n", tag: "n" } })], ["modified", look({ low: "mod" })], ["added", look({ low: "add" })], ["a card", at("card contents")], ["the papers", look({ papers: { by: "title", down: false } })]]) got[n] = made(f);
-        assert.deepEqual(got, { "to complete": ["kinds"], "item types": ["kinds"], manual: ["lists"], "not manual": ["lists"], "by name": ["lists"], modified: ["years"], added: ["years"], "a card": ["facts"], "the papers": [] });
+        for (const [n, f] of [["manual", at("tags own")], ["not manual", at("tags own")], ["by name", look({ order: { au: "name", jo: "n", co: "n", tag: "n" } })], ["modified", look({ low: "mod" })], ["added", look({ low: "add" })], ["a card", at("card contents")], ["the papers", look({ papers: { by: "title", down: false } })]]) got[n] = made(f);
+        assert.deepEqual(got, { manual: ["lists"], "not manual": ["lists"], "by name": ["lists"], modified: ["years"], added: ["years"], "a card": ["facts"], "the papers": [] });
         // The size the lists were drawn for is no other because the item types were drawn: a window resized meanwhile is still to be answered.
         const v = /** @type {any} */ (view()), was = v.drawn;
         v.drawn = { ...was, over: 1 };
-        click($('[data-wv-lo-at="kind todo"]'));
+        v.drawPart("kinds");
         assert.strictEqual(v.drawn.over, 1, "not the lists' size");
         v.drawn = was;
         assert.sameMembers(made(() => v.relook({})), ["years", "kinds", "lists"], "of no setting: all that is not the same");
         // What was not drawn again still acts on the page as it is now.
         click(row("jo", "Wv Foam Physics"));
-        click(chip("type", "book") || $('[data-wv-lo-at="kind type"]'));
         const { st, look: l } = view().saved();
         assert.deepEqual([st.of.jo.inc.length, l.kind, l.order.au, l.low, l.papers.by], [1, "type", "name", "add", "title"]);
     });
 
-    it("many item types: the rest opens in the same height, new ones in sight at once, the keys on the first; Show Fewer", async function () {
+    it("many item types: the four most frequent on buttons, all of them in More; one chosen there comes after them, before More, which stays", async function () {
         const c = new Zotero.Collection({ name: "Wv Overview Types", libraryID: user() }), made = [], pace = wvT.lib().WV_LO_PACE, was0 = { ...pace };
         await c.saveTx({ skipSelect: true });
         // A library read a moment ago is not read again for half a minute: here it is.
         Object.assign(pace, { quiet: 100, least: 0, times: 0 });
         try {
-            // Seven types; a lower window has five (lib/libover-plan.ts).
             await roomy(1909, 965);
             for (const [type, n] of /** @type {Array<[any, number]>} */ ([["journalArticle", 4], ["book", 3], ["thesis", 2], ["report", 2], ["patent", 1], ["letter", 1], ["map", 1], ["film", 1], ["podcast", 1], ["preprint", 1], ["bookSection", 1]])) for (let i = 0; i < n; i++) {
                 const it = new Zotero.Item(type);
@@ -916,20 +910,17 @@ describe("Weavero — the page of the Library Overview", function () {
                 made.push(it);
             }
             view().rebase({ lib: user(), coll: c.key, sub: true });
-            const all = () => $$(".wv-lo-kinds .wv-lo-row"), more = () => $(".wv-lo-kinds .wv-lo-more"), tall = () => $(".wv-lo-kinds").getBoundingClientRect().height;
-            assert.isOk(await wvT.waitFor(() => box().getAttribute("data-wv-lo-state") === "ready" && all().length === 7 && more() && /5/.test(more().textContent), 20000, 50), "seven, with all that was made: " + all().length);
-            const was = tall(), last = all()[6].dataset.wvLoKey, seen = all().map((r) => r.dataset.wvLoKey);
-            assert.deepEqual(seen.slice(0, 2), ["journalArticle", "review"]);
-            assert.strictEqual(more().textContent.replace(/[\u2068\u2069]/g, ""), "+5", "11 types and the reviews, less 7");
-            click(more());
-            const r = $(".wv-lo-kinds .wv-lo-rows").getBoundingClientRect(), inView = all().filter((x) => { const b = x.getBoundingClientRect(); return b.top >= r.top - 1 && b.bottom <= r.bottom + 1; }).map((x) => x.dataset.wvLoKey);
-            assert.lengthOf(all(), 12);
-            assert.isAtLeast(inView.filter((k) => !seen.includes(k)).length, 5, "new ones in sight: " + inView);
-            assert.isFalse(seen.includes(/** @type {any} */ (win.document.activeElement).dataset.wvLoKey), "the keys on a new one");
-            assert.strictEqual(all()[6].dataset.wvLoKey, last, "in the same order");
-            assert.approximately(tall(), was, 1, "nothing under it moves");
-            click(more());
-            assert.lengthOf(all(), 7);
+            const on = () => $$('.wv-lo-kinds [data-wv-lo-group="type"] > .wv-scope-count:not([hidden])').map((x) => x.dataset.wvTy), all = () => kindsOf("type").part.entries.map((e) => e.key), at = () => on().slice(0, 4).map((x) => Math.round(chip("type", x).getBoundingClientRect().left)), end = () => Math.round(chip("type", "+").getBoundingClientRect().right);
+            assert.isOk(await wvT.waitFor(() => box().getAttribute("data-wv-lo-state") === "ready" && all().length === 13, 20000, 50), "11 types, the reviews and the others: " + all());
+            const was = on(), spots = at(), order = all(), right = end();
+            assert.deepEqual([was.length, was[0], was[1], was[4]], [5, "journalArticle", "book", "+"]);
+            turn("type", "podcast");
+            assert.deepEqual(on(), [...was.slice(0, 4), "podcast", "+"], "it comes after them");
+            assert.deepEqual([end(), all()], [right, order], "More where it was, the menu's order too");
+            turn("type", "map", { add: true });
+            assert.deepEqual([on().slice(4).sort(), view().saved().st.of.type.inc.slice().sort()], [["+", "map", "podcast"], ["map", "podcast"]]);
+            click($('.wv-lo-kinds [data-wv-lo-group="type"] > .wv-ty-clear'));
+            assert.deepEqual([on(), at(), view().saved().st.of.type.inc], [was, spots, []], "Clear");
         }
         finally { Object.assign(pace, was0); for (const it of made) await it.eraseTx(); await c.eraseTx(); }
     });
@@ -974,16 +965,16 @@ describe("Weavero — the page of the Library Overview", function () {
             s.dataset.wvLoBar = "cut";
             note.hidden = false;
             note.textContent = "Updating";
-            const out = [/ (-?2px) 0px/.exec(" " + css(row("jo", "Wv Rim Letters")).boxShadow)[1], /\d+deg/.exec(css(s).maskImage)[0], Math.abs(r(note).left + r(note).width / 2 - r(box()).left - r(box()).width / 2) < 1, css($('[data-wv-lo-to="right"] > svg')).transform, css(chip("type", "review").querySelector(".wv-lo-who"), "::before").borderRightWidth];
+            const out = [/ (-?2px) 0px/.exec(" " + css(row("jo", "Wv Rim Letters")).boxShadow)[1], /\d+deg/.exec(css(s).maskImage)[0], Math.abs(r(note).left + r(note).width / 2 - r(box()).left - r(box()).width / 2) < 1, css($('[data-wv-lo-to="right"] > svg')).transform];
             s.remove();
             return out;
         };
         click(row("jo", "Wv Rim Letters"));
         try {
-            assert.deepEqual(seen(), ["2px", "90deg", true, "none", "0px"]);
+            assert.deepEqual(seen(), ["2px", "90deg", true, "none"]);
             root.setAttribute("localedir", "rtl");
             assert.strictEqual(css(box()).direction, "rtl", "the window from right to left");
-            assert.deepEqual(seen(), ["-2px", "270deg", true, "matrix(-1, 0, 0, 1, 0, 0)", "1px"]);
+            assert.deepEqual(seen(), ["-2px", "270deg", true, "matrix(-1, 0, 0, 1, 0, 0)"]);
         }
         finally { if (had === null) root.removeAttribute("localedir"); else root.setAttribute("localedir", had); note.textContent = ""; note.hidden = was; click(clear()); }
         assert.strictEqual(css(box()).direction, "ltr");
@@ -1098,8 +1089,7 @@ describe("Weavero — the page of the Library Overview", function () {
             assert.deepEqual([v.plan.types, v.plan.cols], [7, 4]);
             whole();
             assert.lengthOf(Array.from(new Set(across())), 1, "one row: " + across());
-            assert.approximately(r(".wv-lo-kinds").left, list("tag").getBoundingClientRect().left, 1, "the edges line up");
-            assert.isAtMost(Math.abs(r(".wv-lo-years").height - r(".wv-lo-kinds").height), 3, "the years as high as the list beside them");
+            assert.approximately(r(".wv-lo-yr-chart").right, list("tag").getBoundingClientRect().right, 1, "the years have the whole width");
             const at = () => r(".wv-lo-pvt .virtualized-table-body");
             assert.isOk(await wvT.waitFor(() => $(".wv-lo-pvt .row") && r(".wv-lo-pvt .row").height > 0, 8000, 30), "the papers");
             // The runner's Zotero may have the other density: its rows are lower, never higher.
@@ -1112,22 +1102,21 @@ describe("Weavero — the page of the Library Overview", function () {
             assert.deepEqual([t[0], t[2]], [t[1], t[3]], "two by two");
             assert.isAbove(t[2], t[0]);
             v.relook({ dense: true });
-            assert.deepEqual([v.plan.types, r(".wv-lo-kinds").width], [7, 262], "Compact changes the four lists alone");
+            assert.strictEqual(v.plan.types, 7, "Compact changes the four lists alone");
             whole();
         }
         finally { Object.assign(has, was); }
         await roomy();
     });
 
-    it("hidden by Alt+click, a type and something to complete leave every row in its place", function () {
-        const keys = () => $$(".wv-lo-kinds .wv-lo-row").map((r) => r.dataset.wvLoKey), was = keys();
+    it("hidden by Alt+click, a type and something to complete leave every entry in its place", function () {
+        const keys = (g) => kindsOf(g).part.entries.map((e) => e.key), was = keys("type"), todo = keys("todo");
         click(chip("type", "journalArticle"), { altKey: true });
-        assert.deepEqual([shown(), keys(), !!$(".wv-lo-others")], ["1 of 6", was, true]);
+        assert.deepEqual([shown(), keys("type")], ["1 of 6", was]);
         click(clear());
-        view().relook({ kind: "todo" });
-        const todo = keys();
-        click(chip("todo", "pdf"), { altKey: true });
-        assert.deepEqual([shown(), keys()], ["1 of 6", todo], "the book, which lacks none");
+        turn("todo", "pdf", { alt: true });
+        assert.deepEqual([shown(), keys("todo"), chip("todo", "pdf").dataset.excluded], ["1 of 6", todo, "true"], "the book, which lacks none");
+        click(clear());
     });
 
     it("the +N button keeps the keys while things are let go of in its menu; once all fit, the last chip has them, never Clear", async function () {
@@ -1207,20 +1196,20 @@ describe("Weavero — the page of the Library Overview", function () {
         assert.isAbove($(".wv-lo-over").getBoundingClientRect().height, 250);
     });
 
-    it("a narrow page: the item types are the first of the lists and stay there; which author counts is under the name, in Compact in the menu of the order", async function () {
+    it("a narrow page: the item types stay in the head of the years; which author counts is under the name, in Compact in the menu of the order", async function () {
         await roomy(950, 965);
-        const first = () => $(".wv-lo-lists").firstElementChild;
-        assert.strictEqual(first(), $(".wv-lo-kinds"), "at the right");
+        const inHead = () => $(".wv-lo-kinds").parentNode === $(".wv-lo-yr-head");
+        assert.isTrue(inHead(), "at the right");
         assert.strictEqual($(".wv-lo-lists").style.getPropertyValue("--wv-lo-cols"), "2");
         assert.isNull($(".wv-lo-rank"));
         click(chip("type", "book"));
-        assert.deepEqual([shown(), first() === $(".wv-lo-kinds"), chip("type", "book").getAttribute("aria-pressed")], ["1 of 6", true, "true"]);
+        assert.deepEqual([shown(), inHead(), chip("type", "book").getAttribute("aria-pressed")], ["1 of 6", true, "true"]);
         click(clear());
         // The names of a library, as many as they are there: its number has its room.
         const has = wvT.lib().wvLoFilled(/** @type {any} */ (view()).ctx()), had = { ...has };
         Object.assign(has, { au: 36012, tag: 36012 });
         await roomy(900, 965);
-        underName("au");
+        await underName("au", has);
         view().relook({ dense: true });
         assert.isNull($(".wv-lo-tiles"));
         const m = await orderMenu("au"), pos = () => view().saved().st.pos, pick = () => list("au").querySelector(".wv-lo-pick").textContent;
@@ -1236,10 +1225,11 @@ describe("Weavero — the page of the Library Overview", function () {
         view().relook({ dense: false });
         assert.deepEqual([pick(), lit("au")], ["Papers", ["First hidden mixed", "Last hidden mixed"]], "the tiles say it where they are");
         for (const layout of ["right", "above", "left"]) {
-            // Each layout has its own room: the letters that put the tiles under the name in one may leave them beside it in the next.
-            if (layout === "left") box().style.fontSize = "";
+            // Each layout has its own room.
+            Object.assign(has, { au: 36012 });
+            await roomy(900, 965);
             view().relook({ layout });
-            if (layout !== "left") underName("au");
+            if (layout !== "left") await underName("au", has);
             const b = list("au").querySelector(".wv-lo-pick").getBoundingClientRect(), m = list("au").querySelector(".wv-lo-cap > .wv-lo-main").getBoundingClientRect();
             assert.isAtMost(b.right, m.right + 0.5, layout + ": the button of the order is cut in its place");
             // At the left the list is wide enough for the tiles in its head.
@@ -1249,7 +1239,7 @@ describe("Weavero — the page of the Library Overview", function () {
         }
         view().relook({ layout: "above" });
         Object.assign(has, had);
-        assert.strictEqual($(".wv-lo-kinds").parentNode, $(".wv-lo-top"), "below: beside the years");
+        assert.isTrue(inHead(), "below");
         assert.strictEqual(new Set(["au", "jo", "co", "tag"].map((l) => Math.round(list(l).getBoundingClientRect().top))).size, 1, "one row of four");
         await roomy();
     });

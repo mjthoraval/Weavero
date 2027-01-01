@@ -1,5 +1,5 @@
 // The choice of papers of a researcher's page (scope140; MJT 2026-12-22 15:46, 16:01 "the filters should be designed in a
-// Weavero way"): at the end of the upper right column's tab row, the parts of one total as Weavero's count chips (the
+// Weavero way"): at the end of the upper right column's tab row, or on a line of their own under it, the parts of one total as Weavero's count chips (the
 // References' header, refs.ts _wvRefsSecChips) with words -- All, In Your Libraries (the green dot), Only on
 // OpenAlex (the grey ring).
 //
@@ -11,11 +11,10 @@
 //     dot and the grey ring, whose colours are the chart's (people-pane.ts); the green and the blue of the list's rows
 //     only while the funnel shows one of them alone. The chips are the chart's legend, the share you have beside your part.
 //   - The item types beside them (typescope141; MJT 2026-12-23 11:43: "I want to be able to filter only the journal
-//     articles"): the funnel's Type, its icons with their counts, the most frequent first, as many as the row
-//     holds; the last button, "+N", has the rest in a menu under itself (typeplus142; MJT 2026-12-25 18:16, on a "+5" that
-//     opened the funnel far from it: "looks broken"), with the buttons' gestures. A page of one type has none. Each count is all there are of it, whatever is chosen (until
-//     2026-12-27 it was what a click gave, and changed at each press; MJT that day: "I find it confusing to have a filter with
-//     label and size changing after clicking on it"); how many are shown, or that none would be, its tooltip and its
+//     articles"), the funnel's Type: the row every page has for them (type-row.ts; MJT 2026-12-31): the three most frequent
+//     with their names, what was chosen further down, then More, a menu of all of them with their numbers. A page of one type
+//     has none. A number is all there are of a type, whatever is chosen (MJT 2026-12-27: "I find it confusing to have a filter
+//     with label and size changing after clicking on it"); how many are shown, or that none would be, its tooltip and its
 //     accessible name say; All clears both.
 //   - One count: the overview counts the rows of the Publications list (lib/people-scope.ts), which hand it their papers
 //     each time they are read; a bar, a co-author, a journal or a collection filters the list down to its own number.
@@ -24,23 +23,20 @@
 //
 // Mixed onto WeaveroPlugin.prototype after people-wfilter.ts (index.ts).
 
-import { wvHtmlEl, wvSetBoolAttr } from "../lib/dom";
-import { wvTypeIconNamed } from "../lib/filter-tile";
-import { WV_FUNNEL_ARROW_URL } from "../lib/funnel";
-import { wvListen, wvUnlisten } from "../lib/listen";
+import { wvHtmlEl } from "../lib/dom";
 import { wvLivePlugin } from "../lib/live";
-import { wvMenuItem, wvMenuNonNative } from "../lib/menu";
 import { wvStr } from "../lib/l10n";
 import { WvPpRecord, wvPpIds, wvPpNameForms, wvPpSplitName } from "../lib/people-record";
 import { WvPpWork, wvPpWorkAuthors, wvPpWorkAuthorsAll } from "../lib/people-sources";
 import { WvPwCaps, WvPwSummary } from "../lib/people-works";
-import { WvScKinds, WvScModel, WvScPaper, WvScPart, WvScPick, WV_SC_FROM, WV_SC_KINDS, WV_SC_PARTS, wvScAll, wvScAuthorsSteps, wvScChip, wvScCounts, wvScFrom, wvScModelSteps, wvScPass, wvScPercent, wvScPress, wvScShare, wvScSigSteps, wvScSummary, wvScTypePass, wvScTypes, wvScTypesShown } from "../lib/people-scope";
+import { WvScKinds, WvScModel, WvScPaper, WvScPart, WvScPick, WV_SC_FROM, WV_SC_KINDS, WV_SC_PARTS, wvScAll, wvScAuthorsSteps, wvScChip, wvScCounts, wvScFrom, wvScModelSteps, wvScPass, wvScPercent, wvScPress, wvScShare, wvScSigSteps, wvScSummary, wvScTypePass, wvScTypes } from "../lib/people-scope";
 import type { WvPpCut } from "../lib/people-rest";
 import { wvStepClock } from "../lib/ref-citedby";
 import type { WvCbSteps } from "../lib/ref-citedby";
 import { wvClearTimeout, wvTimeout } from "../lib/timers";
 import { wvPpCutSay } from "../lib/people-cut-say";
-import { wvMenuUndoMacFade, wvRefsDrawMark } from "./refs";
+import { wvRefsDrawMark } from "./refs";
+import { WV_TY_CSS, WvTypeRow } from "./type-row";
 
 interface ScItem { libraryID: number; itemTypeID: number; getCreators(): Array<{ lastName?: string; firstName?: string; creatorTypeID: number }>; getCollections(): number[] }
 declare const Zotero: {
@@ -48,7 +44,8 @@ declare const Zotero: {
     Items: { get(id: number): ScItem | false };
     Collections: { get(id: number): { name?: string } | false };
     Libraries: { userLibraryID: number };
-    ItemTypes: { getLocalizedString(type: string): string; getImageSrc(type: string): string };
+    ItemTypes: { getLocalizedString(type: string): string };
+    isMac: boolean;
     locale?: string;
     CreatorTypes: { getID(name: string): number | false; getPrimaryIDForType(type: number): number | false };
 };
@@ -72,8 +69,6 @@ interface ScHost {
     _wvPeopleRootOf(win: Window): HTMLElement | null;
     _wvPeopleWfPick(win: Window, key: string, values: string[], e: MouseEvent | KeyboardEvent | null): void;
     _wvPeopleWfClear(win: Window, ...keys: string[]): void;
-    _wvPeopleIpMenuBtn(win: Window, mb: HTMLElement, id: string, fill: (pop: Element) => void): void;
-    _wvWireTag(): string;
     _wvPeopleAllSync(): WvPpRecord[];
     _wvPeoplePaneWorksReady(rec: WvPpRecord): Promise<void>;
     _wvPeoplePaneWorksRedraw(win: Window, lib: HTMLElement, id: string): void;
@@ -89,18 +84,14 @@ const live = (): ScLive | null => wvLivePlugin() as ScLive | null;
  *  `sig`: the papers in short, to tell a new reading that changed nothing; `titles`: theirs, in the model's order (people-map.ts). */
 interface ScState { rec: string; model: WvScModel | null; short: string[]; cut: WvPpCut | null; epmc: string[]; sig: string; titles: string[] }
 const states = new WeakMap<Window, ScState>();
-/** One item type as its button and its row in the menu of "+N" say it. */
-interface ScType { type: string; name: string; n: string; none: boolean; state: "in" | "out" | ""; said: string[]; tip: string[] }
-/** The "+N" of the item types: every type of the page, how many have a button of their own, its tooltip. */
-type ScMore = HTMLElement & { _wvTypes?: ScType[]; _wvShown?: number; _wvTip?: string };
-/** Each window's "+N": ONE element, put into each drawing of the chips. They are drawn again at every choice, and its menu
- *  stays open meanwhile: it is still that menu's button (its press closes it, its state, its tooltip). */
-const moreOf = new WeakMap<Window, ScMore>();
-const MENU_TYPES = "wv-pp-types-menu", TYPE_ROW = "data-wv-pp-ptyperow";
+/** Each window's row of item types: ONE, put into each drawing of the chips, so that its menu stays open while one chooses in it. */
+const rowOf = new WeakMap<Window, WvTypeRow>();
+/** How many types have a button before one is chosen; how many names there must be room for beside the tabs. */
+const TYPE_WORDS = 3, TYPE_BESIDE = 2;
 /** What each drawn overview was drawn from: the papers and the choice. */
 const drawnFrom = new WeakMap<Element, string>();
 
-export const WV_PP_SCOPE_CSS = `
+export const WV_PP_SCOPE_CSS = `${WV_TY_CSS}
 .wv-pp-scope.wv-scope-counts { margin-inline-start: 0; font-size: 0.95em; }
 .wv-pp-scope .wv-scope-count { gap: 4px; padding: 1px 6px; }
 .wv-pp-scope .wv-scope-count[data-wv-pp-none] { opacity: 0.5; }
@@ -110,32 +101,23 @@ export const WV_PP_SCOPE_CSS = `
 .wv-pp-scmark > svg { width: 10px; height: 10px; }
 .wv-pp-scmark[data-off] { opacity: 0.25; }
 .wv-pp-scope .wv-scope-count-n { font-variant-numeric: tabular-nums; }
-/* The item types after them, past a thin line. A name beside the icon only where the icon does not say it. */
-.wv-pp-scope > .wv-pp-sctypes { margin-inline-start: 5px; position: relative; }
-.wv-pp-scope > .wv-pp-sctypes::before { content: ""; position: absolute; inset-block: 2px; inset-inline-start: -5px; width: 1px; background: var(--color-panedivider, rgba(127,127,127,.45)); }
-/* "+N" opens a menu: a menu button's arrow (Zotero's dropmarker drawing, lib/funnel.ts), its open state a toolbar button's. */
-.wv-pp-scarrow { width: 8px; height: 8px; margin-inline-start: -1px; background: url("${WV_FUNNEL_ARROW_URL}") center / 8px no-repeat; -moz-context-properties: fill, fill-opacity; fill: currentColor; }
-.wv-pp-sctypes > .wv-scope-count[data-wv-pp-ptype="+"][aria-expanded="true"] { background: var(--fill-quarternary, rgba(127,127,127,.25)); }
-/* In its menu: ticked when shown alone, struck out when hidden (the buttons' red slash). A menu entry has one place at its
-   start, and its icon takes the tick's (menu.css, Zotero 10 and 11): the tick has a column of its own before it.
-   Zotero's drawing: Gecko's menu-check.svg is only in the Windows build. */
-#${MENU_TYPES} > menuitem::after { content: ""; order: -1; flex: none; width: 16px; height: 16px; margin-inline-end: 4px; }
-#${MENU_TYPES} > menuitem[checked]::after { background: url("chrome://zotero/skin/20/universal/checkmark.svg") center / 13px no-repeat; -moz-context-properties: fill; fill: currentColor; }
-#${MENU_TYPES} > menuitem[data-wv-pp-fstate="out"] > :is(label, .menu-text, .menu-iconic-text) { text-decoration: line-through rgba(220,72,72,.85) 2px; }
-#${MENU_TYPES} > menuitem[data-wv-pp-none] { opacity: 0.6; }
-@media (forced-colors) { .wv-pp-scope > .wv-pp-sctypes::before { background: CanvasText; } }
-/* A part shown with one of its marks only (chosen in the funnel), or "+N" with a type chosen in its menu: the outline, not the fill. */
+/* The item types after them (type-row.ts), past a thin line. */
+.wv-pp-scope > .wv-ty { margin-inline-start: 5px; position: relative; }
+.wv-pp-scope > .wv-ty::before { content: ""; position: absolute; inset-block: 2px; inset-inline-start: -5px; width: 1px; background: var(--color-panedivider, rgba(127,127,127,.45)); }
+@media (forced-colors) { .wv-pp-scope > .wv-ty::before { background: CanvasText; } }
+/* A part shown with one of its marks only (chosen in the funnel): the outline, not the fill. */
 .wv-pp-scope .wv-scope-count[data-wv-pp-some] { color: var(--fill-primary); border-color: rgba(94,106,210,0.95); }
 :root.wv-ui-dark .wv-pp-scope .wv-scope-count[data-wv-pp-some] { border-color: rgba(150,162,255,1); }
-.wv-pp-uhead:is([data-wv-pp-scw="marks"], [data-wv-pp-scw="tight"], [data-wv-pp-scw="line"]) .wv-pp-scword { display: none; }
-/* Sources disagree gives its name before the chips change line, as it does in a narrow column (people-ptabs.ts). */
-.wv-pp-uhead[data-wv-pp-scw="tight"]:is(.wv-pp-upane[data-wv-pp-utab="overview"] > *, [data-wv-pp-scfit]) .wv-pp-ptab[data-wv-pp-ptabof="disagree"] { flex-shrink: 0; }
-.wv-pp-uhead[data-wv-pp-scw="tight"]:is(.wv-pp-upane[data-wv-pp-utab="overview"] > *, [data-wv-pp-scfit]) .wv-pp-ptab[data-wv-pp-ptabof="disagree"] > .wv-pp-ptablab { display: none; }
+.wv-pp-uhead[data-wv-pp-scw="line-marks"] .wv-pp-scword { display: none; }
 /* "All" has no mark: its word stays. */
 .wv-pp-uhead .wv-scope-count[data-wv-pp-part="all"] > .wv-pp-scword { display: inline; }
-/* No room beside the tabs: a line of its own over them, the tabs staying on their content. */
-.wv-pp-uhead[data-wv-pp-scw="line"] { flex-wrap: wrap; row-gap: 4px; }
-.wv-pp-uhead[data-wv-pp-scw="line"] > .wv-pp-uend { order: -1; flex-basis: 100%; justify-content: flex-start; }
+/* No room beside the tabs: a line of its own under them, over the content it filters. The tabs stay where they are, on their line, which is
+   drawn here between the two: the row's own border would be under both. */
+.wv-pp-uhead[data-wv-pp-scw^="line"] { flex-wrap: wrap; row-gap: 0; border-bottom: none; }
+.wv-pp-uhead[data-wv-pp-scw^="line"] > .wv-pp-ptabs { flex: 1 1 100%; position: relative; z-index: 1; }
+.wv-pp-uhead[data-wv-pp-scw^="line"]::after { content: ""; order: 1; flex: 0 0 100%; height: 0; border-bottom: 1px solid var(--color-panedivider, rgba(127,127,127,.45)); }
+.wv-pp-uhead[data-wv-pp-scw^="line"] > .wv-pp-uend { order: 2; flex: 1 0 100%; justify-content: flex-start; padding-block: 6px 0; --wv-ty-clear: 0; }
+@media (forced-colors) { .wv-pp-uhead[data-wv-pp-scw^="line"]::after { border-bottom-color: CanvasText; } }
 /* While the row is measured (_wvPeopleScopeFit), on any tab: as it is on the Overview. */
 .wv-pp-upane[data-wv-pp-utab] > .wv-pp-uhead[data-wv-pp-scfit] > .wv-pp-uend { display: flex; }
 /* The share of all the papers that you have, after its number where the row has the room (_wvPeopleScopeFit). */
@@ -337,14 +319,14 @@ class _PeopleScopeMixin {
         const doc = win.document;
         const end = main.querySelector<HTMLElement>(".wv-pp-upane > .wv-pp-uhead > .wv-pp-uend");
         if (!end) return;
-        const old = end.querySelector<HTMLElement>(":scope > .wv-pp-scope"), KEYS = ["data-wv-pp-part", "data-wv-pp-ptype"];
+        const old = end.querySelector<HTMLElement>(":scope > .wv-pp-scope"), KEYS = ["data-wv-pp-part", "data-wv-ty"];
         const act = doc.activeElement, held = old && act && old.contains(act) ? act : null;
         const had = held && KEYS.map((k) => ({ k, v: held.getAttribute(k) })).find((x) => x.v !== null);
         if (old) old.remove();
         const head = end.parentElement as HTMLElement;
         (this as unknown as ScLive)._wvPeopleUtabTip(head, wvStr(s.model ? "weavero-people-scope-how" : "weavero-people-pane-lib-title", null, null));
         // Nothing to choose from: never looked up, or a list with no paper.
-        if (!s.model || !s.model.papers.length) { head.removeAttribute("data-wv-pp-scw"); this._wvPeopleScopeMenuClose(win); return; }
+        if (!s.model || !s.model.papers.length) { head.removeAttribute("data-wv-pp-scw"); rowOf.get(win)?.close(); return; }
         const has = wvScCounts(s.model), counts = wvScCounts(s.model, cur), all = s.model.papers.length;
         const el = wvHtmlEl(doc, "span", "wv-scope-counts wv-pp-scope");
         el.setAttribute("role", "group");
@@ -356,7 +338,7 @@ class _PeopleScopeMixin {
             const c = wvHtmlEl(doc, "span", "wv-scope-count", undefined, box);
             c.setAttribute(key, value);
             if (icons) icons(c);
-            if (shown) wvHtmlEl(doc, "span", key === KEYS[0] ? "wv-pp-scword" : "wv-pp-sctypename", word, c);
+            if (shown) wvHtmlEl(doc, "span", "wv-pp-scword", word, c);
             wvHtmlEl(doc, "span", "wv-scope-count-n", n, c);
             c.setAttribute("role", "button");
             c.setAttribute("tabindex", "0");
@@ -418,189 +400,76 @@ class _PeopleScopeMixin {
             if (!x.n) c.setAttribute("data-wv-pp-none", "true");
         }
         const types = wvScTypes(s.model.papers, cur);
+        let row: WvTypeRow | null = null;
         if (types.length > 1) {
-            const box = wvHtmlEl(doc, "span", "wv-scope-kinds wv-scope-or-group wv-pp-sctypes", undefined, el);
-            box.setAttribute("role", "group");
-            box.setAttribute("aria-label", wvStr("weavero-people-works-filter", { filter: "type" }, null));
+            row = rowOf.get(win) || null;
+            if (!row) rowOf.set(win, row = new WvTypeRow(win, "wv-pp-types-menu"));
             // Of a list read in part, at least so many, as the part of OpenAlex's.
-            const least = s.cut ? "+" : "";
-            const all: ScType[] = types.map((t) => {
-                const name = typeName(t.type), said = now(wvScTypePass(cur, t.type) ? t.n : 0, t.all, t.n);
-                return { type: t.type, name, n: t.all + least, none: !t.n, state: t.state, said, tip: [wvStr("weavero-people-filter-tile-tip", { value: name, count: t.all }, null), ...said, ...(least ? [cutTip] : []), toggle(t.state)] };
+            const least = s.cut ? "+" : "", accel = Zotero.isMac ? "metaKey" : "ctrlKey";
+            row.draw({
+                words: TYPE_WORDS, name: wvStr("weavero-lo-types", null, null), more: wvStr("weavero-type-row-more", null, null), moreTip: wvStr("weavero-type-row-more-tip", null, null),
+                all: { name: wvStr("weavero-type-row-all", null, null), n: all + least },
+                entries: types.map((t) => {
+                    const name = typeName(t.type);
+                    return { key: t.type, name, ...(t.type ? { type: t.type } : {}), n: t.all + least, none: !t.n, state: t.state, said: now(wvScTypePass(cur, t.type) ? t.n : 0, t.all, t.n), tip: [wvStr("weavero-people-filter-tile-tip", { value: name, count: t.all }, null), ...(least ? [cutTip] : [])] };
+                }),
+                pick: (key, how) => { const lp = live(); if (lp) lp._wvPeopleWfPick(win, "type", [key], { altKey: how.alt, [accel]: how.add } as unknown as MouseEvent); },
+                clear: () => { const lp = live(); if (lp) lp._wvPeopleWfClear(win, "type"); },
             });
-            // Each a button; those the row has no room for are hidden by _wvPeopleScopeFit, and in the menu of "+N".
-            for (const t of all) {
-                const c = chip(box, KEYS[1], t.type, t.type ? (at) => {
-                    wvHtmlEl(doc, "span", "icon icon-css icon-item-type wv-scope-count-type", undefined, at).setAttribute("data-item-type", t.type);
-                } : null, t.name, !t.type || wvTypeIconNamed(t.type), t.n, t.tip, t.said,
-                t.state === "in" ? "true" : "false", (e) => { const lp = live(); if (lp) lp._wvPeopleWfPick(win, "type", [t.type], e); });
-                marked(c, t.state);
-                if (t.none) c.setAttribute("data-wv-pp-none", "true");
-            }
-            const more = this._wvPeopleScopeMoreBtn(win);
-            more._wvTypes = all;
-            box.appendChild(more);
+            el.append(row.el);
         }
-        else this._wvPeopleScopeMenuClose(win);
+        else rowOf.get(win)?.close();
         end.insertBefore(el, end.firstChild);
         this._wvPeopleScopePlace(win, head);
-        const menu = doc.getElementById(MENU_TYPES);
-        if (menu) this._wvPeopleScopeMenuRows(win, menu);
         if (had) {
-            const c = (Array.from(el.querySelectorAll("[" + had.k + "]")) as HTMLElement[]).find((x) => x.getAttribute(had.k) === had.v);
-            // A type just folded: the button that holds it.
-            const to: HTMLElement | null | undefined = c && c.hidden ? el.querySelector("[data-wv-pp-ptype='+']") : c;
-            if (to) try { to.focus(); } catch (e) {}
+            if (had.k === KEYS[1]) { if (row) row.focus(had.v || ""); }
+            else { const c = (Array.from(el.querySelectorAll("[" + had.k + "]")) as HTMLElement[]).find((x) => x.getAttribute(had.k) === had.v); if (c) c.focus(); }
         }
     }
 
-    /** The "+N" of the page of `win` (moreOf): a menu button, the types without a button of their own in its menu. */
-    _wvPeopleScopeMoreBtn(win: Window): ScMore {
-        const made = moreOf.get(win);
-        if (made) return made;
-        const doc = win.document, b = wvHtmlEl(doc, "span", "wv-scope-count") as ScMore;
-        b.setAttribute("data-wv-pp-ptype", "+");
-        b.setAttribute("role", "button");
-        b.setAttribute("tabindex", "0");
-        b.setAttribute("aria-haspopup", "menu");
-        wvHtmlEl(doc, "span", "wv-scope-count-n", undefined, b);
-        wvHtmlEl(doc, "span", "wv-pp-scarrow", undefined, b).setAttribute("aria-hidden", "true");
-        b.addEventListener("click", (e: MouseEvent) => e.stopPropagation());
-        b.addEventListener("keydown", (e: KeyboardEvent) => {
-            if (e.key !== "Enter" && e.key !== " ") return;
-            e.preventDefault(); e.stopPropagation();
-            b.click();
-        });
-        (this as unknown as ScLive)._wvPeopleIpMenuBtn(win, b, MENU_TYPES, (pop) => { const lp = live(); if (lp) lp._wvPeopleScopeMenuFill(win, pop); });
-        moreOf.set(win, b);
-        return b;
-    }
-
-    /** The menu of "+N", `pop`, about to open. It stays open while types are chosen in it, with its own ticks: never macOS's own. */
-    _wvPeopleScopeMenuFill(win: Window, pop: Element) {
-        wvMenuNonNative(pop);
-        const more = moreOf.get(win);
-        if (!more) return;
-        const doc = win.document, tag = (this as unknown as ScLive)._wvWireTag(), CMD = "peopleTypesCommand", ALT = "peopleTypesAlt";
-        pop.setAttribute("aria-label", wvStr("weavero-people-scope-types", { all: more._wvShown ? "no" : "yes" }, null));
-        more.removeAttribute("title");
-        this._wvPeopleScopeMenuRows(win, pop);
-        // Taken at the window: Zotero closes a menu on any command that reaches its document, whatever the entry's closemenu
-        // says, and its macOS fade then takes the menu's pointer (refs.ts refsMenuMoreCommand).
-        wvUnlisten(win, CMD);
-        wvListen(win, CMD, "command", (e: Event) => {
-            const at = e.target as Element | null, row = at && typeof at.closest === "function" ? at.closest("[" + TYPE_ROW + "]") : null;
-            if (!row || row.parentNode !== pop) return;
-            e.stopPropagation();
-            e.preventDefault();
-            wvMenuUndoMacFade(pop);
-            win.setTimeout(() => wvMenuUndoMacFade(pop), 0);
-            const lp = live();
-            if (lp) lp._wvPeopleWfPick(win, "type", [row.getAttribute(TYPE_ROW) || ""], e as MouseEvent);
-        }, true, tag);
-        // Gecko closes an open menu when Alt goes down (nsXULPopupManager::KeyDown): Alt+click hides a type here too.
-        wvUnlisten(win, ALT);
-        wvListen(win, ALT, "keydown", (e: KeyboardEvent) => {
-            if (e.key !== "Alt" || (pop as Element & { state?: string }).state !== "open") return;
-            e.stopPropagation();
-            e.preventDefault();
-        }, true, tag);
-        pop.addEventListener("popuphidden", (e: Event) => {
-            if (e.target !== pop) return;
-            if (more._wvTip) more.setAttribute("title", more._wvTip);
-            // Not when a newer menu took this one's place.
-            const now = doc.getElementById(MENU_TYPES);
-            if (!now || now === pop) { wvUnlisten(win, CMD); wvUnlisten(win, ALT); }
-        });
-    }
-
-    /** The rows of the menu of "+N", `pop`: the types without a button of their own, each its icon, name and number, ticked
-     *  when shown alone. Again at each choice while it is open: a row stays where it is, even once its type has a button. */
-    _wvPeopleScopeMenuRows(win: Window, pop: Element) {
-        const more = moreOf.get(win), all = (more && more._wvTypes) || [], shown = (more && more._wvShown) || 0;
-        const had = new Map(Array.from(pop.children, (c) => [c.getAttribute(TYPE_ROW), c] as const));
-        let last: Element | null = null;
-        all.forEach((t, i) => {
-            let row = had.get(t.type) || null;
-            had.delete(t.type);
-            if (!row) {
-                if (i < shown) return;
-                let image = "";
-                try { if (t.type) image = Zotero.ItemTypes.getImageSrc(t.type); } catch (e) { Zotero.debug("[Weavero] people types icon err: " + (e instanceof Error ? e.message : "")); }
-                row = wvMenuItem(win.document, { label: t.name, ...(image ? { image } : {}), attrs: { type: "checkbox", autocheck: "false", closemenu: "none", [TYPE_ROW]: t.type } }, pop) as Element;
-                pop.insertBefore(row, last ? last.nextSibling : pop.firstChild);
-            }
-            last = row;
-            // Once in its place: a moved entry loses its number.
-            row.setAttribute("acceltext", t.n);
-            row.setAttribute("tooltiptext", t.tip.join("\n"));
-            wvSetBoolAttr(row, "checked", t.state === "in");
-            if (t.state) row.setAttribute("data-wv-pp-fstate", t.state); else row.removeAttribute("data-wv-pp-fstate");
-            if (t.none) row.setAttribute("data-wv-pp-none", "true"); else row.removeAttribute("data-wv-pp-none");
-        });
-        for (const gone of had.values()) gone.remove();
-    }
-
-    /** The menu of "+N" closed: the page has no such types any more. */
-    _wvPeopleScopeMenuClose(win: Window) {
-        const pop = win.document.getElementById(MENU_TYPES) as (Element & { hidePopup?(): void }) | null;
-        if (pop && pop.hidePopup) pop.hidePopup();
-    }
-
-    /** The first `k` item types of `box` each on its button, the others in the menu of "+N", which says them. */
-    _wvPeopleScopeFold(box: HTMLElement, k: number) {
-        const more: ScMore | null = box.querySelector("[data-wv-pp-ptype='+']"), all = (more && more._wvTypes) || [];
-        if (!more) return;
-        [...box.querySelectorAll<HTMLElement>("[data-wv-pp-ptype]")].forEach((c, i) => { if (c !== more) c.hidden = i >= k; });
-        const rest = all.slice(k), n = more.querySelector(".wv-scope-count-n");
-        more.hidden = !rest.length;
-        if (n) n.textContent = "+" + rest.length;
-        const what = wvStr("weavero-people-scope-types", { all: k ? "no" : "yes" }, null);
-        more.setAttribute("aria-label", what + ": " + rest.length);
-        more._wvShown = k;
-        more._wvTip = [what, ...rest.map((r) => r.tip[0]), wvStr("weavero-people-scope-types-hint", null, null)].join("\n");
-        // Its menu open: none over it.
-        if (more.getAttribute("aria-expanded") !== "true") more.setAttribute("title", more._wvTip);
-        if (rest.some((r) => !!r.state)) more.setAttribute("data-wv-pp-some", "true"); else more.removeAttribute("data-wv-pp-some");
-    }
-
-    /** The chips in the room the tab row has: with their words; without; with the third tab down to its
-     *  drawing and its number; then on a line of their own. The item types give way first at each of these, one by one, down
-     *  to "+N"; then as many as there is room for. Last, the share beside your part's number, where it still fits (its
-     *  tooltip says it always).
-     *  The same on the Notes and on Sources disagree, whose row has no chips: on a line of their own there, their line is kept
-     *  over the tabs (people-ptabs.ts), and measured as hidden they would fit anywhere: the tabs came up by that line. */
+    /** The chips in the room there is: beside the tabs, where their words, their numbers and two item types with their name fit; else on a line of
+     *  their own under them, with the words while one type's name fits too, then without. That place is decided by the row with nothing chosen
+     *  (type-row.ts usual), as is the share beside your part's number (its tooltip says it always): by the width, the tabs and the language,
+     *  never by a click. The share is there only where Clear has room beside it: what one has set is easy to take off. There, as many types with
+     *  their name as fit, those of More after Clear; Clear gives way before the others do. Where two names do not fit even on
+     *  that line, the types keep their icons, and their buttons go into More, one by one.
+     *  The same while the Notes or Sources disagree are shown, whose row has no chips: measured as if they were there. */
     _wvPeopleScopeFit(win: Window) {
         const main = (this as unknown as ScLive)._wvPeopleRootOf(win);
         const head = main && main.querySelector<HTMLElement>(".wv-pp-upane > .wv-pp-uhead");
         const end = head && head.querySelector<HTMLElement>(":scope > .wv-pp-uend"), el = end && end.querySelector<HTMLElement>(":scope > .wv-pp-scope");
         if (!head || !end || !el) return;
-        const box = el.querySelector<HTMLElement>(":scope > .wv-pp-sctypes");
-        const max = box ? box.querySelectorAll("[data-wv-pp-ptype]").length - 1 : 0;
+        const row = rowOf.get(win), types = row && row.el.parentElement === el ? row : null;
         head.setAttribute("data-wv-pp-scfit", "true");
-        try { this._wvPeopleScopeFitIn(head, end, el, box, max); }
+        try { this._wvPeopleScopeFitIn(head, end, el, types); }
         finally { head.removeAttribute("data-wv-pp-scfit"); }
     }
 
-    _wvPeopleScopeFitIn(head: HTMLElement, end: HTMLElement, el: HTMLElement, box: HTMLElement | null, max: number) {
-        // The whole column folded away.
-        if (!end.clientWidth) { if (box) this._wvPeopleScopeFold(box, max); return; }
+    _wvPeopleScopeFitIn(head: HTMLElement, end: HTMLElement, el: HTMLElement, types: WvTypeRow | null) {
         const pct = el.querySelector<HTMLElement>(".wv-pp-wkpct");
         const fits = (): boolean => {
             let need = el.getBoundingClientRect().width;
             for (let e = el.nextElementSibling; e; e = e.nextElementSibling) need += 8 + e.getBoundingClientRect().width;
             return need <= end.clientWidth;
         };
+        const usual = (k: number, clear = false): boolean => { if (types) types.usual(k, clear); return fits(); };
+        const at = (how: string, k: number): boolean => { head.setAttribute("data-wv-pp-scw", how); return usual(k); };
         if (pct) pct.hidden = true;
-        for (const how of ["words", "marks", "tight", "line"]) {
-            head.setAttribute("data-wv-pp-scw", how);
-            const fold = (k: number) => { if (box) this._wvPeopleScopeFold(box, k); };
-            const k = wvScTypesShown(max, (n) => { fold(n); return fits(); });
-            if (k === null) continue;
-            fold(k);
-            if (pct) { pct.hidden = false; if (!fits()) pct.hidden = true; }
-            return;
+        head.setAttribute("data-wv-pp-scw", "line");
+        // The whole column folded away.
+        if (!end.clientWidth) { if (types) types.show(true, types.count); return; }
+        const names = at("words", TYPE_BESIDE) || at("line", 1) || at("line-marks", TYPE_BESIDE);
+        let most = TYPE_WORDS;
+        while (names && most > 1 && !usual(most)) most--;
+        if (pct && names) { pct.hidden = false; if (!usual(most, true)) pct.hidden = true; }
+        if (!types) return;
+        const steps: Array<[boolean, number, boolean]> = [], n = types.count;
+        if (names) {
+            for (let k = n; k >= most; k--) steps.push([true, k, true]);
+            for (let k = n; k > 0; k--) steps.push([true, k, true], [true, k, false]);
         }
+        for (let k = n; k >= 0; k--) steps.push([false, k, true], [false, k, false]);
+        for (const [words, k, clear] of steps) { types.show(words, k, clear); if (fits()) return; }
     }
 
     /** The chips fitted in the tab row `head`, now and at each change of the row's width. */

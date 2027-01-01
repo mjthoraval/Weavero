@@ -64,6 +64,19 @@ describe("lib/ref-other-work -- the volume, the first page and the name of anoth
         expect(named("L. Pyne, “Turbulence in the upper air of planets,” Astral Air 12, 101 (2008).", wine), "another surname").to.equal("");
         expect(named("L. Pine, “Turbulence in the upper air of planets,” Astral Air 12, 101 (2008). doi:10.6666/ia.55", { ...wine, DOI: "10.5555/jir.2008.101" }), "another DOI").to.equal("");
     });
+    // ACS, RSC and MDPI print the year, the volume, the page: "2016, 138" was taken for the year and the first page (1 Jan 2027).
+    const rain: Part = { ...wine, date: "2016", volume: "4", pages: "138-145" };
+    it("the year, the volume and the page of another paper: \"2016, 138, 234\" is not page 138 of 2016", () => {
+        expect(named("Pine, L.; Oak, B. Turbulence in the upper air of planets. Astral Chem. Soc. 2016, 138, 234–240.", rain)).to.equal("");
+    });
+    it("the same, no title printed", () => {
+        expect(named("Pine, L.; Oak, B. Astral Chem. Soc. 2016, 138, 234–240.", rain)).to.equal("");
+    });
+    it("the year in the volume's place, and a journal numbered by the year: the item all the same", () => {
+        expect(named("Pine, L. Proc. Inv. Soc. A, 2016, 138–145.", rain), "the volume left out").to.equal("volpage 1");
+        expect(named("Pine, L. J. Inv. Rain 2016, 138, 12.", { ...rain, volume: "2016" }), "numbered by the year").to.equal("volpage 1");
+        expect(named("Pine, L.; Oak, B. Astral Chem. Soc. 2016, 138, 234–240.", { ...rain, volume: "138", pages: "234-240" }), "its own volume and page").to.equal("volpage 1");
+    });
     it("a title printed in English, the item's in French, its journal by initials", () => {
         const cidre: Part = { ...wine, title: "Sur les bulles dans les verres de cidre", publicationTitle: "Comptes rendus hebdomadaires des séances de l'Académie des pluies" };
         expect(named("Pine, L. 2008 On the bursting of cider foam. C.R. Acad. Pluies 12, 101–109.", cidre)).to.equal("volpage 1");

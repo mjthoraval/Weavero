@@ -15,6 +15,8 @@ describe("Weavero — Researchers: the row of tabs of a page stands still", func
     const q = (s) => { const r = root(); return r ? r.querySelector(s) : null; };
     const main = () => q(".wv-pp-main[data-wv-pp-record]");
     const top = () => q(".wv-pp-ptop");
+    /** What scrolls the Overview: its column, or in one column the whole part. */
+    const part = () => { const o = q(".wv-pp-overview"); return o && win.getComputedStyle(o).overflowY === "auto" ? o : top(); };
     const row = () => q(".wv-pp-upane > .wv-pp-uhead");
     const tab = (k) => row().querySelector("[data-wv-pp-ptabof='" + k + "']");
     const until = async (f, what, ms = 8000) => { let v; const ok = await wvT.waitFor(() => { v = f(); return v ? true : null; }, ms, 30); assert.isOk(ok, what); return v; };
@@ -38,7 +40,7 @@ describe("Weavero — Researchers: the row of tabs of a page stands still", func
     /** The three tabs one after the other, as a user goes to them, and back: the row where it is on the first. */
     const still = async (what, scroll) => {
         await go("overview");
-        top().scrollTop = scroll || 0;
+        part().scrollTop = scroll || 0;
         await frames();
         const first = at();
         for (const k of ["notes", "disagree", "notes", "overview"]) { await go(k); same(first, at(), what + ", " + k); }
@@ -91,13 +93,15 @@ describe("Weavero — Researchers: the row of tabs of a page stands still", func
     it("beside the left column: at one place on the three tabs, the page at its top and scrolled; the Notes end with the page's upper part", async function () {
         const a = await still("at the top", 0);
         await go("notes");
-        const end = q(".wv-pp-upane").getBoundingClientRect().bottom, t = top().getBoundingClientRect().bottom;
-        assert.isTrue(end <= t - 11 && end >= t - 14, "the notes to its end, over its padding: " + JSON.stringify([end, t]));
-        assert.isAbove(top().scrollHeight - top().clientHeight, 100, "the page scrolls");
+        const end = q(".wv-pp-upane > .wv-pp-notepane").getBoundingClientRect().bottom, t = top().getBoundingClientRect().bottom;
+        assert.isTrue(end <= t - 11 && end >= t - 14.5, "the notes to its end, over its padding: " + JSON.stringify([end, t]));
+        const side = q(".wv-pp-track-profile");
+        assert.isAbove(side.scrollHeight - side.clientHeight, 100, "the other column scrolls");
+        assert.isAtMost(top().scrollHeight, top().clientHeight, "the page does not");
         for (const s of [3, 90, 200]) same(a, await still("scrolled by " + s, s), "scrolled by " + s);
         // The Overview passes under the row: nothing of it is met on the row (over it, its shadow hides what passes: below).
         await go("overview");
-        top().scrollTop = 200;
+        part().scrollTop = 200;
         await frames();
         const r = row().getBoundingClientRect();
         for (const y of [r.top + 4, r.bottom - 6]) {
@@ -107,7 +111,7 @@ describe("Weavero — Researchers: the row of tabs of a page stands still", func
         const cs = win.getComputedStyle(row());
         assert.notMatch(cs.backgroundColor, /^rgba\(|transparent/, "opaque");
         assert.include(cs.boxShadow, "-8px", "and over it");
-        top().scrollTop = 0;
+        part().scrollTop = 0;
     });
 
     it("the left column folded; one column: at one place too, also where the other tab's content is too short to be scrolled as far", async function () {
@@ -132,7 +136,7 @@ describe("Weavero — Researchers: the row of tabs of a page stands still", func
     });
 
     const tabsY = () => row().querySelector("[data-wv-pp-ptabof='overview']").getBoundingClientRect().top;
-    it("a narrow page, the buttons on a line of their own over the tabs: the tabs do not come up on the other two", async function () {
+    it("a narrow page, the buttons on a line of their own under the tabs: the tabs do not move on the other two, which have no such line", async function () {
         try {
             for (const px of [440, 330, 250]) {
                 wide(px);
@@ -140,16 +144,18 @@ describe("Weavero — Researchers: the row of tabs of a page stands still", func
                 wv._wvPeopleScopeFit(win);
                 await still("a page of " + px + " px, " + row().getAttribute("data-wv-pp-scw"), 0);
             }
-            assert.strictEqual(row().getAttribute("data-wv-pp-scw"), "line", "the last one: a line of its own");
+            assert.match(row().getAttribute("data-wv-pp-scw"), /^line/, "the last one: a line of its own");
             // Measured again while another tab is on screen (the window made narrower there, the page drawn on it): the same.
             wide(330);
             for (const tab of ["notes", "disagree"]) {
                 await go("overview");
                 wv._wvPeopleScopeFit(win);
-                const y = tabsY();
+                const y = tabsY(), form = row().getAttribute("data-wv-pp-scw"), high = row().getBoundingClientRect().height;
+                assert.match(form, /^line/);
                 await go(tab);
                 wv._wvPeopleScopeFit(win);
-                assert.strictEqual(row().getAttribute("data-wv-pp-scw"), "line", tab + ": its line kept");
+                assert.strictEqual(row().getAttribute("data-wv-pp-scw"), form, tab + ": measured the same");
+                assert.isBelow(row().getBoundingClientRect().height, high - 20, tab + ": no empty line");
                 assert.approximately(tabsY(), y, 0.5, tab + ": the tabs where they were");
                 assert.isFalse(row().hasAttribute("data-wv-pp-scfit"), "measured, and done");
             }

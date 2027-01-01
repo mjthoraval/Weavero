@@ -34,6 +34,8 @@ export interface WvCoWork extends WvCoWhere {
      *  five times the rest of the kept file; null: OpenAlex has no abstract of it. Absent, `abs` too: the abstract
      *  was not asked for (Rank by Relevance was off, or an answer kept before 1.4.0). */
     rel?: number | null;
+    /** How often it is cited in all, by OpenAlex's count of that day; absent: an answer kept before 1.4.0. */
+    total?: number;
 }
 
 /** A page of the list: its works, how many OpenAlex counts in all, the next page's cursor ("" at the end), and how
@@ -120,7 +122,7 @@ export function wvCoPage(json: unknown): WvCoPage | null {
     type Raw = { id?: unknown; doi?: unknown; display_name?: unknown; title?: unknown; publication_year?: unknown;
         authorships?: Array<WvOaAuthorship | null>;
         primary_location?: { source?: { display_name?: unknown; type?: unknown } | null } | null;
-        biblio?: { volume?: unknown; issue?: unknown } | null; abstract_inverted_index?: unknown };
+        biblio?: { volume?: unknown; issue?: unknown } | null; abstract_inverted_index?: unknown; cited_by_count?: unknown };
     for (const r of j.results as Raw[]) {
         if (!r) continue;
         const id = wvCoWorkId(r);
@@ -144,6 +146,8 @@ export function wvCoPage(json: unknown): WvCoPage | null {
             const abs = wvOaAbstract(r.abstract_inverted_index);
             if (abs) w.abs = abs; else w.rel = null;
         }
+        const total = wvCoCited(r);
+        if (total >= 0) w.total = total;
         works.push(w);
     }
     const m = j.meta || {};

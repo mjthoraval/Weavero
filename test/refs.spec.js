@@ -546,6 +546,7 @@ describe("Weavero — references in your library: the citation popup", function 
     });
 
     it("the buttons: Tab, Window, Split and ⋯ with a PDF; Show in Library and ⋯ without; the copy with a PDF is the one opened", async function () {
+        wvT.pointerAway(win);   // a press of a case before may have left it where the popup opens (the whole suite, 11.0.1, 2027-01-01)
         await openPopup();
         // Copy As in place of a ⋯ (MJT 2026-11-20, "The Show in Library and Copy As options
         // are too many steps away now").
@@ -566,7 +567,7 @@ describe("Weavero — references in your library: the citation popup", function 
         // At rest see-through and let the pointer through, not display:none: the reader's
         // FocusManager must be able to focus them (DEC-23 review, 2026-12-07; refs.ts refsTabSync).
         const cs0 = view.getComputedStyle(ctl);
-        assert.deepEqual([cs0.opacity, cs0.pointerEvents], ["0", "none"], "no buttons seen or pressed while the pointer is elsewhere");
+        assert.deepEqual([cs0.opacity, cs0.pointerEvents], ["0", "none"], "no buttons seen or pressed while the pointer is elsewhere; " + JSON.stringify({ hover: row.matches(":hover"), focus: row.matches(":focus-within"), open: !!ctl.querySelector("[data-wv-open]"), busy: !!ctl.querySelector("[data-wv-refs-busy]") }));
         const textW = row.querySelector(":scope > .wv-refs-rowtext").getBoundingClientRect().width;
         InspectorUtils.addPseudoClassLock(row, ":hover");
         try {
@@ -1999,8 +2000,11 @@ describe("Weavero — references in your library: the citation popup", function 
 
     it("B2: a mark shows once: the list replaced, the marks unchanged keep element and place, only the others are drawn", async function () {
         const seen = { layer: null };
-        let args = null;
+        let args = null, ours = null, late = 0;
         await withFreshCopy("list-replaced", /** @this {any} */ function (orig, rd, v, marks, ...rest) {
+            // Once the list is replaced, only the lists of this case are drawn: the reader drew its own again on a slow computer, and the
+            // second mark stood where it was (2027-01-01).
+            if (ours && !ours.has(marks)) { late++; return undefined; }
             args = [rd, v, marks, ...rest];
             const out = orig.call(this, rd, v, marks, ...rest);
             try { watchMarks(seen, v); } catch (e) {}
@@ -2016,6 +2020,8 @@ describe("Weavero — references in your library: the citation popup", function 
             const [rd, v, marks, ...rest] = args;
             const moved = (r, dx, dy) => Object.assign({}, r, { entry: Object.assign({}, r.entry, { rects: [r.entry.rects[0].map((n, k) => (k === 0 ? n : k % 2 ? n + dx : n + dy))].concat(r.entry.rects.slice(1)) }) });
             const list = [Object.assign({}, marks[0], { hit: marks[0].hit ? null : marks[1].hit }), moved(marks[1], 0, -14), moved(marks[2], -1.5, 1)];
+            const less = list.slice(0, 2);
+            ours = new Set([list, less]);
             wv._wvRefsMarksDrawIn(rd, v, list, ...rest);
             const now = all();
             assert.lengthOf(now, 3, "the new list's marks");
@@ -2037,11 +2043,12 @@ describe("Weavero — references in your library: the citation popup", function 
                 assert.notEqual(all()[1].getAttribute("data-wv-refs-kind"), "web", "fixture: a mark with a menu");
                 wv._wvRefsMarksDrawIn(other, v, list, ...rest);
                 click(all()[1]);
-                wv._wvRefsMarksDrawIn(rd, v, list.slice(0, 2), ...rest);
+                wv._wvRefsMarksDrawIn(rd, v, less, ...rest);
                 click(all()[1]);
             }
             finally { if (own) wv._wvRefsMenu = menu; else delete wv._wvRefsMenu; }
             assert.deepEqual(got, ["other", "first"]);
+            if (late) this.test.title += " [the reader's own list, drawn again meanwhile: " + late + "]";
         });
     });
 

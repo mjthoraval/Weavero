@@ -244,6 +244,22 @@ describe("Weavero — selected-tab outline (Firefox nova)", () => {
         }
     });
 
+    // GitHub, 2027-01-01: after a reload, a reader window whose strip came while a measure waited for its frames had no observer.
+    it("a strip that comes while a measure waits is watched at once, and once only", () => {
+        const watched = [];
+        let strip = null;
+        const w = /** @type {any} */ ({
+            document: { querySelector: (s) => (s === ".wv-window-tabs" ? strip : null), getElementById: () => null },
+            ResizeObserver: class { observe(el) { watched.push(el); } disconnect() {} },
+            requestAnimationFrame() {},   // the frames do not come
+        });
+        wv._wvScheduleCloseButtons(w);
+        assert.deepEqual([w._wvCloseBtnPending, !!w._wvCloseBtnRO, watched.length], [true, false, 0], "fixture: a measure waits, no strip");
+        strip = {};
+        for (let i = 0; i < 2; i++) wv._wvScheduleCloseButtons(w);
+        assert.deepEqual([!!w._wvCloseBtnRO, watched.length], [true, 1]);
+    });
+
     it("narrow mode never changes tab widths: the selected tab is as wide as the others", () => {
         // dev.13: background tabs got 6px end padding, the selected one 23px;
         // with Zotero's `flex: 1 1 200px; box-sizing: border-box` the selected

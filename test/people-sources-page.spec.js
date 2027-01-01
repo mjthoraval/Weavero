@@ -264,9 +264,9 @@ describe("Weavero — Researchers: the Data Sources page", function () {
 
     it("the x and Escape: the researcher's page at the same place, the keyboard on the info button", async function () {
         await openPage(R.Marlow.id);
-        // The part of the page that scrolls: its upper part since the page has two.
-        const scroller = () => ["wv-pp-main", "wv-pp-ptop"].map((c) => q("." + c)).find((e) => e && e.scrollHeight > e.clientHeight + 60) || null;
-        const sizes = () => ["wv-pp-main", "wv-pp-ptop"].map((c) => { const e = q("." + c); return c + " " + (e ? e.scrollHeight + " px in " + e.clientHeight : "none"); }).join(", ");
+        // The part of the page that scrolls: its upper part since the page has two, a column of it where they are side by side.
+        const scroller = () => ["wv-pp-main", "wv-pp-ptop", "wv-pp-track-profile"].map((c) => q("." + c)).find((e) => e && e.scrollHeight > e.clientHeight + 60) || null;
+        const sizes = () => ["wv-pp-main", "wv-pp-ptop", "wv-pp-track-profile"].map((c) => { const e = q("." + c); return c + " " + (e ? e.scrollHeight + " px in " + e.clientHeight : "none"); }).join(", ");
         for (const how of ["x", "Escape"]) {
             const m = page(R.Marlow.id);
             const sc = await wvT.waitFor(scroller, 3000, 30);

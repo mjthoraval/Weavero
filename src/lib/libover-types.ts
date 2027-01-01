@@ -210,6 +210,8 @@ export interface WvLoCounting {
     /** A click on a value (lib/tri-state.ts): only these, another adds, Alt+click hides, a click brings hidden ones back. Reviews are a part of the
      *  journal articles: chosen, each takes the other's place. */
     click(st: WvLoState, group: WvLoList | WvLoSmall, key: string, alt: boolean): WvLoState;
+    /** A click on one of the item types, or of what is missing: this one alone; with `add` beside the others. */
+    turn(st: WvLoState, group: WvLoSmall, key: string, how: { alt: boolean; add: boolean }): WvLoState;
     /** The journal articles that are not reviews: Journal Article chosen and Reviews hidden, beside the other types; `othersOn`: they are, and
      *  `others` lets go of both. */
     others(st: WvLoState): WvLoState;

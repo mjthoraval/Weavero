@@ -1867,7 +1867,8 @@ weavero-lf-sort-short = { $field ->
         [paper] Articolo
         [set] Numero
         [year] Anno
-        [cited] Citazioni
+        [cited] Dai tuoi
+        [total] Da tutti
         [relevance] Pertinenza
         [title] Titolo
         [author] Autore
@@ -1884,6 +1885,7 @@ weavero-lf-sort =
         [set] Numero
         [year] Anno
         [cited] Citazioni nelle tue biblioteche
+        [total] Citato in tutto (OpenAlex)
         [relevance] Pertinenza
         [title] Titolo
         [author] Primo autore
@@ -1901,6 +1903,31 @@ weavero-lf-sort-dir =
         [lessrel] Prima i meno pertinenti
         [az] Dalla A alla Z
        *[za] Dalla Z alla A
+    }
+weavero-lf-n-yours =
+    { $state ->
+        [none] Non è nelle tue biblioteche: quanti dei tuoi articoli lo citano non viene contato.
+       *[counted] { $count ->
+            [one] Citato da { $count } articolo nelle tue biblioteche
+           *[other] Citato da { $count } articoli nelle tue biblioteche
+        }
+    }
+weavero-lf-n-total =
+    { $count ->
+        [one] Citato una volta in tutto (OpenAlex, { $date })
+       *[other] Citato { $count } volte in tutto (OpenAlex, { $date })
+    }
+weavero-lf-n-why =
+    { $why ->
+        [failed] Citazioni in tutto: OpenAlex non ha risposto.
+        [old] Citazioni in tutto: non ancora note per questo elenco. “Chiedi di nuovo” le recupera.
+       *[list] Citazioni in tutto: non note, non è nell’elenco di OpenAlex degli articoli che citano.
+    }
+weavero-lf-n-order = L’elenco è nell’ordine dell’articolo.
+weavero-lf-n-again =
+    { $why ->
+        [failed] Scegli di nuovo “Citato in tutto (OpenAlex)” per chiedere ancora.
+       *[click] Scegli di nuovo “Citato in tutto (OpenAlex)” per chiedere per questo articolo: “Chiedi automaticamente a OpenAlex gli articoli che lo citano” è disattivato.
     }
 weavero-lf-relevance-busy = Calcolo della pertinenza di ogni articolo…
 weavero-lf-relevance-failed = Non è stato possibile calcolare la pertinenza. Scegli di nuovo “Pertinenza” per riprovare.
@@ -2576,6 +2603,15 @@ weavero-scope-toggle-hint = { $state ->
         [hidden] Questi sono nascosti · clic: mostrali
        *[off] Clic: mostra solo questi · Alt+clic: nascondi questi
     }
+weavero-type-row-more = Altro
+weavero-type-row-more-tip = Tutti i tipi e quanti ce ne sono
+weavero-type-row-all = Tutti i tipi
+weavero-type-row-add = { $platform ->
+        [mac] ⌘-clic
+       *[other] Ctrl+clic
+    }: mostra anche questo, o toglilo di nuovo
+weavero-type-row-box = Un clic sulla sua casella fa lo stesso
+weavero-type-row-todo-tip = Che cosa manca e in quanti articoli
 weavero-scope-count-own = { $prep ->
         [in] In questo elemento: { $count }
         [to] Verso questo elemento: { $count }
@@ -5318,12 +5354,6 @@ weavero-people-scope-sum =
         [epmclib] Da Europe PMC e nelle tue biblioteche: { $count }
        *[epmc] Solo da Europe PMC: { $count }
     }
-weavero-people-scope-types =
-    { $all ->
-        [yes] Tipi
-       *[no] Altri tipi
-    }
-weavero-people-scope-types-hint = Clic: un menu per sceglierli
 weavero-people-scope-listed = Delle { $total } pubblicazioni di OpenAlex ne sono state lette { $read }, risalendo al { $year }: le più vecchie non sono contate qui.
 weavero-people-scope-least = { $count }+ pubblicazioni
 weavero-people-scope-since = { $percent } dal { $year }

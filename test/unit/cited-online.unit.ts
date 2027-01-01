@@ -105,6 +105,10 @@ describe("lib/cited-online — OpenAlex's citing works", () => {
         expect(one({ abstract_inverted_index: {} })).to.deep.equal([undefined, null]);
         expect(one({})).to.deep.equal([undefined, undefined]);
     });
+    it("how often each citing paper is cited in all comes in the same request; 0 is a number, none is none", () => {
+        expect(WV_PP_API.openalexCiting("W1", "")).to.match(/[=,]cited_by_count[,&]/);
+        expect(wvCoPage({ results: [{ id: "W1", display_name: "A", cited_by_count: 12 }, { id: "W2", display_name: "B", cited_by_count: 0 }, { id: "W3", display_name: "C" }] })!.works.map((w) => w.total)).to.deep.equal([12, 0, undefined]);
+    });
     it("authors as the References card writes them: initials, three, then et al.", () => {
         expect(wvCoInitials("Mette-Jane Thoranel")).to.equal("M.-J. Thoranel");
         expect(wvCoInitials("Sigurdur T. Thoroddsen")).to.equal("S. T. Thoroddsen");

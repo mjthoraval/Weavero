@@ -884,13 +884,13 @@ class _TabGroupsMixin {
      *  style design only. Main tab bar (overflow = Zotero's `scrollable`
      *  class on .tab-bar-inner-container) and the reader/note strips. */
     _wvScheduleCloseButtons(win: any) {
-        if (!win || win._wvCloseBtnPending) return;
+        if (!win) return;
         const doc = win.document;
         // Tab widths also change on a plain window resize (no mutation):
         // one ResizeObserver per window and instance, calling the live plugin,
         // disconnected by destroy (_wvTabGroupWinObserversOff; the same
         // reload / zotero#6080 story as the theme listener above). One of
-        // another instance is replaced.
+        // another instance is replaced. Before the wait below: a strip that came while one went on had none.
         try {
             let mine = false;
             try { mine = !!(win._wvCloseBtnRO && win._wvCloseBtnRO._wvTag === (this as any)._wvWireTag()); } catch (e) {}
@@ -907,6 +907,7 @@ class _TabGroupsMixin {
                 else { try { ro.disconnect(); } catch (e) {} }
             }
         } catch (e) {}
+        if (win._wvCloseBtnPending) return;
         win._wvCloseBtnPending = true;
         const run = () => {
             win._wvCloseBtnPending = false;

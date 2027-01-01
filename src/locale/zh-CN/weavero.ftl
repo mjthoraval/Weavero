@@ -1582,6 +1582,15 @@ weavero-scope-toggle-hint = { $state ->
         [hidden] 这些已隐藏 · 单击：显示它们
        *[off] 单击：仅显示这些 · Alt+单击：隐藏这些
     }
+weavero-type-row-more = 更多
+weavero-type-row-more-tip = 所有类型及其数量
+weavero-type-row-all = 所有类型
+weavero-type-row-add = { $platform ->
+        [mac] ⌘-单击
+       *[other] Ctrl+单击
+    }：同时显示此项，或再次去掉
+weavero-type-row-box = 单击其复选框效果相同
+weavero-type-row-todo-tip = 缺少的内容及涉及的论文数
 weavero-scope-count-own = { $prep ->
         [in] 此条目中：{ $count }
         [to] 指向此条目：{ $count }
@@ -3739,7 +3748,8 @@ weavero-lf-sort-short = { $field ->
         [paper] 原文
         [set] 篇数
         [year] 年份
-        [cited] 被引
+        [cited] 文库被引
+        [total] 总被引
         [relevance] 相关度
         [title] 标题
         [author] 作者
@@ -3756,6 +3766,7 @@ weavero-lf-sort =
         [set] 篇数
         [year] 年份
         [cited] 在您的文库中的被引次数
+        [total] 总被引次数（OpenAlex）
         [relevance] 相关度
         [title] 标题
         [author] 第一作者
@@ -3773,6 +3784,24 @@ weavero-lf-sort-dir =
         [lessrel] 最不相关的在前
         [az] A 到 Z
        *[za] Z 到 A
+    }
+weavero-lf-n-yours =
+    { $state ->
+        [none] 不在您的文库中：不统计您有多少篇文献引用了它。
+       *[counted] 被您文库中的 { $count } 篇文献引用
+    }
+weavero-lf-n-total = 总共被引用 { $count } 次（OpenAlex，{ $date }）
+weavero-lf-n-why =
+    { $why ->
+        [failed] 总被引次数：OpenAlex 没有回应。
+        [old] 总被引次数：此列表尚无数据。“重新查询”可获取。
+       *[list] 总被引次数：未知，它不在 OpenAlex 的施引文献列表中。
+    }
+weavero-lf-n-order = 列表按原文中的顺序排列。
+weavero-lf-n-again =
+    { $why ->
+        [failed] 再次选择“总被引次数（OpenAlex）”可重新查询。
+       *[click] 再次选择“总被引次数（OpenAlex）”可为这篇论文查询：“自动向 OpenAlex 查询施引文献”已关闭。
     }
 weavero-lf-relevance-busy = 正在计算每篇文献的相关度…
 weavero-lf-relevance-failed = 无法计算相关度。再次选择“相关度”可重试。
@@ -5014,12 +5043,6 @@ weavero-people-scope-sum =
         [epmclib] 来自 Europe PMC 且在您的文库中：{ $count }
        *[epmc] 仅来自 Europe PMC：{ $count }
     }
-weavero-people-scope-types =
-    { $all ->
-        [yes] 类型
-       *[no] 更多类型
-    }
-weavero-people-scope-types-hint = 单击：在菜单中选择
 weavero-people-scope-listed = OpenAlex 的 { $total } 篇出版物中已读取 { $read } 篇，回溯至 { $year } 年：更早的未计入此处。
 weavero-people-scope-least = { $count }+ 篇出版物
 weavero-people-scope-since = { $year } 年以来 { $percent }

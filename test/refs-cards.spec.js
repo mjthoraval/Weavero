@@ -561,29 +561,50 @@ describe("Weavero — references: a PDF link Zotero did not read as a citation s
     // a mark and no card, right after [14,18,19]'s. React keeps the popup up and its rows when
     // the pointer goes on to the next citation; only their contents change, and the decoration
     // ran only for a popup or a row added: the row kept the citation before's mark and card.
+    // Zotero's reader closes its popup by itself when the page scrolls (pdf-view.js), and the case before puts the page back: the
+    // popup was gone before [3]'s (2027-01-01) or before [1]'s again (2026-12-31). Once more then, and only then: closed on a page
+    // that stands still, it is red.
     it("a popup kept up for the next citation is decorated for it: no mark or card of the citation before", async function () {
-        await hover(linkOverlay("1"));
-        const pop = await wvT.waitFor(() => { const p = doc().querySelector(".citation-popup"); return p && p.querySelector(".reference-row > .wv-refs-pcard .wv-refs-card") ? p : null; }, 15000, 50);
-        assert.ok(pop, "[1]'s card");
+        const cont = Cu.unwaiveXrays(pv._iframeWindow.PDFViewerApplication.pdfViewer.container), seen = [];
+        let at = cont.scrollTop, moved = 0;
+        const scrolls = () => { moved++; seen.push(at + " -> " + cont.scrollTop); at = cont.scrollTop; };
+        cont.addEventListener("scroll", scrolls, true);
         try {
-            const st3 = await hover(linkOverlay("3"), true);
-            assert.match(refText(st3), /^\[3\] R\. Foster/, "[3]'s popup");
-            assert.strictEqual(doc().querySelector(".citation-popup"), pop, "fixture: Zotero kept its popup up for [3]");
-            const row3 = await wvT.waitFor(() => {
-                const r = pop.querySelector(".reference-row");
-                const m = r && r.querySelector(":scope > .wv-refs-row-mark");
-                return r && (!m || m.getAttribute("data-wv-refs-kind") !== "nopdf") && !r.querySelector(".wv-refs-pcard") ? r : null;
-            }, 5000, 50);
-            assert.ok(row3, "[3] is in no library: its own mark, and no card of [1]'s ("
-                + (pop.querySelector(".wv-refs-row-mark") || { getAttribute: () => "none" }).getAttribute("data-wv-refs-kind") + ")");
-            const st1 = await hover(linkOverlay("1"), true);
-            assert.match(refText(st1), /^\[1\] J\. Adams/, "[1]'s popup again");
-            const card = await wvT.waitFor(() => pop.querySelector(".reference-row > .wv-refs-pcard .wv-refs-card"), 5000, 50);
-            assert.ok(card, "[1]'s card back in the kept popup");
-            assert.equal(card.getAttribute("data-wv-refs-card"), String(a1.id), "[1]'s item");
-            assert.equal(pop.querySelector(".wv-refs-row-mark").getAttribute("data-wv-refs-kind"), "nopdf", "[1]'s mark");
+            for (let n = 1; ; n++) {
+                moved = 0;
+                await hover(linkOverlay("1"));
+                const pop = await wvT.waitFor(() => { const p = doc().querySelector(".citation-popup"); return p && p.querySelector(".reference-row > .wv-refs-pcard .wv-refs-card") ? p : null; }, 15000, 50);
+                /** Is it still the popup of before? No, the page having scrolled: all once more. */
+                const kept = (what) => {
+                    if (pop && doc().querySelector(".citation-popup") === pop) return true;
+                    assert.isTrue(moved > 0 && n < 4, "fixture: Zotero kept its popup up for " + what + " (try " + n + ", the page scrolled: " + (seen.join(", ") || "no") + ")");
+                    return false;
+                };
+                if (!pop && moved && n < 4) continue;
+                assert.ok(pop, "[1]'s card");
+                const st3 = await hover(linkOverlay("3"), true);
+                assert.match(refText(st3), /^\[3\] R\. Foster/, "[3]'s popup");
+                if (!kept("[3]")) continue;
+                const row3 = await wvT.waitFor(() => {
+                    const r = pop.querySelector(".reference-row");
+                    const m = r && r.querySelector(":scope > .wv-refs-row-mark");
+                    return r && (!m || m.getAttribute("data-wv-refs-kind") !== "nopdf") && !r.querySelector(".wv-refs-pcard") ? r : null;
+                }, 5000, 50);
+                if (!kept("[3], decorated")) continue;
+                assert.ok(row3, "[3] is in no library: its own mark, and no card of [1]'s ("
+                    + (pop.querySelector(".wv-refs-row-mark") || { getAttribute: () => "none" }).getAttribute("data-wv-refs-kind") + ")");
+                const st1 = await hover(linkOverlay("1"), true);
+                assert.match(refText(st1), /^\[1\] J\. Adams/, "[1]'s popup again");
+                const card = await wvT.waitFor(() => pop.querySelector(".reference-row > .wv-refs-pcard .wv-refs-card"), 5000, 50);
+                if (!kept("[1] again")) continue;
+                assert.ok(card, "[1]'s card back in the kept popup");
+                assert.equal(card.getAttribute("data-wv-refs-card"), String(a1.id), "[1]'s item");
+                assert.equal(pop.querySelector(".wv-refs-row-mark").getAttribute("data-wv-refs-kind"), "nopdf", "[1]'s mark");
+                if (n > 1) this.test.title += " [try " + n + ", the page scrolled: " + seen.join(", ") + "]";
+                return;
+            }
         }
-        finally { await close(); }
+        finally { cont.removeEventListener("scroll", scrolls, true); await close(); }
     });
 
     it("the number decides where the anchor is ambiguous: the destination of \"2\" sits on [1]'s last line", async function () {

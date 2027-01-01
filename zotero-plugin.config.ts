@@ -275,6 +275,11 @@ export default defineConfig({
       // Citing Papers' online part never asks OpenAlex by itself in the runner (citefmt140); the
       // specs of cited-by.spec.js "the online part" turn it on with OpenAlex stubbed.
       "extensions.zotero.weavero.citedByOnlineAuto": false,
+      // No "Unresponsive script" dialog in the runner: on a slowed computer it came for the PDF reader's own script after 10 s
+      // (resource://zotero/reader/reader.js), nobody answered it, and every timer of the main window stood still for good: a hang
+      // without a word (2027-01-01). Zotero has the limit for its own code at 0 itself (its prefs.js); this one is for pages.
+      // Real users can still meet that dialog; a long stall is said in the log (000-helpers.spec.js, "longest stall").
+      "dom.max_script_run_time": 0,
       // macOS: an app in the background cannot take focus there, and the
       // runner's Zotero is one (CI's, and a local run behind the editor):
       // every spec that waits for a focus or blur failed on macOS CI.

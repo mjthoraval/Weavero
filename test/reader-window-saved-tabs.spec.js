@@ -742,7 +742,10 @@ describe("Weavero — no saved tab of a reader window is lost", function () {
             } }, [], () => start({ version: 4, windows: [orphan(A, B, C)] }, async () => {
                 const all = () => Array.from(new Set(newOnes("zotero:reader").flatMap((w) => ((w._wvWT && w._wvWT.tabs) || []).map((t) => t.itemID)))).sort();
                 const want = [A, B, C].map((i) => i.id).sort();
-                assert.deepEqual(await settled(all, want), want, "windows: " + strips());
+                // On a slow Mac (1.3.17, 2027-01-01) the window stood there with no tab at all: how far it had come, and whether the records have its tabs.
+                const far = () => JSON.stringify({ windows: newOnes("zotero:reader").map((w) => ({ at: String(w.location), ready: w.document.readyState, strip: !!w._wvWT, waits: !!wv._wvWTComingOf(w), readers: (R._readers || []).filter((x) => x._window === w).map((x) => [x.itemID, !!x._iframe, x._iframe === w.document.getElementById("reader"), !!x._internalReader]) })), records: inDoc({ windows: wv._wvWindowStoreCaptureReaderWindows() }) });
+                const got = await settled(all, want);
+                assert.deepEqual(got, want, "windows: " + strips() + (JSON.stringify(got) === JSON.stringify(want) ? "" : " " + far()));
                 assert.isTrue(await wvT.waitFor(() => !wv._wvWTRestoreActive, 10000), "the restore is over");
             }));
         });

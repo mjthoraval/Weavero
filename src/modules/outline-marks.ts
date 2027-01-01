@@ -38,7 +38,7 @@ import type { WvDocObjects, WvDoMarked, WvDoPlace } from "../lib/doc-objects";
 import { wvHtmlEl, wvPlaceOnPages, wvStayAmongPages } from "../lib/dom";
 import type { WvOpenWhere } from "../lib/keys";
 import { wvStr } from "../lib/l10n";
-import { wvInkTinted, wvLetterInkLay } from "../lib/letter-ink";
+import { wvInkSheet, wvInkTinted, wvLetterInkLay } from "../lib/letter-ink";
 import type { WvInkWord } from "../lib/letter-ink";
 import { wvListen, wvUnlisten } from "../lib/listen";
 import { wvLivePlugin } from "../lib/live";
@@ -59,7 +59,7 @@ import type { PreviewFigureMixin } from "./preview-figure";
 import type { ReaderLooksMixin } from "./reader-looks";
 import type { RefsMarkLine } from "./refs";
 
-const LETTERS = "wv-olv-letters", STYLE_ID = "wv-olv-marks-style", PRESS = "olvMarks:press", RESIZE = "olvMarks:resize";
+const LETTERS = "wv-olv-letters", FINE = "wv-olv-fine", STYLE_ID = "wv-olv-marks-style", PRESS = "olvMarks:press", RESIZE = "olvMarks:resize";
 /** Its width and the room between it and the words (PDF points). */
 const SIZE = 9, GAP = 4;
 /** So many pages before and after the one in sight have their marks ready. */
@@ -78,7 +78,7 @@ ${KINDS.map((k) => ".wv-olv-mark[data-kind=" + k + "] { --wv-olv-ink: " + WV_OBJ
 `;
 const CSS = WV_OLV_MARK_CSS + `
 .canvasWrapper > .${LETTERS} { position: absolute; inset: 0; pointer-events: none; }
-@media (forced-colors) { .canvasWrapper > .${LETTERS} { display: none; } }
+@media print, (forced-colors) { .canvasWrapper > .${LETTERS} { display: none; } }
 .pdfViewer > .wv-olv-marks { position: absolute; inset: 0; pointer-events: none; z-index: 999998; }
 .wv-olv-marks > .wv-olv-marks-page { position: absolute; width: 0; height: 0; }
 .wv-olv-mark { width: calc(${SIZE}px * var(--scale-factor, 1)); height: calc(${SIZE}px * var(--scale-factor, 1)); min-width: 10px; min-height: 10px; }
@@ -215,6 +215,8 @@ export class OutlineMarksMixin {
     declare _wvOlvGoTo: (reader: OlvReader, o: WvDoMarked, view: unknown) => void;
     declare _wvLooksLayers: ReaderLooksMixin["_wvLooksLayers"];
     declare _wvLooksColors: ReaderLooksMixin["_wvLooksColors"];
+    /** Another ceiling than wvInkSheet's, for its test. */
+    declare _wvOlvFineMax: number | undefined;
     /** Of the last page whose words were laid (_wvOlvLay): the tests, and what it costs. */
     declare _wvOlvLaid: { page: number; words: number; laid: number; steps: number; ms: number };
 
@@ -482,6 +484,16 @@ export class OutlineMarksMixin {
             const done = new Set(Array.from(pg.coloredTextRegions || [], (g) => Array.from(g.rect).join()));
             return list.filter((x) => !done.has(x.rect.join()));
         };
+        /** With its pictures' memory, now. */
+        const drop = (el: Element) => { el.remove(); for (const c of el.querySelectorAll("canvas")) c.width = 0; };
+        /** The finer part's words go with it: pdf.js takes it away without a word when its page is out of sight. */
+        const withPicture = (wrap: Element, top: Element) => {
+            const mo = new win.MutationObserver(() => {
+                if (top.isConnected && !wrap.querySelector(":scope > canvas ~ canvas")) drop(top);
+                if (!top.isConnected) mo.disconnect();
+            });
+            mo.observe(wrap, wvCloneFor({ childList: true }, win));
+        };
         /** The last drawing of each page: one before it stops. */
         const last = new Map<number, number>();
         const lay = async (n: number, detail: boolean, again = false): Promise<void> => {
@@ -489,7 +501,7 @@ export class OutlineMarksMixin {
             if (over || !want || !wrap || (Number(app && app.pdfViewer && app.pdfViewer.pagesRotation) || 0) !== turn) return;
             const list = native ? left(pg, want) : want, there = wrap.querySelector(":scope > ." + LETTERS);
             if (!list) return;
-            if (!list.length) { if (there) there.remove(); return; }
+            if (!list.length) { wrap.querySelectorAll(":scope > ." + LETTERS).forEach(drop); return; }   // the finer part's too
             let from = Date.now();
             const dark = wvOlvDarkPage(win.theme && String(win.theme.background)) ? 1 : 0, all = Array.from(wrap.querySelectorAll(":scope > canvas")) as HTMLCanvasElement[];
             // A large zoom: pdf.js draws the part in sight once more, finer, on a canvas of its own over the page's.
@@ -501,37 +513,55 @@ export class OutlineMarksMixin {
             // The letters of the drawing before stay, stretched, until each word has its own; other words: none stays.
             // One stopped halfway by the next (data-wv-of, once whole) keeps them too.
             const whole = host.getAttribute("data-wv-of") === key;
-            if (host.getAttribute("data-wv-key") !== key) host.replaceChildren();
+            const fines = () => Array.from(wrap.querySelectorAll(":scope > ." + FINE)) as HTMLElement[];
+            if (host.getAttribute("data-wv-key") !== key) { host.replaceChildren(); fines().forEach(drop); }
             host.setAttribute("data-wv-key", key);
             host.removeAttribute("data-wv-of");
             const r = wrap.getBoundingClientRect(), f = detail && fine ? fine.getBoundingClientRect() : null;
             const at = f && r.width && r.height ? [(f.left - r.left) / r.width, (f.top - r.top) / r.height, f.width / r.width, f.height / r.height] : null;
-            const inside = (b: readonly number[]) => !!at && b[0] >= at[0] && b[1] >= at[1] && b[2] <= at[0] + at[2] && b[3] <= at[1] + at[3];
+            const inside = (b: readonly number[]) => !!at && b[0] < at[0] + at[2] && b[1] < at[1] + at[3] && b[2] > at[0] && b[3] > at[1];
             const todo = list.map((x, i): WvInkWord => ({ i, box: x.box, inks: [WV_OBJ_PAGE[x.kind][dark], WV_OBJ_PAGE[x.kind][1 - dark]] }));
-            const run = (last.get(n) || 0) + 1, parts = [todo.filter((x) => !inside(x.box)), todo.filter((x) => inside(x.box))];
-            // The finer part alone was drawn anew (a scroll): its words, and those it held before.
-            if (detail && whole) parts[0] = parts[0].filter((x) => !!host.querySelector(":scope > [data-wv-fine][data-wv-i='" + x.i + "']"));
+            // All words on the page's picture, under the finer part, which covers them; on that part those in it, and what its edge leaves of one.
+            // It alone was drawn anew (a scroll): the page's have theirs.
+            const run = (last.get(n) || 0) + 1, parts = [detail && whole ? [] : todo, todo.filter((x) => inside(x.box))], own1: WvInkWord[] = [];
             last.set(n, run);
-            wrap.append(host);   // over the canvases, the new one too
-            let steps = 1, ms = 0;
-            for (const [k, part] of parts.entries()) for (let i = 0; i < part.length;) {
-                if (Date.now() - from >= STEP) {
-                    ms = Math.max(ms, Date.now() - from);
-                    await wvSleep(0);
-                    // Drawn anew, let go, or undone meanwhile.
-                    if (over || last.get(n) !== run || !host.isConnected) return;
-                    from = Date.now();
-                    steps++;
+            if (base.nextElementSibling !== host) base.after(host);
+            let top: HTMLElement | null = null, sheet: HTMLCanvasElement | null = null, steps = 1, ms = 0;
+            try {
+                if (fine && parts[1].length) {
+                    top = wvHtmlEl(wrap.ownerDocument, "div", LETTERS + " " + FINE) as HTMLElement;
+                    top.style.visibility = "hidden";   // until it is whole: the one before stays
+                    wrap.append(top);
+                    sheet = wvInkSheet(fine, this._wvOlvFineMax);
+                    if (sheet) {
+                        top.append(sheet);
+                        const a = fine.getBoundingClientRect(), b = sheet.getBoundingClientRect();
+                        if (Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) > 0.02) { sheet.width = 0; sheet.remove(); sheet = null; }
+                    }
                 }
-                const src = k ? fine : base, some: WvInkWord[] = [], W = src ? src.width / (k && at ? at[2] : 1) : 0, H = src ? src.height / (k && at ? at[3] : 1) : 0;
-                if (!src || !W || !H) return;
-                for (let px = 0; i < part.length && (!px || px < AT_ONCE); i++) { some.push(part[i]); px += (part[i].box[2] - part[i].box[0]) * W * (part[i].box[3] - part[i].box[1]) * H; }
-                for (const x of some) for (const el of host.querySelectorAll(":scope > [data-wv-i='" + x.i + "']")) el.remove();
-                wvLetterInkLay(host, { from: src, W: src.width, H: src.height, at: k && at ? at : [0, 0, 1, 1], seen: native ? (c) => wvInkTinted(c, !!dark) : undefined }, some);
-                if (k) for (const x of some) for (const el of host.querySelectorAll(":scope > [data-wv-i='" + x.i + "']")) el.setAttribute("data-wv-fine", "");
+                for (const [k, part] of parts.entries()) for (let i = 0; i < part.length;) {
+                    if (Date.now() - from >= STEP) {
+                        ms = Math.max(ms, Date.now() - from);
+                        await wvSleep(0);
+                        // Drawn anew, let go, or undone meanwhile.
+                        if (over || last.get(n) !== run || !host.isConnected) { if (top) drop(top); return; }
+                        from = Date.now();
+                        steps++;
+                    }
+                    const src = k ? fine : base, some: WvInkWord[] = [], W = src ? src.width / (k && at ? at[2] : 1) : 0, H = src ? src.height / (k && at ? at[3] : 1) : 0;
+                    if (!src || !W || !H) { if (top) drop(top); return; }
+                    for (let px = 0; i < part.length && (!px || px < AT_ONCE); i++) { some.push(part[i]); px += (part[i].box[2] - part[i].box[0]) * W * (part[i].box[3] - part[i].box[1]) * H; }
+                    if (!k) for (const x of some) for (const el of host.querySelectorAll(":scope > [data-wv-i='" + x.i + "']")) el.remove();
+                    const laid = wvLetterInkLay(k && top || host, { from: src, W: src.width, H: src.height, at: k && at ? at : [0, 0, 1, 1], seen: native ? (c) => wvInkTinted(c, !!dark) : undefined }, some, k ? sheet : null);
+                    if (k) own1.push(...laid);
+                }
             }
+            catch (e) { if (top) drop(top); throw e; }   // hidden, and no drawing may come to take it away
+            if (at || !fine) for (const el of fines()) if (el !== top) drop(el);
+            if (top && own1.length) { top.setAttribute("data-wv-laid", own1.map((x) => x.i).join(" ")); top.style.visibility = ""; withPicture(wrap, top); }
+            else if (top) drop(top);
             host.setAttribute("data-wv-of", key);   // whole
-            this._wvOlvLaid = { page: n, words: parts[0].length + parts[1].length, laid: host.childElementCount, steps, ms: Math.max(ms, Date.now() - from) };
+            this._wvOlvLaid = { page: n, words: parts[0].length + parts[1].length, laid: new Set([...Array.from(host.children, (c) => c.getAttribute("data-wv-i")), ...own1.map((x) => String(x.i))]).size, steps, ms: Math.max(ms, Date.now() - from) };
         };
         const drawn = (e: { pageNumber?: unknown; isDetailView?: unknown; cssTransform?: unknown; error?: unknown }) => {
             try { const w = Cu.waiveXrays(e); if (!w.cssTransform && !w.error) lay(Number(w.pageNumber) - 1, !!w.isDetailView).catch((er) => Zotero.logError(er as Error)); }   // no colour then
@@ -549,11 +579,11 @@ export class OutlineMarksMixin {
             }
         })().catch((e) => Zotero.logError(e as Error));
         // Those of a pass before this one, on pages that name nothing any more.
-        for (const el of win.document.querySelectorAll("." + LETTERS)) { const pg = el.closest(".page"); if (!pg || !words.has(Number(pg.getAttribute("data-page-number")) - 1)) el.remove(); }
+        for (const el of win.document.querySelectorAll("." + LETTERS)) { const pg = el.closest(".page"); if (!pg || !words.has(Number(pg.getAttribute("data-page-number")) - 1)) drop(el); }
         return (keep = false) => {
             over = true;
             if (bus) Cu.waiveXrays(bus).off("pagerendered", heard);
-            if (!keep) for (const el of win.document.querySelectorAll("." + LETTERS)) el.remove();
+            if (!keep) for (const el of win.document.querySelectorAll("." + LETTERS)) drop(el);
         };
     }
 

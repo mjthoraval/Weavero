@@ -101,6 +101,7 @@ describe("Weavero — with a filter on, a key pressed around a search goes by th
     ]);
     for (const [name, keys, to, moments] of WAYS) for (const moment of moments) {
         it(name + " " + moment, async function () {
+            if (Zotero.isMac && name.startsWith("Page")) this.skip();   // there they scroll only (Zotero's virtualized-table.jsx)
             await start();
             assert.equal(shows(4), 8, "fixture: paper 8 is the fifth one shown");
             iv.selection.select(4);

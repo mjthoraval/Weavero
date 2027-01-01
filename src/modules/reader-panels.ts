@@ -54,7 +54,8 @@ import { wvDialogTab } from "../lib/dialog-keys";
 import { wvMainWins, wvWinType } from "../lib/windows";
 import { wvAccel, wvAccelAny } from "../lib/keys";
 import { wvCloneFor } from "../lib/xray";
-import { wvPaneShown } from "./undo";
+import { wvPaneShown, wvUndoInTurn } from "./undo";
+import { WV_PAGE_NOTE_CSS, wvSidebarDrawn } from "../lib/page-note";
 import { wvSvgEl } from "../lib/svg";
 import { wvLinkClassRules, wvOutlineURL } from "../lib/links";
 import { wvL10n, wvStr, wvZoteroText } from "../lib/l10n";
@@ -70,6 +71,7 @@ import { wvOrderWhole, wvOrderMove } from "../lib/order-keep";
 import { wvReaderSidePlace } from "../lib/pane-side";
 import { wvInPane, wvReaderViews, wvReadingAt } from "../lib/reader-pane-at";
 import { wvTypesElsewhere } from "../lib/field-keep";
+import { wvHiddenUnselect } from "../lib/hidden-unselect";
 import { WV_ZOTERO_DRAGS, wvBmDropIDs, wvBmDropped, wvBmDropText } from "../lib/bm-dropped";
 import { wvZoteroUndoName, wvZoteroUndoRun, wvZoteroUndoSteps, wvZoteroUndoTop, wvZoteroUndoWatch, type WvTabUndoRow, type WvZoteroStep } from "./zotero-undo";
 
@@ -1749,7 +1751,10 @@ const RP_BM_CSS = [
     ".wv-bm-reader-row.wv-bm-reader-flash{animation:wv-bm-reader-pulse .6s ease;}",
     // Transient "why did nothing happen" note shown while Reading Mode is on.
     ".wv-readingmode-note{margin:6px 8px;padding:6px 8px;border-radius:4px;font-size:11px;line-height:1.35;"
-        + "background:rgba(127,127,127,.16);color:var(--fill-secondary);}",
+        + "background:rgba(127,127,127,.16);"
+        // Light: between Zotero's two text colors, for a contrast of 4.5 at least; its secondary one is at 3.7 on this ground.
+        + "color:light-dark(color-mix(in srgb,var(--fill-primary) 40%,var(--fill-secondary)),var(--fill-secondary));}",
+    WV_PAGE_NOTE_CSS,
     ".wv-readingmode-note.wv-note-act{display:block;box-sizing:border-box;width:calc(100% - 16px);border:0;font-family:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer;}",
     ".wv-readingmode-note.wv-note-act:hover{background:rgba(127,127,127,.28);color:var(--fill-primary);}",
     ".wv-readingmode-note.wv-note-act:focus-visible{outline:2px solid var(--color-accent,#5e6ad2);outline-offset:1px;}",
@@ -7778,11 +7783,11 @@ class _ReaderPanelsMixin {
      *  action to be made visible to the user"): reopen a collapsed sidebar
      *  and show the pane the step belongs to. The step's own after-hook
      *  then selects and scrolls to the entries it put back. */
-    _wvTabUndoReveal(reader: any, idoc: any, pane: string) {
+    async _wvTabUndoReveal(reader: any, idoc: any, pane: string) {
         try {
             const ir = reader && reader._internalReader;
             try { if (ir && ir._state && !ir._state.sidebarOpen && typeof ir.toggleSidebar === "function") ir.toggleSidebar(true); } catch (_) {}
-            const sc = idoc && idoc.getElementById("sidebarContainer");
+            const sc = idoc && (idoc.getElementById("sidebarContainer") || await wvSidebarDrawn(idoc));
             if (!sc) return;
             if (pane === "outline") this._wvOlvSections(reader);
             if (pane === "outline" && !sc.classList.contains(RP_OUTLINE_TAB_ON)) {
@@ -7820,7 +7825,11 @@ class _ReaderPanelsMixin {
      *  step of a scope -- selective undo), reveal it, and say what happened
      *  on the pane's note strip. Resolves to the label, null when nothing
      *  ran. */
-    async _wvTabUndoRedo(reader: any, idoc: any, dir: "undo" | "redo", pick?: { scope?: string; stepId?: string; reader?: boolean; pointId?: any; step?: WvZoteroStep }): Promise<string | null> {
+    _wvTabUndoRedo(reader: any, idoc: any, dir: "undo" | "redo", pick?: { scope?: string; stepId?: string; reader?: boolean; pointId?: any; step?: WvZoteroStep }): Promise<string | null> {
+        return wvUndoInTurn(reader, () => this._wvTabUndoRun(reader, idoc, dir, pick));
+    }
+
+    async _wvTabUndoRun(reader: any, idoc: any, dir: "undo" | "redo", pick?: { scope?: string; stepId?: string; reader?: boolean; pointId?: any; step?: WvZoteroStep }): Promise<string | null> {
         try {
             const d = idoc || (reader._iframeWindow && reader._iframeWindow.document);
             const doneNote = (label: string) => wvStr("weavero-undo-note-done", { dir, label });
@@ -7874,7 +7883,7 @@ class _ReaderPanelsMixin {
                 this._wvUndoAfterChange();
                 return label || "";
             }
-            if (d && ch.pane) this._wvTabUndoReveal(reader, d, ch.pane);
+            if (d && ch.pane) await this._wvTabUndoReveal(reader, d, ch.pane);
             const stop = this._wvTabUndoStopText(reader, dir, ch.scope, pick && pick.stepId);
             if (stop) { if (d) this._wvTabUndoSay(d, stop, 8000); return null; }
             const step = pick && pick.stepId ? this._wvUndoStepOf(ch.scope, dir, pick.stepId) : this._wvUndoTop(ch.scope, dir);
@@ -7926,14 +7935,15 @@ class _ReaderPanelsMixin {
             const ids = this._wvReaderPointIds(point);
             const live: any[] = am._annotations || [];
             const present = ids.filter(id => live.some((a: any) => a && a.id === id));
+            // A closed sidebar stays closed (MJT 2026-12-31): the page moves to the place, and the message is said there.
+            const shut = !!ir._state && !ir._state.sidebarOpen;
             // The Annotations pane: Weavero's own takeovers step aside first.
-            try { if (ir._state && !ir._state.sidebarOpen) ir.toggleSidebar(true); } catch (_) {}
-            try {
+            if (!shut) try {
                 const sc = idoc.getElementById("sidebarContainer");
                 if (sc && sc.classList.contains(RP_BM_TAB_ON)) this._wvReaderSetBmActive(reader, idoc, false);
                 if (sc && sc.classList.contains(RP_OUTLINE_TAB_ON)) this._wvReaderDeactivateOutlineTakeover(reader, idoc);
             } catch (_) {}
-            try { ir.setSidebarView("annotations"); } catch (_) {}
+            if (!shut) try { ir.setSidebarView("annotations"); } catch (_) {}
             const view = ir._lastView || ir._primaryView;
             // Every object handed to the reader is built IN the reader's
             // window: it refuses objects made in the plugin's sandbox
@@ -7975,7 +7985,17 @@ class _ReaderPanelsMixin {
                     return !!this._wvOutlineScrollToRect(view, pos.pageIndex, pos.rects[0]);
                 } catch (_) { return false; }
             };
-            if (present.length) {
+            // Show WHAT was undone (MJT 2026-10-06): its place gets the reader's own transient highlight (2 s), a search's or a citation's.
+            const light = (pos: unknown, what: string) => pos && win.setTimeout(() => {
+                if (!quarter(pos)) go({ position: pos }, what);
+                try { if (view && typeof view._highlightPosition === "function") view._highlightPosition(R(pos)); }
+                catch (e) { Zotero.debug(`[Weavero] undo reveal: highlight threw ${String(e)}`); }
+            }, 0);
+            // Not selected with the sidebar closed: Zotero would open the annotation's popup on the page.
+            if (present.length && shut) {
+                light(live.find((a) => a && a.id === present[0])?.position, "back");
+            }
+            else if (present.length) {
                 try { ir._updateState(R({ selectedAnnotationIDs: present })); } catch (e) { Zotero.debug("[Weavero] undo reveal: select threw " + e); }
                 // ir.navigate({annotationID}) would SELECT through
                 // setSelectedAnnotations (Ctrl-held trap); the view's own
@@ -8002,14 +8022,7 @@ class _ReaderPanelsMixin {
                 }
                 try { ir._updateState(R({ selectedAnnotationIDs: [] })); } catch (_) {}
                 Zotero.debug("[Weavero] undo reveal: removed " + ids.join(",") + ", position " + (pos ? "page " + pos.pageIndex : "none found"));
-                // Show WHAT was undone (MJT 2026-10-06): the place it covered
-                // gets the reader's own transient highlight (2 s, the search /
-                // citation one; Weavero's resettable version when patched).
-                if (pos) win.setTimeout(() => {
-                    if (!quarter(pos)) go({ position: pos }, "removed");
-                    try { if (view && typeof view._highlightPosition === "function") view._highlightPosition(R(pos)); }
-                    catch (e) { Zotero.debug("[Weavero] undo reveal: highlight threw " + e); }
-                }, 0);
+                light(pos, "removed");
             }
         } catch (e) { Zotero.debug("[Weavero] _wvRevealReaderStep err: " + e); }
     }
@@ -18754,7 +18767,7 @@ class _ReaderPanelsMixin {
                 // unset reaches the reader after one turn, set after two or
                 // more (xpcom/reader.js).
                 for (const k of toHide) cur.add(k);
-                try { await reader.unsetAnnotations(toHide); }
+                try { await reader.unsetAnnotations(toHide); wvHiddenUnselect(reader, toHide); }
                 catch (e) { for (const k of toHide) cur.delete(k); throw e; }
             }
             if (toShow.length && typeof reader.setAnnotations === "function") {

@@ -31,7 +31,7 @@
 // the same first author; since refkeys.1 the same arXiv identifier on two
 // preprint records) the caller may choose from.
 
-import { wvJournalAbbreviates, wvJournalNamed, wvJournalWords, wvPlaceAlone, wvRefOtherWork, wvSecondDoi } from "./ref-other-work";
+import { wvJournalAbbreviates, wvJournalNamed, wvJournalWords, wvPlaceAlone, wvRefOtherWork, wvSecondDoi, wvYearNoVolume } from "./ref-other-work";
 import { wvSwOther, wvSwPart, wvSwTwoScripts } from "./same-work";
 import { wvTitleNotice } from "./title-differs";
 
@@ -1460,7 +1460,7 @@ function otherWorkSaid(ix: WvRefIndex, text: string, m: WvRefMatch): boolean {
     const raw = dePUA(text), c = wvRefCompact(raw), ct = !r.cb || c.indexOf(r.ct) >= 0 || wvTitleNotice(r.title) ? r.ct : r.cb, at = ct ? c.indexOf(ct) : -1, pos = at < 0 ? null : compactMap(raw, c);
     const vps = wvRefVolPages(raw.replace(BACKREF_RX, " "));
     return !!wvRefOtherWork(raw, {
-        how: m.how, book: !!m.book, title: r.title, journals: r.jraw, printed: wvRefDOIs(raw), placed: r.vps.some((k) => vps.indexOf(k) >= 0), signed: m.how === "volpage" && yearIn(wvRefYears(raw).map(Number), r) && firstAuthorIs(raw, r.first, r.forms),
+        how: m.how, book: !!m.book, title: r.title, journals: r.jraw, printed: wvRefDOIs(raw), placed: r.vps.some((k) => vps.indexOf(k) >= 0 && !wvYearNoVolume(k, vps, r.vol)), signed: m.how === "volpage" && yearIn(wvRefYears(raw).map(Number), r) && firstAuthorIs(raw, r.first, r.forms),
         dois: m.ids.flatMap((id) => { const o = ix.items.get(id); return o ? o.dois : []; }),
         around: pos && { before: raw.slice(0, pos[at]), printed: raw.slice(pos[at], pos[at + ct.length - 1] + 1), after: raw.slice(pos[at + ct.length - 1] + 1) },
     });
@@ -2192,7 +2192,7 @@ function refMatch(ix: WvRefIndex, text: string, self?: WvRefSelf): WvRefMatch | 
         if (bare && vpBest) break;
         for (const id of ix.byVolPage.get(k) || []) {
             const r = rec(id);
-            if (!r || excluded(r) || vpSeen.has(r.id)) continue;
+            if (!r || excluded(r) || vpSeen.has(r.id) || wvYearNoVolume(k, vpKeys, r.vol)) continue;
             const exact = yearIn(ys, r);
             if (bare && !(exact && firstAuthorIs(raw, r.first, r.forms))) continue;
             // A CJK surname of one character is a name too (1.2.1-citd.1). Not a name in

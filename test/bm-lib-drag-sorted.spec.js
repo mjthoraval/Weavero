@@ -200,4 +200,47 @@ describe("Weavero — a library bookmark dragged in the reader's Bookmarks pane"
             await wv._bmReaderRemove(att.libraryID, att.key, moved.id);
         });
     }
+
+    // The same review's I4: with both lists shown the library's rows had the document's menu, without Open or Delete, and a
+    // folder made there went into the document.
+    it("both lists shown, a right-click under Library: the library's menu, and a folder made there is the library's", async function () {
+        const menu = () => idoc.getElementById("wv-bm-reader-ctxmenu"), items = () => Array.from(menu().querySelectorAll(":scope > .wv-ctx-item"));
+        const heading = () => $(".wv-bm-grp-library .wv-bm-reader-grouphead .wv-bm-gh-title");
+        /** A press of the mouse as Gecko makes it: Zotero 10 through windowUtils, 11 through the window. */
+        const press = (el, button) => {
+            const b = el.getBoundingClientRect(), x = b.left + Math.min(40, b.width / 2), y = b.top + b.height / 2, u = iwin.windowUtils;
+            for (const t of ["mousedown", "mouseup"].concat(button === 2 ? "contextmenu" : [])) {
+                if (typeof u.sendMouseEvent === "function") u.sendMouseEvent(t, x, y, button, 1, 0);
+                else iwin.synthesizeMouseEvent(t, x, y, { button, clickCount: 1 });
+            }
+        };
+        const open = async (el) => {
+            press(el, 2);
+            assert.isOk(await wvT.waitFor(menu, 3000, 20), "a right click opens the menu");
+            return items().map((m) => m.textContent.trim());
+        };
+        const menus = async () => {
+            const all = [];
+            for (const el of [row("F"), row("A"), heading()]) { all.push(await open(el)); wv._wvCloseReaderBmContextMenu(idoc); }
+            return all;
+        };
+        const inDocument = () => [ofDocument().local, ofDocument().global].map((l) => l.map((b) => b.id));
+        await show("library", "manual");
+        const alone = await menus();
+        assert.includeMembers(alone[1], ["Open", "Delete Bookmark"], "fixture");
+        await show("both", "manual");
+        assert.deepEqual(await menus(), alone);
+        const own = Object.prototype.hasOwnProperty.call(wv, "_bmPromptName"), ask = wv._bmPromptName, before = inDocument();
+        wv._bmPromptName = () => "WV-TEST made here";
+        try {
+            await open(heading());
+            press(items().find((m) => m.textContent.trim() === "New Folder…"), 0);
+            await wvT.waitFor(() => library() !== START || inDocument().flat().length > before.flat().length, 5000, 20);
+            assert.deepEqual([library(), inDocument()], [START + " F[]", before]);
+        }
+        finally {
+            wv._wvCloseReaderBmContextMenu(idoc);
+            if (own) wv._bmPromptName = ask; else delete wv._bmPromptName;
+        }
+    });
 });

@@ -9,10 +9,12 @@ describe("Weavero — split view: two tabs side by side", function () {
     this.timeout(150000);
     let wv, win, doc, ZT, pdf1, pdf2, note, prevSplit, libWasPinned;
     const sleep = (ms) => new Promise(r => win.setTimeout(r, ms));
+    /** What `fn` answers once it does; the time longer on a slow computer, and a last look after a stall (000-helpers.spec.js). */
     const waitFor = async (fn, ms, what) => {
-        const t0 = Date.now();
-        while (Date.now() - t0 < ms) { try { const v = fn(); if (v) return v; } catch (er) {} await sleep(100); }
-        throw new Error("timeout waiting for " + what);
+        const v = await wvT.waitFor(fn, ms, 100);
+        if (v) return v;
+        const open = Array.from(doc.querySelectorAll("popupset > menupopup")).filter(p => p.state !== "closed").map(p => p.state);
+        throw new Error("timeout waiting for " + what + "; selected " + ZT.selectedID + ", splits " + JSON.stringify((win._wvTSplits || []).map(s => [s.left, s.right, !!s.picker])) + ", menus " + JSON.stringify(open));
     };
     const libTab = () => ZT._tabs.find(t => String(t.type).startsWith("library"));
     const tabOfItem = (it) => ZT._tabs.find(t => t && t.data && t.data.itemID === it.id) || null;

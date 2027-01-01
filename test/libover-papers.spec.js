@@ -13,8 +13,8 @@ describe("Weavero — the papers and the filters of the Library Overview", funct
     const rows = () => $$(".wv-lo-pvt .row").filter((r) => r.dataset.wvLoPaper).sort((a, b) => Number(a.id.split("-row-")[1]) - Number(b.id.split("-row-")[1])), ids = () => rows().map((r) => Number(r.dataset.wvLoPaper)), of = (...l) => l.map((i) => items[i].id);
     const until = (f, what) => wvT.waitFor(() => !!f(), 15000, 50).then((ok) => assert.isOk(ok, what + ": " + JSON.stringify(ids())));
     const listed = (l, what) => until(() => ids().join() === of(...l).join(), what);
-    const type = (k) => $('.wv-lo-kinds [data-wv-lo-key="' + k + '"]'), legend = (k) => $('.wv-lo-legend [data-wv-lo-k="' + k + '"]'), press = (el, o) => el.dispatchEvent(new win.MouseEvent("click", Object.assign({ bubbles: true, cancelable: true, button: 0 }, o)));
-    const number = (k) => type(k).querySelector(".wv-lo-n > b").textContent, clear = () => press($(".wv-lo-line .wv-chosen-clear"));
+    const type = (k) => $('.wv-lo-kinds .wv-scope-count[data-wv-ty="' + k + '"]'), legend = (k) => $('.wv-lo-legend [data-wv-lo-k="' + k + '"]'), press = (el, o) => el.dispatchEvent(new win.MouseEvent("click", Object.assign({ bubbles: true, cancelable: true, button: 0 }, o)));
+    const number = (k) => /\((\d+)\)/.exec(type(k).title.replace(/[\u2068\u2069]/g, ""))[1], clear = () => press($(".wv-lo-line .wv-chosen-clear"));
 
     before(async function () {
         wv = wvT.plugin();
@@ -105,19 +105,21 @@ describe("Weavero — the papers and the filters of the Library Overview", funct
         // Zotero's table draws its titles a moment after its rows (_resetColumns: forceUpdate).
         await until(() => $(".wv-lo-pvt .virtualized-table-header .cell.title .sort-indicator"), "the arrow is on the title");
     });
-    it("the filters: a type alone, another with it, hidden, Clear; the list pressed keeps its numbers, the legend always", async function () {
-        assert.deepEqual($$(".wv-lo-kinds .wv-lo-row").map((x) => x.dataset.wvLoKey + number(x.dataset.wvLoKey)), ["journalArticle3", "book1", "thesis1"]);
+    it("the filters: a type alone, another with it, hidden, Clear; the numbers stay", async function () {
+        assert.deepEqual($$('.wv-lo-kinds [data-wv-lo-group="type"] > .wv-scope-count:not([hidden])').map((x) => x.dataset.wvTy + number(x.dataset.wvTy)), ["journalArticle3", "book1", "thesis1"]);
         press(type("journalArticle"));
         await listed([1, 0, 2], "the articles");
         assert.strictEqual(legend("no").querySelector(".wv-scope-count-n").textContent, "5", "of the library");
         assert.deepEqual([number("book"), number("journalArticle"), type("journalArticle").getAttribute("aria-pressed"), type("book").getAttribute("aria-pressed")], ["1", "3", "true", "false"]);
         press(type("book"));
-        await listed([1, 0, 3, 2], "the book with them");
+        await listed([3], "the book instead");
+        press(type("journalArticle"), Zotero.isMac ? { metaKey: true } : { ctrlKey: true });
+        await listed([1, 0, 3, 2], "the articles with it");
         clear();
         await listed([4, 1, 0, 3, 2], "all again");
         press(type("journalArticle"), { altKey: true });
         await listed([4, 3], "without the articles");
-        assert.strictEqual(type("journalArticle").dataset.wvLoChosen, "-1");
+        assert.strictEqual(type("journalArticle").dataset.excluded, "true");
         clear();
         legend("no").focus();
         press(legend("no"));
@@ -126,10 +128,10 @@ describe("Weavero — the papers and the filters of the Library Overview", funct
         assert.strictEqual(win.document.activeElement, legend("no"), "the keys stay on it");
         assert.isNull(legend("yes"), "no paper with a PDF, no such color");
     });
-    it("To Complete: in the place of the item types", async function () {
-        press($$(".wv-lo-kinds .wv-lo-side-name")[1]);
-        assert.strictEqual(number("year"), "1");
-        press(type("year"));
+    it("To Complete: a menu beside the item types", async function () {
+        const part = () => /** @type {any} */ (view()).kinds.rows.todo.part, pick = () => part().pick("year", { alt: false, add: false });
+        assert.strictEqual(part().entries.find((e) => e.key === "year").n, "1");
+        pick();
         await listed([2], "without a year");
         assert.strictEqual(type("year").getAttribute("aria-pressed"), "true");
         press(type("year"));

@@ -560,7 +560,9 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
             // [the page's width, one column]
             for (const [w, one] of [[2200, false], [1300, false], [940, false], [760, true], [480, true]]) {
                 wvT.pageWidth(win, w);
-                top().scrollTop = 0;
+                // Beside the note its neighbour scrolls; in one column the page does.
+                const sc = one ? top() : q(".wv-pp-track-profile");
+                sc.scrollTop = 0;
                 await wvT.sleep(250);   // fixed-wait: the page's container queries and the editor's own layout.
                 const pr = q(".wv-pp-track-profile").getBoundingClientRect(), c = col().getBoundingClientRect(), t = top().getBoundingClientRect();
                 assert.strictEqual(c.top >= pr.bottom - 1, one, w + ": " + (one ? "one column" : "two columns"));
@@ -569,7 +571,7 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
                 // Zotero's limit counts 30 px at each side beside the text (note-editor _editor.scss); the box has a 1-px border.
                 assert.closeTo(text(), Math.min(ch + 60, box().width - 2), 3, w + ": the text's width, of " + box().width + ", 100 characters " + ch);
                 assert.isAbove(ch, 600, "fixture: 100 characters");
-                const max = top().scrollHeight - top().clientHeight, was = box().top;
+                const max = sc.scrollHeight - sc.clientHeight, was = box().top;
                 say.push(w + ": text " + text().toFixed(0) + " in " + box().width.toFixed(0) + ", scroll " + max);
                 if (!one) assert.isAtMost(c.bottom, t.bottom, w + ": all in view");
                 else if (max > 60) {
@@ -586,7 +588,7 @@ describe("Weavero — Researchers: the Notes tab of the upper right column", fun
                 }
                 for (const y of [Math.round(max / 3), Math.round(max * 2 / 3), max]) {
                     if (y < 5) continue;
-                    top().scrollTop = y;
+                    sc.scrollTop = y;
                     const place = () => { const p = pane().getBoundingClientRect(), a = Math.max(p.top, t.top), b = Math.min(p.bottom, t.bottom); return [a, b]; };
                     assert.isOk(await wvT.waitFor(() => { const [a, b] = place(), x = box(); return b - a < 121 || (Math.abs(x.top - a) < 1 && Math.abs(x.bottom - b) < 1) ? true : null; }, 2000, 20), w + ": what is in view of its place: " + place() + " / " + box().top + " " + box().bottom);
                     if (!one) assert.closeTo(box().top, was, 1, w + ": stays while the other column scrolls by " + y);

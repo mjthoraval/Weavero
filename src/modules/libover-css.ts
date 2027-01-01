@@ -17,6 +17,7 @@ import { WV_LO_MISSING_CSS } from "./libover-missing";
 import { WV_LO_PAPERS_CSS } from "./libover-papers";
 import { WV_LO_PLACE_CSS } from "./libover-place";
 import { WV_REFS_BLUE, WV_REFS_GREEN } from "./refs";
+import { WV_TY_CSS } from "./type-row";
 
 const SKIN = "chrome://zotero/skin/16/universal/";
 const icon = (name: string): string => `background: url("${SKIN}${name}.svg") center / 16px 16px no-repeat; -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity; fill: currentColor; stroke: currentColor;`;
@@ -40,10 +41,9 @@ const FRAME = `
 .wv-lo-body { flex: 1 1 0; background: var(--material-background, Canvas); scrollbar-color: var(--color-scrollbar) var(--color-scrollbar-background); }
 .wv-lo-body[data-wv-lo-empty] > * { display: none; }
 .wv-lo-over { min-width: 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; padding: 8px 6px 12px 14px; }
-/* The years, and the item types beside them (lib/libover-plan.ts, as every size here: heights are counted there). */
+/* The years (lib/libover-plan.ts, as every size here: heights are counted there). */
 .wv-lo-top { display: flex; align-items: flex-start; gap: 24px; margin-bottom: 8px; }
 .wv-lo-top > .wv-lo-years { flex: 1 1 0; min-width: 0; }
-.wv-lo-top > .wv-lo-kinds { flex: 0 0 var(--wv-lo-wide, 300px); }
 .wv-lo-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .wv-lo-side > .wv-lo-top { flex: none; margin: 0; padding: 8px 14px 4px; }
 .wv-lo-papers { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
@@ -160,6 +160,7 @@ ${WV_LO_PLACE_CSS}
 ${LISTS}
 ${WV_LO_CHART_CSS}
 ${WV_LO_LEGEND_CSS}
+${WV_TY_CSS}
 ${WV_LO_KINDS_CSS}
 ${WV_LO_MISSING_CSS}
 ${WV_LO_PAPERS_CSS}

@@ -105,14 +105,10 @@ describe("Weavero — the incomplete papers of the Library Overview", function (
         await show();
         press($(".wv-lo-line .wv-chosen-clear"));
         await until(() => names().startsWith("Gels") && !shown(line()), "Clear");
-        view().relook({ kind: "todo" });
-        const row = (k) => $('.wv-lo-kinds [data-wv-lo-key="' + k + '"]');
-        await until(() => row("pdf"), "the list");
-        assert.isNull(row("any"), "Incomplete is no row of it");
-        // A row has its tooltip once the pointer comes.
-        row("pdf").dispatchEvent(new win.PointerEvent("pointerover", { bubbles: true }));
-        assert.include(bare(row("pdf").title), "book sections");
-        press(row("pdf"));
+        const part = () => /** @type {any} */ (view()).kinds.rows.todo.part, one = (k) => part().entries.find((e) => e.key === k);
+        assert.strictEqual(part().entries[0].key, "any", "Incomplete is its first entry");
+        assert.include(bare(one("pdf").tip.join(" ")), "book sections");
+        part().pick("pdf", { alt: false, add: false });
         await until(() => names() === "Foams Jets" && shown(line()), "a click there opens the same line");
         assert.strictEqual(tile("pdf").getAttribute("aria-pressed"), "true");
     });

@@ -1,9 +1,9 @@
 {
   "_about": "Oxlint findings per file and rule in src/ (.oxlintrc.json), plus disable directives, plus test/'s unjustified fixed waits, held by scripts/check-lint.mjs (prebuild). Lower it with `node scripts/check-lint.mjs --update`. Raise it only with `--update --allow-raise \"<reason>\"` (a merge of another branch's findings, a tsconfig or tool change), in its own build: commit, never by hand.",
-  "total": 5207,
+  "total": 5206,
   "rules": {
     "(disable directive)": 1,
-    "(test fixed wait)": 1790,
+    "(test fixed wait)": 1789,
     "eslint(no-control-regex)": 4,
     "eslint(no-self-assign)": 1,
     "eslint(no-unused-expressions)": 85,
@@ -310,7 +310,7 @@
       "typescript(no-misused-promises)": 14,
       "typescript(only-throw-error)": 1,
       "typescript(require-array-sort-compare)": 1,
-      "typescript(restrict-plus-operands)": 173,
+      "typescript(restrict-plus-operands)": 172,
       "unicorn(no-useless-fallback-in-spread)": 1,
       "unicorn(no-useless-spread)": 22,
       "unicorn(prefer-string-starts-ends-with)": 1
@@ -874,7 +874,7 @@
       "(test fixed wait)": 31
     },
     "test/split-view.spec.js": {
-      "(test fixed wait)": 107
+      "(test fixed wait)": 106
     },
     "test/stabilize-burst.spec.js": {
       "(test fixed wait)": 2

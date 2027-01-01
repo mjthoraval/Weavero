@@ -51,6 +51,7 @@ describe("lib/cited-keep — OpenAlex's answers kept", () => {
         expect(a!.works[0].authors).to.have.length(50);
     });
     it("what an abstract gave to the relevance is kept, the abstract never; \"none at OpenAlex\" and \"not asked\" stay apart", () => {
+        expect(back(answer({ works: [{ ...work(1), total: 12 }, { ...work(2), total: 0 }, work(3)] }))!.works.map((w) => w.total)).to.deep.equal([12, 0, undefined]);
         const works = [{ ...work(1), rel: 31.4 }, { ...work(2), rel: null }, work(3), { ...work(4), abs: "Drops bounce." }, { ...work(5), rel: 0 }];
         const doc = JSON.stringify(wvCkDoc(answer({ works })));
         expect(doc).to.not.include("bounce");

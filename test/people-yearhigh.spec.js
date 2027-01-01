@@ -19,7 +19,9 @@ describe("Weavero — Researchers: the works-per-year chart is as high as its ro
     const svg = () => q("[data-wv-pp-track='main'] .wv-pp-wkbars");
     const box = (e) => e.getBoundingClientRect();
     const plot = () => Number(host().getAttribute("data-wv-pp-plot"));
-    const free = () => box(top()).top + top().clientHeight - 12 - (box(track()).bottom + top().scrollTop);
+    /** What scrolls the Overview: its column, or in one column the whole part. */
+    const part = () => { const o = q(".wv-pp-overview"); return o && win.getComputedStyle(o).overflowY === "auto" ? o : top(); };
+    const free = () => { const p = part(), end = p === top() ? track() : p.lastElementChild; return box(p).top + p.clientHeight - 12 - (box(end).bottom + p.scrollTop); };
     const outDir = () => { try { return Services.env.exists("WV_TEST_OUT") ? PathUtils.join(Services.env.get("WV_TEST_OUT"), "yearhigh") : ""; } catch (e) { return ""; } };
     const settle = () => wvT.sleep(250);   // fixed-wait: the ResizeObserver's frame, then the relayout.
     const ready = async () => {

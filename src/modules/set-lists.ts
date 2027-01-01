@@ -740,7 +740,7 @@ class _SetListsMixin {
             facet: (r: SlRow) => {
                 const text = r.entry ? r.entry.text : r.hit ? "" : [r.work.title, r.work.authors.join("; "), r.work.year, r.work.pub].join("\n");
                 const f: WvLfRow = r.hit ? P._wvLfItemFacet(r.hit.ids[0], r.n, "", r.year)
-                    : { hay: wvLfFold(text), year: r.year, type: "", pdf: false, lib: false, added: 0, cites: 0, order: r.n, title: wvLfSortKey(r.work.title), first: wvLfSortKey(wvOvNameOf(r.work.authors[0] || "").last) };
+                    : { hay: wvLfFold(text), year: r.year, type: "", pdf: false, lib: false, added: 0, cites: -1, order: r.n, title: wvLfSortKey(r.work.title), first: wvLfSortKey(wvOvNameOf(r.work.authors[0] || "").last) };
                 f.set = r.by.length;
                 f.tie = r.hit ? 0 : 1;
                 return f;

@@ -87,6 +87,22 @@ describe("Weavero — with no session current, a change of session loses nothing
                 assert.isTrue(has(wv._tabGroupsGet()), "back when that session is opened");
             });
         }
+
+        it("the automatic session opened: its own windows, and the groups in a session of their own", async () => {
+            await store([S(AUTO, [[4]])], null);
+            park();
+            await wv._wvTabSessionSwitch(AUTO);
+            assert.isOk(await wvT.waitFor(() => open(4), 15000), "fixture: it opened");
+            assert.isOk(list().find(s => s.id !== AUTO && has(s.tabGroups)), "the groups");
+        });
+
+        it("New Session: the groups do not go over the automatic session", async () => {
+            await store([S(AUTO, [[4]])], null);
+            park();
+            await wv._wvTabSessionNewEmpty(win);
+            assert.deepEqual(keysOf(sess(AUTO)), K(4));
+            assert.isOk(list().find(s => s.id !== AUTO && has(s.tabGroups)), "the groups");
+        });
     });
 
     // The rolling review of 27 December 2026 (I2): nothing was recorded, and all but the first were closed.

@@ -271,8 +271,8 @@ const listOf = (names: string[]): string => {
 const ERR_KEY: Record<string, string> = Object.fromEntries(WV_NET_IDS.map((k) => [WV_NET_SOURCES[k].name, k]));
 /** The button that opens the page and closes it. */
 const INFO = ".wv-pp-actions [data-wv-pp-act='sources']";
-/** The places a page scrolls: itself, and its upper part when split. */
-const SCROLLS = ["wv-pp-main", "wv-pp-ptop", "wv-pp-dsbody"];
+/** The places a page scrolls: itself (the upper part keeps its own: people-colscroll.ts). */
+const SCROLLS = ["wv-pp-main", "wv-pp-dsbody"];
 /** About the Sources: its height as kept, and what the control on its line works on. */
 const paneH = (): number => { const h = Number(Zotero.Prefs.get(PREF_H)); return Number.isFinite(h) && h > 0 ? Math.round(h) : H_DEF; };
 const LINE: WvPpSplitOf = {

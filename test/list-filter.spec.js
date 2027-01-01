@@ -482,18 +482,18 @@ describe("Weavero — search and sort for long lists", function () {
             const items = Array.from(m.children);
             assert.equal(items[0].getAttribute("label"), "Sort by", "a heading first, as the reader's menu");
             assert.isTrue(L.wvBoolAttrOn(items[0], "disabled"), "the heading is no entry");
-            assert.deepEqual(items.slice(1).map(f => f.getAttribute("data-wv-lf-field")), ["year", "cited", ...(wv._wvFdOn() ? ["relevance"] : []), "title", "author", "added"], "no paper order for Cited by; Relevance with Rank by Relevance");
+            assert.deepEqual(items.slice(1).map(f => f.getAttribute("data-wv-lf-field")), ["year", "cited", "total", ...(wv._wvFdOn() ? ["relevance"] : []), "title", "author", "added"], "no paper order for Cited by; Relevance with Rank by Relevance");
             // Relevance has its own spec (sort-relevance.spec.js).
             const fields = items.slice(1).filter(f => f.getAttribute("data-wv-lf-field") !== "relevance");
-            assert.deepEqual(fields.map(f => f.getAttribute("label")), ["Year", "Cited in your libraries", "Title", "First author", "Date added"]);
-            assert.deepEqual(fields.map(f => L.wvBoolAttrOn(f, "checked")), [true, false, false, false, false], "the current one ticked");
+            assert.deepEqual(fields.map(f => f.getAttribute("label")), ["Year", "Cited in your libraries", "Cited in all (OpenAlex)", "Title", "First author", "Date added"]);
+            assert.deepEqual(fields.map(f => L.wvBoolAttrOn(f, "checked")), [true, false, false, false, false, false], "the current one ticked");
             assert.isTrue(fields.every(f => f.getAttribute("type") === "checkbox"), "a tick, as the reader's ✓");
-            assert.deepEqual(fields.map(f => f.getAttribute("acceltext") || ""), ["(default)", "", "", "", ""], "(default) on the list's own order");
+            assert.deepEqual(fields.map(f => f.getAttribute("acceltext") || ""), ["(default)", "", "", "", "", ""], "(default) on the list's own order");
             for (const f of fields) assert.ok(f.getAttribute("data-l10n-id") === "weavero-lf-sort", "Fluent id on " + f.getAttribute("data-wv-lf-field"));
             assert.isFalse(drop().hasAttribute("title"), "the chip's tooltip set aside while its menu is open");
             assert.equal(drop().getAttribute("aria-expanded"), "true");
             assert.isTrue(drop().hasAttribute("data-wv-lf-menu"), "drawn pressed while open");
-            fields[2].doCommand();
+            fields[3].doCommand();
             assert.ok(await wvT.waitFor(() => !menu(), 3000, 20), "the menu gone");
             await rowsBecome(order("title:asc"), "title, A to Z: the field's own direction");
             assert.equal(stored(), "title:asc", "remembered in the form of lfsort.1");
@@ -513,7 +513,7 @@ describe("Weavero — search and sort for long lists", function () {
             await rowsBecome(order("title:asc"), "title again");
             // The menu again: the tick moved.
             const m2 = await openMenu();
-            assert.deepEqual(Array.from(m2.querySelectorAll("menuitem[data-wv-lf-field]:not([data-wv-lf-field=relevance])")).map(f => L.wvBoolAttrOn(f, "checked")), [false, false, true, false, false], "Title ticked");
+            assert.deepEqual(Array.from(m2.querySelectorAll("menuitem[data-wv-lf-field]:not([data-wv-lf-field=relevance])")).map(f => L.wvBoolAttrOn(f, "checked")), [false, false, false, true, false, false], "Title ticked");
             await closeMenu();
             // Remembered for the kind: the next item's section sorts so.
             await show(E, 8);
@@ -554,7 +554,7 @@ describe("Weavero — search and sort for long lists", function () {
             assert.deepEqual(rowIds(), order("year:asc"), "Year picked again: still oldest first");
             assert.equal(stored(), "year:asc");
             for (const { field, lab, first, second, tips } of [
-                { field: "cited", lab: "Cited", first: "cited:desc", second: "cited:asc", tips: ["Most cited first", "Least cited first"] },
+                { field: "cited", lab: "By yours", first: "cited:desc", second: "cited:asc", tips: ["Most cited first", "Least cited first"] },
                 { field: "author", lab: "Author", first: "author:asc", second: "author:desc", tips: ["A to Z", "Z to A"] },
                 { field: "added", lab: "Added", first: "added:desc", second: "added:asc", tips: ["Newest first", "Oldest first"] },
             ]) {
@@ -637,7 +637,7 @@ describe("Weavero — search and sort for long lists", function () {
         await closeAll();
         const redraw = () => wv._wvCbSecRedraw(body());
         try {
-            for (const [v, lab, dir, want] of [["oldest", "Year", "↑", "year:asc"], ["newest", "Year", "↓", "year:desc"], ["cited", "Cited", "↓", "cited:desc"],
+            for (const [v, lab, dir, want] of [["oldest", "Year", "↑", "year:asc"], ["newest", "Year", "↓", "year:desc"], ["cited", "By yours", "↓", "cited:desc"],
                 ["title", "Title", "↑", "title:asc"], ["author", "Author", "↑", "author:asc"], ["added", "Added", "↓", "added:desc"]]) {
                 Zotero.Prefs.set("weavero.listSort.citedBy", v);
                 redraw();
@@ -1000,7 +1000,7 @@ describe("Weavero — search and sort for long lists", function () {
             for (const p of ["fontSize", "borderTopLeftRadius", "color", "paddingLeft", "height"]) assert.equal(win.getComputedStyle(drop(rs()))[p], win.getComputedStyle(drop())[p], p + " alike");
             const m = await openMenu(rs());
             const fields = Array.from(m.querySelectorAll("menuitem[data-wv-lf-field]"));
-            assert.deepEqual(fields.map(f => f.getAttribute("data-wv-lf-field")), ["paper", "year", "cited", ...(wv._wvFdOn() ? ["relevance"] : []), "title", "author", "added"]);
+            assert.deepEqual(fields.map(f => f.getAttribute("data-wv-lf-field")), ["paper", "year", "cited", "total", ...(wv._wvFdOn() ? ["relevance"] : []), "title", "author", "added"]);
             assert.equal(fields[0].getAttribute("label"), "Order in the paper");
             assert.equal(fields[0].getAttribute("acceltext"), "(default)", "its own order");
             assert.isTrue(L.wvBoolAttrOn(fields[0], "checked"));

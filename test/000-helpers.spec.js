@@ -55,9 +55,14 @@
         let held = null;
         /** @type {Array<[number, number]>} [end time, length] of each late tick, newest last. */
         const stalls = [];
+        // The main thread stood still for 10 s or more: a user would have been asked whether to stop a script, the runner is not
+        // (`dom.max_script_run_time` is 0 in its profile), so the run says it at its end.
+        /** @type {Array<{ ms: number, at: string }>} */ const long = [];
+        const now_ = { /** What runs now, set below. */ at: () => "" };
         const tick = () => {
             const t = now(), late = t - last - LAG_PERIOD;
             last = t;
+            if (late >= 10000) { let at = ""; try { at = now_.at(); } catch (e) {} long.push({ ms: late, at }); }
             if (late > LAG_FLOOR) {
                 total += late;
                 stalls.push([t, late]);
@@ -89,6 +94,10 @@
         const pending = () => { const p = now() - last - LAG_PERIOD; return p > LAG_FLOOR ? p : 0; };
         const total_ = () => total + pending();
         return {
+            long, running: now_,
+            /** The line for the stalls `list` of 10 s or more; "" for none. "under load": test.yml copies it into the job's summary. */
+            longLine: (list) => (!list.length ? "" : "[wv-test] under load: Zotero STOOD STILL for 10 s or more, " + list.length + " time(s), a real freeze unless the machine did: "
+                + list.slice(0, 8).map((x) => (x.ms / 1000).toFixed(1) + " s in " + (x.at || "?")).join(" | ")),
             /** Monotonic ms (performance.now()). */
             now,
             /** The lag measured since the run started, in ms. */
@@ -177,6 +186,17 @@
         },
         /** Titles of the tests that needed a retry in this run. */
         retried: [],
+        /** What the log says of a failed attempt: the first line of its error, then the whole of a longer one in pieces. A test that
+         *  passes at its next attempt is printed nowhere else, and a log may cut a long line. Each line begins with
+         *  "[wv-test] retry": test.yml copies those into the job's summary. */
+        retryLines(attempt, title, err) {
+            const text = String((err && (err.message || err)) || "?"), first = text.split("\n")[0].slice(0, 300), SIZE = 900, MOST = 12;
+            const lines = ["[wv-test] retry " + attempt + " after a failure: " + title + " :: " + first], whole = text.trim().replace(/\s*[\r\n]+\s*/g, " / ");
+            if (whole.length <= first.length) return lines;
+            const n = Math.ceil(whole.length / SIZE);
+            for (let i = 0; i < Math.min(n, MOST); i++) lines.push("[wv-test] retry " + attempt + ", in full " + (i + 1) + "/" + n + ": " + whole.slice(i * SIZE, (i + 1) * SIZE));
+            return lines;
+        },
         /** A Zotero with its own windows (zotero#6035, lib/windows.ts). */
         nativeWindows() { return typeof /** @type {any} */ (Zotero).Prefs.setForWindow === "function"; },
         /** A further main window, ready for use: Zotero's own where it has
@@ -945,6 +965,9 @@
             // numbers, the last choice. The first is there once an apply ran, with no filter too: on the first window before its
             // picture is taken, or not, and never on a second one with no apply (Zotero 10, 2027-01-01).
             "_wvFiltered", "_wvHand", "_wvPress", "_wvWaits", "_wvOver", "_wvChoice", "_wvFrom", "_wvHolds", "_wvLent", "_wvWas",
+            // And what one update of the list leaves empty once it is over: the items held, the choice put back by item, the list
+            // told. There once the rows were made anew, a second window's too when specs before it left papers (2027-01-01).
+            "_wvHeld", "_wvSelectionAnew", "_wvTelling",
         ]),
         /** A wiring recording made platform- and theme-neutral, for the
          *  characterizations recorded on Windows in dark mode: the 0.22.0
@@ -1064,6 +1087,7 @@
             { re: /^Weavero — hidden collections in every library tab \(Zotero 11\) /, why: "version: needs a Zotero with library tabs and onLibraryViewLoad (11.0-beta.7+)" },
             { re: /^Weavero — with no session current, a change of session loses nothing (several library tabs and no document|a further window with library tabs only) \(Zotero 11\) /, why: "version: one library tab before Zotero 11, and no such window" },
             { re: /^Weavero — a saved window opens its own documents, or says they are not found (a first document that has a window of its own|every document has a window of its own|Zotero refuses the document)/, why: "version: Zotero 10 only (Zotero 11 opens a saved window as its own)" },
+            { re: /^Weavero — a list in a library tab behind another keeps its own paper selected \(Zotero 11\) /, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — the detailed item count in every library tab \(Zotero 11\) /, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — Collapse returns to the quick search in every library tab /, why: "version: needs a Zotero with library tabs" },
             { re: /^Weavero — a new collection is selected in the window used last two windows, neither with the focus/, why: "version: Zotero 11 alone selects in the window used last (zotero c5b271dd05)" },
@@ -1201,6 +1225,9 @@
             // macOS, 1.3.5 (test.yml on 4348c1e9, macOS release 2/2 and beta 2/3, 2026-12-15): the spec skips on
             // Zotero.isMac alone, so this entry matches nothing elsewhere.
             { re: /^Weavero — no empty squares for linked PDFs and Zotero's collection menu Zotero's collection menu: the stand-in sheet gives Open in New Tab \/ Window their icons/, why: "platform: macOS hides these menus' icons (Zotero's macOS-hide-menu-icons), so there is no empty square to fix (menu-linked-icons.spec.js)" },
+            // macOS, 1.4.0 (GitHub, macOS with Zotero 10, 2027-01-01): both specs skip on Zotero.isMac alone, so these match nothing elsewhere.
+            { re: /^Weavero — with a filter on, Page Down, Page Up, End and Home stay in the list shown (Page Down|Page Up|Shift and Page Down), a (short|long) list$/, why: "platform: on macOS Page Down and Page Up scroll the list and select nothing (Zotero's virtualized-table.jsx; filter-page-down.spec.js)" },
+            { re: /^Weavero — with a filter on, a key pressed around a search goes by the rows on the screen Page (Up|Down) (while a search is looked up|just after a search|with no search)$/, why: "platform: on macOS Page Down and Page Up scroll the list and select nothing (Zotero's virtualized-table.jsx; filter-key-shown.spec.js)" },
             // Every system: a precondition of the screen, not of the platform.
             { re: /^Weavero — upstream fixes WV-TEMP-133075: the item pane keeps its place after an Info edit torn down, the pane jumps/, why: "precondition: the window could not be made short enough to put ISBN at the item pane's bottom edge (macOS release CI's 1024-px screen, 1.3.0), so Zotero's jump has nothing to show; the spec logs the measured edge" },
         ],
@@ -1320,8 +1347,13 @@
         }
         Services.ww.registerNotification({
             observe: (subject, topic) => {
-                if (topic !== "domwindowclosed") return;
                 const w = /** @type {any} */ (subject);
+                if (topic === "domwindowopened") {
+                    // Its address is known once it has loaded.
+                    try { w.addEventListener("load", () => { try { write("OPENED " + (w.document.documentElement.getAttribute("windowtype") || "") + " " + String(w.location.href).slice(0, 60) + " " + String(w.document.title).slice(0, 80)); } catch (e) {} }, { once: true }); } catch (e) {}
+                    return;
+                }
+                if (topic !== "domwindowclosed") return;
                 let d = "?";
                 try { d = (w.document.documentElement.getAttribute("windowtype") || "") + " " + String(w.location && w.location.href).slice(0, 60); } catch (e) {}
                 write("CLOSED " + d);
@@ -1629,6 +1661,81 @@
         },
     };
 
+    // Zotero's PDF worker does one task at a time: one that never ends holds all that come after, and every set-up that adds a PDF
+    // then runs to its limit. A job on Windows with Zotero 11 went on like that for an hour and its log did not say why (2027-01-01).
+    // So at each time limit the log gets the worker's state, every open window -- a dialog over the main window stops all its timers, as
+    // "Unresponsive script" did on a slowed computer -- and what Zotero logged since the last one. The worker's are Zotero's own
+    // private fields: read only, each look guarded, nothing waited for; no verdict changes.
+    const pdfWork = {
+        /** @type {Map<number, [string, number]>} The questions put to the worker: number -> [what, when]. */ asked: new Map(),
+        /** @type {string|undefined} The last of Zotero's errors already said. */ last: undefined,
+        /** Note what worker `W` is asked. Returns what takes that off again. */
+        watch(/** @type {any} */ W) {
+            const query = W && W._query, own = !!W && Object.prototype.hasOwnProperty.call(W, "_query");
+            if (typeof query !== "function") return () => {};
+            const mine = W._query = /** @this {any} */ function (...a) {
+                const answer = query.apply(this, a);
+                try {
+                    if (pdfWork.asked.size > 200) for (const k of [...pdfWork.asked.keys()]) if (!(k in W._waitingPromises)) pdfWork.asked.delete(k);
+                    pdfWork.asked.set(Number(W._lastPromiseID), [String(a[0]), lag.now()]);
+                } catch (e) {}
+                return answer;
+            };
+            return () => { if (W._query !== mine) return; if (own) W._query = query; else delete W._query; };
+        },
+        said(/** @type {any} */ W) {
+            try {
+                const keys = Object.keys(W._waitingPromises), name = (k) => { const a = pdfWork.asked.get(Number(k)); return "#" + k + (a ? " " + a[0] + ", for " + secs(lag.now() - a[1]) : ""); };
+                return "Zotero's PDF worker: " + W._queue.length + " in its queue, " + (W._processingQueue ? "at work" : "not at work") + ", answers waited for: " + keys.length
+                    + (keys.length ? " (" + keys.slice(0, 10).map(name).join("; ") + ")" : "");
+            } catch (e) { return "Zotero's PDF worker: not read, " + e; }
+        },
+        /** One line for each of `list`, the open windows: its type or address, its title, a dialog's text and buttons, and whether a dialog holds it. */
+        windows(/** @type {any[]} */ list) {
+            const got = (/** @type {() => any} */ look) => { try { return String(look() || "").replace(/\s+/g, " ").trim(); } catch (e) { return ""; } };
+            return list.slice(0, 12).map((w) => {
+                const d = got(() => w.document.documentURI), type = got(() => w.document.documentElement.getAttribute("windowtype")), text = [];
+                if (got(() => w.document.querySelector("dialog"))) {
+                    text.push(got(() => w.document.getElementById("infoTitle").textContent), got(() => (w.document.getElementById("infoBody") || w.document.documentElement).textContent).slice(0, 500));
+                    for (const b of ["accept", "cancel", "extra1", "extra2"]) text.push(got(() => { const x = w.document.querySelector("dialog").getButton(b); return x && !x.hidden && x.label ? "[" + x.label + "]" : ""; }));
+                }
+                return "window " + (type || d || "?") + ", \"" + got(() => w.document.title).slice(0, 100) + "\"" + (got(() => w.windowUtils.isInModalState()) ? ", held by a dialog" : "")
+                    + (text.some(Boolean) ? ", a dialog: " + text.filter(Boolean).join(" ") : "");
+            }).concat(list.length > 12 ? [(list.length - 12) + " windows more"] : []);
+        },
+        /** Do the clocks of the windows `wins` run? Asked now, said `ms` later by the clock of this page; nobody waits for it. Zotero's item pane
+         *  waits without a limit for an idle moment of its window after a file is added: in one that stands still it never comes. */
+        pulse(/** @type {any[]} */ wins, ms = 2000) {
+            const all = wins.slice(0, 6).map((w) => {
+                const o = { w, timer: false, idle: false };
+                try { w.setTimeout(() => { o.timer = true; }, 50); w.requestIdleCallback(() => { o.idle = true; }); } catch (e) {}
+                return o;
+            });
+            return new Promise((done) => {
+                rawSetTimeout(() => done(all.map(({ w, timer, idle }) => {
+                    let name = "?";
+                    try { name = w.closed ? "closed meanwhile" : "\"" + String(w.document.title).slice(0, 60) + "\""; } catch (e) {}
+                    return name + ": its timers " + (timer ? "run" : "STAND STILL") + ", an idle moment " + (idle ? "came" : "DID NOT COME");
+                }).join("; ") + " (within " + secs(ms) + ", while the next case may already run)"), ms);
+            });
+        },
+        /** Runnable `r` has reached its time limit. */
+        tell(r) {
+            try {
+                sayLoad("[wv-test] at the time limit: " + pdfWork.said(/** @type {any} */ (Zotero).PDFWorker) + ": " + titleOf(r));
+                for (const l of pdfWork.windows([...Services.wm.getEnumerator(null)])) sayLoad("[wv-test] at the time limit, " + l);
+                pdfWork.pulse(Zotero.getMainWindows()).then((l) => sayLoad("[wv-test] at the time limit, main windows: " + l + ": " + titleOf(r)), () => {});
+                const all = (Zotero.getErrors(true) || []).map(String), fresh = all.slice(pdfWork.last === undefined ? 0 : all.lastIndexOf(pdfWork.last) + 1);
+                if (all.length) pdfWork.last = all[all.length - 1];
+                for (const e of fresh.slice(-6)) sayLoad("[wv-test] at the time limit, Zotero's log: " + e.replace(/\s*[\r\n]+\s*/g, " / ").slice(0, 700));
+            } catch (e) {}
+        },
+    };
+    try {
+        const unwatch = pdfWork.watch(/** @type {any} */ (Zotero).PDFWorker);
+        after(() => { unwatch(); });
+    } catch (e) {}
+
     const MochaNS = /** @type {any} */ (globalThis).Mocha;
     const Runnable = MochaNS && MochaNS.Runnable;
     if (Runnable && Runnable.prototype && !Runnable.prototype._wvLoadAware) {
@@ -1670,6 +1777,7 @@
                     err.message += " [wv-test: gave up after " + Math.round(took) + " ms, machine lag " + Math.round(l) + " ms" + disk.said(t0)
                         + (cleanup ? ", cleanup grace included" : "") + "]";
                 } catch (e) {}
+                pdfWork.tell(self);
                 self.callback(err);
                 self.timedOut = true;
             };
@@ -1770,6 +1878,7 @@
     }
     runnerHooks.push((runner) => {
         RUNNER = runner;
+        lag.running.at = () => (runner.currentRunnable ? titleOf(runner.currentRunnable) : "");
         runner.on("test", (t) => { try { t._wvBeginT = lag.now(); t._wvBeginL = lag.total(); t._wvBeginD = lag.db(); } catch (e) {} });
         runner.on("fail", (r, err) => { try { if (r) recordFailure(r, err); } catch (e) {} });
     });
@@ -2076,7 +2185,7 @@
         try { if (me) this.runnable(me); } catch (e) {}
     });
     /** The load machinery, for its guard (test/zz-load-guard.spec.js) and for a look from a debugger. */
-    wvT.load = { lag, disk, stats: load, stepsLine, rerunAlone, rerunFailures, secondPass, recordFailure, keepForRerun, reporterCounts, countAsPassed,
+    wvT.load = { lag, disk, pdfWork, stats: load, stepsLine, rerunAlone, rerunFailures, secondPass, recordFailure, keepForRerun, reporterCounts, countAsPassed,
         pauseWhileFlagged, isCleanupHook, isRootEachHook, LOAD_LAG_MS, LAG_CAP, CLEANUP_GRACE_MS, PAUSE_STALE_MS };
 
     // Per-file run times (WV_TEST_TIMES=<path>; scripts/spec-times.mjs merges
@@ -2126,7 +2235,7 @@
     // any spec file defines its suites, so each inherits it (Mocha copies a
     // parent's retries into a child as it is added). Locally none: a flake must
     // show. A hook's failure is never retried. Every retry is logged with the
-    // failed attempt's first error line -- the scaffold's log, Zotero's debug
+    // failed attempt's error (wvT.retryLines) -- the scaffold's log, Zotero's debug
     // output, the quit trace -- and test.yml copies those lines into the job's
     // summary; the closing line counts them. A budget caps a run's retried
     // attempts: a broken build retrying each failure up to its timeout would
@@ -2146,8 +2255,7 @@
             retryAttempts++;
             const title = test.fullTitle();
             if (wvT.retried.indexOf(title) < 0) wvT.retried.push(title);
-            const first = String((err && (err.message || err)) || "?").split("\n")[0].slice(0, 300);
-            say("[wv-test] retry " + (test.currentRetry() + 1) + "/" + test.retries() + " after a failure: " + title + " :: " + first);
+            for (const line of wvT.retryLines((test.currentRetry() + 1) + "/" + test.retries(), title, err)) say(line);
         });
     });
     beforeEach(function () {
@@ -2526,11 +2634,13 @@
             + ", under load: " + underLoad.length + ", flakes under load: " + passedAlone
             + (load.reruns.length ? " (" + passedAlone + " passed alone on rerun, " + (load.reruns.length - passedAlone) + " failed again)" : "")
             + ", machine lag: " + secs(lag.total()) + " (database held: " + secs(lag.db()) + ")"
-            + ", stretched: " + load.stretched.length + ", slow cleanups: " + load.slowCleanups.length
+            + ", stalls of 10 s or more: " + lag.long.length + ", stretched: " + load.stretched.length + ", slow cleanups: " + load.slowCleanups.length
             + ", root hook failures: " + load.rootHookFailures.length + ", dirty starts: " + load.dirtyStarts.length
             + (load.pauses ? ", paused: " + load.pauses + "x, " + (load.pausedMs / 60000).toFixed(1) + " min" : "");
         try { Zotero.debug(line); } catch (e) {}
         try { if (typeof globalThis.debug === "function") globalThis.debug(line); } catch (e) {}
+        const stood = lag.longLine(lag.long);
+        if (stood) sayLoad(stood);
         // A test that passed only when rerun alone is green in the count, so it is said apart, loudly: a
         // flake to fix, not a pass to forget (gate.py and runq.py print this line in their verdict).
         if (passedAlone) {
@@ -2729,6 +2839,78 @@ describe("Weavero — harness: wvT.waitFor after one long stall", () => {
         setTimeout(() => { hold(1200); stop = performance.now(); }, 0);
         assert.isNull(await wvT.waitFor(() => false, 150, 10), "never there: null");
         assert.isBelow(performance.now() - stop, 5000, "and soon: the budget once more, not for ever");
+    });
+});
+
+describe("Weavero — harness: at a time limit the log says what Zotero's PDF worker is at, and the open windows", () => {
+    it("every open window, a dialog with its text; one that cannot be read is no error", () => {
+        const { windows } = wvT.load.pdfWork, el = (t) => ({ textContent: t }), at = { infoTitle: el("Warning"), infoBody: el("A script\n is busy") };
+        const asks = { document: { documentURI: "chrome://x/commonDialog.xhtml", title: "T", documentElement: { getAttribute: () => null, textContent: "" }, getElementById: (i) => at[i],
+            querySelector: () => ({ getButton: (b) => ({ accept: { label: "Stop" }, cancel: { label: "Wait" }, extra1: { label: "No", hidden: true } })[b] }) }, windowUtils: { isInModalState: () => false } };
+        const held = { document: { documentURI: "chrome://x/main.xhtml", title: "Main", documentElement: { getAttribute: () => "main" }, querySelector: () => null }, windowUtils: { isInModalState: () => true } };
+        assert.deepEqual(windows([held, asks, {}, null]), ['window main, "Main", held by a dialog', 'window chrome://x/commonDialog.xhtml, "T", a dialog: Warning A script is busy [Stop] [Wait]', 'window ?, ""', 'window ?, ""']);
+        assert.lengthOf(windows(new Array(20).fill(held)), 13);
+        const now = windows([...Services.wm.getEnumerator(null)]);
+        assert.isTrue(now.some((l) => l.startsWith("window navigator:browser, ")), now.join("\n"));
+    });
+    it("its queue and the answers waited for, by name; a worker of another make is no error", async () => {
+        const { pdfWork } = wvT.load, asked = pdfWork.asked;
+        /** @type {any} */
+        const W = { _queue: [1, 2], _processingQueue: true, _waitingPromises: {}, _lastPromiseID: 0,
+            _query() { this._waitingPromises[++this._lastPromiseID] = {}; return new Promise(() => {}); } }, query = W._query;
+        pdfWork.asked = new Map();
+        try {
+            const off = pdfWork.watch(W);
+            W._query("getFulltext"); W._query("import");
+            delete W._waitingPromises[1];
+            assert.match(pdfWork.said(W), /^Zotero's PDF worker: 2 in its queue, at work, answers waited for: 1 \(#2 import, for \d+\.\d s\)$/);
+            off();
+            assert.strictEqual(W._query, query, "given back");
+            for (const odd of [null, undefined, {}, { _waitingPromises: {} }]) { pdfWork.watch(odd)(); assert.match(pdfWork.said(odd), /^Zotero's PDF worker: not read, /); }
+        }
+        finally { pdfWork.asked = asked; }
+        assert.match(pdfWork.said(/** @type {any} */ (Zotero).PDFWorker), /^Zotero's PDF worker: \d+ in its queue, (not )?at work, answers waited for: \d+/, "Zotero's own");
+    });
+    it("whether the main windows' clocks run: one that runs, one that stands still, one that cannot be asked", async () => {
+        const { pulse } = wvT.load.pdfWork, go = (/** @type {() => void} */ f) => { f(); }, document = { title: "W" };
+        assert.equal(await pulse([{ document, setTimeout: go, requestIdleCallback: go }, { document, setTimeout() {}, requestIdleCallback() {} }, { closed: true }, null], 20),
+            '"W": its timers run, an idle moment came; "W": its timers STAND STILL, an idle moment DID NOT COME; closed meanwhile: its timers STAND STILL, an idle moment DID NOT COME; ?: its timers STAND STILL, an idle moment DID NOT COME (within 0.0 s, while the next case may already run)');
+        assert.match(await pulse([wvT.win()]), /: its timers run, /, "the main window");
+    });
+    it("said once, when a case reaches its limit; not for one that ends in time", async () => {
+        const { pdfWork } = wvT.load, tell = pdfWork.tell, told = [];
+        const run = (ms, fn) => new Promise((res) => { const r = new /** @type {any} */ (globalThis).Mocha.Runnable("wv worker case", fn); r.timeout(ms); r.run(res); });
+        pdfWork.tell = (r) => { told.push(r.title); tell(r); };
+        try {
+            assert.isUndefined(await run(2000, async () => {}));
+            assert.deepEqual(told, []);
+            assert.match(String(/** @type {any} */ (await run(300, () => new Promise(() => {}))).message), /^Timeout of 300ms exceeded/);
+            assert.deepEqual(told, ["wv worker case"]);
+        }
+        finally { pdfWork.tell = tell; }
+    });
+});
+
+describe("Weavero — harness: a main thread that stood still for 10 s or more is said at the run's end", () => {
+    it("how long and in what; nothing for none", () => {
+        const { lag } = wvT.load;
+        assert.equal(lag.longLine([]), "");
+        assert.equal(lag.longLine([{ ms: 30240, at: "a case" }, { ms: 10000, at: "" }]),
+            "[wv-test] under load: Zotero STOOD STILL for 10 s or more, 2 time(s), a real freeze unless the machine did: 30.2 s in a case | 10.0 s in ?");
+        assert.include(lag.running.at(), "how long and in what", "what runs now");
+    });
+});
+
+describe("Weavero — harness: a failed attempt is logged in full", () => {
+    it("a short error is one line; a longer one is printed whole, in pieces; one without end stops", () => {
+        assert.deepEqual(wvT.retryLines("1/2", "a case", new Error("short")), ["[wv-test] retry 1/2 after a failure: a case :: short"]);
+        assert.deepEqual(wvT.retryLines("1/2", "a case", null), ["[wv-test] retry 1/2 after a failure: a case :: ?"]);
+        assert.deepEqual(wvT.retryLines("2/2", "a case", new Error("one\n  two")),
+            ["[wv-test] retry 2/2 after a failure: a case :: one", "[wv-test] retry 2/2, in full 1/1: one / two"]);
+        const words = Array.from({ length: 500 }, (_, i) => "w" + i).join(" "), lines = wvT.retryLines("1/2", "a case", new Error(words));
+        assert.isTrue(lines.every((l) => l.startsWith("[wv-test] retry 1/2") && l.length < 1000), "each found by the job's summary, none long");
+        assert.equal(lines.slice(1).map((l) => l.replace(/^.*?, in full \d+\/\d+: /, "")).join(""), words, "nothing lost");
+        assert.lengthOf(wvT.retryLines("1/2", "a case", new Error("x".repeat(1e6))), 13);
     });
 });
 

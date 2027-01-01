@@ -54,9 +54,10 @@ function authors(c: Rgb, over: number): boolean {
 }
 
 /** Of a box `w` by `h`, whose pixel in the row `r` and the column `c` is ink or not (`beyond`: how many rows are there over it, -1 and up, and
- *  under it, `h` and down): 1 for the ink of the lines above and below, on tight lines. */
-function nextLine(w: number, h: number, ink: (r: number, c: number) => boolean, beyond: readonly number[]): Uint8Array {
-    const seen = new Uint8Array(w * h), out = new Uint8Array(w * h);
+ *  under it, `h` and down): `next`, 1 for the ink of the lines above and below, on tight lines; `over`, [row, column] of the word's own ink
+ *  beyond the box, where it ends within the rows that are there: what goes on past them may be another line's that touches it. */
+function nextLine(w: number, h: number, ink: (r: number, c: number) => boolean, beyond: readonly number[]): { next: Uint8Array; over: Array<[number, number]> } {
+    const seen = new Uint8Array(w * h), out = new Uint8Array(w * h), over: Array<[number, number]> = [];
     for (const edge of [0, h - 1]) for (let c = 0; c < w; c++) {
         const start = edge * w + c;
         if (seen[start] || !ink(edge, c)) continue;
@@ -72,19 +73,22 @@ function nextLine(w: number, h: number, ink: (r: number, c: number) => boolean, 
                 if (!seen[m] && ink(a, b)) { seen[m] = 1; piece.push(m); }
             }
         }
-        if (!on || end - top + 1 > NEXT * h) continue;
+        if (!on) continue;
         // How many rows it goes on beyond the box; as far as can be seen: from the next line.
+        const own: Array<[number, number]> = [];
         let past = 0, row = new Set(piece.filter((n) => Math.floor(n / w) === edge).map((n) => n % w));
         for (const there = beyond[edge ? 1 : 0]; past < there; past++) {
             const r = edge ? h + past : -1 - past, more = new Set<number>();
             for (const q of row) for (let b = Math.max(0, q - 1); b <= Math.min(w - 1, q + 1); b++) if (ink(r, b)) more.add(b);
             for (const b of more) for (const m of [b - 1, b + 1]) if (m >= 0 && m < w && ink(r, m)) more.add(m);   // along the row
             if (!more.size) break;
+            for (const b of more) own.push([r, b]);
             row = more;
         }
-        if (past >= Math.min(end - top + 1, beyond[edge ? 1 : 0])) for (const n of piece) out[n] = 1;
+        if (end - top + 1 <= NEXT * h && past >= Math.min(end - top + 1, beyond[edge ? 1 : 0])) for (const n of piece) out[n] = 1;
+        else if (past < beyond[edge ? 1 : 0]) over.push(...own);
     }
-    return out;
+    return { next: out, over };
 }
 
 /** `c` under the tint Zotero 11 lays over a link whose letters it could not colour (reader page.js _pushOverlays: #76c6ff, "lighten" at .4 on a
@@ -97,10 +101,14 @@ export function wvInkTinted(c: readonly number[], dark: boolean): Rgb {
 /** The part [x, y, w, h] of the RGBA picture `px`, `W` wide, becomes what is to be laid over it for its letters to be `ink` ("#rrggbb"):
  *  finished pixels where there is letter, transparent ones elsewhere. The first of `inks` that can be read on the word's own paper is taken:
  *  a picture keeps its light paper on a dark page. `seen`: a colour as what lies over the page shows it. `beyond`: how many rows
- *  `px` holds above the box, and below. False: the word is to stay as it is (the part is then blank). */
-export function wvLetterInk(px: Uint8ClampedArray, W: number, [x, y, w, h]: readonly number[], inks: readonly string[], seen: (c: Rgb) => Rgb = (c) => c, beyond: readonly number[] = [0, 0]): boolean {
+ *  `px` holds above the box, and below; they are the word's too: what of it goes over the box (the tip of an accent, 2027-01-01) gets its
+ *  colour, the rest of them is blank. `beside`: the paper right beside a letter is laid too, as it is: a picture that is shown a little
+ *  larger or smaller mixes each pixel with the next, and the page's dark letter would come through there. False: the word is to stay as it
+ *  is (the part is then blank). */
+export function wvLetterInk(px: Uint8ClampedArray, W: number, [x, y, w, h]: readonly number[], inks: readonly string[], seen: (c: Rgb) => Rgb = (c) => c, beyond: readonly number[] = [0, 0], beside = false): boolean {
     const each = (f: (i: number, col: number, n: number) => void) => { for (let r = y, n = 0; r < y + h; r++) for (let c = 0; c < w; c++) f((r * W + x + c) * 4, c, n++); };
-    const no = (): false => { each((i) => { px[i + 3] = 0; }); return false; };
+    const outside = (f: (i: number, r: number, c: number) => void) => { for (let r = -beyond[0]; r < h + beyond[1]; r++) if (r < 0 || r >= h) for (let c = 0; c < w; c++) f(((y + r) * W + x + c) * 4, r, c); };
+    const no = (): false => { each((i) => { px[i + 3] = 0; }); outside((i) => { px[i + 3] = 0; }); return false; };
     // The paper: the commonest colour; where none is common enough, with a scan's grain taken together.
     const one = new Map<number, number>();
     each((i) => { const k = (px[i] << 16) + (px[i + 1] << 8) + px[i + 2]; one.set(k, (one.get(k) || 0) + 1); });
@@ -145,13 +153,25 @@ export function wvLetterInk(px: Uint8ClampedArray, W: number, [x, y, w, h]: read
     const to = inks.map(rgbOf).find((c) => wvInkContrast(c, p) >= CONTRAST && wvInkContrast(seen(c), seen(p)) >= CONTRAST), least = even ? EVEN : GRAIN;
     if (authors(whole, seems ? DOUBT : COLOURED) || !to) return no();
     const d = own.map((v, k) => v - p[k]), long = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-    const next = nextLine(w, h, (r, c) => r >= -beyond[0] && r < h + beyond[1] && far(((y + r) * W + x + c) * 4) > least, beyond);
-    each((i, _c, n) => {
-        if (next[n] || far(i) <= least) { px[i + 3] = 0; return; }
+    const { next, over } = nextLine(w, h, (r, c) => r >= -beyond[0] && r < h + beyond[1] && far(((y + r) * W + x + c) * 4) > least, beyond);
+    const lay = (i: number) => {
         const t = Math.min(1, Math.max(0, ((px[i] - p[0]) * d[0] + (px[i + 1] - p[1]) * d[1] + (px[i + 2] - p[2]) * d[2]) / long));
         for (let k = 0; k < 3; k++) px[i + k] = Math.round(p[k] + t * (to[k] - p[k]));
         px[i + 3] = 255;
-    });
+    };
+    each((i, _c, n) => { if (next[n] || far(i) <= least) px[i + 3] = 0; else lay(i); });
+    const its = new Set(over.map(([r, c]) => r * w + c));
+    outside((i, r, c) => { if (its.has(r * w + c)) lay(i); else px[i + 3] = 0; });
+    if (beside) {
+        const at = (r: number, c: number) => ((y + r) * W + x + c) * 4, from = -beyond[0], to = h + beyond[1], more: number[] = [];
+        for (let r = from; r < to; r++) for (let c = 0; c < w; c++) {
+            if (px[at(r, c) + 3] || far(at(r, c)) > least) continue;   // a letter; the next line's, which may be laid by another word
+            let near = false;
+            for (let a = Math.max(from, r - 1); a <= Math.min(to - 1, r + 1) && !near; a++) for (let b = Math.max(0, c - 1); b <= Math.min(w - 1, c + 1); b++) if (px[at(a, b) + 3]) { near = true; break; }
+            if (near) more.push(at(r, c) + 3);
+        }
+        for (const i of more) px[i] = 255;
+    }
     return true;
 }
 
@@ -160,44 +180,70 @@ export interface WvInkSource { from: CanvasImageSource; W: number; H: number; at
 /** A word: its place in the host (left, top, right, bottom, of 1) and its colours, the one of the page's theme first; `i`: its number, kept on what is laid (data-wv-i). */
 export interface WvInkWord { box: readonly number[]; inks: readonly string[]; i?: number }
 
-/** Lays the letters of `words` in `host`, which stands over the picture `src`; all are read at once, through one small canvas. How many it laid. */
-export function wvLetterInkLay(host: HTMLElement, src: WvInkSource, words: readonly WvInkWord[]): number {
-    const Cu = Components.utils, doc = host.ownerDocument, { W, H, at } = src, from = Cu.unwaiveXrays(src.from) as CanvasImageSource, parts: Array<{ x: number; y: number; w: number; h: number; top: number; up: number; down: number; inks: readonly string[]; i?: number }> = [];
+/** The most one such picture may hold, in bytes (2027-01-01): a 4K screen's is about 43 MB. */
+const INK_SHEET_MAX = 64 * 1024 * 1024;
+/** A clear picture exactly over `pic`, one the reader places by parts of the page (its style): the same pixels in the same box, so that the
+ *  screen rounds and stretches both alike. Each word as an element of its own was rounded by itself, up to a pixel from the page's letters,
+ *  which then showed at its edges (2027-01-01). Null where it cannot be made, or would hold more than `max` bytes: the words are then laid
+ *  one by one. */
+export function wvInkSheet(pic: HTMLCanvasElement, max = INK_SHEET_MAX): HTMLCanvasElement | null {
+    const { left, top, width, height } = pic.style;
+    if (!left || !top || !width || !height || pic.width * pic.height * 4 > max) return null;
+    const c = wvHtmlEl(pic.ownerDocument, "canvas") as HTMLCanvasElement;
+    c.width = pic.width; c.height = pic.height;
+    if (!c.width || !c.height || !c.getContext("2d")) return null;
+    c.style.cssText = "position:absolute;display:block;margin:0;left:" + left + ";top:" + top + ";width:" + width + ";height:" + height + ";";
+    return c;
+}
+
+/** Lays the letters of `words` in `host`, which stands over the picture `src`, or on `sheet` (wvInkSheet's, of that picture); all are read at
+ *  once, through one small canvas. Those it laid. */
+export function wvLetterInkLay(host: HTMLElement, src: WvInkSource, words: readonly WvInkWord[], sheet: HTMLCanvasElement | null = null): WvInkWord[] {
+    const Cu = Components.utils, doc = host.ownerDocument, { W, H, at } = src, from = Cu.unwaiveXrays(src.from) as CanvasImageSource, parts: Array<{ x: number; y: number; w: number; h: number; top: number; up: number; down: number; inks: readonly string[]; i?: number; word: WvInkWord }> = [];
     let high = 0;
-    for (const { box: b, inks, i } of words) {
+    for (const word of words) {
+        const { box: b, inks, i } = word;
         const px = (v: number, i: number) => (v - at[i]) / at[i + 2] * (i ? H : W);
         const x = Math.max(0, Math.floor(px(b[0], 0))), y = Math.max(0, Math.floor(px(b[1], 1))), w = Math.min(W, Math.ceil(px(b[2], 0))) - x, h = Math.min(H, Math.ceil(px(b[3], 1))) - y;
         // With some rows above it and below, where the picture has them (wvLetterInk's `beyond`): half of what a small piece may hold in it.
         const more = Math.ceil(NEXT * h / 2) + 1, up = Math.min(y, more), down = Math.max(0, Math.min(H - y - h, more));
-        if (w > 1 && h > 1) { parts.push({ x, y, w, h, top: high + up, up, down, inks, i }); high += up + h + down; }
+        if (w > 1 && h > 1) { parts.push({ x, y, w, h, top: high + up, up, down, inks, i, word }); high += up + h + down; }
     }
-    if (!parts.length) return 0;
+    if (!parts.length) return [];
     const all = wvHtmlEl(doc, "canvas") as HTMLCanvasElement;
     try {
         all.width = Math.max(...parts.map((p) => p.w));
         all.height = high;
         const g = all.getContext("2d", { willReadFrequently: true });
-        if (!g) return 0;
+        if (!g) return [];
         for (const p of parts) g.drawImage(from, p.x, p.y - p.up, p.w, p.up + p.h + p.down, 0, p.top - p.up, p.w, p.up + p.h + p.down);
         // Worked on this side: a page's array is slow through its wrapper.
         const img = g.getImageData(0, 0, all.width, high), data = Cu.waiveXrays(img).data, mine = wvCloneFor(data, {}) as Uint8ClampedArray;
-        const laid = parts.filter((p) => wvLetterInk(mine, all.width, [0, p.top, p.w, p.h], p.inks, src.seen, [p.up, p.down]));
-        if (!laid.length) return 0;
+        const laid = parts.filter((p) => wvLetterInk(mine, all.width, [0, p.top, p.w, p.h], p.inks, src.seen, [p.up, p.down], !!sheet));
+        if (!laid.length) return [];
         data.set(wvCloneFor(mine, doc.defaultView));
         g.putImageData(img, 0, 0);
+        /** Is something laid in that row of `p`, of those read? */
+        const any = (p: { top: number; w: number }, r: number) => { for (let c = 0, i = (p.top + r) * all.width * 4 + 3; c < p.w; c++, i += 4) if (mine[i]) return true; return false; };
+        const over = sheet && sheet.getContext("2d");
         for (const p of laid) {
+            // The rows beyond the box only where the word has something there.
+            while (p.up && !any(p, -p.up)) p.up--;
+            while (p.down && !any(p, p.h + p.down - 1)) p.down--;
+            const y = p.y - p.up, h = p.up + p.h + p.down;
+            if (over) { over.drawImage(all, 0, p.top - p.up, p.w, h, p.x, y, p.w, h); continue; }
             const c = wvHtmlEl(doc, "canvas") as HTMLCanvasElement;
-            c.width = p.w; c.height = p.h;
+            c.width = p.w; c.height = h;
             if (p.i !== undefined) c.setAttribute("data-wv-i", String(p.i));
             const to = c.getContext("2d");
             if (!to) continue;
-            to.drawImage(all, 0, p.top, p.w, p.h, 0, 0, p.w, p.h);
+            to.drawImage(all, 0, p.top - p.up, p.w, h, 0, 0, p.w, h);
             const pc = (v: number) => 100 * v + "%";
             // On the picture's own pixels.
-            c.style.cssText = "position:absolute;display:block;margin:0;left:" + pc(at[0] + p.x / W * at[2]) + ";top:" + pc(at[1] + p.y / H * at[3]) + ";width:" + pc(p.w / W * at[2]) + ";height:" + pc(p.h / H * at[3]) + ";";
+            c.style.cssText = "position:absolute;display:block;margin:0;left:" + pc(at[0] + p.x / W * at[2]) + ";top:" + pc(at[1] + y / H * at[3]) + ";width:" + pc(p.w / W * at[2]) + ";height:" + pc(h / H * at[3]) + ";";
             host.append(c);
         }
-        return laid.length;
+        return laid.map((p) => p.word);
     }
     finally { all.width = 0; all.height = 0; }   // its memory, now
 }

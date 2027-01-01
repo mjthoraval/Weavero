@@ -116,6 +116,7 @@ import { WvSfSel, wvSfPass, wvSfRec, wvSfRowSources } from "../lib/people-srcfil
 import { wvScCounts, wvScNames, wvScPass, wvScTypes } from "../lib/people-scope";
 import { WV_PP_POP_CSS, wvPpPopDrop, wvPpPopMainOf, wvPpPopOf } from "./people-popwin";
 import { WV_PP_PTAB_CSS, WV_PP_PTAB_NAMES } from "./people-ptabs";
+import { WV_PP_COLSCROLL_CSS, WvPpColAt, wvPpColsBack, wvPpColsPlace, wvPpColsTake } from "./people-colscroll";
 import { WV_PP_MAP_CSS, wvPmDrop } from "./people-map";
 import { wvPmMerged } from "./people-map-state";
 import { wvPpWinsDraw, wvPmWinDrop } from "./people-mapwin";
@@ -916,7 +917,7 @@ ${WV_PP_IPF_CSS}
 ${WV_PP_WT_CSS}${WV_PA_CSS}${WV_PP_WKIDS_CSS}
 ${WV_PP_WF_CSS}
 ${WV_PP_POP_CSS}
-${WV_PP_PTAB_CSS}
+${WV_PP_PTAB_CSS}${WV_PP_COLSCROLL_CSS}
 ${WV_PP_PTOOLS_CSS}
 ${WV_PP_FIGURES_CSS}
 ${WV_PP_MAP_CSS}
@@ -1055,8 +1056,8 @@ export interface WvPpView {
     pageEditFor?: string | null;
     /** The forms of the pages left with something typed in them, by researcher (people-kept.ts). */
     kept?: Map<string, WvPpKept>;
-    /** The view mode's upper part, where it was scrolled when the edit mode was turned on. */
-    topAt?: number;
+    /** Where the view mode's upper part is scrolled, each column (people-colscroll.ts). */
+    colAt?: WvPpColAt | null;
     /** The Data Sources page open over the researcher's page (people-sources-page.ts); per window, not saved. */
     src?: WvDsView | null;
     /** The page's sources of data chosen or hidden (people-srcfilter.ts), for the researcher `rec` alone; per window, not
@@ -3755,7 +3756,8 @@ class _PeopleMixin {
         let root = doc.getElementById(rootID);
         const keep: any = {};
         if (root) {
-            for (const k of ["wv-pp-nav", "wv-pp-main", "wv-pp-pane", "wv-pp-ptop", "wv-pp-dsbody", "wv-pp-ds-list", "wv-pp-ds-det"]) { const el = root.querySelector("." + k); if (el) keep[k] = el.scrollTop; }
+            for (const k of ["wv-pp-nav", "wv-pp-main", "wv-pp-pane", "wv-pp-dsbody", "wv-pp-ds-list", "wv-pp-ds-det"]) { const el = root.querySelector("." + k); if (el) keep[k] = el.scrollTop; }
+            wvPpColsTake(root, v);
             // The three lists keep their own: told now, while they are laid out.
             wvVtScrollTake(this._wvPeopleTableOf(win));
             (this as unknown as { _wvPeopleWtScrollTake(w: Window): void })._wvPeopleWtScrollTake(win);
@@ -3829,7 +3831,8 @@ class _PeopleMixin {
         const chart = v.chartDue;
         v.chartDue = null;
         if (chart) try { chart(); } catch (e) { Zotero.debug("[Weavero] people tab chart err: " + (e instanceof Error ? e.message : "")); }
-        for (const k of ["wv-pp-nav", "wv-pp-main", "wv-pp-pane", "wv-pp-ptop", "wv-pp-dsbody", "wv-pp-ds-list", "wv-pp-ds-det"]) { const el = root.querySelector("." + k); if (el && keep[k]) el.scrollTop = keep[k]; }
+        for (const k of ["wv-pp-nav", "wv-pp-main", "wv-pp-pane", "wv-pp-dsbody", "wv-pp-ds-list", "wv-pp-ds-det"]) { const el = root.querySelector("." + k); if (el && keep[k]) el.scrollTop = keep[k]; }
+        wvPpColsBack(root, v);
         if (keep.focus) {
             // The key may hold a name (a Suggested links card's): escaped. The
             // scroll positions were put back just above: the focus keeps them.
@@ -4238,6 +4241,7 @@ class _PeopleMixin {
         for (const c of Array.from(main.childNodes)) if (c !== works && c !== head) top.appendChild(c);
         main.insertBefore(top, works);
         this._wvPeopleUtabFit(win, top);
+        wvPpColsPlace(win, top);
         works.setAttribute("data-wv-pp-part", "pubs");
         const h = wvSplitHandle(doc, main, "psplit", wvStr("weavero-people-psplit-label", null, null), true);
         main.insertBefore(h, works);
@@ -4898,11 +4902,7 @@ class _PeopleMixin {
     async _wvPeoplePageEdit(win: any, on: boolean, how?: "done" | "cancel"): Promise<boolean> {
         const v = views.get(win);
         if (!v) return false;
-        const top = (): HTMLElement | null => { const r: HTMLElement | null = this._wvPeopleRootOf(win); return r ? r.querySelector<HTMLElement>(".wv-pp-ptop") : null; };
         if (on) {
-            // Where the upper part was scrolled: the edit mode is one column of cards of its own.
-            const t = top();
-            v.topAt = t ? t.scrollTop : 0;
             v.src = null;
             v.pageEdit = true;
             v.pageEditFor = v.sel;
@@ -4952,14 +4952,6 @@ class _PeopleMixin {
         if (ask && ask.at === "ids") profAsk.delete(win);
         if (P._wvPeopleCardEdit(win)) P._wvPeopleCardSetEdit(win, null);
         this._wvPeopleTabRender(win);
-        const t = top(), at = vv.topAt || 0;
-        vv.topAt = 0;
-        if (t && at) {
-            t.scrollTop = at;
-            // The libraries' chart is drawn a moment later (a timer): a page not tall enough before it goes there then.
-            const got = t.scrollTop;
-            if (got < at - 1) wvTimeout(() => { try { if (t.isConnected && Math.abs(t.scrollTop - got) < 1) t.scrollTop = at; } catch (e) {} }, 60);
-        }
         return true;
     }
 

@@ -230,7 +230,7 @@ describe("Weavero — with a filter on, a change in the library never moves the 
                     await step("the selected paper no longer matches", () => turn(8, false), kept, 1500);
                     await step("the selected paper matches again", () => turn(8, true), stays, 4200);
                 }
-                assert.deepEqual(problems, []);
+                assert.deepEqual(problems, [], problems.join("; "));   // in words: a red that is green at its second try prints this line alone
             });
         }
     });

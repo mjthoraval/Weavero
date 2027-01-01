@@ -30,8 +30,11 @@ export interface WvLfRow {
     lib: boolean;
     /** When it was added to Zotero (ms), 0 without a library item. */
     added: number;
-    /** How many of your papers cite it (the Cited by index), 0 when none. */
+    /** How many of your papers cite it (the Cited by index), 0 when none; -1: not counted, it is in none of your libraries
+     *  (sorted last). */
     cites: number;
+    /** How often it is cited in all, by OpenAlex's count; -1 or absent: not known (sorted last), which is not 0. */
+    total?: number;
     /** Its place in the list as the section gives it. */
     order: number;
     /** Of rows with the same key, the lower first whatever the direction, before anything else decides
@@ -56,8 +59,8 @@ export const WV_LF_SORTS: WvLfSort[] = ["paper", "newest", "oldest", "cited", "t
  *  bar's design (MJT 2026-11-22): a field, picked from the dropdown chip's menu,
  *  and its direction, the arrow chip beside it -- `asc` drawn ↑, `desc` ↓, as the
  *  reader draws them (reader-panels.ts _wvAnnSortBarEnsure). */
-export type WvLfField = "mine" | "paper" | "set" | "year" | "cited" | "relevance" | "title" | "author" | "added";
-export const WV_LF_FIELDS: WvLfField[] = ["mine", "paper", "set", "year", "cited", "relevance", "title", "author", "added"];
+export type WvLfField = "mine" | "paper" | "set" | "year" | "cited" | "total" | "relevance" | "title" | "author" | "added";
+export const WV_LF_FIELDS: WvLfField[] = ["mine", "paper", "set", "year", "cited", "total", "relevance", "title", "author", "added"];
 export type WvLfDir = "asc" | "desc";
 export interface WvLfOrderSpec { field: WvLfField; dir: WvLfDir }
 /** A spec, or a stored string ("year:asc", or an old order such as "newest"). */
@@ -66,7 +69,7 @@ export type WvLfSortLike = WvLfOrderSpec | string;
 /** Each field's direction when it is picked (the reader's rule: switching to a
  *  field takes its default, re-picking the field keeps its direction): the
  *  newest years and dates, the most cited and the most relevant first, titles and names A to Z. */
-export const WV_LF_FIELD_DIR: Record<WvLfField, WvLfDir> = { mine: "asc", paper: "asc", set: "desc", year: "desc", cited: "desc", relevance: "desc", title: "asc", author: "asc", added: "desc" };
+export const WV_LF_FIELD_DIR: Record<WvLfField, WvLfDir> = { mine: "asc", paper: "asc", set: "desc", year: "desc", cited: "desc", total: "desc", relevance: "desc", title: "asc", author: "asc", added: "desc" };
 
 /** Does `field` have a direction? Not the paper's order: it is the list as the
  *  paper prints it -- an arrangement, not a scale, as the reader's Manual order
@@ -284,7 +287,7 @@ const MATCH_STEP = 2000;
  *  tie keeps the list's own order). Unknown values (no year, no title, no date
  *  added) go last in either direction; the direction turns the field's own
  *  comparison round, never the ties after it (Times cited ↑: the least cited
- *  first, a tie still newest first). A count is a value, 0 included. The
+ *  first, a tie still newest first). A count is a value, 0 included; -1 is none. The
  *  defaults are the one-word orders' (newest, oldest, cited... until lfsort.1). */
 function cmpOf(spec: WvLfOrderSpec): (a: WvLfRow, b: WvLfRow) => number {
     const up = spec.dir === "asc";
@@ -293,15 +296,16 @@ function cmpOf(spec: WvLfOrderSpec): (a: WvLfRow, b: WvLfRow) => number {
     const ascKnown = (x: number, y: number) => (x === y ? 0 : !x ? 1 : !y ? -1 : x - y);
     const descKnown = (x: number, y: number) => (x === y ? 0 : !x ? 1 : !y ? -1 : y - x);
     const tie = (a: WvLfRow, b: WvLfRow) => (a.tie || 0) - (b.tie || 0);
+    const count = (x: number, y: number) => (x === y ? 0 : x < 0 ? 1 : y < 0 ? -1 : up ? x - y : y - x);
     switch (spec.field) {
         case "mine": return (a, b) => Number(b.lib) - Number(a.lib) || descKnown(a.year, b.year) || a.order - b.order;
         case "year": return (a, b) => num(a.year, b.year) || tie(a, b) || a.order - b.order;
-        case "cited": return (a, b) => (up ? a.cites - b.cites : b.cites - a.cites) || tie(a, b) || descKnown(a.year, b.year) || a.order - b.order;
+        case "cited": return (a, b) => count(a.cites, b.cites) || tie(a, b) || descKnown(a.year, b.year) || a.order - b.order;
+        case "total": return (a, b) => count(a.total ?? -1, b.total ?? -1) || tie(a, b) || descKnown(a.year, b.year) || a.order - b.order;
         case "set": return (a, b) => (up ? (a.set || 0) - (b.set || 0) : (b.set || 0) - (a.set || 0)) || tie(a, b) || descKnown(a.year, b.year) || a.order - b.order;
         case "relevance": return (a, b) => {
             // 0 is a score; none is none, last both ways. A tie: the list's own order, whoever has the paper.
-            const x = a.rel ?? -1, y = b.rel ?? -1;
-            return (x === y ? 0 : x < 0 ? 1 : y < 0 ? -1 : up ? x - y : y - x) || a.order - b.order;
+            return count(a.rel ?? -1, b.rel ?? -1) || a.order - b.order;
         };
         case "title": return (a, b) => str(a.title, b.title) || tie(a, b) || a.order - b.order;
         case "author": return (a, b) => str(a.first, b.first) || tie(a, b) || ascKnown(a.year, b.year) || a.order - b.order;

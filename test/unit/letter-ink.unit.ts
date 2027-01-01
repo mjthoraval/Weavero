@@ -90,7 +90,33 @@ describe("letter-ink: a word's letters in another colour, over its own picture",
             const px = word(WHITE, BLACK, (x, y) => (is(x, y) ? BLACK : (x > 12 && x < 27) || y < 5 || y > 10 ? WHITE : null)), box = [0, 4, W, H - 8];
             expect(wvLetterInk(px, W, box, [AMBER], undefined, [3, 3]), what).to.equal(true);
             for (let y = 4; y < H - 4; y++) for (let x = 0; x < W; x++) if (is(x, y)) expect(at(px, x, y)[3], what + " " + x + "," + y).to.equal(its ? 255 : 0);
+            // And beyond the box: its tip has the colour (GitHub's Windows, 2027-01-01: the accent's top stayed dark), nothing else is laid there.
+            for (let y = 1; y < H - 1; y++) if (y < 4 || y > H - 5) for (let x = 0; x < W; x++) expect(at(px, x, y), what + ", beyond the box " + x + "," + y).to.satisfy((v: number[]) => (its && is(x, y) ? v.join() === "138,90,0,255" : v[3] === 0));
         }
+    });
+    it("a letter of the word that goes over the box has the colour to its end; where its end is not seen, it may touch the next line: not there", () => {
+        // The box is the rows 4 to 11, three rows beyond it; a stroke of the whole box that goes two rows over it, or as far as can be seen.
+        for (const [top, its] of [[2, true], [1, false]] as Array<[number, boolean]>) {
+            const px = word(WHITE, BLACK, (x, y) => (x === 20 && y >= top && y < 11 ? BLACK : (x > 12 && x < 27) || y < 5 || y > 10 ? WHITE : null));
+            expect(wvLetterInk(px, W, [0, 4, W, H - 8], [AMBER], undefined, [3, 3])).to.equal(true);
+            expect(at(px, 20, 6), "in the box").to.deep.equal([138, 90, 0, 255]);
+            expect([1, 2, 3].map((y) => at(px, 20, y)[3]), "from the row " + top).to.deep.equal(its ? [0, 255, 255] : [0, 0, 0]);
+        }
+    });
+    it("beside a letter the paper is laid too, as it is, where that is asked; never the next line's ink", () => {
+        // The word's strokes in the rows 4 to 11, a foot of the line above that ends in the box's second row.
+        const draw = () => word(WHITE, BLACK, (x, y) => (x > 12 && x < 27 ? (x > 20 && x < 24 && y < 6 ? BLACK : WHITE) : y < 6 || y > 9 ? WHITE : null)), box = [0, 4, W, H - 8], plain = draw(), px = draw();
+        expect(wvLetterInk(plain, W, box, [AMBER], undefined, [3, 3])).to.equal(true);
+        expect(wvLetterInk(px, W, box, [AMBER], undefined, [3, 3], true)).to.equal(true);
+        expect([at(plain, 1, 7)[3], at(px, 1, 7)], "one beside the letter").to.deep.equal([0, [255, 255, 255, 255]]);
+        expect(at(px, 0, 7)[3], "two beside it").to.equal(0);
+        expect([at(px, 22, 4)[3], at(px, 22, 5)[3], at(px, 20, 5)[3]], "the next line's, and beside that").to.deep.equal([0, 0, 0]);
+        for (let i = 0; i < px.length; i += 4) if (plain[i + 3]) expect(Array.from(px.slice(i, i + 4))).to.deep.equal(Array.from(plain.slice(i, i + 4)));
+    });
+    it("a word that stays as it is: nothing is laid beyond its box either", () => {
+        const px = word(WHITE, [200, 30, 30]);
+        expect(wvLetterInk(px, W, [0, 4, W, H - 8], [AMBER], undefined, [3, 3])).to.equal(false);
+        for (let y = 1; y < H - 1; y++) for (let x = 0; x < W; x++) expect(at(px, x, y)[3]).to.equal(0);
     });
     it("small letters as Zotero drew them, with a screen's colored fringes and without: black gets the color, an author's color stays", () => {
         // Blue is a link's and is replaced, as ever; a muted brown (92, 64, 51) is too near to black for a rule, and none is asked of it here.

@@ -90,10 +90,12 @@ describe("Weavero — Researchers: the Overview's lists fold; the window button 
     });
 
     it("the page scrolled: the head still stays under the pointer", async function () {
-        const top = q(".wv-pp-ptop");
-        const h0 = R(top).height;
-        assert.isAbove(h0, 0);
-        top.scrollTop = 40;
+        const col = q(".wv-pp-overview");
+        // Longer than its place, whatever the lists take.
+        const long = col.appendChild(doc.createElementNS("http://www.w3.org/1999/xhtml", "div"));
+        long.style.height = "600px";
+        col.scrollTop = 40;
+        assert.strictEqual(col.scrollTop, 40, "fixture: scrolled");
         await wvT.sleep(100);   // fixed-wait: the scroll laid out.
         const y = R(head("venues")).top;
         head("venues").click();
@@ -102,6 +104,7 @@ describe("Weavero — Researchers: the Overview's lists fold; the window button 
         head("venues").click();
         await until(() => parts("venues").length, "open");
         assert.closeTo(R(head("venues")).top, y, 0.5);
+        long.remove();
     });
 
     it("the keyboard, and the memory: Enter, Space and the arrows on the head; a redraw, another opening and the pref keep it", async function () {

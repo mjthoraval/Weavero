@@ -467,7 +467,10 @@ describe("Weavero — Feeds: relevance, sorting, Why relevant, in-library mark",
         const show = async (id) => {
             await showRow(id);
             const v = iv(), end = "-" + (v.collectionTreeRows[0].visibilityGroup || "default");
-            assert.ok(await wvT.waitFor(() => String(v.prefsId ?? v.id).endsWith(end), 15000, 20), "fixture: the settings of " + id + " are the list's: " + v.id + ", wanted " + end);
+            const ready = await wvT.waitFor(() => String(v.prefsId ?? v.id).endsWith(end), 15000, 20), ZP = win.ZoteroPane;
+            // Seen once on GitHub's Mac (2027-01-01), its cause not found: what the list and the selection were by then.
+            assert.ok(ready, "fixture: the settings of " + id + " are the list's: " + v.id + ", wanted " + end + "; now " + JSON.stringify({ prefs: v.prefsId, rows: v.collectionTreeRows?.map(r => r.id),
+                selected: ZP.collectionsView?.selectedTreeRow?.id, sameView: iv() === v, restores: ZP.libraryView?._libraryTabStateRestores }));
             await v._ensureSortContextReady();
             await v.waitForLoad();
         };

@@ -110,7 +110,7 @@ export const WV_PP_API = {
      *  their abstracts too, for their relevance (relsort141: only while Rank by Relevance is on; twice the bytes). */
     openalexCiting: (id: string, next: string, abs = false) => "https://api.openalex.org/works?filter=cites:" + encPath(id)
         + "&per_page=200&" + (/^#\d+$/.test(next) ? "page=" + next.slice(1) : "cursor=" + enc(next || "*"))
-        + "&select=id,doi,display_name,publication_year,primary_location,authorships,type,biblio" + (abs ? ",abstract_inverted_index" : "") + "&sort=publication_year:desc",
+        + "&select=id,doi,display_name,publication_year,primary_location,authorships,type,biblio,cited_by_count" + (abs ? ",abstract_inverted_index" : "") + "&sort=publication_year:desc",
     orcidRecord: (orcid: string) => "https://pub.orcid.org/v3.0/" + orcid + "/record",
     thesesSearch: (name: string) => "https://theses.fr/api/v1/personnes/recherche/?q=" + enc(name) + "&debut=0&nombre=200",
     thesesPerson: (ppn: string) => "https://theses.fr/api/v1/personnes/personne/" + ppn,

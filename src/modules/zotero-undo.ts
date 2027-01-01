@@ -71,6 +71,7 @@ interface Host {
     _wvRevealReaderStep(reader: ZoteroReader | null, idoc: Document, dir: Dir): void;
     _wvTabUndoSay(idoc: Document, text: string): void;
     _wvTabUndoStopped(reader: ZoteroReader, idoc: Document, dir: Dir, label: string, done: number): void;
+    _wvUndoCurrentReader(win: Window | null): ZoteroReader | null;
 }
 
 const LAYER = "undoArrows";
@@ -170,11 +171,34 @@ export function wvZoteroUndoName(P: Pick<Host, "_wvReaderPointLabel">, step: WvZ
     catch (e) { Zotero.logError(e as Error); return label; }
 }
 
+/** The steps wvZoteroUndoRun asked for: it says them itself. */
+const OURS: WeakSet<WvZoteroStep> = new WeakSet();
+
+/** `step` was undone or redone by Zotero's own Ctrl+Z or Edit menu: shown and said in the reader it was made in, as from the arrows
+ *  (MJT 2026-10-01: "I always want an undo action to be made visible"); a change made elsewhere, in the reader on screen, if any. */
+function byZotero(step: WvZoteroStep, dir: Dir): void {
+    if (OURS.delete(step)) return;
+    try {
+        const P = wvLivePlugin() as Host | null;
+        if (!P || P._wvDestroyed) return;
+        const at = wvZoteroUndoReader(step), reader = at || (step.providerID ? null : P._wvUndoCurrentReader(Zotero.getMainWindow()));
+        const d = reader && reader._iframeWindow && reader._iframeWindow.document;
+        if (!reader || !d) return;
+        if (at) P._wvRevealReaderStep(at, d, dir);
+        P._wvTabUndoSay(d, wvStr("weavero-undo-note-done", { dir, label: wvZoteroUndoName(P, step, reader) || wvStr("weavero-undo-ann-change") }));
+    }
+    catch (e) { Zotero.logError(e as Error); }
+}
+
 /** Run Zotero's undo or redo from `reader`, whose document is `d`: `ch.step` is the step it runs next, `ch.label` its name there.
  *  Then show and say what ran. Resolves to its name, null when nothing ran. */
 export async function wvZoteroUndoRun(P: Host, UH: object, dir: Dir, ch: { step?: WvZoteroStep; label?: string | null }, reader: ZoteroReader, d?: Document | null): Promise<string | null> {
     let label = ch.label;
-    if (!(await (UH as Record<Dir, () => Promise<unknown>>)[dir]())) {
+    let done: unknown;
+    if (ch.step) OURS.add(ch.step);
+    try { done = await (UH as Record<Dir, () => Promise<unknown>>)[dir](); }
+    finally { if (ch.step) OURS.delete(ch.step); }   // Zotero may have run another: its own Ctrl+Z on this one is said later
+    if (!done) {
         // Zotero declined it: what it changed was changed again since.
         if (d && ch.step) P._wvTabUndoStopped(reader, d, dir, label || wvStr("weavero-undo-ann-change"), 0);
         P._wvUndoAfterChange();
@@ -228,9 +252,11 @@ export function wvZoteroUndoWatch(tag: string): void {
     stamp(UH, 0);
     for (const member of MEMBERS) {
         wvWrap(UH, member, LAYER, tag, (orig: (...args: unknown[]) => unknown) => function (this: unknown, ...args: unknown[]) {
+            const dir: Dir = (args[0] as { label?: string } | undefined)?.label === "redo" ? "redo" : "undo";
+            const next = member === "_apply" ? stack(UH, dir).slice(-1)[0] : undefined;
             const result = orig.call(this, ...args);
             if (member === "setProviderSteps") reported(args[0]);
-            if (member === "_apply") void Promise.resolve(result).then(changed, changed);
+            if (member === "_apply") void Promise.resolve(result).then((done) => { changed(); if (done && next) byZotero(next, dir); }, changed);
             else changed();
             return result;
         });

@@ -10,6 +10,7 @@ import { wvHtmlEl } from "../lib/dom";
 import { wvConnPick } from "../lib/conn-section";
 import type { WvLfOrderSpec } from "../lib/list-filter";
 import type { WvLfList, WvLfView } from "./list-filter";
+import type { WvLfCount } from "./list-count";
 import type { WvRowKeep } from "../lib/row-keep";
 import type { WvRefsChipState } from "./refs";
 import type { WvConnKind, WvConnRow } from "./connections-api";
@@ -51,7 +52,7 @@ interface SortHost {
 
 /** The few rows a line shows; `sig`: what its control says; `put`: it is drawn in the head over `under`; `wait`: their order is
  *  being worked out and none was shown yet, so these only hold the place, unseen. */
-export interface WvConnFew { rows: WvConnRow[]; sig: string; put: ((under: Element) => void) | null; wait?: boolean; busy?: boolean }
+export interface WvConnFew { rows: WvConnRow[]; sig: string; put: ((under: Element) => void) | null; wait?: boolean; busy?: boolean; count?: ((row: unknown) => WvLfCount) | null }
 
 /** The rows last shown, by the element that keeps the order: they stay while a long list's order is worked out in slices, so
  *  that no row moves under the pointer before the order is there, and then once. */
@@ -73,7 +74,8 @@ export function wvConnFew(P0: object, body: HTMLElement, item: Zotero.Item, kind
     Object.assign(list, { rows: rows.map((r) => r.raw), total: rows.length, bare: true, redraw: "_wvConnSecSorted", variant: list.variant + "|" + o.of + "|" + rows.length });
     const view = P._wvLfView(at, doc, list);
     let few: WvConnRow[], wait = false;
-    if (P._wvLfSortOf(list).field === "mine") few = plain();
+    // "mine" too while OpenAlex is asked: the order that was there stays (list-filter.ts).
+    if (P._wvLfSortOf(list).field === "mine" || view.by === "mine") few = plain();
     else if (view.busy) {
         const was = shown.get(at), by = new Map(rows.map((r) => [r.key, r]));
         few = (was && was.item === item.id ? was.keys : []).map((k) => by.get(k)).filter((r): r is WvConnRow => !!r);
@@ -84,7 +86,8 @@ export function wvConnFew(P0: object, body: HTMLElement, item: Zotero.Item, kind
         few = view.rows.slice(0, o.max).map((r) => of.get(r)).filter((r): r is WvConnRow => !!r);
     }
     if (!view.busy) shown.set(at, { item: item.id, keys: few.map((r) => r.key) });
-    return { rows: few, sig: P._wvLfBareSig(at) + (wait ? "|wait" : ""), put: (under) => P._wvLfBarePut(at, under), wait, busy: view.busy };
+    const count = view.count || null;
+    return { rows: few, count, sig: P._wvLfBareSig(at) + (wait ? "|wait" : "") + (count ? "|" + few.map((r) => count(r.raw).text).join() : ""), put: (under) => P._wvLfBarePut(at, under), wait, busy: view.busy };
 }
 
 /** The whole list as its section hands it to the sort. */

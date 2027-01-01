@@ -146,6 +146,9 @@ import { wvRowKeep } from "../lib/row-keep";
 import { wvConnTilePlain } from "../lib/conn-section";
 import { wvLfInConn } from "./connections-sort";
 import { WV_LF_SECTION_BUTTONS, WvLfList, WvLfRel, wvLfMarkEl, wvLfNoneLine, wvLfRelTip, wvLfSortKey } from "./list-filter";
+import { wvLfCountPut } from "./list-count";
+import type { WvLfCount } from "./list-count";
+import { wvRefsTot } from "./refs-totals";
 import { WvLfRow, WvLfField, wvLfFold } from "../lib/list-filter";
 import { wvCbEntryKeys } from "../lib/ref-citedby";
 import { wvTrimTrailing } from "../lib/text";
@@ -754,7 +757,7 @@ ${refsUrlCSS(".wv-refs-sec-text")}
    itself is hidden by an inherited 'hidden' alone (a XUL deck), and the marked button below showed
    through the merge pane (MJT 2026-12-23, "One leftover icon"; deck-visibility.unit.ts). */
 .wv-refs-sec-btns { display: flex; gap: 1px; border-radius: 4px; }
-${wvRefsBtnsOverCSS(".wv-refs-sec-btns", "var(--material-sidepane, Canvas)", "4px", "4px")}
+${wvRefsBtnsOverCSS(".wv-refs-sec-btns", "var(--material-sidepane, Canvas)", "4px", "calc(4px + var(--wv-lf-nw, 0px))")}
 /* A row whose document is open keeps its marked button at rest, alone, in its own place; the
    others come with the pointer (MJT 2026-12-06: a mark seen only under the pointer was never
    seen -- "Small icon at rest"). */
@@ -8856,6 +8859,7 @@ class _RefsMixin {
             lp._wvRefsSecRow(to, doc, reader, r, selfDOIs, beside, words);
             const row = to.lastElementChild as Element;
             wvLfRelTip(row, view.rel ? view.rel(r) : null);
+            wvLfCountPut(row, view.count && view.count(r));
             return row;
         };
         // The relevance's order, its scores come or known already: the same rows, moved (_wvRefsSecTurn; drawn again, 1,400
@@ -8868,8 +8872,8 @@ class _RefsMixin {
             const has = oldList.querySelectorAll(":scope > [data-wv-refs-entry]"), as = has.length === rows.length && rows.every((r, i) => has[i].getAttribute("data-wv-refs-entry") === String(r.i));
             if (view.turn || view.rel || as) {
                 host.setAttribute("data-wv-refs-sig", sig);
-                if (as) { rows.forEach((r, i) => wvLfRelTip(has[i], view.rel ? view.rel(r) : null)); return; }
-                this._wvRefsSecTurn(host, oldList, sig, rows, view.rel || null, put);
+                if (as) { rows.forEach((r, i) => { wvLfRelTip(has[i], view.rel ? view.rel(r) : null); wvLfCountPut(has[i], view.count && view.count(r)); }); return; }
+                this._wvRefsSecTurn(host, oldList, sig, rows, view, put);
                 return;
             }
         }
@@ -8917,11 +8921,11 @@ class _RefsMixin {
         P._wvRefsSecLastBuilt = Date.now();
     }
 
-    /** `list`'s rows put in the order of `rows`, the relevance's, which came by itself: the elements stay -- selection,
+    /** `list`'s rows put in the order of `rows`, the relevance's or OpenAlex's count's, which came by itself: the elements stay -- selection,
      *  focus --, the first places are filled first, for SEC_TURN_MS in one task (a row not drawn yet is made there), and
      *  after each step the row the user holds is back where it was (cited-by.ts _wvCbKeepPlace). A row that is not one of
      *  `rows` goes. */
-    _wvRefsSecTurn(host: Element, list: Element, sig: string, rows: RefsSecRow[], rel: ((r: RefsSecRow) => number) | null, put: RefsSecPut) {
+    _wvRefsSecTurn(host: Element, list: Element, sig: string, rows: RefsSecRow[], view: { rel?: ((r: RefsSecRow) => number) | null; count?: ((r: RefsSecRow) => WvLfCount) | null }, put: RefsSecPut) {
         const idOf = (row: Element): string | undefined => row.getAttribute("data-wv-refs-entry") || undefined;
         const have = new Map<string, Element>();
         const want = new Set(rows.map((r) => String(r.i)));
@@ -8935,7 +8939,7 @@ class _RefsMixin {
             for (const from = i, t0 = Date.now(); i < rows.length && (i - from < SEC_TURN_MIN || Date.now() - t0 < SEC_TURN_MS); i++) {
                 const r = rows[i];
                 let row = have.get(String(r.i));
-                if (row) wvLfRelTip(row, rel ? rel(r) : null);
+                if (row) { wvLfRelTip(row, view.rel ? view.rel(r) : null); wvLfCountPut(row, view.count && view.count(r)); }
                 else row = put(lp, list, r);
                 if (row === at) at = at.nextElementSibling;
                 else list.insertBefore(row, at);
@@ -8988,11 +8992,12 @@ class _RefsMixin {
         try { const el = body.closest ? body.closest("item-pane-custom-section") : null; if (el && el.item) item = el.item.id; } catch (e) {}
         const sorts: WvLfField[] = ["paper", "year"];
         if (P._wvLfCitesOn()) sorts.push("cited");
+        sorts.push("total");
         const rel = P._wvFdOn() ? this._wvRefsLfRel(data) : null;
         if (rel) sorts.push("relevance");
         sorts.push("title", "author", "added");
         return {
-            kind: "references", rel, item, rows: todo, total: data.total, key: data,
+            kind: "references", rel, tot: wvRefsTot(P, reader, data.rows), item, rows: todo, total: data.total, key: data,
             variant: st.inc.join("+") + "/" + st.exc.join("+"),
             fid: (r: any) => r.i,
             facet: (r: any) => this._wvRefsLfFacet(r),
@@ -9017,7 +9022,7 @@ class _RefsMixin {
             f.lib = true;
             return f;
         }
-        return { hay: wvLfFold(text), year: Number(k[1]) || 0, type: "", pdf: false, lib: false, added: 0, cites: 0, order: r.i, title: wvLfSortKey(k[2]), first: wvLfSortKey(k[0]) };
+        return { hay: wvLfFold(text), year: Number(k[1]) || 0, type: "", pdf: false, lib: false, added: 0, cites: -1, order: r.i, title: wvLfSortKey(k[2]), first: wvLfSortKey(k[0]) };
     }
 
     /** Draw `body`'s References section again (the filter line changed): its item's

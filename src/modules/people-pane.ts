@@ -54,6 +54,7 @@ import { wvRefDraw, wvRefOfPub } from "./ref-line";
 import { wvFocusKeep } from "../lib/focus-keep";
 import { wvCaretOff } from "../lib/caret-off";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
+import { wvPpColOf } from "./people-colscroll";
 import { wvSplitTip } from "../lib/split-handle";
 import { wvAccelAny } from "../lib/keys";
 import { WvPpRecord, WV_PP_FACTS_SHOWN, WV_PP_ID_KEYS, WV_PP_ID_ROWS, WV_PP_LINKS, WV_PP_SOURCES, WvPpSource, wvPpLastKey, wvPpNameAs, wvPpNameForms, wvPpIds, wvPpRejectedForms, wvPpScholarOf, wvPpShown, wvPpSplitName, wvPpFiguresDate, wvPpWorksDate, wvPpLiveLines } from "../lib/people-record";
@@ -156,7 +157,7 @@ const noteGiven = new WeakMap<Element, string>();
  *  that column has `grown` past its lowest (yearhigh140, fillroom140): used up, nothing that fits at the lowest goes out of
  *  view, neither the column's lists nor what follows the two columns. Elsewhere (the details pane, which scrolls): null. */
 function wvPpRoom(host: HTMLElement, grown: number): number | null {
-    const part = host.closest(".wv-pp-ptop") as HTMLElement | null, track = host.closest("[data-wv-pp-track='main']") as HTMLElement | null;
+    const part = wvPpColOf(host), track = host.closest("[data-wv-pp-track='main']") as HTMLElement | null;
     const tracks = track && track.parentElement;
     if (!part || !tracks || !part.clientHeight) return null;
     const bottom = (el: Element) => el.getBoundingClientRect().bottom;
@@ -164,7 +165,10 @@ function wvPpRoom(host: HTMLElement, grown: number): number | null {
     try { pad = parseFloat(host.ownerDocument.defaultView!.getComputedStyle(part).paddingBottom) || 0; } catch (e) {}
     const pr = part.getBoundingClientRect();
     const view = pr.top + part.clientTop + part.clientHeight - pad;
-    const at = part.scrollTop, own = bottom(track) + at - grown;
+    const at = part.scrollTop;
+    // The column scrolls by itself: as far as what it holds, nothing beside it or under it.
+    if (part !== track.closest(".wv-pp-ptop")) return view - (Math.max(...Array.from(part.children).filter((e) => e.getClientRects().length).map(bottom)) + at - grown);
+    const own = bottom(track) + at - grown;
     let free = view - own;
     // The columns side by side: the chart's may grow down to the other's end before anything under them moves.
     const other = Array.from(tracks.children).filter((e) => e !== track && e.getClientRects().length && e.getBoundingClientRect().right <= track.getBoundingClientRect().left + 1);
@@ -1821,7 +1825,7 @@ class _PeoplePaneMixin {
             });
             ro.observe(host);
             // The room under the chart changes with the part it is in (the window, the line above the Publications).
-            const part = wf ? host.closest(".wv-pp-ptop") : null;
+            const part = wf ? wvPpColOf(host) : null;
             if (part) ro.observe(part);
             v.paneRO = ro;
         };

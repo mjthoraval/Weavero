@@ -163,7 +163,7 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         assert.approximately(pubs().getBoundingClientRect().top - top().getBoundingClientRect().bottom, 1, 0.5, "the line's 1 px between the parts");
         const a = H(top()), b = H(pubs());
         assert.approximately(a / (a + b), 0.5, 0.03, "half and half: " + a.toFixed(1) + " / " + b.toFixed(1));
-        assert.strictEqual(getComputedStyle(top()).overflowY, "auto", "the cards scroll on their own");
+        for (const c of [".wv-pp-track-profile", ".wv-pp-overview"]) assert.strictEqual(getComputedStyle(top().querySelector(c)).overflowY, "auto", c + " scrolls on its own");
         const pr = pubs().getBoundingClientRect(), mr = page().getBoundingClientRect();
         assert.isAtMost(pr.bottom, mr.bottom + 0.5, "the Publications end in the tab");
         assert.strictEqual(page().scrollTop, 0, "the page itself does not scroll");
@@ -235,7 +235,7 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         this.test.title += " [" + found.join(", ") + "]";
     });
 
-    it("a line longer than what is seen of it: its pill is held at the middle of what is seen, the line under the pointer all along", async function () {
+    it("a column longer than what is seen of it: the line's pill is held at the middle of what is seen, the line under the pointer all along", async function () {
         await fresh();
         const c = q("[data-wv-split='tracks']"), t = top();
         if (!c || !c.getClientRects().length) this.skip();
@@ -244,7 +244,7 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         q(".wv-pp-track-profile").appendChild(long);
         try {
             for (const s of [0, 300, 900]) {
-                t.scrollTop = s;
+                q(".wv-pp-track-profile").scrollTop = s;
                 const r = c.getBoundingClientRect(), v = t.getBoundingClientRect(), x = r.left + r.width / 2;
                 // The pill's band, found where it takes the pointer over the line's 1 px: 4 px across.
                 const top0 = Math.max(r.top, v.top), end = Math.min(r.bottom, v.bottom);
@@ -291,28 +291,30 @@ describe("Weavero — Researchers: the page's fixed split, its filters' chips, C
         assert.isAtLeast(b.left, s.left + 0.5, "beside it, not over it");
         const long = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
         long.style.height = "1500px";
-        top().appendChild(long);
+        const col = q(".wv-pp-track-profile");
+        col.appendChild(long);
         try {
             const y = b.top;
-            top().scrollTop = 400;
-            assert.approximately(top().scrollTop, 400, 1, "fixture: it scrolls");
+            col.scrollTop = 400;
+            assert.approximately(col.scrollTop, 400, 1, "fixture: it scrolls");
             assert.strictEqual(bar.getBoundingClientRect().top, y, "the bar stays");
         }
-        finally { long.remove(); top().scrollTop = 0; }
+        finally { long.remove(); col.scrollTop = 0; }
     });
 
     it("a filter clicked above changes the list below, in view, nothing scrolled", async function () {
         await fresh();
-        top().scrollTop = 40;
-        const keep = top().scrollTop;
+        const col = () => q(".wv-pp-overview");
+        col().scrollTop = 40;
+        const keep = col().scrollTop;
         await click(() => bar(2022));
         assert.deepEqual(ids(), [W(2), W(3)], "2022's publications");
-        assert.strictEqual(top().scrollTop, keep, "the cards where they were");
+        assert.strictEqual(col().scrollTop, keep, "the cards where they were");
         assert.strictEqual(page().scrollTop, 0, "the page not scrolled");
         const pr = pubs().getBoundingClientRect(), mr = page().getBoundingClientRect();
         assert.isAtLeast(pr.top, mr.top - 0.5);
         assert.isAtMost(pr.bottom, mr.bottom + 0.5, "the Publications in view");
-        top().scrollTop = 0;
+        col().scrollTop = 0;
     });
 
     it("a drag of the handle moves the split and keeps it; reopened, the page has it", async function () {

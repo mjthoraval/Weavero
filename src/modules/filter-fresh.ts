@@ -34,6 +34,7 @@ const SELECT_MS = 300;
 const AGAIN_MS = 1000;
 
 interface FreshRow { level?: number; ref?: { id: number; isFeedItem?: boolean } }
+interface PassOpts { cascade?: boolean; deliberate?: boolean }
 export interface WvFreshHost {
     _wvDestroyed?: boolean;
     _wvRecentlyAddedItemIDs?: Map<number, number> | null;
@@ -46,7 +47,8 @@ export interface WvFreshHost {
     _wvNoteSafeSelection(ids: number[], count: number, view: unknown): void;
     _isFilterActive(state: unknown): boolean;
     _wvWithFilterWin<T>(win: Window, fn: () => T): T;
-    _applyItemsListFilter(): void;
+    _applyItemsListFilter(opts?: PassOpts): void;
+    _wvViaSetFilter?: boolean;
     _wvApplyRpOf(win: Window): FreshRows | null | undefined;
     _wvNotifyCanMoveView(win: Window, note: { ev: string; type: string; ids: unknown[]; extra?: unknown }): boolean;
     _wvLastKeepHash: unknown;
@@ -58,6 +60,8 @@ interface FreshRows {
     _wvFilterView?: WvFilterView | null;
     _wvKeepRowsLen?: number;
     _wvOver?: unknown;
+    _wvHeldScope?: unknown;
+    _wvRowsHeld?: Promise<void> | null;
 }
 /** What a window shows by this rule only: the item and the end of its time (0 = over). */
 interface FreshOf { scope: unknown; until: Map<number, number>; timer: unknown }
@@ -99,6 +103,31 @@ const QUIET: WeakMap<Window, number> = new WeakMap();
 /** Is the list of `win` changing now, or has it just been put right here? */
 export function wvFreshQuiet(win: Window): boolean { return (QUIET.get(win) || 0) > Date.now(); }
 
+/** The pass put off in a list, as the strongest of those asked meanwhile. */
+const LATER: WeakMap<FreshRows, { opts: PassOpts; via: boolean }> = new WeakMap();
+/** A pass of the filter is asked. While Zotero takes rows out and puts them in by number (filter-view.ts, `wvNotifyWork`) it is put off
+ *  (true): it would select by numbers of the whole list, read among the rows shown afterwards. One pass is done as soon as that is over. */
+export function wvFreshPutOff(P: WvFreshHost, win: Window | null | undefined, opts?: PassOpts): boolean {
+    const rp = win ? P._wvApplyRpOf(win) : null, held = rp ? rp._wvRowsHeld : null;
+    if (!win || !rp || held == null) return false;
+    const was = LATER.get(rp);
+    LATER.set(rp, { opts: { cascade: !!(opts && opts.cascade) || !!(was && was.opts.cascade), deliberate: !!(opts && opts.deliberate) || !!(was && was.opts.deliberate) },
+        via: !!P._wvViaSetFilter || !!(was && was.via) });
+    if (was) return true;
+    held.then(() => {
+        const it = LATER.get(rp);
+        LATER.delete(rp);
+        if (!it || P._wvDestroyed || win.closed) return;
+        P._wvWithFilterWin(win, () => {
+            const via = P._wvViaSetFilter;
+            P._wvViaSetFilter = it.via;
+            try { P._applyItemsListFilter(it.opts); }
+            finally { P._wvViaSetFilter = via; }
+        });
+    }).catch((e: unknown) => Zotero.logError(e as Error));
+    return true;
+}
+
 /** The papers selected in the list of `win`: unbound, the capture reads the window in front (2026-12-27). */
 const selectedIn = (P: WvFreshHost, win: Window) => P._wvWithFilterWin(win, () => P._captureSelectedItemIDs());
 
@@ -108,6 +137,9 @@ function noteShown(P: WvFreshHost, win: Window): void {
     const rp = P._wvApplyRpOf(win), view = rp && rp._wvFilterView;
     if (!rp) return;
     SHOWN.delete(rp);
+    // From here on every pass follows an edit, until the filter or the search changes (filter.ts, `_reconcileSelectionAfterFilter`). The edit's
+    // own passes alone knew it: on a slow computer the list drawn again had its pass first, and a dimmed row lost the selection (2027-01-01).
+    P._wvWithFilterWin(win, () => { if (P._isFilterActive(P._filterState)) rp._wvHeldScope = P._wvRevealScopeKey; });
     if (!view || !holds(rp)) return;
     const ids = new Set<number>();
     for (const i of view.keep) { const row = rp._rows![i]; if (row && row.ref) ids.add(row.ref.id); }

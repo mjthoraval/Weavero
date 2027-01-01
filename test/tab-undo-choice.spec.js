@@ -510,7 +510,7 @@ describe("Weavero — tab-level undo choice", () => {
         wv._wvUndoClear(scopeO);
     });
 
-    it("an annotation undo / redo opens the Annotations pane, selects what came back and scrolls the view to it", async function () {
+    it("an annotation undo / redo shows the Annotations pane, selects what came back and scrolls the view to it; a closed sidebar stays closed, nothing selected", async function () {
         // Flaked once on the Windows CI runner (2026-11-03, Zotero beta: the
         // selection not yet back, "select:[]"): retried there, logged.
         wvT.ciRetries(this, 2);
@@ -518,7 +518,6 @@ describe("Weavero — tab-level undo choice", () => {
         // the right place".
         const reader = mkReader(); const ir = reader._internalReader; const am = ir._annotationManager;
         const log = [];
-        ir._state.sidebarOpen = false;
         ir.toggleSidebar = (on) => { ir._state.sidebarOpen = !!on; log.push("sidebar:" + on); };
         ir.setSidebarView = (v) => log.push("view:" + v);
         ir._updateState = (s) => log.push("select:" + JSON.stringify(s.selectedAnnotationIDs));
@@ -558,14 +557,26 @@ describe("Weavero — tab-level undo choice", () => {
         am._undoStack.push({ id: 7, revision: 0, action: "delete-annotations", count: 1, _wvAt: Date.now(), annotations: new Map([["A", A]]) });
         ir.undo = function () { const p = am._undoStack.pop(); if (!p) return false; am._annotations = [A]; am._redoStack.push({ ...p, annotations: new Map([["A", null]]) }); return true; };
         assert.strictEqual(await wv._wvTabUndoRedo(reader, idoc, "undo", { reader: true }), "Delete Annotation");
-        await tick(4);
-        assert.deepEqual(log, ["sidebar:true", "view:annotations", 'select:["A"]', 'navigate:{"annotationID":"A"}'], "scroll one tick later, by the view (no re-selection)");
+        await tick(3);
+        assert.deepEqual(log, ["view:annotations", 'select:["A"]', 'navigate:{"annotationID":"A"}'], "scroll one tick later, by the view (no re-selection)");
         // Redo of that delete: A goes again -> nothing to select, view on where A was.
         log.length = 0;
         ir.redo = function () { const p = am._redoStack.pop(); if (!p) return false; am._annotations = []; am._undoStack.push({ ...p, annotations: new Map([["A", A]]) }); return true; };
         assert.strictEqual(await wv._wvTabUndoRedo(reader, idoc, "redo", { reader: true }), "Delete Annotation");
         await tick(3);
-        assert.deepEqual(log, ["view:annotations", "select:[]", 'reader-navigate:{"position":{"pageIndex":3}}'], "sidebar already open; the reader's navigate goes to A's place");
+        assert.deepEqual(log, ["view:annotations", "select:[]", 'reader-navigate:{"position":{"pageIndex":3}}'], "the reader's navigate goes to A's place");
+        // The sidebar closed (MJT 2026-12-31, "Message on the page"): it stays so, and the view goes to A's place. Selected there, A
+        // would open its popup on the page.
+        ir._state.sidebarOpen = false;
+        log.length = 0;
+        assert.strictEqual(await wv._wvTabUndoRedo(reader, idoc, "undo", { reader: true }), "Delete Annotation");
+        await tick(1);
+        assert.deepEqual(log, ['reader-navigate:{"position":{"pageIndex":3}}'], "A is back");
+        log.length = 0;
+        assert.strictEqual(await wv._wvTabUndoRedo(reader, idoc, "redo", { reader: true }), "Delete Annotation");
+        await tick(2);
+        assert.deepEqual(log, ["select:[]", 'reader-navigate:{"position":{"pageIndex":3}}'], "A is gone again");
+        assert.isFalse(ir._state.sidebarOpen);
         am._undoStack.length = 0; am._redoStack.length = 0;
     });
 });

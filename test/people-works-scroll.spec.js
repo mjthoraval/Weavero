@@ -73,8 +73,8 @@ describe("Weavero — Researchers: the publications list drawn again leaves the 
         assert.isAbove(b.scrollTop, 0, "fixture: the table scrolled inside");
         await wvT.sleep(60);   // fixed-wait: the virtual list draws the rows now in view.
         // psplit140: in the view mode the Publications are pinned under the cards, the page itself does not scroll;
-        // the part that does is the cards' (.wv-pp-ptop). Scrolled to its end, it must stay there too.
-        const top = q(".wv-pp-main > .wv-pp-ptop");
+        // the part that does is the cards', a column of it. Scrolled to its end, it must stay there too.
+        const top = q(".wv-pp-main > .wv-pp-ptop .wv-pp-track-profile");
         const outer = top || page();
         if (top) top.scrollTop = top.scrollHeight;
         else host().scrollIntoView({ block: "end" });

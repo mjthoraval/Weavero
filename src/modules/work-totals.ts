@@ -9,52 +9,33 @@
 //   - SHOWN all at once, when the last answer is there: until then a paper has what it had, or nothing.
 //   - A paper is asked for by the DOI of its item, else by the one DOI its printed reference holds or links to, else by OpenAlex's id
 //     when its list of citing papers gave it. No DOI is guessed from a title: such a paper is "not known", which is not 0.
+//
+// The lists of the item pane, sorted by these numbers (list-totals.ts), look them up, ask for them and keep them by the same code:
+// totals-store.ts.
 
 import { wvHtmlEl } from "../lib/dom";
 import { wvStr } from "../lib/l10n";
 import { wvNetOn } from "../lib/net-gate";
 import { wvCoDoi, wvCoWhy } from "../lib/cited-online";
 import type { WvCoWork } from "../lib/cited-online";
-import { wvCkFile, wvCkRead } from "../lib/cited-keep";
 import { wvPpToday } from "../lib/people-record";
-import { wvCbEntryKeys } from "../lib/ref-citedby";
 import { wvRefIndexGet } from "../lib/ref-match";
-import type { WvRefIndex } from "../lib/ref-match";
-import { wvRefWebOwnLink } from "../lib/ref-web";
-import { wvStoreDir, wvStoreRead, wvStoreWrite } from "../lib/store";
-import { wvWtDay, wvWtDoc, wvWtFresh, wvWtGroups, wvWtLinkDoi, wvWtNewer, wvWtPages, wvWtRadius, wvWtRead, wvWtReadDoc, wvWtUrl } from "../lib/work-totals";
+import { wvWtDay, wvWtRadius } from "../lib/work-totals";
 import type { WvWtKnown } from "../lib/work-totals";
 import type { WvBoxSize } from "../lib/conn-box";
-import { wvCbKeptDir } from "./cited-by";
+import { WV_WT_WAYS, wvWtEntryDoi, wvWtFind, wvWtKeep, wvWtLacks } from "./totals-store";
+import type { WvWtHost } from "./totals-store";
 import { wvConnItem } from "./connections-api";
 import type { WvConnRefRaw } from "./connections-api";
 import type { WvConnRound } from "./connections-papers";
 
-type TotalsHost = {
-    _wvDestroyed?: boolean; _wvRefsIx?: WvRefIndex | null; _wvCbEpoch?: number;
-    _wvCbOaAuto(): boolean; _wvCbOaGet(url: string): Promise<unknown>; _wvCbDiskOk(): boolean; _wvCbOnlineDoi(item: Zotero.Item): string;
-    _wvCbOaRecord(doi: string): { cited: number; date: string } | null; _wvCbOaReady(): Promise<void>;
-    _wvOaHoldNow(): { kind: string; keyed: boolean } | null; _wvOaLimitText(kind: string, keyed: boolean): string;
-};
 /** What wants the numbers. */
 export type WvWtUse = "size" | "sort";
 
-const file = (): string => PathUtils.join(wvStoreDir(), "cited-by", "totals.jsonlz4");
-/** Files of Citing Papers' answers read at a time; ways one paper is asked for, at most. */
-const READS = 8, WAYS = 3;
-/** What is kept, read once; anew after Remove Built Data (`epoch`). */
-let kept: { epoch: number; all: Promise<Map<string, WvWtKnown>> } | null = null;
-
-function keptAll(P: TotalsHost): Promise<Map<string, WvWtKnown>> {
-    const epoch = P._wvCbEpoch || 0;
-    if (!kept || kept.epoch !== epoch) kept = { epoch, all: wvStoreRead(file(), { retries: 0, decompress: true, onParseError: "keep" }).then((r) => wvWtReadDoc(r.status === "ok" ? r.doc : null)) };
-    return kept.all;
-}
-/** Everything in memory forgotten (the suite). */
-export function wvWtDrop(): void { kept = null; }
-
 /** The papers in the center, whatever their order. */
 const setOf = (R: WvConnRound): string => R.items.slice().sort((a, b) => a - b).join();
+
+export { wvWtDrop } from "./totals-store";
 
 export class WvConnTotals {
     /** Moves each time other numbers are to be shown. */
@@ -77,7 +58,7 @@ export class WvConnTotals {
     private back: { use: WvWtUse; why: string } | null = null;
     private gone = false;
 
-    constructor(private P: TotalsHost, private moved: () => void) {}
+    constructor(private P: WvWtHost, private moved: () => void) {}
     stop(): void { this.gone = true; this.queue = []; this.ends = []; }
 
     /** The names by which paper `i` can be asked for, the surest first. */
@@ -93,16 +74,14 @@ export class WvConnTotals {
         }
         for (const r of node.rows) {
             if (r.kind === "references") {
-                const e = (r.raw as WvConnRefRaw).entry, l = new Set(wvCbEntryKeys(e.text)[3].split(" ").filter((s) => !!s)), mid = wvConnItem(R.ownerOf(r));
-                // Not printed: the DOI the publisher's own link on it leads to ("[CrossRef]").
-                const own = l.size ? null : wvRefWebOwnLink(e.text, e.url, mid ? [P._wvCbOnlineDoi(mid)].filter((d) => !!d) : []);
-                out.add(wvCoDoi(l.size === 1 ? [...l][0] : own ? wvWtLinkDoi(own.url) : ""));
+                const mid = wvConnItem(R.ownerOf(r));
+                out.add(wvWtEntryDoi((r.raw as WvConnRefRaw).entry, mid ? [P._wvCbOnlineDoi(mid)] : []));
             }
             else if ("co" in r.raw) { const co = (r.raw as { co: WvCoWork }).co; out.add(co.doi); out.add(co.id); }
         }
         if (named) out.add(wvCoDoi(named.doi));
         out.delete("");
-        const keys = Array.from(out).slice(0, WAYS);
+        const keys = Array.from(out).slice(0, WV_WT_WAYS);
         // Of a library not loaded yet, more may be known later.
         if (!R.away(i)) by.set(i, keys);
         return keys;
@@ -126,15 +105,10 @@ export class WvConnTotals {
     }
 
     private may(item: number, set: string): boolean { return wvNetOn("openalex") && !(this.failed && this.failed.set === set) && (this.pressed === item || this.P._wvCbOaAuto()); }
-    /** Is something of it still to be asked? */
-    private lacks(keys: string[], known: (k: string) => WvWtKnown | undefined, old: boolean): boolean {
-        const now = Date.now(), good = (v: WvWtKnown | undefined): boolean => !!v && (!old || wvWtFresh(v, now)), l = keys.map(known);
-        return !l.some((v) => good(v) && v!.n >= 0) && !l.every(good);
-    }
 
     /** `use` shows the numbers of `papers` now (none: it is not chosen): those not known yet are looked up, then asked for. */
     want(use: WvWtUse, R: WvConnRound, papers: number[]): void {
-        const set = this.at = setOf(R), may = this.may(R.item, set), lack = papers.map((i) => this.keys(R, i)).filter((k) => k.length && this.lacks(k, (x) => this.shown.get(x), may));
+        const set = this.at = setOf(R), may = this.may(R.item, set), lack = papers.map((i) => this.keys(R, i)).filter((k) => k.length && wvWtLacks(k, (x) => this.shown.get(x), may));
         this.left[use] = lack.length;
         for (const keys of lack) {
             const name = keys.join(" ");
@@ -174,29 +148,17 @@ export class WvConnTotals {
         const epoch = this.P._wvCbEpoch || 0;
         let asked = false, set = "";
         const go = async (): Promise<void> => {
-            const all = await keptAll(this.P);
             while (this.queue.length && !this.gone) {
                 const l = this.queue.splice(0);
                 set = l[0].set;
-                await this.look(l.flatMap((q) => q.keys).filter((k) => !this.looked.has(k)), all, got);
-                for (let way = 0; way < WAYS; way++) {
-                    const now = Date.now(), next = l.filter((q) => this.may(q.item, q.set) && this.lacks(q.keys, seen, true)).map((q) => q.keys.find((k) => { const v = seen(k); return !v || !wvWtFresh(v, now); })!);
-                    if (!next.length) break;
-                    for (const group of wvWtGroups(next)) {
-                        if (this.gone || this.P._wvDestroyed || !wvNetOn("openalex")) return;
-                        const n = wvWtRead(await wvWtPages((u) => this.P._wvCbOaGet(u), wvWtUrl(group), () => !this.gone && wvNetOn("openalex")), group), day = wvPpToday();
-                        if (!n) throw new Error("not a list");
-                        asked = true;
-                        for (const [k, v] of n) { got.set(k, { n: v, day }); all.set(k, { n: v, day }); }
-                    }
-                }
+                if (await wvWtFind(this.P, l.map((q) => ({ keys: q.keys, may: () => this.may(q.item, q.set) })), { got, seen, looked: this.looked, on: () => !this.gone })) asked = true;
             }
         };
         go().then(() => { if (asked) this.failed = null; }, (e) => { this.failed = { set, why: this.why(e) }; }).finally(() => {
             this.busy = false;
             this.queue = [];
             this.waits.clear();
-            if (asked && !this.P._wvDestroyed && (this.P._wvCbEpoch || 0) === epoch && this.P._wvCbDiskOk()) keptAll(this.P).then((all) => wvStoreWrite(file(), wvWtDoc(all), { pretty: null, compress: true })).catch((e) => Zotero.logError(e as Error));
+            if (asked) wvWtKeep(this.P, epoch);
             if (this.gone) return;
             for (const [k, v] of got) this.shown.set(k, v);
             if (got.size) this.rev++;
@@ -214,25 +176,6 @@ export class WvConnTotals {
         Zotero.debug("[Weavero] numbers of citations: OpenAlex did not answer (" + w.text + ")");
         if (held) return this.P._wvOaLimitText(held.kind, held.keyed);
         return w.status === 429 ? wvStr("weavero-citedby-online-limit", null, null) : wvStr("weavero-citedby-online-failed", { why: w.kind, status: String(w.status) }, null);
-    }
-
-    /** What is known already of `keys`, into `got`. */
-    private async look(keys: string[], all: Map<string, WvWtKnown>, got: Map<string, WvWtKnown>): Promise<void> {
-        const P = this.P, now = Date.now(), files: Array<[string, string]> = [];
-        if (!keys.length) return;
-        await P._wvCbOaReady();
-        const there = (await IOUtils.exists(wvCbKeptDir())) ? new Set((await IOUtils.getChildren(wvCbKeptDir())).map((p) => PathUtils.filename(p))) : new Set<string>();
-        for (const k of keys) {
-            const rec = P._wvCbOaRecord(k), v = wvWtNewer(all.get(k), rec ? { n: rec.cited, day: rec.date } : undefined);
-            this.looked.add(k);
-            if (v) got.set(k, v);
-            if ((!v || !wvWtFresh(v, now)) && there.has(wvCkFile(k))) files.push([k, wvCkFile(k)]);
-        }
-        for (let i = 0; i < files.length && !this.gone; i += READS) await Promise.all(files.slice(i, i + READS).map(async ([k, name]) => {
-            const r = await wvStoreRead(PathUtils.join(wvCbKeptDir(), name), { retries: 0, decompress: true, onParseError: "keep" }), a = r.status === "ok" ? wvCkRead(r.doc, k, now, true) : null;
-            const v = a && wvWtNewer(got.get(k), a.unknown ? { n: -1, day: a.date } : a.cited >= 0 && a.citedDate ? { n: a.cited, day: a.citedDate } : undefined);
-            if (v) got.set(k, v);
-        }));
     }
 }
 

@@ -732,6 +732,18 @@ describe("Weavero — one section “Connections” or four", function () {
             dir.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
             await see(() => who("references") === "Dunmorel Corvane Tamsin", "turned", () => who("references"));
             assert.strictEqual(win.document.activeElement, box("references").querySelector(".wv-lf-sortdir"), "the focus: " + focused());
+            // By a count, each line ends with it (list-count.ts): the few rows' and the whole list's.
+            const ends = () => rows("references").map((r) => { const n = r.querySelector(":scope > .wv-lf-n"); return n ? n.textContent : "none"; }).join(" ");
+            assert.strictEqual(ends(), "none none none", "by year: no number");
+            await pick("references", "cited");
+            await see(() => word("references") === "By yours" && /^\d+ \d+ –$/.test(ends()), "the two of yours have a count", ends);
+            press(all("references"));
+            await see(() => isWhole("references") && /^\d+ \d+ – – –$/.test(ends()), "those in no library a dash, last", ends);
+            assert.strictEqual(nums(), "[1] [2] [4] [3] [5]", "newest first among those with the same number, and among those without");
+            press(all("references"));
+            await see(() => !isWhole("references") && /^\d+ \d+ –$/.test(ends()), "the few again", ends);
+            await pick("references", "year");
+            await see(() => word("references") === "Year" && ends() === "none none none", "no number again", ends);
             assert.match(await pick("citing", "title"), /^mine\*\(default\) year /, "the citing papers' default");
             const titles = await see(() => word("citing") === "Title" && rows("citing").length === 3, "the citing papers by title", () => word("citing"));
             assert.isOk(titles);
@@ -1019,8 +1031,24 @@ describe("Weavero — one section “Connections” or four", function () {
         try {
             s.scrollIntoView({ block: "start" });
             await rest();
-            const several = await builds(async () => { for (let i = 0; i < 6; i++) { news(); await wvT.sleep(10); } }, 700);   // fixed-wait: a few ms apart, as they come when a tab opens.
-            assert.strictEqual(several, 1, "six within 150 ms");
+            // What comes within 150 ms of the first is gathered (connections-away.ts, NEWS_MS); what comes later is rightly drawn a second time. A few ms apart,
+            // as when a tab opens, six may take longer than that on a slow computer (GitHub's Mac drew twice, 2027-01-01): counted against when they came. A red
+            // says when, and who asked for each drawing.
+            const told = async (go) => {
+                const at = [], t0 = performance.now(), ms = () => Math.round(performance.now() - t0), spied = ["_wvConnSecNews", "_wvConnSecSoon", "_wvConnSecLines"], came = [];
+                for (const m of spied) wv[m] = function (...a) {
+                    at.push([ms(), m.slice(10), a[0] === body ? "here" : "another", String(new Error().stack).split("\n").slice(1, 7).map((l) => l.replace(/@.*\/(?=[^/]*$)/, "@")).join(" < ")].join(" "));
+                    return Object.getPrototypeOf(wv)[m].apply(this, a);
+                };
+                try { const n = await builds(() => go(() => { came.push(performance.now() - t0); news(); }), 700); return { n, came, words: "; came at " + came.map(Math.round).join(", ") + " ms\nASKED\n" + at.join("\n") + "\nEND\n" }; }
+                finally { for (const m of spied) delete wv[m]; }
+            };
+            const once6 = await told((one) => { for (let i = 0; i < 6; i++) one(); });
+            assert.strictEqual(once6.n, 1, "six at once" + once6.words);
+            const six = await told(async (one) => { for (let i = 0; i < 6; i++) { one(); await wvT.sleep(10); } });   // fixed-wait: a few ms apart.
+            let most = 0, from = -Infinity;
+            for (const t of six.came) if (t - from >= 150) { most++; from = t; }
+            assert.isTrue(six.n >= 1 && six.n <= most, "six a few ms apart: " + six.n + " drawings, " + most + " at most" + six.words);
             assert.strictEqual(await builds(() => press(chip("references")), 100), 1, "a press");
             assert.strictEqual(await builds(() => press(chip("references")), 100), 1, "and back");
             await rest();

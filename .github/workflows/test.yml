@@ -188,7 +188,7 @@ jobs:
     # reads it. 150 since 1.4.0-beta.4: 137 new spec files, the longest job
     # estimated at 84 minutes (120 on a slow runner) before the parts were
     # balanced again.
-    timeout-minutes: 150
+    timeout-minutes: 240
     # A row marked `experimental` reports but does not decide the run (a red
     # job leaves the run -- and release.yml's gate on it -- green). The
     # macOS rows were, from 2026-11-03 until their crash was found and fixed

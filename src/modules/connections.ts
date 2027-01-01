@@ -63,6 +63,8 @@ import { connHold, connPins } from "./connections-pins";
 import { WV_CS, WV_CS_CSS, wvCsDraw, wvCsDrop, wvCsEnd, wvCsName, wvCsNow, wvCsOfItem } from "./connections-suggested";
 import { WV_PL_INSET } from "./pane-lock";
 import { wvLfNoneLine, wvLfShortTip, wvLfStyle } from "./list-filter";
+import { wvLfCountPut } from "./list-count";
+import type { WvLfCount } from "./list-count";
 import type { WvSgDraw } from "./suggested-count";
 import { WV_REFS_SECTION, WvRefsChipCounts, WvRefsChipsOf, wvRefsChipsAt, wvRefsSecStyle } from "./refs";
 import { wvRefShort } from "./ref-line";
@@ -834,7 +836,7 @@ class _ConnMixin {
         const page = l.page && wvHtmlEl(doc, "div", "wv-conn-page", undefined, list) as HTMLElement;
         wvSetBoolAttr(list, "data-full", !l.folds);
         wvSetBoolAttr(list, "data-wait", !!l.few && !!l.few.wait);
-        const put = this._wvConnSecRower(list, body, doc, item, kind, !l.folds), els = l.rows.map(put).filter((x): x is Element => !!x);
+        const put = this._wvConnSecRower(list, body, doc, item, kind, !l.folds, l.few && l.few.count), els = l.rows.map(put).filter((x): x is Element => !!x);
         const left = (shown: number): number => wvConnAllCount({ on: wvScopeOn(l.st) || l.count !== d.count, passing: l.passing, count: d.count, shown }), n = left(l.rows.length);
         if (n) this._wvConnSecAllDraw(list, body, kind, wvStr("weavero-conn-all", { count: n }, null), true);
         const all = n ? list.lastElementChild as HTMLElement : null, say = (shown: number): void => {
@@ -887,7 +889,7 @@ class _ConnMixin {
 
     /** Each row by its own section's builder -- the dot's menu, the clicks, the right-click menu, the hover card --, then
      *  its text in one line, who and when, then the title in grey; `full` (its kind is lit): as its section draws it. */
-    _wvConnSecRower(list: HTMLElement, body: HTMLElement, doc: Document, item: Zotero.Item, kind: WvConnKind, full: boolean): (r: WvConnRow) => Element | null {
+    _wvConnSecRower(list: HTMLElement, body: HTMLElement, doc: Document, item: Zotero.Item, kind: WvConnKind, full: boolean, count?: ((row: unknown) => WvLfCount) | null): (r: WvConnRow) => Element | null {
         const P = this as unknown as ConnHost;
         if (kind === "links" || kind === "backlinks") {
             const onKey = P._wvBlKeyHandler(list, doc);
@@ -905,6 +907,7 @@ class _ConnMixin {
             if (!row || !tx) return row;
             row.setAttribute("data-wv-conn-row", r.key);
             if (!full) wvRefShort(tx as HTMLElement, r, () => r.tip);
+            wvLfCountPut(row, count && count(r.raw));
             return row;
         };
     }

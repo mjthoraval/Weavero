@@ -65,7 +65,7 @@ export function wvCkDoc(a: WvCkAnswer): object {
     return {
         v: V, doi: a.doi, at: a.at, date: a.date, wid: a.wid, cited: a.cited, citedDate: a.citedDate, count: a.count, read: a.read,
         listed: a.listed, pages: a.pages, next: a.next, capped: a.capped, unknown: a.unknown,
-        works: a.works.map((w) => ({ id: w.id, doi: w.doi, title: w.title, year: w.year, authors: w.authors.slice(0, WV_CK_AUTHORS), pub: w.pub, ...wvCoWhere(w), ...(w.rel === undefined ? {} : { rel: w.rel }) })),
+        works: a.works.map((w) => ({ id: w.id, doi: w.doi, title: w.title, year: w.year, authors: w.authors.slice(0, WV_CK_AUTHORS), pub: w.pub, ...wvCoWhere(w), ...(w.rel === undefined ? {} : { rel: w.rel }), ...(w.total === undefined ? {} : { total: w.total }) })),
         ...(a.sim ? { sim: wvSiDoc(a.sim) } : {}),
     };
 }
@@ -85,6 +85,7 @@ export function wvCkRead(doc: unknown, doi: string, now: number, old = false): W
         const rel = w.rel;
         if (rel === null) work.rel = null;
         else if (typeof rel === "number" && rel >= 0) work.rel = rel;
+        if (typeof w.total === "number" && w.total >= 0) work.total = w.total;
         works.push(work);
     }
     const a: WvCkAnswer = {

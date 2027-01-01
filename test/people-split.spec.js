@@ -37,6 +37,8 @@ describe("Weavero — Researchers: the page's two halves and the item pane, each
         wv._wvPeopleTabRender(win);
         assert.isOk(await wvT.waitFor(() => (qa("[data-wv-pp-works='openalex'] [data-wv-pp-work]").length === 4 ? true : null), 15000, 50), "drawn again");
     };
+    /** The left column's width: its box holds the page's margin too (people-colscroll.ts). */
+    const colW = () => { const e = q("[data-wv-pp-track='profile']"); return W(e) - parseFloat(win.getComputedStyle(e).paddingInlineStart); };
     const pref = (k) => { try { return Zotero.Prefs.get("weavero." + k); } catch (e) { return undefined; } };
     const userSet = (k) => { try { return Services.prefs.prefHasUserValue("extensions.zotero.weavero." + k); } catch (e) { return null; } };
     /** A drag of `h` from its centre to clientX `x`, as synthetic pointer events on the handle. */
@@ -84,7 +86,7 @@ describe("Weavero — Researchers: the page's two halves and the item pane, each
         const h = q(".wv-pp-tracks > .wv-split[data-wv-split='tracks']");
         assert.isOk(prof && main && h, "the two tracks and the handle");
         assert.strictEqual(h.getAttribute("role"), "separator", "a separator");
-        const pw = W(prof), mw = W(main), hr = h.getBoundingClientRect();
+        const pw = colW(), mw = W(main), hr = h.getBoundingClientRect();
         assert.isAtMost(Math.abs(pw - mw), 2, "two halves: profile " + f1(pw) + " px, main " + f1(mw) + " px");
         assert.isAtMost(Math.abs(hr.width - 16), 0.5, "the handle is the gap, 16 px (" + f1(hr.width) + ")");
         assert.isAtMost(Math.abs(hr.left - prof.getBoundingClientRect().right), 0.5, "the handle starts where the profile ends");
@@ -99,16 +101,15 @@ describe("Weavero — Researchers: the page's two halves and the item pane, each
         // The handle's centre to 35 % of the tracks' room.
         const avail = tr.width - 16;
         await drag(h, tr.left + 0.35 * avail + 8);
-        const prof = q("[data-wv-pp-track='profile']");
-        const share = W(prof) / avail;
+        const share = colW() / avail;
         assert.isAtMost(Math.abs(share - 0.35), 0.01, "the profile at 35 % (" + f1(share * 100) + " %)");
         assert.isAtMost(Math.abs(Number(pref("people.split")) - 350), 5, "kept: weavero.people.split = " + pref("people.split"));
         await redraw();
-        const share2 = W(q("[data-wv-pp-track='profile']")) / (q(".wv-pp-tracks").getBoundingClientRect().width - 16);
+        const share2 = colW() / (q(".wv-pp-tracks").getBoundingClientRect().width - 16);
         assert.isAtMost(Math.abs(share2 - 0.35), 0.01, "after a redraw, still 35 % (" + f1(share2 * 100) + " %)");
         Zotero.Prefs.clear("weavero.people.split");
         await redraw();
-        const pw = W(q("[data-wv-pp-track='profile']")), mw = W(q("[data-wv-pp-track='main']"));
+        const pw = colW(), mw = W(q("[data-wv-pp-track='main']"));
         assert.isAtMost(Math.abs(pw - mw), 2, "the pref at its default: halves again (" + f1(pw) + " / " + f1(mw) + ")");
     });
 
@@ -116,7 +117,7 @@ describe("Weavero — Researchers: the page's two halves and the item pane, each
         const tracks = q(".wv-pp-tracks"), h = q(".wv-pp-tracks > .wv-split");
         const tr = tracks.getBoundingClientRect();
         await drag(h, tr.left + 200);
-        assert.isAtLeast(W(q("[data-wv-pp-track='profile']")), 279.5, "the profile keeps 280 px (" + f1(W(q("[data-wv-pp-track='profile']"))) + ")");
+        assert.isAtLeast(colW(), 279.5, "the profile keeps 280 px (" + f1(colW()) + ")");
         await drag(q(".wv-pp-tracks > .wv-split"), tr.right - 10);
         assert.isAtLeast(W(q("[data-wv-pp-track='main']")), 319.5, "the main track keeps 320 px (" + f1(W(q("[data-wv-pp-track='main']"))) + ")");
         Zotero.Prefs.clear("weavero.people.split");

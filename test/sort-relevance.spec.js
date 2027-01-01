@@ -132,17 +132,17 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         await wv._wvCbOnlineLoad(C);
         wv._wvCbSecRefreshAll();
         await until(NATURAL, "newest first");
-        assert.include(calls[calls.length - 1], ",type,biblio,abstract_inverted_index&sort=", "one field more in the same request");
+        assert.include(calls[calls.length - 1], ",type,biblio,cited_by_count,abstract_inverted_index&sort=", "one field more in the same request");
         assert.equal(calls.length, 2, "no request more: the paper, its citing papers");
         const m = await menuOf();
-        assert.deepEqual(m.out.map((x) => x.field), ["year", "cited", "relevance", "title", "author", "added"]);
-        assert.equal(m.out[2].label, "Relevance", "the feeds' word");
+        assert.deepEqual(m.out.map((x) => x.field), ["year", "cited", "total", "relevance", "title", "author", "added"]);
+        assert.equal(m.out[3].label, "Relevance", "the feeds' word");
         const seen = [];
         const watch = new win.MutationObserver(() => { const o = order(); if (seen[seen.length - 1] !== o) seen.push(o); });
         const body0 = bodyOf(cb());
         watch.observe(cb().closest("item-details"), { childList: true, subtree: true });
         try {
-            m.out[2].el.doCommand();
+            m.out[3].el.doCommand();
             await m.close();
             await until(RANKED, "by relevance");
             await wvT.sleep(400);   // fixed-wait: nothing moves it again
@@ -396,10 +396,10 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         els[4].dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
         const before = rowsOf(rf());
         const m = await menuOf(rf());
-        assert.deepEqual(m.out.map((x) => x.field), ["paper", "year", "cited", "relevance", "title", "author", "added"]);
+        assert.deepEqual(m.out.map((x) => x.field), ["paper", "year", "cited", "total", "relevance", "title", "author", "added"]);
         const seen = [];
         const watch = new win.MutationObserver(() => { const o = order(rf()); if (seen[seen.length - 1] !== o) seen.push(o); });
-        m.out[3].el.doCommand();
+        m.out[4].el.doCommand();
         await m.close();
         before[4].focus();
         watch.observe(before[0].parentNode, { childList: true });
@@ -473,7 +473,7 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         const data = dataOf(ENTRIES);
         await refs(data);
         const host = rf().querySelector(".wv-refs-sec"), before = rowsOf(rf());
-        wv._wvRefsSecTurn(host, host.querySelector(":scope > .wv-refs-sec-list"), "", [data.rows[3], data.rows[0]], null, () => { throw new Error("no row is to be made"); });
+        wv._wvRefsSecTurn(host, host.querySelector(":scope > .wv-refs-sec-list"), "", [data.rows[3], data.rows[0]], {}, () => { throw new Error("no row is to be made"); });
         const now = rowsOf(rf());
         for (const k of ["data-wv-refs-sig", "data-wv-refs-base"]) host.removeAttribute(k);
         assert.deepEqual(now.map((r) => before.indexOf(r)), [3, 0]);
@@ -487,7 +487,7 @@ describe("Weavero — References and Citing Papers sorted by relevance", functio
         assert.strictEqual(list.children.length, N);
         // Each row takes 1 ms: the order needs several steps.
         const slow = () => { const t = win.performance.now(); while (win.performance.now() - t < 1); return null; };
-        wv._wvRefsSecTurn(host, list, host.getAttribute("data-wv-refs-sig"), turned, slow, () => { throw new Error("no row is to be made"); });
+        wv._wvRefsSecTurn(host, list, host.getAttribute("data-wv-refs-sig"), turned, { rel: slow }, () => { throw new Error("no row is to be made"); });
         host.remove();
         try {
             await wvT.sleep(200);   // fixed-wait: a step comes at once, none is to be done out of the window.

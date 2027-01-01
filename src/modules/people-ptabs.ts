@@ -26,7 +26,8 @@
 // number is that of the facts left.
 //   - The Overview is as tall as what it holds and scrolls with the page's upper part. The Notes take the height of the
 //     upper part in view and stay there while the other column scrolls under it; the editor scrolls inside.
-//   - The row's end (`.wv-pp-uend`) is for what belongs to the Overview, shown with it only. Its gestures are in
+//   - The row's end (`.wv-pp-uend`) is for what belongs to the Overview, shown with it only; on a line under the tabs where it
+//     has no room beside them (people-scope.ts). Its gestures are in
 //     its tab's tooltip (people-wfilter.ts _wvPeopleWfTabTip). With the Notes, "Move to New Window" is there
 //     (people-notewin.ts).
 //   - The tab chosen stays as the bottom one's does; a page opened from a match in the researcher's note opens on Notes,
@@ -46,6 +47,7 @@ import { wvLtWinOf } from "./people-lineage";
 import { wvPpToolsDrop, wvPpToolsFit, wvPpToolsOf } from "./people-ptools";
 import { wvPmWinOf } from "./people-mapwin";
 import { WvPpRecord } from "../lib/people-record";
+import { wvPpColOf, wvPpColsBack, wvPpColsTake } from "./people-colscroll";
 
 declare const Zotero: { debug(s: string): void };
 
@@ -164,11 +166,8 @@ export const WV_PP_PTAB_CSS = `
 .wv-pp-upane:is([data-wv-pp-utab="notes"], [data-wv-pp-utab="disagree"]) > .wv-pp-uhead > .wv-pp-uend,
 .wv-pp-upane:not([data-wv-pp-utab="notes"]) > .wv-pp-notepane,
 .wv-pp-upane:not([data-wv-pp-utab="disagree"]) > .wv-pp-decide { display: none; }
-/* The upper right column. The row's end keeps the place of what filters the Overview. */
+/* The upper right column. The row's end has what filters the Overview. */
 .wv-pp-uend { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-/* The Overview's buttons on a line of their own over the tabs (people-scope.ts): their place kept on the other two, whose
-   tabs would come up by it. */
-.wv-pp-upane:is([data-wv-pp-utab="notes"], [data-wv-pp-utab="disagree"]) > .wv-pp-uhead[data-wv-pp-scw="line"] > .wv-pp-uend { display: flex; visibility: hidden; }
 .wv-pp-overview > .wv-pp-sec { margin-top: 8px; }
 /* The row of tabs stands at ONE place on the three tabs, the page scrolled or not (typeplus142; MJT 2026-12-25 18:18, on the
    row 8 px lower on the Notes: "The position and fonts are jumping"): at the top of the page's upper part once that is
@@ -178,6 +177,7 @@ export const WV_PP_PTAB_CSS = `
 .wv-pp-tracks[data-wv-pp-hsub] > .wv-pp-track-main > .wv-pp-upane > .wv-pp-uhead { top: 2px; }
 /* What the keyboard goes to comes out from under it. */
 .wv-pp-overview :is(button, [role="button"], [tabindex]) { scroll-margin-top: 38px; }
+.wv-pp-uhead[data-wv-pp-scw^="line"] ~ .wv-pp-overview :is(button, [role="button"], [tabindex]) { scroll-margin-top: 68px; }
 /* The room a shorter content lacks for the page to stay scrolled where it was (_wvPeopleUtabSet). And an opaque background
    under all that scrolls: the part that scrolls is drawn as a layer of its own, and text on a transparent layer loses its
    ClearType (LCD) smoothing, on some tabs and not on others -- the fonts that jumped. The column of the Notes and of Sources
@@ -518,10 +518,12 @@ class _PeoplePtabsMixin {
         const P = this as unknown as PtabLive;
         const at = upaneOf(win);
         if (!at) return;
-        const tab = this._wvPeopleUtabOf(win);
+        const tab = this._wvPeopleUtabOf(win), root = P._wvPeopleRootOf(win), v = P._wvPeopleViewOf(win) as Parameters<typeof wvPpColsTake>[1];
+        wvPpColsTake(root, v);
         at.pane.setAttribute("data-wv-pp-utab", tab);
         const tracks = at.pane.closest(".wv-pp-tracks");
         if (tracks) tracks.setAttribute("data-wv-pp-utab", tab);
+        wvPpColsBack(root, v);
         tabMark(at.pane.querySelector(":scope > .wv-pp-uhead"), tab);
         if (tab === "notes") {
             const np = at.pane.querySelector<HTMLElement>(":scope > .wv-pp-notepane"), r = P._wvPeopleGetRec(at.rec);
@@ -566,10 +568,11 @@ class _PeoplePtabsMixin {
 
     /** `draw` shows another tab, or folds a section: the row of tabs, or the section's head `el`, stays where it is under the
      *  pointer. A content too short for the page to stay scrolled as far would bring it down: the room it lacks is put under it
-     *  (--wv-pp-ufoot). */
+     *  (--wv-pp-ufoot): under the two columns, or in the one that scrolls by itself (people-colscroll.ts), where the row of tabs
+     *  does not move. */
     _wvPeopleUtabKeep(win: Window, draw: () => void, el?: HTMLElement) {
-        const at = upaneOf(win), top = at && at.pane.closest<HTMLElement>(".wv-pp-ptop"), tracks = at && at.pane.closest<HTMLElement>(".wv-pp-tracks");
-        const row = el || (at && at.pane.querySelector<HTMLElement>(":scope > .wv-pp-uhead"));
+        const at = upaneOf(win), row = el || (at && at.pane.querySelector<HTMLElement>(":scope > .wv-pp-uhead"));
+        const top = row && wvPpColOf(row), tracks = top && (top.querySelector<HTMLElement>(":scope > .wv-pp-tracks") || top);
         if (!top || !tracks || !row) { draw(); return; }
         const y = row.getBoundingClientRect().top, scroll = top.scrollTop;
         tracks.style.removeProperty("--wv-pp-ufoot");

@@ -175,7 +175,7 @@ describe("Weavero — a document left in a split view comes back, with its own i
             finally { h.off(); }
         });
     }
-    it("a PDF still loading, the notes shown in the pane: they are not seen beside it, and come back with it", async function () {
+    it("a PDF still loading, the list of notes shown in the pane: they are not seen beside it, and come back with it", async function () {
         const cp = win.ZoteroContextPane.context;
         const seen = () => { const p = cp._notesPaneDeck.selectedPanel; return !!p && p.getBoundingClientRect().width > 0 && win.getComputedStyle(p).visibility !== "hidden"; };
         await Z.Reader.open(pdf.id, null, { openInWindow: false });
@@ -183,6 +183,10 @@ describe("Weavero — a document left in a split view comes back, with its own i
         ZT.select(tabOf(other).id);
         ZT.unload(tabOf(pdf).id);
         cp.mode = "notes";
+        // A note another file left open is not the list, and is never hidden (note-typing-while-loading.spec.js).
+        const list = cp._notesPaneDeck.selectedPanel;
+        if (list.mode !== "notesList") list._handleNoteEditorReturn();
+        assert.equal(list.mode, "notesList", "fixture");
         assert.isOk(await wvT.waitFor(() => (seen() ? true : null), 5000, 50), "fixture: the notes beside the other tab");
         const h = held(Z.Reader);
         try {

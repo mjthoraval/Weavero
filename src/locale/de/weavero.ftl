@@ -1655,6 +1655,15 @@ weavero-scope-toggle-hint = { $state ->
         [hidden] Diese sind ausgeblendet · Klick: sie anzeigen
        *[off] Klick: nur diese anzeigen · Alt+Klick: diese ausblenden
     }
+weavero-type-row-more = Mehr
+weavero-type-row-more-tip = Alle Arten und wie viele es davon gibt
+weavero-type-row-all = Alle Arten
+weavero-type-row-add = { $platform ->
+        [mac] ⌘-Klick
+       *[other] Strg+Klick
+    }: auch diese anzeigen oder wieder weglassen
+weavero-type-row-box = Ein Klick auf das Kästchen tut dasselbe
+weavero-type-row-todo-tip = Was fehlt und in wie vielen Arbeiten
 weavero-scope-count-own = { $prep ->
         [in] In diesem Eintrag: { $count }
         [to] Auf diesen Eintrag: { $count }
@@ -4011,7 +4020,8 @@ weavero-lf-sort-short = { $field ->
         [paper] Artikel
         [set] Anzahl
         [year] Jahr
-        [cited] Zitiert
+        [cited] Von Ihren
+        [total] Von allen
         [relevance] Relevanz
         [title] Titel
         [author] Autor
@@ -4028,6 +4038,7 @@ weavero-lf-sort =
         [set] Anzahl
         [year] Jahr
         [cited] Zitierungen in Ihren Bibliotheken
+        [total] Insgesamt zitiert (OpenAlex)
         [relevance] Relevanz
         [title] Titel
         [author] Erstautor
@@ -4045,6 +4056,31 @@ weavero-lf-sort-dir =
         [lessrel] Am wenigsten relevante zuerst
         [az] A bis Z
        *[za] Z bis A
+    }
+weavero-lf-n-yours =
+    { $state ->
+        [none] Nicht in Ihren Bibliotheken: wie viele Ihrer Arbeiten ihn zitieren, wird nicht gezählt.
+       *[counted] { $count ->
+            [one] Zitiert von { $count } Arbeit in Ihren Bibliotheken
+           *[other] Zitiert von { $count } Arbeiten in Ihren Bibliotheken
+        }
+    }
+weavero-lf-n-total =
+    { $count ->
+        [one] Insgesamt einmal zitiert (OpenAlex, { $date })
+       *[other] Insgesamt { $count }-mal zitiert (OpenAlex, { $date })
+    }
+weavero-lf-n-why =
+    { $why ->
+        [failed] Zitate insgesamt: OpenAlex hat nicht geantwortet.
+        [old] Zitate insgesamt: für diese Liste noch nicht bekannt. „Erneut fragen“ holt sie.
+       *[list] Zitate insgesamt: nicht bekannt, er steht nicht in der OpenAlex-Liste der zitierenden Arbeiten.
+    }
+weavero-lf-n-order = Die Liste steht in der Reihenfolge des Artikels.
+weavero-lf-n-again =
+    { $why ->
+        [failed] Wählen Sie „Insgesamt zitiert (OpenAlex)“ erneut, um noch einmal zu fragen.
+       *[click] Wählen Sie „Insgesamt zitiert (OpenAlex)“ erneut, um für diesen Artikel zu fragen: „OpenAlex automatisch nach zitierenden Arbeiten fragen“ ist ausgeschaltet.
     }
 weavero-lf-relevance-busy = Die Relevanz jeder Arbeit wird berechnet…
 weavero-lf-relevance-failed = Die Relevanz konnte nicht berechnet werden. Wählen Sie „Relevanz“ erneut, um es noch einmal zu versuchen.
@@ -5322,12 +5358,6 @@ weavero-people-scope-sum =
         [epmclib] Aus Europe PMC und in Ihren Bibliotheken: { $count }
        *[epmc] Nur aus Europe PMC: { $count }
     }
-weavero-people-scope-types =
-    { $all ->
-        [yes] Typen
-       *[no] Weitere Typen
-    }
-weavero-people-scope-types-hint = Klick: ein Menü zum Auswählen
 weavero-people-scope-listed = Von den { $total } Veröffentlichungen in OpenAlex wurden { $read } gelesen, zurück bis { $year }: Die älteren zählen hier nicht.
 weavero-people-scope-least = { $count }+ Veröffentlichungen
 weavero-people-scope-since = { $percent } seit { $year }

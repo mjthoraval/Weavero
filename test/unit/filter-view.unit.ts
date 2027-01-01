@@ -1,6 +1,6 @@
 // The filter's view of Zotero's rows (src/lib/filter-view.ts).
 import { expect } from "chai";
-import { wvAsked, wvChoiceKept, wvChose, wvHandSeen, wvHeldAbove, wvHeldBack, wvHeldOver, wvHold, wvKeptOf, wvLastChoice, wvNotifyWork, wvOpens, wvPageShort, wvRestoreShown, wvRowDrawn, wvRowWork, wvSelectionAnew, wvViewStale, wvWasShown } from "../../src/lib/filter-view";
+import { wvAsked, wvChoiceKept, wvChose, wvHandSeen, wvHeldAbove, wvHeldBack, wvHeldOver, wvHold, wvKeptOf, wvLastChoice, wvNotifyWork, wvOpens, wvPageShort, wvRefreshTold, wvRestoreShown, wvRowDrawn, wvRowWork, wvSelectedIn, wvSelectionAnew, wvViewStale, wvWasShown, wvWheelSeen } from "../../src/lib/filter-view";
 import type { WvViewHost } from "../../src/lib/filter-view";
 
 const host = (ids: number[], keep: number[]): WvViewHost => { const rows = ids.map((id) => ({ id })); return { _rows: rows, _wvFilterView: { keep, keepRowsLen: rows.length, rows }, _wvKeepRowsLen: rows.length }; };
@@ -52,6 +52,43 @@ describe("filter-view: numbers into the very rows they were taken from", () => {
         h._rows = [{ id: 5 }, { id: 9 }, { id: 3 }, { id: 2 }];
         put();
         expect([[...t.selection.selected].sort(), t.selection.focused, t.selection.pivot, wvViewStale(h), h._wvKeepRowsLen, h._wvFilterView === v, JSON.stringify(v) === was]).to.deep.equal([[0, 2], 2, 2, true, 5, true, true]);
+    });
+    it("rows made anew: the numbers are right while Zotero waits before it sorts them, and nothing of ours is left on the list", () => {
+        const h = host([1, 2, 3, 4, 5], [0, 2, 4]), t = tree(h, [1]), list = h.itemTree as unknown as { _ensureSortContextReady(): unknown }, ready = () => Promise.resolve();
+        list._ensureSortContextReady = ready;
+        const put = wvSelectionAnew(h);
+        h._rows = [{ id: 9 }, { id: 1 }, { id: 3 }];
+        void list._ensureSortContextReady();
+        expect([...t.selection.selected]).to.deep.equal([2]);
+        put();
+        expect([[...t.selection.selected], list._ensureSortContextReady === ready]).to.deep.equal([[2], true]);
+        const other = wvSelectionAnew(host([1, 2], [0]));
+        other();
+        const h2 = host([1, 2, 3], [0, 2]);
+        tree(h2, [1]);
+        const list2 = h2.itemTree as unknown as { _ensureSortContextReady(): unknown };
+        list2._ensureSortContextReady = ready;
+        wvSelectionAnew(h2)();
+        expect(list2._ensureSortContextReady === ready, "never asked: taken off at the end").to.equal(true);
+    });
+    it("rows made anew: what is left under another plugin's wrapper moves nothing at a later refresh", () => {
+        const h = host([1, 2, 3, 4, 5], [0, 2, 4]), t = tree(h, [1]), list = h.itemTree as unknown as { _ensureSortContextReady: () => unknown };
+        list._ensureSortContextReady = () => Promise.resolve();
+        const put = wvSelectionAnew(h), ours = list._ensureSortContextReady;
+        list._ensureSortContextReady = () => ours();
+        h._rows = [{ id: 9 }, { id: 1 }, { id: 3 }];
+        put();
+        expect([...t.selection.selected]).to.deep.equal([2]);
+        h._wvFilterView = { keep: [1, 2], keepRowsLen: 3, rows: h._rows };
+        t.selection.selected = new Set([1]);   // the paper 3, by the rows shown
+        const later = wvSelectionAnew(h);
+        h._rows = [{ id: 3 }, { id: 1 }];
+        void list._ensureSortContextReady();   // both are asked, the later one first
+        expect([...t.selection.selected]).to.deep.equal([0]);
+        void list._ensureSortContextReady();
+        later();
+        put();
+        expect([...t.selection.selected], "once only").to.deep.equal([0]);
     });
     it("rows made anew: a selected paper that went is selected no more", () => {
         const h = host([1, 2, 3], [0, 2]), t = tree(h, [0, 1]), put = wvSelectionAnew(h);
@@ -140,6 +177,80 @@ describe("filter-view: numbers into the very rows they were taken from", () => {
         expect(seen.sort()).to.deep.equal(["made up", "the next one"]);
         expect([h._wvFilterSelfCall, h._wvRowsHeld]).to.deep.equal([false, null]);
     });
+    /** A list whose rows an edit under a search has made anew: Zotero's promise comes first, then the filter's own work, then the list is told. */
+    const edited = (how: "told" | "fails" | "says nothing") => {
+        const h = host([1, 2, 3, 4], [0, 2, 3]), t = tree(h, [1]) as { _refreshPromise: Promise<unknown> }, seen: string[] = [];
+        const said = () => {};
+        Object.assign(h, { runListeners: said, collectionTreeRows: [{ isSearchMode: () => true }] });
+        const refresh = wvRefreshTold(async function (this: WvViewHost) {
+            let ready = () => {};
+            t._refreshPromise = new Promise<void>((go) => { ready = go; });
+            await Promise.resolve();
+            this._rows = this._rows.slice();
+            ready();
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            if (how === "fails") throw new Error("made up");
+            this._wvFilterView = { keep: [0, 2, 3].filter((i) => i < this._rows.length), keepRowsLen: this._rows.length, rows: this._rows };   // the filter's pass
+            seen.push("the filter's pass");
+        });
+        const edit = async () => {
+            await refresh.call(h);
+            for (let i = 0; i < 3; i++) await Promise.resolve();
+            if (how === "told") { seen.push("the list is told"); (h as unknown as { runListeners(): void }).runListeners(); }
+        };
+        const erase = () => wvNotifyWork(h, "delete", "item", async () => {
+            await t._refreshPromise;
+            for (let i = 0; i < 3; i++) await Promise.resolve();
+            seen.push("by number: " + (h._wvFilterSelfCall || false));
+            h._rows.splice(0, 1);
+            (h as unknown as { runListeners(): void }).runListeners();
+        });
+        return { h, seen, said, edit, erase };
+    };
+    it("rows made anew for one change, and another one that works by number: it waits for the filter's own pass and until the list is told", async () => {
+        const { h, seen, said, edit, erase } = edited("told");
+        await Promise.all([edit(), erase()]);
+        expect([seen, shown(h), h._wvFilterSelfCall, wvViewStale(h), h._wvRowsHeld, h._wvTelling]).to.deep.equal([["the filter's pass", "the list is told", "by number: true"], [3, 4], false, false, null, null]);
+        expect((h as unknown as { runListeners: unknown }).runListeners).to.equal(said);
+    });
+    it("rows made anew that fail, that nobody tells of, or that others replace: the change after them never waits for ever", async () => {
+        const bad = edited("fails");
+        const failed = await Promise.all([bad.edit().catch((e: Error) => e.message), bad.erase()]);
+        expect([failed[0], bad.seen, bad.h._wvTelling]).to.deep.equal(["made up", ["by number: false"], null]);   // no filter's numbers over those rows: nothing to put aside
+        const mute = edited("says nothing"), from = Date.now();
+        await Promise.all([mute.edit(), mute.erase()]);
+        expect([mute.seen, mute.h._wvTelling, (mute.h as unknown as { runListeners: unknown }).runListeners === mute.said]).to.deep.equal([["the filter's pass", "by number: true"], null, true]);
+        expect(Date.now() - from).to.be.within(900, 1900);
+        const two = edited("told");
+        await Promise.all([two.edit(), two.edit(), two.erase()]);
+        expect([two.seen[two.seen.length - 1], two.h._wvTelling, (two.h as unknown as { runListeners: unknown }).runListeners === two.said]).to.deep.equal(["by number: true", null, true]);
+    });
+    it("Weavero turned off while rows are made anew: the change that waits goes on, and nothing is put on the list afterwards", async () => {
+        const { h, seen, said, edit, erase } = edited("says nothing");
+        const both = Promise.all([edit(), erase()]);
+        await Promise.resolve();
+        h._wvTelling!.off(); delete h._wvTelling;
+        await both;
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        expect([seen.filter((x) => x.startsWith("by number")).length, h._wvTelling, (h as unknown as { runListeners: unknown }).runListeners === said]).to.deep.equal([1, undefined, true]);
+    });
+    it("two changes at once, the first one sorts before it tells the list: that does not end the second one's work half-way", async () => {
+        const h = host([1, 2, 3, 4], [0, 2, 3]), t = tree(h, [1]), seen: string[] = [], tell = () => { (h as unknown as { runListeners(): void }).runListeners(); };
+        Object.assign(h, { runListeners() {}, collectionTreeRows: [{ isSearchMode: () => false }] });
+        const one = wvNotifyWork(h, "modify", "item", async () => {
+            await t._refreshPromise;
+            await t._ensureSortContextReady();
+            for (let i = 0; i < 4; i++) await Promise.resolve();
+            seen.push("one tells"); tell();
+        });
+        const two = wvNotifyWork(h, "delete", "item", async () => {
+            await t._refreshPromise;
+            for (let i = 0; i < 6; i++) await Promise.resolve();
+            seen.push("two, by number: " + h._wvFilterSelfCall); tell();
+        });
+        await Promise.all([one, two]);
+        expect([seen, h._wvFilterSelfCall, h._wvRowsHeld, h._wvTelling]).to.deep.equal([["one tells", "two, by number: true"], false, null, null]);
+    });
     it("what is taken out of the trash may be a collection or a search", async () => {
         for (const [action, type, raw] of [["delete", "collection", true], ["trash", "search", true], ["remove", "collection-item", true], ["modify", "collection", false]] as [string, string, boolean][]) {
             const h = host([1, 2], [1]);
@@ -155,6 +266,16 @@ describe("filter-view: numbers into the very rows they were taken from", () => {
         let failed = "";
         try { await wvNotifyWork(h, "trash", "item", async () => { throw new Error("made up"); }); } catch (e) { failed = (e as Error).message; }
         expect([failed, h._wvFilterSelfCall, wvViewStale(h)]).to.deep.equal(["made up", false, false]);
+    });
+    it("what is selected in a list behind another: its own note, never the answer of the list in front; nobody can say when the note is of other rows", () => {
+        const front = { selection: { count: 1 } }, behind = { selection: { count: 2 } }, win = { ZoteroPane: { itemsView: front } } as unknown as Window;
+        const notes = new Map<object, { ids: number[]; selCount: number }>([[front, { ids: [7], selCount: 1 }], [behind, { ids: [3, 4], selCount: 2 }]]);
+        const P = { _wvWithFilterWin: <T>(_w: unknown, work: () => T) => work(), _captureSelectedItemIDs: () => [99], _wvSafeSelMap: () => notes };
+        expect([wvSelectedIn(P, win, front), wvSelectedIn(P, win, behind)]).to.deep.equal([[99], [3, 4]]);
+        behind.selection.count = 1;
+        expect(wvSelectedIn(P, win, behind)).to.equal(null);
+        notes.delete(behind);
+        expect([wvSelectedIn(P, win, behind), wvSelectedIn(P, win, null)]).to.deep.equal([null, [99]]);
     });
     it("the selection put back: by the numbers of the rows shown; a paper no longer shown is not selected", () => {
         const h = host([1, 2, 3, 4], [0, 2]), t = tree(h, [0]), asked: unknown[] = [];
@@ -295,6 +416,32 @@ describe("filter-view: numbers into the very rows they were taken from", () => {
         expect([press(1, 2), press(1, 3)]).to.deep.equal([[2], [2]]);
         expect([press(0, 2), press(1, 1)]).to.deep.equal([[2], [0]]);
     });
+    const turn = { deltaY: 90, ctrlKey: false };
+    it("the wheel turned between two quick presses: the second one is a click of its own, on what the row shows now", () => {
+        const h = listOf([1, 2]), rows = drawn(h), sel = { selected: new Set([0]), focused: 0, pivot: 0 };
+        h.itemTree = { selection: sel }; h._wvFiltered = true; delete h._wvFilterView;
+        const press = (n: number, detail: number) => { for (const type of ["mousedown", "mouseup"]) { wvHandSeen(h, { ...hand(type, rows[n] as object), detail }); sel.selected = new Set([n]); sel.focused = n; wvChose(h); } return [...sel.selected]; };
+        expect(press(1, 1)).to.deep.equal([2]);
+        wvWheelSeen(h, turn); wvWheelSeen(null, turn);
+        wvRowDrawn({ _rows: [], getRow: () => ({ ref: paper }) }, rows[1] as object, 1);
+        expect([press(1, 2), press(1, 3)]).to.deep.equal([[0], [0]]);
+    });
+    it("the wheel turned while the button is down: the press stays the one it began as, and a wheel that moves no row ends no double click", () => {
+        const after = (wheel: { deltaY: number; ctrlKey: boolean } | null, type: string, detail: number, number = 1) => {
+            const h = listOf([1, 2]), row = drawn(h)[1] as { id: string }, sel = { selected: new Set([1]), focused: 1, pivot: 1 };
+            h.itemTree = { selection: sel }; h._wvFiltered = true; delete h._wvFilterView;
+            wvHandSeen(h, { ...hand("mousedown", row), detail: 1 });
+            if (wheel) wvWheelSeen(h, wheel);
+            wvRowDrawn({ _rows: [], getRow: () => ({ ref: paper }) }, row, number);
+            row.id = "item-tree-main-default-row-" + number;
+            wvHandSeen(h, { ...hand(type, row), detail }); sel.selected = new Set([number]); sel.focused = number; wvChose(h);
+            return [...sel.selected];
+        };
+        expect([after(turn, "mouseup", 1), after(null, "mouseup", 1)], "the button up again").to.deep.equal([[2], [2]]);
+        expect(after(turn, "mouseup", 1, 0), "up on the same row, of another number after the wheel").to.deep.equal([0]);
+        expect([after(turn, "mousedown", 2), after(null, "mousedown", 2)], "a second press").to.deep.equal([[0], [2]]);
+        expect([after({ deltaY: 0, ctrlKey: false }, "mousedown", 2), after({ deltaY: 3, ctrlKey: true }, "mousedown", 2)], "sideways, with Ctrl").to.deep.equal([[2], [2]]);
+    });
     it("a double click on the same row, which has another number by then: the first one's item", () => {
         const h = listOf([1, 2]), row = drawn(h)[1] as { id: string }, sel = { selected: new Set([0]), focused: 0, pivot: 0 };
         h.itemTree = { selection: sel }; h._wvFiltered = true; delete h._wvFilterView;
@@ -428,6 +575,22 @@ describe("filter-view: numbers into the very rows they were taken from", () => {
         sel.selected = new Set(); did.length = 0;
         wvHeldBack(t)(true);
         expect(did, "nothing was").to.deep.equal([]);
+    });
+    it("what Zotero chose by itself while a search is looked up: given back only if all of it is shown; what was selected before, or is asked for, as ever", () => {
+        const kept = (...ids: number[]) => ids.map((treeViewID) => ({ treeViewID }));
+        // [chosen by Zotero itself?, what, the rows shown in the end (none: the numbers are still off), what is done]; paper 1 was selected before
+        for (const [own, ids, keep, want] of [[true, [2, 3], [1, 2], [[2, 3]]], [true, [2, 3], [0, 1], ["cleared"]], [true, [2, 3], null, ["cleared"]], [false, [2, 3], [0, 1], [[2, 3]]], [true, [3], [0, 1], [[3]]],
+            [true, [3], null, ["cleared"]], [false, [3], null, [[3]]], [true, [1], null, [[1]]]] as [boolean, number[], number[] | null, unknown[]][]) {
+            const did: unknown[] = [], rows = [1, 2, 3].map((id) => ({ id, ref: { treeViewID: id } })), sel = { selected: new Set([0]), focused: 0, pivot: 0 };
+            const h = { _rows: rows, _wvFiltered: true, _wvFilterView: null, _wvOver: kept(1), itemTree: { selection: sel } } as unknown as NonNullable<Parameters<typeof wvChose>[0]>;
+            const back = wvHeldBack({ rowProvider: h, selection: { clearSelection: () => { did.push("cleared"); } },
+                _restoreSelection: (was) => { did.push(was.map((o) => o.treeViewID)); sel.selected = new Set(was.map((o) => rows.findIndex((r) => r.id === o.treeViewID))); } });
+            sel.selected = new Set();
+            wvChose(h, kept(...ids), own);
+            if (keep) h._wvFilterView = { keep, keepRowsLen: 3, rows } as typeof h._wvFilterView;
+            back(true);
+            expect(did, JSON.stringify([own, ids, keep])).to.deep.equal(want);
+        }
     });
     it("two searches, one asked while the first is looked up, and a number kept over the second one's rows: the last choice is selected at the end, or nothing", () => {
         const two = { treeViewID: 2 }, three = { treeViewID: 3 }, high = { treeViewID: 12, parentItemID: 1 };

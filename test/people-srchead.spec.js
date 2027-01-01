@@ -170,7 +170,7 @@ describe("Weavero — Researchers: one top line, and an arrow that goes back to 
         assert.strictEqual(act("sources").getAttribute("aria-pressed"), "false");
         const plain = win.getComputedStyle(act("sources")).backgroundColor;
         for (const how of ["button", "x", "Escape"]) {
-            const sc = await until(() => { const e = q(".wv-pp-ptop"); return e && e.scrollHeight > e.clientHeight + 60 ? e : null; }, "a page that scrolls");
+            const sc = await until(() => { const e = q(".wv-pp-track-profile"); return e && e.scrollHeight > e.clientHeight + 60 ? e : null; }, "a page that scrolls");
             sc.scrollTop = 40;
             act("sources").click();
             const d = await readyDs(id);
@@ -188,7 +188,7 @@ describe("Weavero — Researchers: one top line, and an arrow that goes back to 
             else esc();
             await until(() => page(id), how + ": their page");
             assert.isNull(ds(id));
-            assert.approximately(q(".wv-pp-ptop").scrollTop, 40, 2, how + ": the same place");
+            assert.approximately(q(".wv-pp-track-profile").scrollTop, 40, 2, how + ": the same place");
             assert.strictEqual(doc.activeElement, act("sources"), how + ": the keyboard");
             assert.strictEqual(act("sources").getAttribute("aria-pressed"), "false");
         }

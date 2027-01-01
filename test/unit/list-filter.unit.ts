@@ -152,6 +152,23 @@ describe("lib/list-filter -- the orders", () => {
         expect(by("relevance:asc")).to.deep.equal([5, 0, 4, 2, 1, 3]);
     });
 
+    // What is not counted is no 0 (MJT 2026-12-31, option A of the citation numbers): last, whichever way the list goes.
+    it("cited in your libraries: a paper in none of them is not counted, last both ways; 0 is a count", () => {
+        const rs = [row({ order: 0, cites: -1, year: 2024 }), row({ order: 1, cites: 0, year: 2001 }), row({ order: 2, cites: 4 }), row({ order: 3, cites: -1, year: 2026 }), row({ order: 4, cites: 2 })];
+        const by = (sort: string) => wvLfOrder(rs, wvLfParse(""), chips(), sort, "paper");
+        expect(by("cited:desc")).to.deep.equal([2, 4, 1, 3, 0]);
+        expect(by("cited:asc")).to.deep.equal([1, 4, 2, 3, 0]);
+    });
+
+    it("cited in all: the most cited first, 0 a number, one not known last both ways, a tie newest first", () => {
+        const rs = [row({ order: 0, total: 312 }), row({ order: 1 }), row({ order: 2, total: 1204 }), row({ order: 3, total: 0 }), row({ order: 4, total: -1, year: 2020 }), row({ order: 5, total: 312, year: 2011 })];
+        const by = (sort: string) => wvLfOrder(rs, wvLfParse(""), chips(), sort, "paper");
+        expect(by("total:desc")).to.deep.equal([2, 5, 0, 3, 4, 1]);
+        expect(by("total:asc")).to.deep.equal([3, 5, 0, 2, 4, 1]);
+        expect(wvLfSortParse("total:desc")).to.deep.equal({ field: "total", dir: "desc" });
+        expect(WV_LF_FIELDS.indexOf("total")).to.equal(WV_LF_FIELDS.indexOf("cited") + 1);
+    });
+
     it("mine: the user's papers first, then the others, each newest first, unknown years last; a tie keeps the list's order", () => {
         const rs = [row({ order: 0, year: 2024 }), row({ order: 1, lib: true, year: 0 }), row({ order: 2, lib: true, year: 2001 }), row({ order: 3, year: 0 }), row({ order: 4, lib: true, year: 2010 }), row({ order: 5, year: 2024 }), row({ order: 6, lib: true, year: 2010 })];
         expect(wvLfOrder(rs, wvLfParse(""), chips(), "mine", "paper")).to.deep.equal([4, 6, 2, 1, 0, 5, 3]);

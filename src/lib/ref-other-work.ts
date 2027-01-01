@@ -181,6 +181,15 @@ function titleSays(raw: string, f: WvFoundItem): boolean {
     return f.how === "approx" && otherWord(raw, f.title);
 }
 
+/** Of a reference's pairs `keys` ("volume|page"), is `k` its year and its volume, not a year in the volume's place and a first page?
+ *  "2016, 138, 234" (ACS, RSC, MDPI) gives 2016|138 and 138|234: 138 is the volume. Not for an item whose volume `vol` is that year.
+ *  "138, 2016, 234" (the volume first) gives 2016|234, the year and the page: left as it is, it marked no wrong item in 194,567
+ *  references (2027-01-01). */
+export function wvYearNoVolume(k: string, keys: readonly string[], vol: string): boolean {
+    const [y, p] = k.split("|");
+    return /^(?:1[6-9]|20)\d\d$/.test(y) && y !== vol && keys.some((x) => x.startsWith(p + "|"));
+}
+
 /** Why the reference `raw` is another work than the item `f`; "" when nothing says so.
  *  "doi": it prints another DOI. Not with the item's own title standing alone (one paper printed in two journals), nor with
  *  the title and the place both there (a DOI printed wrong).

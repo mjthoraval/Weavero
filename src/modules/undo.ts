@@ -29,6 +29,8 @@
 import { wvUndoDropLinked, wvUndoTakeNeeding } from "../lib/undo-linked";
 import { wvStr } from "../lib/l10n";
 import { wvPrErrText } from "../lib/prefs-reset";
+import { wvPageNote } from "../lib/page-note";
+import { wvSleep } from "../lib/timers";
 
 declare const Zotero: any;
 
@@ -61,6 +63,23 @@ export function wvStageNativeUndo(action: string, args?: any) {
 export function wvPaneShown(idoc: Document): Element | null {
     const pane = Array.from(idoc.querySelectorAll("#sidebarContent > .viewWrapper")).find((v) => v.getClientRects().length);
     return (pane && (pane.querySelector(".thumbnails-view") || pane)) || null;
+}
+
+/** The last message asked for in each reader's page (_wvTabUndoSay). */
+const SAID: WeakMap<Document, object> = new WeakMap();
+
+/** The undo or redo under way in each reader. */
+const TURN: WeakMap<object, Promise<unknown>> = new WeakMap();
+
+/** One undo or redo at a time in `reader`: the next one chooses its step when the one before has run. A step may wait for the
+ *  sidebar to be drawn first; a second press meanwhile chose the same step, and was lost, or took one of that pane's older steps
+ *  in place of a newer one elsewhere. A step that never ends holds the next one ten seconds, no longer. */
+export function wvUndoInTurn<T>(reader: object | null, run: () => Promise<T>): Promise<T> {
+    if (!reader) return run();
+    const now = TURN.has(reader) ? Promise.race([TURN.get(reader), wvSleep(10000)]).then(run) : run();
+    const over: Promise<void> = Promise.allSettled([now]).then(() => { if (TURN.get(reader) === over) TURN.delete(reader); });
+    TURN.set(reader, over);
+    return now;
 }
 
 /** Thrown by a step that cannot be done at this moment, and may be later: it stays in its history. Any other error drops it. */
@@ -515,21 +534,31 @@ class _UndoMixin {
         from.splice(index, 0, step);   // under an action recorded meanwhile
     }
 
-    /** A step that could not be done, `done` others before it: said in the pane that is shown, whichever it is. */
-    _wvTabUndoStopped(reader: unknown, idoc: Document, dir: "undo" | "redo", label: string, done: number) {
-        this._wvTabUndoReveal(reader, idoc, "");
+    /** A step that could not be done, `done` others before it. */
+    _wvTabUndoStopped(_reader: unknown, idoc: Document, dir: "undo" | "redo", label: string, done: number) {
         this._wvTabUndoSay(idoc, wvStr("weavero-undo-note-stopped", { dir, label, done }), 8000);
     }
 
     /** What an undo or a redo did, said in the pane that is open, whichever it is (MJT 2026-10-01: an undo is always made visible).
-     *  The step may be opening another pane, which Zotero draws a moment later: the note follows it there. */
+     *  The step may be opening another pane, which Zotero draws a moment later: the note follows it there. With the sidebar
+     *  closed, on the page (MJT 2026-12-31). A sidebar being opened is not in the page yet (reader-ui.js): waited for, a second. */
     _wvTabUndoSay(idoc: Document, text: string, ms = 3200) {
-        this._wvReaderPanelNote(idoc, text, undefined, ms, true);
-        const note = idoc.querySelector(".wv-readingmode-note"), win = idoc.defaultView;
-        if (note && win) win.setTimeout(() => {
-            const pane = note.isConnected && !note.getClientRects().length ? wvPaneShown(idoc) : null;
-            if (pane) pane.appendChild(note);
-        }, 150);
+        const win = idoc.defaultView, mine = {};
+        SAID.set(idoc, mine);
+        const put = (tries: number) => {
+            // Another message came meanwhile: that one is said.
+            if (SAID.get(idoc) !== mine || (this as unknown as { _wvDestroyed?: boolean })._wvDestroyed) return;
+            this._wvReaderPanelNote(idoc, text, undefined, ms, true);
+            const note = idoc.querySelector(".wv-readingmode-note");
+            if (!win) return;
+            if (!note && tries && idoc.body?.classList.contains("sidebar-open")) { win.setTimeout(put, 50, tries - 1); return; }
+            if (!note) { wvPageNote(idoc, text, ms); return; }
+            win.setTimeout(() => {
+                const pane = note.isConnected && !note.getClientRects().length ? wvPaneShown(idoc) : null;
+                if (pane) pane.appendChild(note);
+            }, 150);
+        };
+        put(20);
     }
 
     /** Forget one scope's history, or all of it. */

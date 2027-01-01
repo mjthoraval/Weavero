@@ -466,7 +466,7 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
         return how;
     };
 
-    it("with the third tab, Sources disagree: the same row at every width: the chips lose their words, then the tab its name, then the chips take a line of their own; right again after another tab", async function () {
+    it("with the third tab, Sources disagree: the same row at every width: the chips beside the tabs, then on a line of their own under them, then without their words; right again after another tab", async function () {
         const got = [];
         try {
             await third(true);
@@ -480,19 +480,17 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
             await wvT.sleep(400);   // fixed-wait: the layout and its ResizeObserver.
             await fresh();
             const forms = [];
-            for (let px = 1000; px >= 260; px -= 20) {
+            for (let px = 1200; px >= 260; px -= 20) {
                 column(px);
                 await wvT.sleep(120);   // fixed-wait: its ResizeObserver.
-                const at = rowHolds(px + " px"), lab = tabs()[2].querySelector(".wv-pp-ptablab");
-                assert.isTrue(at !== "line" || !seen(lab), px + ": the chips change line last");
-                const how = at === "marks" && !seen(lab) ? "tight" : at;   // a narrow column has it without its name already
+                const how = rowHolds(px + " px");
                 if (forms[forms.length - 1] !== how) forms.push(how);
             }
-            assert.deepEqual(forms, ["words", "marks", "tight", "line"], "one after the other");
+            assert.deepEqual(forms, ["words", "line", "line-marks"], "one after the other");
             // Made wide while Sources disagree is on screen: the words are back with the Overview.
             wv._wvPeopleUtabSet(win, "disagree");
-            assert.strictEqual(win.getComputedStyle(chip("all")).visibility, "hidden", "the chips are the Overview's: their place kept, not seen");
-            column(1000);
+            assert.isFalse(seen(chip("all")), "the chips are the Overview's");
+            column(1200);
             await wvT.sleep(200);   // fixed-wait: its ResizeObserver.
             wv._wvPeopleUtabSet(win, "overview");
             assert.strictEqual(rowHolds("back, wide"), "words");
@@ -500,14 +498,14 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
             column(300);
             await wvT.sleep(200);   // fixed-wait: its ResizeObserver.
             wv._wvPeopleUtabSet(win, "overview");
-            assert.strictEqual(rowHolds("back, narrow"), "line");
+            assert.match(rowHolds("back, narrow"), /^line/);
             column(0);
             Zotero.debug("[wv-scope] three tabs, widths: " + got.join(", "));
         }
         finally { win.resizeTo(1720, 1250); await wvT.sleep(400); await third(false); }   // fixed-wait: the layout.
     });
 
-    it("the words go when the row is short, then the chips take a line of their own; nothing over the edge or over another", async function () {
+    it("the chips take a line of their own under the tabs when the row is short, then their words go; nothing over the edge or over another", async function () {
         const got = [];
         try {
             for (const w of [1720, 1300, 1000, 760, 600]) {
@@ -516,10 +514,10 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
                 await fresh();
                 const how = rowHolds(String(w));
                 got.push(win.innerWidth + " " + how);
-                assert.strictEqual(seen(chip("lib").querySelector(".wv-pp-scword")), how === "words", w + ": the words");
+                assert.strictEqual(seen(chip("lib").querySelector(".wv-pp-scword")), how !== "line-marks", w + ": the words");
                 assert.isTrue(seen(chip("lib").querySelector(".wv-scope-count-n")), w + ": the numbers stay");
             }
-            // The row alone made narrower (a third tab, the column dragged): the words go, then the line of its own; back.
+            // The row alone made narrower (a third tab, the column dragged): the line of its own, then the words go; back.
             await fresh();
             const h = head(), forms = [];
             const at = async (px) => {
@@ -527,17 +525,17 @@ describe("Weavero — Researchers: the choice of papers of a researcher's page",
                 await wvT.sleep(200);   // fixed-wait: its ResizeObserver.
                 const how = h.getAttribute("data-wv-pp-scw"), a = h.querySelector("[role='tab']").getBoundingClientRect(), c = chip("all").getBoundingClientRect();
                 if (forms[forms.length - 1] !== how) forms.push(how);
-                assert.strictEqual(c.bottom <= a.top + 1, how === "line", px + " " + how + ": a line of its own over the tabs");
+                assert.strictEqual(c.top >= a.bottom - 1, how !== "words", px + " " + how + ": a line of its own under the tabs");
                 assert.isTrue(["all", "lib", "oa"].every((p) => seen(chip(p).querySelector(".wv-scope-count-n"))), px + ": the numbers");
                 assert.isAtMost(chip("oa").getBoundingClientRect().right, h.getBoundingClientRect().right + 1, px + ": in the row");
             };
             // Where each form starts depends on the font: narrower by 30 px at a time, then wider again.
-            // Down to where the line of its own has come, and two steps more: under 300 px with a narrow font (GitHub's Windows).
+            // Down to where the words have gone, and two steps more: under 300 px with a narrow font (GitHub's Windows).
             const widths = [];
-            for (let px = 1050; px >= 120 && forms[forms.length - 1] !== "line"; px -= 30) { widths.push(px); await at(px); }
+            for (let px = 1050; px >= 120 && forms[forms.length - 1] !== "line-marks"; px -= 30) { widths.push(px); await at(px); }
             for (const px of [1, 2].map((i) => widths[widths.length - 1] - 30 * i)) { widths.push(px); await at(px); }
             for (const px of widths.slice(0, -1).reverse()) await at(px);
-            assert.deepEqual(forms, ["words", "marks", "line", "marks", "words"]);
+            assert.deepEqual(forms, ["words", "line", "line-marks", "line", "words"]);
             h.style.width = "";
             Zotero.debug("[wv-scope] widths: " + got.join(", "));
         }

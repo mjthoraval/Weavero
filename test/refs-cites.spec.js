@@ -515,7 +515,7 @@ describe("Weavero — references: where the paper cites each entry (backRefs)", 
                 assert.equal(c.borderLeftColor, win.getComputedStyle(head).color, "in the header's colour (the file's context-fill)");
                 return { x: n("left"), y: n("top"), w: n("borderLeftWidth") + n("width"), h: n("height"), lean: c.transform === "none" ? 0 : new win.DOMMatrix(c.transform).c };
             });
-            const g = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d"), zP = new win.Path2D(zD), off = [];
+            const g = /** @type {any} */ (win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas")).getContext("2d"), zP = new win.Path2D(zD), off = [];
             let inside = 0;
             for (let x = 0.11; x < 16; x += 0.25) for (let y = 0.13; y < 16; y += 0.25) {
                 const z = g.isPointInPath(zP, x, y, "evenodd"), b = boxes.some((q) => { const dy = y - q.y, dx = x - q.x - q.lean * dy; return dy >= 0 && dy < q.h && dx >= 0 && dx < q.w; });

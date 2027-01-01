@@ -13568,6 +13568,10 @@ class _FilterMixin {
     _wvNoteSafeSelection(ids: any[], selCount: number, itemsView: any) {
         try {
             if (!itemsView) return;
+            // Zotero's own functions under the filter read row numbers of the WHOLE list: noted then, another paper's
+            // name was selected by the next pass (2026-12-31). The note of before, by item, still holds.
+            const rp = itemsView.rowProvider;
+            if (rp && rp._wvFilterSelfCall && rp._wvFilterView) return;
             this._wvSafeSelMap().set(itemsView, { ids: (ids || []).slice(), selCount });
         } catch (e) {}
     }

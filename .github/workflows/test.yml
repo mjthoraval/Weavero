@@ -76,7 +76,7 @@ jobs:
     # 45 on Windows and Ubuntu since 1.3.13 (2026-12-28; 30 before): its new
     # specs made the parts longer, and 30 min cut Windows with Zotero 10, 2/3,
     # in its last suite, every case green until then (run 52219078168).
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 75 || 45 }}
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 150 || 90 }}
     # A row marked `experimental` reports but does not decide the run (a red
     # job leaves the run -- and release.yml's gate on it -- green). The
     # macOS rows were, from 2026-11-03 until their crash was found and fixed

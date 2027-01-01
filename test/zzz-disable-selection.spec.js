@@ -1,9 +1,8 @@
 /* global describe, it, before, after, assert, Zotero, ChromeUtils, Services, wvT */
 
-// Weavero switched off, or updated, with an items list open: a click, Shift+arrow and Ctrl+A still select there and fill the item
-// pane, in each window, with nothing drawing the list again in between. The list holds the selection handler it was last drawn
-// with (itemTree.jsx, `render`): Weavero's handler must not be the one held, which a Zotero that ends a switched-off plugin's code
-// (zotero#6080) would call dead. Runs last (zzz-): it disables and re-enables the plugin.
+// Weavero switched off, or updated, with a list open: a click, Shift+arrow and Ctrl+A still select and fill the item pane, in each
+// window. The list keeps the handler it was last drawn with (itemTree.jsx, `render`): not Weavero's, dead once its code is ended
+// (zotero#6080). Runs last (zzz-).
 describe("Weavero — selecting in the items list after a disable, and after an update", function () {
     this.timeout(240000);
     let A, B, coll, addon; const made = [], errors = [];
@@ -19,8 +18,8 @@ describe("Weavero — selecting in the items list after a disable, and after an 
         wv._renderFilterBar(); wv._applyItemsListFilter({ cascade: true });
     }); };
     const paneOf = (w) => { const p = w.ZoteroPane.itemPane, d = w.document.querySelector("item-details"); return { mode: p && p.mode, item: d && d.item && d.item.id }; };
-    // An arrow key selects at the window's next frame (virtualized-table.js, oncePerAnimationFrame), and a window another one covers
-    // whole draws next to none. Where nothing manages the windows (GitHub's Ubuntu, Xvfb), a focus() does not bring it in front.
+    // An arrow key selects at the window's next frame (virtualized-table.js) and a covered window draws next to none. Under Xvfb
+    // a focus() does not bring it in front.
     async function uncover(w) {
         const other = w === A ? B : A;
         if (!w.document.hidden || !other || other.closed) return;
@@ -62,7 +61,7 @@ describe("Weavero — selecting in the items list after a disable, and after an 
         B = await wvT.openMainWindow();
         assert.isOk(B, "fixture: a second window");
         assert.isOk(await wvT.waitFor(() => (B.ZoteroPane.itemsView && B.ZoteroPane.collectionsView && B._wvFilterTreeObserver) || null, 20000), "fixture: its filter is wired");
-        assert.isOk(await wvT.waitFor(() => { const cv = B.ZoteroPane.collectionsView, i = (cv._rowMap || {})["L" + L()]; return (i !== undefined && cv.getRow(i)) || null; }, 20000, 20), "fixture: its list of collections has the library");   // else Zotero's own selectCollection fails on the empty list
+        assert.isOk(await wvT.waitFor(() => { const cv = B.ZoteroPane.collectionsView, i = (cv._rowMap || {})["L" + L()]; return (i !== undefined && cv.getRow(i)) || null; }, 20000, 20), "fixture: its list of collections has the library");   // else selectCollection fails
         for (const w of [A, B]) { await w.ZoteroPane.collectionsView.selectCollection(coll.id); await w.ZoteroPane.itemsView.waitForLoad(); wire(w); }
         await wvT.sleep(3400);   // fixed-wait: every pass of the ladder is over
         for (const w of [A, B]) assert.isOk(w.ZoteroPane.itemsView._wvSelChangeWired, "fixture: Weavero hears the selection");

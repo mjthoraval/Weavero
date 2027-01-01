@@ -48,9 +48,10 @@ describe("Weavero — Duplicate Items with a filter on: a click and an arrow key
     before(async function () {
         wv = wvT.plugin(); win = wvT.win(); ZP = win.ZoteroPane;
         for (const m of ["_emptyFilterGroup", "_applyItemsListFilter", "_clearAllFilters", "_wvWithFilterWin"]) wvT.method(m);
-        // Five sets, in the order of the list. The first is of books, and so are one of the third and one of the last.
-        for (const [k, types] of /** @type {[string, string[]][]} */ ([["Aa", ["book", "book"]], ["Bb", ["journalArticle", "journalArticle"]], ["Cc", ["journalArticle", "journalArticle", "book"]], ["Dd", ["journalArticle", "journalArticle"]], ["Ee", ["journalArticle", "book"]]])) for (const [n, type] of types.entries()) {
-            const p = await wvT.createItem(type, { title: k + " invented paper saved twice wvdup", date: "2001" }); made.push(p); names.set(p.id, k + (n + 1));
+        // Five sets, in the order of the list. All are of one type: Zotero merges no others. Those of the first have no
+        // abstract, nor has one of the third and one of the last: the filter hides them.
+        for (const [k, types] of /** @type {[string, string[]][]} */ ([["Aa", ["bare", "bare"]], ["Bb", ["full", "full"]], ["Cc", ["full", "full", "bare"]], ["Dd", ["full", "full"]], ["Ee", ["full", "bare"]]])) for (const [n, type] of types.entries()) {
+            const p = await wvT.createItem("journalArticle", { title: k + " invented paper saved twice wvdup", date: "2001", abstractNote: type === "bare" ? "" : "invented" }); made.push(p); names.set(p.id, k + (n + 1));
         }
         await ZP.setVirtual(Zotero.Libraries.userLibraryID, "duplicates", true, true);
         assert.isOk(await wvT.waitFor(() => (iv().collectionTreeRows || [iv().collectionTreeRow]).some((r) => r && r.isDuplicates()) || null, 15000, 50), "fixture: Duplicate Items is chosen");
@@ -65,8 +66,8 @@ describe("Weavero — Duplicate Items with a filter on: a click and an arrow key
     });
     for (const filtered of [false, true]) {
         const set = async () => {
-            filter(filtered ? { itemType: ["journalArticle"] } : null); await wvT.sleep(1500);   // fixed-wait: its passes are over
-            assert.deepEqual([made[0], made[6]].map((p) => place(p) >= 0), [!filtered, !filtered], "fixture: the books");
+            filter(filtered ? { hasAbstract: true } : null); await wvT.sleep(1500);   // fixed-wait: its passes are over
+            assert.deepEqual([made[0], made[6]].map((p) => place(p) >= 0), [!filtered, !filtered], "fixture: those without an abstract");
         };
         const rows = () => made.slice(4, 7).map(place).filter((n) => n >= 0), third = filtered ? "Cc1+Cc2" : "Cc1+Cc2+Cc3";
         it((filtered ? "a filter that hides a set above" : "no filter") + ": each set clicked is selected, whole and alone", async function () {
@@ -102,7 +103,7 @@ describe("Weavero — Duplicate Items with a filter on: a click and an arrow key
         });
     }
     it("a paper whose double is hidden by the filter: it alone is selected, and no merge is offered", async function () {
-        filter({ itemType: ["journalArticle"] }); await wvT.sleep(1500);   // fixed-wait: its passes are over
+        filter({ hasAbstract: true }); await wvT.sleep(1500);   // fixed-wait: its passes are over
         await press(place(made[2]));
         assert.isOk(await wvT.waitFor(() => offered() || null, 5000, 50), "fixture: a whole set clicked, the merge is offered");
         await press(place(made[9])); await wvT.sleep(1000);   // fixed-wait: the pane follows
@@ -110,7 +111,7 @@ describe("Weavero — Duplicate Items with a filter on: a click and an arrow key
         whole();
     });
     it("the filter off again: Zotero's own way", async function () {
-        filter({ itemType: ["journalArticle"] }); await wvT.sleep(1500);   // fixed-wait: its passes are over
+        filter({ hasAbstract: true }); await wvT.sleep(1500);   // fixed-wait: its passes are over
         await press(place(made[5])); await key("ArrowDown");
         filter(null); await wvT.sleep(1500);   // fixed-wait: its passes are over
         await own("the filter off");

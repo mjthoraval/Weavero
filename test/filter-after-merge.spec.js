@@ -5,7 +5,7 @@
 // This merges papers it makes itself.
 describe("Weavero — after a merge in Duplicate Items with a filter on, no hidden paper is selected", function () {
     this.timeout(180000);
-    const LIB = Zotero.Libraries.userLibraryID, J = "journalArticle", B = "book";
+    const LIB = Zotero.Libraries.userLibraryID, J = "journalArticle", B = "without an abstract";   // all of one type: Zotero merges no others; the filter hides those without an abstract
     let wv, win, ZP, sortBack = null;
     const iv = () => ZP.itemsView, rp = () => iv().rowProvider || iv(), count = () => (rp().getRowCount ? rp().getRowCount() : rp().rowCount);
     const place = (p) => { for (let i = 0, n = count(); i < n; i++) if (rp().getRow(i).ref.id === p.id) return i; return -1; };
@@ -18,33 +18,41 @@ describe("Weavero — after a merge in Duplicate Items with a filter on, no hidd
         wv = wvT.plugin(); win = wvT.win(); ZP = win.ZoteroPane;
         for (const m of ["_emptyFilterGroup", "_applyItemsListFilter", "_clearAllFilters", "_wvWithFilterWin"]) wvT.method(m);
     });
-    const CASES = /** @type {[string, [string, string[]][]][]} */ ([
+    const CASES = /** @type {[string, [string, string[]][], string?][]} */ ([
         ["the next set is shown whole", [["Bb", [J, J]], ["Cc", [J, J]], ["Dd", [J, J]]]],
         ["one paper of the next set is hidden", [["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]]],
+        ["one paper of the next set is hidden, a row of the first one right-clicked before", [["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]], "right click"],
+        ["one paper of the next set is hidden, a row of the first one dragged before and let go", [["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]], "drag"],
         ["the next set is hidden whole", [["Bb", [J, J]], ["Cc", [B, B]], ["Dd", [J, J]]]],
         ["a set above is hidden, the next one is shown whole", [["Aa", [B, B]], ["Bb", [J, J]], ["Cc", [J, J]], ["Dd", [J, J]]]],
         ["a set above is hidden, one paper of the next one too", [["Aa", [B, B]], ["Bb", [J, J]], ["Cc", [J, J, B]], ["Dd", [J, J]]]],
     ]);
-    for (const [filtered, [what, sets]] of /** @type {[boolean, [string, [string, string[]][]]][]} */ ([...CASES.map((c) => [true, c]), [false, CASES[0]]])) it((filtered ? "a filter, " : "no filter, ") + what, async function () {
+    for (const [filtered, [what, sets, right]] of /** @type {[boolean, [string, [string, string[]][], string?]][]} */ ([...CASES.map((c) => [true, c]), [false, CASES[0]]])) it((filtered ? "a filter, " : "no filter, ") + what, async function () {
         const made = [], name = new Map(), said = {};
         const now = () => {
-            const pane = win.document.querySelector("duplicates-merge-pane"), b = button(), of = (x) => (name.get(x.id) || "another one") + (filtered && x.itemTypeID !== Zotero.ItemTypes.getID(J) ? " (HIDDEN)" : "");
+            const pane = win.document.querySelector("duplicates-merge-pane"), b = button(), of = (x) => (name.get(x.id) || "another one") + (filtered && !x.getField("abstractNote") ? " (HIDDEN)" : "");
             return { selected: ZP.getSelectedItems().map(of).sort().join(" + ") || "nothing", numbers: Array.from(iv().selection.selected), rows: count(), "filter on": !!rp()._wvFilterView,
                 button: b ? b.label || b.getAttribute("label") || b.textContent || "on screen" : "none", "it would merge": b && pane && pane._items ? pane._items.map(of).sort().join(" + ") : "" };
         };
         try {
-            for (const [k, types] of sets) for (const [n, type] of types.entries()) { const p = await wvT.createItem(type, { title: k + " invented paper saved twice wvnext", date: "2001" }); made.push(p); name.set(p.id, k + (n + 1)); }
+            for (const [k, types] of sets) for (const [n, type] of types.entries()) { const p = await wvT.createItem(J, { title: k + " invented paper saved twice wvnext", date: "2001", abstractNote: type === J ? "invented" : "" }); made.push(p); name.set(p.id, k + (n + 1)); }
             await ZP.setVirtual(LIB, "duplicates", true, true); await wvT.sleep(500); await iv().waitForLoad();   // fixed-wait: the list of the place chosen begins to load
             sortBack = await wvT.pinTitleSort(iv());
             assert.isOk(await wvT.waitFor(() => made.every((p) => place(p) >= 0) || null, 15000, 100), "fixture: the sets are listed");
             if (wv._wvRecentlyAddedItemIDs) wv._wvRecentlyAddedItemIDs.clear();   // else a paper just made is listed for 10 s whatever the filter
-            if (filtered) filter({ itemType: [J] }); await wvT.sleep(2000);   // fixed-wait: its passes are over
-            assert.deepEqual(made.map((p) => place(p) >= 0), made.map((p) => !filtered || p.itemTypeID === Zotero.ItemTypes.getID(J)), "fixture: the books are hidden");
+            if (filtered) filter({ hasAbstract: true }); await wvT.sleep(2000);   // fixed-wait: its passes are over
+            assert.deepEqual(made.map((p) => place(p) >= 0), made.map((p) => !filtered || !!p.getField("abstractNote")), "fixture: those without an abstract are hidden");
             const two = made.filter((p) => name.get(p.id).startsWith("Bb"));
             await iv().selectItems(two.map((p) => p.id)); await wvT.sleep(1000);   // fixed-wait: the pane shows the set
             said.before = now();
             assert.equal(said.before.selected, "Bb1 + Bb2", "fixture: the set to merge; " + JSON.stringify(said));
             assert.isOk(button(), "fixture: the merge is offered; " + JSON.stringify(said));
+            if (right) {   // neither changes the selection, and Zotero goes on taking the next change for a click's (itemTree.jsx, `_handleRowMouseUpDown`)
+                const n = place(two[0]), row = Array.from(win.document.getElementById("zotero-items-tree").querySelectorAll('.row[id*="-row-"]')).find((e) => e.id.endsWith("-row-" + n)), at = row.getBoundingClientRect();
+                for (const kind of right === "drag" ? ["mousedown", "dragend"] : ["mousedown", "mouseup"]) row.dispatchEvent(new win.MouseEvent(kind, { bubbles: true, cancelable: true, button: right === "drag" ? 0 : 2, detail: 1, clientX: at.left + 60, clientY: at.top + at.height / 2, view: win }));
+                await wvT.sleep(600);   // fixed-wait: whatever it selects is selected
+                assert.deepEqual([now().selected, iv().duplicateMouseSelection], ["Bb1 + Bb2", true], "fixture: the set is still selected, and Zotero waits for a click's change");
+            }
             button().click();
             assert.isOk(await wvT.waitFor(() => two.filter((x) => x.deleted).length === 1 || null, 20000, 50), "the merge is done; " + JSON.stringify(said));
             const t0 = Date.now(), looks = []; let last = "", early = null;   // every pass after the merge is over at the end
@@ -57,6 +65,7 @@ describe("Weavero — after a merge in Duplicate Items with a filter on, no hidd
             }
             said.looks = looks; said["0.6 s after"] = early; said["5 s after"] = now();
             assert.deepEqual(looks.filter((x) => x.includes("HIDDEN")), [], "a hidden paper is selected, or would be merged; " + JSON.stringify(said));
+            assert.equal(!!wv._wvWithFilterWin(win, () => wv._isFilterActive(wv._filterState)), filtered, "the filter stays as it was; " + JSON.stringify(said));
             for (const at of ["0.6 s after", "5 s after"]) {
                 const names = said[at].selected === "nothing" ? [] : said[at].selected.split(" + ");
                 assert.deepEqual(names.filter((x) => x.includes("HIDDEN") || x === "another one"), [], at + ": a paper that is not shown is selected; " + JSON.stringify(said));

@@ -1,6 +1,6 @@
 // Duplicate Items with a filter on: what a click and an arrow key select (src/lib/filter-set.ts; in Zotero: test/filter-duplicates.spec.js)
 import { expect } from "chai";
-import { wvSetChosen, wvSetKey } from "../../src/lib/filter-set";
+import { wvSetChosen, wvSetKey, wvSetOwn } from "../../src/lib/filter-set";
 
 const SETS = [[1, 2], [3, 4], [5, 6, 7], [8, 9]];
 
@@ -36,7 +36,7 @@ describe("Duplicate Items with a filter on", () => {
     });
     for (const old of [false, true]) it("a set merged, the next one selected by Zotero: what the filter did not show is not selected" + (old ? " (Zotero 9)" : ""), () => {
         const after = (selected: number[], left: number[], over = {}, click = false) => {   // the rows `left` of the whole list; the filter showed 3 4 5 6 8 9 of nine
-            const t = list(selected, selected[0] as number, { old, click }), rows = (old ? t : t.rowProvider) as Parameters<typeof wvSetChosen>[0] & Record<string, unknown>;
+            const t = list(selected, selected[0] as number, { old, click }), rows: object = "rowProvider" in t ? t.rowProvider : t;
             Object.assign(rows, { _rows: left, _wvFilterView: { ids: [3, 4, 5, 6, 8, 9], keepRowsLen: 9 }, getRow: (i: number) => (i in left ? { ref: { id: left[i] } } : undefined), getRowCount: () => left.length }, over);
             wvSetChosen(t);
             return [...t.selection.selected].sort();
@@ -45,9 +45,18 @@ describe("Duplicate Items with a filter on", () => {
         expect(after([0, 1], [1, 2, 5, 6, 7, 8, 9]), "the next set is hidden whole").to.deep.equal([]);
         expect(after([6, 7], [1, 2, 3, 5, 6, 7, 8, 9]), "shown whole").to.deep.equal([6, 7]);
         expect(after([3], [1, 2, 3, 5, 6, 7, 8, 9], {}, true), "the next set clicked at once").to.deep.equal([3, 4]);
+        expect(after([3, 4, 5], [1, 2, 3, 5, 6, 7, 8, 9], {}, true), "a right click before the merge: the mark is still on").to.deep.equal([3, 4]);
         const all = [1, 2, 3, 4, 5, 6, 7, 8, 9];
         expect(after([4, 5, 6], all), "the numbers hold: left as it is").to.deep.equal([4, 5, 6]);
         expect(after([3, 4, 5], [1, 2, 3, 5, 6, 7, 8, 9], { _wvFilterView: null }), "no filter").to.deep.equal([3, 4, 5]);
+    });
+    it("Zotero 9's own call for the next set is known by the row that has just left the list", () => {
+        const own = (how: NonNullable<Parameters<typeof list>[2]>, length: number) => {
+            const t = list([0], 0, how);
+            Object.assign("rowProvider" in t ? t.rowProvider : t, { _rows: { length }, _wvFilterView: how.filter === false ? null : { ids: [3, 4], keepRowsLen: 9 } });
+            return wvSetOwn(t);
+        };
+        expect([own({ old: true }, 8), own({ old: true }, 9), own({ old: true, filter: false }, 8), own({ old: true, duplicates: false }, 8), own({}, 8)]).to.deep.equal([true, false, false, false, false]);
     });
     it("an arrow key leaves the set for the row next to it", () => {
         expect(key("ArrowDown", list([2, 3], 2))).to.deep.equal([false, [["row", 4]]]);

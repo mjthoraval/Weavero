@@ -38,7 +38,7 @@ import { winOf, wvPopupHost, wvDismissTooltip, wvSetBoolAttr, wvWithin, wvHtmlEl
 import { wvOutsideClick, wvReachableDocs, wvDismissOff } from "../lib/dismiss";
 import { wvLivePlugin } from "../lib/live";
 import { wvWrap, wvUnwrap } from "../lib/wrap";
-import { wvSetChosen, wvSetUnwatch, wvSetWatch } from "../lib/filter-set";
+import { wvSetChosen, wvSetOwn, wvSetUnwatch, wvSetWatch } from "../lib/filter-set";
 import { wvTimeout, wvClearTimeout } from "../lib/timers";
 import { wvTraceFilePush } from "../lib/trace-file";
 import { wvListen, wvUnlisten } from "../lib/listen";
@@ -7487,7 +7487,7 @@ class _FilterMixin {
                 const origSelect = (ids: any, noRecurse: any, noScroll: any) => orig.call(itemsView, ids, noRecurse, noScroll);
                 return async (ids, noRecurse, noScroll) => {
                     // Zotero's own, while it updates its list: never a reason to take the filter off (filter-own-select.ts).
-                    const zoteros = wvOwnSelect(itemsView, ids);
+                    const zoteros = wvOwnSelect(itemsView, ids) || wvSetOwn(itemsView);
                     // A list the filter narrows: the selection in ITS row numbers.
                     const throughFilter = (only: boolean): Promise<number> | "hidden" | null => {
                         try {

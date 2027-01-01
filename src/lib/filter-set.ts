@@ -45,25 +45,37 @@ function setAt(list: WvSetList, rp: Rows, i: number): Map<number, number> {
 /** The filter's numbers are out of date: a set was merged, and Zotero has selected the next one of the whole list, with
  *  "Merge Items" ready for it, until the filter's next pass (0.35 s, or seconds in a big library). What the filter did not show is not
  *  selected. */
-function hiddenOut(rp: Rows, selected: Set<number>): void {
+function hiddenOut(list: WvSetList, rp: Rows, selected: Set<number>): void {
     const v = rp._wvFilterView, rows = rp._rows;
     if (!v || !v.ids || !rows || rows.length === v.keepRowsLen) return;
     const shown = new Set(v.ids);
-    for (const i of [...selected]) if (!shown.has(rp.getRow(i)?.ref?.id)) selected.delete(i);
+    for (const i of selected) {
+        if (shown.has(rp.getRow(i)?.ref?.id)) continue;
+        selected.delete(i);
+        if (list.tree) list.tree.invalidateRow(i);
+    }
+}
+
+/** Zotero 9, a list of duplicates a row has just left: it asks for the next set by `selectItems`, as anybody does (filter-own-select.ts knows
+ *  Zotero 10 and 11's by another way). A paper of it may be hidden, or be the one merged: no reason to take the filter off. */
+export function wvSetOwn(list: WvSetList): boolean {
+    const rp = list.rowProvider ? null : narrowed(list), v = rp && rp._wvFilterView;
+    return !!rp && !!v && !!rp._rows && rp._rows.length !== v.keepRowsLen;
 }
 
 /** The selection has just changed, and Zotero does not know it yet: after a click, the others of the set are selected here. */
 export function wvSetChosen(list: WvSetList): void {
     const rp = narrowed(list), sel = list.selection;
     if (!rp || !sel) return;
-    if (!list.duplicateMouseSelection) { hiddenOut(rp, sel.selected); return; }
-    if (sel.selected.size !== 1) return;
-    list.duplicateMouseSelection = false;   // done: Zotero adds no more
-    for (const i of setAt(list, rp, sel.focused).values()) {
-        sel.selected.add(i);
-        if (list.tree) list.tree.invalidateRow(i);
+    // A right click, or a drag, leaves the mark on and selects nothing: what is selected next may be Zotero's own, and several rows.
+    if (list.duplicateMouseSelection && sel.selected.size === 1) {
+        list.duplicateMouseSelection = false;   // done: Zotero adds no more
+        for (const i of setAt(list, rp, sel.focused).values()) {
+            sel.selected.add(i);
+            if (list.tree) list.tree.invalidateRow(i);
+        }
     }
-    hiddenOut(rp, sel.selected);   // clicked just after a merge: the set was read in the whole list
+    hiddenOut(list, rp, sel.selected);   // by a click too: just after a merge its set was read in the whole list
 }
 
 /** An arrow key: what Zotero's `handleKeyDown` is to answer (false: the key is done), or null when the key is Zotero's own to take. */

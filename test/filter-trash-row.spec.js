@@ -92,6 +92,7 @@ describe("Weavero — with a filter on, a paper moved to the trash leaves the li
                 try { got[filtered ? "with" : "without"] = await once(filtered); }
                 finally {
                     clear(); await type(""); await ZP.collectionsView.selectLibrary(user()); await iv().waitForLoad(); await iv().collapseAllRows();
+                    wv._wvNdPaneWire(win);   // the merge pane, out of view now, gives its Not Duplicates button back: else the next file that wires the window again sees it go
                     await Zotero.DB.executeTransaction(async () => { for (const [, p] of papers) if (Zotero.Items.exists(p.id)) await p.erase(); });
                     await wvT.sleep(1500);   // fixed-wait: the list follows
                 }
